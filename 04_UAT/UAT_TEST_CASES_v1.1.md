@@ -15,6 +15,7 @@ Source: `CONSOLIDATED_BRD_SRS_v1.1.md`, `MVP_UAT_CHECKLIST.md`
 - TC-A03: Single-profile auto-entry and multi-profile selector behavior.
 - TC-A04: Role switch and campus switch reflect effective permissions.
 - TC-A05: Account override (`ALLOW`/`REVOKE`) precedence works.
+- TC-A06: `GET /v1/auth/me/context` returns active profile and full profile switch list.
 
 ## Pack B: Academic Operations
 - TC-B01: Attendance session create, mark (grid/list/seating), finalize.

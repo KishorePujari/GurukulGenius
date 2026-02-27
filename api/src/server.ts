@@ -1,0 +1,48 @@
+import express from 'express';
+import cors from 'cors';
+import helmet from 'helmet';
+import { env } from './config.js';
+import { healthRouter } from './routes/health.js';
+import { authRouter } from './routes/auth.js';
+import { dashboardRouter } from './routes/dashboard.js';
+import { studentsRouter } from './routes/students.js';
+import { academicsRouter } from './routes/academics.js';
+import { attendanceRouter } from './routes/attendance.js';
+import { feesRouter } from './routes/fees.js';
+import { institutionRouter } from './routes/institution.js';
+import { mastersRouter } from './routes/masters.js';
+import { notificationsRouter } from './routes/notifications.js';
+import { supportRouter } from './routes/support.js';
+import { securityRouter } from './routes/security.js';
+import { botRouter } from './routes/bot.js';
+import { hr_staffRouter } from './routes/hr-staff.js';
+import { sync_telemetryRouter } from './routes/sync-telemetry.js';
+
+const app = express();
+app.use(helmet());
+app.use(cors({ origin: env.CORS_ORIGIN }));
+app.use(express.json());
+
+app.use('/v1', healthRouter);
+app.use('/v1/auth', authRouter);
+app.use('/v1/dashboard', dashboardRouter);
+app.use('/v1/students', studentsRouter);
+app.use('/v1/academics', academicsRouter);
+app.use('/v1/attendance', attendanceRouter);
+app.use('/v1/fees', feesRouter);
+app.use('/v1/institution', institutionRouter);
+app.use('/v1/masters', mastersRouter);
+app.use('/v1/notifications', notificationsRouter);
+app.use('/v1/support', supportRouter);
+app.use('/v1/security', securityRouter);
+app.use('/v1/bot', botRouter);
+app.use('/v1/hr-staff', hr_staffRouter);
+app.use('/v1/sync-telemetry', sync_telemetryRouter);
+
+app.use('/v1', (_req, res) => {
+  res.status(404).json({ ok: false, error: 'API route not found' });
+});
+
+app.listen(env.PORT, () => {
+  console.log(`API running on http://localhost:${env.PORT}`);
+});

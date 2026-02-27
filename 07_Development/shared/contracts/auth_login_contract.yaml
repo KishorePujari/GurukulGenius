@@ -1,0 +1,72 @@
+openapi: 3.0.3
+info:
+  title: Gurukul Genius Auth API
+  version: 1.0.0
+paths:
+  /v1/auth/login:
+    post:
+      summary: Login with mobile and password
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [mobile, password]
+              properties:
+                mobile:
+                  type: string
+                  minLength: 10
+                  maxLength: 15
+                password:
+                  type: string
+                  minLength: 8
+      responses:
+        '200':
+          description: Authenticated or OTP required
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  token:
+                    type: string
+                  refreshToken:
+                    type: string
+                  otpRequired:
+                    type: boolean
+                  profiles:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        profileId:
+                          type: string
+                        roleCode:
+                          type: string
+                        tenantId:
+                          type: string
+        '401':
+          description: Invalid credentials
+  /v1/auth/otp/verify:
+    post:
+      summary: Verify OTP if enabled
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [mobile, otp]
+              properties:
+                mobile:
+                  type: string
+                otp:
+                  type: string
+                  minLength: 4
+                  maxLength: 8
+      responses:
+        '200':
+          description: OTP verified
+        '401':
+          description: Invalid OTP
