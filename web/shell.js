@@ -79,6 +79,23 @@
             { key: 'access_debug', href: './access_debug.html', label: 'Access Debug', roleClass: 'admin-access-only' }
           ]
         },
+        {
+          key: 'masters_data',
+          label: 'Master Data',
+          icon: '<path d="M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v3H4zm0 5h16v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2zm3 2v2h4v-2zm0 3v2h7v-2z"/>',
+          roleClass: 'admin-access-only',
+          children: [
+            { key: 'boards_master', href: './boards_master.html', label: 'Boards', roleClass: 'admin-access-only' },
+            { key: 'countries_master', href: './countries_master.html', label: 'Countries', roleClass: 'company-admin-only' },
+            { key: 'states_master', href: './states_master.html', label: 'States', roleClass: 'company-admin-only' },
+            { key: 'courses_master', href: './courses_master.html', label: 'Courses', roleClass: 'admin-access-only' },
+            { key: 'subjects_master', href: './subjects_master.html', label: 'Subjects', roleClass: 'admin-access-only' },
+            { key: 'qualifications_master', href: './qualifications_master.html', label: 'Qualifications', roleClass: 'admin-access-only' },
+            { key: 'departments_master', href: './departments_master.html', label: 'Departments', roleClass: 'company-admin-only' },
+            { key: 'designations_master', href: './designations_master.html', label: 'Designations', roleClass: 'company-admin-only' },
+            { key: 'roles_master', href: './roles_master.html', label: 'Roles', roleClass: 'company-admin-only' }
+          ]
+        },
         { key: 'institution_management', href: './institution_management.html', label: 'Institution Mgmt', roleClass: 'company-admin-only', icon: '<path d="M4 4h16v16H4zm3 3v2h10V7zm0 4v2h10v-2zm0 4v2h6v-2z"/>' },
         { key: 'campus_management', href: './campus_management.html', label: 'Campus Mgmt', roleClass: 'campus-profile-only', icon: '<path d="M3 19h18v2H3zm2-2V8l4-3 4 3v9H5zm10 0v-6l3-2 3 2v6z"/>' }
       ]
@@ -318,10 +335,6 @@
         </div>
 
         <section class="dash-main">
-          <header class="dash-topbar">
-            <h1 class="dash-top-title">${title}</h1>
-          </header>
-
           <section class="dash-grid" style="grid-template-columns:1fr;">
             ${contentHtml}
             ${includeContextPanel ? '<section id="contextPanel" class="dash-card context-panel"><div class="dash-card-head"><h3>Active Context</h3><span class="pill">Live</span></div><div id="activeContextCard" class="context-card"></div></section>' : '<div id="activeContextCard" class="hidden"></div>'}

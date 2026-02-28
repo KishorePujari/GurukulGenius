@@ -5,6 +5,7 @@ import {
   listInstitutions,
   setCampusActive,
   setInstitutionActive,
+  uploadInstitutionLogo,
   upsertCampus,
   upsertInstitution
 } from '../services/institution-service.js';
@@ -62,7 +63,8 @@ const institutionUpsertSchema = z.object({
   timezone: z.string().min(2).max(120).optional(),
   currencyCode: z.string().max(10).optional(),
   otpLoginEnabled: z.boolean().optional(),
-  isActive: z.boolean().optional()
+  isActive: z.boolean().optional(),
+  enabledBoardIds: z.array(z.string().uuid()).max(200).optional()
 });
 
 institutionRouter.post('/institutions/upsert', async (req, res) => {
@@ -70,6 +72,26 @@ institutionRouter.post('/institutions/upsert', async (req, res) => {
   if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid request payload' });
 
   const out = await upsertInstitution(parsed.data);
+  if (!out.ok) {
+    const status = out.error.includes('allowed') ? 403 : 400;
+    return res.status(status).json(out);
+  }
+  return res.json(out);
+});
+
+const institutionLogoUploadSchema = z.object({
+  token: z.string().min(10),
+  institutionId: z.string().uuid().optional(),
+  fileName: z.string().max(120).optional(),
+  mimeType: z.string().min(3).max(80),
+  dataBase64: z.string().min(20)
+});
+
+institutionRouter.post('/institutions/logo/upload', async (req, res) => {
+  const parsed = institutionLogoUploadSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid request payload' });
+
+  const out = await uploadInstitutionLogo(parsed.data);
   if (!out.ok) {
     const status = out.error.includes('allowed') ? 403 : 400;
     return res.status(status).json(out);
@@ -137,7 +159,8 @@ const campusUpsertSchema = z.object({
   websiteUrl: z.string().max(300).optional(),
   latitude: z.coerce.number().min(-90).max(90).optional(),
   longitude: z.coerce.number().min(-180).max(180).optional(),
-  isActive: z.boolean().optional()
+  isActive: z.boolean().optional(),
+  enabledCourseIds: z.array(z.string().uuid()).max(400).optional()
 });
 
 institutionRouter.post('/campuses/upsert', async (req, res) => {

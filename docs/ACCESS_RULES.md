@@ -24,3 +24,13 @@ Updated on: 2026-02-28
   - UI navigation gating (`web/shell.js`)
   - Backend authorization checks (`api/src/services/institution-service.ts`)
 
+## Boards Master
+- Screen/module: Boards Master
+- Scope:
+  - Software-level global board catalog (`product_boards`).
+  - Institution does not create board definitions.
+- Allowed to manage:
+  - `COMPANY_CEO`
+  - `COMPANY_ASSOCIATE`
+- Institution usage:
+  - Institutions enable/disable available boards from Institution Management profile.

@@ -19,6 +19,18 @@ For any action that changes data (`Add`, `Edit`, `Activate/Deactivate`, `Save`, 
 4. Add tooltip/title message explaining read-only restriction.
 5. Guard handler function and return with message if user is read-only.
 
+## Hard-Gated Pages
+
+Some pages are not read-only pages for non-eligible roles; they must redirect to dashboard:
+
+- `company_config.html`: only company roles
+- `institution_management.html`: only company roles
+- `departments_master.html`: only company roles
+- `designations_master.html`: only company roles
+- `roles_master.html`: only company roles
+
+Rule: if backend returns not allowed, or page-level manage flag is false for these hard-gated screens, redirect to dashboard immediately.
+
 ## Reusable Helpers
 
 Use these shared helpers from `window.GGShell`:
@@ -56,6 +68,12 @@ When creating/updating any page:
 - Software Capabilities
 - Institution Capability Overrides
 - Role Access (RBAC)
+- Boards Master
+- Subjects Master
+- Qualifications Master
+- Departments Master
+- Designations Master
+- Roles Master
 
 Add new pages to this list after implementation.
 

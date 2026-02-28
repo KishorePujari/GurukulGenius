@@ -1,6 +1,7 @@
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
+import path from 'node:path';
 import { env } from './config.js';
 import { healthRouter } from './routes/health.js';
 import { authRouter } from './routes/auth.js';
@@ -20,9 +21,17 @@ import { sync_telemetryRouter } from './routes/sync-telemetry.js';
 import { transportRouter } from './routes/transport.js';
 
 const app = express();
-app.use(helmet());
+app.use(
+  helmet({
+    // Allow images/static assets to be used by web pages served from another origin (or file:// during local dev).
+    crossOriginResourcePolicy: { policy: 'cross-origin' }
+  })
+);
 app.use(cors({ origin: env.CORS_ORIGIN }));
-app.use(express.json());
+app.use(express.json({ limit: '12mb' }));
+
+const uploadsDir = path.resolve(process.cwd(), 'uploads');
+app.use('/uploads', express.static(uploadsDir));
 
 app.use('/v1', healthRouter);
 app.use('/v1/auth', authRouter);
