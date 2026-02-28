@@ -1,117 +1,151 @@
 (function () {
   'use strict';
 
-  const pane = document.getElementById('institutionPoliciesPane');
-  const statusEl = document.getElementById('institutionStatus');
-  const refreshBtn = document.getElementById('institutionPolicyRefreshBtn');
-  const POLICY_MODES = window.GGShell.policyModes;
-  let catalog = [];
+  window.GGShell.mountPage({
+    title: 'Institution Capability Overrides',
+    activeNav: 'institution_config',
+    contentHtml: `
+      <article class="dash-card">
+        <div class="dash-card-head">
+          <h3>Institution-Level Overrides</h3>
+          <button id="institutionCapabilitiesRefreshBtn" type="button" class="pill">Refresh</button>
+        </div>
+        <p class="msg">Institution settings override software defaults where allowed. Access: Company roles, Chairman Founder, Super Admin.</p>
+        <p id="institutionCapabilitiesStatus" class="msg"></p>
+        <div id="institutionCapabilitiesPane" class="notification-list"></div>
+      </article>
+    `
+  });
+
+  const pane = document.getElementById('institutionCapabilitiesPane');
+  const statusEl = document.getElementById('institutionCapabilitiesStatus');
+  const refreshBtn = document.getElementById('institutionCapabilitiesRefreshBtn');
+  let canManageInstitution = false;
+  let activeInstitutionId = '';
+  const readOnlyReason = 'Read-only access. You can view institution capabilities but cannot change overrides.';
 
   function setStatus(text, isError) {
     statusEl.textContent = String(text || '');
     statusEl.style.color = isError ? '#b42318' : '';
   }
 
-  function optionHtml(values, selected) {
-    return values.map((v) => `<option value="${v}" ${String(v) === String(selected) ? 'selected' : ''}>${v}</option>`).join('');
+  function roleText() {
+    return window.GGShell.toRoleDisplayName(window.GGShell.getRoleCode());
   }
 
-  function roleOptions() {
-    return ['*', 'CHAIRMAN_FOUNDER', 'SUPER_ADMIN', 'CAMPUS_ADMIN', 'PRINCIPAL', 'TEACHER', 'PARENT', 'STUDENT'];
+  function asStringArray(value) {
+    if (!Array.isArray(value)) return [];
+    return value
+      .map((item) => String(item || '').trim())
+      .filter(Boolean);
   }
 
-  function policyOverrideValue(value) {
-    if (value === true) return 'true';
-    if (value === false) return 'false';
-    return 'null';
+  function normalizeCapability(raw) {
+    const featureCode = String(raw.featureCode || raw.feature_code || '').trim();
+    const featureName = String(raw.featureName || raw.feature_name || featureCode).trim();
+    const productEnabled = Boolean(raw.productEnabled);
+    const institutionEnabled = raw.institutionEnabled == null ? null : Boolean(raw.institutionEnabled);
+    const allowInstitutionOverride = raw.allowInstitutionOverride == null ? true : Boolean(raw.allowInstitutionOverride);
+    const effectiveEnabled = raw.effectiveEnabled == null
+      ? (allowInstitutionOverride && institutionEnabled != null ? institutionEnabled : productEnabled)
+      : Boolean(raw.effectiveEnabled);
+    const source = String(raw.source || (allowInstitutionOverride && institutionEnabled != null ? 'INSTITUTION' : 'PRODUCT')).toUpperCase();
+    return {
+      featureCode,
+      featureName,
+      moduleCode: String(raw.moduleCode || raw.module_code || 'GENERAL').trim().toUpperCase() || 'GENERAL',
+      description: String(raw.description || '').trim(),
+      allowInstitutionOverride,
+      productEnabled,
+      institutionEnabled,
+      effectiveEnabled,
+      source,
+      relatedPermissionCodes: asStringArray(raw.relatedPermissionCodes || raw.related_permission_codes)
+    };
   }
 
-  function renderPolicies(policies, canManage) {
-    pane.innerHTML = '';
-    if (!canManage) {
-      pane.innerHTML = '<div class="policy-row"><div class="policy-head">You do not have access to institution-level policy management.</div></div>';
-      return;
-    }
+  function autoEnabledText(capability) {
+    return capability.institutionEnabled == null ? 'Auto (Product Default)' : (capability.institutionEnabled ? 'Enabled' : 'Disabled');
+  }
 
-    const add = document.createElement('section');
-    add.className = 'policy-row';
-    add.innerHTML = `
-      <div class="policy-head">Add / Update Institution Policy</div>
+  function renderCapabilityRow(capability) {
+    const sourceText = capability.source === 'INSTITUTION' ? 'INSTITUTION' : 'SOFTWARE';
+    const permissionText = capability.relatedPermissionCodes.length
+      ? capability.relatedPermissionCodes.join(', ')
+      : 'No mapped permissions';
+    const row = document.createElement('section');
+    row.className = 'policy-row';
+    row.innerHTML = `
+      <div class="policy-head">${capability.featureName} <span class="context-meta">(${capability.featureCode})</span></div>
+      <div class="context-meta">${capability.description || 'No description provided.'}</div>
       <div class="policy-form">
-        <select class="p-code">${optionHtml(catalog.map((x) => x.notificationCode), catalog[0]?.notificationCode || '')}</select>
-        <select class="p-role">${optionHtml(roleOptions(), '*')}</select>
-        <button type="button" class="p-save">Save</button>
+        <select class="c-enabled">
+          <option value="auto" ${capability.institutionEnabled == null ? 'selected' : ''}>Auto (${capability.productEnabled ? 'Product ON' : 'Product OFF'})</option>
+          <option value="true" ${capability.institutionEnabled === true ? 'selected' : ''}>Force ON</option>
+          <option value="false" ${capability.institutionEnabled === false ? 'selected' : ''}>Force OFF</option>
+        </select>
+        <button type="button" class="c-save">Save</button>
+        <span class="context-meta">Effective: ${capability.effectiveEnabled ? 'Enabled' : 'Disabled'} • Source: ${sourceText}</span>
       </div>
-      <div class="policy-form">
-        <select class="p-mode">${optionHtml(POLICY_MODES, 'INHERIT')}</select>
-        <select class="p-override"><option value="null">Auto</option><option value="true">Default ON</option><option value="false">Default OFF</option></select>
-        <span></span>
-      </div>
+      <div class="context-meta">Institution Override: ${capability.allowInstitutionOverride ? 'Allowed' : 'Not Allowed'} • Current: ${autoEnabledText(capability)}</div>
+      <div class="context-meta">Mapped Permissions: ${permissionText}</div>
     `;
+    const select = row.querySelector('.c-enabled');
+    const saveBtn = row.querySelector('.c-save');
+    const disabled = !canManageInstitution || !capability.allowInstitutionOverride;
+    window.GGShell.applyReadOnlyState(
+      select,
+      disabled,
+      capability.allowInstitutionOverride ? readOnlyReason : 'Institution override is not allowed for this capability.'
+    );
+    window.GGShell.applyReadOnlyState(
+      saveBtn,
+      disabled,
+      capability.allowInstitutionOverride ? readOnlyReason : 'Institution override is not allowed for this capability.'
+    );
 
-    add.querySelector('.p-save').addEventListener('click', async () => {
-      const out = await window.GGShell.putJson(window.GGShell.api('/notifications/institution/policies'), {
+    saveBtn.addEventListener('click', async () => {
+      if (!capability.allowInstitutionOverride) {
+        setStatus('Institution override is not allowed for this capability.', true);
+        return;
+      }
+      if (window.GGShell.denyIfReadOnly(!canManageInstitution, (msg) => setStatus(msg, true), readOnlyReason)) return;
+      const next = select.value;
+      const out = await window.GGShell.putJson(window.GGShell.api('/security/capabilities/institution'), {
         token: window.GGShell.getSessionToken(),
-        notificationCode: add.querySelector('.p-code').value,
-        roleCode: add.querySelector('.p-role').value,
-        policyMode: add.querySelector('.p-mode').value,
-        defaultEnabledOverride: add.querySelector('.p-override').value === 'null' ? null : add.querySelector('.p-override').value === 'true'
+        featureCode: capability.featureCode,
+        isEnabled: next === 'auto' ? capability.productEnabled : next === 'true',
+        useProductDefault: next === 'auto'
       });
-      if (!out.ok) return setStatus(out.error || 'Policy save failed', true);
-      setStatus('Policy saved.');
+      if (!out.ok) return setStatus(out.error || 'Failed to save institution override', true);
+      setStatus(next === 'auto' ? `Reset ${capability.featureCode} to software default.` : `Saved override for ${capability.featureCode}.`);
       await loadPage();
     });
 
-    pane.appendChild(add);
-
-    (policies || []).forEach((p) => {
-      const row = document.createElement('section');
-      row.className = 'policy-row';
-      row.innerHTML = `
-        <div class="policy-head">${p.notificationCode} • ${p.roleCode}</div>
-        <div class="policy-form">
-          <select class="p-mode">${optionHtml(POLICY_MODES, p.policyMode)}</select>
-          <select class="p-override">
-            <option value="null" ${policyOverrideValue(p.defaultEnabledOverride) === 'null' ? 'selected' : ''}>Auto</option>
-            <option value="true" ${policyOverrideValue(p.defaultEnabledOverride) === 'true' ? 'selected' : ''}>Default ON</option>
-            <option value="false" ${policyOverrideValue(p.defaultEnabledOverride) === 'false' ? 'selected' : ''}>Default OFF</option>
-          </select>
-          <button type="button" class="p-save">Save</button>
-        </div>
-      `;
-
-      row.querySelector('.p-save').addEventListener('click', async () => {
-        const out = await window.GGShell.putJson(window.GGShell.api('/notifications/institution/policies'), {
-          token: window.GGShell.getSessionToken(),
-          notificationCode: p.notificationCode,
-          roleCode: p.roleCode,
-          policyMode: row.querySelector('.p-mode').value,
-          defaultEnabledOverride: row.querySelector('.p-override').value === 'null' ? null : row.querySelector('.p-override').value === 'true'
-        });
-        if (!out.ok) return setStatus(out.error || 'Policy save failed', true);
-        setStatus('Policy saved.');
-        await loadPage();
-      });
-
-      pane.appendChild(row);
-    });
+    return row;
   }
 
   async function loadPage() {
-    setStatus('Loading institution policies...');
+    setStatus('Loading institution overrides...');
+    pane.innerHTML = '';
     const token = window.GGShell.getSessionToken();
+    const out = await window.GGShell.getJson(window.GGShell.api('/security/capabilities?token=' + encodeURIComponent(token)));
+    if (!out.ok) return setStatus(out.error || 'Failed to load institution capabilities', true);
 
-    const [catalogOut, policyOut] = await Promise.all([
-      window.GGShell.getJson(window.GGShell.api('/notifications/catalog')),
-      window.GGShell.getJson(window.GGShell.api('/notifications/institution/policies?token=' + encodeURIComponent(token)))
-    ]);
+    activeInstitutionId = String(out.institutionId || '');
+    canManageInstitution = Boolean(out.canManageInstitution);
+    const items = Array.isArray(out.capabilities) ? out.capabilities.map(normalizeCapability).filter((item) => item.featureCode) : [];
+    if (!items.length) {
+      pane.innerHTML = '<section class="policy-row"><div class="policy-head">No capability rows found.</div></section>';
+      return setStatus('No capabilities configured.');
+    }
 
-    if (!catalogOut.ok) return setStatus(catalogOut.error || 'Failed to load catalog', true);
-    if (!policyOut.ok) return setStatus(policyOut.error || 'Failed to load policies', true);
-
-    catalog = Array.isArray(catalogOut.catalog) ? catalogOut.catalog : [];
-    renderPolicies(policyOut.policies || [], Boolean(policyOut.canManage));
-    setStatus('Loaded.');
+    items.forEach((capability) => pane.appendChild(renderCapabilityRow(capability)));
+    if (!canManageInstitution) {
+      setStatus(`Read only. ${roleText()} cannot update institution-level overrides for institution ${activeInstitutionId || '-'}.`, true);
+    } else {
+      setStatus(`Loaded for institution ${activeInstitutionId || '-'}.`);
+    }
   }
 
   refreshBtn.addEventListener('click', loadPage);

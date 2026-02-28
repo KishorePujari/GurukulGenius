@@ -9,11 +9,27 @@ import {
   upsertSoftwareNotificationPolicy,
   updateUserNotificationPreferences
 } from '../services/notifications-service.js';
+import { requireModuleAccess } from './_authz.js';
 
 export const notificationsRouter = Router();
 
 notificationsRouter.get('/', (_req, res) => {
   res.json({ ok: true, module: 'notifications', message: 'ready' });
+});
+
+notificationsRouter.get('/status', async (req, res) => {
+  const gate = await requireModuleAccess(req, res, {
+    moduleName: 'notifications',
+    viewAnyOf: ['notifications.view', 'notifications.manage', 'access_control.manage'],
+    manageAnyOf: ['notifications.manage', 'access_control.manage']
+  });
+  if (!gate) return;
+  return res.json({
+    ok: true,
+    module: 'notifications',
+    message: 'ready',
+    canManage: gate.canManage
+  });
 });
 
 const policyModeSchema = z.enum(['INHERIT', 'MANDATORY_ON', 'MANDATORY_OFF', 'USER_CONTROLLED']);

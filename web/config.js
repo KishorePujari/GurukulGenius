@@ -37,7 +37,8 @@
 
   window.GG_CONFIG = {
     API_ROOT: apiRoot,
-    API_V1_ROOT: apiRoot + '/v1'
+    API_V1_ROOT: apiRoot + '/v1',
+    BRAND_PRODUCT_URL: 'https://gurukulgenius.com',
+    BRAND_COMPANY_URL: 'https://evervictus.com'
   };
 })();
-

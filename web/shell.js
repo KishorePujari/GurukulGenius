@@ -6,50 +6,131 @@
   const COMPANY_ROLES = new Set(['COMPANY_CEO', 'COMPANY_ASSOCIATE']);
   const SOFTWARE_ADMIN_ROLES = new Set(['COMPANY_CEO', 'COMPANY_ASSOCIATE']);
   const INSTITUTION_ADMIN_ROLES = new Set(['CHAIRMAN_FOUNDER', 'SUPER_ADMIN', 'CAMPUS_ADMIN']);
+  const HIGH_INSTITUTION_PROFILE_ROLES = new Set(['CHAIRMAN_FOUNDER', 'SUPER_ADMIN']);
+  const POLICY_MODES = ['INHERIT', 'MANDATORY_ON', 'MANDATORY_OFF', 'USER_CONTROLLED'];
 
   const ROLE_DISPLAY_MAP = {
-    SUPER_ADMIN: 'Super Admin',
-    COMPANY_CEO: 'Company CEO',
-    COMPANY_ASSOCIATE: 'Company Associate',
-    CHAIRMAN_FOUNDER: 'Chairman Founder',
-    CAMPUS_ADMIN: 'Campus Admin',
-    PRINCIPAL: 'Principal',
+    PARENT: 'Parent',
     TEACHER: 'Teacher',
+    PRINCIPAL: 'Principal',
+    CAMPUS_ADMIN: 'Campus Admin',
+    COMPANY_ASSOCIATE: 'Company Associate',
+    FEE_COLLECTOR: 'Fee Collector',
+    COMPANY_CEO: 'Company CEO',
+    CHAIRMAN_FOUNDER: 'Chairman Founder',
+    LIBRARIAN: 'Librarian',
+    FRONT_DESK: 'Front Desk',
+    SUPER_ADMIN: 'Super Admin',
+    HOSTEL_WARDEN: 'Hostel Warden',
+    SECURITY: 'Security',
+    DRIVER: 'Driver',
+    ATTENDANT: 'Attendant',
     STUDENT: 'Student',
-    PARENT: 'Parent'
+    USER: 'User',
+    HR_ADMIN: 'HR Admin'
   };
 
-  const el = {
-    message: document.getElementById('message'),
-    activeContextCard: document.getElementById('activeContextCard'),
-    profileSelect: document.getElementById('profileSelect'),
-    refreshContextBtn: document.getElementById('refreshContextBtn'),
-    themeToggleBtn: document.getElementById('themeToggleBtn'),
-    logoutBtn: document.getElementById('logoutBtn'),
-    currentContextChip: document.getElementById('currentContextChip'),
-    sidebarLogoImg: document.getElementById('sidebarLogoImg'),
-    sidebarBrandName: document.getElementById('sidebarBrandName'),
-    waitOverlay: document.getElementById('waitOverlay'),
-    waitTitle: document.getElementById('waitTitle'),
-    waitText: document.getElementById('waitText'),
-    dashShell: document.querySelector('.dash-shell'),
-    dashSidebar: document.querySelector('.dash-sidebar'),
-    navToggleBtn: document.getElementById('navToggleBtn'),
-    navBackdrop: document.getElementById('navBackdrop'),
-    mobileMenuBtn: document.getElementById('mobileMenuBtn'),
-    userAvatarBtn: document.getElementById('userAvatarBtn'),
-    navCompanyConfigBtn: document.getElementById('navCompanyConfigBtn'),
-    navInstitutionConfigBtn: document.getElementById('navInstitutionConfigBtn')
-  };
+  const NAV_ITEMS = [
+    { group: 'Overview', items: [{ key: 'dashboard', href: './dashboard.html', label: 'Home', icon: '<path d="M4 11.5 12 5l8 6.5V20a1 1 0 0 1-1 1h-4.8v-5.3a2.2 2.2 0 0 0-4.4 0V21H5a1 1 0 0 1-1-1z"/>' }] },
+    {
+      group: 'Academics',
+      items: [
+        { key: 'students', href: './students.html', label: 'Students', icon: '<path d="M16 13c2 0 3.5-1.6 3.5-3.5S18 6 16 6s-3.5 1.6-3.5 3.5S14 13 16 13zm-8 0c2 0 3.5-1.6 3.5-3.5S10 6 8 6 4.5 7.6 4.5 9.5 6 13 8 13zm0 2c-2.8 0-5 1.7-5 3.8V21h10v-2.2C13 16.7 10.8 15 8 15zm8 0c-.9 0-1.8.2-2.5.5 1.2.8 2 2 2 3.3V21H21v-2.2c0-2.1-2.2-3.8-5-3.8z"/>' },
+        { key: 'attendance', href: './attendance.html', label: 'Attendance', icon: '<path d="M7 2v2H5a2 2 0 0 0-2 2v13a3 3 0 0 0 3 3h12a3 3 0 0 0 3-3V6a2 2 0 0 0-2-2h-2V2h-2v2H9V2zm11 8H6v9a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1z"/>' },
+        { key: 'timetable_exams', href: './timetable_exams.html', label: 'Timetable & Exams', icon: '<path d="M4 19h16v2H4zM6 17V9h2v8zm5 0V5h2v12zm5 0v-6h2v6z"/>' }
+      ]
+    },
+    {
+      group: 'Finance',
+      items: [
+        { key: 'fees_collections', href: './fees_collections.html', label: 'Fees', icon: '<path d="M3 7.5A2.5 2.5 0 0 1 5.5 5h13A2.5 2.5 0 0 1 21 7.5v9A2.5 2.5 0 0 1 18.5 19h-13A2.5 2.5 0 0 1 3 16.5zm2.5.5v1h13V8zm0 3v5h13v-5z"/>' },
+        {
+          key: 'finance_payroll',
+          label: 'Payroll',
+          icon: '<path d="M3 6a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v12a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3zm3 1v10h12V7zm2 2h8v2H8zm0 4h5v2H8z"/>',
+          children: [
+            { key: 'employee_salary', href: './employee_salary.html', label: 'Employee Salary' },
+            { key: 'salary_settings', href: './salary_settings.html', label: 'Salary Settings' },
+            { key: 'payroll_processing', href: './payroll_processing.html', label: 'Payroll Processing' }
+          ]
+        }
+      ]
+    },
+    {
+      group: 'Operations',
+      items: [
+        { key: 'transport', href: './transport.html', label: 'Transport', icon: '<path d="M5 16a2 2 0 0 1-2-2v-3.5A4.5 4.5 0 0 1 7.5 6h6A4.5 4.5 0 0 1 18 10.5V14a2 2 0 0 1-2 2h-1.5v2H9v-2zm1-2h9v-3.5A2.5 2.5 0 0 0 12.5 8h-6A2.5 2.5 0 0 0 4 10.5V14zM7.5 20a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm8 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z"/>' },
+        { key: 'notifications_communication', href: './notifications_communication.html', label: 'Notifications', icon: '<path d="M12 22a2.5 2.5 0 0 0 2.4-2h-4.8A2.5 2.5 0 0 0 12 22zm7-6V11a7 7 0 1 0-14 0v5L3 18v1h18v-1z"/>' }
+      ]
+    },
+    {
+      group: 'Admin',
+      items: [
+        {
+          key: 'access_control',
+          label: 'Access Control',
+          icon: '<path d="M12 2 4 6v6c0 5.2 3.4 9.9 8 11 4.6-1.1 8-5.8 8-11V6zm0 3.1L18 7.2V12c0 4.2-2.6 8.1-6 9.2-3.4-1.1-6-5-6-9.2V7.2zM11 10h2v6h-2zm0 7h2v2h-2z"/>',
+          roleClass: 'admin-access-only',
+          children: [
+            { key: 'company_config', href: './company_config.html', label: 'Software Capabilities', roleClass: 'company-admin-only', id: 'navCompanyConfigBtn' },
+            { key: 'institution_config', href: './institution_config.html', label: 'Institution Overrides', roleClass: 'institution-capability-only', id: 'navInstitutionConfigBtn' },
+            { key: 'rbac_matrix', href: './rbac_matrix.html', label: 'Role Access (RBAC)', roleClass: 'admin-access-only' },
+            { key: 'user_access_overrides', href: './user_access_overrides.html', label: 'User Overrides', roleClass: 'admin-access-only' },
+            { key: 'access_debug', href: './access_debug.html', label: 'Access Debug', roleClass: 'admin-access-only' }
+          ]
+        },
+        { key: 'institution_management', href: './institution_management.html', label: 'Institution Mgmt', roleClass: 'company-admin-only', icon: '<path d="M4 4h16v16H4zm3 3v2h10V7zm0 4v2h10v-2zm0 4v2h6v-2z"/>' },
+        { key: 'campus_management', href: './campus_management.html', label: 'Campus Mgmt', roleClass: 'campus-profile-only', icon: '<path d="M3 19h18v2H3zm2-2V8l4-3 4 3v9H5zm10 0v-6l3-2 3 2v6z"/>' }
+      ]
+    },
+    { group: 'Personal', items: [{ key: 'personal_settings', href: './personal_settings.html', label: 'Personal Settings', icon: '<path d="M12 12a5 5 0 1 0-5-5 5 5 0 0 0 5 5zm0 2c-4.3 0-8 2.1-8 4.5V21h16v-2.5c0-2.4-3.7-4.5-8-4.5z"/>' }] }
+  ];
 
-  let state = {
+  let el = {};
+
+  function collectElements() {
+    el = {
+      message: document.getElementById('message'),
+      activeContextCard: document.getElementById('activeContextCard'),
+      profileSelect: document.getElementById('profileSelect'),
+      refreshContextBtn: document.getElementById('refreshContextBtn'),
+      themeToggleBtn: document.getElementById('themeToggleBtn'),
+      logoutBtn: document.getElementById('logoutBtn'),
+      sidebarLogoImg: document.getElementById('sidebarLogoImg'),
+      sidebarBrandName: document.getElementById('sidebarBrandName'),
+      waitOverlay: document.getElementById('waitOverlay'),
+      waitTitle: document.getElementById('waitTitle'),
+      waitText: document.getElementById('waitText'),
+      dashShell: document.querySelector('.dash-shell'),
+      dashSidebar: document.querySelector('.dash-sidebar'),
+      navToggleBtn: document.getElementById('navToggleBtn'),
+      navBackdrop: document.getElementById('navBackdrop'),
+      mobileMenuBtn: document.getElementById('mobileMenuBtn'),
+      userAvatarBtn: document.getElementById('userAvatarBtn'),
+      navCompanyConfigBtn: document.getElementById('navCompanyConfigBtn'),
+      navInstitutionConfigBtn: document.getElementById('navInstitutionConfigBtn'),
+      botNudge: document.getElementById('botNudge'),
+      botNudgeTryBtn: document.getElementById('botNudgeTryBtn'),
+      botNudgeCloseBtn: document.getElementById('botNudgeCloseBtn'),
+      botLauncher: document.getElementById('botLauncher'),
+      botPanel: document.getElementById('botPanel'),
+      botCloseBtn: document.getElementById('botCloseBtn'),
+      botMessages: document.getElementById('botMessages'),
+      botForm: document.getElementById('botForm'),
+      botInput: document.getElementById('botInput')
+    };
+  }
+
+  const state = {
     sessionToken: '',
     navPinned: false,
     suppressSelectChange: false,
     navOpen: false,
+    navSections: {},
     theme: 'light',
     activeProfile: null,
-    profiles: []
+    profiles: [],
+    bound: false
   };
 
   function api(path) {
@@ -77,10 +158,224 @@
     return String(state.activeProfile?.roleCode || '').trim().toUpperCase();
   }
 
+  function iconSvg(path) {
+    return `<svg class="nav-ico" viewBox="0 0 24 24">${path}</svg>`;
+  }
+
+  function hasActiveChild(item, activeNavKey) {
+    if (!Array.isArray(item?.children)) return false;
+    return item.children.some((child) => String(child.key || '') === String(activeNavKey || ''));
+  }
+
+  function readNavSections() {
+    try {
+      const parsed = JSON.parse(localStorage.getItem('gg_nav_sections') || '{}');
+      if (!parsed || typeof parsed !== 'object') return {};
+      return parsed;
+    } catch (_err) {
+      return {};
+    }
+  }
+
+  function saveNavSections() {
+    try {
+      localStorage.setItem('gg_nav_sections', JSON.stringify(state.navSections || {}));
+    } catch (_err) {
+      // ignore
+    }
+  }
+
+  function renderNav(activeNavKey) {
+    return NAV_ITEMS.map((group) => {
+      const links = group.items.map((item) => {
+        if (Array.isArray(item.children) && item.children.length) {
+          const parentKey = String(item.key || '');
+          const parentActive = hasActiveChild(item, activeNavKey);
+          const persisted = Object.prototype.hasOwnProperty.call(state.navSections, parentKey)
+            ? Boolean(state.navSections[parentKey])
+            : null;
+          const isOpen = parentActive || persisted === true;
+          const parentClasses = ['nav-parent'];
+          if (isOpen) parentClasses.push('open');
+          if (item.roleClass) parentClasses.push(item.roleClass);
+
+          const childLinks = item.children.map((child) => {
+            const classes = ['dash-nav-btn', 'dash-sub-nav-btn'];
+            if (child.roleClass) classes.push(child.roleClass);
+            if (child.key === activeNavKey) classes.push('active');
+            const idAttr = child.id ? ` id="${child.id}"` : '';
+            return `<a${idAttr} href="${child.href}" class="${classes.join(' ')}" title="${child.label}" data-parent-key="${parentKey}"><span class="sub-dot"></span><span class="nav-label">${child.label}</span></a>`;
+          }).join('');
+
+          return `
+            <div class="${parentClasses.join(' ')}" data-nav-parent="${parentKey}">
+              <button type="button" class="dash-nav-btn dash-nav-parent-btn ${parentActive ? 'active' : ''}" title="${item.label}" aria-expanded="${isOpen ? 'true' : 'false'}">
+                ${iconSvg(item.icon)}
+                <span class="nav-label">${item.label}</span>
+                <span class="nav-caret">⌄</span>
+              </button>
+              <div class="dash-sub-nav">${childLinks}</div>
+            </div>
+          `;
+        }
+
+        const classes = ['dash-nav-btn'];
+        if (item.roleClass) classes.push(item.roleClass);
+        if (item.key === activeNavKey) classes.push('active');
+        const idAttr = item.id ? ` id="${item.id}"` : '';
+        return `<a${idAttr} href="${item.href}" class="${classes.join(' ')}" title="${item.label}">${iconSvg(item.icon)}<span class="nav-label">${item.label}</span></a>`;
+      }).join('');
+      return `<p class="nav-group-title">${group.group}</p>${links}`;
+    }).join('');
+  }
+
+  const templates = {
+    placeholderCard(title, desc) {
+      return `<article class="dash-card"><div class="dash-card-head"><h3>${title}</h3></div><p class="msg">${desc}</p></article>`;
+    },
+    policyCard(opts) {
+      return `
+        <article class="dash-card">
+          <div class="dash-card-head"><h3>${opts.heading}</h3><button id="${opts.refreshId}" type="button" class="pill">Refresh</button></div>
+          <p id="${opts.statusId}" class="msg"></p>
+          <div id="${opts.paneId}" class="notification-list"></div>
+        </article>
+      `;
+    },
+    personalPreferencesCard() {
+      return `
+        <article class="dash-card">
+          <div class="dash-card-head"><h3>My Notification Preferences</h3><div><button id="personalPrefsRefreshBtn" type="button" class="pill">Refresh</button><button id="personalPrefsSaveBtn" type="button" class="pill">Save</button></div></div>
+          <p id="personalStatus" class="msg"></p>
+          <div id="personalPreferencesPane" class="notification-list"></div>
+        </article>
+      `;
+    },
+    changePasswordCard() {
+      return `
+        <article class="dash-card">
+          <div class="dash-card-head"><h3>Change Password</h3></div>
+          <form id="personalPasswordForm" class="password-form">
+            <label>Current Password<input id="personalCurrentPasswordInput" type="password" autocomplete="current-password" /></label>
+            <label>New Password<input id="personalNewPasswordInput" type="password" autocomplete="new-password" /></label>
+            <label>Confirm New Password<input id="personalConfirmPasswordInput" type="password" autocomplete="new-password" /></label>
+            <button type="submit">Change Password</button>
+          </form>
+        </article>
+      `;
+    },
+    adminTableCard(opts) {
+      return `
+        <article class="dash-card">
+          <div class="dash-card-head"><h3>${opts.heading}</h3><button id="${opts.addBtnId}" type="button" class="pill">${opts.addBtnLabel}</button></div>
+          <div class="admin-filters">${opts.filtersHtml}</div>
+          <p id="${opts.pageMetaId}" class="msg"></p>
+          <div class="table-wrap"><table class="entity-table"><thead>${opts.tableHeadHtml}</thead><tbody id="${opts.tableBodyId}"></tbody></table></div>
+          <p id="${opts.statusId}" class="msg"></p>
+        </article>
+      `;
+    },
+    adminModal(opts) {
+      return `
+        <div id="${opts.id}" class="admin-modal hidden">
+          <section class="admin-modal-card dash-card">
+            <div class="dash-card-head"><h3 id="${opts.titleId}">${opts.title}</h3></div>
+            ${opts.bodyHtml}
+            <div class="admin-actions"><button id="${opts.saveBtnId}" type="button" class="pill">Save</button><button id="${opts.closeBtnId}" type="button" class="pill">Close</button></div>
+          </section>
+        </div>
+      `;
+    }
+  };
+
+  function mountPage(options) {
+    const title = String(options?.title || 'Dashboard');
+    const activeNav = String(options?.activeNav || 'dashboard');
+    const contentHtml = String(options?.contentHtml || '');
+    const includeContextPanel = options?.includeContextPanel !== false;
+    state.navSections = readNavSections();
+
+    document.body.className = 'dashboard-page';
+    document.body.innerHTML = `
+      <main class="dash-shell">
+        <aside class="dash-sidebar">
+          <div class="dash-brand-meta"><div class="dash-logo"><img id="sidebarLogoImg" src="./assets/brand/logo-mark-64.png" alt="Organization logo" /></div><p id="sidebarBrandName" class="dash-brand-name">Gurukul Genius</p></div>
+          <button id="navToggleBtn" class="nav-toggle-btn" type="button" aria-pressed="false" title="Pin sidebar">⟷</button>
+          <nav class="dash-nav">${renderNav(activeNav)}</nav>
+        </aside>
+
+        <div class="dash-top-strip">
+          <div class="dash-top-left">
+            <button id="mobileMenuBtn" type="button" class="icon-action mobile-only" title="Menu"><svg viewBox="0 0 24 24"><path d="M4 7h16v2H4zm0 5h16v2H4zm0 5h16v2H4z"/></svg><span>Menu</span></button>
+          </div>
+          <div class="dash-top-actions" role="toolbar" aria-label="Page actions">
+            <select id="profileSelect" class="profile-combo hidden" aria-label="Switch role or kid profile"></select>
+            <button id="refreshContextBtn" type="button" class="icon-action" title="Refresh"><svg viewBox="0 0 24 24"><path d="M12 5a7 7 0 1 1-6.4 9.8h2.2A5 5 0 1 0 12 7h-1.7l2.7-2.7L15.7 7z"/></svg><span>Refresh</span></button>
+            <button id="themeToggleBtn" type="button" class="icon-action" title="Theme"><svg viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a1 1 0 0 1 .9 1.5 7 7 0 0 0 7.4 10.1 1 1 0 0 1 1.5.8z"/></svg><span>Dark</span></button>
+            <button id="logoutBtn" type="button" class="icon-action" title="Logout"><svg viewBox="0 0 24 24"><path d="M10 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5v-2H5V6h5zm6.6 3.4L15.2 8.8 17.4 11H8v2h9.4l-2.2 2.2 1.4 1.4L21.2 12z"/></svg><span>Logout</span></button>
+            <button id="userAvatarBtn" class="user-avatar" type="button" aria-label="User profile"><img src="./assets/brand/logo-mark-64.png" alt="User profile" /></button>
+          </div>
+        </div>
+
+        <section class="dash-main">
+          <header class="dash-topbar">
+            <h1 class="dash-top-title">${title}</h1>
+          </header>
+
+          <section class="dash-grid" style="grid-template-columns:1fr;">
+            ${contentHtml}
+            ${includeContextPanel ? '<section id="contextPanel" class="dash-card context-panel"><div class="dash-card-head"><h3>Active Context</h3><span class="pill">Live</span></div><div id="activeContextCard" class="context-card"></div></section>' : '<div id="activeContextCard" class="hidden"></div>'}
+            <p id="message" class="msg"></p>
+          </section>
+        </section>
+      </main>
+      <div class="powered-footer">Engineered by <a href="${(window.GG_CONFIG && window.GG_CONFIG.BRAND_PRODUCT_URL) || '#'}" target="_blank" rel="noopener noreferrer">Gurukul Genius</a> • <a href="${(window.GG_CONFIG && window.GG_CONFIG.BRAND_COMPANY_URL) || '#'}" target="_blank" rel="noopener noreferrer">EverVictus</a></div>
+      <div id="botNudge" class="bot-nudge hidden" role="status" aria-live="polite">
+        <span>Need help? Try GURU Assistant</span>
+        <button id="botNudgeTryBtn" type="button">Try GURU</button>
+        <button id="botNudgeCloseBtn" type="button" aria-label="Dismiss">×</button>
+      </div>
+      <button id="botLauncher" class="bot-launcher" type="button" aria-label="Open Guru Bot">
+        <img src="./assets/brand/guru-bot-icon.svg" alt="Guru Bot" />
+      </button>
+      <section id="botPanel" class="bot-panel hidden" aria-live="polite">
+        <header>
+          <strong>Guru Bot</strong>
+          <button id="botCloseBtn" type="button" aria-label="Close bot">×</button>
+        </header>
+        <div id="botMessages" class="bot-messages"></div>
+        <form id="botForm" class="bot-form">
+          <input id="botInput" type="text" placeholder="Ask about attendance, fees, transport..." autocomplete="off" />
+          <button type="submit">Send</button>
+        </form>
+      </section>
+      <div id="navBackdrop" class="nav-backdrop hidden"></div>
+      <div id="waitOverlay" class="wait-overlay hidden" aria-live="polite" aria-busy="true"><div class="wait-card"><div class="orbit"><span></span><span></span><span></span></div><h3 id="waitTitle">Please wait</h3><p id="waitText">Processing your request...</p></div></div>
+    `;
+
+    collectElements();
+  }
+
   function setMessage(msg, isError) {
     if (!el.message) return;
     el.message.textContent = String(msg || '');
     el.message.style.color = isError ? '#b42318' : '#0f2f93';
+  }
+
+  function applyReadOnlyState(element, isReadOnly, reason) {
+    if (!element) return;
+    const readOnly = Boolean(isReadOnly);
+    const message = String(reason || 'View-only access. You cannot modify this.');
+    if ('disabled' in element) element.disabled = readOnly;
+    element.classList.toggle('readonly-dither', readOnly);
+    element.setAttribute('aria-disabled', readOnly ? 'true' : 'false');
+    if (readOnly) element.setAttribute('title', message);
+  }
+
+  function denyIfReadOnly(isReadOnly, onDeny, reason) {
+    if (!isReadOnly) return false;
+    if (typeof onDeny === 'function') onDeny(String(reason || 'View-only access. You cannot modify this.'));
+    return true;
   }
 
   function setBusy(isBusy, title, text) {
@@ -147,6 +442,31 @@
     }
   }
 
+  function hexToRgba(input, alpha) {
+    const value = String(input || '').trim().replace('#', '');
+    if (!/^[0-9a-fA-F]{6}$/.test(value)) return '';
+    const r = parseInt(value.slice(0, 2), 16);
+    const g = parseInt(value.slice(2, 4), 16);
+    const b = parseInt(value.slice(4, 6), 16);
+    const a = Math.max(0, Math.min(1, Number(alpha)));
+    return `rgba(${r}, ${g}, ${b}, ${a})`;
+  }
+
+  function clearInstitutionThemeTokens() {
+    const keys = [
+      '--gg-icon-default',
+      '--gg-icon-muted',
+      '--gg-icon-border',
+      '--gg-icon-bg',
+      '--gg-icon-hover-bg',
+      '--gg-icon-active',
+      '--gg-icon-active-bg',
+      '--gg-icon-active-border',
+      '--gg-icon-sub-dot'
+    ];
+    keys.forEach((key) => document.body.style.removeProperty(key));
+  }
+
   function applyBranding(activeProfile) {
     if (!el.sidebarBrandName || !el.sidebarLogoImg) return;
 
@@ -170,11 +490,57 @@
     el.sidebarBrandName.title = brandName;
     el.sidebarLogoImg.src = brandLogo;
     el.sidebarLogoImg.alt = `${brandName} logo`;
+
+    if (isCompanyRole) {
+      clearInstitutionThemeTokens();
+      return;
+    }
+
+    const primary = String(branded.primaryColor || '').trim();
+    const secondary = String(branded.secondaryColor || '').trim();
+    const accent = String(branded.accentColor || '').trim();
+    if (!primary && !secondary && !accent) {
+      clearInstitutionThemeTokens();
+      return;
+    }
+
+    const activeColor = primary || accent || '#1565c0';
+    const dotColor = secondary || primary || '#1e88e5';
+    const defaultColor = accent || primary || '#355164';
+    const borderColor = hexToRgba(activeColor, 0.28) || '#d6e3f2';
+    const bgColor = hexToRgba(activeColor, 0.08) || '#f8fbff';
+    const hoverBg = hexToRgba(activeColor, 0.14) || '#eef6ff';
+    const activeBg = hexToRgba(activeColor, 0.18) || '#e9f0ff';
+
+    document.body.style.setProperty('--gg-icon-default', defaultColor);
+    document.body.style.setProperty('--gg-icon-muted', dotColor);
+    document.body.style.setProperty('--gg-icon-border', borderColor);
+    document.body.style.setProperty('--gg-icon-bg', bgColor);
+    document.body.style.setProperty('--gg-icon-hover-bg', hoverBg);
+    document.body.style.setProperty('--gg-icon-active', activeColor);
+    document.body.style.setProperty('--gg-icon-active-bg', activeBg);
+    document.body.style.setProperty('--gg-icon-active-border', borderColor);
+    document.body.style.setProperty('--gg-icon-sub-dot', dotColor);
   }
 
   function applyRoleGatedNav() {
-    if (el.navCompanyConfigBtn) el.navCompanyConfigBtn.classList.toggle('hidden', !SOFTWARE_ADMIN_ROLES.has(currentRoleCode()));
-    if (el.navInstitutionConfigBtn) el.navInstitutionConfigBtn.classList.toggle('hidden', !INSTITUTION_ADMIN_ROLES.has(currentRoleCode()));
+    const role = currentRoleCode();
+    const showCompany = SOFTWARE_ADMIN_ROLES.has(role);
+    const showInstitution = INSTITUTION_ADMIN_ROLES.has(role);
+    const showInstitutionCapability = showCompany || role === 'CHAIRMAN_FOUNDER' || role === 'SUPER_ADMIN';
+    const showCampusProfile = showCompany || HIGH_INSTITUTION_PROFILE_ROLES.has(role);
+    const showAdminAccess = showCompany || showInstitution;
+    if (el.navCompanyConfigBtn) el.navCompanyConfigBtn.classList.toggle('hidden', !showCompany);
+    if (el.navInstitutionConfigBtn) el.navInstitutionConfigBtn.classList.toggle('hidden', !showInstitutionCapability);
+    document.querySelectorAll('.company-admin-only').forEach((node) => node.classList.toggle('hidden', !showCompany));
+    document.querySelectorAll('.institution-admin-only').forEach((node) => node.classList.toggle('hidden', !showInstitution));
+    document.querySelectorAll('.institution-capability-only').forEach((node) => node.classList.toggle('hidden', !showInstitutionCapability));
+    document.querySelectorAll('.campus-profile-only').forEach((node) => node.classList.toggle('hidden', !showCampusProfile));
+    document.querySelectorAll('.admin-access-only').forEach((node) => node.classList.toggle('hidden', !showAdminAccess));
+    document.querySelectorAll('.nav-parent').forEach((parent) => {
+      const visibleChildCount = parent.querySelectorAll('.dash-sub-nav .dash-nav-btn:not(.hidden)').length;
+      parent.classList.toggle('hidden', visibleChildCount === 0);
+    });
   }
 
   function renderContext(activeProfile, profiles) {
@@ -182,19 +548,15 @@
     state.profiles = Array.isArray(profiles) ? profiles : [];
 
     const campusLabel = activeProfile?.campusName || activeProfile?.campusId || '-';
-    const tenantLabel = activeProfile?.tenantName || activeProfile?.tenantId || '-';
     const roleDisplay = roleLabel(activeProfile);
 
     if (el.activeContextCard) {
+      const tenantLabel = activeProfile?.tenantName || activeProfile?.tenantId || '-';
       el.activeContextCard.innerHTML = `
         <strong>${activeProfile?.name || '-'} (${roleDisplay})</strong>
         <div class="context-meta">Institution: ${tenantLabel}</div>
         <div class="context-meta">Campus: ${campusLabel}</div>
       `;
-    }
-
-    if (el.currentContextChip) {
-      el.currentContextChip.textContent = `${roleDisplay} • ${campusLabel}`;
     }
 
     applyBranding(activeProfile);
@@ -216,7 +578,7 @@
       const opt = document.createElement('option');
       opt.value = p.profileId;
       const campus = p.campusName || p.campusId || '-';
-      opt.textContent = `${roleLabel(p)} • ${campus} • ${p.name}`;
+      opt.textContent = `${roleLabel(p)} • ${campus}`;
       if (p.profileId === activeProfile.profileId) opt.selected = true;
       el.profileSelect.appendChild(opt);
     });
@@ -262,7 +624,7 @@
     state.navPinned = Boolean(next);
     if (el.navToggleBtn) {
       el.navToggleBtn.setAttribute('aria-pressed', state.navPinned ? 'true' : 'false');
-      el.navToggleBtn.title = state.navPinned ? 'Unpin sidebar' : 'Pin sidebar';
+      el.navToggleBtn.title = state.navPinned ? 'Collapse sidebar' : 'Expand sidebar';
     }
     if (window.innerWidth > 760) setNavOpen(state.navPinned);
     try {
@@ -277,9 +639,48 @@
     if (el.dashShell) el.dashShell.classList.toggle('nav-open', state.navOpen);
     const showBackdrop = state.navOpen && window.innerWidth <= 760;
     if (el.navBackdrop) el.navBackdrop.classList.toggle('hidden', !showBackdrop);
+    if (el.navToggleBtn && window.innerWidth <= 760) {
+      el.navToggleBtn.setAttribute('aria-pressed', state.navOpen ? 'true' : 'false');
+      el.navToggleBtn.title = state.navOpen ? 'Close menu' : 'Open menu';
+    }
+  }
+
+  function addBotMessage(text, type) {
+    if (!el.botMessages) return;
+    const item = document.createElement('div');
+    item.className = `bot-msg ${type}`;
+    item.textContent = String(text || '');
+    el.botMessages.appendChild(item);
+    el.botMessages.scrollTop = el.botMessages.scrollHeight;
+  }
+
+  function handleBotQuestion(text) {
+    const q = String(text || '').toLowerCase();
+    if (q.includes('attendance')) return 'Attendance module is available under Academics > Attendance.';
+    if (q.includes('fee')) return 'Fees overview is under Finance > Fees.';
+    if (q.includes('transport')) return 'Transport alerts and routes are under Operations > Transport.';
+    if (q.includes('profile') || q.includes('role')) return 'Use the profile combo in the top-right strip to switch role or profile.';
+    return 'I can help with attendance, fees, transport and role-based navigation.';
+  }
+
+  function openBot() {
+    el.botPanel?.classList.remove('hidden');
+    el.botLauncher?.classList.remove('bot-pulse');
+    el.botNudge?.classList.add('hidden');
+    if (!el.botMessages?.children.length) {
+      addBotMessage('Hi, I can help with attendance, fee and transport queries.', 'bot');
+    }
+  }
+
+  function showBotAttentionNudge() {
+    el.botLauncher?.classList.add('bot-pulse');
+    el.botNudge?.classList.remove('hidden');
   }
 
   function bindBaseEvents() {
+    if (state.bound) return;
+    state.bound = true;
+
     if (el.refreshContextBtn) {
       el.refreshContextBtn.addEventListener('click', async () => {
         setBusy(true, 'Refreshing context', 'Syncing latest profile mapping...');
@@ -345,7 +746,38 @@
     }
 
     if (el.mobileMenuBtn) el.mobileMenuBtn.addEventListener('click', () => setNavOpen(!state.navOpen));
+    document.querySelectorAll('.dash-nav-parent-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const parent = btn.closest('.nav-parent');
+        const key = String(parent?.getAttribute('data-nav-parent') || '').trim();
+        if (!key) return;
+        const next = !parent.classList.contains('open');
+        parent.classList.toggle('open', next);
+        btn.setAttribute('aria-expanded', next ? 'true' : 'false');
+        state.navSections[key] = next;
+        saveNavSections();
+      });
+    });
     if (el.navBackdrop) el.navBackdrop.addEventListener('click', () => setNavOpen(false));
+    if (el.botLauncher) el.botLauncher.addEventListener('click', openBot);
+    if (el.botCloseBtn) el.botCloseBtn.addEventListener('click', () => el.botPanel?.classList.add('hidden'));
+    if (el.botNudgeTryBtn) el.botNudgeTryBtn.addEventListener('click', openBot);
+    if (el.botNudgeCloseBtn) {
+      el.botNudgeCloseBtn.addEventListener('click', () => {
+        el.botNudge?.classList.add('hidden');
+        el.botLauncher?.classList.remove('bot-pulse');
+      });
+    }
+    if (el.botForm && el.botInput) {
+      el.botForm.addEventListener('submit', (event) => {
+        event.preventDefault();
+        const text = String(el.botInput?.value || '').trim();
+        if (!text) return;
+        addBotMessage(text, 'user');
+        el.botInput.value = '';
+        setTimeout(() => addBotMessage(handleBotQuestion(text), 'bot'), 120);
+      });
+    }
 
     if (el.dashSidebar) {
       el.dashSidebar.addEventListener('mouseenter', () => {
@@ -364,7 +796,9 @@
   }
 
   async function boot() {
+    collectElements();
     setTheme(readThemePreference());
+    state.navSections = readNavSections();
     try {
       setNavPinned(localStorage.getItem('gg_nav_pinned') === '1');
     } catch (_err) {
@@ -378,6 +812,7 @@
     setBusy(true, 'Loading', 'Preparing your context...');
     try {
       await loadContext();
+      showBotAttentionNudge();
     } finally {
       setBusy(false);
     }
@@ -396,8 +831,12 @@
     setMessage,
     setBusy,
     boot,
+    mountPage,
+    templates,
     toRoleDisplayName,
     roleLabel,
-    policyModes: POLICY_MODES
+    policyModes: POLICY_MODES,
+    applyReadOnlyState,
+    denyIfReadOnly
   };
 })();

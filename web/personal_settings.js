@@ -1,5 +1,10 @@
 (function () {
   'use strict';
+  window.GGShell.mountPage({
+    title: 'Personal Settings',
+    activeNav: 'personal_settings',
+    contentHtml: window.GGShell.templates.personalPreferencesCard() + window.GGShell.templates.changePasswordCard()
+  });
 
   const pane = document.getElementById('personalPreferencesPane');
   const statusEl = document.getElementById('personalStatus');

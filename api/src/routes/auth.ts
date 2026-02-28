@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { changePassword, getAuthContext, loginWithPassword, requestLoginOtp, selectActiveProfile, verifyLoginOtp } from '../services/auth-service.js';
+import { changePassword, getAuthContext, listActiveRoles, loginWithPassword, requestLoginOtp, selectActiveProfile, verifyLoginOtp } from '../services/auth-service.js';
+import { getEffectiveAccessSnapshot } from '../services/tenant-access-service.js';
 
 export const authRouter = Router();
 
@@ -79,6 +80,31 @@ authRouter.get('/me/context', async (req, res) => {
 
   const out = await getAuthContext({ token });
   if (!out.ok) return res.status(401).json(out);
+  return res.json(out);
+});
+
+authRouter.get('/roles', async (req, res) => {
+  const authHeader = String(req.headers.authorization || '').trim();
+  const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  const token = bearer || String(req.query.token || '').trim();
+  if (!token) return res.status(400).json({ ok: false, error: 'Token is required' });
+
+  const out = await listActiveRoles({ token });
+  if (!out.ok) return res.status(401).json(out);
+  return res.json(out);
+});
+
+authRouter.get('/me/effective-access', async (req, res) => {
+  const authHeader = String(req.headers.authorization || '').trim();
+  const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  const token = bearer || String(req.query.token || '').trim();
+  if (!token) return res.status(400).json({ ok: false, error: 'Token is required' });
+
+  const out = await getEffectiveAccessSnapshot({ token });
+  if (!out.ok) {
+    const status = String(out.error || '').toLowerCase().includes('allowed') ? 403 : 401;
+    return res.status(status).json(out);
+  }
   return res.json(out);
 });
 

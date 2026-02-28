@@ -10,6 +10,7 @@ type SessionResult = {
 type ProfileView = {
   profileId: string;
   roleCode: string;
+  roleName?: string;
   roleCodes: string[];
   tenantId: string;
   tenantName?: string;
@@ -38,7 +39,20 @@ async function fetchProfiles(accountId: string): Promise<ProfileView[]> {
        p.campus_id,
        c.name AS campus_name,
        COALESCE(
-         array_remove(array_agg(DISTINCT r.role_code), NULL),
+         MAX(CASE WHEN pr.is_primary THEN r.role_code END),
+         MIN(r.role_code),
+         'USER'
+       ) AS primary_role_code,
+       COALESCE(
+         MAX(CASE WHEN pr.is_primary THEN r.role_name END),
+         MIN(r.role_name),
+         'User'
+       ) AS primary_role_name,
+       COALESCE(
+         array_remove(
+           array_agg(DISTINCT r.role_code ORDER BY r.role_code),
+           NULL
+         ),
          ARRAY[]::TEXT[]
        ) AS role_codes
      FROM auth_profiles p
@@ -61,7 +75,8 @@ async function fetchProfiles(accountId: string): Promise<ProfileView[]> {
     const roleCodes = Array.isArray(row.role_codes) ? row.role_codes : [];
     return {
       profileId: String(row.profile_id),
-      roleCode: String(roleCodes[0] || 'USER'),
+      roleCode: String(row.primary_role_code || roleCodes[0] || 'USER'),
+      roleName: String(row.primary_role_name || ''),
       roleCodes,
       tenantId: String(row.institution_id),
       tenantName: String(row.institution_name || ''),
@@ -377,4 +392,33 @@ export async function changePassword(input: {
   });
 
   return { ok: true };
+}
+
+export async function listActiveRoles(input: {
+  token: string;
+}): Promise<
+  | { ok: true; roles: Array<{ roleCode: string; roleName: string; roleScope: string }> }
+  | { ok: false; error: string }
+> {
+  const token = String(input.token || '').trim();
+  if (!token) return { ok: false, error: 'Token is required' };
+
+  const session = await resolveSession(token);
+  if (!session) return { ok: false, error: 'Session expired' };
+
+  const result = await db.query(
+    `SELECT role_code, role_name, role_scope
+     FROM roles
+     WHERE is_active = TRUE
+     ORDER BY role_name ASC, role_code ASC`
+  );
+
+  return {
+    ok: true,
+    roles: result.rows.map((row: any) => ({
+      roleCode: String(row.role_code || ''),
+      roleName: String(row.role_name || row.role_code || ''),
+      roleScope: String(row.role_scope || '')
+    }))
+  };
 }
