@@ -43,13 +43,19 @@
     {
       group: 'Finance',
       items: [
-        { key: 'fees_collections', href: './fees_collections.html', label: 'Fees', icon: '<path d="M3 7.5A2.5 2.5 0 0 1 5.5 5h13A2.5 2.5 0 0 1 21 7.5v9A2.5 2.5 0 0 1 18.5 19h-13A2.5 2.5 0 0 1 3 16.5zm2.5.5v1h13V8zm0 3v5h13v-5z"/>' },
+        { key: 'fees_collections', href: './fees_collections.html', label: 'Fees', icon: '<path d="M3 7.5A2.5 2.5 0 0 1 5.5 5h13A2.5 2.5 0 0 1 21 7.5v9A2.5 2.5 0 0 1 18.5 19h-13A2.5 2.5 0 0 1 3 16.5zm2.5.5v1h13V8zm0 3v5h13v-5z"/>' }
+      ]
+    },
+    {
+      group: 'HR',
+      items: [
+        { key: 'hr_settings', href: './hr_settings.html', label: 'HR Settings', icon: '<path d="M12 2a2 2 0 0 1 2 2v1.2a7.1 7.1 0 0 1 1.8.8l.9-.9a2 2 0 1 1 2.8 2.8l-.9.9a7.1 7.1 0 0 1 .8 1.8H21a2 2 0 1 1 0 4h-1.2a7.1 7.1 0 0 1-.8 1.8l.9.9a2 2 0 1 1-2.8 2.8l-.9-.9a7.1 7.1 0 0 1-1.8.8V22a2 2 0 1 1-4 0v-1.2a7.1 7.1 0 0 1-1.8-.8l-.9.9a2 2 0 1 1-2.8-2.8l.9-.9a7.1 7.1 0 0 1-.8-1.8H3a2 2 0 1 1 0-4h1.2a7.1 7.1 0 0 1 .8-1.8l-.9-.9a2 2 0 1 1 2.8-2.8l.9.9a7.1 7.1 0 0 1 1.8-.8V4a2 2 0 0 1 2-2zm0 6a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/>' },
+        { key: 'employee_salary', href: './employee_salary.html', label: 'Staff Management', icon: '<path d="M16 13c2 0 3.5-1.6 3.5-3.5S18 6 16 6s-3.5 1.6-3.5 3.5S14 13 16 13zm-8 0c2 0 3.5-1.6 3.5-3.5S10 6 8 6 4.5 7.6 4.5 9.5 6 13 8 13zm0 2c-2.8 0-5 1.7-5 3.8V21h10v-2.2C13 16.7 10.8 15 8 15zm8 0c-.9 0-1.8.2-2.5.5 1.2.8 2 2 2 3.3V21H21v-2.2c0-2.1-2.2-3.8-5-3.8z"/>' },
         {
           key: 'finance_payroll',
           label: 'Payroll',
           icon: '<path d="M3 6a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v12a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3zm3 1v10h12V7zm2 2h8v2H8zm0 4h5v2H8z"/>',
           children: [
-            { key: 'employee_salary', href: './employee_salary.html', label: 'Employee Salary' },
             { key: 'salary_settings', href: './salary_settings.html', label: 'Salary Settings' },
             { key: 'payroll_processing', href: './payroll_processing.html', label: 'Payroll Processing' }
           ]
@@ -89,6 +95,7 @@
             { key: 'countries_master', href: './countries_master.html', label: 'Countries', roleClass: 'company-admin-only' },
             { key: 'states_master', href: './states_master.html', label: 'States', roleClass: 'company-admin-only' },
             { key: 'courses_master', href: './courses_master.html', label: 'Courses', roleClass: 'admin-access-only' },
+            { key: 'academic_years_master', href: './academic_years_master.html', label: 'Academic Years', roleClass: 'admin-access-only' },
             { key: 'subjects_master', href: './subjects_master.html', label: 'Subjects', roleClass: 'admin-access-only' },
             { key: 'qualifications_master', href: './qualifications_master.html', label: 'Qualifications', roleClass: 'admin-access-only' },
             { key: 'departments_master', href: './departments_master.html', label: 'Departments', roleClass: 'company-admin-only' },
@@ -284,7 +291,7 @@
     adminTableCard(opts) {
       return `
         <article class="dash-card">
-          <div class="dash-card-head"><h3>${opts.heading}</h3><button id="${opts.addBtnId}" type="button" class="pill">${opts.addBtnLabel}</button></div>
+          <div class="dash-card-head"><h3>${opts.heading}</h3><button id="${opts.addBtnId}" type="button" class="pill cta-create-inst"><span class="cta-create-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M11 5h2v14h-2zM5 11h14v2H5z"/></svg></span><span>${opts.addBtnLabel}</span><span class="cta-create-sheen" aria-hidden="true"></span></button></div>
           <div class="admin-filters">${opts.filtersHtml}</div>
           <p id="${opts.pageMetaId}" class="msg"></p>
           <div class="table-wrap"><table class="entity-table"><thead>${opts.tableHeadHtml}</thead><tbody id="${opts.tableBodyId}"></tbody></table></div>
@@ -309,7 +316,7 @@
     const title = String(options?.title || 'Dashboard');
     const activeNav = String(options?.activeNav || 'dashboard');
     const contentHtml = String(options?.contentHtml || '');
-    const includeContextPanel = options?.includeContextPanel !== false;
+    const includeContextPanel = false;
     state.navSections = readNavSections();
 
     document.body.className = 'dashboard-page';

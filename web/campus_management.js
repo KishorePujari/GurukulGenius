@@ -78,7 +78,12 @@
             '<section id="campusWizardStep3" class="form-section campus-wizard-step hidden">' +
               '<div class="form-section-title">Course Enablement</div>' +
               '<div class="admin-form-grid">' +
+                '<label class="access-full">Academic Year<select id="campusAcademicYearInput"></select></label>' +
                 '<label class="access-full">Enabled Courses<div id="campusEnabledCoursesInput" class="board-checklist" role="group" aria-label="Enabled Courses"></div></label>' +
+                '<label class="access-full">Sections by Course' +
+                  '<div id="campusCourseSectionsInput" class="course-sections-grid" role="group" aria-label="Sections by Course"></div>' +
+                  '<div class="context-meta">Define sections as comma-separated values. Example: A, B, C</div>' +
+                '</label>' +
               '</div>' +
             '</section>' +
 
@@ -141,7 +146,9 @@
   const latitudeInput = document.getElementById('campusLatitudeInput');
   const longitudeInput = document.getElementById('campusLongitudeInput');
   const activeInput = document.getElementById('campusActiveInput');
+  const academicYearInput = document.getElementById('campusAcademicYearInput');
   const enabledCoursesInput = document.getElementById('campusEnabledCoursesInput');
+  const courseSectionsInput = document.getElementById('campusCourseSectionsInput');
   const campusMapWrap = document.getElementById('campusMapWrap');
   const centerFromCoordsBtn = document.getElementById('campusCenterFromCoordsBtn');
   const useCurrentLocationBtn = document.getElementById('campusUseCurrentLocationBtn');
@@ -152,12 +159,15 @@
   let rows = [];
   let institutions = [];
   let courseOptions = [];
+  let academicYearOptions = [];
   let countryOptions = [];
   let stateOptions = [];
   let canManage = false;
   let wizardStep = 1;
   let campusMap = null;
   let campusMapMarker = null;
+  let courseSectionDraft = {};
+  let activeModalCampusId = '';
 
   const readOnlyReason = 'View-only access. You can view campuses but cannot add or modify.';
   const CODE_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{1,39}$/;
@@ -186,6 +196,10 @@
 
   function selectedInstitutionId() {
     return String(institutionSelect.value || '').trim();
+  }
+
+  function selectedAcademicYearId() {
+    return String(academicYearInput && academicYearInput.value ? academicYearInput.value : '').trim();
   }
 
   function setWizardStep(nextStep) {
@@ -236,7 +250,7 @@
     [
       codeInput, nameInput, campusPrintLabelInput, receiptPrefixInput, certificatePrefixInput,
       addressLine1Input, addressLine2Input, cityInput, stateInput, postalCodeInput, countryInput,
-      contactPhoneInput, contactEmailInput, websiteUrlInput, latitudeInput, longitudeInput
+      contactPhoneInput, contactEmailInput, websiteUrlInput, latitudeInput, longitudeInput, academicYearInput
     ].forEach((el) => el && el.classList.remove('input-invalid'));
   }
 
@@ -331,6 +345,10 @@
   }
 
   function validateStep3() {
+    if (!selectedAcademicYearId()) {
+      if (academicYearInput) markInvalid(academicYearInput);
+      return { ok: false, message: 'Select an academic year.' };
+    }
     return { ok: true };
   }
 
@@ -339,6 +357,19 @@
       .map((x) => `<option value="${x.institutionId}">${x.code} • ${x.name}</option>`)
       .join('');
     institutionSelect.innerHTML = opts || '<option value="">No institutions</option>';
+  }
+
+  function renderAcademicYearOptions() {
+    if (!academicYearInput) return;
+    if (!academicYearOptions.length) {
+      academicYearInput.innerHTML = '<option value="">No academic years configured</option>';
+      return;
+    }
+    academicYearInput.innerHTML = academicYearOptions
+      .map((item) => `<option value="${item.academicYearId}">${item.displayName}</option>`)
+      .join('');
+    const current = academicYearOptions.find((x) => x.isCurrent) || academicYearOptions[0];
+    if (current) academicYearInput.value = current.academicYearId;
   }
 
   function renderCourseOptions() {
@@ -400,6 +431,115 @@
     if (!enabledCoursesInput) return [];
     const checked = enabledCoursesInput.querySelectorAll('input[type="checkbox"][data-course-id]:checked');
     return Array.from(checked).map((el) => String(el.getAttribute('data-course-id') || '').trim()).filter(Boolean);
+  }
+
+  function escapeHtml(value) {
+    return String(value || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function parseSectionNames(raw) {
+    if (Array.isArray(raw)) {
+      const uniqFromArray = new Set(
+        raw
+          .map((v) => String(v || '').trim())
+          .filter(Boolean)
+      );
+      return Array.from(uniqFromArray).slice(0, 50);
+    }
+    const text = String(raw || '');
+    if (!text) return [];
+    const uniq = new Set();
+    text
+      .split(/[\n,]/g)
+      .map((v) => String(v || '').trim())
+      .filter(Boolean)
+      .forEach((name) => uniq.add(name));
+    return Array.from(uniq).slice(0, 50);
+  }
+
+  function formatSectionNames(names) {
+    if (!Array.isArray(names) || !names.length) return '';
+    return names.map((name) => String(name || '').trim()).filter(Boolean).join(', ');
+  }
+
+  function buildCourseLabel(courseId) {
+    const row = courseOptions.find((item) => String(item.id || '') === String(courseId || ''));
+    if (!row) return 'Course';
+    const code = String(row.code || '').trim();
+    const name = String(row.name || '').trim();
+    return code ? `${code} • ${name}` : name || 'Course';
+  }
+
+  function syncCourseSectionDraftFromInputs() {
+    if (!courseSectionsInput) return;
+    const next = {};
+    Array.from(courseSectionsInput.querySelectorAll('textarea[data-course-id]')).forEach((el) => {
+      const courseId = String(el.getAttribute('data-course-id') || '').trim();
+      if (!courseId) return;
+      const names = parseSectionNames(el.value);
+      if (names.length) next[courseId] = names;
+    });
+    courseSectionDraft = next;
+  }
+
+  function renderCourseSectionsEditor() {
+    if (!courseSectionsInput) return;
+    const selectedIds = selectedEnabledCourseIds();
+    if (!selectedIds.length) {
+      courseSectionsInput.innerHTML = '<div class="board-empty">Select one or more courses to define sections.</div>';
+      return;
+    }
+    courseSectionsInput.innerHTML = selectedIds.map((courseId) => {
+      const value = formatSectionNames(courseSectionDraft[courseId] || []);
+      const label = buildCourseLabel(courseId);
+      return `
+        <label class="course-section-item">
+          <span>${escapeHtml(label)}</span>
+          <textarea data-course-id="${courseId}" rows="2" placeholder="A, B, C">${escapeHtml(value)}</textarea>
+        </label>
+      `;
+    }).join('');
+  }
+
+  function selectedCourseSections() {
+    const selectedSet = new Set(selectedEnabledCourseIds());
+    const out = [];
+    Object.keys(courseSectionDraft || {}).forEach((courseId) => {
+      if (!selectedSet.has(courseId)) return;
+      const sectionNames = parseSectionNames((courseSectionDraft || {})[courseId] || '');
+      if (!sectionNames.length) return;
+      out.push({ courseId, sectionNames });
+    });
+    return out;
+  }
+
+  function applyCourseStructure(enabledCourseIds, courseSections) {
+    const selectedCourses = new Set(Array.isArray(enabledCourseIds) ? enabledCourseIds.map((x) => String(x || '')) : []);
+    const sectionsByCourse = {};
+    if (Array.isArray(courseSections)) {
+      courseSections.forEach((item) => {
+        const courseId = String(item && item.courseId ? item.courseId : '').trim();
+        const sectionName = String(item && item.sectionName ? item.sectionName : '').trim();
+        if (!courseId || !sectionName) return;
+        if (!sectionsByCourse[courseId]) sectionsByCourse[courseId] = [];
+        sectionsByCourse[courseId].push(sectionName);
+      });
+      Object.keys(sectionsByCourse).forEach((courseId) => {
+        sectionsByCourse[courseId] = Array.from(new Set(sectionsByCourse[courseId]));
+      });
+    }
+    courseSectionDraft = sectionsByCourse;
+    if (enabledCoursesInput) {
+      Array.from(enabledCoursesInput.querySelectorAll('input[type="checkbox"][data-course-id]')).forEach((cb) => {
+        cb.checked = selectedCourses.has(String(cb.getAttribute('data-course-id') || ''));
+      });
+    }
+    renderCourseSectionsEditor();
   }
 
   function setMapMarker(lat, lng, center) {
@@ -515,6 +655,7 @@
   async function openModal(row) {
     if (window.GGShell.denyIfReadOnly(!canManage, (msg) => setStatus(msg, true), readOnlyReason)) return;
     const isEdit = Boolean(row && row.campusId);
+    activeModalCampusId = isEdit ? String(row.campusId || '') : '';
     modalTitle.textContent = isEdit ? 'Edit Campus' : 'Add Campus';
     campusIdInput.value = isEdit ? String(row.campusId) : '';
     codeInput.value = isEdit ? String(row.code || '') : '';
@@ -548,13 +689,8 @@
     latitudeInput.value = isEdit && row.latitude != null ? String(row.latitude) : '';
     longitudeInput.value = isEdit && row.longitude != null ? String(row.longitude) : '';
     activeInput.value = isEdit ? String(Boolean(row.isActive)) : 'true';
-
-    const selectedCourses = new Set(isEdit && Array.isArray(row.enabledCourseIds) ? row.enabledCourseIds.map((x) => String(x || '')) : []);
-    if (enabledCoursesInput) {
-      Array.from(enabledCoursesInput.querySelectorAll('input[type="checkbox"][data-course-id]')).forEach((cb) => {
-        cb.checked = selectedCourses.has(String(cb.getAttribute('data-course-id') || ''));
-      });
-    }
+    applyCourseStructure(isEdit ? row.enabledCourseIds : [], isEdit ? row.courseSections : []);
+    if (isEdit && selectedAcademicYearId()) await loadCampusCourseStructure(activeModalCampusId);
 
     clearValidationUI();
     setModalStatus('', false);
@@ -565,6 +701,7 @@
   function closeModal() {
     modal.classList.add('hidden');
     setModalStatus('', false);
+    activeModalCampusId = '';
   }
 
   function renderTable(total) {
@@ -638,6 +775,48 @@
       .map((row) => ({ id: String(row.id || ''), code: String(row.code || ''), name: String(row.name || '') }))
       .filter((row) => row.id);
     renderCourseOptions();
+  }
+
+  async function loadAcademicYearOptions() {
+    const institutionId = selectedInstitutionId();
+    if (!institutionId) {
+      academicYearOptions = [];
+      renderAcademicYearOptions();
+      return;
+    }
+    const params = new URLSearchParams({
+      token: window.GGShell.getSessionToken(),
+      institutionId
+    });
+    const out = await window.GGShell.getJson(window.GGShell.api('/institution/academic-years?' + params.toString()));
+    if (!out.ok) {
+      academicYearOptions = [];
+      renderAcademicYearOptions();
+      setStatus(out.error || 'Failed to load academic years', true);
+      return;
+    }
+    academicYearOptions = Array.isArray(out.academicYears) ? out.academicYears : [];
+    renderAcademicYearOptions();
+  }
+
+  async function loadCampusCourseStructure(campusId) {
+    const institutionId = selectedInstitutionId();
+    const academicYearId = selectedAcademicYearId();
+    if (!campusId || !institutionId || !academicYearId) return;
+    setModalStatus('Loading course structure...');
+    const params = new URLSearchParams({
+      token: window.GGShell.getSessionToken(),
+      institutionId,
+      campusId,
+      academicYearId
+    });
+    const out = await window.GGShell.getJson(window.GGShell.api('/institution/campuses/course-structure?' + params.toString()));
+    if (!out.ok) {
+      setModalStatus(out.error || 'Failed to load course structure', true);
+      return;
+    }
+    applyCourseStructure(out.enabledCourseIds, out.courseSections);
+    setModalStatus('');
   }
 
   async function loadCountryOptions() {
@@ -719,6 +898,8 @@
       page: String(page),
       pageSize: String(pageSize)
     });
+    const selectedYear = selectedAcademicYearId();
+    if (selectedYear) params.set('academicYearId', selectedYear);
     const search = String(searchInput.value || '').trim();
     if (search) params.set('search', search);
 
@@ -759,11 +940,13 @@
       setWizardStep(3);
       return setModalStatus(step3.message, true);
     }
+    syncCourseSectionDraftFromInputs();
 
     const point = parseCoords();
     const payload = {
       token: window.GGShell.getSessionToken(),
       institutionId: selectedInstitutionId(),
+      academicYearId: selectedAcademicYearId() || undefined,
       campusId: String(campusIdInput.value || '').trim() || undefined,
       code: String(codeInput.value || '').trim().toUpperCase(),
       name: String(nameInput.value || '').trim(),
@@ -782,7 +965,8 @@
       latitude: point ? point.latitude : undefined,
       longitude: point ? point.longitude : undefined,
       isActive: activeInput.value === 'true',
-      enabledCourseIds: selectedEnabledCourseIds()
+      enabledCourseIds: selectedEnabledCourseIds(),
+      courseSections: selectedCourseSections()
     };
 
     if (!payload.institutionId) return setModalStatus('Institution is required', true);
@@ -835,6 +1019,7 @@
 
   institutionSelect.addEventListener('change', async () => {
     page = 1;
+    await loadAcademicYearOptions();
     await loadCourseOptions();
     await loadCampuses();
   });
@@ -895,7 +1080,32 @@
 
   useCurrentLocationBtn.addEventListener('click', useCurrentLocation);
 
-  if (enabledCoursesInput) enabledCoursesInput.addEventListener('change', () => setModalStatus('', false));
+  if (enabledCoursesInput) {
+    enabledCoursesInput.addEventListener('change', () => {
+      syncCourseSectionDraftFromInputs();
+      renderCourseSectionsEditor();
+      setModalStatus('', false);
+    });
+  }
+  if (courseSectionsInput) {
+    courseSectionsInput.addEventListener('input', (event) => {
+      const target = event.target;
+      if (!(target instanceof HTMLTextAreaElement)) return;
+      syncCourseSectionDraftFromInputs();
+      setModalStatus('', false);
+    });
+  }
+  if (academicYearInput) {
+    academicYearInput.addEventListener('change', async () => {
+      academicYearInput.classList.remove('input-invalid');
+      if (activeModalCampusId) {
+        await loadCampusCourseStructure(activeModalCampusId);
+      } else {
+        applyCourseStructure([], []);
+      }
+      setModalStatus('', false);
+    });
+  }
   if (countryInput) {
     countryInput.addEventListener('change', async () => {
       countryInput.classList.remove('input-invalid');
@@ -922,9 +1132,11 @@
     await loadStateOptions(selectedCountryCode(), '');
     const hasInstitutions = await loadInstitutions();
     if (hasInstitutions) {
+      await loadAcademicYearOptions();
       await loadCourseOptions();
       await loadCampuses();
     } else {
+      renderAcademicYearOptions();
       renderCourseOptions();
     }
   })();

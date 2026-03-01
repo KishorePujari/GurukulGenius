@@ -2032,6 +2032,25 @@ input:focus {
   color: #fff;
 }
 
+.wizard-step-tab.has-errors {
+  border-color: #cf3d3d;
+  box-shadow: 0 0 0 2px rgba(207, 61, 61, 0.12) inset;
+}
+
+.wizard-step-error-badge {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #cf3d3d;
+  color: #fff;
+  display: inline-grid;
+  place-items: center;
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
 .wizard-nav {
   display: flex;
   justify-content: flex-end;
@@ -2049,6 +2068,12 @@ input:focus {
 .input-invalid {
   border-color: #cf3d3d !important;
   box-shadow: 0 0 0 3px rgba(207, 61, 61, 0.12) !important;
+}
+
+.field-error-text {
+  font-size: 0.77rem;
+  color: #b42318;
+  line-height: 1.25;
 }
 
 .dashboard-page[data-theme='dark'] .admin-filters input,
@@ -2343,6 +2368,20 @@ input:focus {
   color: #fff;
 }
 
+.dashboard-page[data-theme='dark'] .wizard-step-tab.has-errors {
+  border-color: #e06a6a;
+  box-shadow: 0 0 0 2px rgba(224, 106, 106, 0.18) inset;
+}
+
+.dashboard-page[data-theme='dark'] .wizard-step-error-badge {
+  background: #e06a6a;
+  color: #101722;
+}
+
+.dashboard-page[data-theme='dark'] .field-error-text {
+  color: #ff9f9f;
+}
+
 .dashboard-page[data-theme='dark'] #institutionModal .admin-actions {
   border-top-color: #2b3f5d;
 }
@@ -2372,6 +2411,36 @@ input:focus {
 
 .campus-management-page .dash-main {
   padding-top: 56px;
+}
+
+.staff-management-page #staffModal .admin-modal-card {
+  width: min(1120px, 98vw);
+  height: min(90vh, 920px);
+  min-height: min(90vh, 920px);
+  display: flex;
+  flex-direction: column;
+}
+
+.staff-management-page #staffModal .staff-modal-content {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 2px 2px 6px;
+}
+
+.staff-management-page #staffModal .staff-wizard-step {
+  margin-top: 10px;
+  min-height: 360px;
+}
+
+.staff-management-page #staffModal .admin-actions {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid #e4edf8;
+  position: sticky;
+  bottom: 0;
+  background: inherit;
+  z-index: 4;
 }
 
 .campus-management-page #campusModal .admin-modal-card {
@@ -2426,6 +2495,13 @@ input:focus {
 }
 
 @media (max-width: 760px) {
+  .staff-management-page #staffModal .admin-modal-card {
+    height: min(92vh, 920px);
+    min-height: min(92vh, 920px);
+  }
+  .staff-management-page #staffModal .staff-wizard-step {
+    min-height: 0;
+  }
   .campus-management-page #campusModal .admin-modal-card {
     height: min(92vh, 900px);
     min-height: min(92vh, 900px);
@@ -2471,6 +2547,34 @@ input:focus {
   padding: 8px 2px;
 }
 
+.dashboard-page .course-sections-grid {
+  min-height: 120px;
+  max-height: 320px;
+  overflow: auto;
+  border: 1px solid #d4e2f2;
+  border-radius: 10px;
+  background: #fff;
+  padding: 10px;
+  display: grid;
+  gap: 8px;
+}
+
+.dashboard-page .course-section-item {
+  display: grid;
+  gap: 6px;
+}
+
+.dashboard-page .course-section-item span {
+  font-weight: 600;
+  color: #1f4668;
+}
+
+.dashboard-page .course-section-item textarea {
+  width: 100%;
+  resize: vertical;
+  min-height: 58px;
+}
+
 .dashboard-page[data-theme='dark'] .board-checklist {
   border-color: #2e4461;
   background: #18273a;
@@ -2482,6 +2586,15 @@ input:focus {
 
 .dashboard-page[data-theme='dark'] .board-empty {
   color: #95b3d3;
+}
+
+.dashboard-page[data-theme='dark'] .course-sections-grid {
+  border-color: #2e4461;
+  background: #18273a;
+}
+
+.dashboard-page[data-theme='dark'] .course-section-item span {
+  color: #d8e8f8;
 }
 
 .dashboard-page[data-theme='dark'] .campus-management-page #campusModal .admin-actions {

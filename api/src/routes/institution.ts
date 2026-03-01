@@ -1,11 +1,15 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import {
+  getCampusCourseStructure,
   listCampuses,
+  listInstitutionAcademicYears,
   listInstitutions,
+  setInstitutionCurrentAcademicYear,
   setCampusActive,
   setInstitutionActive,
   uploadInstitutionLogo,
+  upsertInstitutionAcademicYear,
   upsertCampus,
   upsertInstitution
 } from '../services/institution-service.js';
@@ -119,6 +123,7 @@ institutionRouter.patch('/institutions/status', async (req, res) => {
 
 const campusListQuerySchema = z.object({
   institutionId: z.string().uuid().optional(),
+  academicYearId: z.string().uuid().optional(),
   page: z.coerce.number().int().min(1).optional(),
   pageSize: z.coerce.number().int().min(1).max(100).optional(),
   search: z.string().optional()
@@ -139,9 +144,76 @@ institutionRouter.get('/campuses', async (req, res) => {
   return res.json(out);
 });
 
+const academicYearsQuerySchema = z.object({
+  institutionId: z.string().uuid().optional(),
+  includeInactive: z.union([z.literal('true'), z.literal('false')]).optional()
+});
+
+institutionRouter.get('/academic-years', async (req, res) => {
+  const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
+  if (!token) return res.status(400).json({ ok: false, error: 'Token is required' });
+
+  const parsed = academicYearsQuerySchema.safeParse(req.query);
+  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid query params' });
+
+  const out = await listInstitutionAcademicYears({
+    token,
+    institutionId: parsed.data.institutionId,
+    includeInactive: parsed.data.includeInactive === 'true'
+  });
+  if (!out.ok) {
+    const status = out.error.includes('allowed') ? 403 : 401;
+    return res.status(status).json(out);
+  }
+  return res.json(out);
+});
+
+const academicYearUpsertSchema = z.object({
+  token: z.string().min(10),
+  institutionId: z.string().uuid().optional(),
+  academicYearId: z.string().uuid().optional(),
+  yearCode: z.string().min(3).max(20),
+  displayName: z.string().max(80).optional(),
+  startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  isCurrent: z.boolean().optional(),
+  isActive: z.boolean().optional()
+});
+
+institutionRouter.post('/academic-years/upsert', async (req, res) => {
+  const parsed = academicYearUpsertSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid request payload' });
+
+  const out = await upsertInstitutionAcademicYear(parsed.data);
+  if (!out.ok) {
+    const status = out.error.includes('allowed') ? 403 : 400;
+    return res.status(status).json(out);
+  }
+  return res.json(out);
+});
+
+const academicYearCurrentSchema = z.object({
+  token: z.string().min(10),
+  institutionId: z.string().uuid().optional(),
+  academicYearId: z.string().uuid()
+});
+
+institutionRouter.post('/academic-years/set-current', async (req, res) => {
+  const parsed = academicYearCurrentSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid request payload' });
+
+  const out = await setInstitutionCurrentAcademicYear(parsed.data);
+  if (!out.ok) {
+    const status = out.error.includes('allowed') ? 403 : 400;
+    return res.status(status).json(out);
+  }
+  return res.json(out);
+});
+
 const campusUpsertSchema = z.object({
   token: z.string().min(10),
   institutionId: z.string().uuid().optional(),
+  academicYearId: z.string().uuid().optional(),
   campusId: z.string().uuid().optional(),
   code: z.string().min(2).max(40),
   name: z.string().min(2).max(120),
@@ -160,7 +232,13 @@ const campusUpsertSchema = z.object({
   latitude: z.coerce.number().min(-90).max(90).optional(),
   longitude: z.coerce.number().min(-180).max(180).optional(),
   isActive: z.boolean().optional(),
-  enabledCourseIds: z.array(z.string().uuid()).max(400).optional()
+  enabledCourseIds: z.array(z.string().uuid()).max(400).optional(),
+  courseSections: z.array(
+    z.object({
+      courseId: z.string().uuid(),
+      sectionNames: z.array(z.string().min(1).max(80)).max(50)
+    })
+  ).max(400).optional()
 });
 
 institutionRouter.post('/campuses/upsert', async (req, res) => {
@@ -168,6 +246,27 @@ institutionRouter.post('/campuses/upsert', async (req, res) => {
   if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid request payload' });
 
   const out = await upsertCampus(parsed.data);
+  if (!out.ok) {
+    const status = out.error.includes('allowed') ? 403 : 400;
+    return res.status(status).json(out);
+  }
+  return res.json(out);
+});
+
+const campusCourseStructureQuerySchema = z.object({
+  institutionId: z.string().uuid().optional(),
+  campusId: z.string().uuid(),
+  academicYearId: z.string().uuid()
+});
+
+institutionRouter.get('/campuses/course-structure', async (req, res) => {
+  const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
+  if (!token) return res.status(400).json({ ok: false, error: 'Token is required' });
+
+  const parsed = campusCourseStructureQuerySchema.safeParse(req.query);
+  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid query params' });
+
+  const out = await getCampusCourseStructure({ token, ...parsed.data });
   if (!out.ok) {
     const status = out.error.includes('allowed') ? 403 : 400;
     return res.status(status).json(out);
