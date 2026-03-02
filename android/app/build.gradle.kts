@@ -1,0 +1,83 @@
+plugins {
+  id("com.android.application")
+  id("org.jetbrains.kotlin.android")
+}
+
+val webBaseUrlFromProp = providers.gradleProperty("WEB_BASE_URL")
+  .orElse("file:///android_asset/web/index.html")
+val apiRootFromProp = providers.gradleProperty("API_ROOT")
+  .orElse("http://10.0.2.2:3000")
+
+android {
+  namespace = "com.evervictus.gurukulgenius"
+  compileSdk = 34
+
+  defaultConfig {
+    applicationId = "com.evervictus.gurukulgenius"
+    minSdk = 24
+    targetSdk = 34
+    versionCode = 1
+    versionName = "1.0.0"
+
+    testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    vectorDrawables {
+      useSupportLibrary = true
+    }
+
+    buildConfigField("String", "WEB_BASE_URL", "\"${webBaseUrlFromProp.get()}\"")
+    buildConfigField("String", "API_ROOT", "\"${apiRootFromProp.get()}\"")
+  }
+
+  buildTypes {
+    release {
+      isMinifyEnabled = false
+      proguardFiles(
+        getDefaultProguardFile("proguard-android-optimize.txt"),
+        "proguard-rules.pro"
+      )
+    }
+    debug {
+      buildConfigField("boolean", "DEBUG_WEBVIEW", "true")
+    }
+  }
+
+  compileOptions {
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+  }
+
+  kotlinOptions {
+    jvmTarget = "17"
+  }
+
+  buildFeatures {
+    buildConfig = true
+  }
+}
+
+val syncWebAssets by tasks.registering(Sync::class) {
+  val webSourceDir = rootProject.layout.projectDirectory.dir("../web")
+  from(webSourceDir)
+  into(layout.projectDirectory.dir("src/main/assets/web"))
+  include("**/*")
+  exclude("**/.DS_Store", "**/*.map")
+}
+
+tasks.named("preBuild") {
+  dependsOn(syncWebAssets)
+}
+
+dependencies {
+  implementation("androidx.core:core-ktx:1.13.1")
+  implementation("androidx.appcompat:appcompat:1.7.0")
+  implementation("com.google.android.material:material:1.12.0")
+  implementation("androidx.swiperefreshlayout:swiperefreshlayout:1.1.0")
+  implementation("androidx.biometric:biometric:1.1.0")
+  implementation("androidx.security:security-crypto:1.1.0-alpha06")
+  implementation(platform("com.google.firebase:firebase-bom:33.7.0"))
+  implementation("com.google.firebase:firebase-messaging")
+
+  testImplementation("junit:junit:4.13.2")
+  androidTestImplementation("androidx.test.ext:junit:1.2.1")
+  androidTestImplementation("androidx.test.espresso:espresso-core:3.6.1")
+}

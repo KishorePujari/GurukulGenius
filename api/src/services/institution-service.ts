@@ -922,7 +922,7 @@ export async function listCampuses(input: {
      FROM campuses c
      LEFT JOIN LATERAL (
        SELECT
-         ARRAY_REMOVE(ARRAY_AGG(cec.course_id::text ORDER BY ic.course_name), NULL) AS enabled_course_ids,
+         ARRAY_REMOVE(ARRAY_AGG(cco.course_id::text ORDER BY ic.course_name), NULL) AS enabled_course_ids,
          ARRAY_REMOVE(ARRAY_AGG(ic.course_name ORDER BY ic.course_name), NULL) AS enabled_course_names
        FROM campus_course_offerings cco
        JOIN institution_courses ic

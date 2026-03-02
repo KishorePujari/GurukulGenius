@@ -1,14 +1,58 @@
-# Android Fresh App Starter
+# Gurukul Genius Android App
 
-## Target
-Hybrid shell with WebView + native auth/biometric hooks.
+Native Android shell app (Kotlin + WebView) for Gurukul Genius web UI.
 
-## Initial package
-`com.gurukul.genius`
+## What is included
+- Complete Android Studio project structure
+- WebView app with pull-to-refresh
+- Loading progress indicator
+- Back navigation support
+- `GGNative` JS bridge placeholder for future native features (biometric, push, file/camera)
+- Environment-based web URL via Gradle property
+- Biometric unlock gate (`BiometricPrompt`)
+- Push notification plumbing (FCM service + channel + token bridge)
+- Bundled offline web assets (`android_asset/web`) synced automatically from `/web` at build time
 
-## Next implementation steps
-1. Create Android Studio project (Kotlin).
-2. Add WebView container loading `https://<env-host>`.
-3. Add secure token storage using EncryptedSharedPreferences.
-4. Add biometric auth bridge for re-auth.
-5. Add push registration bridge.
+## App package
+- `com.evervictus.gurukulgenius`
+
+## Configure target web URL
+By default app opens:
+- `file:///android_asset/web/index.html`
+
+You can override at build time:
+```bash
+./gradlew assembleDebug -PWEB_BASE_URL="http://10.0.2.2:5500/dashboard.html"
+```
+
+Backend API root (used by bundled HTML via localStorage `gg_api_root`) defaults to:
+- `http://10.0.2.2:3000`
+
+Override API root:
+```bash
+./gradlew assembleDebug -PAPI_ROOT="http://10.0.2.2:3000"
+```
+
+In Android Studio:
+- Open `android` folder as project
+- In Gradle settings, pass `WEB_BASE_URL` as a Gradle property if needed
+
+## Run (Android Studio)
+1. Open `/Users/kp020987/Documents/Gurukul Genius/android` in Android Studio.
+2. Let Gradle sync and download dependencies.
+3. Start emulator/device.
+4. Run `app` configuration.
+
+## Notes
+- For emulator to access local machine server, use `10.0.2.2`.
+- `INTERNET` permission is already added.
+- Cleartext traffic for localhost/10.0.2.2 is enabled in `network_security_config.xml` for local development.
+- For FCM in real devices, add `google-services.json` under `android/app/`.
+
+## JS bridge (available in WebView as `window.GGNative`)
+- `GGNative.getPushToken()`
+- `GGNative.setSessionToken(token)`
+- `GGNative.getSessionToken()`
+- `GGNative.setBiometricEnabled(true|false)`
+- `GGNative.isBiometricEnabled()`
+- `GGNative.promptBiometric()`

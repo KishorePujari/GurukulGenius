@@ -23,6 +23,11 @@
           '<label>Require Blood Group<select id="hrRequireBloodInput"><option value="false">false</option><option value="true">true</option></select></label>' +
           '<label>Require Bank Details<select id="hrRequireBankInput"><option value="false">false</option><option value="true">true</option></select></label>' +
           '<label>Require Profile Photo<select id="hrRequirePhotoInput"><option value="false">false</option><option value="true">true</option></select></label>' +
+          '<label>Pay Calculation Mode<select id="hrPayCalcModeInput"><option value="MANUAL_COMPONENTS">Manual Components</option><option value="AUTO_FROM_BASIC">Auto from Basic</option></select></label>' +
+          '<label>DA % (of Basic)<input id="hrDaPercentInput" type="number" min="0" max="1000" step="0.01" value="0" /></label>' +
+          '<label>TA % (of Basic)<input id="hrTaPercentInput" type="number" min="0" max="1000" step="0.01" value="0" /></label>' +
+          '<label>HRA % (of Basic)<input id="hrHraPercentInput" type="number" min="0" max="1000" step="0.01" value="0" /></label>' +
+          '<label>PF Deduction % (of Basic + DA)<input id="hrPfPercentInput" type="number" min="0" max="1000" step="0.01" value="0" /></label>' +
           '<label>PAN Regex<input id="hrPanRegexInput" value="^[A-Z]{5}[0-9]{4}[A-Z]{1}$" /></label>' +
           '<label>Aadhaar Regex<input id="hrAadhaarRegexInput" value="^[0-9]{12}$" /></label>' +
           '<label>Email Regex<input id="hrEmailRegexInput" value="^[^\\\\s@]+@[^\\\\s@]+\\\\.[^\\\\s@]+$" /></label>' +
@@ -49,12 +54,26 @@
   const requireBloodInput = document.getElementById('hrRequireBloodInput');
   const requireBankInput = document.getElementById('hrRequireBankInput');
   const requirePhotoInput = document.getElementById('hrRequirePhotoInput');
+  const payCalcModeInput = document.getElementById('hrPayCalcModeInput');
+  const daPercentInput = document.getElementById('hrDaPercentInput');
+  const taPercentInput = document.getElementById('hrTaPercentInput');
+  const hraPercentInput = document.getElementById('hrHraPercentInput');
+  const pfPercentInput = document.getElementById('hrPfPercentInput');
   const panRegexInput = document.getElementById('hrPanRegexInput');
   const aadhaarRegexInput = document.getElementById('hrAadhaarRegexInput');
   const emailRegexInput = document.getElementById('hrEmailRegexInput');
   const maskAadhaarInput = document.getElementById('hrMaskAadhaarInput');
   const mandatoryTeachInput = document.getElementById('hrMandatoryTeachInput');
   const mandatoryNonTeachInput = document.getElementById('hrMandatoryNonTeachInput');
+
+  function applyPayModeUi() {
+    const auto = String(payCalcModeInput.value || '') === 'AUTO_FROM_BASIC';
+    [daPercentInput, taPercentInput, hraPercentInput, pfPercentInput].forEach((input) => {
+      if (!input) return;
+      input.disabled = !auto;
+      input.classList.toggle('input-readonly', !auto);
+    });
+  }
 
   const readOnlyReason = 'View-only access. You can view rules but cannot modify.';
   let canManage = false;
@@ -71,6 +90,25 @@
 
   function selectedInstitutionId() {
     return String(institutionSelect.value || '').trim();
+  }
+
+  async function ensureCapabilityEnabled(institutionId) {
+    const q = new URLSearchParams({
+      token: window.GGShell.getSessionToken(),
+      featureCode: 'HR_SETTINGS'
+    });
+    const instId = String(institutionId || selectedInstitutionId() || '').trim();
+    if (instId) q.set('institutionId', instId);
+    const out = await window.GGShell.getJson(window.GGShell.api('/hr-staff/capability-status?' + q.toString()));
+    if (!out.ok || !out.isEnabled) {
+      setStatus(out.error || 'HR Settings capability is disabled for current context', true);
+      const reason = encodeURIComponent('capability_hr_settings_disabled');
+      setTimeout(() => {
+        window.location.href = `./dashboard.html?reason=${reason}`;
+      }, 900);
+      return false;
+    }
+    return true;
   }
 
   function csvToList(value) {
@@ -105,6 +143,11 @@
     requireBloodInput.value = String(Boolean(rules.requireBloodGroup));
     requireBankInput.value = String(Boolean(rules.requireBankDetails));
     requirePhotoInput.value = String(Boolean(rules.requireProfilePhoto));
+    payCalcModeInput.value = String(rules.payCalcMode || 'MANUAL_COMPONENTS') === 'AUTO_FROM_BASIC' ? 'AUTO_FROM_BASIC' : 'MANUAL_COMPONENTS';
+    daPercentInput.value = String(Number(rules.daPercent || 0));
+    taPercentInput.value = String(Number(rules.taPercent || 0));
+    hraPercentInput.value = String(Number(rules.hraPercent || 0));
+    pfPercentInput.value = String(Number(rules.pfDeductionPercent || 0));
     panRegexInput.value = String(rules.panRegex || '^[A-Z]{5}[0-9]{4}[A-Z]{1}$');
     aadhaarRegexInput.value = String(rules.aadhaarRegex || '^[0-9]{12}$');
     emailRegexInput.value = String(rules.emailRegex || '^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$');
@@ -112,6 +155,7 @@
     const mandatory = rules.mandatoryDocs || {};
     mandatoryTeachInput.value = Array.isArray(mandatory.TEACHING) ? mandatory.TEACHING.join(', ') : '';
     mandatoryNonTeachInput.value = Array.isArray(mandatory.NON_TEACHING) ? mandatory.NON_TEACHING.join(', ') : '';
+    applyPayModeUi();
   }
 
   function getPayload() {
@@ -128,6 +172,11 @@
       requireBloodGroup: boolValue(requireBloodInput.value),
       requireBankDetails: boolValue(requireBankInput.value),
       requireProfilePhoto: boolValue(requirePhotoInput.value),
+      payCalcMode: String(payCalcModeInput.value || 'MANUAL_COMPONENTS'),
+      daPercent: Number(daPercentInput.value || 0),
+      taPercent: Number(taPercentInput.value || 0),
+      hraPercent: Number(hraPercentInput.value || 0),
+      pfDeductionPercent: Number(pfPercentInput.value || 0),
       panRegex: String(panRegexInput.value || '').trim() || undefined,
       aadhaarRegex: String(aadhaarRegexInput.value || '').trim() || undefined,
       emailRegex: String(emailRegexInput.value || '').trim() || undefined,
@@ -142,6 +191,8 @@
   async function loadRules() {
     const institutionId = selectedInstitutionId();
     if (!institutionId) return setStatus('Select institution first.', true);
+    const capabilityOk = await ensureCapabilityEnabled(institutionId);
+    if (!capabilityOk) return;
     setStatus('Loading rules...');
     const q = new URLSearchParams({
       token: window.GGShell.getSessionToken(),
@@ -180,11 +231,19 @@
   loadBtn.addEventListener('click', loadRules);
   saveBtn.addEventListener('click', saveRules);
   institutionSelect.addEventListener('change', loadRules);
+  payCalcModeInput.addEventListener('change', applyPayModeUi);
 
   (async function boot() {
     await window.GGShell.boot();
+    applyPayModeUi();
     try {
+      const activeProfile = window.GGShell.getActiveProfile() || {};
+      const activeInstitutionId = String(activeProfile.tenantId || '').trim();
+      const activeOk = await ensureCapabilityEnabled(activeInstitutionId);
+      if (!activeOk) return;
       await loadLookups();
+      const selectedOk = await ensureCapabilityEnabled(selectedInstitutionId());
+      if (!selectedOk) return;
       if (selectedInstitutionId()) await loadRules();
       else setStatus('Select institution to load HR settings.');
     } catch (err) {

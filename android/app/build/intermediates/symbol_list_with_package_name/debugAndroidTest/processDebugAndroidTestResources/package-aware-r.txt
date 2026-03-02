@@ -1,0 +1,3 @@
+com.evervictus.gurukulgenius.test
+style WhiteBackgroundDialogTheme
+style WhiteBackgroundTheme

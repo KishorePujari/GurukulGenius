@@ -1,3 +1,1095 @@
+import { db } from '../db.js';
+import { env } from '../config.js';
+import { assertTenantPermission, hasAnyPermission, resolveTenantAccessFromToken } from './tenant-access-service.js';
+
+function cleanText(value: unknown): string {
+  return String(value || '').trim();
+}
+
+function cleanDigits(value: unknown): string {
+  return cleanText(value).replace(/\D+/g, '');
+}
+
+function asDate(value: unknown): string | null {
+  const v = cleanText(value);
+  return /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null;
+}
+
+function boolOrNull(value: unknown): boolean | null {
+  if (value === true || value === false) return value;
+  const v = cleanText(value).toLowerCase();
+  if (v === 'true') return true;
+  if (v === 'false') return false;
+  return null;
+}
+
+function numberOrNull(value: unknown): number | null {
+  if (value === null || value === undefined || cleanText(value) === '') return null;
+  const n = Number(value);
+  if (!Number.isFinite(n)) return null;
+  return n;
+}
+
+function toArray(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const out: string[] = [];
+  for (const item of value) {
+    const v = cleanText(item);
+    if (v) out.push(v);
+  }
+  return Array.from(new Set(out));
+}
+
+function maskLast4(value: unknown): string {
+  const raw = cleanDigits(value);
+  if (!raw) return '';
+  const tail = raw.slice(-4);
+  return `XXXX-XXXX-${tail}`;
+}
+
+function studentPiiSecret(): string {
+  const v = cleanText(env.STUDENT_PII_SECRET);
+  return v || env.JWT_ACCESS_SECRET;
+}
+
+function fullName(firstName: unknown, middleName: unknown, lastName: unknown): string {
+  return [cleanText(firstName), cleanText(middleName), cleanText(lastName)].filter(Boolean).join(' ').trim();
+}
+
+function resolveInstitutionId(access: { isCompanyRole: boolean; tenantId: string }, requestedInstitutionId?: string): string {
+  if (access.isCompanyRole) return cleanText(requestedInstitutionId) || cleanText(access.tenantId);
+  return cleanText(access.tenantId);
+}
+
+function buildStudentUniqueId(seed?: string): string {
+  const suffix = (seed || Math.random().toString(36).slice(2)).replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 10);
+  return `STU${suffix || '0000000001'}`;
+}
+
+function canViewSensitiveStudentFields(access: { isCompanyRole: boolean; roleCodes: string[] }): boolean {
+  if (access.isCompanyRole) return true;
+  const roles = new Set((access.roleCodes || []).map((x) => cleanText(x).toUpperCase()));
+  return roles.has('SUPER_ADMIN') || roles.has('CHAIRMAN_FOUNDER');
+}
+
+type StudentPayload = {
+  studentId?: string;
+  institutionId?: string;
+  campusId?: string;
+  identity?: Record<string, unknown>;
+  governmentIds?: Record<string, unknown>;
+  social?: Record<string, unknown>;
+  contact?: Record<string, unknown>;
+  academic?: Record<string, unknown>;
+  parents?: Array<Record<string, unknown>>;
+  guardians?: Array<Record<string, unknown>>;
+  transport?: Record<string, unknown>;
+  health?: Record<string, unknown>;
+  hostel?: Record<string, unknown>;
+  scholarship?: Array<Record<string, unknown>>;
+  documents?: Array<Record<string, unknown>>;
+  consent?: Record<string, unknown>;
+  isActive?: boolean;
+};
+
 export async function studentsServiceHealth(): Promise<{ ok: boolean; module: string }> {
   return { ok: true, module: 'students-service' };
+}
+
+export async function listStudentLookups(input: {
+  token: string;
+  institutionId?: string;
+}): Promise<
+  | {
+      ok: true;
+      canManage: boolean;
+      institutionId: string;
+      institutions: Array<{ id: string; name: string }>;
+      campuses: Array<{ id: string; name: string }>;
+      boards: Array<{ id: string; name: string }>;
+      courses: Array<{ id: string; name: string }>;
+      academicYears: Array<{ id: string; yearCode: string; displayName: string; isCurrent: boolean }>;
+      sections: Array<{ id: string; name: string; courseId: string; campusId: string }>;
+    }
+  | { ok: false; error: string }
+> {
+  const auth = await assertTenantPermission({
+    token: input.token,
+    targetInstitutionId: input.institutionId,
+    anyOf: ['students.view', 'students.manage', 'access_control.manage'],
+    errorMessage: 'Not allowed to view students'
+  });
+  if (!auth.ok) return auth;
+
+  const institutionId = resolveInstitutionId(auth.access, input.institutionId);
+  if (!institutionId) return { ok: false, error: 'Institution context is required' };
+
+  const [institutionRows, campusRows, boardRows, courseRows, yearRows, sectionRows] = await Promise.all([
+    auth.access.isCompanyRole
+      ? db.query(`SELECT id::text AS id, name FROM institutions WHERE is_active = TRUE ORDER BY name ASC`)
+      : db.query(`SELECT id::text AS id, name FROM institutions WHERE id = $1::uuid AND is_active = TRUE`, [institutionId]),
+    db.query(
+      `SELECT id::text AS id, name
+       FROM campuses
+       WHERE institution_id = $1::uuid
+         AND is_active = TRUE
+       ORDER BY name ASC`,
+      [institutionId]
+    ),
+    db.query(
+      `SELECT id::text AS id, board_name
+       FROM product_boards
+       WHERE is_active = TRUE
+       ORDER BY sort_order ASC, board_name ASC`
+    ),
+    db.query(
+      `SELECT id::text AS id, course_name
+       FROM institution_courses
+       WHERE institution_id = $1::uuid
+         AND is_active = TRUE
+       ORDER BY sort_order ASC, course_name ASC`,
+      [institutionId]
+    ),
+    db.query(
+      `SELECT id::text AS id, year_code, display_name, is_current
+       FROM institution_academic_years
+       WHERE institution_id = $1::uuid
+         AND is_active = TRUE
+       ORDER BY is_current DESC, COALESCE(start_date, DATE '1900-01-01') DESC, year_code DESC`,
+      [institutionId]
+    ),
+    db.query(
+      `SELECT
+         cs.id::text AS id,
+         cs.section_name,
+         cco.course_id::text AS course_id,
+         cco.campus_id::text AS campus_id
+       FROM campus_course_sections cs
+       JOIN campus_course_offerings cco
+         ON cco.id = cs.campus_course_offering_id
+       JOIN campuses c
+         ON c.id = cco.campus_id
+       WHERE c.institution_id = $1::uuid
+         AND cs.is_active = TRUE
+         AND cco.is_active = TRUE
+       ORDER BY cco.campus_id, cco.course_id, cs.sort_order ASC, cs.section_name ASC`,
+      [institutionId]
+    )
+  ]);
+
+  return {
+    ok: true,
+    canManage: hasAnyPermission(auth.access.permissions, ['students.manage', 'access_control.manage']),
+    institutionId,
+    institutions: (institutionRows.rows as Array<{ id?: string; name?: string }>).map((x) => ({
+      id: String(x.id || ''),
+      name: String(x.name || '')
+    })),
+    campuses: (campusRows.rows as Array<{ id?: string; name?: string }>).map((x) => ({
+      id: String(x.id || ''),
+      name: String(x.name || '')
+    })),
+    boards: (boardRows.rows as Array<{ id?: string; board_name?: string }>).map((x) => ({
+      id: String(x.id || ''),
+      name: String(x.board_name || '')
+    })),
+    courses: (courseRows.rows as Array<{ id?: string; course_name?: string }>).map((x) => ({
+      id: String(x.id || ''),
+      name: String(x.course_name || '')
+    })),
+    academicYears: (yearRows.rows as Array<{ id?: string; year_code?: string; display_name?: string; is_current?: boolean }>).map((x) => ({
+      id: String(x.id || ''),
+      yearCode: String(x.year_code || ''),
+      displayName: String(x.display_name || x.year_code || ''),
+      isCurrent: Boolean(x.is_current)
+    })),
+    sections: (sectionRows.rows as Array<{ id?: string; section_name?: string; course_id?: string; campus_id?: string }>).map((x) => ({
+      id: String(x.id || ''),
+      name: String(x.section_name || ''),
+      courseId: String(x.course_id || ''),
+      campusId: String(x.campus_id || '')
+    }))
+  };
+}
+
+export async function listStudents(input: {
+  token: string;
+  institutionId?: string;
+  page?: number;
+  pageSize?: number;
+  search?: string;
+  campusId?: string;
+  academicYearId?: string;
+  isActive?: boolean;
+  archived?: boolean;
+}): Promise<
+  | {
+      ok: true;
+      canManage: boolean;
+      page: number;
+      pageSize: number;
+      total: number;
+      totalPages: number;
+      rows: Array<Record<string, unknown>>;
+    }
+  | { ok: false; error: string }
+> {
+  const auth = await assertTenantPermission({
+    token: input.token,
+    targetInstitutionId: input.institutionId,
+    anyOf: ['students.view', 'students.manage', 'access_control.manage'],
+    errorMessage: 'Not allowed to view students'
+  });
+  if (!auth.ok) return auth;
+
+  const institutionId = resolveInstitutionId(auth.access, input.institutionId);
+  if (!institutionId) return { ok: false, error: 'Institution context is required' };
+
+  const page = Math.max(1, Number(input.page || 1));
+  const pageSize = Math.max(5, Math.min(100, Number(input.pageSize || 10)));
+  const search = cleanText(input.search).toLowerCase();
+  const campusId = cleanText(input.campusId);
+  const academicYearId = cleanText(input.academicYearId);
+
+  const params: unknown[] = [institutionId];
+  const where: string[] = ['s.institution_id = $1::uuid'];
+  if (search) {
+    params.push(`%${search}%`);
+    where.push(`(
+      LOWER(COALESCE(s.full_name, '')) LIKE $${params.length}
+      OR LOWER(COALESCE(s.admission_number, '')) LIKE $${params.length}
+      OR LOWER(COALESCE(s.student_unique_id, '')) LIKE $${params.length}
+      OR LOWER(COALESCE(s.student_mobile, '')) LIKE $${params.length}
+    )`);
+  }
+  if (campusId) {
+    params.push(campusId);
+    where.push(`s.campus_id = $${params.length}::uuid`);
+  }
+  if (academicYearId) {
+    params.push(academicYearId);
+    where.push(`sad.academic_year_id = $${params.length}::uuid`);
+  }
+  if (input.isActive !== undefined) {
+    params.push(Boolean(input.isActive));
+    where.push(`s.is_active = $${params.length}`);
+  }
+  if (input.archived === true) where.push('s.soft_deleted = TRUE');
+  else where.push('s.soft_deleted = FALSE');
+
+  const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
+  const countRes = await db.query(
+    `SELECT COUNT(*)::int AS total
+     FROM students s
+     LEFT JOIN student_academic_details sad
+       ON sad.student_id = s.id
+      AND sad.is_current = TRUE
+      AND sad.is_active = TRUE
+     ${whereSql}`,
+    params
+  );
+  const total = Number((countRes.rows[0] as { total?: number } | undefined)?.total || 0);
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const offset = (page - 1) * pageSize;
+  params.push(pageSize, offset);
+
+  const listRes = await db.query(
+    `SELECT
+       s.id::text AS student_id,
+       s.student_unique_id,
+       s.admission_number,
+       s.full_name,
+       s.gender,
+       s.date_of_birth,
+       s.student_mobile,
+       s.student_email,
+       s.whatsapp_number,
+       s.profile_photo_url,
+       s.is_active,
+       s.soft_deleted,
+       s.campus_id::text AS campus_id,
+       c.name AS campus_name,
+       sad.id::text AS academic_id,
+       sad.academic_year_id::text AS academic_year_id,
+       ay.display_name AS academic_year_name,
+       sad.roll_number,
+       sad.course_id::text AS course_id,
+       ic.course_name,
+       sad.campus_course_section_id::text AS campus_course_section_id,
+       cs.section_name,
+       gid.aadhaar_masked,
+       gid.pan_masked
+     FROM students s
+     LEFT JOIN campuses c
+       ON c.id = s.campus_id
+     LEFT JOIN student_academic_details sad
+       ON sad.student_id = s.id
+      AND sad.is_current = TRUE
+      AND sad.is_active = TRUE
+     LEFT JOIN institution_academic_years ay
+       ON ay.id = sad.academic_year_id
+     LEFT JOIN institution_courses ic
+       ON ic.id = sad.course_id
+     LEFT JOIN campus_course_sections cs
+       ON cs.id = sad.campus_course_section_id
+     LEFT JOIN student_government_ids gid
+       ON gid.student_id = s.id
+     ${whereSql}
+     ORDER BY s.updated_at DESC, s.created_at DESC
+     LIMIT $${params.length - 1}
+     OFFSET $${params.length}`,
+    params
+  );
+
+  return {
+    ok: true,
+    canManage: hasAnyPermission(auth.access.permissions, ['students.manage', 'access_control.manage']),
+    page,
+    pageSize,
+    total,
+    totalPages,
+    rows: listRes.rows.map((row: any) => ({
+      studentId: String(row.student_id || ''),
+      studentUniqueId: String(row.student_unique_id || ''),
+      admissionNumber: String(row.admission_number || ''),
+      fullName: String(row.full_name || ''),
+      gender: String(row.gender || ''),
+      dateOfBirth: row.date_of_birth ? String(row.date_of_birth) : null,
+      studentMobile: String(row.student_mobile || ''),
+      studentEmail: String(row.student_email || ''),
+      whatsappNumber: String(row.whatsapp_number || ''),
+      profilePhotoUrl: String(row.profile_photo_url || ''),
+      isActive: Boolean(row.is_active),
+      softDeleted: Boolean(row.soft_deleted),
+      campusId: String(row.campus_id || ''),
+      campusName: String(row.campus_name || ''),
+      academicYearId: String(row.academic_year_id || ''),
+      academicYearName: String(row.academic_year_name || ''),
+      rollNumber: String(row.roll_number || ''),
+      courseId: String(row.course_id || ''),
+      courseName: String(row.course_name || ''),
+      sectionId: String(row.campus_course_section_id || ''),
+      sectionName: String(row.section_name || ''),
+      aadhaarMasked: String(row.aadhaar_masked || ''),
+      panMasked: String(row.pan_masked || '')
+    }))
+  };
+}
+
+export async function upsertStudent(input: {
+  token: string;
+  payload: StudentPayload;
+}): Promise<{ ok: true; studentId: string } | { ok: false; error: string }> {
+  const payload = (input.payload || {}) as StudentPayload;
+  const auth = await assertTenantPermission({
+    token: input.token,
+    targetInstitutionId: payload.institutionId,
+    anyOf: ['students.manage', 'access_control.manage'],
+    errorMessage: 'Not allowed to manage students'
+  });
+  if (!auth.ok) return auth;
+
+  const institutionId = resolveInstitutionId(auth.access, payload.institutionId);
+  if (!institutionId) return { ok: false, error: 'Institution context is required' };
+
+  const studentId = cleanText(payload.studentId);
+  const identity = payload.identity || {};
+  const govt = payload.governmentIds || {};
+  const social = payload.social || {};
+  const contact = payload.contact || {};
+  const academic = payload.academic || {};
+  const transport = payload.transport || {};
+  const health = payload.health || {};
+  const hostel = payload.hostel || {};
+  const consent = payload.consent || {};
+  const actorAccountId = cleanText(auth.access.accountId) || null;
+
+  const firstName = cleanText(identity.firstName);
+  const middleName = cleanText(identity.middleName) || null;
+  const lastName = cleanText(identity.lastName) || null;
+  const computedFullName = fullName(firstName, middleName, lastName);
+  if (!firstName) return { ok: false, error: 'First name is required' };
+
+  const aadhaarRaw = cleanDigits(govt.aadhaarNumber);
+  const panRaw = cleanText(govt.pan);
+  const passportRaw = cleanText(govt.passportNumber);
+  const voterRaw = cleanText(govt.voterId);
+  const secret = studentPiiSecret();
+
+  const client = await db.connect();
+  try {
+    await client.query('BEGIN');
+
+    let resolvedStudentId = studentId;
+    if (resolvedStudentId) {
+      const updateRes = await client.query(
+        `UPDATE students
+         SET campus_id = NULLIF($1, '')::uuid,
+             admission_number = NULLIF($2, ''),
+             first_name = $3,
+             middle_name = NULLIF($4, ''),
+             last_name = NULLIF($5, ''),
+             full_name = $6,
+             gender = NULLIF($7, ''),
+             date_of_birth = NULLIF($8, '')::date,
+             blood_group = NULLIF($9, ''),
+             profile_photo_url = NULLIF($10, ''),
+             nationality = NULLIF($11, ''),
+             student_mobile = NULLIF($12, ''),
+             student_email = NULLIF($13, ''),
+             whatsapp_number = NULLIF($14, ''),
+             is_active = COALESCE($15, TRUE),
+             updated_by = NULLIF($16, '')::uuid,
+             updated_at = NOW()
+         WHERE id = $17::uuid
+           AND institution_id = $18::uuid
+         RETURNING id::text AS student_id`,
+        [
+          cleanText(payload.campusId),
+          cleanText(identity.admissionNumber),
+          firstName,
+          middleName,
+          lastName,
+          computedFullName,
+          cleanText(identity.gender),
+          asDate(identity.dateOfBirth),
+          cleanText(identity.bloodGroup),
+          cleanText(identity.photoUrl),
+          cleanText(identity.nationality),
+          cleanDigits(identity.studentMobile),
+          cleanText(identity.studentEmail).toLowerCase(),
+          cleanDigits(identity.whatsappNumber),
+          payload.isActive === undefined ? true : Boolean(payload.isActive),
+          actorAccountId,
+          resolvedStudentId,
+          institutionId
+        ]
+      );
+      if (!updateRes.rowCount) throw new Error('Student not found for institution');
+      resolvedStudentId = String((updateRes.rows[0] as any).student_id || resolvedStudentId);
+    } else {
+      const uniqueId = cleanText(identity.studentUniqueId) || buildStudentUniqueId(Date.now().toString(36));
+      const insertRes = await client.query(
+        `INSERT INTO students (
+          institution_id, campus_id, student_unique_id, admission_number,
+          first_name, middle_name, last_name, full_name, gender, date_of_birth, blood_group, profile_photo_url,
+          nationality, student_mobile, student_email, whatsapp_number,
+          is_active, soft_deleted, created_by, updated_by, created_at, updated_at
+        ) VALUES (
+          $1::uuid, NULLIF($2, '')::uuid, $3, NULLIF($4, ''),
+          $5, NULLIF($6, ''), NULLIF($7, ''), $8, NULLIF($9, ''), NULLIF($10, '')::date, NULLIF($11, ''), NULLIF($12, ''),
+          NULLIF($13, ''), NULLIF($14, ''), NULLIF($15, ''), NULLIF($16, ''),
+          COALESCE($17, TRUE), FALSE, NULLIF($18, '')::uuid, NULLIF($19, '')::uuid, NOW(), NOW()
+        )
+        RETURNING id::text AS student_id`,
+        [
+          institutionId,
+          cleanText(payload.campusId),
+          uniqueId,
+          cleanText(identity.admissionNumber),
+          firstName,
+          middleName,
+          lastName,
+          computedFullName,
+          cleanText(identity.gender),
+          asDate(identity.dateOfBirth),
+          cleanText(identity.bloodGroup),
+          cleanText(identity.photoUrl),
+          cleanText(identity.nationality),
+          cleanDigits(identity.studentMobile),
+          cleanText(identity.studentEmail).toLowerCase(),
+          cleanDigits(identity.whatsappNumber),
+          payload.isActive === undefined ? true : Boolean(payload.isActive),
+          actorAccountId,
+          actorAccountId
+        ]
+      );
+      resolvedStudentId = String((insertRes.rows[0] as any).student_id || '');
+    }
+
+    await client.query(
+      `INSERT INTO student_government_ids (
+        student_id, aadhaar_encrypted, aadhaar_masked, aadhaar_name, aadhaar_verified, aadhaar_linked_mobile,
+        pan_encrypted, pan_masked, passport_encrypted, passport_masked, voter_id_encrypted, voter_id_masked,
+        created_by, updated_by, created_at, updated_at
+      ) VALUES (
+        $1::uuid,
+        CASE WHEN NULLIF($2, '') IS NULL THEN NULL ELSE pgp_sym_encrypt($2, $3) END,
+        NULLIF($4, ''),
+        NULLIF($5, ''),
+        COALESCE($6, FALSE),
+        NULLIF($7, ''),
+        CASE WHEN NULLIF($8, '') IS NULL THEN NULL ELSE pgp_sym_encrypt($8, $3) END,
+        NULLIF($9, ''),
+        CASE WHEN NULLIF($10, '') IS NULL THEN NULL ELSE pgp_sym_encrypt($10, $3) END,
+        NULLIF($11, ''),
+        CASE WHEN NULLIF($12, '') IS NULL THEN NULL ELSE pgp_sym_encrypt($12, $3) END,
+        NULLIF($13, ''),
+        NULLIF($14, '')::uuid,
+        NULLIF($14, '')::uuid,
+        NOW(),
+        NOW()
+      )
+      ON CONFLICT (student_id) DO UPDATE
+        SET aadhaar_encrypted = EXCLUDED.aadhaar_encrypted,
+            aadhaar_masked = EXCLUDED.aadhaar_masked,
+            aadhaar_name = EXCLUDED.aadhaar_name,
+            aadhaar_verified = EXCLUDED.aadhaar_verified,
+            aadhaar_linked_mobile = EXCLUDED.aadhaar_linked_mobile,
+            pan_encrypted = EXCLUDED.pan_encrypted,
+            pan_masked = EXCLUDED.pan_masked,
+            passport_encrypted = EXCLUDED.passport_encrypted,
+            passport_masked = EXCLUDED.passport_masked,
+            voter_id_encrypted = EXCLUDED.voter_id_encrypted,
+            voter_id_masked = EXCLUDED.voter_id_masked,
+            updated_by = EXCLUDED.updated_by,
+            updated_at = NOW()`,
+      [
+        resolvedStudentId,
+        aadhaarRaw,
+        secret,
+        maskLast4(aadhaarRaw),
+        cleanText(govt.aadhaarName),
+        boolOrNull(govt.aadhaarVerified),
+        cleanDigits(govt.aadhaarLinkedMobile),
+        panRaw.toUpperCase(),
+        panRaw ? `XXXX-${panRaw.slice(-4).toUpperCase()}` : '',
+        passportRaw.toUpperCase(),
+        passportRaw ? `XXXX-${passportRaw.slice(-4).toUpperCase()}` : '',
+        voterRaw.toUpperCase(),
+        voterRaw ? `XXXX-${voterRaw.slice(-4).toUpperCase()}` : '',
+        actorAccountId
+      ]
+    );
+
+    await client.query(
+      `INSERT INTO student_social_details (
+        student_id, religion, caste, category, sub_caste, minority_status, economically_weaker_section, disability_status,
+        disability_type, rte_beneficiary, income_certificate_number, caste_certificate_number, created_by, updated_by, created_at, updated_at
+      ) VALUES (
+        $1::uuid, NULLIF($2, ''), NULLIF($3, ''), NULLIF($4, ''), NULLIF($5, ''), $6, $7, $8, NULLIF($9, ''),
+        $10, NULLIF($11, ''), NULLIF($12, ''), NULLIF($13, '')::uuid, NULLIF($13, '')::uuid, NOW(), NOW()
+      )
+      ON CONFLICT (student_id) DO UPDATE
+        SET religion = EXCLUDED.religion,
+            caste = EXCLUDED.caste,
+            category = EXCLUDED.category,
+            sub_caste = EXCLUDED.sub_caste,
+            minority_status = EXCLUDED.minority_status,
+            economically_weaker_section = EXCLUDED.economically_weaker_section,
+            disability_status = EXCLUDED.disability_status,
+            disability_type = EXCLUDED.disability_type,
+            rte_beneficiary = EXCLUDED.rte_beneficiary,
+            income_certificate_number = EXCLUDED.income_certificate_number,
+            caste_certificate_number = EXCLUDED.caste_certificate_number,
+            updated_by = EXCLUDED.updated_by,
+            updated_at = NOW()`,
+      [
+        resolvedStudentId,
+        cleanText(social.religion),
+        cleanText(social.caste),
+        cleanText(social.category).toUpperCase(),
+        cleanText(social.subCaste),
+        boolOrNull(social.minorityStatus),
+        boolOrNull(social.economicallyWeakerSection),
+        boolOrNull(social.disabilityStatus),
+        cleanText(social.disabilityType),
+        boolOrNull(social.rteBeneficiary),
+        cleanText(social.incomeCertificateNumber),
+        cleanText(social.casteCertificateNumber),
+        actorAccountId
+      ]
+    );
+
+    await client.query(
+      `INSERT INTO student_contacts (
+        student_id,
+        current_address_line1, current_address_line2, current_city, current_district, current_state, current_pincode, current_country,
+        permanent_address_line1, permanent_address_line2, permanent_city, permanent_district, permanent_state, permanent_pincode, permanent_country,
+        created_by, updated_by, created_at, updated_at
+      ) VALUES (
+        $1::uuid,
+        NULLIF($2, ''), NULLIF($3, ''), NULLIF($4, ''), NULLIF($5, ''), NULLIF($6, ''), NULLIF($7, ''), NULLIF($8, ''),
+        NULLIF($9, ''), NULLIF($10, ''), NULLIF($11, ''), NULLIF($12, ''), NULLIF($13, ''), NULLIF($14, ''), NULLIF($15, ''),
+        NULLIF($16, '')::uuid, NULLIF($16, '')::uuid, NOW(), NOW()
+      )
+      ON CONFLICT (student_id) DO UPDATE
+        SET current_address_line1 = EXCLUDED.current_address_line1,
+            current_address_line2 = EXCLUDED.current_address_line2,
+            current_city = EXCLUDED.current_city,
+            current_district = EXCLUDED.current_district,
+            current_state = EXCLUDED.current_state,
+            current_pincode = EXCLUDED.current_pincode,
+            current_country = EXCLUDED.current_country,
+            permanent_address_line1 = EXCLUDED.permanent_address_line1,
+            permanent_address_line2 = EXCLUDED.permanent_address_line2,
+            permanent_city = EXCLUDED.permanent_city,
+            permanent_district = EXCLUDED.permanent_district,
+            permanent_state = EXCLUDED.permanent_state,
+            permanent_pincode = EXCLUDED.permanent_pincode,
+            permanent_country = EXCLUDED.permanent_country,
+            updated_by = EXCLUDED.updated_by,
+            updated_at = NOW()`,
+      [
+        resolvedStudentId,
+        cleanText(contact.currentAddressLine1),
+        cleanText(contact.currentAddressLine2),
+        cleanText(contact.currentCity),
+        cleanText(contact.currentDistrict),
+        cleanText(contact.currentState),
+        cleanText(contact.currentPincode),
+        cleanText(contact.currentCountry),
+        cleanText(contact.permanentAddressLine1),
+        cleanText(contact.permanentAddressLine2),
+        cleanText(contact.permanentCity),
+        cleanText(contact.permanentDistrict),
+        cleanText(contact.permanentState),
+        cleanText(contact.permanentPincode),
+        cleanText(contact.permanentCountry),
+        actorAccountId
+      ]
+    );
+
+    await client.query(
+      `INSERT INTO student_academic_details (
+        student_id, academic_year_id, institution_id, campus_id, board_id, course_id, campus_course_offering_id, campus_course_section_id,
+        roll_number, stream, electives, medium_of_instruction, admission_date, admission_type, admission_category,
+        previous_school_name, previous_school_board, tc_number, tc_date, previous_year_marks_percent, is_current, is_active,
+        created_by, updated_by, created_at, updated_at
+      ) VALUES (
+        $1::uuid, NULLIF($2, '')::uuid, $3::uuid, NULLIF($4, '')::uuid, NULLIF($5, '')::uuid, NULLIF($6, '')::uuid, NULLIF($7, '')::uuid, NULLIF($8, '')::uuid,
+        NULLIF($9, ''), NULLIF($10, ''), $11::text[], NULLIF($12, ''), NULLIF($13, '')::date, NULLIF($14, ''), NULLIF($15, ''),
+        NULLIF($16, ''), NULLIF($17, ''), NULLIF($18, ''), NULLIF($19, '')::date, $20, TRUE, TRUE,
+        NULLIF($21, '')::uuid, NULLIF($21, '')::uuid, NOW(), NOW()
+      )
+      ON CONFLICT (student_id, academic_year_id) DO UPDATE
+        SET institution_id = EXCLUDED.institution_id,
+            campus_id = EXCLUDED.campus_id,
+            board_id = EXCLUDED.board_id,
+            course_id = EXCLUDED.course_id,
+            campus_course_offering_id = EXCLUDED.campus_course_offering_id,
+            campus_course_section_id = EXCLUDED.campus_course_section_id,
+            roll_number = EXCLUDED.roll_number,
+            stream = EXCLUDED.stream,
+            electives = EXCLUDED.electives,
+            medium_of_instruction = EXCLUDED.medium_of_instruction,
+            admission_date = EXCLUDED.admission_date,
+            admission_type = EXCLUDED.admission_type,
+            admission_category = EXCLUDED.admission_category,
+            previous_school_name = EXCLUDED.previous_school_name,
+            previous_school_board = EXCLUDED.previous_school_board,
+            tc_number = EXCLUDED.tc_number,
+            tc_date = EXCLUDED.tc_date,
+            previous_year_marks_percent = EXCLUDED.previous_year_marks_percent,
+            updated_by = EXCLUDED.updated_by,
+            updated_at = NOW()`,
+      [
+        resolvedStudentId,
+        cleanText(academic.academicYearId),
+        institutionId,
+        cleanText(payload.campusId || academic.campusId),
+        cleanText(academic.boardId),
+        cleanText(academic.courseId),
+        cleanText(academic.campusCourseOfferingId),
+        cleanText(academic.sectionId),
+        cleanText(academic.rollNumber),
+        cleanText(academic.stream),
+        toArray(academic.electives),
+        cleanText(academic.mediumOfInstruction),
+        asDate(academic.admissionDate),
+        cleanText(academic.admissionType).toUpperCase(),
+        cleanText(academic.admissionCategory),
+        cleanText(academic.previousSchoolName),
+        cleanText(academic.previousSchoolBoard),
+        cleanText(academic.tcNumber),
+        asDate(academic.tcDate),
+        numberOrNull(academic.previousYearMarksPercent),
+        actorAccountId
+      ]
+    );
+
+    const parentList = Array.isArray(payload.parents) ? payload.parents : [];
+    for (const parent of parentList) {
+      const parentType = cleanText(parent.parentType).toUpperCase();
+      if (parentType !== 'FATHER' && parentType !== 'MOTHER') continue;
+      const pFirst = cleanText(parent.firstName);
+      const pMiddle = cleanText(parent.middleName) || null;
+      const pLast = cleanText(parent.lastName) || null;
+      const pFull = fullName(pFirst, pMiddle, pLast);
+      const pAadhaar = cleanDigits(parent.aadhaarNumber);
+      const pPan = cleanText(parent.pan).toUpperCase();
+      await client.query(
+        `INSERT INTO student_parents (
+          student_id, parent_type, first_name, middle_name, last_name, full_name, mobile_number, email,
+          occupation, employer_name, qualification, annual_income,
+          aadhaar_encrypted, aadhaar_masked, pan_encrypted, pan_masked,
+          created_by, updated_by, created_at, updated_at
+        ) VALUES (
+          $1::uuid, $2, NULLIF($3, ''), NULLIF($4, ''), NULLIF($5, ''), NULLIF($6, ''), NULLIF($7, ''), NULLIF($8, ''),
+          NULLIF($9, ''), NULLIF($10, ''), NULLIF($11, ''), $12,
+          CASE WHEN NULLIF($13, '') IS NULL THEN NULL ELSE pgp_sym_encrypt($13, $14) END, NULLIF($15, ''),
+          CASE WHEN NULLIF($16, '') IS NULL THEN NULL ELSE pgp_sym_encrypt($16, $14) END, NULLIF($17, ''),
+          NULLIF($18, '')::uuid, NULLIF($18, '')::uuid, NOW(), NOW()
+        )
+        ON CONFLICT (student_id, parent_type) DO UPDATE
+          SET first_name = EXCLUDED.first_name,
+              middle_name = EXCLUDED.middle_name,
+              last_name = EXCLUDED.last_name,
+              full_name = EXCLUDED.full_name,
+              mobile_number = EXCLUDED.mobile_number,
+              email = EXCLUDED.email,
+              occupation = EXCLUDED.occupation,
+              employer_name = EXCLUDED.employer_name,
+              qualification = EXCLUDED.qualification,
+              annual_income = EXCLUDED.annual_income,
+              aadhaar_encrypted = EXCLUDED.aadhaar_encrypted,
+              aadhaar_masked = EXCLUDED.aadhaar_masked,
+              pan_encrypted = EXCLUDED.pan_encrypted,
+              pan_masked = EXCLUDED.pan_masked,
+              updated_by = EXCLUDED.updated_by,
+              updated_at = NOW()`,
+        [
+          resolvedStudentId,
+          parentType,
+          pFirst,
+          pMiddle,
+          pLast,
+          pFull,
+          cleanDigits(parent.mobileNumber),
+          cleanText(parent.email).toLowerCase(),
+          cleanText(parent.occupation),
+          cleanText(parent.employerName),
+          cleanText(parent.qualification),
+          numberOrNull(parent.annualIncome),
+          pAadhaar,
+          secret,
+          maskLast4(pAadhaar),
+          pPan,
+          pPan ? `XXXX-${pPan.slice(-4)}` : '',
+          actorAccountId
+        ]
+      );
+    }
+
+    await client.query(
+      `INSERT INTO student_transport (
+        student_id, transport_required, route_id, pickup_point, drop_point, bus_id, rfid_card_number, commute_type,
+        created_by, updated_by, created_at, updated_at
+      ) VALUES (
+        $1::uuid, COALESCE($2, FALSE), NULLIF($3, '')::uuid, NULLIF($4, ''), NULLIF($5, ''), NULLIF($6, '')::uuid, NULLIF($7, ''), NULLIF($8, ''),
+        NULLIF($9, '')::uuid, NULLIF($9, '')::uuid, NOW(), NOW()
+      )
+      ON CONFLICT (student_id) DO UPDATE
+        SET transport_required = EXCLUDED.transport_required,
+            route_id = EXCLUDED.route_id,
+            pickup_point = EXCLUDED.pickup_point,
+            drop_point = EXCLUDED.drop_point,
+            bus_id = EXCLUDED.bus_id,
+            rfid_card_number = EXCLUDED.rfid_card_number,
+            commute_type = EXCLUDED.commute_type,
+            updated_by = EXCLUDED.updated_by,
+            updated_at = NOW()`,
+      [
+        resolvedStudentId,
+        boolOrNull(transport.transportRequired),
+        cleanText(transport.routeId),
+        cleanText(transport.pickupPoint),
+        cleanText(transport.dropPoint),
+        cleanText(transport.busId),
+        cleanText(transport.rfidCardNumber),
+        cleanText(transport.commuteType).toUpperCase(),
+        actorAccountId
+      ]
+    );
+
+    await client.query(
+      `INSERT INTO student_health (
+        student_id, blood_group, allergies, chronic_illness, special_needs, disability_type, regular_medication,
+        doctor_name, emergency_contact, immunization_record_json, health_insurance_details_json,
+        created_by, updated_by, created_at, updated_at
+      ) VALUES (
+        $1::uuid, NULLIF($2, ''), NULLIF($3, ''), NULLIF($4, ''), NULLIF($5, ''), NULLIF($6, ''), NULLIF($7, ''),
+        NULLIF($8, ''), NULLIF($9, ''), COALESCE($10::jsonb, '{}'::jsonb), COALESCE($11::jsonb, '{}'::jsonb),
+        NULLIF($12, '')::uuid, NULLIF($12, '')::uuid, NOW(), NOW()
+      )
+      ON CONFLICT (student_id) DO UPDATE
+        SET blood_group = EXCLUDED.blood_group,
+            allergies = EXCLUDED.allergies,
+            chronic_illness = EXCLUDED.chronic_illness,
+            special_needs = EXCLUDED.special_needs,
+            disability_type = EXCLUDED.disability_type,
+            regular_medication = EXCLUDED.regular_medication,
+            doctor_name = EXCLUDED.doctor_name,
+            emergency_contact = EXCLUDED.emergency_contact,
+            immunization_record_json = EXCLUDED.immunization_record_json,
+            health_insurance_details_json = EXCLUDED.health_insurance_details_json,
+            updated_by = EXCLUDED.updated_by,
+            updated_at = NOW()`,
+      [
+        resolvedStudentId,
+        cleanText(health.bloodGroup),
+        cleanText(health.allergies),
+        cleanText(health.chronicIllness),
+        cleanText(health.specialNeeds),
+        cleanText(health.disabilityType),
+        cleanText(health.regularMedication),
+        cleanText(health.doctorName),
+        cleanText(health.emergencyContact),
+        health.immunizationRecord ? JSON.stringify(health.immunizationRecord) : '{}',
+        health.healthInsuranceDetails ? JSON.stringify(health.healthInsuranceDetails) : '{}',
+        actorAccountId
+      ]
+    );
+
+    await client.query(
+      `INSERT INTO student_hostel (
+        student_id, hostel_required, room_number, warden_staff_id, mess_type, guardian_local_contact,
+        created_by, updated_by, created_at, updated_at
+      ) VALUES (
+        $1::uuid, COALESCE($2, FALSE), NULLIF($3, ''), NULLIF($4, '')::uuid, NULLIF($5, ''), NULLIF($6, ''),
+        NULLIF($7, '')::uuid, NULLIF($7, '')::uuid, NOW(), NOW()
+      )
+      ON CONFLICT (student_id) DO UPDATE
+        SET hostel_required = EXCLUDED.hostel_required,
+            room_number = EXCLUDED.room_number,
+            warden_staff_id = EXCLUDED.warden_staff_id,
+            mess_type = EXCLUDED.mess_type,
+            guardian_local_contact = EXCLUDED.guardian_local_contact,
+            updated_by = EXCLUDED.updated_by,
+            updated_at = NOW()`,
+      [
+        resolvedStudentId,
+        boolOrNull(hostel.hostelRequired),
+        cleanText(hostel.roomNumber),
+        cleanText(hostel.wardenStaffId),
+        cleanText(hostel.messType).toUpperCase(),
+        cleanText(hostel.guardianLocalContact),
+        actorAccountId
+      ]
+    );
+
+    const consentGiven = boolOrNull(consent.sensitiveDataConsent);
+    if (consentGiven !== null) {
+      await client.query(
+        `INSERT INTO student_consent_logs (
+          student_id, consent_type, consent_given, consent_text, consent_source, consented_by_account_id, consented_at, created_at
+        ) VALUES (
+          $1::uuid, 'SENSITIVE_ID_PROCESSING', $2, NULLIF($3, ''), NULLIF($4, ''), NULLIF($5, '')::uuid, NOW(), NOW()
+        )`,
+        [
+          resolvedStudentId,
+          consentGiven,
+          cleanText(consent.consentText),
+          cleanText(consent.source) || 'ADMISSION_FORM',
+          actorAccountId
+        ]
+      );
+    }
+
+    await client.query('COMMIT');
+    return { ok: true, studentId: resolvedStudentId };
+  } catch (err: any) {
+    await client.query('ROLLBACK');
+    const msg = cleanText(err?.message || 'Failed to save student');
+    if (msg.toLowerCase().includes('does not exist')) {
+      return { ok: false, error: 'Student tables not found. Please run latest migrations.' };
+    }
+    return { ok: false, error: msg };
+  } finally {
+    client.release();
+  }
+}
+
+export async function getStudentSensitiveDetails(input: {
+  token: string;
+  institutionId?: string;
+  studentId: string;
+  reason: string;
+}): Promise<
+  | {
+      ok: true;
+      student: {
+        studentId: string;
+        fullName: string;
+        aadhaarMasked: string;
+        aadhaarNumber: string | null;
+        panMasked: string;
+        panNumber: string | null;
+        passportMasked: string;
+        passportNumber: string | null;
+        voterIdMasked: string;
+        voterIdNumber: string | null;
+      };
+      parents: Array<{
+        parentType: string;
+        fullName: string;
+        aadhaarMasked: string;
+        aadhaarNumber: string | null;
+        panMasked: string;
+        panNumber: string | null;
+      }>;
+    }
+  | { ok: false; error: string }
+> {
+  const resolved = await resolveTenantAccessFromToken({
+    token: input.token,
+    targetInstitutionId: input.institutionId
+  });
+  if (!resolved.ok) return resolved;
+  if (!hasAnyPermission(resolved.access.permissions, ['students.view', 'students.manage', 'access_control.manage'])) {
+    return { ok: false, error: 'Not allowed to view students' };
+  }
+  if (!canViewSensitiveStudentFields(resolved.access)) {
+    return { ok: false, error: 'Not authorized to view sensitive student fields' };
+  }
+
+  const reason = cleanText(input.reason);
+  if (reason.length < 8) return { ok: false, error: 'Access reason is required (min 8 chars)' };
+
+  const institutionId = resolveInstitutionId(resolved.access, input.institutionId);
+  const studentId = cleanText(input.studentId);
+  if (!institutionId || !studentId) return { ok: false, error: 'institutionId and studentId are required' };
+
+  const secret = studentPiiSecret();
+  const studentRes = await db.query(
+    `SELECT
+       s.id::text AS student_id,
+       s.full_name,
+       COALESCE(gid.aadhaar_masked, '') AS aadhaar_masked,
+       CASE WHEN gid.aadhaar_encrypted IS NULL THEN NULL ELSE pgp_sym_decrypt(gid.aadhaar_encrypted, $1)::text END AS aadhaar_number,
+       COALESCE(gid.pan_masked, '') AS pan_masked,
+       CASE WHEN gid.pan_encrypted IS NULL THEN NULL ELSE pgp_sym_decrypt(gid.pan_encrypted, $1)::text END AS pan_number,
+       COALESCE(gid.passport_masked, '') AS passport_masked,
+       CASE WHEN gid.passport_encrypted IS NULL THEN NULL ELSE pgp_sym_decrypt(gid.passport_encrypted, $1)::text END AS passport_number,
+       COALESCE(gid.voter_id_masked, '') AS voter_id_masked,
+       CASE WHEN gid.voter_id_encrypted IS NULL THEN NULL ELSE pgp_sym_decrypt(gid.voter_id_encrypted, $1)::text END AS voter_id_number
+     FROM students s
+     LEFT JOIN student_government_ids gid ON gid.student_id = s.id
+     WHERE s.id = $2::uuid
+       AND s.institution_id = $3::uuid
+     LIMIT 1`,
+    [secret, studentId, institutionId]
+  );
+  const srow = (studentRes.rows[0] as Record<string, unknown> | undefined) || null;
+  if (!srow) return { ok: false, error: 'Student not found for institution' };
+
+  const parentRes = await db.query(
+    `SELECT
+       parent_type,
+       full_name,
+       COALESCE(aadhaar_masked, '') AS aadhaar_masked,
+       CASE WHEN aadhaar_encrypted IS NULL THEN NULL ELSE pgp_sym_decrypt(aadhaar_encrypted, $1)::text END AS aadhaar_number,
+       COALESCE(pan_masked, '') AS pan_masked,
+       CASE WHEN pan_encrypted IS NULL THEN NULL ELSE pgp_sym_decrypt(pan_encrypted, $1)::text END AS pan_number
+     FROM student_parents
+     WHERE student_id = $2::uuid
+     ORDER BY parent_type ASC`,
+    [secret, studentId]
+  );
+
+  await db.query(
+    `INSERT INTO student_sensitive_access_audit (
+      student_id, actor_account_id, actor_profile_id, field_name, action_type, access_reason, created_at
+    )
+    SELECT
+      $1::uuid,
+      NULLIF($2, '')::uuid,
+      NULLIF($3, '')::uuid,
+      field_name,
+      'READ',
+      $4,
+      NOW()
+    FROM UNNEST(ARRAY[
+      'STUDENT_AADHAAR',
+      'STUDENT_PAN',
+      'STUDENT_PASSPORT',
+      'STUDENT_VOTER_ID',
+      'PARENT_AADHAAR',
+      'PARENT_PAN'
+    ]::text[]) AS field_name`,
+    [studentId, cleanText(resolved.access.accountId), cleanText(resolved.access.profileId), reason]
+  );
+
+  return {
+    ok: true,
+    student: {
+      studentId: String(srow.student_id || ''),
+      fullName: String(srow.full_name || ''),
+      aadhaarMasked: String(srow.aadhaar_masked || ''),
+      aadhaarNumber: srow.aadhaar_number ? String(srow.aadhaar_number) : null,
+      panMasked: String(srow.pan_masked || ''),
+      panNumber: srow.pan_number ? String(srow.pan_number) : null,
+      passportMasked: String(srow.passport_masked || ''),
+      passportNumber: srow.passport_number ? String(srow.passport_number) : null,
+      voterIdMasked: String(srow.voter_id_masked || ''),
+      voterIdNumber: srow.voter_id_number ? String(srow.voter_id_number) : null
+    },
+    parents: (parentRes.rows as Array<Record<string, unknown>>).map((row) => ({
+      parentType: String(row.parent_type || ''),
+      fullName: String(row.full_name || ''),
+      aadhaarMasked: String(row.aadhaar_masked || ''),
+      aadhaarNumber: row.aadhaar_number ? String(row.aadhaar_number) : null,
+      panMasked: String(row.pan_masked || ''),
+      panNumber: row.pan_number ? String(row.pan_number) : null
+    }))
+  };
+}
+
+export async function archiveStudent(input: {
+  token: string;
+  institutionId?: string;
+  studentId: string;
+}): Promise<{ ok: true } | { ok: false; error: string }> {
+  const auth = await assertTenantPermission({
+    token: input.token,
+    targetInstitutionId: input.institutionId,
+    anyOf: ['students.manage', 'access_control.manage'],
+    errorMessage: 'Not allowed to manage students'
+  });
+  if (!auth.ok) return auth;
+  const institutionId = resolveInstitutionId(auth.access, input.institutionId);
+  if (!institutionId) return { ok: false, error: 'Institution context is required' };
+  const out = await db.query(
+    `UPDATE students
+     SET soft_deleted = TRUE,
+         is_active = FALSE,
+         updated_by = NULLIF($1, '')::uuid,
+         updated_at = NOW()
+     WHERE id = $2::uuid
+       AND institution_id = $3::uuid
+       AND soft_deleted = FALSE
+     RETURNING id::text AS id`,
+    [cleanText(auth.access.accountId), cleanText(input.studentId), institutionId]
+  );
+  if (!out.rowCount) return { ok: false, error: 'Student not found for archive' };
+  return { ok: true };
+}
+
+export async function restoreStudent(input: {
+  token: string;
+  institutionId?: string;
+  studentId: string;
+}): Promise<{ ok: true } | { ok: false; error: string }> {
+  const auth = await assertTenantPermission({
+    token: input.token,
+    targetInstitutionId: input.institutionId,
+    anyOf: ['students.manage', 'access_control.manage'],
+    errorMessage: 'Not allowed to manage students'
+  });
+  if (!auth.ok) return auth;
+  const institutionId = resolveInstitutionId(auth.access, input.institutionId);
+  if (!institutionId) return { ok: false, error: 'Institution context is required' };
+  const out = await db.query(
+    `UPDATE students
+     SET soft_deleted = FALSE,
+         is_active = TRUE,
+         updated_by = NULLIF($1, '')::uuid,
+         updated_at = NOW()
+     WHERE id = $2::uuid
+       AND institution_id = $3::uuid
+     RETURNING id::text AS id`,
+    [cleanText(auth.access.accountId), cleanText(input.studentId), institutionId]
+  );
+  if (!out.rowCount) return { ok: false, error: 'Student not found for restore' };
+  return { ok: true };
 }

@@ -11,7 +11,7 @@
     timetable_exams: { endpoint: '/academics', moduleCode: 'academics', manageLabel: 'Update Timetable / Exams' },
     fees_collections: { endpoint: '/fees', moduleCode: 'fees', manageLabel: 'Manage Fee Records' },
     transport: { endpoint: '/transport', moduleCode: 'transport', manageLabel: 'Manage Transport' },
-    employee_salary: { endpoint: '/hr-staff', moduleCode: 'hr-staff', manageLabel: 'Manage Employee Salary' },
+    staff_settings: { endpoint: '/hr-staff', moduleCode: 'hr-staff', manageLabel: 'Manage Staff Settings' },
     salary_settings: { endpoint: '/hr-staff', moduleCode: 'hr-staff', manageLabel: 'Manage Salary Settings' },
     payroll_processing: { endpoint: '/hr-staff', moduleCode: 'hr-staff', manageLabel: 'Run Payroll Processing' },
     notifications_communication: { endpoint: '/notifications/status', moduleCode: 'notifications', manageLabel: 'Manage Notification Policies' }

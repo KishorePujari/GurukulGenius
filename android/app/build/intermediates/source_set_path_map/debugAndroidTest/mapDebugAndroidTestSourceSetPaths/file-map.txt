@@ -1,0 +1,5 @@
+com.evervictus.gurukulgenius.test.app-core-1.6.1-0 /Users/kp020987/.gradle/caches/8.9/transforms/3dc2c23ab5d705c2dfa472405c219fd4/transformed/core-1.6.1/res
+com.evervictus.gurukulgenius.test.app-androidTest-1 /Users/kp020987/Documents/Gurukul Genius/android/app/build/generated/res/resValues/androidTest/debug
+com.evervictus.gurukulgenius.test.app-mergeDebugAndroidTestResources-2 /Users/kp020987/Documents/Gurukul Genius/android/app/build/intermediates/incremental/debugAndroidTest/mergeDebugAndroidTestResources/merged.dir
+com.evervictus.gurukulgenius.test.app-mergeDebugAndroidTestResources-3 /Users/kp020987/Documents/Gurukul Genius/android/app/build/intermediates/incremental/debugAndroidTest/mergeDebugAndroidTestResources/stripped.dir
+com.evervictus.gurukulgenius.test.app-debugAndroidTest-4 /Users/kp020987/Documents/Gurukul Genius/android/app/build/intermediates/merged_res/debugAndroidTest/mergeDebugAndroidTestResources

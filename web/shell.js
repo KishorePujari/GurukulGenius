@@ -36,6 +36,7 @@
       group: 'Academics',
       items: [
         { key: 'students', href: './students.html', label: 'Students', icon: '<path d="M16 13c2 0 3.5-1.6 3.5-3.5S18 6 16 6s-3.5 1.6-3.5 3.5S14 13 16 13zm-8 0c2 0 3.5-1.6 3.5-3.5S10 6 8 6 4.5 7.6 4.5 9.5 6 13 8 13zm0 2c-2.8 0-5 1.7-5 3.8V21h10v-2.2C13 16.7 10.8 15 8 15zm8 0c-.9 0-1.8.2-2.5.5 1.2.8 2 2 2 3.3V21H21v-2.2c0-2.1-2.2-3.8-5-3.8z"/>' },
+        { key: 'class_sections', href: './class_sections.html', label: 'Class Sections', icon: '<path d="M4 5h16v4H4zm0 6h10v4H4zm0 6h16v4H4z"/>' },
         { key: 'attendance', href: './attendance.html', label: 'Attendance', icon: '<path d="M7 2v2H5a2 2 0 0 0-2 2v13a3 3 0 0 0 3 3h12a3 3 0 0 0 3-3V6a2 2 0 0 0-2-2h-2V2h-2v2H9V2zm11 8H6v9a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1z"/>' },
         { key: 'timetable_exams', href: './timetable_exams.html', label: 'Timetable & Exams', icon: '<path d="M4 19h16v2H4zM6 17V9h2v8zm5 0V5h2v12zm5 0v-6h2v6z"/>' }
       ]
@@ -50,7 +51,9 @@
       group: 'HR',
       items: [
         { key: 'hr_settings', href: './hr_settings.html', label: 'HR Settings', icon: '<path d="M12 2a2 2 0 0 1 2 2v1.2a7.1 7.1 0 0 1 1.8.8l.9-.9a2 2 0 1 1 2.8 2.8l-.9.9a7.1 7.1 0 0 1 .8 1.8H21a2 2 0 1 1 0 4h-1.2a7.1 7.1 0 0 1-.8 1.8l.9.9a2 2 0 1 1-2.8 2.8l-.9-.9a7.1 7.1 0 0 1-1.8.8V22a2 2 0 1 1-4 0v-1.2a7.1 7.1 0 0 1-1.8-.8l-.9.9a2 2 0 1 1-2.8-2.8l.9-.9a7.1 7.1 0 0 1-.8-1.8H3a2 2 0 1 1 0-4h1.2a7.1 7.1 0 0 1 .8-1.8l-.9-.9a2 2 0 1 1 2.8-2.8l.9.9a7.1 7.1 0 0 1 1.8-.8V4a2 2 0 0 1 2-2zm0 6a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/>' },
-        { key: 'employee_salary', href: './employee_salary.html', label: 'Staff Management', icon: '<path d="M16 13c2 0 3.5-1.6 3.5-3.5S18 6 16 6s-3.5 1.6-3.5 3.5S14 13 16 13zm-8 0c2 0 3.5-1.6 3.5-3.5S10 6 8 6 4.5 7.6 4.5 9.5 6 13 8 13zm0 2c-2.8 0-5 1.7-5 3.8V21h10v-2.2C13 16.7 10.8 15 8 15zm8 0c-.9 0-1.8.2-2.5.5 1.2.8 2 2 2 3.3V21H21v-2.2c0-2.1-2.2-3.8-5-3.8z"/>' },
+        { key: 'staff_settings', href: './staff_settings.html', label: 'Staff Management', icon: '<path d="M16 13c2 0 3.5-1.6 3.5-3.5S18 6 16 6s-3.5 1.6-3.5 3.5S14 13 16 13zm-8 0c2 0 3.5-1.6 3.5-3.5S10 6 8 6 4.5 7.6 4.5 9.5 6 13 8 13zm0 2c-2.8 0-5 1.7-5 3.8V21h10v-2.2C13 16.7 10.8 15 8 15zm8 0c-.9 0-1.8.2-2.5.5 1.2.8 2 2 2 3.3V21H21v-2.2c0-2.1-2.2-3.8-5-3.8z"/>' },
+        { key: 'workflow_approvals', href: './workflow_approvals.html', label: 'Workflow Approvals', roleClass: 'leave-policy-access-only', icon: '<path d="M12 3 3 7v5c0 5.2 3.4 9.9 9 11 5.6-1.1 9-5.8 9-11V7zm-1 5h2v5h-2zm0 6h2v2h-2z"/>' },
+        { key: 'leave_policy', href: './leave_policy.html', label: 'Leave Policy', roleClass: 'leave-policy-access-only', icon: '<path d="M7 2v2H5a2 2 0 0 0-2 2v13a3 3 0 0 0 3 3h12a3 3 0 0 0 3-3V6a2 2 0 0 0-2-2h-2V2h-2v2H9V2zm11 8H6v9a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1z"/>' },
         {
           key: 'finance_payroll',
           label: 'Payroll',
@@ -82,6 +85,7 @@
             { key: 'institution_config', href: './institution_config.html', label: 'Institution Overrides', roleClass: 'institution-capability-only', id: 'navInstitutionConfigBtn' },
             { key: 'rbac_matrix', href: './rbac_matrix.html', label: 'Role Access (RBAC)', roleClass: 'admin-access-only' },
             { key: 'user_access_overrides', href: './user_access_overrides.html', label: 'User Overrides', roleClass: 'admin-access-only' },
+            { key: 'access_audit', href: './access_audit.html', label: 'Access Audit', roleClass: 'admin-access-only' },
             { key: 'access_debug', href: './access_debug.html', label: 'Access Debug', roleClass: 'admin-access-only' }
           ]
         },
@@ -289,9 +293,13 @@
       `;
     },
     adminTableCard(opts) {
+      const hasAdd = Boolean(opts && opts.addBtnId && opts.addBtnLabel);
+      const addBtnHtml = hasAdd
+        ? `<button id="${opts.addBtnId}" type="button" class="pill cta-create-inst"><span class="cta-create-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M11 5h2v14h-2zM5 11h14v2H5z"/></svg></span><span>${opts.addBtnLabel}</span><span class="cta-create-sheen" aria-hidden="true"></span></button>`
+        : '';
       return `
         <article class="dash-card">
-          <div class="dash-card-head"><h3>${opts.heading}</h3><button id="${opts.addBtnId}" type="button" class="pill cta-create-inst"><span class="cta-create-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M11 5h2v14h-2zM5 11h14v2H5z"/></svg></span><span>${opts.addBtnLabel}</span><span class="cta-create-sheen" aria-hidden="true"></span></button></div>
+          <div class="dash-card-head"><h3>${opts.heading}</h3>${addBtnHtml}</div>
           <div class="admin-filters">${opts.filtersHtml}</div>
           <p id="${opts.pageMetaId}" class="msg"></p>
           <div class="table-wrap"><table class="entity-table"><thead>${opts.tableHeadHtml}</thead><tbody id="${opts.tableBodyId}"></tbody></table></div>
@@ -300,12 +308,13 @@
       `;
     },
     adminModal(opts) {
+      const actionsHtml = opts.actionsHtml || `<button id="${opts.saveBtnId}" type="button" class="pill">Save</button><button id="${opts.closeBtnId}" type="button" class="pill">Close</button>`;
       return `
         <div id="${opts.id}" class="admin-modal hidden">
           <section class="admin-modal-card dash-card">
             <div class="dash-card-head"><h3 id="${opts.titleId}">${opts.title}</h3></div>
-            ${opts.bodyHtml}
-            <div class="admin-actions"><button id="${opts.saveBtnId}" type="button" class="pill">Save</button><button id="${opts.closeBtnId}" type="button" class="pill">Close</button></div>
+            <div class="admin-modal-body">${opts.bodyHtml}</div>
+            <div class="admin-actions">${actionsHtml}</div>
           </section>
         </div>
       `;
@@ -324,7 +333,7 @@
       <main class="dash-shell">
         <aside class="dash-sidebar">
           <div class="dash-brand-meta"><div class="dash-logo"><img id="sidebarLogoImg" src="./assets/brand/logo-mark-64.png" alt="Organization logo" /></div><p id="sidebarBrandName" class="dash-brand-name">Gurukul Genius</p></div>
-          <button id="navToggleBtn" class="nav-toggle-btn" type="button" aria-pressed="false" title="Pin sidebar">⟷</button>
+          <button id="navToggleBtn" class="nav-toggle-btn" type="button" aria-pressed="false" title="Pin sidebar" aria-label="Toggle sidebar"></button>
           <nav class="dash-nav">${renderNav(activeNav)}</nav>
         </aside>
 
@@ -550,6 +559,7 @@
     const showInstitutionCapability = showCompany || role === 'CHAIRMAN_FOUNDER' || role === 'SUPER_ADMIN';
     const showCampusProfile = showCompany || HIGH_INSTITUTION_PROFILE_ROLES.has(role);
     const showAdminAccess = showCompany || showInstitution;
+    const showLeavePolicy = showCompany || showInstitution;
     if (el.navCompanyConfigBtn) el.navCompanyConfigBtn.classList.toggle('hidden', !showCompany);
     if (el.navInstitutionConfigBtn) el.navInstitutionConfigBtn.classList.toggle('hidden', !showInstitutionCapability);
     document.querySelectorAll('.company-admin-only').forEach((node) => node.classList.toggle('hidden', !showCompany));
@@ -557,6 +567,7 @@
     document.querySelectorAll('.institution-capability-only').forEach((node) => node.classList.toggle('hidden', !showInstitutionCapability));
     document.querySelectorAll('.campus-profile-only').forEach((node) => node.classList.toggle('hidden', !showCampusProfile));
     document.querySelectorAll('.admin-access-only').forEach((node) => node.classList.toggle('hidden', !showAdminAccess));
+    document.querySelectorAll('.leave-policy-access-only').forEach((node) => node.classList.toggle('hidden', !showLeavePolicy));
     document.querySelectorAll('.nav-parent').forEach((parent) => {
       const visibleChildCount = parent.querySelectorAll('.dash-sub-nav .dash-nav-btn:not(.hidden)').length;
       parent.classList.toggle('hidden', visibleChildCount === 0);
@@ -665,22 +676,220 @@
     }
   }
 
-  function addBotMessage(text, type) {
+  function botRoleQuickReplies() {
+    const role = currentRoleCode();
+    if (role === 'TEACHER') return ['How to take attendance?', 'How to view timetable?', 'How to send notifications?', 'How to open students?'];
+    if (role === 'PARENT' || role === 'STUDENT') return ['How to check attendance?', 'How to check fee due?', 'How to view timetable?', 'How to view notifications?'];
+    if (role === 'COMPANY_CEO' || role === 'COMPANY_ASSOCIATE') return ['Open institution management', 'Open campus management', 'How to manage capabilities?', 'How to open access audit?'];
+    return ['How to take attendance?', 'How to check fee due?', 'How to view timetable?', 'How to send notifications?'];
+  }
+
+  function botRouteFromText(input) {
+    const q = String(input || '').toLowerCase();
+    if (q.includes('attendance')) return './attendance.html';
+    if (q.includes('fee')) return './fees_collections.html';
+    if (q.includes('timetable') || q.includes('exam')) return './timetable_exams.html';
+    if (q.includes('student')) return './students.html';
+    if (q.includes('staff') || q.includes('payroll') || q.includes('hr')) return './staff_settings.html';
+    if (q.includes('transport') || q.includes('bus')) return './transport.html';
+    if (q.includes('notification') || q.includes('sms') || q.includes('email') || q.includes('whatsapp')) return './notifications_communication.html';
+    if (q.includes('institution')) return './institution_management.html';
+    if (q.includes('campus')) return './campus_management.html';
+    if (q.includes('role') || q.includes('access')) return './rbac_matrix.html';
+    if (q.includes('profile') || q.includes('password')) return './personal_settings.html';
+    return './dashboard.html';
+  }
+
+  function addBotMessage(text, type, actions) {
     if (!el.botMessages) return;
     const item = document.createElement('div');
     item.className = `bot-msg ${type}`;
-    item.textContent = String(text || '');
+    const message = document.createElement('div');
+    message.textContent = String(text || '');
+    item.appendChild(message);
+
+    if (Array.isArray(actions) && actions.length && type === 'bot') {
+      const wrap = document.createElement('div');
+      wrap.className = 'bot-actions';
+      actions.slice(0, 4).forEach((action) => {
+        const label = String(action?.label || '').trim();
+        const route = String(action?.route || '').trim();
+        if (!label || !route) return;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'bot-action-btn';
+        btn.textContent = label;
+        btn.addEventListener('click', () => {
+          window.location.href = route;
+        });
+        wrap.appendChild(btn);
+      });
+      if (wrap.children.length) item.appendChild(wrap);
+    }
     el.botMessages.appendChild(item);
     el.botMessages.scrollTop = el.botMessages.scrollHeight;
   }
 
   function handleBotQuestion(text) {
     const q = String(text || '').toLowerCase();
-    if (q.includes('attendance')) return 'Attendance module is available under Academics > Attendance.';
-    if (q.includes('fee')) return 'Fees overview is under Finance > Fees.';
-    if (q.includes('transport')) return 'Transport alerts and routes are under Operations > Transport.';
-    if (q.includes('profile') || q.includes('role')) return 'Use the profile combo in the top-right strip to switch role or profile.';
-    return 'I can help with attendance, fees, transport and role-based navigation.';
+    if (q.includes('attendance')) return { reply: 'Attendance module is available under Academics > Attendance.', actions: [{ label: 'Open Attendance', route: './attendance.html' }] };
+    if (q.includes('fee')) return { reply: 'Fees overview is under Finance > Fees.', actions: [{ label: 'Open Fees', route: './fees_collections.html' }] };
+    if (q.includes('transport')) return { reply: 'Transport alerts and routes are under Operations > Transport.', actions: [{ label: 'Open Transport', route: './transport.html' }] };
+    if (q.includes('profile') || q.includes('role')) return { reply: 'Use the profile combo in the top-right strip to switch role/profile.', actions: [{ label: 'Open Personal Settings', route: './personal_settings.html' }] };
+    return { reply: 'I can help with attendance, fees, timetable, students, staff, transport and notifications.', actions: [{ label: 'Open Dashboard', route: './dashboard.html' }] };
+  }
+
+  async function askBot(text) {
+    const message = String(text || '').trim();
+    if (!message) return;
+
+    if (!state.sessionToken) {
+      const fallback = handleBotQuestion(message);
+      addBotMessage(fallback.reply, 'bot', fallback.actions);
+      addBotMessage('Quick help shortcuts:', 'bot', botRoleQuickReplies().map((item) => ({ label: item, route: botRouteFromText(item) })));
+      return;
+    }
+
+    try {
+      const out = await postJson(api('/bot/ask?token=' + encodeURIComponent(state.sessionToken)), {
+        tenantId: String(state.activeProfile?.tenantId || '').trim() || undefined,
+        message
+      });
+      if (!out?.ok) throw new Error(String(out?.error || 'Bot is unavailable'));
+      addBotMessage(String(out.reply || 'No answer available.'), 'bot', Array.isArray(out.actions) ? out.actions : []);
+      if (Array.isArray(out.quickReplies) && out.quickReplies.length) {
+        addBotMessage('Quick help shortcuts:', 'bot', out.quickReplies.map((item) => ({ label: String(item || ''), route: botRouteFromText(item) })));
+      }
+    } catch (_err) {
+      const fallback = handleBotQuestion(message);
+      addBotMessage(fallback.reply, 'bot', fallback.actions);
+      addBotMessage('Quick help shortcuts:', 'bot', botRoleQuickReplies().map((item) => ({ label: item, route: botRouteFromText(item) })));
+    }
+  }
+
+  function toTitleCaseWords(input) {
+    const text = String(input || '').trim().replace(/\s+/g, ' ');
+    if (!text) return '';
+    return text
+      .split(' ')
+      .map((word) => {
+        if (!word) return word;
+        if (/^[A-Z]{2,4}$/.test(word)) return word;
+        return word.charAt(0).toUpperCase() + word.slice(1).toLowerCase();
+      })
+      .join(' ');
+  }
+
+  function shouldAutoTitleCaseField(node) {
+    if (!node || !(node instanceof HTMLElement)) return false;
+    const tag = String(node.tagName || '').toLowerCase();
+    if (!(tag === 'input' || tag === 'textarea')) return false;
+    if (node.hasAttribute('data-no-autocase')) return false;
+    if (node.hasAttribute('readonly') || node.hasAttribute('disabled')) return false;
+    const input = node;
+    const type = String(input.getAttribute('type') || 'text').toLowerCase();
+    if (['email', 'password', 'url', 'number', 'date', 'datetime-local', 'time', 'hidden', 'file'].includes(type)) return false;
+    const hint = [
+      String(input.id || ''),
+      String(input.getAttribute('name') || ''),
+      String(input.getAttribute('placeholder') || ''),
+      String(input.getAttribute('aria-label') || '')
+    ].join(' ').toLowerCase();
+    const includeHints = ['name', 'city', 'state', 'country', 'title', 'tagline', 'branch', 'address', 'street', 'legal', 'institution', 'campus', 'department', 'designation'];
+    const excludeHints = ['email', 'password', 'ifsc', 'pan', 'aadhaar', 'mobile', 'phone', 'code', 'token', 'otp', 'regex', 'json', 'url', 'lat', 'long', 'account'];
+    if (excludeHints.some((token) => hint.includes(token))) return false;
+    if (input.hasAttribute('data-title-case')) return true;
+    return includeHints.some((token) => hint.includes(token));
+  }
+
+  function normalizeFieldOnBlur(event) {
+    const target = event && event.target ? event.target : null;
+    if (!target || !(target instanceof HTMLElement)) return;
+    const tag = String(target.tagName || '').toLowerCase();
+    if (!(tag === 'input' || tag === 'textarea')) return;
+    if (target.hasAttribute('readonly') || target.hasAttribute('disabled') || target.hasAttribute('data-no-normalize')) return;
+    const type = String(target.getAttribute('type') || 'text').toLowerCase();
+    if (['password', 'file', 'hidden', 'date', 'datetime-local', 'time'].includes(type)) return;
+
+    const hint = [
+      String(target.id || ''),
+      String(target.getAttribute('name') || ''),
+      String(target.getAttribute('placeholder') || ''),
+      String(target.getAttribute('aria-label') || '')
+    ].join(' ').toLowerCase();
+
+    const original = String(target.value || '');
+    let normalized = original;
+
+    // Base cleanup for human-entered text.
+    normalized = normalized.trim().replace(/\s+/g, ' ');
+
+    const isEmailField = type === 'email' || hint.includes('email');
+    const isPhoneField = hint.includes('mobile') || hint.includes('phone') || hint.includes('contact');
+    const isPanField = hint.includes('pan');
+    const isAadhaarField = hint.includes('aadhaar');
+    const isIfscField = hint.includes('ifsc');
+    const isPostalField = hint.includes('postal') || hint.includes('pin') || hint.includes('zip');
+
+    if (isEmailField) {
+      normalized = normalized.toLowerCase();
+    } else if (isPanField) {
+      normalized = normalized.replace(/\s+/g, '').toUpperCase();
+    } else if (isIfscField) {
+      normalized = normalized.replace(/\s+/g, '').toUpperCase();
+    } else if (isAadhaarField) {
+      normalized = normalized.replace(/\D+/g, '').slice(0, 12);
+    } else if (isPhoneField) {
+      normalized = normalized.replace(/\D+/g, '');
+    } else if (isPostalField) {
+      normalized = normalized.replace(/\s+/g, '').toUpperCase();
+    } else if (shouldAutoTitleCaseField(target)) {
+      normalized = toTitleCaseWords(normalized);
+    }
+
+    if (normalized === original) return;
+    target.value = normalized;
+    target.dispatchEvent(new Event('input', { bubbles: true }));
+    target.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+
+  function centerActiveWizardTab(container, smooth) {
+    if (!container) return;
+    const active = container.querySelector('.wizard-step-tab.active, .wizard-step-btn.active, .wizard-step-tab[aria-selected="true"], .wizard-step-btn[aria-selected="true"]');
+    if (!(active instanceof HTMLElement)) return;
+    active.scrollIntoView({
+      behavior: smooth ? 'smooth' : 'auto',
+      inline: 'center',
+      block: 'nearest'
+    });
+  }
+
+  function initResponsiveWizardTabs() {
+    document.querySelectorAll('.wizard-steps-tabs').forEach((container) => {
+      if (!(container instanceof HTMLElement)) return;
+      if (container.dataset.wizardInit === '1') {
+        centerActiveWizardTab(container, false);
+        return;
+      }
+      container.dataset.wizardInit = '1';
+      const modalCard = container.closest('.admin-modal-card');
+      if (modalCard instanceof HTMLElement) modalCard.classList.add('wizard-modal-card');
+      container.addEventListener('click', (event) => {
+        const target = event.target;
+        if (!(target instanceof HTMLElement)) return;
+        const btn = target.closest('.wizard-step-btn, .wizard-step-tab');
+        if (!(btn instanceof HTMLElement)) return;
+        setTimeout(() => centerActiveWizardTab(container, true), 0);
+      });
+      const observer = new MutationObserver(() => centerActiveWizardTab(container, false));
+      observer.observe(container, {
+        subtree: true,
+        childList: true,
+        attributes: true,
+        attributeFilter: ['class', 'aria-selected']
+      });
+      centerActiveWizardTab(container, false);
+    });
   }
 
   function openBot() {
@@ -688,7 +897,8 @@
     el.botLauncher?.classList.remove('bot-pulse');
     el.botNudge?.classList.add('hidden');
     if (!el.botMessages?.children.length) {
-      addBotMessage('Hi, I can help with attendance, fee and transport queries.', 'bot');
+      addBotMessage('Hi, I am GURU Assistant. Ask me about attendance, fees, timetable, staff, transport or notifications.', 'bot');
+      addBotMessage('Quick help shortcuts:', 'bot', botRoleQuickReplies().map((item) => ({ label: item, route: botRouteFromText(item) })));
     }
   }
 
@@ -789,13 +999,13 @@
       });
     }
     if (el.botForm && el.botInput) {
-      el.botForm.addEventListener('submit', (event) => {
+      el.botForm.addEventListener('submit', async (event) => {
         event.preventDefault();
         const text = String(el.botInput?.value || '').trim();
         if (!text) return;
         addBotMessage(text, 'user');
         el.botInput.value = '';
-        setTimeout(() => addBotMessage(handleBotQuestion(text), 'bot'), 120);
+        await askBot(text);
       });
     }
 
@@ -813,6 +1023,7 @@
       else if (state.navPinned) setNavOpen(true);
       else setNavOpen(false);
     });
+    document.addEventListener('focusout', normalizeFieldOnBlur);
   }
 
   async function boot() {
@@ -833,6 +1044,7 @@
     try {
       await loadContext();
       showBotAttentionNudge();
+      initResponsiveWizardTabs();
     } finally {
       setBusy(false);
     }

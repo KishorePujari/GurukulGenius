@@ -12,6 +12,7 @@ import {
   upsertInstitutionRolePermission,
   upsertSoftwareCapability
 } from '../services/access-control-service.js';
+import { listAuditInstitutions, listSensitiveAccessAudit } from '../services/security-audit-service.js';
 
 export const securityRouter = Router();
 
@@ -28,6 +29,16 @@ function resolveToken(req: { headers: Record<string, unknown>; query: Record<str
 const targetInstitutionQuery = z.object({
   institutionId: z.string().uuid().optional()
 });
+const auditQuerySchema = z.object({
+  institutionId: z.string().uuid().optional(),
+  page: z.coerce.number().int().min(1).optional(),
+  pageSize: z.coerce.number().int().min(5).max(100).optional(),
+  actionType: z.enum(['READ', 'WRITE', 'MASKED_READ', 'EXPORT']).optional(),
+  fieldName: z.string().max(120).optional(),
+  search: z.string().max(200).optional(),
+  dateFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  dateTo: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional()
+});
 
 securityRouter.get('/capabilities', async (req, res) => {
   const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
@@ -42,6 +53,40 @@ securityRouter.get('/capabilities', async (req, res) => {
   });
   if (!out.ok) {
     const status = out.error.toLowerCase().includes('allowed') ? 403 : 401;
+    return res.status(status).json(out);
+  }
+  return res.json(out);
+});
+
+securityRouter.get('/audit/sensitive', async (req, res) => {
+  const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
+  if (!token) return res.status(400).json({ ok: false, error: 'Token is required' });
+  const parsed = auditQuerySchema.safeParse(req.query);
+  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid query params' });
+  const out = await listSensitiveAccessAudit({
+    token,
+    institutionId: parsed.data.institutionId,
+    page: parsed.data.page,
+    pageSize: parsed.data.pageSize,
+    actionType: parsed.data.actionType,
+    fieldName: parsed.data.fieldName,
+    search: parsed.data.search,
+    dateFrom: parsed.data.dateFrom,
+    dateTo: parsed.data.dateTo
+  });
+  if (!out.ok) {
+    const status = out.error.toLowerCase().includes('allowed') ? 403 : 400;
+    return res.status(status).json(out);
+  }
+  return res.json(out);
+});
+
+securityRouter.get('/audit/institutions', async (req, res) => {
+  const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
+  if (!token) return res.status(400).json({ ok: false, error: 'Token is required' });
+  const out = await listAuditInstitutions({ token });
+  if (!out.ok) {
+    const status = out.error.toLowerCase().includes('allowed') ? 403 : 400;
     return res.status(status).json(out);
   }
   return res.json(out);

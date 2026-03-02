@@ -24,7 +24,7 @@ INSERT INTO feature_flags
 VALUES
   ('STAFF_MANAGEMENT', 'PRODUCT', NULL, TRUE, '{}'::jsonb, NOW(), NOW()),
   ('HR_SETTINGS', 'PRODUCT', NULL, TRUE, '{}'::jsonb, NOW(), NOW())
-ON CONFLICT (feature_code, scope_type, scope_ref_id) DO UPDATE
+ON CONFLICT (feature_code) WHERE scope_type = 'PRODUCT' AND scope_ref_id IS NULL DO UPDATE
   SET is_enabled = EXCLUDED.is_enabled,
       config_json = EXCLUDED.config_json,
       updated_at = NOW();

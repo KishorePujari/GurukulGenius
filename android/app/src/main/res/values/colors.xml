@@ -1,0 +1,6 @@
+<resources>
+  <color name="gg_primary">#1F63C2</color>
+  <color name="gg_primary_light">#C9DBF8</color>
+  <color name="gg_surface">#F9FCFF</color>
+  <color name="gg_on_surface">#173B5E</color>
+</resources>

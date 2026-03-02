@@ -1,0 +1,785 @@
+(function () {
+  'use strict';
+  const COMPANY_ROLES = new Set(['COMPANY_CEO', 'COMPANY_ASSOCIATE']);
+  const NO_ACCESS_REDIRECT = './dashboard.html';
+
+  window.GGShell.mountPage({
+    title: 'Institution Management',
+    activeNav: 'institution_management',
+    includeContextPanel: false,
+    contentHtml:
+      window.GGShell.templates.adminTableCard({
+        heading: 'Institutions',
+        addBtnId: 'openInstitutionCreateBtn',
+        addBtnLabel: 'Add Institution',
+        filtersHtml: '<input id="institutionSearchInput" placeholder="Search tenant/name/title/timezone" /><select id="institutionPageSizeInput"><option value="10" selected>10</option><option value="20">20</option><option value="50">50</option></select><button id="loadInstitutionsBtn" type="button" class="pill">Load</button><button id="institutionPrevBtn" type="button" class="pill">Prev</button><button id="institutionNextBtn" type="button" class="pill">Next</button>',
+        pageMetaId: 'institutionsPageMeta',
+        tableHeadHtml: '<tr><th>Tenant ID</th><th>Institution Name</th><th>Title</th><th>Short Title</th><th>Timezone</th><th>Currency</th><th>Active</th><th>Actions</th></tr>',
+        tableBodyId: 'institutionsTableBody',
+        statusId: 'institutionsStatus'
+      }) +
+      window.GGShell.templates.adminModal({
+        id: 'institutionModal',
+        titleId: 'institutionModalTitle',
+        title: 'Add Institution',
+        bodyHtml:
+          '<input id="instInstitutionIdInput" type="hidden" />' +
+          '<div class="inst-modal-content">' +
+          '<div class="wizard-steps wizard-steps-tabs">' +
+            '<button id="institutionWizardStep1Btn" type="button" class="pill wizard-step-btn wizard-step-tab active" aria-selected="true">' +
+              '<span class="wizard-step-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 11.5 12 5l8 6.5V20a1 1 0 0 1-1 1h-4.8v-5.3a2.2 2.2 0 0 0-4.4 0V21H5a1 1 0 0 1-1-1z"/></svg></span>' +
+              '<span class="wizard-step-label">Identity</span>' +
+            '</button>' +
+            '<button id="institutionWizardStep2Btn" type="button" class="pill wizard-step-btn wizard-step-tab" aria-selected="false">' +
+              '<span class="wizard-step-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5h13A2.5 2.5 0 0 1 21 7.5v9A2.5 2.5 0 0 1 18.5 19h-13A2.5 2.5 0 0 1 3 16.5zm2.5.5v1h13V8zm0 3v5h13v-5z"/></svg></span>' +
+              '<span class="wizard-step-label">Branding</span>' +
+            '</button>' +
+            '<button id="institutionWizardStep3Btn" type="button" class="pill wizard-step-btn wizard-step-tab" aria-selected="false">' +
+              '<span class="wizard-step-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 4h16v4H4zm0 6h16v10H4zm3 2v6h2v-6zm4 0v6h2v-6zm4 0v6h2v-6z"/></svg></span>' +
+              '<span class="wizard-step-label">Academics</span>' +
+            '</button>' +
+          '</div>' +
+          '<section id="institutionWizardStep1" class="form-section inst-wizard-step">' +
+            '<div class="form-section-title">Identity and Localization</div>' +
+            '<div class="admin-form-grid">' +
+              '<label>Tenant ID (immutable after create)<input id="instCodeInput" placeholder="e.g. T_123" /></label>' +
+              '<label>Institution Name<input id="instNameInput" placeholder="Gurukul Genius Demo School" /></label>' +
+              '<label>Display Title<input id="instTitleInput" placeholder="e.g. Gurukul Campus A" /></label>' +
+              '<label>Short Title<input id="instShortTitleInput" placeholder="e.g. GCA" /></label>' +
+              '<label>Legal Name<input id="instLegalNameInput" placeholder="Legal entity name" /></label>' +
+              '<label>Tagline<input id="instTaglineInput" placeholder="Learning for the future" /></label>' +
+              '<label>Currency<select id="instCurrencyCodeInput"><option value="INR">INR - Indian Rupee (Rs)</option><option value="USD">USD - US Dollar ($)</option><option value="EUR">EUR - Euro (EUR)</option><option value="GBP">GBP - British Pound (GBP)</option><option value="AED">AED - UAE Dirham</option></select></label>' +
+              '<label>Default Language<select id="instDefaultLanguageInput"><option value="en">EN - English</option><option value="hi">HI - Hindi</option><option value="kn">KN - Kannada</option><option value="ta">TA - Tamil</option><option value="te">TE - Telugu</option></select></label>' +
+              '<label>Timezone<select id="instTimezoneInput"><option value="Asia/Kolkata">Asia/Kolkata (IST)</option><option value="Asia/Dubai">Asia/Dubai (GST)</option><option value="Asia/Singapore">Asia/Singapore (SGT)</option><option value="Europe/London">Europe/London (GMT/BST)</option><option value="America/New_York">America/New_York (ET)</option><option value="UTC">UTC</option></select></label>' +
+              '<label>Active<select id="instActiveInput"><option value="true">true</option><option value="false">false</option></select></label>' +
+              '<label>PDF Watermark<input id="instPdfWatermarkInput" placeholder="e.g. Gurukul Genius" /></label>' +
+            '</div>' +
+          '</section>' +
+          '<section id="institutionWizardStep2" class="form-section inst-wizard-step hidden">' +
+            '<div class="form-section-title">Branding and Theme</div>' +
+            '<div class="admin-form-grid">' +
+              '<input id="instLogoUrlInput" type="hidden" />' +
+              '<label class="access-full">Logo Upload' +
+                '<div class="inst-logo-upload-row">' +
+                  '<input id="instLogoFileInput" type="file" accept="image/png,image/jpeg,image/jpg,image/webp" />' +
+                  '<button id="uploadInstitutionLogoBtn" type="button" class="pill">Upload Logo</button>' +
+                '</div>' +
+                '<div id="instLogoUploadHint" class="context-meta">Supported: PNG/JPG/WEBP, max 2MB.</div>' +
+                '<div id="instLogoPreviewPanel" class="inst-logo-preview hidden">' +
+                  '<img id="instLogoPreviewImg" alt="Institution logo preview" />' +
+                '</div>' +
+              '</label>' +
+              '<label>Favicon URL<input id="instFaviconUrlInput" placeholder="https://..." /></label>' +
+              '<label>Primary Color<div class="color-input-row"><input id="instPrimaryColorInput" value="#2B9348" /><input id="instPrimaryColorPicker" type="color" value="#2b9348" aria-label="Pick primary color" /></div></label>' +
+              '<label>Secondary Color<div class="color-input-row"><input id="instSecondaryColorInput" value="#55A630" /><input id="instSecondaryColorPicker" type="color" value="#55a630" aria-label="Pick secondary color" /></div></label>' +
+              '<label>Accent Color<div class="color-input-row"><input id="instAccentColorInput" value="#1A2C17" /><input id="instAccentColorPicker" type="color" value="#1a2c17" aria-label="Pick accent color" /></div></label>' +
+              '<label>Theme JSON<textarea id="instThemeJsonInput" rows="4" class="code-textarea">{}</textarea></label>' +
+            '</div>' +
+            '<div class="context-meta">Theme JSON is optional. Leave as {} to use default theme.</div>' +
+          '</section>' +
+          '<section id="institutionWizardStep3" class="form-section inst-wizard-step hidden">' +
+            '<div class="form-section-title">Academic Setup</div>' +
+            '<div class="admin-form-grid">' +
+              '<label class="access-full">Enabled Boards' +
+                '<div id="instEnabledBoardsInput" class="board-checklist" role="group" aria-label="Enabled Boards"></div>' +
+              '</label>' +
+            '</div>' +
+            '<div class="context-meta">Choose the software-level boards that are enabled for this institution.</div>' +
+          '</section>' +
+          '<div class="wizard-nav">' +
+            '<button id="institutionWizardPrevBtn" type="button" class="pill">Back</button>' +
+            '<button id="institutionWizardNextBtn" type="button" class="pill">Next</button>' +
+          '</div>' +
+          '<p id="institutionModalStatus" class="msg"></p>' +
+          '</div>',
+        saveBtnId: 'saveInstitutionBtn',
+        closeBtnId: 'closeInstitutionModalBtn'
+      })
+  });
+
+  document.body.classList.add('institution-management-page');
+
+  const tableBody = document.getElementById('institutionsTableBody');
+  const statusEl = document.getElementById('institutionsStatus');
+  const pageMetaEl = document.getElementById('institutionsPageMeta');
+  const searchInput = document.getElementById('institutionSearchInput');
+  const pageSizeSelect = document.getElementById('institutionPageSizeInput');
+  const prevBtn = document.getElementById('institutionPrevBtn');
+  const nextBtn = document.getElementById('institutionNextBtn');
+  const loadBtn = document.getElementById('loadInstitutionsBtn');
+  const addBtn = document.getElementById('openInstitutionCreateBtn');
+
+  const modal = document.getElementById('institutionModal');
+  const modalTitle = document.getElementById('institutionModalTitle');
+  const modalStatusEl = document.getElementById('institutionModalStatus');
+  const closeModalBtn = document.getElementById('closeInstitutionModalBtn');
+  const saveBtn = document.getElementById('saveInstitutionBtn');
+  const step1Btn = document.getElementById('institutionWizardStep1Btn');
+  const step2Btn = document.getElementById('institutionWizardStep2Btn');
+  const step3Btn = document.getElementById('institutionWizardStep3Btn');
+  const step1Pane = document.getElementById('institutionWizardStep1');
+  const step2Pane = document.getElementById('institutionWizardStep2');
+  const step3Pane = document.getElementById('institutionWizardStep3');
+  const wizardPrevBtn = document.getElementById('institutionWizardPrevBtn');
+  const wizardNextBtn = document.getElementById('institutionWizardNextBtn');
+  const wizardNav = modal ? modal.querySelector('.wizard-nav') : null;
+  const modalActions = modal ? modal.querySelector('.admin-actions') : null;
+
+  const institutionIdInput = document.getElementById('instInstitutionIdInput');
+  const codeInput = document.getElementById('instCodeInput');
+  const nameInput = document.getElementById('instNameInput');
+  const titleInput = document.getElementById('instTitleInput');
+  const shortTitleInput = document.getElementById('instShortTitleInput');
+  const legalNameInput = document.getElementById('instLegalNameInput');
+  const taglineInput = document.getElementById('instTaglineInput');
+  const logoUrlInput = document.getElementById('instLogoUrlInput');
+  const logoFileInput = document.getElementById('instLogoFileInput');
+  const uploadLogoBtn = document.getElementById('uploadInstitutionLogoBtn');
+  const logoPreviewPanel = document.getElementById('instLogoPreviewPanel');
+  const logoPreviewImg = document.getElementById('instLogoPreviewImg');
+  const faviconUrlInput = document.getElementById('instFaviconUrlInput');
+  const primaryColorInput = document.getElementById('instPrimaryColorInput');
+  const secondaryColorInput = document.getElementById('instSecondaryColorInput');
+  const accentColorInput = document.getElementById('instAccentColorInput');
+  const defaultLanguageInput = document.getElementById('instDefaultLanguageInput');
+  const timezoneInput = document.getElementById('instTimezoneInput');
+  const currencyCodeInput = document.getElementById('instCurrencyCodeInput');
+  const pdfWatermarkInput = document.getElementById('instPdfWatermarkInput');
+  const themeJsonInput = document.getElementById('instThemeJsonInput');
+  const activeInput = document.getElementById('instActiveInput');
+  const enabledBoardsInput = document.getElementById('instEnabledBoardsInput');
+  const primaryColorPicker = document.getElementById('instPrimaryColorPicker');
+  const secondaryColorPicker = document.getElementById('instSecondaryColorPicker');
+  const accentColorPicker = document.getElementById('instAccentColorPicker');
+
+  let page = 1;
+  let pageSize = 10;
+  let totalPages = 1;
+  let rows = [];
+  let boardOptions = [];
+  let canManage = false;
+  let wizardStep = 1;
+  const readOnlyReason = 'View-only access. You can view institutions but cannot add or modify.';
+  const TENANT_CODE_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{1,39}$/;
+  const HEX_COLOR_PATTERN = /^#[0-9A-Fa-f]{6}$/;
+  const IMAGE_MIME_TYPES = new Set(['image/png', 'image/jpeg', 'image/jpg', 'image/webp']);
+  const LANGUAGE_CODES = new Set(['en', 'hi', 'kn', 'ta', 'te']);
+  const TIMEZONES = new Set(['Asia/Kolkata', 'Asia/Dubai', 'Asia/Singapore', 'Europe/London', 'America/New_York', 'UTC']);
+  const CURRENCIES = new Set(['INR', 'USD', 'EUR', 'GBP', 'AED']);
+
+  function isCompanyRole() {
+    return COMPANY_ROLES.has(String(window.GGShell.getRoleCode() || '').trim().toUpperCase());
+  }
+
+  function setPageStatus(text, isError) {
+    statusEl.textContent = String(text || '');
+    statusEl.style.color = isError ? '#b42318' : '';
+  }
+
+  function setModalStatus(text, isError) {
+    if (!modalStatusEl) return;
+    modalStatusEl.textContent = String(text || '');
+    modalStatusEl.style.color = isError ? '#b42318' : '';
+  }
+
+  function isValidLogoValue(value) {
+    const clean = String(value || '').trim();
+    if (!clean) return true;
+    if (clean.startsWith('/uploads/')) return true;
+    if (clean.startsWith('uploads/')) return true;
+    if (clean.startsWith('/v1/uploads/')) return true;
+    return isValidHttpUrl(clean);
+  }
+
+  function resolveUploadUrl(raw) {
+    const clean = String(raw || '').trim();
+    if (!clean) return '';
+    if (/^https?:\/\//i.test(clean)) return clean;
+    let pathPart = clean;
+    if (!pathPart.startsWith('/')) pathPart = '/' + pathPart;
+    if (pathPart.startsWith('/v1/uploads/')) pathPart = pathPart.slice(3);
+    const root = String((window.GG_CONFIG && window.GG_CONFIG.API_ROOT) || '').replace(/\/+$/, '');
+    return `${root}${pathPart}`;
+  }
+
+  function setLogoPreview(rawLogoUrl) {
+    if (!logoPreviewPanel || !logoPreviewImg || !uploadLogoBtn) return;
+    const clean = String(rawLogoUrl || '').trim();
+    const resolved = resolveUploadUrl(clean);
+    if (!resolved) {
+      logoPreviewPanel.classList.add('hidden');
+      logoPreviewImg.removeAttribute('src');
+      uploadLogoBtn.textContent = 'Upload Logo';
+      return;
+    }
+    logoPreviewPanel.classList.remove('hidden');
+    logoPreviewImg.src = resolved;
+    uploadLogoBtn.textContent = 'Overwrite Logo';
+  }
+
+  function readFileAsDataUrl(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = () => reject(new Error('Failed to read selected file'));
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function decorateCreateButton() {
+    if (!addBtn) return;
+    addBtn.classList.add('cta-create-inst');
+    addBtn.innerHTML = `
+      <span class="cta-create-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24">
+          <path d="M11 5h2v14h-2zM5 11h14v2H5z"></path>
+        </svg>
+      </span>
+      <span>Add Institution</span>
+      <span class="cta-create-sheen" aria-hidden="true"></span>
+    `;
+  }
+
+  function moveWizardNavToFooter() {
+    if (!modalActions || !saveBtn || !wizardPrevBtn || !wizardNextBtn) return;
+    modalActions.insertBefore(wizardPrevBtn, saveBtn);
+    modalActions.insertBefore(wizardNextBtn, saveBtn);
+    if (wizardNav && wizardNav.parentNode) wizardNav.parentNode.removeChild(wizardNav);
+  }
+
+  function renderBoardOptions() {
+    if (!enabledBoardsInput) return;
+    if (!boardOptions.length) {
+      enabledBoardsInput.innerHTML = '<div class="board-empty">No boards configured</div>';
+      return;
+    }
+    enabledBoardsInput.innerHTML = boardOptions.map((item) => {
+      const code = String(item.code || '').trim();
+      const name = String(item.name || '').trim();
+      const label = code ? `${code} • ${name}` : name;
+      return `
+        <label class="board-check-item">
+          <input type="checkbox" data-board-id="${item.id}" />
+          <span>${label}</span>
+        </label>
+      `;
+    }).join('');
+  }
+
+  function selectedEnabledBoardIds() {
+    if (!enabledBoardsInput) return [];
+    const checked = enabledBoardsInput.querySelectorAll('input[type="checkbox"][data-board-id]:checked');
+    return Array.from(checked).map((el) => String(el.getAttribute('data-board-id') || '').trim()).filter(Boolean);
+  }
+
+  function pageText(total) {
+    return `Page ${page} of ${Math.max(1, totalPages)} • ${total} record(s)`;
+  }
+
+  function updatePager(total) {
+    pageMetaEl.textContent = pageText(total);
+    prevBtn.disabled = page <= 1;
+    nextBtn.disabled = page >= totalPages;
+  }
+
+  function openModal(row) {
+    if (window.GGShell.denyIfReadOnly(!canManage, (msg) => setPageStatus(msg, true), readOnlyReason)) return;
+    const isEdit = Boolean(row && row.institutionId);
+    modalTitle.textContent = isEdit ? 'Edit Institution' : 'Add Institution';
+    institutionIdInput.value = isEdit ? String(row.institutionId) : '';
+    codeInput.value = isEdit ? String(row.code || '') : '';
+    codeInput.disabled = isEdit;
+    codeInput.title = isEdit ? 'Tenant ID is immutable after create' : '';
+    nameInput.value = isEdit ? String(row.name || '') : '';
+    titleInput.value = isEdit ? String(row.title || row.name || '') : '';
+    shortTitleInput.value = isEdit ? String(row.shortTitle || '') : '';
+    legalNameInput.value = isEdit ? String(row.legalName || '') : '';
+    taglineInput.value = isEdit ? String(row.tagline || '') : '';
+    logoUrlInput.value = isEdit ? String(row.logoUrl || '') : '';
+    faviconUrlInput.value = isEdit ? String(row.faviconUrl || '') : '';
+    primaryColorInput.value = isEdit ? String(row.primaryColor || '#2B9348') : '#2B9348';
+    secondaryColorInput.value = isEdit ? String(row.secondaryColor || '#55A630') : '#55A630';
+    accentColorInput.value = isEdit ? String(row.accentColor || '#1A2C17') : '#1A2C17';
+    themeJsonInput.value = isEdit ? JSON.stringify(row.themeJson || {}, null, 2) : '{}';
+    pdfWatermarkInput.value = isEdit ? String(row.pdfWatermarkText || '') : '';
+    defaultLanguageInput.value = isEdit ? String(row.defaultLanguage || 'en') : 'en';
+    timezoneInput.value = isEdit ? String(row.timezone || 'Asia/Kolkata') : 'Asia/Kolkata';
+    currencyCodeInput.value = isEdit ? String(row.currencyCode || 'INR') : 'INR';
+    activeInput.value = isEdit ? String(Boolean(row.isActive)) : 'true';
+    const selectedBoards = new Set(isEdit && Array.isArray(row.enabledBoardIds) ? row.enabledBoardIds.map((x) => String(x || '')) : []);
+    Array.from(enabledBoardsInput.querySelectorAll('input[type="checkbox"][data-board-id]')).forEach((cb) => {
+      cb.checked = selectedBoards.has(String(cb.getAttribute('data-board-id') || ''));
+    });
+    primaryColorPicker.value = String(primaryColorInput.value || '#2B9348');
+    secondaryColorPicker.value = String(secondaryColorInput.value || '#55A630');
+    accentColorPicker.value = String(accentColorInput.value || '#1A2C17');
+    if (logoFileInput) logoFileInput.value = '';
+    setLogoPreview(logoUrlInput.value);
+    clearValidationUI();
+    setModalStatus('', false);
+    setWizardStep(1);
+    modal.classList.remove('hidden');
+  }
+
+  function closeModal() {
+    modal.classList.add('hidden');
+    setModalStatus('', false);
+    if (logoFileInput) logoFileInput.value = '';
+  }
+
+  function setWizardStep(nextStep) {
+    const numeric = Number(nextStep);
+    wizardStep = numeric < 1 ? 1 : numeric > 3 ? 3 : numeric;
+    step1Pane.classList.toggle('hidden', wizardStep !== 1);
+    step2Pane.classList.toggle('hidden', wizardStep !== 2);
+    step3Pane.classList.toggle('hidden', wizardStep !== 3);
+    step1Btn.classList.toggle('active', wizardStep === 1);
+    step2Btn.classList.toggle('active', wizardStep === 2);
+    step3Btn.classList.toggle('active', wizardStep === 3);
+    step1Btn.setAttribute('aria-selected', wizardStep === 1 ? 'true' : 'false');
+    step2Btn.setAttribute('aria-selected', wizardStep === 2 ? 'true' : 'false');
+    step3Btn.setAttribute('aria-selected', wizardStep === 3 ? 'true' : 'false');
+    window.GGShell.applyReadOnlyState(wizardPrevBtn, wizardStep === 1, 'Already at first step');
+    window.GGShell.applyReadOnlyState(wizardNextBtn, wizardStep === 3, 'Already at last step');
+    saveBtn.classList.toggle('hidden', wizardStep !== 3);
+  }
+
+  function markInvalid(el) {
+    if (!el) return;
+    el.classList.add('input-invalid');
+  }
+
+  function clearValidationUI() {
+    [codeInput, nameInput, titleInput, shortTitleInput, legalNameInput, taglineInput, logoUrlInput, faviconUrlInput, primaryColorInput, secondaryColorInput, accentColorInput, pdfWatermarkInput, themeJsonInput, defaultLanguageInput, timezoneInput, currencyCodeInput]
+      .forEach((el) => el && el.classList.remove('input-invalid'));
+  }
+
+  function bindValidationCleanup(inputEl, eventName) {
+    if (!inputEl) return;
+    inputEl.addEventListener(eventName || 'input', () => inputEl.classList.remove('input-invalid'));
+  }
+
+  function isValidHttpUrl(value) {
+    if (!value) return true;
+    try {
+      const parsed = new URL(value);
+      return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+    } catch (_err) {
+      return false;
+    }
+  }
+
+  function normalizeHexColor(inputEl, pickerEl, fallback) {
+    const normalized = String(inputEl?.value || '').trim().toUpperCase();
+    if (!HEX_COLOR_PATTERN.test(normalized)) {
+      if (fallback) inputEl.value = fallback;
+      if (pickerEl && fallback) pickerEl.value = String(fallback).toLowerCase();
+      return false;
+    }
+    inputEl.value = normalized;
+    if (pickerEl) pickerEl.value = normalized.toLowerCase();
+    return true;
+  }
+
+  function validateStep1() {
+    clearValidationUI();
+    const code = String(codeInput.value || '').trim();
+    const name = String(nameInput.value || '').trim();
+    const title = String(titleInput.value || '').trim();
+    const shortTitle = String(shortTitleInput.value || '').trim();
+    const legalName = String(legalNameInput.value || '').trim();
+    const tagline = String(taglineInput.value || '').trim();
+    const watermark = String(pdfWatermarkInput.value || '').trim();
+
+    if (!code || !name) {
+      if (!code) markInvalid(codeInput);
+      if (!name) markInvalid(nameInput);
+      return { ok: false, message: 'Tenant ID and Institution Name are required.' };
+    }
+    if (!TENANT_CODE_PATTERN.test(code)) {
+      markInvalid(codeInput);
+      return { ok: false, message: 'Tenant ID must be 2-40 chars: letters, numbers, underscore or hyphen.' };
+    }
+    if (name.length < 2 || name.length > 120) {
+      markInvalid(nameInput);
+      return { ok: false, message: 'Institution Name must be between 2 and 120 characters.' };
+    }
+    if (title.length > 120) {
+      markInvalid(titleInput);
+      return { ok: false, message: 'Display Title cannot exceed 120 characters.' };
+    }
+    if (shortTitle.length > 60) {
+      markInvalid(shortTitleInput);
+      return { ok: false, message: 'Short Title cannot exceed 60 characters.' };
+    }
+    if (legalName.length > 200) {
+      markInvalid(legalNameInput);
+      return { ok: false, message: 'Legal Name cannot exceed 200 characters.' };
+    }
+    if (tagline.length > 200) {
+      markInvalid(taglineInput);
+      return { ok: false, message: 'Tagline cannot exceed 200 characters.' };
+    }
+    if (watermark.length > 200) {
+      markInvalid(pdfWatermarkInput);
+      return { ok: false, message: 'PDF Watermark cannot exceed 200 characters.' };
+    }
+    if (!LANGUAGE_CODES.has(String(defaultLanguageInput.value || '').trim())) {
+      markInvalid(defaultLanguageInput);
+      return { ok: false, message: 'Select a valid default language.' };
+    }
+    if (!TIMEZONES.has(String(timezoneInput.value || '').trim())) {
+      markInvalid(timezoneInput);
+      return { ok: false, message: 'Select a valid timezone.' };
+    }
+    if (!CURRENCIES.has(String(currencyCodeInput.value || '').trim())) {
+      markInvalid(currencyCodeInput);
+      return { ok: false, message: 'Select a valid currency.' };
+    }
+    return { ok: true };
+  }
+
+  function validateStep2() {
+    const logoUrl = String(logoUrlInput.value || '').trim();
+    const faviconUrl = String(faviconUrlInput.value || '').trim();
+    if (!isValidLogoValue(logoUrl)) {
+      markInvalid(logoUrlInput);
+      return { ok: false, message: 'Logo URL must be a valid http(s) URL or uploaded /uploads path.' };
+    }
+    if (!isValidHttpUrl(faviconUrl)) {
+      markInvalid(faviconUrlInput);
+      return { ok: false, message: 'Favicon URL must be a valid http(s) URL.' };
+    }
+
+    const colorChecks = [
+      [primaryColorInput, primaryColorPicker, '#2B9348', 'Primary Color must be a valid hex color (#RRGGBB).'],
+      [secondaryColorInput, secondaryColorPicker, '#55A630', 'Secondary Color must be a valid hex color (#RRGGBB).'],
+      [accentColorInput, accentColorPicker, '#1A2C17', 'Accent Color must be a valid hex color (#RRGGBB).']
+    ];
+    for (const [textEl, pickerEl, fallback, msg] of colorChecks) {
+      if (!normalizeHexColor(textEl, pickerEl, fallback)) {
+        markInvalid(textEl);
+        return { ok: false, message: msg };
+      }
+    }
+
+    try {
+      const parsed = JSON.parse(String(themeJsonInput.value || '{}').trim() || '{}');
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        markInvalid(themeJsonInput);
+        return { ok: false, message: 'Theme JSON must be a JSON object.' };
+      }
+    } catch (_err) {
+      markInvalid(themeJsonInput);
+      return { ok: false, message: 'Theme JSON must be valid JSON.' };
+    }
+    return { ok: true };
+  }
+
+  function renderTable(total) {
+    tableBody.innerHTML = '';
+    if (!rows.length) {
+      tableBody.innerHTML = '<tr><td colspan="8">No institutions found.</td></tr>';
+      updatePager(total);
+      return;
+    }
+
+    rows.forEach((row) => {
+      const tr = document.createElement('tr');
+      const disabledAttrs = canManage ? '' : 'disabled aria-disabled="true" title="View-only access. You cannot modify institutions." class="pill table-action readonly-dither"';
+      const actionBtn = canManage
+        ? `<button type="button" class="pill table-action inst-edit" data-id="${row.institutionId}">Edit</button>
+           <button type="button" class="pill table-action inst-toggle" data-id="${row.institutionId}" data-active="${String(!row.isActive)}">${row.isActive ? 'Deactivate' : 'Activate'}</button>`
+        : `<button type="button" ${disabledAttrs}>Edit</button>
+           <button type="button" ${disabledAttrs}>${row.isActive ? 'Deactivate' : 'Activate'}</button>`;
+      tr.innerHTML = `
+        <td>${row.code}</td>
+        <td>${row.name}</td>
+        <td>${row.title || '-'}</td>
+        <td>${row.shortTitle || '-'}</td>
+        <td>${row.timezone}</td>
+        <td>${row.currencyCode || 'INR'}</td>
+        <td>${row.isActive ? 'true' : 'false'}</td>
+        <td>${actionBtn}</td>
+      `;
+      tableBody.appendChild(tr);
+    });
+
+    updatePager(total);
+  }
+
+  async function loadBoardOptions() {
+    const params = new URLSearchParams({
+      token: window.GGShell.getSessionToken(),
+      type: 'boards',
+      page: '1',
+      pageSize: '100'
+    });
+    const out = await window.GGShell.getJson(window.GGShell.api('/masters/catalog?' + params.toString()));
+    if (!out.ok) {
+      boardOptions = [];
+      renderBoardOptions();
+      setPageStatus(out.error || 'Failed to load board options', true);
+      return;
+    }
+    boardOptions = (Array.isArray(out.rows) ? out.rows : [])
+      .map((row) => ({
+        id: String(row.id || ''),
+        code: String(row.code || ''),
+        name: String(row.name || '')
+      }))
+      .filter((row) => row.id);
+    renderBoardOptions();
+  }
+
+  async function loadInstitutions() {
+    if (!isCompanyRole()) {
+      window.location.href = NO_ACCESS_REDIRECT;
+      return;
+    }
+    setPageStatus('Loading institutions...');
+    pageSize = Number(pageSizeSelect.value || 10);
+    const params = new URLSearchParams({
+      token: window.GGShell.getSessionToken(),
+      page: String(page),
+      pageSize: String(pageSize)
+    });
+    const search = String(searchInput.value || '').trim();
+    if (search) params.set('search', search);
+
+    const out = await window.GGShell.getJson(window.GGShell.api('/institution/institutions?' + params.toString()));
+    if (!out.ok) {
+      if (String(out.error || '').toLowerCase().includes('not allowed') || String(out.error || '').toLowerCase().includes('not authorized')) {
+        window.location.href = NO_ACCESS_REDIRECT;
+        return;
+      }
+      setPageStatus(out.error || 'Failed to load institutions', true);
+      rows = [];
+      totalPages = 1;
+      renderTable(0);
+      return;
+    }
+
+    canManage = Boolean(out.canManage);
+    if (!canManage) {
+      window.location.href = NO_ACCESS_REDIRECT;
+      return;
+    }
+    window.GGShell.applyReadOnlyState(addBtn, !canManage, readOnlyReason);
+    window.GGShell.applyReadOnlyState(saveBtn, !canManage, readOnlyReason);
+    rows = Array.isArray(out.institutions) ? out.institutions : [];
+    totalPages = Math.max(1, Number(out.totalPages || 1));
+    renderTable(Number(out.total || rows.length || 0));
+    setPageStatus(canManage ? 'Ready.' : 'View-only access.');
+  }
+
+  async function uploadInstitutionLogo() {
+    if (window.GGShell.denyIfReadOnly(!canManage, (msg) => setModalStatus(msg, true), readOnlyReason)) return;
+    if (!logoFileInput || !uploadLogoBtn) return;
+    const file = logoFileInput.files && logoFileInput.files[0];
+    if (!file) {
+      setModalStatus('Select a logo file first.', true);
+      return;
+    }
+    if (!IMAGE_MIME_TYPES.has(String(file.type || '').toLowerCase())) {
+      setModalStatus('Only PNG, JPG, JPEG and WEBP are allowed.', true);
+      return;
+    }
+    const maxBytes = 2 * 1024 * 1024;
+    if (Number(file.size || 0) > maxBytes) {
+      setModalStatus('Image must be <= 2MB.', true);
+      return;
+    }
+
+    setModalStatus('Uploading logo...');
+    uploadLogoBtn.disabled = true;
+    try {
+      const dataBase64 = await readFileAsDataUrl(file);
+      const payload = {
+        token: window.GGShell.getSessionToken(),
+        institutionId: String(institutionIdInput.value || '').trim() || undefined,
+        fileName: String(file.name || 'logo'),
+        mimeType: String(file.type || ''),
+        dataBase64
+      };
+      const out = await window.GGShell.postJson(window.GGShell.api('/institution/institutions/logo/upload'), payload);
+      if (!out.ok) {
+        setModalStatus(out.error || 'Failed to upload logo', true);
+        return;
+      }
+      const logoPath = String(out.logoPath || out.logoUrl || '').trim();
+      if (!logoPath) {
+        setModalStatus('Logo uploaded but no URL returned.', true);
+        return;
+      }
+      logoUrlInput.value = logoPath;
+      setLogoPreview(logoPath);
+      setModalStatus('Logo uploaded. Save institution to persist this logo URL.', false);
+    } catch (err) {
+      setModalStatus(err instanceof Error ? err.message : 'Failed to upload logo', true);
+    } finally {
+      uploadLogoBtn.disabled = false;
+      if (logoFileInput) logoFileInput.value = '';
+    }
+  }
+
+  async function saveInstitution() {
+    if (window.GGShell.denyIfReadOnly(!canManage, (msg) => setModalStatus(msg, true), readOnlyReason)) return;
+    clearValidationUI();
+    const step1Validation = validateStep1();
+    if (!step1Validation.ok) {
+      setWizardStep(1);
+      return setModalStatus(step1Validation.message, true);
+    }
+    const step2Validation = validateStep2();
+    if (!step2Validation.ok) {
+      setWizardStep(2);
+      return setModalStatus(step2Validation.message, true);
+    }
+    const themeJson = JSON.parse(String(themeJsonInput.value || '{}').trim() || '{}');
+
+    const payload = {
+      token: window.GGShell.getSessionToken(),
+      institutionId: String(institutionIdInput.value || '').trim() || undefined,
+      code: String(codeInput.value || '').trim().toUpperCase(),
+      name: String(nameInput.value || '').trim(),
+      title: String(titleInput.value || '').trim(),
+      shortTitle: String(shortTitleInput.value || '').trim() || undefined,
+      legalName: String(legalNameInput.value || '').trim() || undefined,
+      tagline: String(taglineInput.value || '').trim() || undefined,
+      logoUrl: String(logoUrlInput.value || '').trim() || undefined,
+      faviconUrl: String(faviconUrlInput.value || '').trim() || undefined,
+      primaryColor: String(primaryColorInput.value || '').trim().toUpperCase() || undefined,
+      secondaryColor: String(secondaryColorInput.value || '').trim().toUpperCase() || undefined,
+      accentColor: String(accentColorInput.value || '').trim().toUpperCase() || undefined,
+      themeJson,
+      pdfWatermarkText: String(pdfWatermarkInput.value || '').trim() || undefined,
+      defaultLanguage: String(defaultLanguageInput.value || '').trim() || undefined,
+      timezone: String(timezoneInput.value || '').trim(),
+      currencyCode: String(currencyCodeInput.value || '').trim() || undefined,
+      isActive: activeInput.value === 'true',
+      enabledBoardIds: selectedEnabledBoardIds()
+    };
+
+    setModalStatus('Saving institution...');
+    const out = await window.GGShell.postJson(window.GGShell.api('/institution/institutions/upsert'), payload);
+    if (!out.ok) return setModalStatus(out.error || 'Failed to save institution', true);
+
+    closeModal();
+    setPageStatus('Institution saved.');
+    await loadInstitutions();
+  }
+
+  async function toggleInstitution(institutionId, isActive) {
+    if (window.GGShell.denyIfReadOnly(!canManage, (msg) => setPageStatus(msg, true), readOnlyReason)) return;
+    setPageStatus('Updating institution status...');
+    const out = await window.GGShell.patchJson(window.GGShell.api('/institution/institutions/status'), {
+      token: window.GGShell.getSessionToken(),
+      institutionId,
+      isActive
+    });
+    if (!out.ok) return setPageStatus(out.error || 'Failed to update status', true);
+    setPageStatus('Institution status updated.');
+    await loadInstitutions();
+  }
+
+  tableBody.addEventListener('click', async (event) => {
+    const target = event.target;
+    if (!(target instanceof HTMLElement)) return;
+
+    if (target.classList.contains('inst-edit')) {
+      const id = String(target.getAttribute('data-id') || '');
+      const row = rows.find((x) => String(x.institutionId) === id);
+      if (row) openModal(row);
+      return;
+    }
+
+    if (target.classList.contains('inst-toggle')) {
+      const id = String(target.getAttribute('data-id') || '');
+      const isActive = String(target.getAttribute('data-active') || 'false') === 'true';
+      await toggleInstitution(id, isActive);
+    }
+  });
+
+  loadBtn.addEventListener('click', async () => {
+    page = 1;
+    await loadInstitutions();
+  });
+  searchInput.addEventListener('change', async () => {
+    page = 1;
+    await loadInstitutions();
+  });
+  pageSizeSelect.addEventListener('change', async () => {
+    page = 1;
+    await loadInstitutions();
+  });
+  prevBtn.addEventListener('click', async () => {
+    if (page <= 1) return;
+    page -= 1;
+    await loadInstitutions();
+  });
+  nextBtn.addEventListener('click', async () => {
+    if (page >= totalPages) return;
+    page += 1;
+    await loadInstitutions();
+  });
+
+  addBtn.addEventListener('click', () => openModal(null));
+  closeModalBtn.addEventListener('click', closeModal);
+  step1Btn.addEventListener('click', () => setWizardStep(1));
+  step2Btn.addEventListener('click', () => setWizardStep(2));
+  step3Btn.addEventListener('click', () => setWizardStep(3));
+  wizardPrevBtn.addEventListener('click', () => setWizardStep(wizardStep - 1));
+  wizardNextBtn.addEventListener('click', () => {
+    if (wizardStep === 1) {
+      const validation = validateStep1();
+      if (!validation.ok) {
+        setModalStatus(validation.message, true);
+        return;
+      }
+      setModalStatus('', false);
+      setWizardStep(2);
+      return;
+    }
+    if (wizardStep === 2) {
+      const validation = validateStep2();
+      if (!validation.ok) {
+        setModalStatus(validation.message, true);
+        return;
+      }
+      setModalStatus('', false);
+      setWizardStep(3);
+      return;
+    }
+    setWizardStep(3);
+  });
+  enabledBoardsInput.addEventListener('change', () => {
+    setModalStatus('', false);
+  });
+  logoUrlInput.addEventListener('input', () => {
+    logoUrlInput.classList.remove('input-invalid');
+    setLogoPreview(String(logoUrlInput.value || ''));
+  });
+  if (uploadLogoBtn) uploadLogoBtn.addEventListener('click', uploadInstitutionLogo);
+  saveBtn.addEventListener('click', saveInstitution);
+  [codeInput, nameInput, titleInput, shortTitleInput, legalNameInput, taglineInput, logoUrlInput, faviconUrlInput, primaryColorInput, secondaryColorInput, accentColorInput, pdfWatermarkInput, themeJsonInput]
+    .forEach((el) => bindValidationCleanup(el, 'input'));
+  [defaultLanguageInput, timezoneInput, currencyCodeInput].forEach((el) => bindValidationCleanup(el, 'change'));
+  primaryColorPicker.addEventListener('input', () => { primaryColorInput.value = String(primaryColorPicker.value || '').toUpperCase(); });
+  secondaryColorPicker.addEventListener('input', () => { secondaryColorInput.value = String(secondaryColorPicker.value || '').toUpperCase(); });
+  accentColorPicker.addEventListener('input', () => { accentColorInput.value = String(accentColorPicker.value || '').toUpperCase(); });
+  primaryColorInput.addEventListener('change', () => { if (/^#[0-9A-Fa-f]{6}$/.test(String(primaryColorInput.value || '').trim())) primaryColorPicker.value = String(primaryColorInput.value).toLowerCase(); });
+  secondaryColorInput.addEventListener('change', () => { if (/^#[0-9A-Fa-f]{6}$/.test(String(secondaryColorInput.value || '').trim())) secondaryColorPicker.value = String(secondaryColorInput.value).toLowerCase(); });
+  accentColorInput.addEventListener('change', () => { if (/^#[0-9A-Fa-f]{6}$/.test(String(accentColorInput.value || '').trim())) accentColorPicker.value = String(accentColorInput.value).toLowerCase(); });
+  modal.addEventListener('click', (event) => {
+    if (event.target === modal) closeModal();
+  });
+
+  (async () => {
+    await window.GGShell.boot();
+    decorateCreateButton();
+    moveWizardNavToFooter();
+    await loadBoardOptions();
+    await loadInstitutions();
+  })();
+})();
