@@ -1,0 +1,939 @@
+(function () {
+  'use strict';
+
+  const C = window.GGAttendanceCommon;
+
+  const STATUS_ORDER = ['', 'PRESENT', 'ABSENT', 'LATE', 'LEAVE'];
+  const STATUS_LABEL = {
+    '': 'Not Marked',
+    PRESENT: 'Present',
+    ABSENT: 'Absent',
+    LATE: 'Late',
+    LEAVE: 'Leave'
+  };
+
+  const DEVICE_BREAKPOINT = {
+    mobileMax: 767,
+    tabletMax: 1099
+  };
+
+  window.GGShell.mountPage({
+    title: 'Take Attendance',
+    activeNav: 'attendance_take',
+    includeContextPanel: false,
+    contentHtml:
+      '<section class="dash-card at-shell">' +
+        '<div class="dash-card-head table-actions-head at-head">' +
+          '<h3>Attendance Marking</h3>' +
+          '<div class="at-head-actions">' +
+            '<button id="atLoadBtn" type="button" class="pill">Load Students</button>' +
+            '<button id="atSaveBtn" type="button" class="pill">Save Attendance</button>' +
+          '</div>' +
+        '</div>' +
+        '<div class="admin-filters at-filters">' +
+          '<select id="atInstitution"></select>' +
+          '<select id="atCampus"></select>' +
+          '<select id="atCourse"></select>' +
+          '<select id="atSection"></select>' +
+          '<input id="atDate" type="date" />' +
+          '<input id="atPeriod" type="number" min="1" max="20" value="1" placeholder="Period" />' +
+          '<select id="atAcademicYear"></select>' +
+        '</div>' +
+        '<div class="at-switch-row">' +
+          '<div id="atViewSwitch" class="at-view-switch" role="tablist" aria-label="Attendance view selector">' +
+            '<button id="atViewTable" type="button" class="pill active" data-view="table">Table</button>' +
+            '<button id="atViewGallery" type="button" class="pill" data-view="gallery">Gallery</button>' +
+            '<button id="atViewCarousel" type="button" class="pill" data-view="carousel">Carousel</button>' +
+          '</div>' +
+          '<p id="atProgress" class="msg at-progress">Marked 0 / 0 students</p>' +
+        '</div>' +
+        '<div class="at-summary" id="atSummary">' +
+          '<span class="at-chip at-present">Present <strong id="atCountPresent">0</strong></span>' +
+          '<span class="at-chip at-absent">Absent <strong id="atCountAbsent">0</strong></span>' +
+          '<span class="at-chip at-late">Late <strong id="atCountLate">0</strong></span>' +
+          '<span class="at-chip at-leave">Leave <strong id="atCountLeave">0</strong></span>' +
+          '<span class="at-chip at-unmarked">Not Marked <strong id="atCountUnmarked">0</strong></span>' +
+        '</div>' +
+        '<div class="at-bulk">' +
+          '<button id="atAllPresent" type="button" class="pill">Mark All Present</button>' +
+          '<button id="atAllAbsent" type="button" class="pill">Mark All Absent</button>' +
+          '<button id="atClearAll" type="button" class="pill">Clear All</button>' +
+        '</div>' +
+        '<div class="at-leave-notice" id="atLeaveNoticeWrap">' +
+          '<h4>Leave Notice (Today)</h4>' +
+          '<div id="atLeaveNotice" class="at-leave-list">No approved leaves for selected day.</div>' +
+        '</div>' +
+        '<p id="atMeta" class="msg"></p>' +
+
+        '<div id="atViewTablePane" class="at-view-pane">' +
+          '<div class="table-wrap at-table-wrap">' +
+            '<table class="entity-table">' +
+              '<thead><tr><th>Photo</th><th>Roll</th><th>Student</th><th>Status</th><th>In</th><th>Out</th><th>Remarks</th></tr></thead>' +
+              '<tbody id="atBody"></tbody>' +
+            '</table>' +
+          '</div>' +
+        '</div>' +
+
+        '<div id="atViewGalleryPane" class="at-view-pane hidden">' +
+          '<div id="atGallery" class="at-gallery" tabindex="0" aria-label="Attendance gallery"></div>' +
+        '</div>' +
+
+        '<div id="atViewCarouselPane" class="at-view-pane hidden">' +
+          '<div id="atCarousel" class="at-carousel">' +
+            '<div id="atCarouselPrev" class="at-carousel-side"></div>' +
+            '<div id="atCarouselCurrent" class="at-carousel-main"></div>' +
+            '<div id="atCarouselNext" class="at-carousel-side"></div>' +
+          '</div>' +
+          '<div class="at-carousel-actions">' +
+            '<button type="button" class="pill at-action-present" data-status="PRESENT">Present</button>' +
+            '<button type="button" class="pill at-action-absent" data-status="ABSENT">Absent</button>' +
+            '<button type="button" class="pill at-action-late" data-status="LATE">Late</button>' +
+            '<button type="button" class="pill at-action-leave" data-status="LEAVE">Leave</button>' +
+          '</div>' +
+          '<p class="msg">Swipe: Right=Present, Left=Absent, Up=Late, Down=Leave</p>' +
+        '</div>' +
+
+        '<p id="atStatus" class="msg"></p>' +
+      '</section>'
+  });
+
+  document.body.classList.add('attendance-page', 'attendance-take-page');
+
+  const el = {
+    institution: document.getElementById('atInstitution'),
+    campus: document.getElementById('atCampus'),
+    academicYear: document.getElementById('atAcademicYear'),
+    course: document.getElementById('atCourse'),
+    section: document.getElementById('atSection'),
+    date: document.getElementById('atDate'),
+    period: document.getElementById('atPeriod'),
+    loadBtn: document.getElementById('atLoadBtn'),
+    saveBtn: document.getElementById('atSaveBtn'),
+    body: document.getElementById('atBody'),
+    meta: document.getElementById('atMeta'),
+    status: document.getElementById('atStatus'),
+    summaryPresent: document.getElementById('atCountPresent'),
+    summaryAbsent: document.getElementById('atCountAbsent'),
+    summaryLate: document.getElementById('atCountLate'),
+    summaryLeave: document.getElementById('atCountLeave'),
+    summaryUnmarked: document.getElementById('atCountUnmarked'),
+    progress: document.getElementById('atProgress'),
+    leaveNotice: document.getElementById('atLeaveNotice'),
+    viewSwitch: document.getElementById('atViewSwitch'),
+    viewButtons: {
+      table: document.getElementById('atViewTable'),
+      gallery: document.getElementById('atViewGallery'),
+      carousel: document.getElementById('atViewCarousel')
+    },
+    panes: {
+      table: document.getElementById('atViewTablePane'),
+      gallery: document.getElementById('atViewGalleryPane'),
+      carousel: document.getElementById('atViewCarouselPane')
+    },
+    bulkPresent: document.getElementById('atAllPresent'),
+    bulkAbsent: document.getElementById('atAllAbsent'),
+    bulkClear: document.getElementById('atClearAll'),
+    gallery: document.getElementById('atGallery'),
+    carousel: document.getElementById('atCarousel'),
+    carouselPrev: document.getElementById('atCarouselPrev'),
+    carouselCurrent: document.getElementById('atCarouselCurrent'),
+    carouselNext: document.getElementById('atCarouselNext')
+  };
+
+  const state = {
+    lookups: { institutions: [], campuses: [], courses: [], academicYears: [], sections: [] },
+    students: [],
+    studentMap: new Map(),
+    entryMap: new Map(),
+    leaveSet: new Set(),
+    currentView: 'table',
+    deviceMode: 'desktop',
+    supportedViews: ['table', 'gallery', 'carousel'],
+    galleryRendered: 0,
+    galleryChunk: 60,
+    carouselIndex: 0,
+    swipeStart: null,
+    swipeByPointer: new Map(),
+    sessionId: ''
+  };
+
+  function institutionId() { return String(el.institution.value || '').trim(); }
+  function campusId() { return String(el.campus.value || '').trim(); }
+  function courseId() { return String(el.course.value || '').trim(); }
+  function academicYearId() { return String(el.academicYear.value || '').trim(); }
+  function sectionId() { return String(el.section.value || '').trim(); }
+
+  function deviceMode() {
+    const w = window.innerWidth || 1280;
+    if (w <= DEVICE_BREAKPOINT.mobileMax) return 'mobile';
+    if (w <= DEVICE_BREAKPOINT.tabletMax) return 'tablet';
+    return 'desktop';
+  }
+
+  function statusClass(status) {
+    const key = String(status || '').toLowerCase();
+    if (!key) return 'is-unmarked';
+    if (key === 'present') return 'is-present';
+    if (key === 'absent') return 'is-absent';
+    if (key === 'late') return 'is-late';
+    if (key === 'leave') return 'is-leave';
+    return 'is-unmarked';
+  }
+
+  function studentInitials(name) {
+    const clean = String(name || '').trim();
+    if (!clean) return 'S';
+    const parts = clean.split(/\s+/).slice(0, 2).map((x) => x[0] || '');
+    return parts.join('').toUpperCase() || 'S';
+  }
+
+  function resolveMediaUrl(raw) {
+    const clean = String(raw || '').trim();
+    if (!clean) return '';
+    if (/^https?:\/\//i.test(clean)) return clean;
+    let pathPart = clean;
+    if (!pathPart.startsWith('/')) pathPart = '/' + pathPart;
+    if (pathPart.startsWith('/v1/uploads/')) pathPart = pathPart.slice(3);
+    const root = String((window.GG_CONFIG && window.GG_CONFIG.API_ROOT) || '').replace(/\/+$/, '');
+    return root ? `${root}${pathPart}` : pathPart;
+  }
+
+  function studentPhoto(student) {
+    const srcRaw = String(student.profilePhotoUrl || student.photoUrl || student.profileImageUrl || student.photo || '').trim();
+    const src = resolveMediaUrl(srcRaw);
+    if (src) return `<img src="${C.escapeHtml(src)}" alt="${C.escapeHtml(student.fullName || 'Student')}" loading="lazy" />`;
+    return `<span>${C.escapeHtml(studentInitials(student.fullName))}</span>`;
+  }
+
+  function nextStatus(current) {
+    const idx = STATUS_ORDER.indexOf(String(current || '').toUpperCase());
+    return STATUS_ORDER[(idx + 1 + STATUS_ORDER.length) % STATUS_ORDER.length];
+  }
+
+  function normalizeRoll(value, fallback) {
+    const raw = String(value || fallback || '').trim();
+    if (!raw) return 999999;
+    const numeric = Number(raw.replace(/\D+/g, ''));
+    return Number.isFinite(numeric) ? numeric : 999999;
+  }
+
+  function sortedStudents(rows) {
+    return (rows || []).slice().sort((a, b) => {
+      const ar = normalizeRoll(a.rollNumber, a.admissionNumber);
+      const br = normalizeRoll(b.rollNumber, b.admissionNumber);
+      if (ar !== br) return ar - br;
+      return String(a.fullName || '').localeCompare(String(b.fullName || ''));
+    });
+  }
+
+  function makeMockStudents() {
+    const names = [
+      'Aarav Sharma', 'Vivaan Patel', 'Aditya Rao', 'Diya Nair', 'Aanya Verma',
+      'Ishaan Reddy', 'Myra Singh', 'Kabir Gupta', 'Anaya Iyer', 'Reyansh Das',
+      'Saanvi Joshi', 'Arjun Kulkarni', 'Kiara Menon', 'Advik Kumar', 'Avni Chawla',
+      'Shaurya Mishra', 'Riya Pillai', 'Pranav Tiwari', 'Anika Bhat', 'Yuvan Jain',
+      'Nitya Sethi', 'Vihaan Yadav', 'Mahika Shah', 'Krish Banerjee', 'Tara Saxena',
+      'Atharv Ghosh', 'Navya Dutta', 'Rohan Sidhu', 'Mira Kapoor', 'Harshita Kaul'
+    ];
+    return names.map((name, idx) => ({
+      studentId: `00000000-0000-4000-8000-${String(idx + 1).padStart(12, '0')}`,
+      fullName: name,
+      rollNumber: idx + 1,
+      admissionNumber: `ADM${String(idx + 1).padStart(4, '0')}`,
+      studentUniqueId: `STU${String(idx + 1).padStart(5, '0')}`,
+      sectionId: sectionId(),
+      isMock: true
+    }));
+  }
+
+  function getEntry(studentId) {
+    const key = String(studentId || '');
+    if (!state.entryMap.has(key)) {
+      state.entryMap.set(key, { status: state.leaveSet.has(key) ? 'LEAVE' : '', inTime: '', outTime: '', remarks: '' });
+    }
+    return state.entryMap.get(key);
+  }
+
+  function setEntry(studentId, patch) {
+    const key = String(studentId || '');
+    const current = getEntry(key);
+    const next = {
+      status: Object.prototype.hasOwnProperty.call(patch, 'status') ? String(patch.status || '').toUpperCase() : current.status,
+      inTime: Object.prototype.hasOwnProperty.call(patch, 'inTime') ? String(patch.inTime || '') : current.inTime,
+      outTime: Object.prototype.hasOwnProperty.call(patch, 'outTime') ? String(patch.outTime || '') : current.outTime,
+      remarks: Object.prototype.hasOwnProperty.call(patch, 'remarks') ? String(patch.remarks || '') : current.remarks
+    };
+    state.entryMap.set(key, next);
+    syncStudentUi(key);
+    renderSummary();
+  }
+
+  function applySupportedViewRules() {
+    state.deviceMode = deviceMode();
+    if (state.deviceMode === 'desktop') {
+      state.supportedViews = ['table', 'gallery', 'carousel'];
+      if (!state.currentView) state.currentView = 'table';
+    } else {
+      state.supportedViews = ['gallery', 'carousel'];
+      if (state.currentView === 'table' || !state.currentView) state.currentView = 'gallery';
+    }
+
+    Object.keys(el.viewButtons).forEach((key) => {
+      const btn = el.viewButtons[key];
+      if (!btn) return;
+      btn.classList.toggle('hidden', !state.supportedViews.includes(key));
+    });
+
+    const visibleCount = state.supportedViews.length;
+    el.viewSwitch.classList.toggle('hidden', visibleCount <= 1);
+    setView(state.currentView, true);
+  }
+
+  function setView(viewName, silent) {
+    const view = state.supportedViews.includes(viewName) ? viewName : state.supportedViews[0];
+    state.currentView = view;
+
+    Object.keys(el.panes).forEach((name) => {
+      el.panes[name].classList.toggle('hidden', name !== view);
+    });
+    Object.keys(el.viewButtons).forEach((name) => {
+      el.viewButtons[name].classList.toggle('active', name === view);
+    });
+
+    if (!silent) C.setStatus(el.status, `Switched to ${view} view.`);
+    if (view === 'gallery') renderGallery(true);
+    if (view === 'carousel') renderCarousel();
+  }
+
+  function renderSections() {
+    const rows = (state.lookups.sections || []).filter((row) => {
+      if (campusId() && String(row.campusId || '') !== campusId()) return false;
+      if (courseId() && String(row.courseId || '') !== courseId()) return false;
+      if (academicYearId() && String(row.academicYearId || '') !== academicYearId()) return false;
+      return true;
+    });
+    C.fillSelect(el.section, rows, (x) => x.id, (x) => x.name, true, 'Select Section');
+    if (rows.length === 1) el.section.value = String(rows[0].id || '');
+  }
+
+  async function loadContext(preferredInstitutionId) {
+    C.setStatus(el.status, 'Loading attendance context...');
+    const currentSelectedInstitution = String(preferredInstitutionId || institutionId() || '').trim();
+    const out = await C.loadLookups({ institutionId: currentSelectedInstitution || C.getActiveInstitutionId() });
+    if (!out.ok) return C.setStatus(el.status, out.error || 'Unable to load context', true);
+    state.lookups = out.data;
+
+    C.fillSelect(el.institution, state.lookups.institutions, (x) => x.id, (x) => x.name, false);
+    const activeId = C.getActiveInstitutionId();
+    const targetInstitutionId =
+      (currentSelectedInstitution && state.lookups.institutions.some((x) => String(x.id) === currentSelectedInstitution))
+        ? currentSelectedInstitution
+        : ((activeId && state.lookups.institutions.some((x) => String(x.id) === activeId)) ? activeId : '');
+    if (targetInstitutionId) el.institution.value = targetInstitutionId;
+    C.fillSelect(el.campus, state.lookups.campuses, (x) => x.id, (x) => x.name, true, 'All Campuses');
+    C.fillSelect(el.course, state.lookups.courses, (x) => x.id, (x) => x.name, true, 'All Courses');
+    C.fillSelect(el.academicYear, state.lookups.academicYears, (x) => x.id, (x) => x.name, true, 'All Academic Years');
+
+    const currentYear = (state.lookups.academicYears || []).find((x) => x.isCurrent);
+    if (currentYear) el.academicYear.value = String(currentYear.id || '');
+
+    renderSections();
+    C.setStatus(el.status, 'Context loaded.');
+  }
+
+  async function loadApprovedLeaves() {
+    state.leaveSet = new Set();
+    const day = String(el.date.value || '').trim();
+    if (!day) return;
+
+    const out = await window.GGShell.getJson(
+      window.GGShell.api(`/attendance/leaves?${C.buildQuery({
+        token: C.token(),
+        institutionId: institutionId() || undefined,
+        campusId: campusId() || undefined,
+        status: 'APPROVED',
+        fromDate: day,
+        toDate: day,
+        page: 1,
+        pageSize: 100
+      })}`)
+    );
+
+    if (!out || out.ok === false) {
+      el.leaveNotice.textContent = 'Unable to load leave notices for selected day.';
+      return;
+    }
+
+    const rows = Array.isArray(out.rows) ? out.rows : [];
+    rows.forEach((row) => {
+      const sid = String(row.student_id || row.studentId || '');
+      if (sid) state.leaveSet.add(sid);
+    });
+
+    if (!rows.length) {
+      el.leaveNotice.textContent = 'No approved leaves for selected day.';
+      return;
+    }
+
+    el.leaveNotice.innerHTML = rows
+      .map((row) => `<span class="at-leave-pill">${C.escapeHtml(row.student_name || 'Student')} (${C.escapeHtml(row.from_date || day)} to ${C.escapeHtml(row.to_date || day)})</span>`)
+      .join('');
+  }
+
+  async function loadExistingEntries() {
+    state.sessionId = '';
+    const day = String(el.date.value || '').trim();
+    if (!sectionId() || !day) return;
+
+    const sessionOut = await window.GGShell.getJson(
+      window.GGShell.api(`/attendance/sessions?${C.buildQuery({
+        token: C.token(),
+        institutionId: institutionId() || undefined,
+        campusCourseSectionId: sectionId(),
+        fromDate: day,
+        toDate: day,
+        page: 1,
+        pageSize: 20
+      })}`)
+    );
+
+    if (!sessionOut || sessionOut.ok === false) return;
+    const rows = Array.isArray(sessionOut.rows) ? sessionOut.rows : [];
+    const session = rows.find((r) => String(r.attendance_date || r.attendanceDate || '') === day) || rows[0];
+    const sessionId = String((session && (session.session_id || session.sessionId)) || '').trim();
+    if (!sessionId) return;
+
+    state.sessionId = sessionId;
+    const entryOut = await window.GGShell.getJson(
+      window.GGShell.api(`/attendance/sessions/entries?${C.buildQuery({
+        token: C.token(),
+        institutionId: institutionId() || undefined,
+        sessionId
+      })}`)
+    );
+    if (!entryOut || entryOut.ok === false) return;
+
+    const entries = Array.isArray(entryOut.rows) ? entryOut.rows : [];
+    entries.forEach((row) => {
+      const sid = String(row.student_id || row.studentId || '').trim();
+      if (!sid) return;
+      state.entryMap.set(sid, {
+        status: String(row.status || '').toUpperCase(),
+        inTime: String(row.in_time || row.inTime || ''),
+        outTime: String(row.out_time || row.outTime || ''),
+        remarks: String(row.remarks || '')
+      });
+    });
+  }
+
+  function renderTable() {
+    if (!state.students.length) {
+      el.body.innerHTML = '<tr><td colspan="7">No students in selected section.</td></tr>';
+      return;
+    }
+
+    el.body.innerHTML = state.students
+      .map((student, index) => {
+        const sid = String(student.studentId || '');
+        const entry = getEntry(sid);
+        return (
+          '<tr data-student-id="' + C.escapeHtml(sid) + '">' +
+            '<td><div class="at-avatar-ring ' + statusClass(entry.status) + '" data-ring-student="' + C.escapeHtml(sid) + '"><div class="at-avatar">' + studentPhoto(student) + '</div></div></td>' +
+            '<td>' + C.escapeHtml(student.rollNumber || student.admissionNumber || '-') + '</td>' +
+            '<td>' + C.escapeHtml(student.fullName || '-') + '</td>' +
+            '<td>' +
+              '<div class="at-status-buttons" data-status-row="' + C.escapeHtml(sid) + '">' +
+                STATUS_ORDER.slice(1).map((status, statusIndex) => {
+                  const isActive = String(entry.status || '') === status;
+                  return '<button type="button" class="pill at-status-btn ' + (isActive ? 'active ' + statusClass(status) : '') + '" data-student-id="' + C.escapeHtml(sid) + '" data-status="' + status + '" data-row-index="' + index + '" data-col-index="' + statusIndex + '">' + STATUS_LABEL[status] + '</button>';
+                }).join('') +
+              '</div>' +
+            '</td>' +
+            '<td><input type="time" class="at-time" data-kind="in" data-student-id="' + C.escapeHtml(sid) + '" value="' + C.escapeHtml(entry.inTime || '') + '" /></td>' +
+            '<td><input type="time" class="at-time" data-kind="out" data-student-id="' + C.escapeHtml(sid) + '" value="' + C.escapeHtml(entry.outTime || '') + '" /></td>' +
+            '<td><input class="at-remarks" data-student-id="' + C.escapeHtml(sid) + '" value="' + C.escapeHtml(entry.remarks || '') + '" placeholder="Optional" /></td>' +
+          '</tr>'
+        );
+      })
+      .join('');
+  }
+
+  function createGalleryCard(student) {
+    const sid = String(student.studentId || '');
+    const entry = getEntry(sid);
+    const status = String(entry.status || '');
+    return (
+      '<button type="button" class="at-student-card ' + statusClass(status) + '" data-gallery-student="' + C.escapeHtml(sid) + '">' +
+        '<span class="at-card-bg"></span>' +
+        '<span class="at-avatar-ring at-gallery-ring ' + statusClass(status) + '" data-ring-student="' + C.escapeHtml(sid) + '"><span class="at-avatar">' + studentPhoto(student) + '</span></span>' +
+        '<span class="at-card-name">' + C.escapeHtml(student.fullName || '-') + '</span>' +
+        '<span class="at-card-roll">Roll ' + C.escapeHtml(student.rollNumber || student.admissionNumber || '-') + '</span>' +
+        '<span class="at-card-status sr-only">' + C.escapeHtml(STATUS_LABEL[status] || STATUS_LABEL['']) + '</span>' +
+      '</button>'
+    );
+  }
+
+  function renderGallery(reset) {
+    if (!el.gallery) return;
+    if (reset) {
+      state.galleryRendered = 0;
+      el.gallery.innerHTML = '';
+    }
+
+    const start = state.galleryRendered;
+    const end = Math.min(state.students.length, start + state.galleryChunk);
+    if (start >= end) return;
+
+    const chunk = state.students.slice(start, end).map(createGalleryCard).join('');
+    el.gallery.insertAdjacentHTML('beforeend', chunk);
+    state.galleryRendered = end;
+  }
+
+  function renderCarousel() {
+    const total = state.students.length;
+    if (!total) {
+      el.carouselCurrent.innerHTML = '<div class="at-carousel-empty">No students available.</div>';
+      el.carouselPrev.innerHTML = '';
+      el.carouselNext.innerHTML = '';
+      return;
+    }
+
+    const idx = Math.max(0, Math.min(total - 1, state.carouselIndex));
+    state.carouselIndex = idx;
+
+    const current = state.students[idx];
+    const prev = idx > 0 ? state.students[idx - 1] : null;
+    const next = idx < total - 1 ? state.students[idx + 1] : null;
+
+    function smallCard(student) {
+      const sid = String(student.studentId || '');
+      const entry = getEntry(sid);
+      const miniName = String(student.fullName || '').trim() || String(student.rollNumber || student.admissionNumber || '-');
+      return (
+        '<button type="button" class="at-carousel-mini" data-carousel-jump="' + C.escapeHtml(sid) + '">' +
+          '<span class="at-avatar-ring ' + statusClass(entry.status) + '">' +
+            '<span class="at-avatar">' + studentPhoto(student) + '</span>' +
+          '</span>' +
+          '<span class="at-carousel-mini-name" title="' + C.escapeHtml(miniName) + '">' + C.escapeHtml(miniName) + '</span>' +
+        '</button>'
+      );
+    }
+
+    const currentEntry = getEntry(current.studentId);
+    el.carouselPrev.innerHTML = prev ? smallCard(prev) : '<div class="at-carousel-edge">Start</div>';
+    el.carouselNext.innerHTML = next ? smallCard(next) : '<div class="at-carousel-edge">End</div>';
+    el.carouselCurrent.innerHTML =
+      '<div class="at-carousel-card" data-carousel-current="' + C.escapeHtml(current.studentId) + '">' +
+        '<div class="at-avatar-ring at-carousel-ring ' + statusClass(currentEntry.status) + '" data-ring-student="' + C.escapeHtml(current.studentId) + '">' +
+          '<div class="at-avatar">' + studentPhoto(current) + '</div>' +
+        '</div>' +
+        '<h4>' + C.escapeHtml(current.fullName || '-') + '</h4>' +
+        '<p>Roll ' + C.escapeHtml(current.rollNumber || current.admissionNumber || '-') + '</p>' +
+        '<span class="at-carousel-status ' + statusClass(currentEntry.status) + '">' + C.escapeHtml(STATUS_LABEL[currentEntry.status] || STATUS_LABEL['']) + '</span>' +
+      '</div>';
+  }
+
+  function syncStudentUi(studentId) {
+    const sid = String(studentId || '');
+    if (!sid) return;
+    const entry = getEntry(sid);
+    const student = state.studentMap.get(sid) || {};
+
+    Array.from(document.querySelectorAll('[data-ring-student="' + sid + '"]')).forEach((node) => {
+      node.classList.remove('is-present', 'is-absent', 'is-late', 'is-leave', 'is-unmarked', 'at-animate');
+      node.classList.add(statusClass(entry.status));
+      node.classList.add('at-animate');
+      window.setTimeout(() => node.classList.remove('at-animate'), 360);
+    });
+
+    const galleryNode = document.querySelector('[data-gallery-student="' + sid + '"]');
+    if (galleryNode) {
+      galleryNode.classList.remove('is-present', 'is-absent', 'is-late', 'is-leave', 'is-unmarked');
+      galleryNode.classList.add(statusClass(entry.status));
+      const statusNode = galleryNode.querySelector('.at-card-status');
+      if (statusNode) statusNode.textContent = STATUS_LABEL[entry.status] || STATUS_LABEL[''];
+    }
+
+    const statusRow = document.querySelector('[data-status-row="' + sid + '"]');
+    if (statusRow) {
+      Array.from(statusRow.querySelectorAll('.at-status-btn')).forEach((btn) => {
+        const isActive = String(btn.getAttribute('data-status') || '') === entry.status;
+        btn.classList.toggle('active', isActive);
+        btn.classList.toggle('is-present', isActive && entry.status === 'PRESENT');
+        btn.classList.toggle('is-absent', isActive && entry.status === 'ABSENT');
+        btn.classList.toggle('is-late', isActive && entry.status === 'LATE');
+        btn.classList.toggle('is-leave', isActive && entry.status === 'LEAVE');
+      });
+    }
+
+    const inInput = document.querySelector('.at-time[data-kind="in"][data-student-id="' + sid + '"]');
+    if (inInput && inInput.value !== entry.inTime) inInput.value = entry.inTime;
+    const outInput = document.querySelector('.at-time[data-kind="out"][data-student-id="' + sid + '"]');
+    if (outInput && outInput.value !== entry.outTime) outInput.value = entry.outTime;
+    const remarksInput = document.querySelector('.at-remarks[data-student-id="' + sid + '"]');
+    if (remarksInput && remarksInput.value !== entry.remarks) remarksInput.value = entry.remarks;
+
+    const carouselCurrent = el.carouselCurrent.querySelector('[data-carousel-current]');
+    if (carouselCurrent && String(carouselCurrent.getAttribute('data-carousel-current') || '') === sid) {
+      renderCarousel();
+    }
+
+    if (student && student.fullName) {
+      const meta = STATUS_LABEL[entry.status] || STATUS_LABEL[''];
+      el.meta.textContent = `Updated ${student.fullName}: ${meta}`;
+    }
+  }
+
+  function renderSummary() {
+    const totals = { PRESENT: 0, ABSENT: 0, LATE: 0, LEAVE: 0, UNMARKED: 0 };
+    state.students.forEach((student) => {
+      const entry = getEntry(student.studentId);
+      if (!entry.status) totals.UNMARKED += 1;
+      else if (Object.prototype.hasOwnProperty.call(totals, entry.status)) totals[entry.status] += 1;
+    });
+
+    el.summaryPresent.textContent = String(totals.PRESENT);
+    el.summaryAbsent.textContent = String(totals.ABSENT);
+    el.summaryLate.textContent = String(totals.LATE);
+    el.summaryLeave.textContent = String(totals.LEAVE);
+    el.summaryUnmarked.textContent = String(totals.UNMARKED);
+    el.progress.textContent = `Marked ${state.students.length - totals.UNMARKED} / ${state.students.length} students`;
+  }
+
+  function jumpCarouselByStudent(studentId) {
+    const sid = String(studentId || '');
+    const idx = state.students.findIndex((s) => String(s.studentId || '') === sid);
+    if (idx >= 0) {
+      state.carouselIndex = idx;
+      renderCarousel();
+    }
+  }
+
+  function moveCarousel(step) {
+    if (!state.students.length) return;
+    const maxIdx = Math.max(0, state.students.length - 1);
+    const nextIdx = state.carouselIndex + step;
+    state.carouselIndex = Math.max(0, Math.min(maxIdx, nextIdx));
+    renderCarousel();
+  }
+
+  function markBySwipe(studentId, dx, dy) {
+    const sid = String(studentId || '');
+    if (!sid) return false;
+    if (Math.abs(dx) < 40 && Math.abs(dy) < 40) return false;
+    if (Math.abs(dx) > Math.abs(dy)) {
+      if (dx > 0) setEntry(sid, { status: 'PRESENT' });
+      else setEntry(sid, { status: 'ABSENT' });
+    } else if (dy < 0) {
+      setEntry(sid, { status: 'LATE' });
+    } else {
+      setEntry(sid, { status: 'LEAVE' });
+    }
+    return true;
+  }
+
+  function bulkApply(status) {
+    if (!state.students.length) return;
+    state.students.forEach((student, idx) => {
+      window.setTimeout(() => {
+        setEntry(student.studentId, { status: status || '' });
+      }, Math.min(idx * 14, 700));
+    });
+  }
+
+  function onTableKeydown(event) {
+    const target = event.target;
+    if (!(target instanceof HTMLElement)) return;
+    if (!target.classList.contains('at-status-btn')) return;
+
+    const row = Number(target.getAttribute('data-row-index') || -1);
+    const col = Number(target.getAttribute('data-col-index') || -1);
+    if (row < 0 || col < 0) return;
+
+    const key = String(event.key || '').toLowerCase();
+    if (key === 'arrowdown' || key === 'arrowup') {
+      event.preventDefault();
+      const nextRow = key === 'arrowdown' ? row + 1 : row - 1;
+      const btn = document.querySelector('.at-status-btn[data-row-index="' + nextRow + '"][data-col-index="' + col + '"]');
+      if (btn) btn.focus();
+      return;
+    }
+
+    const studentId = String(target.getAttribute('data-student-id') || '');
+    if (key === 'p') setEntry(studentId, { status: 'PRESENT' });
+    if (key === 'a') setEntry(studentId, { status: 'ABSENT' });
+    if (key === 't') setEntry(studentId, { status: 'LATE' });
+    if (key === 'l') setEntry(studentId, { status: 'LEAVE' });
+    if (key === 'backspace' || key === 'delete') setEntry(studentId, { status: '' });
+  }
+
+  async function loadStudents() {
+    if (!sectionId()) return C.setStatus(el.status, 'Select section first.', true);
+
+    C.setStatus(el.status, 'Loading students and leave notices...');
+    state.students = [];
+    state.studentMap = new Map();
+    state.entryMap = new Map();
+    state.carouselIndex = 0;
+
+    await loadApprovedLeaves();
+
+    const allRows = [];
+    let page = 1;
+    let totalPages = 1;
+    do {
+      const out = await window.GGShell.getJson(
+        window.GGShell.api(`/students/list?${C.buildQuery({
+          token: C.token(),
+          institutionId: institutionId() || undefined,
+          campusId: campusId() || undefined,
+          page,
+          pageSize: 100,
+          isActive: true
+        })}`)
+      );
+      if (!out || out.ok === false) {
+        C.setStatus(el.status, (out && out.error) || 'Unable to load students', true);
+        return;
+      }
+      const rows = Array.isArray(out.rows) ? out.rows : [];
+      allRows.push(...rows);
+      totalPages = Math.max(1, Number(out.totalPages || 1));
+      page += 1;
+    } while (page <= totalPages && page <= 30);
+
+    const rawRows = allRows.filter((row) => String(row.sectionId || '') === sectionId());
+    const rows = rawRows.length ? rawRows : makeMockStudents();
+
+    state.students = sortedStudents(rows);
+    state.students.forEach((student) => {
+      const sid = String(student.studentId || '');
+      state.studentMap.set(sid, student);
+      if (!state.entryMap.has(sid)) {
+        state.entryMap.set(sid, {
+          status: state.leaveSet.has(sid) ? 'LEAVE' : '',
+          inTime: '',
+          outTime: '',
+          remarks: ''
+        });
+      }
+    });
+
+    await loadExistingEntries();
+
+    renderTable();
+    renderGallery(true);
+    renderCarousel();
+    renderSummary();
+
+    if (!rawRows.length) {
+      el.meta.textContent = 'No section students found. Showing 30 demo students.';
+      C.setStatus(el.status, 'Demo data loaded. Save disabled for demo rows.', true);
+    } else {
+      el.meta.textContent = `${state.students.length} student(s) ready in ${el.section.options[el.section.selectedIndex]?.textContent || 'section'}.`;
+      C.setStatus(el.status, state.sessionId ? 'Loaded existing attendance session. Update and save.' : 'Loaded. Mark and save attendance.');
+    }
+  }
+
+  function validateBeforeSave() {
+    if (!sectionId()) return 'Select section first.';
+    const date = String(el.date.value || '').trim();
+    if (!date) return 'Date is required.';
+    if (!state.students.length) return 'No students loaded.';
+    const hasDemo = state.students.some((row) => row.isMock);
+    if (hasDemo) return 'Demo data cannot be saved. Select a section with real students.';
+
+    return '';
+  }
+
+  function findUnmarkedStudents() {
+    return state.students.filter((student) => !String(getEntry(student.studentId).status || '').trim());
+  }
+
+  function focusFirstUnmarkedStudent(unmarkedRows) {
+    const first = (unmarkedRows || [])[0];
+    if (!first) return;
+    const sid = String(first.studentId || '').trim();
+    if (!sid) return;
+
+    if (state.currentView === 'carousel') {
+      jumpCarouselByStudent(sid);
+      return;
+    }
+
+    const selector = state.currentView === 'gallery'
+      ? `[data-gallery-student="${sid}"]`
+      : `[data-student-id="${sid}"]`;
+    const node = document.querySelector(selector);
+    if (!node) return;
+    node.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
+    if (typeof node.focus === 'function') node.focus({ preventScroll: true });
+  }
+
+  async function saveAttendance() {
+    const issue = validateBeforeSave();
+    if (issue) return C.setStatus(el.status, issue, true);
+
+    const unmarked = findUnmarkedStudents();
+    if (unmarked.length) {
+      const sampleNames = unmarked
+        .slice(0, 8)
+        .map((row) => String(row.fullName || row.rollNumber || row.admissionNumber || 'Student').trim())
+        .filter(Boolean)
+        .join(', ');
+      const suffix = unmarked.length > 8 ? ` and ${unmarked.length - 8} more` : '';
+      const msg = `Attendance is incomplete. ${unmarked.length} student(s) are still Not Marked.\n\nMissing: ${sampleNames}${suffix}\n\nPlease mark all students before saving.`;
+      C.setStatus(el.status, `Attendance incomplete: ${unmarked.length} student(s) not marked.`, true);
+      window.alert(msg);
+      focusFirstUnmarkedStudent(unmarked);
+      return;
+    }
+
+    const date = String(el.date.value || '').trim();
+    const entries = state.students.map((student) => {
+      const sid = String(student.studentId || '');
+      const entry = getEntry(sid);
+      return {
+        studentId: sid,
+        status: String(entry.status || 'ABSENT'),
+        inTime: entry.inTime || undefined,
+        outTime: entry.outTime || undefined,
+        remarks: entry.remarks || undefined
+      };
+    });
+
+    C.setStatus(el.status, 'Saving attendance...');
+    const out = await window.GGShell.postJson(window.GGShell.api('/attendance/sessions/upsert'), {
+      token: C.token(),
+      institutionId: institutionId() || undefined,
+      campusCourseSectionId: sectionId(),
+      attendanceDate: date,
+      periodNo: Number(el.period.value || 1),
+      entries
+    });
+
+    if (!out || out.ok === false) return C.setStatus(el.status, (out && out.error) || 'Unable to save attendance', true);
+
+    const c = out.counts || {};
+    C.setStatus(el.status, `Saved. P:${Number(c.presentCount || 0)} A:${Number(c.absentCount || 0)} L:${Number(c.leaveCount || 0)} Lt:${Number(c.lateCount || 0)} HD:${Number(c.halfDayCount || 0)}`);
+  }
+
+  function bind() {
+    el.institution.addEventListener('change', () => loadContext(String(el.institution.value || '').trim()));
+    el.campus.addEventListener('change', renderSections);
+    el.course.addEventListener('change', renderSections);
+    el.academicYear.addEventListener('change', renderSections);
+    el.loadBtn.addEventListener('click', loadStudents);
+    el.saveBtn.addEventListener('click', saveAttendance);
+
+    Object.keys(el.viewButtons).forEach((name) => {
+      const btn = el.viewButtons[name];
+      btn.addEventListener('click', () => setView(name));
+    });
+
+    el.bulkPresent.addEventListener('click', () => bulkApply('PRESENT'));
+    el.bulkAbsent.addEventListener('click', () => bulkApply('ABSENT'));
+    el.bulkClear.addEventListener('click', () => bulkApply(''));
+
+    el.gallery.addEventListener('scroll', () => {
+      const remaining = el.gallery.scrollHeight - (el.gallery.scrollTop + el.gallery.clientHeight);
+      if (remaining < 180) renderGallery(false);
+    });
+
+    el.body.addEventListener('keydown', onTableKeydown);
+    el.body.addEventListener('click', (event) => {
+      const target = event.target instanceof HTMLElement ? event.target.closest('.at-status-btn') : null;
+      if (!target) return;
+      const sid = String(target.getAttribute('data-student-id') || '');
+      const status = String(target.getAttribute('data-status') || '').toUpperCase();
+      setEntry(sid, { status });
+    });
+
+    el.body.addEventListener('change', (event) => {
+      const target = event.target instanceof HTMLElement ? event.target : null;
+      if (!target) return;
+      if (target.classList.contains('at-time')) {
+        const sid = String(target.getAttribute('data-student-id') || '');
+        const kind = String(target.getAttribute('data-kind') || '');
+        if (kind === 'in') setEntry(sid, { inTime: target.value });
+        if (kind === 'out') setEntry(sid, { outTime: target.value });
+      }
+      if (target.classList.contains('at-remarks')) {
+        const sid = String(target.getAttribute('data-student-id') || '');
+        setEntry(sid, { remarks: target.value });
+      }
+    });
+
+    el.gallery.addEventListener('click', (event) => {
+      const target = event.target instanceof HTMLElement ? event.target.closest('[data-gallery-student]') : null;
+      if (!target) return;
+      const sid = String(target.getAttribute('data-gallery-student') || '');
+      const entry = getEntry(sid);
+      setEntry(sid, { status: nextStatus(entry.status) });
+    });
+
+    el.carousel.addEventListener('click', (event) => {
+      const target = event.target instanceof HTMLElement ? event.target.closest('[data-carousel-jump]') : null;
+      if (!target) return;
+      jumpCarouselByStudent(String(target.getAttribute('data-carousel-jump') || ''));
+    });
+
+    Array.from(document.querySelectorAll('.at-carousel-actions [data-status]')).forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const current = state.students[state.carouselIndex];
+        if (!current) return;
+        const status = String(btn.getAttribute('data-status') || '').toUpperCase();
+        setEntry(current.studentId, { status });
+        const isLast = state.carouselIndex >= Math.max(0, state.students.length - 1);
+        if (!isLast) moveCarousel(1);
+      });
+    });
+
+    document.addEventListener('pointerdown', (event) => {
+      const target = event.target instanceof HTMLElement ? event.target.closest('.at-avatar-ring[data-ring-student]') : null;
+      if (!target) return;
+      const sid = String(target.getAttribute('data-ring-student') || '');
+      if (!sid) return;
+      state.swipeByPointer.set(event.pointerId, {
+        studentId: sid,
+        x: event.clientX,
+        y: event.clientY,
+        t: Date.now()
+      });
+    });
+
+    document.addEventListener('pointerup', (event) => {
+      const start = state.swipeByPointer.get(event.pointerId);
+      if (!start) return;
+      state.swipeByPointer.delete(event.pointerId);
+      const dt = Date.now() - Number(start.t || 0);
+      if (dt > 700) return;
+      const dx = event.clientX - Number(start.x || 0);
+      const dy = event.clientY - Number(start.y || 0);
+      const changed = markBySwipe(String(start.studentId || ''), dx, dy);
+      if (!changed) return;
+
+      const current = state.students[state.carouselIndex];
+      const isCurrentCarouselStudent = current && String(current.studentId || '') === String(start.studentId || '');
+      if (isCurrentCarouselStudent && state.currentView === 'carousel') {
+        const isLast = state.carouselIndex >= Math.max(0, state.students.length - 1);
+        if (!isLast) moveCarousel(1);
+      }
+    });
+
+    document.addEventListener('pointercancel', (event) => {
+      state.swipeByPointer.delete(event.pointerId);
+    });
+
+    window.addEventListener('resize', () => applySupportedViewRules());
+  }
+
+  (async function boot() {
+    await window.GGShell.boot();
+    el.date.value = C.getTodayIso();
+    bind();
+    applySupportedViewRules();
+    await loadContext();
+    await loadStudents();
+  })();
+})();

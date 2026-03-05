@@ -30,7 +30,6 @@
         '<button id="studentsCardViewBtn" type="button" class="pill">Card View</button>' +
       '</div>' +
       '<article id="studentsCardWrap" class="dash-card hidden">' +
-        '<div class="dash-card-head"><h3>Students</h3><span class="pill">Compact Cards</span></div>' +
         '<div id="studentsCardList" class="responsive-card-grid"></div>' +
       '</article>' +
       window.GGShell.templates.adminModal({
@@ -242,6 +241,7 @@
   const tableWrap = tableBody ? tableBody.closest('.table-wrap') : null;
   const studentsTableViewBtn = document.getElementById('studentsTableViewBtn');
   const studentsCardViewBtn = document.getElementById('studentsCardViewBtn');
+  const studentsViewSwitch = document.querySelector('.staff-view-switch.responsive-view-switch');
   const studentsCardWrap = document.getElementById('studentsCardWrap');
   const studentsCardList = document.getElementById('studentsCardList');
   const pageMetaEl = document.getElementById('studentsPageMeta');
@@ -256,6 +256,15 @@
   const sensitiveReasonStatus = document.getElementById('studentSensitiveReasonStatus');
   const sensitiveReasonCancelBtn = document.getElementById('studentSensitiveReasonCancelBtn');
   const sensitiveReasonSubmitBtn = document.getElementById('studentSensitiveReasonSubmitBtn');
+
+  window.GGShell.setupTableControls({
+    tableWrap,
+    pageMeta: pageMetaEl,
+    pageSize: pageSizeInput,
+    prevBtn,
+    nextBtn,
+    viewSwitch: studentsViewSwitch
+  });
 
   const modal = document.getElementById('studentModal');
   const modalTitle = document.getElementById('studentModalTitle');

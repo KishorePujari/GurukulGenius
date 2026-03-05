@@ -9,8 +9,20 @@ export const env = {
   JWT_ACCESS_SECRET: process.env.JWT_ACCESS_SECRET || 'replace-me',
   JWT_REFRESH_SECRET: process.env.JWT_REFRESH_SECRET || 'replace-me-refresh',
   STUDENT_PII_SECRET: process.env.STUDENT_PII_SECRET || '',
+  WEBHOOK_SIGNATURE_SECRET: process.env.WEBHOOK_SIGNATURE_SECRET || '',
   ACCESS_TOKEN_TTL: process.env.ACCESS_TOKEN_TTL || '15m',
   REFRESH_TOKEN_TTL_DAYS: Number(process.env.REFRESH_TOKEN_TTL_DAYS || 30),
   OTP_TTL_MINUTES: Number(process.env.OTP_TTL_MINUTES || 5),
-  CORS_ORIGIN: process.env.CORS_ORIGIN || '*'
+  CORS_ORIGIN: process.env.CORS_ORIGIN || '*',
+  NOTIF_PROVIDER_MODE: process.env.NOTIF_PROVIDER_MODE || 'mock',
+  SMS_PROVIDER_URL: process.env.SMS_PROVIDER_URL || '',
+  SMS_PROVIDER_API_KEY: process.env.SMS_PROVIDER_API_KEY || '',
+  EMAIL_PROVIDER_URL: process.env.EMAIL_PROVIDER_URL || '',
+  EMAIL_PROVIDER_API_KEY: process.env.EMAIL_PROVIDER_API_KEY || '',
+  WHATSAPP_PROVIDER_URL: process.env.WHATSAPP_PROVIDER_URL || '',
+  WHATSAPP_PROVIDER_API_KEY: process.env.WHATSAPP_PROVIDER_API_KEY || '',
+  PUSH_PROVIDER_URL: process.env.PUSH_PROVIDER_URL || '',
+  PUSH_PROVIDER_API_KEY: process.env.PUSH_PROVIDER_API_KEY || '',
+  IVR_PROVIDER_URL: process.env.IVR_PROVIDER_URL || '',
+  IVR_PROVIDER_API_KEY: process.env.IVR_PROVIDER_API_KEY || ''
 };

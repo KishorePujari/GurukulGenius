@@ -385,6 +385,7 @@ export async function listInstitutions(input: {
   page?: number;
   pageSize?: number;
   search?: string;
+  isActive?: boolean;
 }): Promise<
   | {
     ok: true;
@@ -444,6 +445,11 @@ export async function listInstitutions(input: {
     params.push(`%${search}%`);
     const idx = params.length;
     filters.push(`(LOWER(i.code) LIKE $${idx} OR LOWER(i.name) LIKE $${idx} OR LOWER(i.timezone) LIKE $${idx})`);
+  }
+
+  if (typeof input.isActive === 'boolean') {
+    params.push(Boolean(input.isActive));
+    filters.push(`i.is_active = $${params.length}`);
   }
 
   const whereSql = filters.length ? `WHERE ${filters.join(' AND ')}` : '';
@@ -1065,15 +1071,7 @@ export async function upsertCampus(input: {
   const longitude = cleanCoordinate(input.longitude, -180, 180);
   const isActive = input.isActive !== false;
   const actorAccountId = auth.access.accountId || null;
-  const enabledCourseIds = Array.from(
-    new Set(
-      (Array.isArray(input.enabledCourseIds) ? input.enabledCourseIds : [])
-        .map((item) => cleanText(item))
-        .filter(Boolean)
-    )
-  );
-  const enabledSet = new Set(enabledCourseIds);
-  const courseSections = (Array.isArray(input.courseSections) ? input.courseSections : [])
+  const normalizedSections = (Array.isArray(input.courseSections) ? input.courseSections : [])
     .map((row) => {
       const courseId = cleanText((row as any)?.courseId);
       const rawNames = Array.isArray((row as any)?.sectionNames) ? (row as any).sectionNames : [];
@@ -1087,7 +1085,17 @@ export async function upsertCampus(input: {
       );
       return { courseId, sectionNames };
     })
-    .filter((row) => row.courseId && enabledSet.has(row.courseId) && row.sectionNames.length > 0);
+    .filter((row) => row.courseId && row.sectionNames.length > 0);
+  const enabledCourseIds = Array.from(
+    new Set(
+      (Array.isArray(input.enabledCourseIds) ? input.enabledCourseIds : [])
+        .map((item) => cleanText(item))
+        .filter(Boolean)
+        .concat(normalizedSections.map((row) => row.courseId))
+    )
+  );
+  const enabledSet = new Set(enabledCourseIds);
+  const courseSections = normalizedSections.filter((row) => enabledSet.has(row.courseId));
   if (!code || !name) return { ok: false, error: 'Campus code and name are required' };
 
   async function syncEnabledCourses(

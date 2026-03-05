@@ -1,6 +1,8 @@
 import { db } from '../db.js';
 import { env } from '../config.js';
 import { assertTenantPermission, hasAnyPermission, resolveTenantAccessFromToken } from './tenant-access-service.js';
+import fs from 'node:fs/promises';
+import path from 'node:path';
 
 function cleanText(value: unknown): string {
   return String(value || '').trim();
@@ -64,6 +66,59 @@ function resolveInstitutionId(access: { isCompanyRole: boolean; tenantId: string
 function buildStudentUniqueId(seed?: string): string {
   const suffix = (seed || Math.random().toString(36).slice(2)).replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 10);
   return `STU${suffix || '0000000001'}`;
+}
+
+function parseImageDataUrl(input: string): { mimeType: string; buffer: Buffer; extension: string } | null {
+  const text = cleanText(input);
+  const match = text.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+  if (!match) return null;
+  const mimeType = String(match[1] || '').toLowerCase();
+  const base64Payload = String(match[2] || '');
+  const extension = mimeType === 'image/png'
+    ? 'png'
+    : mimeType === 'image/webp'
+      ? 'webp'
+      : (mimeType === 'image/jpg' || mimeType === 'image/jpeg')
+        ? 'jpg'
+        : '';
+  if (!extension) return null;
+  const buffer = Buffer.from(base64Payload, 'base64');
+  if (!buffer.length) return null;
+  return { mimeType, buffer, extension };
+}
+
+async function persistStudentPhotoById(studentId: string, rawPhotoUrl: string): Promise<string> {
+  const decoded = parseImageDataUrl(rawPhotoUrl);
+  if (!decoded) return cleanText(rawPhotoUrl);
+
+  const maxBytes = 8 * 1024 * 1024;
+  if (decoded.buffer.length > maxBytes) throw new Error('Student photo is too large. Max 8MB allowed.');
+
+  const safeId = cleanText(studentId).toLowerCase();
+  if (!/^[0-9a-f-]{36}$/.test(safeId)) throw new Error('Invalid student id for photo storage.');
+
+  const relativeDir = path.posix.join('student-photos');
+  const absoluteDir = path.resolve(process.cwd(), 'uploads', relativeDir);
+  await fs.mkdir(absoluteDir, { recursive: true });
+
+  const supportedExt = ['jpg', 'jpeg', 'png', 'webp'];
+  await Promise.all(
+    supportedExt
+      .filter((ext) => ext !== decoded.extension)
+      .map(async (ext) => {
+        const oldPath = path.resolve(absoluteDir, `${safeId}.${ext}`);
+        try {
+          await fs.unlink(oldPath);
+        } catch (_err) {
+          // ignore if file does not exist
+        }
+      })
+  );
+
+  const fileName = `${safeId}.${decoded.extension}`;
+  const absolutePath = path.resolve(absoluteDir, fileName);
+  await fs.writeFile(absolutePath, decoded.buffer);
+  return `/${path.posix.join('uploads', relativeDir, fileName)}`;
 }
 
 function canViewSensitiveStudentFields(access: { isCompanyRole: boolean; roleCodes: string[] }): boolean {
@@ -421,6 +476,7 @@ export async function upsertStudent(input: {
     await client.query('BEGIN');
 
     let resolvedStudentId = studentId;
+    let finalPhotoUrl = cleanText(identity.photoUrl);
     if (resolvedStudentId) {
       const updateRes = await client.query(
         `UPDATE students
@@ -454,7 +510,7 @@ export async function upsertStudent(input: {
           cleanText(identity.gender),
           asDate(identity.dateOfBirth),
           cleanText(identity.bloodGroup),
-          cleanText(identity.photoUrl),
+          finalPhotoUrl,
           cleanText(identity.nationality),
           cleanDigits(identity.studentMobile),
           cleanText(identity.studentEmail).toLowerCase(),
@@ -494,7 +550,7 @@ export async function upsertStudent(input: {
           cleanText(identity.gender),
           asDate(identity.dateOfBirth),
           cleanText(identity.bloodGroup),
-          cleanText(identity.photoUrl),
+          finalPhotoUrl,
           cleanText(identity.nationality),
           cleanDigits(identity.studentMobile),
           cleanText(identity.studentEmail).toLowerCase(),
@@ -505,6 +561,22 @@ export async function upsertStudent(input: {
         ]
       );
       resolvedStudentId = String((insertRes.rows[0] as any).student_id || '');
+    }
+
+    if (finalPhotoUrl) {
+      const storedPhotoUrl = await persistStudentPhotoById(resolvedStudentId, finalPhotoUrl);
+      if (storedPhotoUrl !== finalPhotoUrl) {
+        finalPhotoUrl = storedPhotoUrl;
+        await client.query(
+          `UPDATE students
+           SET profile_photo_url = NULLIF($1, ''),
+               updated_by = NULLIF($2, '')::uuid,
+               updated_at = NOW()
+           WHERE id = $3::uuid
+             AND institution_id = $4::uuid`,
+          [finalPhotoUrl, actorAccountId, resolvedStudentId, institutionId]
+        );
+      }
     }
 
     await client.query(

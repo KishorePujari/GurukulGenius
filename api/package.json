@@ -8,6 +8,7 @@
     "build": "tsc -p tsconfig.json",
     "start": "node dist/server.js",
     "typecheck": "tsc --noEmit",
+    "migrate:student-photos-uuid": "tsx scripts/migrate-student-photos-to-uuid.ts",
     "lint": "echo 'lint setup pending'",
     "test": "echo 'test setup pending'"
   },

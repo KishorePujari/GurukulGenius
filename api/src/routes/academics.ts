@@ -3,11 +3,21 @@ import { z } from 'zod';
 import { requireModuleAccess } from './_authz.js';
 import {
   academicsServiceHealth,
+  getCourseAttendancePolicyMappings,
+  getCourseSubjectMappings,
+  getSectionAssignmentComposer,
   getSectionAssignments,
+  listInstitutionSectionAssignmentRoles,
+  listSoftwareSectionAssignmentRoles,
   listClassSections,
   listTeacherCandidates,
   upsertClassSection,
-  upsertSectionAssignments
+  upsertCourseAttendancePolicyMapping,
+  upsertCourseSubjectMappings,
+  upsertInstitutionSectionAssignmentRoles,
+  upsertSectionAssignments,
+  upsertSectionRoleAssignments,
+  upsertSoftwareSectionAssignmentRoles
 } from '../services/academics-service.js';
 
 export const academicsRouter = Router();
@@ -164,6 +174,228 @@ academicsRouter.post('/section-assignments/upsert', async (req, res) => {
   if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid request payload' });
 
   const out = await upsertSectionAssignments(parsed.data);
+  if (!out.ok) {
+    const status = out.error.toLowerCase().includes('not allowed') || out.error.toLowerCase().includes('not authorized') ? 403 : 400;
+    return res.status(status).json(out);
+  }
+  return res.json(out);
+});
+
+const courseSubjectMapQuerySchema = z.object({
+  institutionId: z.string().uuid().optional(),
+  courseId: z.string().uuid()
+});
+
+academicsRouter.get('/course-subject-mappings', async (req, res) => {
+  const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
+  if (!token) return res.status(400).json({ ok: false, error: 'Token is required' });
+
+  const parsed = courseSubjectMapQuerySchema.safeParse(req.query);
+  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid query params' });
+
+  const out = await getCourseSubjectMappings({
+    token,
+    institutionId: parsed.data.institutionId,
+    courseId: parsed.data.courseId
+  });
+  if (!out.ok) {
+    const status = out.error.toLowerCase().includes('not allowed') || out.error.toLowerCase().includes('not authorized') ? 403 : 400;
+    return res.status(status).json(out);
+  }
+  return res.json(out);
+});
+
+const courseSubjectMapUpsertSchema = z.object({
+  token: z.string().min(10),
+  institutionId: z.string().uuid().optional(),
+  courseId: z.string().uuid(),
+  subjectIds: z.array(z.string().uuid()).default([])
+});
+
+academicsRouter.post('/course-subject-mappings/upsert', async (req, res) => {
+  const parsed = courseSubjectMapUpsertSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid request payload' });
+
+  const out = await upsertCourseSubjectMappings(parsed.data);
+  if (!out.ok) {
+    const status = out.error.toLowerCase().includes('not allowed') || out.error.toLowerCase().includes('not authorized') ? 403 : 400;
+    return res.status(status).json(out);
+  }
+  return res.json(out);
+});
+
+const courseAttendancePolicyQuerySchema = z.object({
+  institutionId: z.string().uuid().optional(),
+  courseId: z.string().uuid()
+});
+
+academicsRouter.get('/course-attendance-policy-mappings', async (req, res) => {
+  const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
+  if (!token) return res.status(400).json({ ok: false, error: 'Token is required' });
+
+  const parsed = courseAttendancePolicyQuerySchema.safeParse(req.query);
+  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid query params' });
+
+  const out = await getCourseAttendancePolicyMappings({
+    token,
+    institutionId: parsed.data.institutionId,
+    courseId: parsed.data.courseId
+  });
+  if (!out.ok) {
+    const status = out.error.toLowerCase().includes('not allowed') || out.error.toLowerCase().includes('not authorized') ? 403 : 400;
+    return res.status(status).json(out);
+  }
+  return res.json(out);
+});
+
+const courseAttendancePolicyUpsertSchema = z.object({
+  token: z.string().min(10),
+  institutionId: z.string().uuid().optional(),
+  courseId: z.string().uuid(),
+  policyId: z.string().uuid().nullable().optional()
+});
+
+academicsRouter.post('/course-attendance-policy-mappings/upsert', async (req, res) => {
+  const parsed = courseAttendancePolicyUpsertSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid request payload' });
+
+  const out = await upsertCourseAttendancePolicyMapping(parsed.data);
+  if (!out.ok) {
+    const status = out.error.toLowerCase().includes('not allowed') || out.error.toLowerCase().includes('not authorized') ? 403 : 400;
+    return res.status(status).json(out);
+  }
+  return res.json(out);
+});
+
+academicsRouter.get('/section-assignment-roles/software', async (req, res) => {
+  const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
+  if (!token) return res.status(400).json({ ok: false, error: 'Token is required' });
+  const out = await listSoftwareSectionAssignmentRoles({ token });
+  if (!out.ok) {
+    const status = out.error.toLowerCase().includes('not allowed') || out.error.toLowerCase().includes('not authorized') ? 403 : 400;
+    return res.status(status).json(out);
+  }
+  return res.json(out);
+});
+
+const softwareRoleUpsertSchema = z.object({
+  token: z.string().min(10),
+  roles: z
+    .array(
+      z.object({
+        softwareRoleId: z.string().uuid().optional(),
+        roleCode: z.string().min(1).max(120),
+        displayName: z.string().min(1).max(160),
+        roleType: z.enum(['GENERAL', 'SUBJECT']),
+        sortOrder: z.coerce.number().int().min(0).max(9999).optional(),
+        isActive: z.boolean().optional()
+      })
+    )
+    .min(1)
+});
+
+academicsRouter.post('/section-assignment-roles/software/upsert', async (req, res) => {
+  const parsed = softwareRoleUpsertSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid request payload' });
+  const out = await upsertSoftwareSectionAssignmentRoles(parsed.data);
+  if (!out.ok) {
+    const status = out.error.toLowerCase().includes('not allowed') || out.error.toLowerCase().includes('not authorized') ? 403 : 400;
+    return res.status(status).json(out);
+  }
+  return res.json(out);
+});
+
+const institutionRoleQuerySchema = z.object({
+  institutionId: z.string().uuid().optional()
+});
+
+academicsRouter.get('/section-assignment-roles/institution', async (req, res) => {
+  const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
+  if (!token) return res.status(400).json({ ok: false, error: 'Token is required' });
+  const parsed = institutionRoleQuerySchema.safeParse(req.query);
+  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid query params' });
+  const out = await listInstitutionSectionAssignmentRoles({
+    token,
+    institutionId: parsed.data.institutionId
+  });
+  if (!out.ok) {
+    const status = out.error.toLowerCase().includes('not allowed') || out.error.toLowerCase().includes('not authorized') ? 403 : 400;
+    return res.status(status).json(out);
+  }
+  return res.json(out);
+});
+
+const institutionRoleUpsertSchema = z.object({
+  token: z.string().min(10),
+  institutionId: z.string().uuid().optional(),
+  roles: z
+    .array(
+      z.object({
+        softwareRoleId: z.string().uuid(),
+        displayName: z.string().max(160).optional(),
+        sortOrder: z.coerce.number().int().min(0).max(9999).optional(),
+        isEnabled: z.boolean().optional(),
+        isActive: z.boolean().optional()
+      })
+    )
+    .min(1)
+});
+
+academicsRouter.post('/section-assignment-roles/institution/upsert', async (req, res) => {
+  const parsed = institutionRoleUpsertSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid request payload' });
+  const out = await upsertInstitutionSectionAssignmentRoles(parsed.data);
+  if (!out.ok) {
+    const status = out.error.toLowerCase().includes('not allowed') || out.error.toLowerCase().includes('not authorized') ? 403 : 400;
+    return res.status(status).json(out);
+  }
+  return res.json(out);
+});
+
+const sectionAssignmentComposerQuerySchema = z.object({
+  institutionId: z.string().uuid().optional(),
+  sectionId: z.string().uuid()
+});
+
+academicsRouter.get('/section-assignments/composer', async (req, res) => {
+  const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
+  if (!token) return res.status(400).json({ ok: false, error: 'Token is required' });
+  const parsed = sectionAssignmentComposerQuerySchema.safeParse(req.query);
+  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid query params' });
+  const out = await getSectionAssignmentComposer({
+    token,
+    institutionId: parsed.data.institutionId,
+    sectionId: parsed.data.sectionId
+  });
+  if (!out.ok) {
+    const status = out.error.toLowerCase().includes('not allowed') || out.error.toLowerCase().includes('not authorized') ? 403 : 400;
+    return res.status(status).json(out);
+  }
+  return res.json(out);
+});
+
+const sectionAssignmentComposerUpsertSchema = z.object({
+  token: z.string().min(10),
+  institutionId: z.string().uuid().optional(),
+  sectionId: z.string().uuid(),
+  assignments: z
+    .array(
+      z.object({
+        softwareRoleId: z.string().uuid(),
+        institutionSubjectId: z.string().uuid().optional(),
+        staffId: z.string().uuid().optional()
+      })
+    )
+    .default([]),
+  validFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  validTo: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  remarks: z.string().max(1000).optional()
+});
+
+academicsRouter.post('/section-assignments/composer/upsert', async (req, res) => {
+  const parsed = sectionAssignmentComposerUpsertSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid request payload' });
+  const out = await upsertSectionRoleAssignments(parsed.data);
   if (!out.ok) {
     const status = out.error.toLowerCase().includes('not allowed') || out.error.toLowerCase().includes('not authorized') ? 403 : 400;
     return res.status(status).json(out);

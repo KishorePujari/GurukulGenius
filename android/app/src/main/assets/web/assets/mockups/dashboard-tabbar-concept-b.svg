@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="420" viewBox="0 0 1400 420">
+  <rect width="1400" height="420" fill="#edf3fb"/>
+  <rect x="56" y="30" width="1288" height="344" rx="22" fill="#ffffff" stroke="#d4e2f5"/>
+  <g transform="translate(80 54)">
+    <rect x="0" y="0" width="1240" height="58" rx="16" fill="#e7eef9"/>
+    <g transform="translate(18 8)">
+      <path d="M0 34c0-12 10-22 22-22h188c8 0 15 3 20 8l12 14h173c11 0 20 9 20 20v4H0z" fill="#fefefe" stroke="#b7cdee"/>
+      <text x="24" y="39" font-family="Arial, sans-serif" font-size="18" fill="#204d85" font-weight="700">Dashboard</text>
+    </g>
+    <g transform="translate(470 12)">
+      <rect x="0" y="8" width="200" height="34" rx="12" fill="#f5f8fe" stroke="#c9d9f2"/>
+      <text x="24" y="31" font-family="Arial, sans-serif" font-size="16" fill="#5d7698">Tasks</text>
+    </g>
+    <g transform="translate(684 12)">
+      <rect x="0" y="8" width="220" height="34" rx="12" fill="#f5f8fe" stroke="#c9d9f2"/>
+      <text x="24" y="31" font-family="Arial, sans-serif" font-size="16" fill="#5d7698">Approvals</text>
+    </g>
+    <g transform="translate(918 12)">
+      <rect x="0" y="8" width="300" height="34" rx="12" fill="#f5f8fe" stroke="#c9d9f2"/>
+      <text x="24" y="31" font-family="Arial, sans-serif" font-size="16" fill="#5d7698">Assistant & Alerts</text>
+    </g>
+  </g>
+  <rect x="90" y="140" width="1220" height="210" rx="16" fill="#f8fbff" stroke="#dbe7f6" stroke-dasharray="6 6"/>
+  <text x="100" y="172" font-family="Arial, sans-serif" font-size="17" fill="#7a8fae">Concept B: Tab strip + chips (clean enterprise look)</text>
+</svg>

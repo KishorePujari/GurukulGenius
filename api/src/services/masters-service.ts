@@ -509,12 +509,32 @@ export async function listMasterCatalog(input: {
   let countSql = '';
   let listSql = '';
   if (input.type === 'courses') {
+    const coursesWhereSql = `WHERE ${baseWhere
+      .map((part) =>
+        part
+          .replace(/\binstitution_id\b/g, 'c.institution_id')
+          .replace(/\bis_active\b/g, 'c.is_active')
+          .replace(/\bcourse_code\b/g, 'c.course_code')
+          .replace(/\bcourse_name\b/g, 'c.course_name')
+          .replace(/\bdescription\b/g, 'c.description')
+      )
+      .join(' AND ')}`;
     countSql = `SELECT COUNT(*)::int AS total FROM institution_courses ${whereSql}`;
     params.push(pageSize, offset);
-    listSql = `SELECT id::text, course_code AS code, course_name AS name, COALESCE(description, '') AS description, sort_order, is_active, updated_at
-               FROM institution_courses
-               ${whereSql}
-               ORDER BY sort_order ASC, LOWER(course_name) ASC, course_code ASC
+    listSql = `SELECT
+                 c.id::text,
+                 c.course_code AS code,
+                 c.course_name AS name,
+                 COALESCE(c.description, '') AS description,
+                 c.sort_order,
+                 c.is_active,
+                 c.updated_at,
+                 c.attendance_policy_id::text AS attendance_policy_id,
+                 COALESCE(ap.policy_name, '') AS attendance_policy_name
+               FROM institution_courses c
+               LEFT JOIN attendance_policies ap ON ap.id = c.attendance_policy_id
+               ${coursesWhereSql}
+               ORDER BY c.sort_order ASC, LOWER(c.course_name) ASC, c.course_code ASC
                LIMIT $${params.length - 1} OFFSET $${params.length}`;
   } else {
     countSql = `SELECT COUNT(*)::int AS total FROM institution_subjects ${whereSql}`;
@@ -555,6 +575,8 @@ export async function listMasterCatalog(input: {
       code: row.code ? String(row.code) : undefined,
       name: String(row.name || ''),
       description: row.description ? String(row.description) : undefined,
+      attendancePolicyId: row.attendance_policy_id ? String(row.attendance_policy_id) : '',
+      attendancePolicyName: row.attendance_policy_name ? String(row.attendance_policy_name) : '',
       qualificationLevel: row.qualification_level ? String(row.qualification_level) : null,
       sortOrder: Number(row.sort_order || 100),
       isActive: Boolean(row.is_active),

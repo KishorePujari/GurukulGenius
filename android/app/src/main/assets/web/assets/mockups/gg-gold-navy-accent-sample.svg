@@ -1,0 +1,99 @@
+<svg width="1400" height="860" viewBox="0 0 1400 860" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1400" y2="860" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#0E1A2B"/>
+      <stop offset="1" stop-color="#12253D"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#F4D27A"/>
+      <stop offset="1" stop-color="#C89B3C"/>
+    </linearGradient>
+    <filter id="soft" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="14" stdDeviation="16" flood-color="#02070F" flood-opacity="0.45"/>
+    </filter>
+    <filter id="goldGlow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="8" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+
+  <rect width="1400" height="860" fill="url(#bg)"/>
+
+  <!-- Sidebar -->
+  <rect x="28" y="28" width="104" height="804" rx="24" fill="#13253C" stroke="#1E395A"/>
+  <circle cx="80" cy="84" r="34" fill="#0D1A2A" stroke="url(#gold)" stroke-width="2"/>
+  <text x="80" y="92" text-anchor="middle" font-family="Inter,Arial" font-size="22" font-weight="700" fill="url(#gold)">GG</text>
+
+  <g fill="#E6EEF8" opacity="0.9">
+    <rect x="48" y="162" width="64" height="52" rx="14" fill="#1A314E" stroke="#2A4A70"/>
+    <rect x="48" y="236" width="64" height="52" rx="14" fill="#172B44"/>
+    <rect x="48" y="310" width="64" height="52" rx="14" fill="#172B44"/>
+    <rect x="48" y="384" width="64" height="52" rx="14" fill="#172B44"/>
+  </g>
+  <rect x="48" y="162" width="64" height="52" rx="14" fill="none" stroke="url(#gold)" stroke-opacity="0.65"/>
+
+  <!-- Top strip -->
+  <rect x="162" y="28" width="1210" height="80" rx="20" fill="#13253C" stroke="#213F61"/>
+  <rect x="186" y="50" width="420" height="36" rx="12" fill="#1A324F" stroke="#2A4A71"/>
+  <text x="206" y="74" font-family="Inter,Arial" font-size="20" fill="#EAF2FC">Company CEO • Main Campus</text>
+
+  <circle cx="1262" cy="68" r="18" fill="#1A324F" stroke="#2A4A71"/>
+  <circle cx="1312" cy="68" r="18" fill="#1A324F" stroke="#2A4A71"/>
+  <circle cx="1360" cy="68" r="18" fill="#0E1A2B" stroke="url(#gold)"/>
+
+  <!-- Cards -->
+  <g filter="url(#soft)">
+    <rect x="162" y="132" width="812" height="238" rx="24" fill="#142740" stroke="#223F61"/>
+    <rect x="994" y="132" width="378" height="238" rx="24" fill="#142740" stroke="#223F61"/>
+    <rect x="162" y="392" width="1210" height="220" rx="24" fill="#142740" stroke="#223F61"/>
+  </g>
+
+  <text x="194" y="176" font-family="Inter,Arial" font-size="40" font-weight="700" fill="#ECF4FF">Analytic Overview</text>
+
+  <!-- KPI blocks -->
+  <rect x="194" y="206" width="184" height="132" rx="16" fill="#1A324F" stroke="#2A4A71"/>
+  <rect x="392" y="206" width="184" height="132" rx="16" fill="#1A324F" stroke="#2A4A71"/>
+  <rect x="590" y="206" width="184" height="132" rx="16" fill="#1A324F" stroke="#2A4A71"/>
+
+  <text x="214" y="238" font-family="Inter,Arial" font-size="18" fill="#AFC6E2">Income</text>
+  <text x="214" y="278" font-family="Inter,Arial" font-size="34" font-weight="700" fill="#F4D27A" filter="url(#goldGlow)">$72,428</text>
+
+  <text x="412" y="238" font-family="Inter,Arial" font-size="18" fill="#AFC6E2">Orders</text>
+  <text x="412" y="278" font-family="Inter,Arial" font-size="34" font-weight="700" fill="#EAF2FC">24,210</text>
+
+  <text x="610" y="238" font-family="Inter,Arial" font-size="18" fill="#AFC6E2">Profit</text>
+  <text x="610" y="278" font-family="Inter,Arial" font-size="34" font-weight="700" fill="#7AD3B6">$46,787</text>
+
+  <!-- Action button sample -->
+  <rect x="1026" y="186" width="312" height="54" rx="16" fill="url(#gold)"/>
+  <text x="1182" y="220" text-anchor="middle" font-family="Inter,Arial" font-size="22" font-weight="700" fill="#0F2033">Add Institution</text>
+
+  <rect x="1026" y="256" width="148" height="46" rx="14" fill="#1A324F" stroke="#2A4A71"/>
+  <text x="1100" y="286" text-anchor="middle" font-family="Inter,Arial" font-size="18" fill="#EAF2FC">Refresh</text>
+
+  <rect x="1190" y="256" width="148" height="46" rx="14" fill="#1A324F" stroke="#2A4A71"/>
+  <text x="1264" y="286" text-anchor="middle" font-family="Inter,Arial" font-size="18" fill="#EAF2FC">Export</text>
+
+  <!-- Palette chips -->
+  <text x="192" y="668" font-family="Inter,Arial" font-size="28" font-weight="700" fill="#ECF4FF">Gold + Navy Accent Palette</text>
+
+  <g font-family="Inter,Arial" font-size="14" fill="#DDE9F8">
+    <rect x="192" y="692" width="180" height="120" rx="14" fill="#0E1A2B" stroke="#2A4A70"/>
+    <text x="206" y="736">#0E1A2B</text><text x="206" y="760">Base Navy</text>
+
+    <rect x="392" y="692" width="180" height="120" rx="14" fill="#142740" stroke="#2A4A70"/>
+    <text x="406" y="736">#142740</text><text x="406" y="760">Card Navy</text>
+
+    <rect x="592" y="692" width="180" height="120" rx="14" fill="#1F3A5B" stroke="#2A4A70"/>
+    <text x="606" y="736">#1F3A5B</text><text x="606" y="760">Surface Navy</text>
+
+    <rect x="792" y="692" width="180" height="120" rx="14" fill="#C89B3C" stroke="#E3C172"/>
+    <text x="806" y="736" fill="#0F2033">#C89B3C</text><text x="806" y="760" fill="#0F2033">Primary Gold</text>
+
+    <rect x="992" y="692" width="180" height="120" rx="14" fill="#F4D27A" stroke="#FFE5A3"/>
+    <text x="1006" y="736" fill="#0F2033">#F4D27A</text><text x="1006" y="760" fill="#0F2033">Soft Gold</text>
+
+    <rect x="1192" y="692" width="180" height="120" rx="14" fill="#EAF2FC" stroke="#FFFFFF"/>
+    <text x="1206" y="736" fill="#0F2033">#EAF2FC</text><text x="1206" y="760" fill="#0F2033">Text Light</text>
+  </g>
+</svg>

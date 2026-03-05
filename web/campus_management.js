@@ -95,6 +95,67 @@
           '</div>',
         saveBtnId: 'saveCampusBtn',
         closeBtnId: 'closeCampusModalBtn'
+      }) +
+      window.GGShell.templates.adminModal({
+        id: 'campusSectionsModal',
+        titleId: 'campusSectionsModalTitle',
+        title: 'Campus Sections',
+        bodyHtml:
+          '<input id="campusSectionsCampusIdInput" type="hidden" />' +
+          '<div class="form-section"><div class="form-section-title">Class Sections & Staff Assignment</div>' +
+            '<div class="admin-filters">' +
+              '<select id="campusSectionsYearFilter"></select>' +
+              '<select id="campusSectionsCourseFilter"></select>' +
+              '<input id="campusSectionsSearchFilter" placeholder="Search course/section" />' +
+              '<button id="campusSectionsLoadBtn" type="button" class="pill">Load</button>' +
+              '<button id="campusSectionsAddBtn" type="button" class="pill">Add Section</button>' +
+            '</div>' +
+            '<div class="table-wrap"><table class="entity-table"><thead><tr><th>Course</th><th>Section</th><th>Class Teacher</th><th>Class Coordinator</th><th>Active</th><th>Actions</th></tr></thead><tbody id="campusSectionsTableBody"></tbody></table></div>' +
+          '</div>' +
+          '<p id="campusSectionsStatus" class="msg"></p>',
+        saveBtnId: 'noopCampusSectionsSaveBtn',
+        closeBtnId: 'closeCampusSectionsModalBtn',
+        actionsHtml: '<button id="closeCampusSectionsModalBtn" type="button" class="pill">Close</button>'
+      }) +
+      window.GGShell.templates.adminModal({
+        id: 'campusSectionEditorModal',
+        titleId: 'campusSectionEditorTitle',
+        title: 'Add Section',
+        bodyHtml:
+          '<input id="campusSectionEditorIdInput" type="hidden" />' +
+          '<div class="form-section"><div class="form-section-title">Section Details</div>' +
+            '<div class="admin-form-grid">' +
+              '<label>Academic Year<select id="campusSectionEditorAcademicYearInput"></select></label>' +
+              '<label>Course<select id="campusSectionEditorCourseInput"></select></label>' +
+              '<label>Section Name<input id="campusSectionEditorNameInput" placeholder="A / B / Red / Blue" /></label>' +
+              '<label>Sort Order<input id="campusSectionEditorSortInput" type="number" min="1" max="9999" value="100" /></label>' +
+              '<label>Active<select id="campusSectionEditorActiveInput"><option value="true">true</option><option value="false">false</option></select></label>' +
+            '</div>' +
+          '</div>' +
+          '<p id="campusSectionEditorStatus" class="msg"></p>',
+        saveBtnId: 'saveCampusSectionEditorBtn',
+        closeBtnId: 'closeCampusSectionEditorBtn'
+      }) +
+      window.GGShell.templates.adminModal({
+        id: 'campusSectionAssignModal',
+        titleId: 'campusSectionAssignTitle',
+        title: 'Assign Class Staff',
+        bodyHtml:
+          '<input id="campusSectionAssignIdInput" type="hidden" />' +
+          '<div class="form-section"><div class="form-section-title">Assignment Context</div>' +
+            '<p id="campusSectionAssignSummary" class="context-meta"></p>' +
+            '<div class="admin-form-grid">' +
+              '<label class="access-full">Section Staff Assignment' +
+                '<div id="campusSectionAssignmentRows" class="section-assignment-rows"></div>' +
+              '</label>' +
+              '<label>Valid From<input id="campusSectionAssignValidFromInput" type="date" /></label>' +
+              '<label>Valid To<input id="campusSectionAssignValidToInput" type="date" /></label>' +
+              '<label class="access-full">Remarks<input id="campusSectionAssignRemarksInput" placeholder="Optional notes" /></label>' +
+            '</div>' +
+          '</div>' +
+          '<p id="campusSectionAssignStatus" class="msg"></p>',
+        saveBtnId: 'saveCampusSectionAssignBtn',
+        closeBtnId: 'closeCampusSectionAssignBtn'
       })
   });
 
@@ -117,11 +178,19 @@
   const cardWrap = document.createElement('article');
   cardWrap.id = 'campusesCardWrap';
   cardWrap.className = 'dash-card hidden';
-  cardWrap.innerHTML = '<div class="dash-card-head"><h3>Campuses</h3><span class="pill">Compact Cards</span></div><div id="campusesCardList" class="responsive-card-grid"></div>';
+  cardWrap.innerHTML = '<div id="campusesCardList" class="responsive-card-grid"></div>';
   if (tableWrap && tableWrap.parentNode) {
     tableWrap.parentNode.insertBefore(viewSwitchWrap, tableWrap);
     tableWrap.parentNode.insertBefore(cardWrap, tableWrap.nextSibling);
   }
+  window.GGShell.setupTableControls({
+    tableWrap,
+    pageMeta: pageMetaEl,
+    pageSize: pageSizeSelect,
+    prevBtn,
+    nextBtn,
+    viewSwitch: viewSwitchWrap
+  });
   const tableViewBtn = document.getElementById('campusesTableViewBtn');
   const cardViewBtn = document.getElementById('campusesCardViewBtn');
   const cardList = document.getElementById('campusesCardList');
@@ -168,6 +237,41 @@
   const centerFromCoordsBtn = document.getElementById('campusCenterFromCoordsBtn');
   const useCurrentLocationBtn = document.getElementById('campusUseCurrentLocationBtn');
 
+  const sectionsModal = document.getElementById('campusSectionsModal');
+  const sectionsModalTitle = document.getElementById('campusSectionsModalTitle');
+  const sectionsModalCloseBtn = document.getElementById('closeCampusSectionsModalBtn');
+  const sectionsCampusIdInput = document.getElementById('campusSectionsCampusIdInput');
+  const sectionsYearFilter = document.getElementById('campusSectionsYearFilter');
+  const sectionsCourseFilter = document.getElementById('campusSectionsCourseFilter');
+  const sectionsSearchFilter = document.getElementById('campusSectionsSearchFilter');
+  const sectionsLoadBtn = document.getElementById('campusSectionsLoadBtn');
+  const sectionsAddBtn = document.getElementById('campusSectionsAddBtn');
+  const sectionsTableBody = document.getElementById('campusSectionsTableBody');
+  const sectionsStatusEl = document.getElementById('campusSectionsStatus');
+
+  const sectionEditorModal = document.getElementById('campusSectionEditorModal');
+  const sectionEditorTitle = document.getElementById('campusSectionEditorTitle');
+  const sectionEditorCloseBtn = document.getElementById('closeCampusSectionEditorBtn');
+  const sectionEditorSaveBtn = document.getElementById('saveCampusSectionEditorBtn');
+  const sectionEditorIdInput = document.getElementById('campusSectionEditorIdInput');
+  const sectionEditorAcademicYearInput = document.getElementById('campusSectionEditorAcademicYearInput');
+  const sectionEditorCourseInput = document.getElementById('campusSectionEditorCourseInput');
+  const sectionEditorNameInput = document.getElementById('campusSectionEditorNameInput');
+  const sectionEditorSortInput = document.getElementById('campusSectionEditorSortInput');
+  const sectionEditorActiveInput = document.getElementById('campusSectionEditorActiveInput');
+  const sectionEditorStatusEl = document.getElementById('campusSectionEditorStatus');
+
+  const sectionAssignModal = document.getElementById('campusSectionAssignModal');
+  const sectionAssignCloseBtn = document.getElementById('closeCampusSectionAssignBtn');
+  const sectionAssignSaveBtn = document.getElementById('saveCampusSectionAssignBtn');
+  const sectionAssignIdInput = document.getElementById('campusSectionAssignIdInput');
+  const sectionAssignSummary = document.getElementById('campusSectionAssignSummary');
+  const sectionAssignmentRows = document.getElementById('campusSectionAssignmentRows');
+  const sectionAssignValidFromInput = document.getElementById('campusSectionAssignValidFromInput');
+  const sectionAssignValidToInput = document.getElementById('campusSectionAssignValidToInput');
+  const sectionAssignRemarksInput = document.getElementById('campusSectionAssignRemarksInput');
+  const sectionAssignStatusEl = document.getElementById('campusSectionAssignStatus');
+
   let page = 1;
   let pageSize = 10;
   let totalPages = 1;
@@ -177,6 +281,7 @@
   let academicYearOptions = [];
   let countryOptions = [];
   let stateOptions = [];
+  let enabledCourseDraftSet = new Set();
   let campusesViewMode = 'table';
   let preferredResponsiveMode = '';
   let canManage = false;
@@ -185,6 +290,9 @@
   let campusMapMarker = null;
   let courseSectionDraft = {};
   let activeModalCampusId = '';
+  let sectionRows = [];
+  let teacherRows = [];
+  let assignmentComposer = null;
 
   const readOnlyReason = 'View-only access. You can view campuses but cannot add or modify.';
   const CODE_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{1,39}$/;
@@ -199,6 +307,38 @@
     if (!modalStatusEl) return;
     modalStatusEl.textContent = String(text || '');
     modalStatusEl.style.color = isError ? '#b42318' : '';
+  }
+
+  function setSectionsStatus(text, isError) {
+    if (!sectionsStatusEl) return;
+    sectionsStatusEl.textContent = String(text || '');
+    sectionsStatusEl.style.color = isError ? '#b42318' : '';
+  }
+
+  function setSectionEditorStatus(text, isError) {
+    if (!sectionEditorStatusEl) return;
+    sectionEditorStatusEl.textContent = String(text || '');
+    sectionEditorStatusEl.style.color = isError ? '#b42318' : '';
+  }
+
+  function setSectionAssignStatus(text, isError) {
+    if (!sectionAssignStatusEl) return;
+    sectionAssignStatusEl.textContent = String(text || '');
+    sectionAssignStatusEl.style.color = isError ? '#b42318' : '';
+  }
+
+  function token() {
+    return String(window.GGShell.getSessionToken() || '').trim();
+  }
+
+  function buildQuery(params) {
+    const q = new URLSearchParams();
+    Object.keys(params || {}).forEach((key) => {
+      const value = params[key];
+      if (value === undefined || value === null || value === '') return;
+      q.set(key, String(value));
+    });
+    return q.toString();
   }
 
   function pageText(total) {
@@ -435,22 +575,48 @@
   }
 
   function renderCourseOptions() {
-    if (!enabledCoursesInput) return;
+    if (enabledCoursesInput) {
+      const wrap = enabledCoursesInput.closest('label');
+      if (wrap) wrap.classList.add('hidden');
+      enabledCoursesInput.innerHTML = '';
+    }
+    if (!courseSectionsInput) return;
     if (!courseOptions.length) {
-      enabledCoursesInput.innerHTML = '<div class="board-empty">No institution courses configured</div>';
+      courseSectionsInput.innerHTML = '<div class="board-empty">No institution courses configured</div>';
       return;
     }
-    enabledCoursesInput.innerHTML = courseOptions.map((item) => {
+
+    courseSectionsInput.innerHTML =
+      '<div class="course-setup-table">' +
+      '<div class="course-setup-head"><span>Course</span><span>Enabled</span><span>Sections</span><span>Section Level</span></div>' +
+      courseOptions.map((item) => {
       const code = String(item.code || '').trim();
       const name = String(item.name || '').trim();
       const label = code ? `${code} • ${name}` : name;
+      const courseId = String(item.id || '');
+      const names = parseSectionNames(courseSectionDraft[courseId] || []);
+      const count = names.length;
+      const value = count ? `${count} section(s): ${formatSectionNames(names)}` : 'No sections defined';
+      const isEnabled = enabledCourseDraftSet.has(courseId);
+      const canOpenSections = isEnabled && Boolean(activeModalCampusId);
+      const actionDisabledAttr = canOpenSections ? '' : 'disabled';
+      const actionClass = canOpenSections ? '' : ' disabled';
+      const actionTitle = !isEnabled
+        ? 'Enable this course first'
+        : (!activeModalCampusId ? 'Save campus first, then configure section-level assignments' : 'Open section-level setup');
       return `
-        <label class="board-check-item">
-          <input type="checkbox" data-course-id="${item.id}" />
-          <span>${label}</span>
-        </label>
+        <div class="course-setup-row" data-course-id="${escapeHtml(courseId)}">
+          <div class="course-setup-name">${escapeHtml(label)}</div>
+          <label class="course-setup-toggle">
+            <input type="checkbox" data-course-id="${escapeHtml(courseId)}" ${isEnabled ? 'checked' : ''} />
+            <span>Enabled</span>
+          </label>
+          <div class="course-setup-sections-readonly" data-course-id="${escapeHtml(courseId)}" title="${escapeHtml(value)}">${escapeHtml(value)}</div>
+          <button type="button" class="pill course-setup-action${actionClass}" data-course-action="manage-sections" data-course-id="${escapeHtml(courseId)}" ${actionDisabledAttr} title="${escapeHtml(actionTitle)}">Manage Sections & Staff</button>
+        </div>
       `;
-    }).join('');
+      }).join('') +
+      '</div>';
   }
 
   function renderCountryOptions() {
@@ -490,9 +656,11 @@
   }
 
   function selectedEnabledCourseIds() {
-    if (!enabledCoursesInput) return [];
-    const checked = enabledCoursesInput.querySelectorAll('input[type="checkbox"][data-course-id]:checked');
-    return Array.from(checked).map((el) => String(el.getAttribute('data-course-id') || '').trim()).filter(Boolean);
+    const fromSections = Object.keys(courseSectionDraft || {}).filter((courseId) => {
+      const names = parseSectionNames((courseSectionDraft || {})[courseId] || '');
+      return names.length > 0;
+    });
+    return Array.from(new Set(Array.from(enabledCourseDraftSet.values()).concat(fromSections)));
   }
 
   function escapeHtml(value) {
@@ -539,40 +707,29 @@
 
   function syncCourseSectionDraftFromInputs() {
     if (!courseSectionsInput) return;
-    const next = {};
-    Array.from(courseSectionsInput.querySelectorAll('textarea[data-course-id]')).forEach((el) => {
-      const courseId = String(el.getAttribute('data-course-id') || '').trim();
+    const nextSections = {};
+    const nextEnabled = new Set();
+    Array.from(courseSectionsInput.querySelectorAll('.course-setup-row[data-course-id]')).forEach((rowEl) => {
+      const courseId = String(rowEl.getAttribute('data-course-id') || '').trim();
       if (!courseId) return;
-      const names = parseSectionNames(el.value);
-      if (names.length) next[courseId] = names;
+      const checkbox = rowEl.querySelector('input[type="checkbox"][data-course-id]');
+      const isEnabled = Boolean(checkbox && checkbox.checked);
+      if (isEnabled) nextEnabled.add(courseId);
+      const names = isEnabled ? parseSectionNames((courseSectionDraft || {})[courseId] || []) : [];
+      nextSections[courseId] = names;
     });
-    courseSectionDraft = next;
+    courseSectionDraft = nextSections;
+    enabledCourseDraftSet = nextEnabled;
   }
 
   function renderCourseSectionsEditor() {
     if (!courseSectionsInput) return;
-    const selectedIds = selectedEnabledCourseIds();
-    if (!selectedIds.length) {
-      courseSectionsInput.innerHTML = '<div class="board-empty">Select one or more courses to define sections.</div>';
-      return;
-    }
-    courseSectionsInput.innerHTML = selectedIds.map((courseId) => {
-      const value = formatSectionNames(courseSectionDraft[courseId] || []);
-      const label = buildCourseLabel(courseId);
-      return `
-        <label class="course-section-item">
-          <span>${escapeHtml(label)}</span>
-          <textarea data-course-id="${courseId}" rows="2" placeholder="A, B, C">${escapeHtml(value)}</textarea>
-        </label>
-      `;
-    }).join('');
+    renderCourseOptions();
   }
 
   function selectedCourseSections() {
-    const selectedSet = new Set(selectedEnabledCourseIds());
     const out = [];
     Object.keys(courseSectionDraft || {}).forEach((courseId) => {
-      if (!selectedSet.has(courseId)) return;
       const sectionNames = parseSectionNames((courseSectionDraft || {})[courseId] || '');
       if (!sectionNames.length) return;
       out.push({ courseId, sectionNames });
@@ -595,13 +752,29 @@
         sectionsByCourse[courseId] = Array.from(new Set(sectionsByCourse[courseId]));
       });
     }
+    selectedCourses.forEach((courseId) => {
+      if (!sectionsByCourse[courseId]) sectionsByCourse[courseId] = [];
+    });
+    enabledCourseDraftSet = selectedCourses;
     courseSectionDraft = sectionsByCourse;
-    if (enabledCoursesInput) {
-      Array.from(enabledCoursesInput.querySelectorAll('input[type="checkbox"][data-course-id]')).forEach((cb) => {
-        cb.checked = selectedCourses.has(String(cb.getAttribute('data-course-id') || ''));
-      });
-    }
     renderCourseSectionsEditor();
+  }
+
+  async function openSectionsFromCourseRow(courseId) {
+    const cleanCourseId = String(courseId || '').trim();
+    if (!cleanCourseId) return;
+    if (!activeModalCampusId) {
+      setModalStatus('Save campus first, then configure section-level staff assignments.', true);
+      return;
+    }
+    sectionsCampusIdInput.value = String(activeModalCampusId);
+    sectionsModalTitle.textContent = `Sections • ${String(nameInput.value || 'Campus')}`;
+    renderSectionsFilters();
+    if (sectionsCourseFilter) sectionsCourseFilter.value = cleanCourseId;
+    if (sectionsYearFilter && selectedAcademicYearId()) sectionsYearFilter.value = selectedAcademicYearId();
+    setSectionsStatus('');
+    sectionsModal.classList.remove('hidden');
+    await loadSections();
   }
 
   function setMapMarker(lat, lng, center) {
@@ -766,6 +939,376 @@
     activeModalCampusId = '';
   }
 
+  function selectedSectionsCampusId() {
+    return String(sectionsCampusIdInput && sectionsCampusIdInput.value ? sectionsCampusIdInput.value : '').trim();
+  }
+
+  function selectedSectionsAcademicYearId() {
+    return String(sectionsYearFilter && sectionsYearFilter.value ? sectionsYearFilter.value : '').trim();
+  }
+
+  function selectedSectionsCourseId() {
+    return String(sectionsCourseFilter && sectionsCourseFilter.value ? sectionsCourseFilter.value : '').trim();
+  }
+
+  function renderSectionsFilters() {
+    if (sectionsYearFilter) {
+      const yearOptions = ['<option value="">All Academic Years</option>']
+        .concat(academicYearOptions.map((item) => `<option value="${item.academicYearId}">${escapeHtml(item.displayName || item.yearCode || '')}</option>`));
+      sectionsYearFilter.innerHTML = yearOptions.join('');
+      const current = academicYearOptions.find((x) => x.isCurrent);
+      if (current) sectionsYearFilter.value = String(current.academicYearId || '');
+    }
+    if (sectionsCourseFilter) {
+      const courseOpts = ['<option value="">All Courses</option>']
+        .concat(courseOptions.map((item) => {
+          const label = item.code ? `${item.code} • ${item.name}` : item.name;
+          return `<option value="${item.id}">${escapeHtml(label)}</option>`;
+        }));
+      sectionsCourseFilter.innerHTML = courseOpts.join('');
+    }
+    if (sectionEditorAcademicYearInput) {
+      sectionEditorAcademicYearInput.innerHTML = academicYearOptions
+        .map((item) => `<option value="${item.academicYearId}">${escapeHtml(item.displayName || item.yearCode || '')}</option>`)
+        .join('');
+    }
+    if (sectionEditorCourseInput) {
+      sectionEditorCourseInput.innerHTML = courseOptions
+        .map((item) => {
+          const label = item.code ? `${item.code} • ${item.name}` : item.name;
+          return `<option value="${item.id}">${escapeHtml(label)}</option>`;
+        })
+        .join('');
+    }
+  }
+
+  function findSectionRow(sectionId) {
+    return sectionRows.find((row) => String(row.sectionId || '') === String(sectionId || '')) || null;
+  }
+
+  function renderSectionsTable() {
+    if (!sectionsTableBody) return;
+    sectionsTableBody.innerHTML = '';
+    if (!sectionRows.length) {
+      sectionsTableBody.innerHTML = '<tr><td colspan="6">No sections found for this campus.</td></tr>';
+      return;
+    }
+    sectionRows.forEach((row) => {
+      const courseLabel = row.courseCode ? `${row.courseCode} • ${row.courseName}` : row.courseName;
+      const actions = canManage
+        ? `<button type="button" class="pill table-action campus-section-edit-btn" data-section-id="${escapeHtml(row.sectionId)}">Edit</button>
+           <button type="button" class="pill table-action campus-section-assign-btn" data-section-id="${escapeHtml(row.sectionId)}">Assign Staff</button>`
+        : `<button type="button" class="pill table-action readonly-dither" disabled aria-disabled="true">Edit</button>
+           <button type="button" class="pill table-action readonly-dither" disabled aria-disabled="true">Assign Staff</button>`;
+      const tr = document.createElement('tr');
+      tr.innerHTML = `
+        <td>${escapeHtml(courseLabel || '-')}</td>
+        <td>${escapeHtml(row.sectionName || '-')}</td>
+        <td>${escapeHtml(row.classTeacherName || '-')}</td>
+        <td>${escapeHtml(row.classCoordinatorName || '-')}</td>
+        <td>${row.isActive ? 'true' : 'false'}</td>
+        <td>${actions}</td>
+      `;
+      sectionsTableBody.appendChild(tr);
+    });
+  }
+
+  async function loadSections() {
+    const tk = token();
+    const institutionId = selectedInstitutionId();
+    const campusId = selectedSectionsCampusId();
+    if (!tk || !institutionId || !campusId) {
+      sectionRows = [];
+      renderSectionsTable();
+      return;
+    }
+    setSectionsStatus('Loading sections...');
+    const out = await window.GGShell.getJson(window.GGShell.api('/academics/sections?' + buildQuery({
+      token: tk,
+      institutionId,
+      campusId,
+      academicYearId: selectedSectionsAcademicYearId(),
+      courseId: selectedSectionsCourseId(),
+      search: String(sectionsSearchFilter && sectionsSearchFilter.value ? sectionsSearchFilter.value : '').trim(),
+      page: 1,
+      pageSize: 100
+    })));
+    if (!out || out.ok === false) {
+      sectionRows = [];
+      renderSectionsTable();
+      setSectionsStatus((out && out.error) || 'Failed to load sections', true);
+      return;
+    }
+    sectionRows = Array.isArray(out.rows) ? out.rows : [];
+    renderSectionsTable();
+    setSectionsStatus('Loaded.');
+  }
+
+  async function openSectionsModal(row) {
+    if (!row) return;
+    sectionsCampusIdInput.value = String(row.campusId || '');
+    sectionsModalTitle.textContent = `Sections • ${String(row.name || 'Campus')}`;
+    renderSectionsFilters();
+    setSectionsStatus('');
+    sectionsModal.classList.remove('hidden');
+    await loadSections();
+  }
+
+  function closeSectionsModal() {
+    const shouldRefresh = Boolean(activeModalCampusId && modal && !modal.classList.contains('hidden'));
+    const refreshCampusId = activeModalCampusId;
+    sectionsModal.classList.add('hidden');
+    sectionsCampusIdInput.value = '';
+    sectionRows = [];
+    renderSectionsTable();
+    setSectionsStatus('');
+    if (shouldRefresh && refreshCampusId) {
+      void loadCampusCourseStructure(refreshCampusId);
+    }
+  }
+
+  async function loadTeacherRows(force) {
+    if (!force && teacherRows.length) return;
+    const tk = token();
+    const institutionId = selectedInstitutionId();
+    const campusId = selectedSectionsCampusId();
+    if (!tk || !institutionId || !campusId) return;
+    const out = await window.GGShell.getJson(window.GGShell.api('/academics/teacher-candidates?' + buildQuery({
+      token: tk,
+      institutionId,
+      campusId,
+      page: 1,
+      pageSize: 100
+    })));
+    if (!out || out.ok === false) {
+      teacherRows = [];
+      return;
+    }
+    teacherRows = Array.isArray(out.rows) ? out.rows : [];
+  }
+
+  function renderTeacherSelect(selectEl, selectedValue) {
+    if (!selectEl) return;
+    const options = ['<option value="">Not assigned</option>'];
+    teacherRows.forEach((row) => {
+      const label = `${row.staffCode || ''} • ${row.fullName || ''}${row.mobileNumber ? ` (${row.mobileNumber})` : ''}`.trim();
+      options.push(`<option value="${escapeHtml(row.staffId)}">${escapeHtml(label)}</option>`);
+    });
+    selectEl.innerHTML = options.join('');
+    if (selectedValue) selectEl.value = String(selectedValue);
+  }
+
+  function renderDynamicTeacherSelect(selectedValue) {
+    const options = ['<option value="">Not assigned</option>'];
+    teacherRows.forEach((row) => {
+      const label = `${row.staffCode || ''} • ${row.fullName || ''}${row.mobileNumber ? ` (${row.mobileNumber})` : ''}`.trim();
+      options.push(`<option value="${escapeHtml(row.staffId)}">${escapeHtml(label)}</option>`);
+    });
+    return `<select class="section-assignment-staff-select">${options.join('')}</select>`.replace(
+      '<select class="section-assignment-staff-select">',
+      `<select class="section-assignment-staff-select" data-selected="${escapeHtml(selectedValue || '')}">`
+    );
+  }
+
+  function setSelectValueFromDataSelected(rootEl) {
+    if (!rootEl) return;
+    Array.from(rootEl.querySelectorAll('select.section-assignment-staff-select[data-selected]')).forEach((select) => {
+      const selected = String(select.getAttribute('data-selected') || '').trim();
+      if (selected) select.value = selected;
+      select.removeAttribute('data-selected');
+    });
+  }
+
+  function assignmentKey(softwareRoleId, subjectId) {
+    return `${String(softwareRoleId || '').trim()}::${String(subjectId || '').trim() || '-'}`;
+  }
+
+  function renderSectionAssignmentRows() {
+    if (!sectionAssignmentRows) return;
+    if (!assignmentComposer || !Array.isArray(assignmentComposer.roles)) {
+      sectionAssignmentRows.innerHTML = '<div class="board-empty">No assignment policy configured.</div>';
+      return;
+    }
+
+    const assignedByKey = new Map();
+    (assignmentComposer.assignments || []).forEach((row) => {
+      assignedByKey.set(assignmentKey(row.softwareRoleId, row.institutionSubjectId), row);
+    });
+    const subjects = Array.isArray(assignmentComposer.subjects) ? assignmentComposer.subjects : [];
+    const rowsHtml = [];
+
+    assignmentComposer.roles.forEach((role) => {
+      if (role.roleType === 'SUBJECT') {
+        if (!subjects.length) {
+          rowsHtml.push(
+            `<div class="section-assignment-row muted">
+              <div class="section-assignment-label">${escapeHtml(role.displayName)} • No subjects mapped to this course</div>
+              <div></div>
+            </div>`
+          );
+          return;
+        }
+        subjects.forEach((subject) => {
+          const assigned = assignedByKey.get(assignmentKey(role.softwareRoleId, subject.subjectId));
+          rowsHtml.push(
+            `<div class="section-assignment-row">
+              <div class="section-assignment-label">${escapeHtml(role.displayName)} • ${escapeHtml(subject.subjectName)}</div>
+              <div class="section-assignment-input" data-software-role-id="${escapeHtml(role.softwareRoleId)}" data-subject-id="${escapeHtml(subject.subjectId)}">
+                ${renderDynamicTeacherSelect(assigned && assigned.staffId ? assigned.staffId : '')}
+              </div>
+            </div>`
+          );
+        });
+        return;
+      }
+      const assigned = assignedByKey.get(assignmentKey(role.softwareRoleId, null));
+      rowsHtml.push(
+        `<div class="section-assignment-row">
+          <div class="section-assignment-label">${escapeHtml(role.displayName)}</div>
+          <div class="section-assignment-input" data-software-role-id="${escapeHtml(role.softwareRoleId)}" data-subject-id="">
+            ${renderDynamicTeacherSelect(assigned && assigned.staffId ? assigned.staffId : '')}
+          </div>
+        </div>`
+      );
+    });
+
+    sectionAssignmentRows.innerHTML = rowsHtml.join('') || '<div class="board-empty">No assignment roles enabled for this institution.</div>';
+    setSelectValueFromDataSelected(sectionAssignmentRows);
+  }
+
+  function collectSectionAssignmentsPayload() {
+    if (!sectionAssignmentRows) return [];
+    const payload = [];
+    Array.from(sectionAssignmentRows.querySelectorAll('.section-assignment-input[data-software-role-id]')).forEach((node) => {
+      const softwareRoleId = String(node.getAttribute('data-software-role-id') || '').trim();
+      const institutionSubjectId = String(node.getAttribute('data-subject-id') || '').trim();
+      const select = node.querySelector('select.section-assignment-staff-select');
+      const staffId = String(select && select.value ? select.value : '').trim();
+      if (!softwareRoleId) return;
+      payload.push({
+        softwareRoleId,
+        institutionSubjectId: institutionSubjectId || undefined,
+        staffId: staffId || undefined
+      });
+    });
+    return payload;
+  }
+
+  async function openSectionEditor(sectionId) {
+    if (window.GGShell.denyIfReadOnly(!canManage, (msg) => setSectionsStatus(msg, true), readOnlyReason)) return;
+    const row = sectionId ? findSectionRow(sectionId) : null;
+    sectionEditorTitle.textContent = row ? 'Modify Section' : 'Add Section';
+    sectionEditorIdInput.value = row ? String(row.sectionId || '') : '';
+    renderSectionsFilters();
+    sectionEditorAcademicYearInput.value = row ? String(row.academicYearId || '') : selectedSectionsAcademicYearId();
+    sectionEditorCourseInput.value = row ? String(row.courseId || '') : selectedSectionsCourseId();
+    sectionEditorNameInput.value = row ? String(row.sectionName || '') : '';
+    sectionEditorSortInput.value = row ? String(row.sortOrder || 100) : '100';
+    sectionEditorActiveInput.value = row && !row.isActive ? 'false' : 'true';
+    setSectionEditorStatus('');
+    sectionEditorModal.classList.remove('hidden');
+  }
+
+  function closeSectionEditor() {
+    sectionEditorModal.classList.add('hidden');
+    sectionEditorIdInput.value = '';
+    setSectionEditorStatus('');
+  }
+
+  async function saveSectionEditor() {
+    if (!canManage) return setSectionEditorStatus(readOnlyReason, true);
+    const institutionId = selectedInstitutionId();
+    const campusId = selectedSectionsCampusId();
+    const academicYearId = String(sectionEditorAcademicYearInput.value || '').trim();
+    const courseId = String(sectionEditorCourseInput.value || '').trim();
+    const sectionName = String(sectionEditorNameInput.value || '').trim();
+    const sectionId = String(sectionEditorIdInput.value || '').trim();
+    const sortOrder = Number(sectionEditorSortInput.value || 100);
+    const isActive = String(sectionEditorActiveInput.value || 'true') === 'true';
+    if (!institutionId || !campusId || !academicYearId || !courseId || !sectionName) {
+      return setSectionEditorStatus('Academic year, course and section name are required.', true);
+    }
+    setSectionEditorStatus('Saving section...');
+    const out = await window.GGShell.postJson(window.GGShell.api('/academics/sections/upsert'), {
+      token: token(),
+      institutionId,
+      sectionId: sectionId || undefined,
+      campusId,
+      academicYearId,
+      courseId,
+      sectionName,
+      sortOrder,
+      isActive
+    });
+    if (!out || out.ok === false) return setSectionEditorStatus((out && out.error) || 'Failed to save section', true);
+    closeSectionEditor();
+    await loadSections();
+  }
+
+  async function openSectionAssign(sectionId) {
+    if (window.GGShell.denyIfReadOnly(!canManage, (msg) => setSectionsStatus(msg, true), readOnlyReason)) return;
+    const row = findSectionRow(sectionId);
+    if (!row) return;
+    sectionAssignIdInput.value = String(row.sectionId || '');
+    sectionAssignSummary.textContent = `${row.courseCode || ''} ${row.courseName || ''} • Section ${row.sectionName || ''} • ${row.academicYearName || ''}`.trim();
+    sectionAssignValidFromInput.value = '';
+    sectionAssignValidToInput.value = '';
+    sectionAssignRemarksInput.value = '';
+    if (sectionAssignmentRows) sectionAssignmentRows.innerHTML = '<div class="board-empty">Loading assignment policy...</div>';
+    setSectionAssignStatus('Loading assignment policy...');
+    const out = await window.GGShell.getJson(window.GGShell.api('/academics/section-assignments/composer?' + buildQuery({
+      token: token(),
+      institutionId: selectedInstitutionId(),
+      sectionId: row.sectionId
+    })));
+    if (!out || out.ok === false) {
+      setSectionAssignStatus((out && out.error) || 'Failed to load assignment', true);
+      sectionAssignModal.classList.remove('hidden');
+      return;
+    }
+    teacherRows = Array.isArray(out.teacherCandidates) ? out.teacherCandidates : [];
+    assignmentComposer = {
+      roles: Array.isArray(out.roles) ? out.roles : [],
+      subjects: Array.isArray(out.subjects) ? out.subjects : [],
+      assignments: Array.isArray(out.assignments) ? out.assignments : []
+    };
+    renderSectionAssignmentRows();
+    const anyAssignment = (assignmentComposer.assignments || [])[0] || null;
+    sectionAssignValidFromInput.value = anyAssignment && anyAssignment.validFrom ? anyAssignment.validFrom : '';
+    sectionAssignValidToInput.value = anyAssignment && anyAssignment.validTo ? anyAssignment.validTo : '';
+    sectionAssignRemarksInput.value = anyAssignment && anyAssignment.remarks ? anyAssignment.remarks : '';
+    setSectionAssignStatus('Loaded.');
+    sectionAssignModal.classList.remove('hidden');
+  }
+
+  function closeSectionAssign() {
+    sectionAssignModal.classList.add('hidden');
+    sectionAssignIdInput.value = '';
+    assignmentComposer = null;
+    if (sectionAssignmentRows) sectionAssignmentRows.innerHTML = '';
+    setSectionAssignStatus('');
+  }
+
+  async function saveSectionAssign() {
+    if (!canManage) return setSectionAssignStatus(readOnlyReason, true);
+    const sectionId = String(sectionAssignIdInput.value || '').trim();
+    if (!sectionId) return setSectionAssignStatus('Section context is missing', true);
+    const assignments = collectSectionAssignmentsPayload();
+    setSectionAssignStatus('Saving assignment...');
+    const out = await window.GGShell.postJson(window.GGShell.api('/academics/section-assignments/composer/upsert'), {
+      token: token(),
+      institutionId: selectedInstitutionId(),
+      sectionId,
+      assignments,
+      validFrom: String(sectionAssignValidFromInput.value || '').trim() || undefined,
+      validTo: String(sectionAssignValidToInput.value || '').trim() || undefined,
+      remarks: String(sectionAssignRemarksInput.value || '').trim() || undefined
+    });
+    if (!out || out.ok === false) return setSectionAssignStatus((out && out.error) || 'Failed to save assignment', true);
+    closeSectionAssign();
+    await loadSections();
+  }
+
   function renderTable(total) {
     tableBody.innerHTML = '';
     if (!rows.length) {
@@ -800,7 +1343,7 @@
   }
 
   async function loadInstitutions() {
-    const params = new URLSearchParams({ token: window.GGShell.getSessionToken(), page: '1', pageSize: '100' });
+    const params = new URLSearchParams({ token: window.GGShell.getSessionToken(), page: '1', pageSize: '100', isActive: 'true' });
     const out = await window.GGShell.getJson(window.GGShell.api('/institution/institutions?' + params.toString()));
     if (!out.ok) {
       setStatus(out.error || 'Failed to load institutions', true);
@@ -838,6 +1381,17 @@
     courseOptions = (Array.isArray(out.rows) ? out.rows : [])
       .map((row) => ({ id: String(row.id || ''), code: String(row.code || ''), name: String(row.name || '') }))
       .filter((row) => row.id);
+    const validIds = new Set(courseOptions.map((row) => String(row.id || '')));
+    const nextDraft = {};
+    Object.keys(courseSectionDraft || {}).forEach((courseId) => {
+      if (validIds.has(courseId)) nextDraft[courseId] = parseSectionNames(courseSectionDraft[courseId] || '');
+    });
+    const nextEnabled = new Set();
+    enabledCourseDraftSet.forEach((courseId) => {
+      if (validIds.has(courseId)) nextEnabled.add(courseId);
+    });
+    enabledCourseDraftSet = nextEnabled;
+    courseSectionDraft = nextDraft;
     renderCourseOptions();
   }
 
@@ -979,6 +1533,7 @@
     canManage = Boolean(out.canManage);
     window.GGShell.applyReadOnlyState(addBtn, !canManage, readOnlyReason);
     window.GGShell.applyReadOnlyState(saveBtn, !canManage, readOnlyReason);
+    window.GGShell.applyReadOnlyState(sectionsAddBtn, !canManage, readOnlyReason);
     rows = Array.isArray(out.campuses) ? out.campuses : [];
     totalPages = Math.max(1, Number(out.totalPages || 1));
     renderTable(Number(out.total || rows.length || 0));
@@ -1170,19 +1725,27 @@
 
   useCurrentLocationBtn.addEventListener('click', useCurrentLocation);
 
-  if (enabledCoursesInput) {
-    enabledCoursesInput.addEventListener('change', () => {
+  if (courseSectionsInput) {
+    courseSectionsInput.addEventListener('change', (event) => {
+      const target = event.target;
+      if (!(target instanceof HTMLInputElement)) return;
+      if (target.type !== 'checkbox' || !target.hasAttribute('data-course-id')) return;
       syncCourseSectionDraftFromInputs();
       renderCourseSectionsEditor();
       setModalStatus('', false);
     });
-  }
-  if (courseSectionsInput) {
-    courseSectionsInput.addEventListener('input', (event) => {
+    courseSectionsInput.addEventListener('click', (event) => {
       const target = event.target;
-      if (!(target instanceof HTMLTextAreaElement)) return;
-      syncCourseSectionDraftFromInputs();
-      setModalStatus('', false);
+      if (!(target instanceof HTMLElement)) return;
+      const btn = target.closest('[data-course-action="manage-sections"]');
+      if (!btn) return;
+      const courseId = String(btn.getAttribute('data-course-id') || '').trim();
+      if (!courseId) return;
+      if (!enabledCourseDraftSet.has(courseId)) {
+        setModalStatus('Enable this course first before managing section-level staff assignments.', true);
+        return;
+      }
+      void openSectionsFromCourseRow(courseId);
     });
   }
   if (academicYearInput) {
@@ -1213,6 +1776,57 @@
   modal.addEventListener('click', (event) => {
     if (event.target === modal) closeModal();
   });
+
+  if (sectionsTableBody) {
+    sectionsTableBody.addEventListener('click', async (event) => {
+      const target = event.target;
+      if (!(target instanceof HTMLElement)) return;
+      const editBtn = target.closest('.campus-section-edit-btn');
+      if (editBtn) {
+        const sectionId = String(editBtn.getAttribute('data-section-id') || '').trim();
+        if (sectionId) await openSectionEditor(sectionId);
+        return;
+      }
+      const assignBtn = target.closest('.campus-section-assign-btn');
+      if (assignBtn) {
+        const sectionId = String(assignBtn.getAttribute('data-section-id') || '').trim();
+        if (sectionId) await openSectionAssign(sectionId);
+      }
+    });
+  }
+
+  if (sectionsModalCloseBtn) sectionsModalCloseBtn.addEventListener('click', closeSectionsModal);
+  if (sectionsLoadBtn) sectionsLoadBtn.addEventListener('click', () => { void loadSections(); });
+  if (sectionsAddBtn) sectionsAddBtn.addEventListener('click', () => { void openSectionEditor(''); });
+  if (sectionsYearFilter) sectionsYearFilter.addEventListener('change', () => { void loadSections(); });
+  if (sectionsCourseFilter) sectionsCourseFilter.addEventListener('change', () => { void loadSections(); });
+  if (sectionsSearchFilter) {
+    sectionsSearchFilter.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') void loadSections();
+    });
+  }
+  if (sectionsModal) {
+    sectionsModal.addEventListener('click', (event) => {
+      if (event.target === sectionsModal) closeSectionsModal();
+    });
+  }
+
+  if (sectionEditorSaveBtn) sectionEditorSaveBtn.addEventListener('click', () => { void saveSectionEditor(); });
+  if (sectionEditorCloseBtn) sectionEditorCloseBtn.addEventListener('click', closeSectionEditor);
+  if (sectionEditorModal) {
+    sectionEditorModal.addEventListener('click', (event) => {
+      if (event.target === sectionEditorModal) closeSectionEditor();
+    });
+  }
+
+  if (sectionAssignSaveBtn) sectionAssignSaveBtn.addEventListener('click', () => { void saveSectionAssign(); });
+  if (sectionAssignCloseBtn) sectionAssignCloseBtn.addEventListener('click', closeSectionAssign);
+  if (sectionAssignModal) {
+    sectionAssignModal.addEventListener('click', (event) => {
+      if (event.target === sectionAssignModal) closeSectionAssign();
+    });
+  }
+
   window.addEventListener('resize', applyResponsiveViewMode);
 
   (async () => {

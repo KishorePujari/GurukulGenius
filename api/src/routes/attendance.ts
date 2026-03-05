@@ -1,7 +1,37 @@
 import { Router } from 'express';
+import { z } from 'zod';
 import { requireModuleAccess } from './_authz.js';
+import {
+  attendanceServiceHealth,
+  getAttendanceCompliance,
+  getWardAttendanceSummary,
+  listWardOptions,
+  listAttendanceEntries,
+  listAttendanceLookups,
+  listAttendancePolicies,
+  listSectionAttendance,
+  listStudentLeaveRequests,
+  requestStudentLeave,
+  reviewStudentLeaveRequest,
+  upsertAttendancePolicy,
+  upsertAttendanceSession
+} from '../services/attendance-service.js';
 
 export const attendanceRouter = Router();
+
+function resolveToken(req: { headers: Record<string, unknown>; query: Record<string, unknown> }): string {
+  const authHeader = String(req.headers.authorization || '').trim();
+  const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  return bearer || String(req.query.token || '').trim();
+}
+
+function statusFromError(error: string): number {
+  const text = String(error || '').toLowerCase();
+  if (text.includes('not allowed') || text.includes('not authorized') || text.includes('permission')) return 403;
+  if (text.includes('token') || text.includes('expired') || text.includes('unauthorized')) return 401;
+  if (text.includes('required') || text.includes('invalid')) return 400;
+  return 400;
+}
 
 attendanceRouter.get('/', async (req, res) => {
   const gate = await requireModuleAccess(req, res, {
@@ -10,10 +40,312 @@ attendanceRouter.get('/', async (req, res) => {
     manageAnyOf: ['attendance.manage', 'access_control.manage']
   });
   if (!gate) return;
+
+  const health = await attendanceServiceHealth();
   res.json({
-    ok: true,
+    ...health,
     module: 'attendance',
-    message: 'not implemented',
+    message: 'attendance module online',
     canManage: gate.canManage
   });
+});
+
+const lookupsQuerySchema = z.object({
+  institutionId: z.string().uuid().optional(),
+  campusId: z.string().uuid().optional(),
+  courseId: z.string().uuid().optional(),
+  academicYearId: z.string().uuid().optional()
+});
+
+attendanceRouter.get('/lookups', async (req, res) => {
+  const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
+  if (!token) return res.status(400).json({ ok: false, error: 'Token is required' });
+
+  const parsed = lookupsQuerySchema.safeParse(req.query);
+  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid query params' });
+
+  const out = await listAttendanceLookups({
+    token,
+    institutionId: parsed.data.institutionId,
+    campusId: parsed.data.campusId,
+    courseId: parsed.data.courseId,
+    academicYearId: parsed.data.academicYearId
+  });
+  if (!out.ok) return res.status(statusFromError(out.error)).json(out);
+  return res.json(out);
+});
+
+const policyListQuerySchema = z.object({
+  institutionId: z.string().uuid().optional(),
+  search: z.string().max(200).optional(),
+  isActive: z.enum(['true', 'false']).optional(),
+  page: z.coerce.number().int().min(1).optional(),
+  pageSize: z.coerce.number().int().min(5).max(100).optional()
+});
+
+attendanceRouter.get('/policies', async (req, res) => {
+  const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
+  if (!token) return res.status(400).json({ ok: false, error: 'Token is required' });
+
+  const parsed = policyListQuerySchema.safeParse(req.query);
+  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid query params' });
+
+  const out = await listAttendancePolicies({
+    token,
+    institutionId: parsed.data.institutionId,
+    search: parsed.data.search,
+    isActive: parsed.data.isActive === undefined ? undefined : parsed.data.isActive === 'true',
+    page: parsed.data.page,
+    pageSize: parsed.data.pageSize
+  });
+  if (!out.ok) return res.status(statusFromError(out.error)).json(out);
+  return res.json(out);
+});
+
+const policyUpsertSchema = z.object({
+  token: z.string().min(10),
+  policyId: z.string().uuid().optional(),
+  institutionId: z.string().uuid().optional(),
+  policyCode: z.string().min(2).max(40).optional(),
+  policyName: z.string().max(140).optional(),
+  attendanceMode: z.enum(['DAILY', 'PERIODIC', 'EVENT_BASED', 'ONCE_DAILY', 'EVERY_PERIOD']).optional(),
+  requiredPeriodsPerDay: z.coerce.number().int().min(1).max(20).optional(),
+  allowLeaveMarking: z.boolean().optional(),
+  cutoffTime: z.string().regex(/^\d{2}:\d{2}(:\d{2})?$/).optional(),
+  autoAbsentAfterCutoff: z.boolean().optional(),
+  notifyTeacherReminder: z.boolean().optional(),
+  reminderMinutesBefore: z.coerce.number().int().min(0).max(240).optional(),
+  notifyParentOnAbsent: z.boolean().optional(),
+  sortOrder: z.coerce.number().int().min(1).max(9999).optional(),
+  isActive: z.boolean().optional()
+});
+
+attendanceRouter.post('/policies/upsert', async (req, res) => {
+  const parsed = policyUpsertSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({
+      ok: false,
+      error: 'Invalid request payload',
+      details: parsed.error.issues.map((issue) => ({
+        path: issue.path.join('.'),
+        message: issue.message
+      }))
+    });
+  }
+
+  const out = await upsertAttendancePolicy(parsed.data);
+  if (!out.ok) return res.status(statusFromError(out.error)).json(out);
+  return res.json(out);
+});
+
+const sessionUpsertSchema = z.object({
+  token: z.string().min(10),
+  institutionId: z.string().uuid().optional(),
+  campusCourseSectionId: z.string().uuid(),
+  attendanceDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  periodNo: z.coerce.number().int().min(1).max(20).optional(),
+  notes: z.string().max(500).optional(),
+  entries: z
+    .array(
+      z.object({
+        studentId: z.string().uuid(),
+        status: z.enum(['PRESENT', 'ABSENT', 'LEAVE', 'LATE', 'HALF_DAY']),
+        remarks: z.string().max(500).optional(),
+        inTime: z.string().regex(/^\d{2}:\d{2}(:\d{2})?$/).optional(),
+        outTime: z.string().regex(/^\d{2}:\d{2}(:\d{2})?$/).optional()
+      })
+    )
+    .default([])
+});
+
+attendanceRouter.post('/sessions/upsert', async (req, res) => {
+  const parsed = sessionUpsertSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid request payload' });
+
+  const out = await upsertAttendanceSession(parsed.data);
+  if (!out.ok) return res.status(statusFromError(out.error)).json(out);
+  return res.json(out);
+});
+
+const sectionSessionsQuerySchema = z.object({
+  institutionId: z.string().uuid().optional(),
+  campusCourseSectionId: z.string().uuid(),
+  fromDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  toDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  page: z.coerce.number().int().min(1).optional(),
+  pageSize: z.coerce.number().int().min(5).max(100).optional()
+});
+
+attendanceRouter.get('/sessions', async (req, res) => {
+  const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
+  if (!token) return res.status(400).json({ ok: false, error: 'Token is required' });
+
+  const parsed = sectionSessionsQuerySchema.safeParse(req.query);
+  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid query params' });
+
+  const out = await listSectionAttendance({
+    token,
+    institutionId: parsed.data.institutionId,
+    campusCourseSectionId: parsed.data.campusCourseSectionId,
+    fromDate: parsed.data.fromDate,
+    toDate: parsed.data.toDate,
+    page: parsed.data.page,
+    pageSize: parsed.data.pageSize
+  });
+  if (!out.ok) return res.status(statusFromError(out.error)).json(out);
+  return res.json(out);
+});
+
+const sessionEntriesQuerySchema = z.object({
+  institutionId: z.string().uuid().optional(),
+  sessionId: z.string().uuid()
+});
+
+attendanceRouter.get('/sessions/entries', async (req, res) => {
+  const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
+  if (!token) return res.status(400).json({ ok: false, error: 'Token is required' });
+
+  const parsed = sessionEntriesQuerySchema.safeParse(req.query);
+  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid query params' });
+
+  const out = await listAttendanceEntries({
+    token,
+    institutionId: parsed.data.institutionId,
+    sessionId: parsed.data.sessionId
+  });
+  if (!out.ok) return res.status(statusFromError(out.error)).json(out);
+  return res.json(out);
+});
+
+const complianceQuerySchema = z.object({
+  institutionId: z.string().uuid().optional(),
+  campusId: z.string().uuid().optional(),
+  month: z.string().regex(/^\d{4}-\d{2}$/).optional()
+});
+
+attendanceRouter.get('/compliance', async (req, res) => {
+  const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
+  if (!token) return res.status(400).json({ ok: false, error: 'Token is required' });
+
+  const parsed = complianceQuerySchema.safeParse(req.query);
+  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid query params' });
+
+  const out = await getAttendanceCompliance({
+    token,
+    institutionId: parsed.data.institutionId,
+    campusId: parsed.data.campusId,
+    month: parsed.data.month
+  });
+  if (!out.ok) return res.status(statusFromError(out.error)).json(out);
+  return res.json(out);
+});
+
+const leaveListQuerySchema = z.object({
+  institutionId: z.string().uuid().optional(),
+  campusId: z.string().uuid().optional(),
+  studentId: z.string().uuid().optional(),
+  status: z.enum(['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED']).optional(),
+  fromDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  toDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  page: z.coerce.number().int().min(1).optional(),
+  pageSize: z.coerce.number().int().min(5).max(100).optional()
+});
+
+attendanceRouter.get('/leaves', async (req, res) => {
+  const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
+  if (!token) return res.status(400).json({ ok: false, error: 'Token is required' });
+
+  const parsed = leaveListQuerySchema.safeParse(req.query);
+  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid query params' });
+
+  const out = await listStudentLeaveRequests({
+    token,
+    institutionId: parsed.data.institutionId,
+    campusId: parsed.data.campusId,
+    studentId: parsed.data.studentId,
+    status: parsed.data.status,
+    fromDate: parsed.data.fromDate,
+    toDate: parsed.data.toDate,
+    page: parsed.data.page,
+    pageSize: parsed.data.pageSize
+  });
+  if (!out.ok) return res.status(statusFromError(out.error)).json(out);
+  return res.json(out);
+});
+
+const leaveRequestSchema = z.object({
+  token: z.string().min(10),
+  institutionId: z.string().uuid().optional(),
+  studentId: z.string().uuid(),
+  fromDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  toDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  reason: z.string().max(800).optional()
+});
+
+attendanceRouter.post('/leaves/request', async (req, res) => {
+  const parsed = leaveRequestSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid request payload' });
+
+  const out = await requestStudentLeave(parsed.data);
+  if (!out.ok) return res.status(statusFromError(out.error)).json(out);
+  return res.json(out);
+});
+
+const leaveReviewSchema = z.object({
+  token: z.string().min(10),
+  institutionId: z.string().uuid().optional(),
+  leaveRequestId: z.string().uuid(),
+  decision: z.enum(['APPROVE', 'REJECT', 'CANCEL']),
+  note: z.string().max(500).optional()
+});
+
+attendanceRouter.post('/leaves/review', async (req, res) => {
+  const parsed = leaveReviewSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid request payload' });
+
+  const out = await reviewStudentLeaveRequest(parsed.data);
+  if (!out.ok) return res.status(statusFromError(out.error)).json(out);
+  return res.json(out);
+});
+
+const wardSummaryQuerySchema = z.object({
+  institutionId: z.string().uuid().optional(),
+  studentId: z.string().uuid().optional(),
+  month: z.string().regex(/^\d{4}-\d{2}$/).optional()
+});
+
+attendanceRouter.get('/ward-summary', async (req, res) => {
+  const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
+  if (!token) return res.status(400).json({ ok: false, error: 'Token is required' });
+
+  const parsed = wardSummaryQuerySchema.safeParse(req.query);
+  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid query params' });
+
+  const out = await getWardAttendanceSummary({
+    token,
+    institutionId: parsed.data.institutionId,
+    studentId: parsed.data.studentId,
+    month: parsed.data.month
+  });
+  if (!out.ok) return res.status(statusFromError(out.error)).json(out);
+  return res.json(out);
+});
+
+const wardsQuerySchema = z.object({
+  institutionId: z.string().uuid().optional()
+});
+
+attendanceRouter.get('/wards', async (req, res) => {
+  const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
+  if (!token) return res.status(400).json({ ok: false, error: 'Token is required' });
+
+  const parsed = wardsQuerySchema.safeParse(req.query);
+  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid query params' });
+
+  const out = await listWardOptions({
+    token,
+    institutionId: parsed.data.institutionId
+  });
+  if (!out.ok) return res.status(statusFromError(out.error)).json(out);
+  return res.json(out);
 });

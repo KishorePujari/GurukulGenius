@@ -1,5 +1,6 @@
 import { db } from '../db.js';
 import { getAuthContext } from './auth-service.js';
+import { hasAnyPermission, resolveTenantAccessFromToken } from './tenant-access-service.js';
 
 type PolicyMode = 'INHERIT' | 'MANDATORY_ON' | 'MANDATORY_OFF' | 'USER_CONTROLLED';
 
@@ -603,6 +604,1102 @@ export async function upsertSoftwareNotificationPolicy(input: {
       policyMode,
       defaultEnabledOverride
     }
+  };
+}
+
+type CommunicationRecipient = {
+  profileId: string;
+  accountId: string;
+  roleCode: string;
+  name: string;
+};
+
+type ReminderRuleType = 'ATTENDANCE_REMINDER' | 'ATTENDANCE_OVERDUE' | 'PICKUP_REMINDER' | 'CUSTOM';
+
+type ReminderRuleRow = {
+  id: string;
+  institution_id: string;
+  campus_id: string | null;
+  rule_code: string;
+  rule_name: string;
+  rule_type: ReminderRuleType;
+  trigger_time: string | null;
+  notify_minutes_before: number;
+  target_roles: string[] | null;
+  target_profile_ids: string[] | null;
+  is_enabled: boolean;
+  config_json: Record<string, unknown> | null;
+};
+
+async function resolveAccessForToken(token: string): Promise<
+  | {
+      ok: true;
+      context: ActiveContext;
+      activeProfile: ActiveProfileView;
+      permissions: string[];
+      isCompanyRole: boolean;
+    }
+  | { ok: false; error: string }
+> {
+  const [ctx, access] = await Promise.all([
+    resolveActiveContext(token),
+    resolveTenantAccessFromToken({ token })
+  ]);
+  if (!ctx.ok) return ctx;
+  if (!access.ok) return access;
+  return {
+    ok: true,
+    context: ctx.context,
+    activeProfile: ctx.activeProfile,
+    permissions: access.access.permissions,
+    isCompanyRole: access.access.isCompanyRole
+  };
+}
+
+function normalizeArrayStrings(input: unknown): string[] {
+  if (!Array.isArray(input)) return [];
+  return input
+    .map((x) => String(x || '').trim())
+    .filter(Boolean);
+}
+
+async function resolveCommunicationRecipients(input: {
+  institutionId: string;
+  campusId?: string | null;
+  targetRoles: string[];
+  targetProfileIds: string[];
+}): Promise<CommunicationRecipient[]> {
+  const targetRoles = Array.from(new Set(input.targetRoles.map((x) => normalizeRoleCode(x)).filter(Boolean)));
+  const targetProfileIds = Array.from(new Set(input.targetProfileIds.map((x) => String(x || '').trim()).filter(Boolean)));
+  if (!targetRoles.length && !targetProfileIds.length) return [];
+
+  const result = await db.query(
+    `SELECT
+       p.id::text AS profile_id,
+       p.account_id::text AS account_id,
+       p.display_name,
+       COALESCE(
+         MAX(CASE WHEN pr.is_primary THEN r.role_code END),
+         MIN(r.role_code),
+         'USER'
+       ) AS primary_role_code
+     FROM auth_profiles p
+     LEFT JOIN auth_profile_roles pr
+       ON pr.profile_id = p.id
+      AND pr.is_active = TRUE
+     LEFT JOIN roles r
+       ON r.id = pr.role_id
+      AND r.is_active = TRUE
+     WHERE p.is_active = TRUE
+       AND p.institution_id = $1::uuid
+       AND ($2::uuid IS NULL OR p.campus_id = $2::uuid)
+       AND (
+         (cardinality($3::uuid[]) > 0 AND p.id = ANY($3::uuid[]))
+         OR
+         (cardinality($4::text[]) > 0 AND EXISTS (
+           SELECT 1
+           FROM auth_profile_roles pr2
+           JOIN roles r2
+             ON r2.id = pr2.role_id
+            AND r2.is_active = TRUE
+           WHERE pr2.profile_id = p.id
+             AND pr2.is_active = TRUE
+             AND r2.role_code = ANY($4::text[])
+         ))
+       )
+     GROUP BY p.id, p.account_id, p.display_name`,
+    [
+      input.institutionId,
+      input.campusId || null,
+      targetProfileIds,
+      targetRoles
+    ]
+  );
+
+  return result.rows.map((row: any) => ({
+    profileId: String(row.profile_id),
+    accountId: String(row.account_id),
+    roleCode: normalizeRoleCode(String(row.primary_role_code || 'USER')),
+    name: String(row.display_name || '')
+  }));
+}
+
+async function isNotificationEnabledForProfile(input: {
+  accountId: string;
+  profileId: string;
+  institutionId: string;
+  roleCode: string;
+  notificationCode: string;
+}): Promise<boolean> {
+  const prefs = await resolvePreferences({
+    accountId: input.accountId,
+    profileId: input.profileId,
+    institutionId: input.institutionId,
+    roleCode: input.roleCode
+  });
+  const row = prefs.find((x) => x.notificationCode === input.notificationCode);
+  if (!row) return true;
+  return Boolean(row.featureEnabled && row.enabled);
+}
+
+async function sendCommunicationMessageInternal(input: {
+  actor: {
+    accountId: string;
+    profileId: string;
+    institutionId: string;
+    campusId?: string | null;
+    roleCode: string;
+    actorName: string;
+  };
+  title: string;
+  body: string;
+  threadType: 'ANNOUNCEMENT' | 'HOMEWORK' | 'CIRCULAR' | 'DIRECT' | 'SYSTEM';
+  messageType: 'TEXT' | 'HOMEWORK' | 'CIRCULAR' | 'SYSTEM';
+  priority: 'LOW' | 'NORMAL' | 'HIGH' | 'URGENT';
+  targetRoles: string[];
+  targetProfileIds: string[];
+  campusId?: string | null;
+  notificationCode?: string;
+  attachmentsJson?: unknown[];
+  metaJson?: Record<string, unknown>;
+}): Promise<
+  | {
+      ok: true;
+      threadId: string;
+      messageId: string;
+      recipientCount: number;
+      skippedByPreference: number;
+    }
+  | { ok: false; error: string }
+> {
+  const recipientsAll = await resolveCommunicationRecipients({
+    institutionId: input.actor.institutionId,
+    campusId: input.campusId || null,
+    targetRoles: input.targetRoles,
+    targetProfileIds: input.targetProfileIds
+  });
+
+  const selfProfileId = String(input.actor.profileId);
+  const uniqueRecipients = recipientsAll.filter((r) => r.profileId !== selfProfileId);
+  if (!uniqueRecipients.length) return { ok: false, error: 'No matching recipients found' };
+
+  const notificationCode = String(input.notificationCode || '').trim().toUpperCase();
+  const preferenceCache = new Map<string, boolean>();
+  const recipients: CommunicationRecipient[] = [];
+  let skippedByPreference = 0;
+
+  for (const recipient of uniqueRecipients) {
+    if (!notificationCode) {
+      recipients.push(recipient);
+      continue;
+    }
+    const cacheKey = `${recipient.profileId}:${notificationCode}`;
+    if (!preferenceCache.has(cacheKey)) {
+      const enabled = await isNotificationEnabledForProfile({
+        accountId: recipient.accountId,
+        profileId: recipient.profileId,
+        institutionId: input.actor.institutionId,
+        roleCode: recipient.roleCode,
+        notificationCode
+      });
+      preferenceCache.set(cacheKey, enabled);
+    }
+    if (preferenceCache.get(cacheKey)) recipients.push(recipient);
+    else skippedByPreference += 1;
+  }
+
+  if (!recipients.length) {
+    return { ok: false, error: 'All recipients are filtered by notification preferences/policies' };
+  }
+
+  const threadResult = await db.query(
+    `INSERT INTO communication_threads
+      (institution_id, campus_id, thread_type, target_scope, target_roles, title, meta_json, created_by_account_id, created_by_profile_id, created_at, updated_at)
+     VALUES ($1::uuid, $2::uuid, $3, $4, $5::text[], $6, $7::jsonb, $8::uuid, $9::uuid, NOW(), NOW())
+     RETURNING id::text`,
+    [
+      input.actor.institutionId,
+      input.campusId || null,
+      input.threadType,
+      input.targetRoles.length && input.targetProfileIds.length ? 'MIXED' : (input.targetRoles.length ? 'ROLE' : 'PROFILE'),
+      input.targetRoles,
+      input.title,
+      JSON.stringify(input.metaJson || {}),
+      input.actor.accountId,
+      input.actor.profileId
+    ]
+  );
+  const threadId = String(threadResult.rows[0].id);
+
+  const messageResult = await db.query(
+    `INSERT INTO communication_messages
+      (thread_id, institution_id, sender_profile_id, sender_account_id, message_type, title, body, attachments_json, priority, created_at)
+     VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5, $6, $7, $8::jsonb, $9, NOW())
+     RETURNING id::text`,
+    [
+      threadId,
+      input.actor.institutionId,
+      input.actor.profileId,
+      input.actor.accountId,
+      input.messageType,
+      input.title,
+      input.body,
+      JSON.stringify(Array.isArray(input.attachmentsJson) ? input.attachmentsJson : []),
+      input.priority
+    ]
+  );
+  const messageId = String(messageResult.rows[0].id);
+
+  await db.query(
+    `INSERT INTO communication_thread_participants (thread_id, profile_id, role_code, is_sender, is_active, joined_at)
+     VALUES ($1::uuid, $2::uuid, $3, TRUE, TRUE, NOW())
+     ON CONFLICT (thread_id, profile_id) DO UPDATE
+       SET role_code = EXCLUDED.role_code,
+           is_sender = TRUE,
+           is_active = TRUE`,
+    [threadId, input.actor.profileId, input.actor.roleCode]
+  );
+
+  for (const recipient of recipients) {
+    await db.query(
+      `INSERT INTO communication_thread_participants (thread_id, profile_id, role_code, is_sender, is_active, joined_at)
+       VALUES ($1::uuid, $2::uuid, $3, FALSE, TRUE, NOW())
+       ON CONFLICT (thread_id, profile_id) DO UPDATE
+         SET role_code = EXCLUDED.role_code,
+             is_sender = FALSE,
+             is_active = TRUE`,
+      [threadId, recipient.profileId, recipient.roleCode]
+    );
+
+    await db.query(
+      `INSERT INTO communication_inbox
+        (institution_id, profile_id, thread_id, last_message_id, unread_count, is_unread, is_muted, is_archived, updated_at, created_at)
+       VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, 1, TRUE, FALSE, FALSE, NOW(), NOW())
+       ON CONFLICT (profile_id, thread_id) DO UPDATE
+         SET last_message_id = EXCLUDED.last_message_id,
+             unread_count = communication_inbox.unread_count + 1,
+             is_unread = TRUE,
+             is_archived = FALSE,
+             updated_at = NOW()`,
+      [input.actor.institutionId, recipient.profileId, threadId, messageId]
+    );
+  }
+
+  await db.query(
+    `INSERT INTO communication_inbox
+      (institution_id, profile_id, thread_id, last_message_id, unread_count, is_unread, is_muted, is_archived, last_read_at, updated_at, created_at)
+     VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, 0, FALSE, FALSE, FALSE, NOW(), NOW(), NOW())
+     ON CONFLICT (profile_id, thread_id) DO UPDATE
+       SET last_message_id = EXCLUDED.last_message_id,
+           unread_count = 0,
+           is_unread = FALSE,
+           last_read_at = NOW(),
+           is_archived = FALSE,
+           updated_at = NOW()`,
+    [input.actor.institutionId, input.actor.profileId, threadId, messageId]
+  );
+
+  for (const recipient of recipients) {
+    await db.query(
+      `INSERT INTO notification_delivery_queue
+        (institution_id, profile_id, thread_id, message_id, channel, status, payload_json, created_at, updated_at)
+       VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, 'IN_APP', 'PENDING', $5::jsonb, NOW(), NOW())`,
+      [
+        input.actor.institutionId,
+        recipient.profileId,
+        threadId,
+        messageId,
+        JSON.stringify({
+          title: input.title,
+          body: input.body,
+          priority: input.priority,
+          notificationCode: notificationCode || null
+        })
+      ]
+    );
+  }
+
+  const tokenRows = await db.query(
+    `SELECT DISTINCT profile_id::text AS profile_id
+     FROM notification_device_tokens
+     WHERE profile_id = ANY($1::uuid[])
+       AND is_active = TRUE`,
+    [recipients.map((r) => r.profileId)]
+  );
+  const profilesWithPush = new Set(tokenRows.rows.map((row: any) => String(row.profile_id)));
+
+  for (const recipient of recipients) {
+    if (!profilesWithPush.has(recipient.profileId)) continue;
+    await db.query(
+      `INSERT INTO notification_delivery_queue
+        (institution_id, profile_id, thread_id, message_id, channel, status, payload_json, created_at, updated_at)
+       VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, 'PUSH', 'PENDING', $5::jsonb, NOW(), NOW())`,
+      [
+        input.actor.institutionId,
+        recipient.profileId,
+        threadId,
+        messageId,
+        JSON.stringify({
+          title: input.title,
+          body: input.body,
+          priority: input.priority,
+          notificationCode: notificationCode || null,
+          senderName: input.actor.actorName
+        })
+      ]
+    );
+  }
+
+  return { ok: true, threadId, messageId, recipientCount: recipients.length, skippedByPreference };
+}
+
+export async function sendCommunicationMessage(input: {
+  token: string;
+  title: string;
+  body: string;
+  threadType?: 'ANNOUNCEMENT' | 'HOMEWORK' | 'CIRCULAR' | 'DIRECT' | 'SYSTEM';
+  messageType?: 'TEXT' | 'HOMEWORK' | 'CIRCULAR' | 'SYSTEM';
+  priority?: 'LOW' | 'NORMAL' | 'HIGH' | 'URGENT';
+  campusId?: string;
+  targetRoles?: string[];
+  targetProfileIds?: string[];
+  notificationCode?: string;
+  attachmentsJson?: unknown[];
+  metaJson?: Record<string, unknown>;
+}): Promise<
+  | { ok: true; threadId: string; messageId: string; recipientCount: number; skippedByPreference: number }
+  | { ok: false; error: string }
+> {
+  const token = String(input.token || '').trim();
+  if (!token) return { ok: false, error: 'Token is required' };
+
+  const access = await resolveAccessForToken(token);
+  if (!access.ok) return access;
+  if (!hasAnyPermission(access.permissions, ['communication.send', 'notifications.manage', 'access_control.manage'])) {
+    return { ok: false, error: 'Not allowed to send communication' };
+  }
+
+  const title = String(input.title || '').trim();
+  const body = String(input.body || '').trim();
+  if (!title || !body) return { ok: false, error: 'Title and body are required' };
+
+  return await sendCommunicationMessageInternal({
+    actor: {
+      accountId: access.context.accountId,
+      profileId: access.context.profileId,
+      institutionId: access.context.institutionId,
+      campusId: access.activeProfile.campusId || null,
+      roleCode: access.context.roleCode,
+      actorName: access.activeProfile.name || ''
+    },
+    title,
+    body,
+    threadType: input.threadType || 'ANNOUNCEMENT',
+    messageType: input.messageType || 'TEXT',
+    priority: input.priority || 'NORMAL',
+    campusId: input.campusId || null,
+    targetRoles: normalizeArrayStrings(input.targetRoles).map(normalizeRoleCode),
+    targetProfileIds: normalizeArrayStrings(input.targetProfileIds),
+    notificationCode: String(input.notificationCode || '').trim().toUpperCase() || undefined,
+    attachmentsJson: Array.isArray(input.attachmentsJson) ? input.attachmentsJson : [],
+    metaJson: (input.metaJson || {}) as Record<string, unknown>
+  });
+}
+
+export async function listCommunicationInbox(input: {
+  token: string;
+  page?: number;
+  pageSize?: number;
+  includeArchived?: boolean;
+}): Promise<
+  | {
+      ok: true;
+      page: number;
+      pageSize: number;
+      total: number;
+      totalPages: number;
+      rows: Array<{
+        threadId: string;
+        title: string;
+        threadType: string;
+        updatedAt: string;
+        unreadCount: number;
+        isUnread: boolean;
+        isArchived: boolean;
+        lastMessage: {
+          messageId: string | null;
+          title: string;
+          body: string;
+          priority: string;
+          createdAt: string | null;
+        } | null;
+      }>;
+    }
+  | { ok: false; error: string }
+> {
+  const token = String(input.token || '').trim();
+  if (!token) return { ok: false, error: 'Token is required' };
+  const access = await resolveAccessForToken(token);
+  if (!access.ok) return access;
+  if (!hasAnyPermission(access.permissions, ['communication.view', 'communication.send', 'notifications.view', 'notifications.manage'])) {
+    return { ok: false, error: 'Not allowed to view communication inbox' };
+  }
+
+  const page = Math.max(1, Number(input.page || 1));
+  const pageSize = Math.min(100, Math.max(5, Number(input.pageSize || 20)));
+  const offset = (page - 1) * pageSize;
+  const includeArchived = Boolean(input.includeArchived);
+
+  const countResult = await db.query(
+    `SELECT COUNT(*)::int AS total
+     FROM communication_inbox
+     WHERE profile_id = $1::uuid
+       AND ($2::boolean OR is_archived = FALSE)`,
+    [access.context.profileId, includeArchived]
+  );
+  const total = Number(countResult.rows[0]?.total || 0);
+
+  const result = await db.query(
+    `SELECT
+       i.thread_id::text AS thread_id,
+       i.updated_at,
+       i.unread_count,
+       i.is_unread,
+       i.is_archived,
+       t.title AS thread_title,
+       t.thread_type,
+       m.id::text AS message_id,
+       m.title AS message_title,
+       m.body AS message_body,
+       m.priority,
+       m.created_at AS message_created_at
+     FROM communication_inbox i
+     JOIN communication_threads t
+       ON t.id = i.thread_id
+     LEFT JOIN communication_messages m
+       ON m.id = i.last_message_id
+     WHERE i.profile_id = $1::uuid
+       AND ($2::boolean OR i.is_archived = FALSE)
+     ORDER BY i.updated_at DESC
+     LIMIT $3 OFFSET $4`,
+    [access.context.profileId, includeArchived, pageSize, offset]
+  );
+
+  return {
+    ok: true,
+    page,
+    pageSize,
+    total,
+    totalPages: Math.max(1, Math.ceil(total / pageSize)),
+    rows: result.rows.map((row: any) => ({
+      threadId: String(row.thread_id),
+      title: String(row.thread_title || ''),
+      threadType: String(row.thread_type || ''),
+      updatedAt: String(row.updated_at || ''),
+      unreadCount: Number(row.unread_count || 0),
+      isUnread: Boolean(row.is_unread),
+      isArchived: Boolean(row.is_archived),
+      lastMessage: row.message_id
+        ? {
+            messageId: String(row.message_id),
+            title: String(row.message_title || ''),
+            body: String(row.message_body || ''),
+            priority: String(row.priority || 'NORMAL'),
+            createdAt: row.message_created_at ? String(row.message_created_at) : null
+          }
+        : null
+    }))
+  };
+}
+
+export async function getCommunicationThreadMessages(input: {
+  token: string;
+  threadId: string;
+  page?: number;
+  pageSize?: number;
+}): Promise<
+  | {
+      ok: true;
+      thread: {
+        threadId: string;
+        title: string;
+        threadType: string;
+      };
+      page: number;
+      pageSize: number;
+      total: number;
+      totalPages: number;
+      rows: Array<{
+        messageId: string;
+        title: string;
+        body: string;
+        messageType: string;
+        priority: string;
+        createdAt: string;
+        senderProfileId: string | null;
+        senderName: string;
+      }>;
+    }
+  | { ok: false; error: string }
+> {
+  const token = String(input.token || '').trim();
+  const threadId = String(input.threadId || '').trim();
+  if (!token) return { ok: false, error: 'Token is required' };
+  if (!threadId) return { ok: false, error: 'threadId is required' };
+
+  const access = await resolveAccessForToken(token);
+  if (!access.ok) return access;
+
+  const participantCheck = await db.query(
+    `SELECT 1
+     FROM communication_thread_participants
+     WHERE thread_id = $1::uuid
+       AND profile_id = $2::uuid
+       AND is_active = TRUE
+     LIMIT 1`,
+    [threadId, access.context.profileId]
+  );
+  if (!participantCheck.rowCount) return { ok: false, error: 'Not allowed to view this thread' };
+
+  const threadResult = await db.query(
+    `SELECT id::text, title, thread_type
+     FROM communication_threads
+     WHERE id = $1::uuid`,
+    [threadId]
+  );
+  if (!threadResult.rowCount) return { ok: false, error: 'Thread not found' };
+
+  const page = Math.max(1, Number(input.page || 1));
+  const pageSize = Math.min(200, Math.max(10, Number(input.pageSize || 50)));
+  const offset = (page - 1) * pageSize;
+
+  const countResult = await db.query(
+    `SELECT COUNT(*)::int AS total
+     FROM communication_messages
+     WHERE thread_id = $1::uuid`,
+    [threadId]
+  );
+  const total = Number(countResult.rows[0]?.total || 0);
+
+  const rows = await db.query(
+    `SELECT
+       m.id::text AS message_id,
+       m.title,
+       m.body,
+       m.message_type,
+       m.priority,
+       m.created_at,
+       m.sender_profile_id::text AS sender_profile_id,
+       COALESCE(p.display_name, 'System') AS sender_name
+     FROM communication_messages m
+     LEFT JOIN auth_profiles p
+       ON p.id = m.sender_profile_id
+     WHERE m.thread_id = $1::uuid
+     ORDER BY m.created_at ASC
+     LIMIT $2 OFFSET $3`,
+    [threadId, pageSize, offset]
+  );
+
+  return {
+    ok: true,
+    thread: {
+      threadId: String(threadResult.rows[0].id),
+      title: String(threadResult.rows[0].title || ''),
+      threadType: String(threadResult.rows[0].thread_type || '')
+    },
+    page,
+    pageSize,
+    total,
+    totalPages: Math.max(1, Math.ceil(total / pageSize)),
+    rows: rows.rows.map((row: any) => ({
+      messageId: String(row.message_id),
+      title: String(row.title || ''),
+      body: String(row.body || ''),
+      messageType: String(row.message_type || ''),
+      priority: String(row.priority || ''),
+      createdAt: String(row.created_at || ''),
+      senderProfileId: row.sender_profile_id ? String(row.sender_profile_id) : null,
+      senderName: String(row.sender_name || 'System')
+    }))
+  };
+}
+
+export async function markCommunicationThreadRead(input: {
+  token: string;
+  threadId: string;
+}): Promise<{ ok: true; threadId: string } | { ok: false; error: string }> {
+  const token = String(input.token || '').trim();
+  const threadId = String(input.threadId || '').trim();
+  if (!token) return { ok: false, error: 'Token is required' };
+  if (!threadId) return { ok: false, error: 'threadId is required' };
+
+  const access = await resolveAccessForToken(token);
+  if (!access.ok) return access;
+
+  const result = await db.query(
+    `UPDATE communication_inbox
+     SET unread_count = 0,
+         is_unread = FALSE,
+         last_read_at = NOW(),
+         updated_at = NOW()
+     WHERE profile_id = $1::uuid
+       AND thread_id = $2::uuid`,
+    [access.context.profileId, threadId]
+  );
+  if (!result.rowCount) return { ok: false, error: 'Thread not found in inbox' };
+  return { ok: true, threadId };
+}
+
+export async function registerNotificationDeviceToken(input: {
+  token: string;
+  platform: 'ANDROID' | 'IOS' | 'WEB';
+  deviceToken: string;
+  appVersion?: string;
+  deviceMetaJson?: Record<string, unknown>;
+}): Promise<{ ok: true; profileId: string; platform: string } | { ok: false; error: string }> {
+  const token = String(input.token || '').trim();
+  const platform = String(input.platform || '').trim().toUpperCase();
+  const deviceToken = String(input.deviceToken || '').trim();
+  if (!token) return { ok: false, error: 'Token is required' };
+  if (!['ANDROID', 'IOS', 'WEB'].includes(platform)) return { ok: false, error: 'Invalid platform' };
+  if (!deviceToken) return { ok: false, error: 'deviceToken is required' };
+
+  const access = await resolveAccessForToken(token);
+  if (!access.ok) return access;
+
+  await db.query(
+    `INSERT INTO notification_device_tokens
+      (institution_id, account_id, profile_id, platform, token, app_version, device_meta_json, is_active, last_seen_at, created_at, updated_at)
+     VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5, $6, $7::jsonb, TRUE, NOW(), NOW(), NOW())
+     ON CONFLICT (profile_id, platform, token) DO UPDATE
+       SET app_version = EXCLUDED.app_version,
+           device_meta_json = EXCLUDED.device_meta_json,
+           is_active = TRUE,
+           last_seen_at = NOW(),
+           updated_at = NOW()`,
+    [
+      access.context.institutionId,
+      access.context.accountId,
+      access.context.profileId,
+      platform,
+      deviceToken,
+      String(input.appVersion || '').trim() || null,
+      JSON.stringify(input.deviceMetaJson || {})
+    ]
+  );
+
+  return { ok: true, profileId: access.context.profileId, platform };
+}
+
+export async function listReminderRules(input: {
+  token: string;
+  campusId?: string;
+}): Promise<
+  | {
+      ok: true;
+      canManage: boolean;
+      rows: Array<{
+        ruleId: string;
+        campusId: string | null;
+        ruleCode: string;
+        ruleName: string;
+        ruleType: ReminderRuleType;
+        triggerTime: string | null;
+        notifyMinutesBefore: number;
+        targetRoles: string[];
+        targetProfileIds: string[];
+        isEnabled: boolean;
+        configJson: Record<string, unknown>;
+      }>;
+    }
+  | { ok: false; error: string }
+> {
+  const token = String(input.token || '').trim();
+  if (!token) return { ok: false, error: 'Token is required' };
+  const access = await resolveAccessForToken(token);
+  if (!access.ok) return access;
+
+  const canManage = hasAnyPermission(access.permissions, [
+    'communication.reminder.manage',
+    'notifications.manage',
+    'access_control.manage'
+  ]);
+
+  const result = await db.query(
+    `SELECT
+       id::text,
+       institution_id::text,
+       campus_id::text,
+       rule_code,
+       rule_name,
+       rule_type,
+       trigger_time::text,
+       notify_minutes_before,
+       target_roles,
+       target_profile_ids::text[],
+       is_enabled,
+       config_json
+     FROM notification_reminder_rules
+     WHERE institution_id = $1::uuid
+       AND ($2::uuid IS NULL OR campus_id = $2::uuid)
+     ORDER BY is_enabled DESC, rule_name ASC`,
+    [access.context.institutionId, String(input.campusId || '').trim() || null]
+  );
+
+  return {
+    ok: true,
+    canManage,
+    rows: (result.rows as ReminderRuleRow[]).map((row) => ({
+      ruleId: row.id,
+      campusId: row.campus_id || null,
+      ruleCode: row.rule_code,
+      ruleName: row.rule_name,
+      ruleType: row.rule_type,
+      triggerTime: row.trigger_time || null,
+      notifyMinutesBefore: Number(row.notify_minutes_before || 0),
+      targetRoles: Array.isArray(row.target_roles) ? row.target_roles : [],
+      targetProfileIds: Array.isArray(row.target_profile_ids) ? row.target_profile_ids : [],
+      isEnabled: Boolean(row.is_enabled),
+      configJson: row.config_json || {}
+    }))
+  };
+}
+
+export async function upsertReminderRule(input: {
+  token: string;
+  ruleId?: string;
+  campusId?: string | null;
+  ruleCode: string;
+  ruleName: string;
+  ruleType: ReminderRuleType;
+  triggerTime?: string | null;
+  notifyMinutesBefore?: number;
+  targetRoles?: string[];
+  targetProfileIds?: string[];
+  isEnabled?: boolean;
+  configJson?: Record<string, unknown>;
+}): Promise<
+  | {
+      ok: true;
+      ruleId: string;
+      ruleCode: string;
+    }
+  | { ok: false; error: string }
+> {
+  const token = String(input.token || '').trim();
+  if (!token) return { ok: false, error: 'Token is required' };
+  const access = await resolveAccessForToken(token);
+  if (!access.ok) return access;
+  if (!hasAnyPermission(access.permissions, ['communication.reminder.manage', 'notifications.manage', 'access_control.manage'])) {
+    return { ok: false, error: 'Not allowed to manage reminder rules' };
+  }
+
+  const ruleCode = String(input.ruleCode || '').trim().toUpperCase();
+  const ruleName = String(input.ruleName || '').trim();
+  if (!ruleCode || !ruleName) return { ok: false, error: 'ruleCode and ruleName are required' };
+  const targetRoles = normalizeArrayStrings(input.targetRoles).map(normalizeRoleCode);
+  const targetProfileIds = normalizeArrayStrings(input.targetProfileIds);
+  if (!targetRoles.length && !targetProfileIds.length) {
+    return { ok: false, error: 'At least one target role/profile is required' };
+  }
+
+  const ruleId = String(input.ruleId || '').trim();
+  const triggerTime = String(input.triggerTime || '').trim();
+
+  if (ruleId) {
+    await db.query(
+      `UPDATE notification_reminder_rules
+       SET campus_id = $1::uuid,
+           rule_code = $2,
+           rule_name = $3,
+           rule_type = $4,
+           trigger_time = $5::time,
+           notify_minutes_before = $6,
+           target_roles = $7::text[],
+           target_profile_ids = $8::uuid[],
+           is_enabled = $9,
+           config_json = $10::jsonb,
+           updated_by_profile_id = $11::uuid,
+           updated_at = NOW()
+       WHERE id = $12::uuid
+         AND institution_id = $13::uuid`,
+      [
+        String(input.campusId || '').trim() || null,
+        ruleCode,
+        ruleName,
+        input.ruleType,
+        triggerTime || null,
+        Math.max(0, Number(input.notifyMinutesBefore || 0)),
+        targetRoles,
+        targetProfileIds,
+        input.isEnabled === undefined ? true : Boolean(input.isEnabled),
+        JSON.stringify(input.configJson || {}),
+        access.context.profileId,
+        ruleId,
+        access.context.institutionId
+      ]
+    );
+    return { ok: true, ruleId, ruleCode };
+  }
+
+  const existing = await db.query(
+    `SELECT id::text
+     FROM notification_reminder_rules
+     WHERE institution_id = $1::uuid
+       AND COALESCE(campus_id::text, '') = COALESCE($2::text, '')
+       AND rule_code = $3
+     LIMIT 1`,
+    [access.context.institutionId, String(input.campusId || '').trim() || null, ruleCode]
+  );
+
+  if (existing.rowCount) {
+    await db.query(
+      `UPDATE notification_reminder_rules
+       SET rule_name = $1,
+           rule_type = $2,
+           trigger_time = $3::time,
+           notify_minutes_before = $4,
+           target_roles = $5::text[],
+           target_profile_ids = $6::uuid[],
+           is_enabled = $7,
+           config_json = $8::jsonb,
+           updated_by_profile_id = $9::uuid,
+           updated_at = NOW()
+       WHERE id = $10::uuid`,
+      [
+        ruleName,
+        input.ruleType,
+        triggerTime || null,
+        Math.max(0, Number(input.notifyMinutesBefore || 0)),
+        targetRoles,
+        targetProfileIds,
+        input.isEnabled === undefined ? true : Boolean(input.isEnabled),
+        JSON.stringify(input.configJson || {}),
+        access.context.profileId,
+        existing.rows[0].id
+      ]
+    );
+    return { ok: true, ruleId: String(existing.rows[0].id), ruleCode };
+  }
+
+  const created = await db.query(
+    `INSERT INTO notification_reminder_rules
+      (institution_id, campus_id, rule_code, rule_name, rule_type, trigger_time, notify_minutes_before, target_roles, target_profile_ids, is_enabled, config_json, created_by_profile_id, updated_by_profile_id, created_at, updated_at)
+     VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6::time, $7, $8::text[], $9::uuid[], $10, $11::jsonb, $12::uuid, $12::uuid, NOW(), NOW())
+     RETURNING id::text`,
+    [
+      access.context.institutionId,
+      String(input.campusId || '').trim() || null,
+      ruleCode,
+      ruleName,
+      input.ruleType,
+      triggerTime || null,
+      Math.max(0, Number(input.notifyMinutesBefore || 0)),
+      targetRoles,
+      targetProfileIds,
+      input.isEnabled === undefined ? true : Boolean(input.isEnabled),
+      JSON.stringify(input.configJson || {}),
+      access.context.profileId
+    ]
+  );
+
+  return { ok: true, ruleId: String(created.rows[0].id), ruleCode };
+}
+
+function reminderMessageForRule(rule: ReminderRuleRow): { title: string; body: string; notificationCode: string } {
+  const name = String(rule.rule_name || rule.rule_code);
+  if (rule.rule_type === 'ATTENDANCE_REMINDER') {
+    const mins = Math.max(0, Number(rule.notify_minutes_before || 0));
+    return {
+      title: `Attendance Reminder • ${name}`,
+      body: `Attendance window is approaching${mins ? ` in ${mins} minute(s)` : ''}. Please complete attendance on time.`,
+      notificationCode: 'ATTENDANCE_REMINDER'
+    };
+  }
+  if (rule.rule_type === 'ATTENDANCE_OVERDUE') {
+    return {
+      title: `Attendance Overdue • ${name}`,
+      body: 'Attendance is pending beyond expected time. Please update immediately.',
+      notificationCode: 'ATTENDANCE_OVERDUE'
+    };
+  }
+  if (rule.rule_type === 'PICKUP_REMINDER') {
+    return {
+      title: `Pickup Reminder • ${name}`,
+      body: 'Student pickup time is near. Parent pickup students should be prepared for handoff.',
+      notificationCode: 'PARENT_PICKUP_REMINDER'
+    };
+  }
+  return {
+    title: `Reminder • ${name}`,
+    body: `Reminder triggered for ${name}.`,
+    notificationCode: 'DIRECT_MESSAGE'
+  };
+}
+
+export async function runReminderRulesNow(input: {
+  token: string;
+  campusId?: string;
+}): Promise<{ ok: true; triggered: number; details: Array<{ ruleCode: string; recipients: number }> } | { ok: false; error: string }> {
+  const token = String(input.token || '').trim();
+  if (!token) return { ok: false, error: 'Token is required' };
+  const access = await resolveAccessForToken(token);
+  if (!access.ok) return access;
+  if (!hasAnyPermission(access.permissions, ['communication.reminder.manage', 'notifications.manage', 'access_control.manage'])) {
+    return { ok: false, error: 'Not allowed to run reminder rules' };
+  }
+
+  const rows = await db.query(
+    `SELECT
+       id::text,
+       institution_id::text,
+       campus_id::text,
+       rule_code,
+       rule_name,
+       rule_type,
+       trigger_time::text,
+       notify_minutes_before,
+       target_roles,
+       target_profile_ids::text[],
+       is_enabled,
+       config_json
+     FROM notification_reminder_rules
+     WHERE institution_id = $1::uuid
+       AND is_enabled = TRUE
+       AND ($2::uuid IS NULL OR campus_id = $2::uuid)
+     ORDER BY rule_name ASC`,
+    [access.context.institutionId, String(input.campusId || '').trim() || null]
+  );
+
+  const details: Array<{ ruleCode: string; recipients: number }> = [];
+  for (const rule of rows.rows as ReminderRuleRow[]) {
+    const msg = reminderMessageForRule(rule);
+    const sent = await sendCommunicationMessageInternal({
+      actor: {
+        accountId: access.context.accountId,
+        profileId: access.context.profileId,
+        institutionId: access.context.institutionId,
+        campusId: access.activeProfile.campusId || null,
+        roleCode: access.context.roleCode,
+        actorName: access.activeProfile.name || ''
+      },
+      title: msg.title,
+      body: msg.body,
+      threadType: 'SYSTEM',
+      messageType: 'SYSTEM',
+      priority: rule.rule_type === 'ATTENDANCE_OVERDUE' ? 'HIGH' : 'NORMAL',
+      campusId: rule.campus_id || null,
+      targetRoles: Array.isArray(rule.target_roles) ? rule.target_roles : [],
+      targetProfileIds: Array.isArray(rule.target_profile_ids) ? rule.target_profile_ids : [],
+      notificationCode: msg.notificationCode,
+      metaJson: {
+        reminderRuleId: rule.id,
+        reminderRuleCode: rule.rule_code,
+        reminderRuleType: rule.rule_type
+      }
+    });
+    if (sent.ok) details.push({ ruleCode: rule.rule_code, recipients: sent.recipientCount });
+    else details.push({ ruleCode: rule.rule_code, recipients: 0 });
+  }
+
+  return { ok: true, triggered: details.length, details };
+}
+
+export async function sendSosAlert(input: {
+  token: string;
+  message: string;
+  campusId?: string;
+  studentId?: string;
+  targetRoles?: string[];
+  targetProfileIds?: string[];
+  pickupRequired?: boolean;
+}): Promise<
+  | { ok: true; sosAlertId: string; threadId: string; recipientCount: number }
+  | { ok: false; error: string }
+> {
+  const token = String(input.token || '').trim();
+  const message = String(input.message || '').trim();
+  if (!token) return { ok: false, error: 'Token is required' };
+  if (!message) return { ok: false, error: 'SOS message is required' };
+
+  const access = await resolveAccessForToken(token);
+  if (!access.ok) return access;
+  if (!hasAnyPermission(access.permissions, ['communication.sos.send', 'communication.send', 'notifications.manage'])) {
+    return { ok: false, error: 'Not allowed to send SOS alerts' };
+  }
+
+  const studentId = String(input.studentId || '').trim() || null;
+  let studentName = '';
+  if (studentId) {
+    const studentResult = await db.query(
+      `SELECT full_name
+       FROM students
+       WHERE id = $1::uuid
+         AND institution_id = $2::uuid`,
+      [studentId, access.context.institutionId]
+    );
+    if (!studentResult.rowCount) return { ok: false, error: 'Student not found for selected institution' };
+    studentName = String(studentResult.rows[0].full_name || '').trim();
+  }
+
+  const sosRow = await db.query(
+    `INSERT INTO sos_alerts
+      (institution_id, campus_id, student_id, alert_message, pickup_required, raised_by_account_id, raised_by_profile_id, status, meta_json, created_at, updated_at)
+     VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5, $6::uuid, $7::uuid, 'OPEN', $8::jsonb, NOW(), NOW())
+     RETURNING id::text`,
+    [
+      access.context.institutionId,
+      String(input.campusId || '').trim() || access.activeProfile.campusId || null,
+      studentId,
+      message,
+      Boolean(input.pickupRequired),
+      access.context.accountId,
+      access.context.profileId,
+      JSON.stringify({
+        actorRole: access.context.roleCode,
+        actorName: access.activeProfile.name || '',
+        studentName
+      })
+    ]
+  );
+  const sosAlertId = String(sosRow.rows[0].id);
+
+  const defaultRoles = ['PARENT', 'PRINCIPAL', 'CAMPUS_ADMIN', 'FRONT_DESK', 'SECURITY'];
+  const targetRoles = normalizeArrayStrings(input.targetRoles).map(normalizeRoleCode);
+  const finalRoles = targetRoles.length ? targetRoles : defaultRoles;
+
+  const sent = await sendCommunicationMessageInternal({
+    actor: {
+      accountId: access.context.accountId,
+      profileId: access.context.profileId,
+      institutionId: access.context.institutionId,
+      campusId: access.activeProfile.campusId || null,
+      roleCode: access.context.roleCode,
+      actorName: access.activeProfile.name || ''
+    },
+    title: `SOS Alert${studentName ? ` • ${studentName}` : ''}`,
+    body: message,
+    threadType: 'SYSTEM',
+    messageType: 'SYSTEM',
+    priority: 'URGENT',
+    campusId: String(input.campusId || '').trim() || access.activeProfile.campusId || null,
+    targetRoles: finalRoles,
+    targetProfileIds: normalizeArrayStrings(input.targetProfileIds),
+    notificationCode: 'SOS_ALERT',
+    metaJson: {
+      sosAlertId,
+      pickupRequired: Boolean(input.pickupRequired),
+      studentId,
+      studentName
+    }
+  });
+
+  if (!sent.ok) return sent;
+  return {
+    ok: true,
+    sosAlertId,
+    threadId: sent.threadId,
+    recipientCount: sent.recipientCount
   };
 }
 

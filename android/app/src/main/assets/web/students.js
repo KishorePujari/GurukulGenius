@@ -25,6 +25,14 @@
         tableBodyId: 'studentsTableBody',
         statusId: 'studentsStatus'
       }) +
+      '<div class="staff-view-switch responsive-view-switch">' +
+        '<button id="studentsTableViewBtn" type="button" class="pill active">Table View</button>' +
+        '<button id="studentsCardViewBtn" type="button" class="pill">Card View</button>' +
+      '</div>' +
+      '<article id="studentsCardWrap" class="dash-card hidden">' +
+        '<div class="dash-card-head"><h3>Students</h3><span class="pill">Compact Cards</span></div>' +
+        '<div id="studentsCardList" class="responsive-card-grid"></div>' +
+      '</article>' +
       window.GGShell.templates.adminModal({
         id: 'studentModal',
         titleId: 'studentModalTitle',
@@ -231,6 +239,11 @@
   const nextBtn = document.getElementById('studentNextBtn');
   const addBtn = document.getElementById('openStudentCreateBtn');
   const tableBody = document.getElementById('studentsTableBody');
+  const tableWrap = tableBody ? tableBody.closest('.table-wrap') : null;
+  const studentsTableViewBtn = document.getElementById('studentsTableViewBtn');
+  const studentsCardViewBtn = document.getElementById('studentsCardViewBtn');
+  const studentsCardWrap = document.getElementById('studentsCardWrap');
+  const studentsCardList = document.getElementById('studentsCardList');
   const pageMetaEl = document.getElementById('studentsPageMeta');
   const statusEl = document.getElementById('studentsStatus');
   const sensitiveModal = document.getElementById('studentSensitiveModal');
@@ -395,6 +408,8 @@
   let totalPages = 1;
   let canManage = false;
   let rows = [];
+  let studentsViewMode = 'table';
+  let preferredResponsiveMode = '';
   let wizardStep = 1;
   let pendingSensitiveStudentId = '';
   const urlParams = new URLSearchParams(window.location.search || '');
@@ -438,6 +453,25 @@
     pageMetaEl.textContent = `Page ${page} of ${Math.max(1, totalPages)} • ${total} record(s)`;
     prevBtn.disabled = page <= 1;
     nextBtn.disabled = page >= totalPages;
+  }
+
+  function setStudentsViewMode(nextMode) {
+    studentsViewMode = nextMode === 'card' ? 'card' : 'table';
+    if (tableWrap) tableWrap.classList.toggle('hidden', studentsViewMode !== 'table');
+    if (studentsCardWrap) studentsCardWrap.classList.toggle('hidden', studentsViewMode !== 'card');
+    if (studentsTableViewBtn) studentsTableViewBtn.classList.toggle('active', studentsViewMode === 'table');
+    if (studentsCardViewBtn) studentsCardViewBtn.classList.toggle('active', studentsViewMode === 'card');
+  }
+
+  function applyResponsiveViewMode() {
+    const isDesktop = window.innerWidth > 1100;
+    if (!isDesktop) {
+      setStudentsViewMode('card');
+      return;
+    }
+    const target = preferredResponsiveMode === 'card' ? 'card' : 'table';
+    if (studentsViewMode === target) return;
+    setStudentsViewMode(target);
   }
 
   function setWizardStep(next) {
@@ -580,9 +614,75 @@
     });
   }
 
+  function renderCards() {
+    if (!studentsCardList) return;
+    if (!rows.length) {
+      studentsCardList.innerHTML = '<p class="msg">No students found.</p>';
+      return;
+    }
+    const isArchivedView = cleanText(activeFilter.value) === 'archived';
+    studentsCardList.innerHTML = rows.map((row) => {
+      const studentId = String(row.studentId || '').trim();
+      const statusLabel = row.isActive ? 'Active' : 'Inactive';
+      const actionButtons = isArchivedView
+        ? `<button type="button" class="pill" data-action="restore" data-id="${escapeHtml(studentId)}">Restore</button>`
+        : `<button type="button" class="pill" data-action="edit" data-id="${escapeHtml(studentId)}">Edit</button>
+           <button type="button" class="pill" data-action="archive" data-id="${escapeHtml(studentId)}">Archive</button>
+           <button type="button" class="pill" data-action="sensitive" data-id="${escapeHtml(studentId)}">Sensitive</button>`;
+      return (
+        '<article class="responsive-card-item">' +
+          '<div class="responsive-card-head">' +
+            `<strong>${escapeHtml(row.fullName || '-')}</strong>` +
+            `<span class="pill ${row.isActive ? 'staff-card-active' : 'staff-card-inactive'}">${statusLabel}</span>` +
+          '</div>' +
+          '<div class="responsive-card-meta">' +
+            `<span>ID: ${escapeHtml(row.studentUniqueId || '-')}</span>` +
+            `<span>Adm: ${escapeHtml(row.admissionNumber || '-')}</span>` +
+            `<span>${escapeHtml(row.campusName || '-')} • ${escapeHtml(row.courseName || '-')} ${escapeHtml(row.sectionName || '-')}</span>` +
+            `<span>Year: ${escapeHtml(row.academicYearName || '-')}</span>` +
+            `<span>Mob: ${escapeHtml(row.studentMobile || '-')}</span>` +
+            `<span>Aadhaar: ${escapeHtml(row.aadhaarMasked || '-')}</span>` +
+          '</div>' +
+          `<div class="responsive-card-actions">${actionButtons}</div>` +
+        '</article>'
+      );
+    }).join('');
+
+    studentsCardList.querySelectorAll('button[data-action="edit"]').forEach((btn) => {
+      window.GGShell.applyReadOnlyState(btn, !canManage, 'View-only access. You can view students but cannot modify.');
+      btn.addEventListener('click', () => openEdit(String(btn.getAttribute('data-id') || '')));
+    });
+    studentsCardList.querySelectorAll('button[data-action="archive"]').forEach((btn) => {
+      window.GGShell.applyReadOnlyState(btn, !canManage, 'View-only access. You can view students but cannot modify.');
+      btn.addEventListener('click', async () => {
+        if (window.GGShell.denyIfReadOnly(!canManage, (msg) => setStatus(msg, true), 'View-only access. You can view students but cannot modify.')) return;
+        await archiveStudent(String(btn.getAttribute('data-id') || ''));
+      });
+    });
+    studentsCardList.querySelectorAll('button[data-action="restore"]').forEach((btn) => {
+      window.GGShell.applyReadOnlyState(btn, !canManage, 'View-only access. You can view students but cannot modify.');
+      btn.addEventListener('click', async () => {
+        if (window.GGShell.denyIfReadOnly(!canManage, (msg) => setStatus(msg, true), 'View-only access. You can view students but cannot modify.')) return;
+        await restoreStudent(String(btn.getAttribute('data-id') || ''));
+      });
+    });
+    studentsCardList.querySelectorAll('button[data-action="sensitive"]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        pendingSensitiveStudentId = String(btn.getAttribute('data-id') || '');
+        setSensitiveReasonStatus('', false);
+        if (sensitiveReasonTextInput) sensitiveReasonTextInput.value = '';
+        if (sensitiveReasonModal) sensitiveReasonModal.classList.remove('hidden');
+      });
+    });
+  }
+
   async function loadRows() {
     const institutionId = cleanText(institutionSelect.value);
-    if (!institutionId) return;
+    if (!institutionId) {
+      tableBody.innerHTML = '<tr><td colspan="11">Select institution.</td></tr>';
+      if (studentsCardList) studentsCardList.innerHTML = '<p class="msg">Select institution.</p>';
+      return;
+    }
     const query = new URLSearchParams({
       token: window.GGShell.getSessionToken(),
       institutionId,
@@ -603,12 +703,14 @@
     if (!out.ok) {
       setStatus(out.error || 'Unable to load students', true);
       tableBody.innerHTML = '<tr><td colspan="11">Failed to load.</td></tr>';
+      if (studentsCardList) studentsCardList.innerHTML = '<p class="msg">Failed to load.</p>';
       return;
     }
     rows = Array.isArray(out.rows) ? out.rows : [];
     totalPages = Number(out.totalPages || 1);
     canManage = Boolean(out.canManage);
     renderTable();
+    renderCards();
     updatePager(Number(out.total || rows.length));
     setStatus('Loaded.');
     if (pendingFocusStudentId) {
@@ -1010,6 +1112,14 @@
   stuCampusInput.addEventListener('change', renderSectionOptions);
   stuCourseInput.addEventListener('change', renderSectionOptions);
   addBtn.addEventListener('click', openCreate);
+  if (studentsTableViewBtn) studentsTableViewBtn.addEventListener('click', () => {
+    preferredResponsiveMode = 'table';
+    applyResponsiveViewMode();
+  });
+  if (studentsCardViewBtn) studentsCardViewBtn.addEventListener('click', () => {
+    preferredResponsiveMode = 'card';
+    applyResponsiveViewMode();
+  });
   closeBtn.addEventListener('click', closeModal);
   if (closeSensitiveBtn) {
     closeSensitiveBtn.addEventListener('click', () => {
@@ -1065,9 +1175,11 @@
   wizardNextBtn.addEventListener('click', () => setWizardStep(wizardStep + 1));
   stepBtns.forEach((btn, idx) => btn.addEventListener('click', () => setWizardStep(idx + 1)));
   [stuFirstNameInput, stuMiddleNameInput, stuLastNameInput].forEach((el) => el.addEventListener('input', autoFillFullName));
+  window.addEventListener('resize', applyResponsiveViewMode);
 
   (async function boot() {
     await window.GGShell.boot();
+    applyResponsiveViewMode();
     moveWizardNavToFooter();
     pageSize = Number(pageSizeInput.value || 10);
     try {

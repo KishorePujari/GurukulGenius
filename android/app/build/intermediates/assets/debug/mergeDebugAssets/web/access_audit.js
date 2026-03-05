@@ -37,11 +37,30 @@
   const nextBtn = document.getElementById('auditNextBtn');
   const pageMetaEl = document.getElementById('auditPageMeta');
   const tableBody = document.getElementById('auditTableBody');
+  const tableWrap = tableBody ? tableBody.closest('.table-wrap') : null;
+  const tableCard = tableWrap ? tableWrap.closest('.dash-card') : null;
   const statusEl = document.getElementById('auditStatus');
+  const viewSwitchWrap = document.createElement('div');
+  viewSwitchWrap.className = 'staff-view-switch responsive-view-switch';
+  viewSwitchWrap.innerHTML = '<button id="auditTableViewBtn" type="button" class="pill active">Table View</button><button id="auditCardViewBtn" type="button" class="pill">Card View</button>';
+  const cardWrap = document.createElement('article');
+  cardWrap.id = 'auditCardWrap';
+  cardWrap.className = 'dash-card hidden';
+  cardWrap.innerHTML = '<div class="dash-card-head"><h3>Sensitive Access Audit</h3><span class="pill">Compact Cards</span></div><div id="auditCardList" class="responsive-card-grid"></div>';
+  if (tableCard && tableCard.parentNode) {
+    tableCard.parentNode.insertBefore(viewSwitchWrap, tableCard.nextSibling);
+    tableCard.parentNode.insertBefore(cardWrap, viewSwitchWrap.nextSibling);
+  }
+  const tableViewBtn = document.getElementById('auditTableViewBtn');
+  const cardViewBtn = document.getElementById('auditCardViewBtn');
+  const cardList = document.getElementById('auditCardList');
 
   let page = 1;
   let pageSize = 20;
   let totalPages = 1;
+  let rows = [];
+  let auditViewMode = 'table';
+  let preferredResponsiveMode = '';
 
   function cleanText(value) {
     return String(value || '').trim();
@@ -96,9 +115,49 @@
     nextBtn.disabled = page >= totalPages;
   }
 
-  function renderRows(rows) {
-    if (!Array.isArray(rows) || !rows.length) {
+  function setViewMode(nextMode) {
+    auditViewMode = nextMode === 'card' ? 'card' : 'table';
+    if (tableWrap) tableWrap.classList.toggle('hidden', auditViewMode !== 'table');
+    if (cardWrap) cardWrap.classList.toggle('hidden', auditViewMode !== 'card');
+    if (tableViewBtn) tableViewBtn.classList.toggle('active', auditViewMode === 'table');
+    if (cardViewBtn) cardViewBtn.classList.toggle('active', auditViewMode === 'card');
+  }
+
+  function applyResponsiveViewMode() {
+    const isDesktop = window.innerWidth > 1100;
+    if (!isDesktop) {
+      setViewMode('card');
+      return;
+    }
+    const target = preferredResponsiveMode === 'card' ? 'card' : 'table';
+    setViewMode(target);
+  }
+
+  function renderCards(inputRows) {
+    if (!cardList) return;
+    if (!Array.isArray(inputRows) || !inputRows.length) {
+      cardList.innerHTML = '<div class="responsive-card-empty">No audit records found.</div>';
+      return;
+    }
+    cardList.innerHTML = inputRows.map((row) => (
+      '<article class="responsive-card-item">' +
+        `<div class="responsive-card-head"><h4>${escapeHtml(row.module || '-')}</h4><span class="pill">${escapeHtml(row.actionType || '-')}</span></div>` +
+        '<div class="responsive-card-meta">' +
+          `<span>When: ${escapeHtml(String(row.createdAt || '').replace('T', ' ').replace('Z', ''))}</span>` +
+          `<span>Field: ${escapeHtml(row.fieldName || '-')}</span>` +
+          `<span>Entity: ${buildEntityLink(row)}</span>` +
+          `<span>Actor: ${escapeHtml((row.actorName || '-') + (row.actorMobile ? ` (${row.actorMobile})` : ''))}</span>` +
+          `<span>Reason: ${escapeHtml(row.accessReason || '-')}</span>` +
+        '</div>' +
+      '</article>'
+    )).join('');
+  }
+
+  function renderRows(inputRows) {
+    rows = Array.isArray(inputRows) ? inputRows : [];
+    if (!rows.length) {
       tableBody.innerHTML = '<tr><td colspan="7">No audit records found for selected filters. Use Sensitive action in Students/Staff to generate entries.</td></tr>';
+      renderCards([]);
       return;
     }
     tableBody.innerHTML = rows.map((row) => (
@@ -112,6 +171,7 @@
       `<td>${escapeHtml(row.accessReason || '-')}</td>` +
       '</tr>'
     )).join('');
+    renderCards(rows);
   }
 
   async function loadInstitutions() {
@@ -132,6 +192,7 @@
     const institutionId = cleanText(institutionSelect.value);
     if (!institutionId) {
       tableBody.innerHTML = '<tr><td colspan="7">Select institution.</td></tr>';
+      renderCards([]);
       setStatus('Select institution to continue.', true);
       return;
     }
@@ -157,6 +218,7 @@
     if (!out.ok) {
       setStatus(out.error || 'Unable to load audit records', true);
       tableBody.innerHTML = '<tr><td colspan="7">Failed to load.</td></tr>';
+      renderCards([]);
       return;
     }
     renderRows(out.rows || []);
@@ -169,6 +231,15 @@
     page = 1;
     await loadRows();
   });
+  if (tableViewBtn) tableViewBtn.addEventListener('click', () => {
+    preferredResponsiveMode = 'table';
+    applyResponsiveViewMode();
+  });
+  if (cardViewBtn) cardViewBtn.addEventListener('click', () => {
+    preferredResponsiveMode = 'card';
+    applyResponsiveViewMode();
+  });
+  window.addEventListener('resize', applyResponsiveViewMode);
   prevBtn.addEventListener('click', async () => {
     if (page <= 1) return;
     page -= 1;
@@ -201,6 +272,7 @@
     try {
       await loadInstitutions();
       await loadRows();
+      applyResponsiveViewMode();
     } catch (err) {
       setStatus(String(err && err.message ? err.message : err || 'Failed to load audit'), true);
     }

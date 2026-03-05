@@ -102,6 +102,7 @@
 
   const institutionSelect = document.getElementById('campusInstitutionSelect');
   const tableBody = document.getElementById('campusesTableBody');
+  const tableWrap = tableBody ? tableBody.closest('.table-wrap') : null;
   const statusEl = document.getElementById('campusesStatus');
   const pageMetaEl = document.getElementById('campusesPageMeta');
   const searchInput = document.getElementById('campusSearchInput');
@@ -110,6 +111,20 @@
   const nextBtn = document.getElementById('campusNextBtn');
   const loadBtn = document.getElementById('loadCampusesBtn');
   const addBtn = document.getElementById('openCampusCreateBtn');
+  const viewSwitchWrap = document.createElement('div');
+  viewSwitchWrap.className = 'staff-view-switch responsive-view-switch';
+  viewSwitchWrap.innerHTML = '<button id="campusesTableViewBtn" type="button" class="pill active">Table View</button><button id="campusesCardViewBtn" type="button" class="pill">Card View</button>';
+  const cardWrap = document.createElement('article');
+  cardWrap.id = 'campusesCardWrap';
+  cardWrap.className = 'dash-card hidden';
+  cardWrap.innerHTML = '<div class="dash-card-head"><h3>Campuses</h3><span class="pill">Compact Cards</span></div><div id="campusesCardList" class="responsive-card-grid"></div>';
+  if (tableWrap && tableWrap.parentNode) {
+    tableWrap.parentNode.insertBefore(viewSwitchWrap, tableWrap);
+    tableWrap.parentNode.insertBefore(cardWrap, tableWrap.nextSibling);
+  }
+  const tableViewBtn = document.getElementById('campusesTableViewBtn');
+  const cardViewBtn = document.getElementById('campusesCardViewBtn');
+  const cardList = document.getElementById('campusesCardList');
 
   const modal = document.getElementById('campusModal');
   const modalTitle = document.getElementById('campusModalTitle');
@@ -162,6 +177,8 @@
   let academicYearOptions = [];
   let countryOptions = [];
   let stateOptions = [];
+  let campusesViewMode = 'table';
+  let preferredResponsiveMode = '';
   let canManage = false;
   let wizardStep = 1;
   let campusMap = null;
@@ -192,6 +209,51 @@
     pageMetaEl.textContent = pageText(total);
     prevBtn.disabled = page <= 1;
     nextBtn.disabled = page >= totalPages;
+  }
+
+  function setViewMode(nextMode) {
+    campusesViewMode = nextMode === 'card' ? 'card' : 'table';
+    if (tableWrap) tableWrap.classList.toggle('hidden', campusesViewMode !== 'table');
+    if (cardWrap) cardWrap.classList.toggle('hidden', campusesViewMode !== 'card');
+    if (tableViewBtn) tableViewBtn.classList.toggle('active', campusesViewMode === 'table');
+    if (cardViewBtn) cardViewBtn.classList.toggle('active', campusesViewMode === 'card');
+  }
+
+  function applyResponsiveViewMode() {
+    const isDesktop = window.innerWidth > 1100;
+    if (!isDesktop) {
+      setViewMode('card');
+      return;
+    }
+    const target = preferredResponsiveMode === 'card' ? 'card' : 'table';
+    setViewMode(target);
+  }
+
+  function renderCards() {
+    if (!cardList) return;
+    if (!rows.length) {
+      cardList.innerHTML = '<div class="responsive-card-empty">No campuses found.</div>';
+      return;
+    }
+    cardList.innerHTML = rows.map((row) => {
+      const toggleLabel = row.isActive ? 'Deactivate' : 'Activate';
+      const actionHtml = canManage
+        ? `<button type="button" class="pill responsive-card-btn campus-edit" data-id="${escapeHtml(row.campusId)}">Edit</button>
+           <button type="button" class="pill responsive-card-btn campus-toggle" data-id="${escapeHtml(row.campusId)}" data-active="${String(!row.isActive)}">${toggleLabel}</button>`
+        : `<button type="button" class="pill responsive-card-btn readonly-dither" disabled aria-disabled="true" title="View-only access. You cannot modify campuses.">Edit</button>
+           <button type="button" class="pill responsive-card-btn readonly-dither" disabled aria-disabled="true" title="View-only access. You cannot modify campuses.">${toggleLabel}</button>`;
+      return (
+        '<article class="responsive-card-item">' +
+          `<div class="responsive-card-head"><h4>${escapeHtml(row.name || '-')}</h4><span class="pill">${row.isActive ? 'Active' : 'Inactive'}</span></div>` +
+          '<div class="responsive-card-meta">' +
+            `<span>Code: ${escapeHtml(row.code || '-')}</span>` +
+            `<span>City: ${escapeHtml(row.city || '-')}</span>` +
+            `<span>Contact: ${escapeHtml(row.contactPhone || row.contactEmail || '-')}</span>` +
+          '</div>' +
+          `<div class="responsive-card-actions">${actionHtml}</div>` +
+        '</article>'
+      );
+    }).join('');
   }
 
   function selectedInstitutionId() {
@@ -708,6 +770,7 @@
     tableBody.innerHTML = '';
     if (!rows.length) {
       tableBody.innerHTML = '<tr><td colspan="6">No campuses found.</td></tr>';
+      renderCards();
       updatePager(total);
       return;
     }
@@ -732,6 +795,7 @@
       tableBody.appendChild(tr);
     });
 
+    renderCards();
     updatePager(total);
   }
 
@@ -1012,6 +1076,24 @@
     }
   });
 
+  if (cardList) {
+    cardList.addEventListener('click', async (event) => {
+      const target = event.target;
+      if (!(target instanceof HTMLElement)) return;
+      if (target.classList.contains('campus-edit')) {
+        const id = String(target.getAttribute('data-id') || '');
+        const row = rows.find((x) => String(x.campusId) === id);
+        if (row) await openModal(row);
+        return;
+      }
+      if (target.classList.contains('campus-toggle')) {
+        const id = String(target.getAttribute('data-id') || '');
+        const isActive = String(target.getAttribute('data-active') || 'false') === 'true';
+        await toggleCampus(id, isActive);
+      }
+    });
+  }
+
   loadBtn.addEventListener('click', async () => {
     page = 1;
     await loadCampuses();
@@ -1048,6 +1130,14 @@
 
   addBtn.addEventListener('click', () => {
     void openModal(null);
+  });
+  if (tableViewBtn) tableViewBtn.addEventListener('click', () => {
+    preferredResponsiveMode = 'table';
+    applyResponsiveViewMode();
+  });
+  if (cardViewBtn) cardViewBtn.addEventListener('click', () => {
+    preferredResponsiveMode = 'card';
+    applyResponsiveViewMode();
   });
   closeModalBtn.addEventListener('click', closeModal);
   saveBtn.addEventListener('click', saveCampus);
@@ -1123,6 +1213,7 @@
   modal.addEventListener('click', (event) => {
     if (event.target === modal) closeModal();
   });
+  window.addEventListener('resize', applyResponsiveViewMode);
 
   (async () => {
     await window.GGShell.boot();
@@ -1139,5 +1230,6 @@
       renderAcademicYearOptions();
       renderCourseOptions();
     }
+    applyResponsiveViewMode();
   })();
 })();

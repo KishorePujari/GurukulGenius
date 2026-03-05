@@ -100,6 +100,7 @@
   document.body.classList.add('institution-management-page');
 
   const tableBody = document.getElementById('institutionsTableBody');
+  const tableWrap = tableBody ? tableBody.closest('.table-wrap') : null;
   const statusEl = document.getElementById('institutionsStatus');
   const pageMetaEl = document.getElementById('institutionsPageMeta');
   const searchInput = document.getElementById('institutionSearchInput');
@@ -108,6 +109,20 @@
   const nextBtn = document.getElementById('institutionNextBtn');
   const loadBtn = document.getElementById('loadInstitutionsBtn');
   const addBtn = document.getElementById('openInstitutionCreateBtn');
+  const viewSwitchWrap = document.createElement('div');
+  viewSwitchWrap.className = 'staff-view-switch responsive-view-switch';
+  viewSwitchWrap.innerHTML = '<button id="institutionsTableViewBtn" type="button" class="pill active">Table View</button><button id="institutionsCardViewBtn" type="button" class="pill">Card View</button>';
+  const cardWrap = document.createElement('article');
+  cardWrap.id = 'institutionsCardWrap';
+  cardWrap.className = 'dash-card hidden';
+  cardWrap.innerHTML = '<div class="dash-card-head"><h3>Institutions</h3><span class="pill">Compact Cards</span></div><div id="institutionsCardList" class="responsive-card-grid"></div>';
+  if (tableWrap && tableWrap.parentNode) {
+    tableWrap.parentNode.insertBefore(viewSwitchWrap, tableWrap);
+    tableWrap.parentNode.insertBefore(cardWrap, tableWrap.nextSibling);
+  }
+  const tableViewBtn = document.getElementById('institutionsTableViewBtn');
+  const cardViewBtn = document.getElementById('institutionsCardViewBtn');
+  const cardList = document.getElementById('institutionsCardList');
 
   const modal = document.getElementById('institutionModal');
   const modalTitle = document.getElementById('institutionModalTitle');
@@ -157,6 +172,8 @@
   let totalPages = 1;
   let rows = [];
   let boardOptions = [];
+  let institutionsViewMode = 'table';
+  let preferredResponsiveMode = '';
   let canManage = false;
   let wizardStep = 1;
   const readOnlyReason = 'View-only access. You can view institutions but cannot add or modify.';
@@ -169,6 +186,15 @@
 
   function isCompanyRole() {
     return COMPANY_ROLES.has(String(window.GGShell.getRoleCode() || '').trim().toUpperCase());
+  }
+
+  function escapeHtml(value) {
+    return String(value || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
   }
 
   function setPageStatus(text, isError) {
@@ -274,6 +300,52 @@
 
   function pageText(total) {
     return `Page ${page} of ${Math.max(1, totalPages)} • ${total} record(s)`;
+  }
+
+  function setViewMode(nextMode) {
+    institutionsViewMode = nextMode === 'card' ? 'card' : 'table';
+    if (tableWrap) tableWrap.classList.toggle('hidden', institutionsViewMode !== 'table');
+    if (cardWrap) cardWrap.classList.toggle('hidden', institutionsViewMode !== 'card');
+    if (tableViewBtn) tableViewBtn.classList.toggle('active', institutionsViewMode === 'table');
+    if (cardViewBtn) cardViewBtn.classList.toggle('active', institutionsViewMode === 'card');
+  }
+
+  function applyResponsiveViewMode() {
+    const isDesktop = window.innerWidth > 1100;
+    if (!isDesktop) {
+      setViewMode('card');
+      return;
+    }
+    const target = preferredResponsiveMode === 'card' ? 'card' : 'table';
+    setViewMode(target);
+  }
+
+  function renderCards() {
+    if (!cardList) return;
+    if (!rows.length) {
+      cardList.innerHTML = '<div class="responsive-card-empty">No institutions found.</div>';
+      return;
+    }
+    cardList.innerHTML = rows.map((row) => {
+      const toggleLabel = row.isActive ? 'Deactivate' : 'Activate';
+      const actionHtml = canManage
+        ? `<button type="button" class="pill responsive-card-btn inst-edit" data-id="${escapeHtml(row.institutionId)}">Edit</button>
+           <button type="button" class="pill responsive-card-btn inst-toggle" data-id="${escapeHtml(row.institutionId)}" data-active="${String(!row.isActive)}">${toggleLabel}</button>`
+        : `<button type="button" class="pill responsive-card-btn readonly-dither" disabled aria-disabled="true" title="View-only access. You cannot modify institutions.">Edit</button>
+           <button type="button" class="pill responsive-card-btn readonly-dither" disabled aria-disabled="true" title="View-only access. You cannot modify institutions.">${toggleLabel}</button>`;
+      return (
+        '<article class="responsive-card-item">' +
+          `<div class="responsive-card-head"><h4>${escapeHtml(row.name || '-')}</h4><span class="pill">${row.isActive ? 'Active' : 'Inactive'}</span></div>` +
+          '<div class="responsive-card-meta">' +
+            `<span>Tenant: ${escapeHtml(row.code || '-')}</span>` +
+            `<span>Title: ${escapeHtml(row.title || '-')}</span>` +
+            `<span>Timezone: ${escapeHtml(row.timezone || '-')}</span>` +
+            `<span>Currency: ${escapeHtml(row.currencyCode || 'INR')}</span>` +
+          '</div>' +
+          `<div class="responsive-card-actions">${actionHtml}</div>` +
+        '</article>'
+      );
+    }).join('');
   }
 
   function updatePager(total) {
@@ -480,6 +552,7 @@
     tableBody.innerHTML = '';
     if (!rows.length) {
       tableBody.innerHTML = '<tr><td colspan="8">No institutions found.</td></tr>';
+      renderCards();
       updatePager(total);
       return;
     }
@@ -505,6 +578,7 @@
       tableBody.appendChild(tr);
     });
 
+    renderCards();
     updatePager(total);
   }
 
@@ -701,6 +775,24 @@
     }
   });
 
+  if (cardList) {
+    cardList.addEventListener('click', async (event) => {
+      const target = event.target;
+      if (!(target instanceof HTMLElement)) return;
+      if (target.classList.contains('inst-edit')) {
+        const id = String(target.getAttribute('data-id') || '');
+        const row = rows.find((x) => String(x.institutionId) === id);
+        if (row) openModal(row);
+        return;
+      }
+      if (target.classList.contains('inst-toggle')) {
+        const id = String(target.getAttribute('data-id') || '');
+        const isActive = String(target.getAttribute('data-active') || 'false') === 'true';
+        await toggleInstitution(id, isActive);
+      }
+    });
+  }
+
   loadBtn.addEventListener('click', async () => {
     page = 1;
     await loadInstitutions();
@@ -761,6 +853,14 @@
     setLogoPreview(String(logoUrlInput.value || ''));
   });
   if (uploadLogoBtn) uploadLogoBtn.addEventListener('click', uploadInstitutionLogo);
+  if (tableViewBtn) tableViewBtn.addEventListener('click', () => {
+    preferredResponsiveMode = 'table';
+    applyResponsiveViewMode();
+  });
+  if (cardViewBtn) cardViewBtn.addEventListener('click', () => {
+    preferredResponsiveMode = 'card';
+    applyResponsiveViewMode();
+  });
   saveBtn.addEventListener('click', saveInstitution);
   [codeInput, nameInput, titleInput, shortTitleInput, legalNameInput, taglineInput, logoUrlInput, faviconUrlInput, primaryColorInput, secondaryColorInput, accentColorInput, pdfWatermarkInput, themeJsonInput]
     .forEach((el) => bindValidationCleanup(el, 'input'));
@@ -774,6 +874,7 @@
   modal.addEventListener('click', (event) => {
     if (event.target === modal) closeModal();
   });
+  window.addEventListener('resize', applyResponsiveViewMode);
 
   (async () => {
     await window.GGShell.boot();
@@ -781,5 +882,6 @@
     moveWizardNavToFooter();
     await loadBoardOptions();
     await loadInstitutions();
+    applyResponsiveViewMode();
   })();
 })();

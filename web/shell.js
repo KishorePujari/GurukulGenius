@@ -2,6 +2,7 @@
   'use strict';
 
   const apiRoot = (window.GG_CONFIG && window.GG_CONFIG.API_V1_ROOT) || '/v1';
+  const ENABLE_UI_MODE_TOGGLE = true;
 
   const COMPANY_ROLES = new Set(['COMPANY_CEO', 'COMPANY_ASSOCIATE']);
   const SOFTWARE_ADMIN_ROLES = new Set(['COMPANY_CEO', 'COMPANY_ASSOCIATE']);
@@ -36,8 +37,18 @@
       group: 'Academics',
       items: [
         { key: 'students', href: './students.html', label: 'Students', icon: '<path d="M16 13c2 0 3.5-1.6 3.5-3.5S18 6 16 6s-3.5 1.6-3.5 3.5S14 13 16 13zm-8 0c2 0 3.5-1.6 3.5-3.5S10 6 8 6 4.5 7.6 4.5 9.5 6 13 8 13zm0 2c-2.8 0-5 1.7-5 3.8V21h10v-2.2C13 16.7 10.8 15 8 15zm8 0c-.9 0-1.8.2-2.5.5 1.2.8 2 2 2 3.3V21H21v-2.2c0-2.1-2.2-3.8-5-3.8z"/>' },
-        { key: 'class_sections', href: './class_sections.html', label: 'Class Sections', icon: '<path d="M4 5h16v4H4zm0 6h10v4H4zm0 6h16v4H4z"/>' },
-        { key: 'attendance', href: './attendance.html', label: 'Attendance', icon: '<path d="M7 2v2H5a2 2 0 0 0-2 2v13a3 3 0 0 0 3 3h12a3 3 0 0 0 3-3V6a2 2 0 0 0-2-2h-2V2h-2v2H9V2zm11 8H6v9a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1z"/>' },
+        {
+          key: 'attendance_suite',
+          label: 'Attendance',
+          icon: '<path d="M7 2v2H5a2 2 0 0 0-2 2v13a3 3 0 0 0 3 3h12a3 3 0 0 0 3-3V6a2 2 0 0 0-2-2h-2V2h-2v2H9V2zm11 8H6v9a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1z"/>',
+          children: [
+            { key: 'attendance_take', href: './attendance_take.html', label: 'Take Attendance', icon: '<path d="M9 2h6v2H9zM4 6h16v14H4zm3 3v2h10V9zm0 4v2h6v-2z"/>' },
+            { key: 'attendance_policy', href: './attendance_policy.html', label: 'Attendance Policy', icon: '<path d="M12 2a3 3 0 0 1 3 3v1.2a6.8 6.8 0 0 1 1.4.6l.9-.9a2 2 0 1 1 2.8 2.8l-.9.9a6.8 6.8 0 0 1 .6 1.4H21a2 2 0 1 1 0 4h-1.2a6.8 6.8 0 0 1-.6 1.4l.9.9a2 2 0 1 1-2.8 2.8l-.9-.9a6.8 6.8 0 0 1-1.4.6V21a3 3 0 1 1-6 0v-1.2a6.8 6.8 0 0 1-1.4-.6l-.9.9a2 2 0 1 1-2.8-2.8l.9-.9a6.8 6.8 0 0 1-.6-1.4H3a2 2 0 1 1 0-4h1.2a6.8 6.8 0 0 1 .6-1.4l-.9-.9a2 2 0 1 1 2.8-2.8l.9.9a6.8 6.8 0 0 1 1.4-.6V5a3 3 0 0 1 3-3zm0 7a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"/>' },
+            { key: 'attendance_compliance', href: './attendance_compliance.html', label: 'Attendance Compliance', icon: '<path d="M4 19h16v2H4zM6 17V9h2v8zm5 0V5h2v12zm5 0v-6h2v6z"/>' },
+            { key: 'attendance_leaves', href: './attendance_leaves.html', label: 'Student Leave Requests', icon: '<path d="M12 2 3 7v5c0 5.2 3.4 9.9 9 11 5.6-1.1 9-5.8 9-11V7zm-1 6h2v5h-2zm0 6h2v2h-2z"/>' },
+            { key: 'attendance_parent', href: './attendance_parent.html', label: 'Parent Attendance', icon: '<path d="M12 12a5 5 0 1 0-5-5 5 5 0 0 0 5 5zm0 2c-4.3 0-8 2.1-8 4.5V21h16v-2.5c0-2.4-3.7-4.5-8-4.5z"/>' }
+          ]
+        },
         { key: 'timetable_exams', href: './timetable_exams.html', label: 'Timetable & Exams', icon: '<path d="M4 19h16v2H4zM6 17V9h2v8zm5 0V5h2v12zm5 0v-6h2v6z"/>' }
       ]
     },
@@ -59,8 +70,8 @@
           label: 'Payroll',
           icon: '<path d="M3 6a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v12a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3zm3 1v10h12V7zm2 2h8v2H8zm0 4h5v2H8z"/>',
           children: [
-            { key: 'salary_settings', href: './salary_settings.html', label: 'Salary Settings' },
-            { key: 'payroll_processing', href: './payroll_processing.html', label: 'Payroll Processing' }
+            { key: 'salary_settings', href: './salary_settings.html', label: 'Salary Settings', icon: '<path d="M5 8h14v8H5zM4 6h16v2H4zm0 10h16v2H4z"/>' },
+            { key: 'payroll_processing', href: './payroll_processing.html', label: 'Payroll Processing', icon: '<path d="M5 4h14v16H5zm3 4h8v2H8zm0 4h8v2H8z"/>' }
           ]
         }
       ]
@@ -79,14 +90,16 @@
           key: 'access_control',
           label: 'Access Control',
           icon: '<path d="M12 2 4 6v6c0 5.2 3.4 9.9 8 11 4.6-1.1 8-5.8 8-11V6zm0 3.1L18 7.2V12c0 4.2-2.6 8.1-6 9.2-3.4-1.1-6-5-6-9.2V7.2zM11 10h2v6h-2zm0 7h2v2h-2z"/>',
-          roleClass: 'admin-access-only',
+          roleClass: 'institution-capability-only',
           children: [
-            { key: 'company_config', href: './company_config.html', label: 'Software Capabilities', roleClass: 'company-admin-only', id: 'navCompanyConfigBtn' },
-            { key: 'institution_config', href: './institution_config.html', label: 'Institution Overrides', roleClass: 'institution-capability-only', id: 'navInstitutionConfigBtn' },
-            { key: 'rbac_matrix', href: './rbac_matrix.html', label: 'Role Access (RBAC)', roleClass: 'admin-access-only' },
-            { key: 'user_access_overrides', href: './user_access_overrides.html', label: 'User Overrides', roleClass: 'admin-access-only' },
-            { key: 'access_audit', href: './access_audit.html', label: 'Access Audit', roleClass: 'admin-access-only' },
-            { key: 'access_debug', href: './access_debug.html', label: 'Access Debug', roleClass: 'admin-access-only' }
+            { key: 'company_config', href: './company_config.html', label: 'Software Capabilities', roleClass: 'company-admin-only', id: 'navCompanyConfigBtn', icon: '<path d="M12 2a3 3 0 0 1 3 3v1.2a6.8 6.8 0 0 1 1.4.6l.9-.9a2 2 0 1 1 2.8 2.8l-.9.9a6.8 6.8 0 0 1 .6 1.4H21a2 2 0 1 1 0 4h-1.2a6.8 6.8 0 0 1-.6 1.4l.9.9a2 2 0 1 1-2.8 2.8l-.9-.9a6.8 6.8 0 0 1-1.4.6V21a3 3 0 0 1-6 0v-1.2a6.8 6.8 0 0 1-1.4-.6l-.9.9a2 2 0 1 1-2.8-2.8l.9-.9a6.8 6.8 0 0 1-.6-1.4H3a2 2 0 1 1 0-4h1.2a6.8 6.8 0 0 1 .6-1.4l-.9-.9a2 2 0 1 1 2.8-2.8l.9.9a6.8 6.8 0 0 1 1.4-.6V5a3 3 0 0 1 3-3zm0 7a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"/>' },
+            { key: 'class_assignment_roles_software', href: './class_assignment_roles_software.html', label: 'Class Roles (Software)', roleClass: 'company-admin-only', icon: '<path d="M4 4h16v4H4zm0 6h10v10H4zm12 0h4v10h-4z"/>' },
+            { key: 'institution_config', href: './institution_config.html', label: 'Institution Overrides', roleClass: 'institution-capability-only', id: 'navInstitutionConfigBtn', icon: '<path d="M4 4h16v16H4zm3 3v10h10V7zm2 2h6v2H9zm0 4h4v2H9z"/>' },
+            { key: 'class_assignment_roles_institution', href: './class_assignment_roles_institution.html', label: 'Class Roles (Institution)', roleClass: 'institution-capability-only', icon: '<path d="M3 6h18v3H3zm0 5h18v9H3zm4 2h4v2H7zm6 0h4v2h-4z"/>' },
+            { key: 'rbac_matrix', href: './rbac_matrix.html', label: 'Role Access (RBAC)', roleClass: 'admin-access-only', icon: '<path d="M12 2 4 6v6c0 5.2 3.4 9.9 8 11 4.6-1.1 8-5.8 8-11V6zm-1 6h2v6h-2zm0 7h2v2h-2z"/>' },
+            { key: 'user_access_overrides', href: './user_access_overrides.html', label: 'User Overrides', roleClass: 'admin-access-only', icon: '<path d="M12 4a4 4 0 1 1-4 4 4 4 0 0 1 4-4zm-7 14c0-3.3 3.1-5 7-5s7 1.7 7 5v2H5z"/>' },
+            { key: 'access_audit', href: './access_audit.html', label: 'Access Audit', roleClass: 'admin-access-only', icon: '<path d="M12 3a9 9 0 1 0 9 9 9 9 0 0 0-9-9zm1 5v5.2l3.2 1.9-1 1.7-4.2-2.5V8z"/>' },
+            { key: 'access_debug', href: './access_debug.html', label: 'Access Debug', roleClass: 'admin-access-only', icon: '<path d="M7 3h10v3h3v15H4V6h3zm1 5v2h8V8zm0 4v2h8v-2z"/>' }
           ]
         },
         {
@@ -95,16 +108,16 @@
           icon: '<path d="M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v3H4zm0 5h16v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2zm3 2v2h4v-2zm0 3v2h7v-2z"/>',
           roleClass: 'admin-access-only',
           children: [
-            { key: 'boards_master', href: './boards_master.html', label: 'Boards', roleClass: 'admin-access-only' },
-            { key: 'countries_master', href: './countries_master.html', label: 'Countries', roleClass: 'company-admin-only' },
-            { key: 'states_master', href: './states_master.html', label: 'States', roleClass: 'company-admin-only' },
-            { key: 'courses_master', href: './courses_master.html', label: 'Courses', roleClass: 'admin-access-only' },
-            { key: 'academic_years_master', href: './academic_years_master.html', label: 'Academic Years', roleClass: 'admin-access-only' },
-            { key: 'subjects_master', href: './subjects_master.html', label: 'Subjects', roleClass: 'admin-access-only' },
-            { key: 'qualifications_master', href: './qualifications_master.html', label: 'Qualifications', roleClass: 'admin-access-only' },
-            { key: 'departments_master', href: './departments_master.html', label: 'Departments', roleClass: 'company-admin-only' },
-            { key: 'designations_master', href: './designations_master.html', label: 'Designations', roleClass: 'company-admin-only' },
-            { key: 'roles_master', href: './roles_master.html', label: 'Roles', roleClass: 'company-admin-only' }
+            { key: 'boards_master', href: './boards_master.html', label: 'Boards', roleClass: 'admin-access-only', icon: '<path d="M4 5h16v3H4zm0 5h16v9H4zm3 2v5h2v-5zm4 0v5h2v-5z"/>' },
+            { key: 'countries_master', href: './countries_master.html', label: 'Countries', roleClass: 'company-admin-only', icon: '<path d="M12 3a9 9 0 1 0 9 9 9 9 0 0 0-9-9zm-1 2.1v3.2a14 14 0 0 1-3.7-.8A7 7 0 0 1 11 5.1zm2 13.8v-3.3a14 14 0 0 1 3.8.8A7 7 0 0 1 13 18.9z"/>' },
+            { key: 'states_master', href: './states_master.html', label: 'States', roleClass: 'company-admin-only', icon: '<path d="M5 5h14v14H5zm3 3h8v2H8zm0 4h6v2H8z"/>' },
+            { key: 'courses_master', href: './courses_master.html', label: 'Courses', roleClass: 'admin-access-only', icon: '<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15.5a2.5 2.5 0 0 0-2.5-2.5H6.5A2.5 2.5 0 0 0 4 18.5zm2.5-.5A.5.5 0 0 0 6 5.5V16a3.9 3.9 0 0 1 1.5-.3H18V5z"/>' },
+            { key: 'academic_years_master', href: './academic_years_master.html', label: 'Academic Years', roleClass: 'admin-access-only', icon: '<path d="M7 2v2H5a2 2 0 0 0-2 2v13a3 3 0 0 0 3 3h12a3 3 0 0 0 3-3V6a2 2 0 0 0-2-2h-2V2h-2v2H9V2zm11 8H6v9a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1z"/>' },
+            { key: 'subjects_master', href: './subjects_master.html', label: 'Subjects', roleClass: 'admin-access-only', icon: '<path d="M4 6h16v12H4zm2 2v8h12V8zm2 2h8v2H8z"/>' },
+            { key: 'qualifications_master', href: './qualifications_master.html', label: 'Qualifications', roleClass: 'admin-access-only', icon: '<path d="m12 3 9 5-9 5-9-5zm-6 7.5 6 3.3 6-3.3V14l-6 3.3L6 14z"/>' },
+            { key: 'departments_master', href: './departments_master.html', label: 'Departments', roleClass: 'company-admin-only', icon: '<path d="M4 4h7v7H4zm9 0h7v7h-7zM4 13h7v7H4zm9 0h7v7h-7z"/>' },
+            { key: 'designations_master', href: './designations_master.html', label: 'Designations', roleClass: 'company-admin-only', icon: '<path d="M12 2a5 5 0 0 1 5 5v2h1a2 2 0 0 1 2 2v9H4v-9a2 2 0 0 1 2-2h1V7a5 5 0 0 1 5-5zm-3 7h6V7a3 3 0 1 0-6 0z"/>' },
+            { key: 'roles_master', href: './roles_master.html', label: 'Roles', roleClass: 'company-admin-only', icon: '<path d="M12 2 4 6v6c0 5.2 3.4 9.9 8 11 4.6-1.1 8-5.8 8-11V6zm-1 7h2v5h-2zm0 6h2v2h-2z"/>' }
           ]
         },
         { key: 'institution_management', href: './institution_management.html', label: 'Institution Mgmt', roleClass: 'company-admin-only', icon: '<path d="M4 4h16v16H4zm3 3v2h10V7zm0 4v2h10v-2zm0 4v2h6v-2z"/>' },
@@ -123,6 +136,7 @@
       profileSelect: document.getElementById('profileSelect'),
       refreshContextBtn: document.getElementById('refreshContextBtn'),
       themeToggleBtn: document.getElementById('themeToggleBtn'),
+      uiModeToggleBtn: document.getElementById('uiModeToggleBtn'),
       logoutBtn: document.getElementById('logoutBtn'),
       sidebarLogoImg: document.getElementById('sidebarLogoImg'),
       sidebarBrandName: document.getElementById('sidebarBrandName'),
@@ -156,6 +170,7 @@
     navOpen: false,
     navSections: {},
     theme: 'light',
+    uiMode: 'accessible',
     activeProfile: null,
     profiles: [],
     bound: false
@@ -232,7 +247,10 @@
             if (child.roleClass) classes.push(child.roleClass);
             if (child.key === activeNavKey) classes.push('active');
             const idAttr = child.id ? ` id="${child.id}"` : '';
-            return `<a${idAttr} href="${child.href}" class="${classes.join(' ')}" title="${child.label}" data-parent-key="${parentKey}"><span class="sub-dot"></span><span class="nav-label">${child.label}</span></a>`;
+            const childIcon = child.icon
+              ? `<span class="sub-ico">${iconSvg(child.icon)}</span>`
+              : '<span class="sub-dot" aria-hidden="true"></span>';
+            return `<a${idAttr} href="${child.href}" class="${classes.join(' ')}" title="${child.label}" data-parent-key="${parentKey}">${childIcon}<span class="nav-label">${child.label}</span></a>`;
           }).join('');
 
           return `
@@ -297,9 +315,10 @@
       const addBtnHtml = hasAdd
         ? `<button id="${opts.addBtnId}" type="button" class="pill cta-create-inst"><span class="cta-create-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M11 5h2v14h-2zM5 11h14v2H5z"/></svg></span><span>${opts.addBtnLabel}</span><span class="cta-create-sheen" aria-hidden="true"></span></button>`
         : '';
+      const topActionsHtml = addBtnHtml ? `<div class="dash-card-head table-actions-head">${addBtnHtml}</div>` : '';
       return `
         <article class="dash-card">
-          <div class="dash-card-head"><h3>${opts.heading}</h3>${addBtnHtml}</div>
+          ${topActionsHtml}
           <div class="admin-filters">${opts.filtersHtml}</div>
           <p id="${opts.pageMetaId}" class="msg"></p>
           <div class="table-wrap"><table class="entity-table"><thead>${opts.tableHeadHtml}</thead><tbody id="${opts.tableBodyId}"></tbody></table></div>
@@ -323,6 +342,12 @@
 
   function mountPage(options) {
     const title = String(options?.title || 'Dashboard');
+    const safeTitle = title
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
     const activeNav = String(options?.activeNav || 'dashboard');
     const contentHtml = String(options?.contentHtml || '');
     const includeContextPanel = false;
@@ -344,6 +369,7 @@
           <div class="dash-top-actions" role="toolbar" aria-label="Page actions">
             <select id="profileSelect" class="profile-combo hidden" aria-label="Switch role or kid profile"></select>
             <button id="refreshContextBtn" type="button" class="icon-action" title="Refresh"><svg viewBox="0 0 24 24"><path d="M12 5a7 7 0 1 1-6.4 9.8h2.2A5 5 0 1 0 12 7h-1.7l2.7-2.7L15.7 7z"/></svg><span>Refresh</span></button>
+            ${ENABLE_UI_MODE_TOGGLE ? '<button id="uiModeToggleBtn" type="button" class="icon-action" title="Visual mode"><svg viewBox="0 0 24 24"><path d="M12 3 4 7v5c0 5.2 3.4 9.9 8 11 4.6-1.1 8-5.8 8-11V7zm0 2.2L18 8v4c0 3.8-2.2 7.3-6 8.7-3.8-1.4-6-4.9-6-8.7V8z"/></svg><span>Neo</span></button>' : ''}
             <button id="themeToggleBtn" type="button" class="icon-action" title="Theme"><svg viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a1 1 0 0 1 .9 1.5 7 7 0 0 0 7.4 10.1 1 1 0 0 1 1.5.8z"/></svg><span>Dark</span></button>
             <button id="logoutBtn" type="button" class="icon-action" title="Logout"><svg viewBox="0 0 24 24"><path d="M10 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5v-2H5V6h5zm6.6 3.4L15.2 8.8 17.4 11H8v2h9.4l-2.2 2.2 1.4 1.4L21.2 12z"/></svg><span>Logout</span></button>
             <button id="userAvatarBtn" class="user-avatar" type="button" aria-label="User profile"><img src="./assets/brand/logo-mark-64.png" alt="User profile" /></button>
@@ -351,6 +377,7 @@
         </div>
 
         <section class="dash-main">
+          <div class="dash-topbar"><h1 class="dash-top-title">${safeTitle}</h1></div>
           <section class="dash-grid" style="grid-template-columns:1fr;">
             ${contentHtml}
             ${includeContextPanel ? '<section id="contextPanel" class="dash-card context-panel"><div class="dash-card-head"><h3>Active Context</h3><span class="pill">Live</span></div><div id="activeContextCard" class="context-card"></div></section>' : '<div id="activeContextCard" class="hidden"></div>'}
@@ -360,8 +387,9 @@
       </main>
       <div class="powered-footer">Engineered by <a href="${(window.GG_CONFIG && window.GG_CONFIG.BRAND_PRODUCT_URL) || '#'}" target="_blank" rel="noopener noreferrer">Gurukul Genius</a> • <a href="${(window.GG_CONFIG && window.GG_CONFIG.BRAND_COMPANY_URL) || '#'}" target="_blank" rel="noopener noreferrer">EverVictus</a></div>
       <div id="botNudge" class="bot-nudge hidden" role="status" aria-live="polite">
-        <span>Need help? Try GURU Assistant</span>
-        <button id="botNudgeTryBtn" type="button">Try GURU</button>
+        <span>Need help? Try</span>
+        <button id="botNudgeTryBtn" type="button">Guru</button>
+        <span>Assistant</span>
         <button id="botNudgeCloseBtn" type="button" aria-label="Dismiss">×</button>
       </div>
       <button id="botLauncher" class="bot-launcher" type="button" aria-label="Open Guru Bot">
@@ -383,6 +411,32 @@
     `;
 
     collectElements();
+    applyPageTitleInFirstCard(title, activeNav);
+  }
+
+  function applyPageTitleInFirstCard(title, activeNav) {
+    if (String(activeNav || '') === 'dashboard') return;
+    const safeTitle = String(title || '').trim();
+    if (!safeTitle) return;
+    const grid = document.querySelector('.dash-main .dash-grid');
+    if (!(grid instanceof HTMLElement)) return;
+    const firstCard = grid.querySelector(':scope > .dash-card');
+    if (!(firstCard instanceof HTMLElement)) return;
+
+    let head = firstCard.querySelector(':scope > .dash-card-head');
+    if (!(head instanceof HTMLElement)) {
+      head = document.createElement('div');
+      head.className = 'dash-card-head';
+      firstCard.insertBefore(head, firstCard.firstChild);
+    }
+    head.classList.add('page-title-actions-head');
+
+    let titleNode = head.querySelector(':scope > h3');
+    if (!(titleNode instanceof HTMLElement)) {
+      titleNode = document.createElement('h3');
+      head.insertBefore(titleNode, head.firstChild);
+    }
+    titleNode.textContent = safeTitle;
   }
 
   function setMessage(msg, isError) {
@@ -433,6 +487,34 @@
     } catch (_err) {
       // ignore
     }
+  }
+
+  function setUiMode(nextMode) {
+    state.uiMode = nextMode === 'neo' ? 'neo' : 'accessible';
+    document.body.setAttribute('data-ui-mode', state.uiMode);
+    if (el.uiModeToggleBtn) {
+      const nextLabel = state.uiMode === 'neo' ? 'A11y' : 'Neo';
+      const label = el.uiModeToggleBtn.querySelector('span');
+      if (label) label.textContent = nextLabel;
+      el.uiModeToggleBtn.title = state.uiMode === 'neo'
+        ? 'Switch to accessibility mode'
+        : 'Switch to neomorphism mode';
+    }
+    try {
+      localStorage.setItem('gg_ui_mode', state.uiMode);
+    } catch (_err) {
+      // ignore
+    }
+  }
+
+  function readUiModePreference() {
+    try {
+      const stored = String(localStorage.getItem('gg_ui_mode') || '').toLowerCase();
+      if (stored === 'neo' || stored === 'accessible') return stored;
+    } catch (_err) {
+      // ignore
+    }
+    return 'accessible';
   }
 
   function readThemePreference() {
@@ -491,9 +573,24 @@
       '--gg-icon-active',
       '--gg-icon-active-bg',
       '--gg-icon-active-border',
-      '--gg-icon-sub-dot'
+      '--gg-icon-sub-dot',
+      '--gg-brand-primary',
+      '--gg-brand-secondary',
+      '--gg-brand-accent',
+      '--gg-brand-primary-rgb',
+      '--gg-brand-secondary-rgb',
+      '--gg-brand-accent-rgb'
     ];
     keys.forEach((key) => document.body.style.removeProperty(key));
+  }
+
+  function hexToRgbTuple(input) {
+    const value = String(input || '').trim().replace('#', '');
+    if (!/^[0-9a-fA-F]{6}$/.test(value)) return '';
+    const r = parseInt(value.slice(0, 2), 16);
+    const g = parseInt(value.slice(2, 4), 16);
+    const b = parseInt(value.slice(4, 6), 16);
+    return `${r}, ${g}, ${b}`;
   }
 
   function applyBranding(activeProfile) {
@@ -540,6 +637,9 @@
     const bgColor = hexToRgba(activeColor, 0.08) || '#f8fbff';
     const hoverBg = hexToRgba(activeColor, 0.14) || '#eef6ff';
     const activeBg = hexToRgba(activeColor, 0.18) || '#e9f0ff';
+    const activeRgb = hexToRgbTuple(activeColor) || '31, 103, 255';
+    const secondaryRgb = hexToRgbTuple(dotColor) || activeRgb;
+    const accentRgb = hexToRgbTuple(defaultColor) || activeRgb;
 
     document.body.style.setProperty('--gg-icon-default', defaultColor);
     document.body.style.setProperty('--gg-icon-muted', dotColor);
@@ -550,6 +650,12 @@
     document.body.style.setProperty('--gg-icon-active-bg', activeBg);
     document.body.style.setProperty('--gg-icon-active-border', borderColor);
     document.body.style.setProperty('--gg-icon-sub-dot', dotColor);
+    document.body.style.setProperty('--gg-brand-primary', activeColor);
+    document.body.style.setProperty('--gg-brand-secondary', dotColor);
+    document.body.style.setProperty('--gg-brand-accent', defaultColor);
+    document.body.style.setProperty('--gg-brand-primary-rgb', activeRgb);
+    document.body.style.setProperty('--gg-brand-secondary-rgb', secondaryRgb);
+    document.body.style.setProperty('--gg-brand-accent-rgb', accentRgb);
   }
 
   function applyRoleGatedNav() {
@@ -626,6 +732,15 @@
 
     const auth = JSON.parse(authRaw);
     state.sessionToken = String(auth.token || '').trim();
+    try {
+      const lastNudgeToken = String(sessionStorage.getItem('gg_bot_nudge_token') || '').trim();
+      if (state.sessionToken && lastNudgeToken !== state.sessionToken) {
+        sessionStorage.setItem('gg_bot_nudge_token', state.sessionToken);
+        sessionStorage.removeItem('gg_bot_nudge_seen');
+      }
+    } catch (_err) {
+      // ignore
+    }
     if (!state.sessionToken) {
       goToLogin('unauthorized');
       return;
@@ -686,7 +801,10 @@
 
   function botRouteFromText(input) {
     const q = String(input || '').toLowerCase();
-    if (q.includes('attendance')) return './attendance.html';
+    if (q.includes('attendance policy')) return './attendance_policy.html';
+    if (q.includes('attendance compliance')) return './attendance_compliance.html';
+    if (q.includes('attendance leave')) return './attendance_leaves.html';
+    if (q.includes('attendance') || q.includes('class attendance')) return './attendance_take.html';
     if (q.includes('fee')) return './fees_collections.html';
     if (q.includes('timetable') || q.includes('exam')) return './timetable_exams.html';
     if (q.includes('student')) return './students.html';
@@ -732,7 +850,7 @@
 
   function handleBotQuestion(text) {
     const q = String(text || '').toLowerCase();
-    if (q.includes('attendance')) return { reply: 'Attendance module is available under Academics > Attendance.', actions: [{ label: 'Open Attendance', route: './attendance.html' }] };
+    if (q.includes('attendance')) return { reply: 'Attendance is split into policy, marking, compliance and parent summary screens.', actions: [{ label: 'Take Attendance', route: './attendance_take.html' }, { label: 'Attendance Compliance', route: './attendance_compliance.html' }] };
     if (q.includes('fee')) return { reply: 'Fees overview is under Finance > Fees.', actions: [{ label: 'Open Fees', route: './fees_collections.html' }] };
     if (q.includes('transport')) return { reply: 'Transport alerts and routes are under Operations > Transport.', actions: [{ label: 'Open Transport', route: './transport.html' }] };
     if (q.includes('profile') || q.includes('role')) return { reply: 'Use the profile combo in the top-right strip to switch role/profile.', actions: [{ label: 'Open Personal Settings', route: './personal_settings.html' }] };
@@ -864,6 +982,56 @@
     });
   }
 
+  function setupTableControls(options) {
+    const tableWrap = options && options.tableWrap ? options.tableWrap : null;
+    if (!tableWrap || !(tableWrap instanceof HTMLElement)) return null;
+    const card = tableWrap.closest('.dash-card');
+    if (!(card instanceof HTMLElement)) return null;
+    const pageMeta = options && options.pageMeta instanceof HTMLElement ? options.pageMeta : null;
+    const pageSize = options && options.pageSize instanceof HTMLElement ? options.pageSize : null;
+    const prevBtn = options && options.prevBtn instanceof HTMLElement ? options.prevBtn : null;
+    const nextBtn = options && options.nextBtn instanceof HTMLElement ? options.nextBtn : null;
+    const viewSwitch = options && options.viewSwitch instanceof HTMLElement ? options.viewSwitch : null;
+
+    let bar = card.querySelector('.table-control-bar');
+    if (!(bar instanceof HTMLElement)) {
+      bar = document.createElement('div');
+      bar.className = 'table-control-bar';
+      const meta = document.createElement('div');
+      meta.className = 'table-control-meta';
+      const actions = document.createElement('div');
+      actions.className = 'table-control-actions';
+      bar.appendChild(meta);
+      bar.appendChild(actions);
+      card.insertBefore(bar, tableWrap);
+    }
+    const metaWrap = bar.querySelector('.table-control-meta');
+    const actionsWrap = bar.querySelector('.table-control-actions');
+    if (!(metaWrap instanceof HTMLElement) || !(actionsWrap instanceof HTMLElement)) return bar;
+
+    if (pageMeta) {
+      pageMeta.classList.add('table-meta');
+      metaWrap.appendChild(pageMeta);
+    }
+
+    if (viewSwitch) {
+      viewSwitch.classList.add('table-control-view');
+      actionsWrap.appendChild(viewSwitch);
+    }
+
+    let pager = actionsWrap.querySelector('.table-control-pager');
+    if (!(pager instanceof HTMLElement)) {
+      pager = document.createElement('div');
+      pager.className = 'table-control-pager';
+      actionsWrap.appendChild(pager);
+    }
+
+    if (pageSize) pager.appendChild(pageSize);
+    if (prevBtn) pager.appendChild(prevBtn);
+    if (nextBtn) pager.appendChild(nextBtn);
+    return bar;
+  }
+
   function initResponsiveWizardTabs() {
     document.querySelectorAll('.wizard-steps-tabs').forEach((container) => {
       if (!(container instanceof HTMLElement)) return;
@@ -896,6 +1064,11 @@
     el.botPanel?.classList.remove('hidden');
     el.botLauncher?.classList.remove('bot-pulse');
     el.botNudge?.classList.add('hidden');
+    try {
+      sessionStorage.setItem('gg_bot_nudge_seen', '1');
+    } catch (_err) {
+      // ignore
+    }
     if (!el.botMessages?.children.length) {
       addBotMessage('Hi, I am GURU Assistant. Ask me about attendance, fees, timetable, staff, transport or notifications.', 'bot');
       addBotMessage('Quick help shortcuts:', 'bot', botRoleQuickReplies().map((item) => ({ label: item, route: botRouteFromText(item) })));
@@ -903,6 +1076,12 @@
   }
 
   function showBotAttentionNudge() {
+    try {
+      if (sessionStorage.getItem('gg_bot_nudge_seen') === '1') return;
+      sessionStorage.setItem('gg_bot_nudge_seen', '1');
+    } catch (_err) {
+      // ignore
+    }
     el.botLauncher?.classList.add('bot-pulse');
     el.botNudge?.classList.remove('hidden');
   }
@@ -935,6 +1114,12 @@
     if (el.themeToggleBtn) {
       el.themeToggleBtn.addEventListener('click', () => {
         setTheme(state.theme === 'dark' ? 'light' : 'dark');
+      });
+    }
+
+    if (el.uiModeToggleBtn) {
+      el.uiModeToggleBtn.addEventListener('click', () => {
+        setUiMode(state.uiMode === 'neo' ? 'accessible' : 'neo');
       });
     }
 
@@ -996,6 +1181,11 @@
       el.botNudgeCloseBtn.addEventListener('click', () => {
         el.botNudge?.classList.add('hidden');
         el.botLauncher?.classList.remove('bot-pulse');
+        try {
+          sessionStorage.setItem('gg_bot_nudge_seen', '1');
+        } catch (_err) {
+          // ignore
+        }
       });
     }
     if (el.botForm && el.botInput) {
@@ -1029,6 +1219,7 @@
   async function boot() {
     collectElements();
     setTheme(readThemePreference());
+    setUiMode(readUiModePreference());
     state.navSections = readNavSections();
     try {
       setNavPinned(localStorage.getItem('gg_nav_pinned') === '1');
@@ -1069,6 +1260,9 @@
     roleLabel,
     policyModes: POLICY_MODES,
     applyReadOnlyState,
-    denyIfReadOnly
+    denyIfReadOnly,
+    setupTableControls
+    ,
+    setUiMode
   };
 })();

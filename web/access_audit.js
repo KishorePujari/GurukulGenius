@@ -46,11 +46,19 @@
   const cardWrap = document.createElement('article');
   cardWrap.id = 'auditCardWrap';
   cardWrap.className = 'dash-card hidden';
-  cardWrap.innerHTML = '<div class="dash-card-head"><h3>Sensitive Access Audit</h3><span class="pill">Compact Cards</span></div><div id="auditCardList" class="responsive-card-grid"></div>';
+  cardWrap.innerHTML = '<div id="auditCardList" class="responsive-card-grid"></div>';
   if (tableCard && tableCard.parentNode) {
     tableCard.parentNode.insertBefore(viewSwitchWrap, tableCard.nextSibling);
     tableCard.parentNode.insertBefore(cardWrap, viewSwitchWrap.nextSibling);
   }
+  window.GGShell.setupTableControls({
+    tableWrap,
+    pageMeta: pageMetaEl,
+    pageSize: pageSizeInput,
+    prevBtn,
+    nextBtn,
+    viewSwitch: viewSwitchWrap
+  });
   const tableViewBtn = document.getElementById('auditTableViewBtn');
   const cardViewBtn = document.getElementById('auditCardViewBtn');
   const cardList = document.getElementById('auditCardList');

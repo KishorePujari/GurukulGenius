@@ -19,6 +19,8 @@ import { botRouter } from './routes/bot.js';
 import { hr_staffRouter } from './routes/hr-staff.js';
 import { sync_telemetryRouter } from './routes/sync-telemetry.js';
 import { transportRouter } from './routes/transport.js';
+import { templatesRouter } from './routes/templates.js';
+import { recipientPreferencesRouter } from './routes/recipient-preferences.js';
 
 const app = express();
 app.use(
@@ -43,12 +45,18 @@ app.use('/v1/fees', feesRouter);
 app.use('/v1/institution', institutionRouter);
 app.use('/v1/masters', mastersRouter);
 app.use('/v1/notifications', notificationsRouter);
+app.use('/api/notifications', notificationsRouter);
+app.use('/v1/api/notifications', notificationsRouter);
 app.use('/v1/support', supportRouter);
 app.use('/v1/security', securityRouter);
 app.use('/v1/bot', botRouter);
 app.use('/v1/hr-staff', hr_staffRouter);
 app.use('/v1/sync-telemetry', sync_telemetryRouter);
 app.use('/v1/transport', transportRouter);
+app.use('/api/templates', templatesRouter);
+app.use('/api/recipient_preferences', recipientPreferencesRouter);
+app.use('/v1/api/templates', templatesRouter);
+app.use('/v1/api/recipient_preferences', recipientPreferencesRouter);
 
 app.use('/v1', (_req, res) => {
   res.status(404).json({ ok: false, error: 'API route not found' });

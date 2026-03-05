@@ -340,6 +340,7 @@
   let canManage = false;
   let rows = [];
   let viewMode = 'table';
+  let preferredResponsiveMode = '';
   let lazyImageObserver = null;
   let selectedDetailStaffId = '';
   const urlParams = new URLSearchParams(window.location.search || '');
@@ -722,6 +723,17 @@
     if (galleryViewBtn) galleryViewBtn.classList.toggle('active', viewMode === 'gallery');
     if (viewMode === 'gallery') enableLazyImages(galleryGrid);
     else disconnectLazyObserver();
+  }
+
+  function applyResponsiveViewMode() {
+    const isDesktop = window.innerWidth > 1100;
+    if (!isDesktop) {
+      setViewMode('gallery');
+      return;
+    }
+    const target = preferredResponsiveMode === 'gallery' ? 'gallery' : 'table';
+    if (viewMode === target) return;
+    setViewMode(target);
   }
 
   function setWizardStep(nextStep) {
@@ -1893,8 +1905,14 @@
     await loadRows();
   });
   addBtn.addEventListener('click', openCreate);
-  if (tableViewBtn) tableViewBtn.addEventListener('click', () => setViewMode('table'));
-  if (galleryViewBtn) galleryViewBtn.addEventListener('click', () => setViewMode('gallery'));
+  if (tableViewBtn) tableViewBtn.addEventListener('click', () => {
+    preferredResponsiveMode = 'table';
+    applyResponsiveViewMode();
+  });
+  if (galleryViewBtn) galleryViewBtn.addEventListener('click', () => {
+    preferredResponsiveMode = 'gallery';
+    applyResponsiveViewMode();
+  });
   if (detailCloseBtn) detailCloseBtn.addEventListener('click', closeDetailModal);
   if (detailEditBtn) {
     detailEditBtn.addEventListener('click', () => {
@@ -1982,11 +2000,12 @@
   }
   staffIfscLookupBtn.addEventListener('click', lookupIfscNow);
   staffBankIfscInput.addEventListener('blur', lookupIfscNow);
+  window.addEventListener('resize', applyResponsiveViewMode);
 
   (async function boot() {
     await window.GGShell.boot();
     ensureModalFooterControls();
-    setViewMode('table');
+    applyResponsiveViewMode();
     bindValidationClear();
     pageSize = Number(pageSizeSelect.value || 10);
     applyRequiredMarkers();

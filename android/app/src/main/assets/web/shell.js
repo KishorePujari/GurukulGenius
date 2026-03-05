@@ -2,6 +2,7 @@
   'use strict';
 
   const apiRoot = (window.GG_CONFIG && window.GG_CONFIG.API_V1_ROOT) || '/v1';
+  const ENABLE_UI_MODE_TOGGLE = true;
 
   const COMPANY_ROLES = new Set(['COMPANY_CEO', 'COMPANY_ASSOCIATE']);
   const SOFTWARE_ADMIN_ROLES = new Set(['COMPANY_CEO', 'COMPANY_ASSOCIATE']);
@@ -36,6 +37,7 @@
       group: 'Academics',
       items: [
         { key: 'students', href: './students.html', label: 'Students', icon: '<path d="M16 13c2 0 3.5-1.6 3.5-3.5S18 6 16 6s-3.5 1.6-3.5 3.5S14 13 16 13zm-8 0c2 0 3.5-1.6 3.5-3.5S10 6 8 6 4.5 7.6 4.5 9.5 6 13 8 13zm0 2c-2.8 0-5 1.7-5 3.8V21h10v-2.2C13 16.7 10.8 15 8 15zm8 0c-.9 0-1.8.2-2.5.5 1.2.8 2 2 2 3.3V21H21v-2.2c0-2.1-2.2-3.8-5-3.8z"/>' },
+        { key: 'class_sections', href: './class_sections.html', label: 'Class Sections', icon: '<path d="M4 5h16v4H4zm0 6h10v4H4zm0 6h16v4H4z"/>' },
         { key: 'attendance', href: './attendance.html', label: 'Attendance', icon: '<path d="M7 2v2H5a2 2 0 0 0-2 2v13a3 3 0 0 0 3 3h12a3 3 0 0 0 3-3V6a2 2 0 0 0-2-2h-2V2h-2v2H9V2zm11 8H6v9a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1z"/>' },
         { key: 'timetable_exams', href: './timetable_exams.html', label: 'Timetable & Exams', icon: '<path d="M4 19h16v2H4zM6 17V9h2v8zm5 0V5h2v12zm5 0v-6h2v6z"/>' }
       ]
@@ -122,6 +124,7 @@
       profileSelect: document.getElementById('profileSelect'),
       refreshContextBtn: document.getElementById('refreshContextBtn'),
       themeToggleBtn: document.getElementById('themeToggleBtn'),
+      uiModeToggleBtn: document.getElementById('uiModeToggleBtn'),
       logoutBtn: document.getElementById('logoutBtn'),
       sidebarLogoImg: document.getElementById('sidebarLogoImg'),
       sidebarBrandName: document.getElementById('sidebarBrandName'),
@@ -155,6 +158,7 @@
     navOpen: false,
     navSections: {},
     theme: 'light',
+    uiMode: 'accessible',
     activeProfile: null,
     profiles: [],
     bound: false
@@ -312,7 +316,7 @@
         <div id="${opts.id}" class="admin-modal hidden">
           <section class="admin-modal-card dash-card">
             <div class="dash-card-head"><h3 id="${opts.titleId}">${opts.title}</h3></div>
-            ${opts.bodyHtml}
+            <div class="admin-modal-body">${opts.bodyHtml}</div>
             <div class="admin-actions">${actionsHtml}</div>
           </section>
         </div>
@@ -343,6 +347,7 @@
           <div class="dash-top-actions" role="toolbar" aria-label="Page actions">
             <select id="profileSelect" class="profile-combo hidden" aria-label="Switch role or kid profile"></select>
             <button id="refreshContextBtn" type="button" class="icon-action" title="Refresh"><svg viewBox="0 0 24 24"><path d="M12 5a7 7 0 1 1-6.4 9.8h2.2A5 5 0 1 0 12 7h-1.7l2.7-2.7L15.7 7z"/></svg><span>Refresh</span></button>
+            ${ENABLE_UI_MODE_TOGGLE ? '<button id="uiModeToggleBtn" type="button" class="icon-action" title="Visual mode"><svg viewBox="0 0 24 24"><path d="M12 3 4 7v5c0 5.2 3.4 9.9 8 11 4.6-1.1 8-5.8 8-11V7zm0 2.2L18 8v4c0 3.8-2.2 7.3-6 8.7-3.8-1.4-6-4.9-6-8.7V8z"/></svg><span>Neo</span></button>' : ''}
             <button id="themeToggleBtn" type="button" class="icon-action" title="Theme"><svg viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a1 1 0 0 1 .9 1.5 7 7 0 0 0 7.4 10.1 1 1 0 0 1 1.5.8z"/></svg><span>Dark</span></button>
             <button id="logoutBtn" type="button" class="icon-action" title="Logout"><svg viewBox="0 0 24 24"><path d="M10 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5v-2H5V6h5zm6.6 3.4L15.2 8.8 17.4 11H8v2h9.4l-2.2 2.2 1.4 1.4L21.2 12z"/></svg><span>Logout</span></button>
             <button id="userAvatarBtn" class="user-avatar" type="button" aria-label="User profile"><img src="./assets/brand/logo-mark-64.png" alt="User profile" /></button>
@@ -432,6 +437,34 @@
     } catch (_err) {
       // ignore
     }
+  }
+
+  function setUiMode(nextMode) {
+    state.uiMode = nextMode === 'neo' ? 'neo' : 'accessible';
+    document.body.setAttribute('data-ui-mode', state.uiMode);
+    if (el.uiModeToggleBtn) {
+      const nextLabel = state.uiMode === 'neo' ? 'A11y' : 'Neo';
+      const label = el.uiModeToggleBtn.querySelector('span');
+      if (label) label.textContent = nextLabel;
+      el.uiModeToggleBtn.title = state.uiMode === 'neo'
+        ? 'Switch to accessibility mode'
+        : 'Switch to neomorphism mode';
+    }
+    try {
+      localStorage.setItem('gg_ui_mode', state.uiMode);
+    } catch (_err) {
+      // ignore
+    }
+  }
+
+  function readUiModePreference() {
+    try {
+      const stored = String(localStorage.getItem('gg_ui_mode') || '').toLowerCase();
+      if (stored === 'neo' || stored === 'accessible') return stored;
+    } catch (_err) {
+      // ignore
+    }
+    return 'accessible';
   }
 
   function readThemePreference() {
@@ -852,6 +885,45 @@
     target.dispatchEvent(new Event('change', { bubbles: true }));
   }
 
+  function centerActiveWizardTab(container, smooth) {
+    if (!container) return;
+    const active = container.querySelector('.wizard-step-tab.active, .wizard-step-btn.active, .wizard-step-tab[aria-selected="true"], .wizard-step-btn[aria-selected="true"]');
+    if (!(active instanceof HTMLElement)) return;
+    active.scrollIntoView({
+      behavior: smooth ? 'smooth' : 'auto',
+      inline: 'center',
+      block: 'nearest'
+    });
+  }
+
+  function initResponsiveWizardTabs() {
+    document.querySelectorAll('.wizard-steps-tabs').forEach((container) => {
+      if (!(container instanceof HTMLElement)) return;
+      if (container.dataset.wizardInit === '1') {
+        centerActiveWizardTab(container, false);
+        return;
+      }
+      container.dataset.wizardInit = '1';
+      const modalCard = container.closest('.admin-modal-card');
+      if (modalCard instanceof HTMLElement) modalCard.classList.add('wizard-modal-card');
+      container.addEventListener('click', (event) => {
+        const target = event.target;
+        if (!(target instanceof HTMLElement)) return;
+        const btn = target.closest('.wizard-step-btn, .wizard-step-tab');
+        if (!(btn instanceof HTMLElement)) return;
+        setTimeout(() => centerActiveWizardTab(container, true), 0);
+      });
+      const observer = new MutationObserver(() => centerActiveWizardTab(container, false));
+      observer.observe(container, {
+        subtree: true,
+        childList: true,
+        attributes: true,
+        attributeFilter: ['class', 'aria-selected']
+      });
+      centerActiveWizardTab(container, false);
+    });
+  }
+
   function openBot() {
     el.botPanel?.classList.remove('hidden');
     el.botLauncher?.classList.remove('bot-pulse');
@@ -895,6 +967,12 @@
     if (el.themeToggleBtn) {
       el.themeToggleBtn.addEventListener('click', () => {
         setTheme(state.theme === 'dark' ? 'light' : 'dark');
+      });
+    }
+
+    if (el.uiModeToggleBtn) {
+      el.uiModeToggleBtn.addEventListener('click', () => {
+        setUiMode(state.uiMode === 'neo' ? 'accessible' : 'neo');
       });
     }
 
@@ -989,6 +1067,7 @@
   async function boot() {
     collectElements();
     setTheme(readThemePreference());
+    setUiMode(readUiModePreference());
     state.navSections = readNavSections();
     try {
       setNavPinned(localStorage.getItem('gg_nav_pinned') === '1');
@@ -1004,6 +1083,7 @@
     try {
       await loadContext();
       showBotAttentionNudge();
+      initResponsiveWizardTabs();
     } finally {
       setBusy(false);
     }
@@ -1029,5 +1109,7 @@
     policyModes: POLICY_MODES,
     applyReadOnlyState,
     denyIfReadOnly
+    ,
+    setUiMode
   };
 })();

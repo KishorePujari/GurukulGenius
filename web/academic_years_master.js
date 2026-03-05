@@ -151,7 +151,7 @@
     }
 
     if (institutionSelect) institutionSelect.closest('label')?.classList.remove('hidden');
-    const params = new URLSearchParams({ token: window.GGShell.getSessionToken(), page: '1', pageSize: '100' });
+    const params = new URLSearchParams({ token: window.GGShell.getSessionToken(), page: '1', pageSize: '100', isActive: 'true' });
     const out = await window.GGShell.getJson(window.GGShell.api('/institution/institutions?' + params.toString()));
     if (!out.ok) {
       setStatus(out.error || 'Failed to load institutions', true);

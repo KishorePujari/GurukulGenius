@@ -29,7 +29,8 @@ function resolveToken(req: { headers: Record<string, unknown>; query: Record<str
 const institutionListQuerySchema = z.object({
   page: z.coerce.number().int().min(1).optional(),
   pageSize: z.coerce.number().int().min(1).max(100).optional(),
-  search: z.string().optional()
+  search: z.string().optional(),
+  isActive: z.enum(['true', 'false']).optional()
 });
 
 institutionRouter.get('/institutions', async (req, res) => {
@@ -39,7 +40,13 @@ institutionRouter.get('/institutions', async (req, res) => {
   const parsed = institutionListQuerySchema.safeParse(req.query);
   if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid query params' });
 
-  const out = await listInstitutions({ token, ...parsed.data });
+  const out = await listInstitutions({
+    token,
+    page: parsed.data.page,
+    pageSize: parsed.data.pageSize,
+    search: parsed.data.search,
+    isActive: parsed.data.isActive === undefined ? undefined : parsed.data.isActive === 'true'
+  });
   if (!out.ok) {
     const status = out.error.includes('allowed') ? 403 : 401;
     return res.status(status).json(out);

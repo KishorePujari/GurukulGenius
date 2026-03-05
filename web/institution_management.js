@@ -8,16 +8,16 @@
     activeNav: 'institution_management',
     includeContextPanel: false,
     contentHtml:
-      window.GGShell.templates.adminTableCard({
-        heading: 'Institutions',
-        addBtnId: 'openInstitutionCreateBtn',
-        addBtnLabel: 'Add Institution',
-        filtersHtml: '<input id="institutionSearchInput" placeholder="Search tenant/name/title/timezone" /><select id="institutionPageSizeInput"><option value="10" selected>10</option><option value="20">20</option><option value="50">50</option></select><button id="loadInstitutionsBtn" type="button" class="pill">Load</button><button id="institutionPrevBtn" type="button" class="pill">Prev</button><button id="institutionNextBtn" type="button" class="pill">Next</button>',
-        pageMetaId: 'institutionsPageMeta',
-        tableHeadHtml: '<tr><th>Tenant ID</th><th>Institution Name</th><th>Title</th><th>Short Title</th><th>Timezone</th><th>Currency</th><th>Active</th><th>Actions</th></tr>',
-        tableBodyId: 'institutionsTableBody',
-        statusId: 'institutionsStatus'
-      }) +
+      '<article class="dash-card">' +
+        '<div class="dash-card-head table-actions-head page-title-actions-head">' +
+          '<h3>Institution Management</h3>' +
+          '<button id="openInstitutionCreateBtn" type="button" class="pill cta-create-inst"><span class="cta-create-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M11 5h2v14h-2zM5 11h14v2H5z"/></svg></span><span>Add Institution</span><span class="cta-create-sheen" aria-hidden="true"></span></button>' +
+        '</div>' +
+        '<div class="admin-filters"><input id="institutionSearchInput" placeholder="Search tenant/name/title/timezone" /><select id="institutionPageSizeInput"><option value="10" selected>10</option><option value="20">20</option><option value="50">50</option></select><button id="loadInstitutionsBtn" type="button" class="pill">Load</button><button id="institutionPrevBtn" type="button" class="pill">Prev</button><button id="institutionNextBtn" type="button" class="pill">Next</button></div>' +
+        '<p id="institutionsPageMeta" class="msg"></p>' +
+        '<div class="table-wrap"><table class="entity-table"><thead><tr><th>Tenant ID</th><th>Institution Name</th><th>Title</th><th>Short Title</th><th>Timezone</th><th>Currency</th><th>Active</th><th>Actions</th></tr></thead><tbody id="institutionsTableBody"></tbody></table></div>' +
+        '<p id="institutionsStatus" class="msg"></p>' +
+      '</article>' +
       window.GGShell.templates.adminModal({
         id: 'institutionModal',
         titleId: 'institutionModalTitle',
@@ -73,6 +73,7 @@
               '<label>Primary Color<div class="color-input-row"><input id="instPrimaryColorInput" value="#2B9348" /><input id="instPrimaryColorPicker" type="color" value="#2b9348" aria-label="Pick primary color" /></div></label>' +
               '<label>Secondary Color<div class="color-input-row"><input id="instSecondaryColorInput" value="#55A630" /><input id="instSecondaryColorPicker" type="color" value="#55a630" aria-label="Pick secondary color" /></div></label>' +
               '<label>Accent Color<div class="color-input-row"><input id="instAccentColorInput" value="#1A2C17" /><input id="instAccentColorPicker" type="color" value="#1a2c17" aria-label="Pick accent color" /></div></label>' +
+              '<label>Theme Preset<select id="instThemePresetInput"><option value="CUSTOM">Custom</option><option value="GURUKUL_BLUE">Gurukul Blue</option><option value="OCEAN_BLUE">Ocean Blue</option><option value="ROYAL_NAVY">Royal Navy</option><option value="SKY_CYAN">Sky Cyan</option><option value="GOLD_NAVY">Gold + Navy</option></select></label>' +
               '<label>Theme JSON<textarea id="instThemeJsonInput" rows="4" class="code-textarea">{}</textarea></label>' +
             '</div>' +
             '<div class="context-meta">Theme JSON is optional. Leave as {} to use default theme.</div>' +
@@ -115,11 +116,19 @@
   const cardWrap = document.createElement('article');
   cardWrap.id = 'institutionsCardWrap';
   cardWrap.className = 'dash-card hidden';
-  cardWrap.innerHTML = '<div class="dash-card-head"><h3>Institutions</h3><span class="pill">Compact Cards</span></div><div id="institutionsCardList" class="responsive-card-grid"></div>';
+  cardWrap.innerHTML = '<div id="institutionsCardList" class="responsive-card-grid"></div>';
   if (tableWrap && tableWrap.parentNode) {
     tableWrap.parentNode.insertBefore(viewSwitchWrap, tableWrap);
     tableWrap.parentNode.insertBefore(cardWrap, tableWrap.nextSibling);
   }
+  window.GGShell.setupTableControls({
+    tableWrap,
+    pageMeta: pageMetaEl,
+    pageSize: pageSizeSelect,
+    prevBtn,
+    nextBtn,
+    viewSwitch: viewSwitchWrap
+  });
   const tableViewBtn = document.getElementById('institutionsTableViewBtn');
   const cardViewBtn = document.getElementById('institutionsCardViewBtn');
   const cardList = document.getElementById('institutionsCardList');
@@ -156,6 +165,7 @@
   const primaryColorInput = document.getElementById('instPrimaryColorInput');
   const secondaryColorInput = document.getElementById('instSecondaryColorInput');
   const accentColorInput = document.getElementById('instAccentColorInput');
+  const themePresetInput = document.getElementById('instThemePresetInput');
   const defaultLanguageInput = document.getElementById('instDefaultLanguageInput');
   const timezoneInput = document.getElementById('instTimezoneInput');
   const currencyCodeInput = document.getElementById('instCurrencyCodeInput');
@@ -183,6 +193,14 @@
   const LANGUAGE_CODES = new Set(['en', 'hi', 'kn', 'ta', 'te']);
   const TIMEZONES = new Set(['Asia/Kolkata', 'Asia/Dubai', 'Asia/Singapore', 'Europe/London', 'America/New_York', 'UTC']);
   const CURRENCIES = new Set(['INR', 'USD', 'EUR', 'GBP', 'AED']);
+  const THEME_PRESET_MAP = {
+    CUSTOM: null,
+    GURUKUL_BLUE: { primary: '#2563EB', secondary: '#0EA5E9', accent: '#1E3A8A' },
+    OCEAN_BLUE: { primary: '#0077B6', secondary: '#00B4D8', accent: '#023E8A' },
+    ROYAL_NAVY: { primary: '#1D4ED8', secondary: '#2563EB', accent: '#0F172A' },
+    SKY_CYAN: { primary: '#3B82F6', secondary: '#06B6D4', accent: '#1D4ED8' },
+    GOLD_NAVY: { primary: '#1E3A8A', secondary: '#1D4ED8', accent: '#D4AF37' }
+  };
 
   function isCompanyRole() {
     return COMPANY_ROLES.has(String(window.GGShell.getRoleCode() || '').trim().toUpperCase());
@@ -372,7 +390,9 @@
     primaryColorInput.value = isEdit ? String(row.primaryColor || '#2B9348') : '#2B9348';
     secondaryColorInput.value = isEdit ? String(row.secondaryColor || '#55A630') : '#55A630';
     accentColorInput.value = isEdit ? String(row.accentColor || '#1A2C17') : '#1A2C17';
-    themeJsonInput.value = isEdit ? JSON.stringify(row.themeJson || {}, null, 2) : '{}';
+    const sourceThemeJson = isEdit ? (row.themeJson || {}) : {};
+    const parsedThemeJson = sourceThemeJson && typeof sourceThemeJson === 'object' && !Array.isArray(sourceThemeJson) ? sourceThemeJson : {};
+    themeJsonInput.value = JSON.stringify(parsedThemeJson, null, 2);
     pdfWatermarkInput.value = isEdit ? String(row.pdfWatermarkText || '') : '';
     defaultLanguageInput.value = isEdit ? String(row.defaultLanguage || 'en') : 'en';
     timezoneInput.value = isEdit ? String(row.timezone || 'Asia/Kolkata') : 'Asia/Kolkata';
@@ -385,6 +405,13 @@
     primaryColorPicker.value = String(primaryColorInput.value || '#2B9348');
     secondaryColorPicker.value = String(secondaryColorInput.value || '#55A630');
     accentColorPicker.value = String(accentColorInput.value || '#1A2C17');
+    const presetFromThemeJson = String((parsedThemeJson && parsedThemeJson._themePreset) || '').trim().toUpperCase();
+    if (presetFromThemeJson && THEME_PRESET_MAP[presetFromThemeJson]) {
+      applyThemePreset(presetFromThemeJson, false);
+    } else {
+      inferPresetFromColors();
+      setThemeJsonPreset(themePresetInput ? themePresetInput.value : 'CUSTOM');
+    }
     if (logoFileInput) logoFileInput.value = '';
     setLogoPreview(logoUrlInput.value);
     clearValidationUI();
@@ -397,6 +424,52 @@
     modal.classList.add('hidden');
     setModalStatus('', false);
     if (logoFileInput) logoFileInput.value = '';
+  }
+
+  function parseThemeJsonSafe(raw) {
+    try {
+      const parsed = JSON.parse(String(raw || '{}').trim() || '{}');
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+    } catch (_err) {
+      return {};
+    }
+  }
+
+  function setThemeJsonPreset(presetCode) {
+    if (!themeJsonInput) return;
+    const current = parseThemeJsonSafe(themeJsonInput.value);
+    if (presetCode && presetCode !== 'CUSTOM') current._themePreset = presetCode;
+    else delete current._themePreset;
+    themeJsonInput.value = JSON.stringify(current, null, 2);
+  }
+
+  function applyThemePreset(presetCode, fromUser) {
+    const code = String(presetCode || 'CUSTOM').trim().toUpperCase();
+    const preset = THEME_PRESET_MAP[code] || null;
+    if (!preset) {
+      if (themePresetInput) themePresetInput.value = 'CUSTOM';
+      if (fromUser) setThemeJsonPreset('CUSTOM');
+      return;
+    }
+    primaryColorInput.value = preset.primary;
+    secondaryColorInput.value = preset.secondary;
+    accentColorInput.value = preset.accent;
+    primaryColorPicker.value = preset.primary.toLowerCase();
+    secondaryColorPicker.value = preset.secondary.toLowerCase();
+    accentColorPicker.value = preset.accent.toLowerCase();
+    if (themePresetInput) themePresetInput.value = code;
+    if (fromUser) setThemeJsonPreset(code);
+  }
+
+  function inferPresetFromColors() {
+    const p = String(primaryColorInput.value || '').trim().toUpperCase();
+    const s = String(secondaryColorInput.value || '').trim().toUpperCase();
+    const a = String(accentColorInput.value || '').trim().toUpperCase();
+    const match = Object.entries(THEME_PRESET_MAP).find(([key, val]) => {
+      if (!val || key === 'CUSTOM') return false;
+      return val.primary === p && val.secondary === s && val.accent === a;
+    });
+    if (themePresetInput) themePresetInput.value = match ? match[0] : 'CUSTOM';
   }
 
   function setWizardStep(nextStep) {
@@ -711,6 +784,11 @@
       return setModalStatus(step2Validation.message, true);
     }
     const themeJson = JSON.parse(String(themeJsonInput.value || '{}').trim() || '{}');
+    if (themePresetInput && String(themePresetInput.value || '').trim().toUpperCase() !== 'CUSTOM') {
+      themeJson._themePreset = String(themePresetInput.value || '').trim().toUpperCase();
+    } else {
+      delete themeJson._themePreset;
+    }
 
     const payload = {
       token: window.GGShell.getSessionToken(),
@@ -865,12 +943,37 @@
   [codeInput, nameInput, titleInput, shortTitleInput, legalNameInput, taglineInput, logoUrlInput, faviconUrlInput, primaryColorInput, secondaryColorInput, accentColorInput, pdfWatermarkInput, themeJsonInput]
     .forEach((el) => bindValidationCleanup(el, 'input'));
   [defaultLanguageInput, timezoneInput, currencyCodeInput].forEach((el) => bindValidationCleanup(el, 'change'));
-  primaryColorPicker.addEventListener('input', () => { primaryColorInput.value = String(primaryColorPicker.value || '').toUpperCase(); });
-  secondaryColorPicker.addEventListener('input', () => { secondaryColorInput.value = String(secondaryColorPicker.value || '').toUpperCase(); });
-  accentColorPicker.addEventListener('input', () => { accentColorInput.value = String(accentColorPicker.value || '').toUpperCase(); });
-  primaryColorInput.addEventListener('change', () => { if (/^#[0-9A-Fa-f]{6}$/.test(String(primaryColorInput.value || '').trim())) primaryColorPicker.value = String(primaryColorInput.value).toLowerCase(); });
-  secondaryColorInput.addEventListener('change', () => { if (/^#[0-9A-Fa-f]{6}$/.test(String(secondaryColorInput.value || '').trim())) secondaryColorPicker.value = String(secondaryColorInput.value).toLowerCase(); });
-  accentColorInput.addEventListener('change', () => { if (/^#[0-9A-Fa-f]{6}$/.test(String(accentColorInput.value || '').trim())) accentColorPicker.value = String(accentColorInput.value).toLowerCase(); });
+  primaryColorPicker.addEventListener('input', () => {
+    primaryColorInput.value = String(primaryColorPicker.value || '').toUpperCase();
+    inferPresetFromColors();
+    setThemeJsonPreset(themePresetInput ? themePresetInput.value : 'CUSTOM');
+  });
+  secondaryColorPicker.addEventListener('input', () => {
+    secondaryColorInput.value = String(secondaryColorPicker.value || '').toUpperCase();
+    inferPresetFromColors();
+    setThemeJsonPreset(themePresetInput ? themePresetInput.value : 'CUSTOM');
+  });
+  accentColorPicker.addEventListener('input', () => {
+    accentColorInput.value = String(accentColorPicker.value || '').toUpperCase();
+    inferPresetFromColors();
+    setThemeJsonPreset(themePresetInput ? themePresetInput.value : 'CUSTOM');
+  });
+  primaryColorInput.addEventListener('change', () => {
+    if (/^#[0-9A-Fa-f]{6}$/.test(String(primaryColorInput.value || '').trim())) primaryColorPicker.value = String(primaryColorInput.value).toLowerCase();
+    inferPresetFromColors();
+    setThemeJsonPreset(themePresetInput ? themePresetInput.value : 'CUSTOM');
+  });
+  secondaryColorInput.addEventListener('change', () => {
+    if (/^#[0-9A-Fa-f]{6}$/.test(String(secondaryColorInput.value || '').trim())) secondaryColorPicker.value = String(secondaryColorInput.value).toLowerCase();
+    inferPresetFromColors();
+    setThemeJsonPreset(themePresetInput ? themePresetInput.value : 'CUSTOM');
+  });
+  accentColorInput.addEventListener('change', () => {
+    if (/^#[0-9A-Fa-f]{6}$/.test(String(accentColorInput.value || '').trim())) accentColorPicker.value = String(accentColorInput.value).toLowerCase();
+    inferPresetFromColors();
+    setThemeJsonPreset(themePresetInput ? themePresetInput.value : 'CUSTOM');
+  });
+  if (themePresetInput) themePresetInput.addEventListener('change', () => applyThemePreset(themePresetInput.value, true));
   modal.addEventListener('click', (event) => {
     if (event.target === modal) closeModal();
   });
