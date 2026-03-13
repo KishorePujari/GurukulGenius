@@ -226,6 +226,16 @@
     modalStatusEl.style.color = isError ? '#b42318' : '';
   }
 
+  function clearModalErrors() {
+    if (window.GGShell.clearFieldErrors && modal) window.GGShell.clearFieldErrors(modal);
+  }
+
+  function applyModalApiErrors(out) {
+    if (window.GGShell.applyFieldErrors && modal && out && Array.isArray(out.errors)) {
+      window.GGShell.applyFieldErrors(modal, out.errors);
+    }
+  }
+
   function isValidLogoValue(value) {
     const clean = String(value || '').trim();
     if (!clean) return true;
@@ -415,6 +425,7 @@
     if (logoFileInput) logoFileInput.value = '';
     setLogoPreview(logoUrlInput.value);
     clearValidationUI();
+    clearModalErrors();
     setModalStatus('', false);
     setWizardStep(1);
     modal.classList.remove('hidden');
@@ -422,6 +433,7 @@
 
   function closeModal() {
     modal.classList.add('hidden');
+    clearModalErrors();
     setModalStatus('', false);
     if (logoFileInput) logoFileInput.value = '';
   }
@@ -773,6 +785,7 @@
   async function saveInstitution() {
     if (window.GGShell.denyIfReadOnly(!canManage, (msg) => setModalStatus(msg, true), readOnlyReason)) return;
     clearValidationUI();
+    clearModalErrors();
     const step1Validation = validateStep1();
     if (!step1Validation.ok) {
       setWizardStep(1);
@@ -815,7 +828,10 @@
 
     setModalStatus('Saving institution...');
     const out = await window.GGShell.postJson(window.GGShell.api('/institution/institutions/upsert'), payload);
-    if (!out.ok) return setModalStatus(out.error || 'Failed to save institution', true);
+    if (!out.ok) {
+      applyModalApiErrors(out);
+      return setModalStatus(out.error || 'Failed to save institution', true);
+    }
 
     closeModal();
     setPageStatus('Institution saved.');

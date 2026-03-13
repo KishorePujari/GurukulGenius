@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import { sendBadRequest, sendZodValidationError } from '../utils/http-errors.js';
 import { getRecipientPreferences, upsertRecipientPreferences } from '../services/notification-center-service.js';
 
 export const recipientPreferencesRouter = Router();
@@ -21,7 +22,7 @@ const upsertSchema = z.object({
 
 recipientPreferencesRouter.post('/', async (req, res) => {
   const parsed = upsertSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid request payload' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
   const out = await upsertRecipientPreferences(parsed.data);
   if (!out.ok) {
     const status = out.error.includes('Not allowed') ? 403 : 400;
@@ -37,7 +38,7 @@ const listSchema = z.object({
 
 recipientPreferencesRouter.get('/:userId', async (req, res) => {
   const parsed = listSchema.safeParse(req.query);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid query params' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'query');
   const out = await getRecipientPreferences({
     token: parsed.data.token,
     institutionId: parsed.data.institutionId,

@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import { sendBadRequest, sendZodValidationError } from '../utils/http-errors.js';
 import { requireModuleAccess } from './_authz.js';
 import { resolveFeatureFlag, resolveTenantAccessFromToken } from '../services/tenant-access-service.js';
 import {
@@ -398,10 +399,10 @@ async function enforceCapability(input: {
 
 hr_staffRouter.get('/lookups', async (req, res) => {
   const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
-  if (!token) return res.status(400).json({ ok: false, error: 'Token is required' });
+  if (!token) return sendBadRequest(res, 'Token is required', 'token');
 
   const parsed = lookupsQuerySchema.safeParse(req.query);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid query params' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'query');
   const capability = await enforceCapability({
     token,
     featureCode: 'STAFF_MANAGEMENT',
@@ -419,10 +420,10 @@ hr_staffRouter.get('/lookups', async (req, res) => {
 
 hr_staffRouter.get('/staff', async (req, res) => {
   const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
-  if (!token) return res.status(400).json({ ok: false, error: 'Token is required' });
+  if (!token) return sendBadRequest(res, 'Token is required', 'token');
 
   const parsed = listQuerySchema.safeParse(req.query);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid query params' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'query');
   const capability = await enforceCapability({
     token,
     featureCode: 'STAFF_MANAGEMENT',
@@ -450,9 +451,9 @@ hr_staffRouter.get('/staff', async (req, res) => {
 
 hr_staffRouter.get('/staff/sensitive', async (req, res) => {
   const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
-  if (!token) return res.status(400).json({ ok: false, error: 'Token is required' });
+  if (!token) return sendBadRequest(res, 'Token is required', 'token');
   const parsed = sensitiveQuerySchema.safeParse(req.query);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid query params' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'query');
   const capability = await enforceCapability({
     token,
     featureCode: 'STAFF_MANAGEMENT',
@@ -471,9 +472,9 @@ hr_staffRouter.get('/staff/sensitive', async (req, res) => {
 
 hr_staffRouter.get('/staff/workflow', async (req, res) => {
   const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
-  if (!token) return res.status(400).json({ ok: false, error: 'Token is required' });
+  if (!token) return sendBadRequest(res, 'Token is required', 'token');
   const parsed = workflowQuerySchema.safeParse(req.query);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid query params' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'query');
   const capability = await enforceCapability({
     token,
     featureCode: 'STAFF_MANAGEMENT',
@@ -491,7 +492,7 @@ hr_staffRouter.get('/staff/workflow', async (req, res) => {
 
 hr_staffRouter.post('/staff/workflow/qualification/upsert', async (req, res) => {
   const parsed = qualificationUpsertSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid request payload' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
   const capability = await enforceCapability({
     token: parsed.data.token,
     featureCode: 'STAFF_MANAGEMENT',
@@ -505,7 +506,7 @@ hr_staffRouter.post('/staff/workflow/qualification/upsert', async (req, res) => 
 
 hr_staffRouter.patch('/staff/workflow/qualification/deactivate', async (req, res) => {
   const parsed = qualificationDeactivateSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid request payload' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
   const capability = await enforceCapability({
     token: parsed.data.token,
     featureCode: 'STAFF_MANAGEMENT',
@@ -519,7 +520,7 @@ hr_staffRouter.patch('/staff/workflow/qualification/deactivate', async (req, res
 
 hr_staffRouter.post('/staff/workflow/experience/upsert', async (req, res) => {
   const parsed = experienceUpsertSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid request payload' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
   const capability = await enforceCapability({
     token: parsed.data.token,
     featureCode: 'STAFF_MANAGEMENT',
@@ -533,7 +534,7 @@ hr_staffRouter.post('/staff/workflow/experience/upsert', async (req, res) => {
 
 hr_staffRouter.patch('/staff/workflow/experience/deactivate', async (req, res) => {
   const parsed = experienceDeactivateSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid request payload' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
   const capability = await enforceCapability({
     token: parsed.data.token,
     featureCode: 'STAFF_MANAGEMENT',
@@ -547,7 +548,7 @@ hr_staffRouter.patch('/staff/workflow/experience/deactivate', async (req, res) =
 
 hr_staffRouter.post('/staff/workflow/attendance/upsert', async (req, res) => {
   const parsed = attendanceUpsertSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid request payload' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
   const capability = await enforceCapability({
     token: parsed.data.token,
     featureCode: 'STAFF_MANAGEMENT',
@@ -561,7 +562,7 @@ hr_staffRouter.post('/staff/workflow/attendance/upsert', async (req, res) => {
 
 hr_staffRouter.post('/staff/workflow/leave/upsert', async (req, res) => {
   const parsed = leaveUpsertSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid request payload' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
   const capability = await enforceCapability({
     token: parsed.data.token,
     featureCode: 'STAFF_MANAGEMENT',
@@ -575,9 +576,9 @@ hr_staffRouter.post('/staff/workflow/leave/upsert', async (req, res) => {
 
 hr_staffRouter.get('/staff/workflow/requests', async (req, res) => {
   const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
-  if (!token) return res.status(400).json({ ok: false, error: 'Token is required' });
+  if (!token) return sendBadRequest(res, 'Token is required', 'token');
   const parsed = workflowRequestsQuerySchema.safeParse(req.query);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid query params' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'query');
   const capability = await enforceCapability({
     token,
     featureCode: 'STAFF_MANAGEMENT',
@@ -596,7 +597,7 @@ hr_staffRouter.get('/staff/workflow/requests', async (req, res) => {
 
 hr_staffRouter.post('/staff/workflow/request/review', async (req, res) => {
   const parsed = workflowRequestReviewSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid request payload' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
   const capability = await enforceCapability({
     token: parsed.data.token,
     featureCode: 'STAFF_MANAGEMENT',
@@ -610,9 +611,9 @@ hr_staffRouter.post('/staff/workflow/request/review', async (req, res) => {
 
 hr_staffRouter.get('/leave/policies', async (req, res) => {
   const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
-  if (!token) return res.status(400).json({ ok: false, error: 'Token is required' });
+  if (!token) return sendBadRequest(res, 'Token is required', 'token');
   const parsed = leavePoliciesQuerySchema.safeParse(req.query);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid query params' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'query');
   const capability = await enforceCapability({
     token,
     featureCode: 'HR_SETTINGS',
@@ -629,7 +630,7 @@ hr_staffRouter.get('/leave/policies', async (req, res) => {
 
 hr_staffRouter.post('/leave/policies/upsert', async (req, res) => {
   const parsed = leavePolicyUpsertSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid request payload' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
   const capability = await enforceCapability({
     token: parsed.data.token,
     featureCode: 'HR_SETTINGS',
@@ -643,9 +644,9 @@ hr_staffRouter.post('/leave/policies/upsert', async (req, res) => {
 
 hr_staffRouter.get('/leave/requests', async (req, res) => {
   const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
-  if (!token) return res.status(400).json({ ok: false, error: 'Token is required' });
+  if (!token) return sendBadRequest(res, 'Token is required', 'token');
   const parsed = leaveRequestsQuerySchema.safeParse(req.query);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid query params' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'query');
   const capability = await enforceCapability({
     token,
     featureCode: 'STAFF_MANAGEMENT',
@@ -664,7 +665,7 @@ hr_staffRouter.get('/leave/requests', async (req, res) => {
 
 hr_staffRouter.post('/leave/requests/apply', async (req, res) => {
   const parsed = leaveRequestApplySchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid request payload' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
   const capability = await enforceCapability({
     token: parsed.data.token,
     featureCode: 'STAFF_MANAGEMENT',
@@ -678,7 +679,7 @@ hr_staffRouter.post('/leave/requests/apply', async (req, res) => {
 
 hr_staffRouter.post('/leave/requests/review', async (req, res) => {
   const parsed = leaveRequestReviewSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid request payload' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
   const capability = await enforceCapability({
     token: parsed.data.token,
     featureCode: 'STAFF_MANAGEMENT',
@@ -692,7 +693,7 @@ hr_staffRouter.post('/leave/requests/review', async (req, res) => {
 
 hr_staffRouter.post('/staff/upsert', async (req, res) => {
   const parsed = upsertSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid request payload' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
   const capability = await enforceCapability({
     token: parsed.data.token,
     featureCode: 'STAFF_MANAGEMENT',
@@ -707,7 +708,7 @@ hr_staffRouter.post('/staff/upsert', async (req, res) => {
 
 hr_staffRouter.post('/staff/photo/upload', async (req, res) => {
   const parsed = photoUploadSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid request payload' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
   const capability = await enforceCapability({
     token: parsed.data.token,
     featureCode: 'STAFF_MANAGEMENT',
@@ -722,7 +723,7 @@ hr_staffRouter.post('/staff/photo/upload', async (req, res) => {
 
 hr_staffRouter.post('/self/photo/upload', async (req, res) => {
   const parsed = photoUploadSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid request payload' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
   const out = await uploadOwnStaffPhoto(parsed.data);
   if (!out.ok) return res.status(statusFromError(out.error)).json(out);
   return res.json(out);
@@ -730,7 +731,7 @@ hr_staffRouter.post('/self/photo/upload', async (req, res) => {
 
 hr_staffRouter.post('/self/workflow/document/upload', async (req, res) => {
   const parsed = workflowDocUploadSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid request payload' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
   const out = await uploadOwnStaffWorkflowDocument(parsed.data);
   if (!out.ok) return res.status(statusFromError(out.error)).json(out);
   return res.json(out);
@@ -738,7 +739,7 @@ hr_staffRouter.post('/self/workflow/document/upload', async (req, res) => {
 
 hr_staffRouter.patch('/staff/status', async (req, res) => {
   const parsed = statusSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid request payload' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
   const capability = await enforceCapability({
     token: parsed.data.token,
     featureCode: 'STAFF_MANAGEMENT',
@@ -753,7 +754,7 @@ hr_staffRouter.patch('/staff/status', async (req, res) => {
 
 hr_staffRouter.patch('/staff/archive', async (req, res) => {
   const parsed = staffLifecycleSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid request payload' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
   const capability = await enforceCapability({
     token: parsed.data.token,
     featureCode: 'STAFF_MANAGEMENT',
@@ -767,7 +768,7 @@ hr_staffRouter.patch('/staff/archive', async (req, res) => {
 
 hr_staffRouter.patch('/staff/restore', async (req, res) => {
   const parsed = staffLifecycleSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid request payload' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
   const capability = await enforceCapability({
     token: parsed.data.token,
     featureCode: 'STAFF_MANAGEMENT',
@@ -781,10 +782,10 @@ hr_staffRouter.patch('/staff/restore', async (req, res) => {
 
 hr_staffRouter.get('/validation-rules', async (req, res) => {
   const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
-  if (!token) return res.status(400).json({ ok: false, error: 'Token is required' });
+  if (!token) return sendBadRequest(res, 'Token is required', 'token');
 
   const parsed = validationRulesQuerySchema.safeParse(req.query);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid query params' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'query');
   const capability = await enforceCapability({
     token,
     featureCode: 'HR_SETTINGS',
@@ -802,7 +803,7 @@ hr_staffRouter.get('/validation-rules', async (req, res) => {
 
 hr_staffRouter.post('/validation-rules/upsert', async (req, res) => {
   const parsed = validationRulesUpsertSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid request payload' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
   const capability = await enforceCapability({
     token: parsed.data.token,
     featureCode: 'HR_SETTINGS',
@@ -817,9 +818,9 @@ hr_staffRouter.post('/validation-rules/upsert', async (req, res) => {
 
 hr_staffRouter.get('/ifsc/details', async (req, res) => {
   const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
-  if (!token) return res.status(400).json({ ok: false, error: 'Token is required' });
+  if (!token) return sendBadRequest(res, 'Token is required', 'token');
   const parsed = ifscQuerySchema.safeParse(req.query);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid query params' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'query');
   const out = await lookupIfscDetails({
     token,
     ifsc: parsed.data.ifsc
@@ -830,9 +831,9 @@ hr_staffRouter.get('/ifsc/details', async (req, res) => {
 
 hr_staffRouter.get('/self/profile', async (req, res) => {
   const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
-  if (!token) return res.status(400).json({ ok: false, error: 'Token is required' });
+  if (!token) return sendBadRequest(res, 'Token is required', 'token');
   const parsed = selfProfileQuerySchema.safeParse(req.query);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid query params' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'query');
   const out = await getOwnStaffProfile({
     token,
     institutionId: parsed.data.institutionId
@@ -843,9 +844,9 @@ hr_staffRouter.get('/self/profile', async (req, res) => {
 
 hr_staffRouter.get('/self/workflow', async (req, res) => {
   const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
-  if (!token) return res.status(400).json({ ok: false, error: 'Token is required' });
+  if (!token) return sendBadRequest(res, 'Token is required', 'token');
   const parsed = selfWorkflowQuerySchema.safeParse(req.query);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid query params' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'query');
   const out = await getOwnStaffWorkflow({
     token,
     institutionId: parsed.data.institutionId
@@ -856,7 +857,7 @@ hr_staffRouter.get('/self/workflow', async (req, res) => {
 
 hr_staffRouter.post('/self/profile/upsert', async (req, res) => {
   const parsed = selfProfileUpsertSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid request payload' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
   const out = await updateOwnStaffProfile(parsed.data);
   if (!out.ok) return res.status(statusFromError(out.error)).json(out);
   return res.json(out);
@@ -864,9 +865,9 @@ hr_staffRouter.post('/self/profile/upsert', async (req, res) => {
 
 hr_staffRouter.get('/self/leave-summary', async (req, res) => {
   const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
-  if (!token) return res.status(400).json({ ok: false, error: 'Token is required' });
+  if (!token) return sendBadRequest(res, 'Token is required', 'token');
   const parsed = selfWorkflowQuerySchema.safeParse(req.query);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid query params' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'query');
   const out = await getOwnLeaveSummary({
     token,
     institutionId: parsed.data.institutionId
@@ -877,9 +878,9 @@ hr_staffRouter.get('/self/leave-summary', async (req, res) => {
 
 hr_staffRouter.get('/tasks', async (req, res) => {
   const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
-  if (!token) return res.status(400).json({ ok: false, error: 'Token is required' });
+  if (!token) return sendBadRequest(res, 'Token is required', 'token');
   const parsed = selfWorkflowQuerySchema.safeParse(req.query);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid query params' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'query');
   const out = await listMyActionTasks({
     token,
     institutionId: parsed.data.institutionId
@@ -890,7 +891,7 @@ hr_staffRouter.get('/tasks', async (req, res) => {
 
 hr_staffRouter.post('/tasks/state', async (req, res) => {
   const parsed = taskStateSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid request payload' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
   const out = await updateMyTaskState(parsed.data);
   if (!out.ok) return res.status(statusFromError(out.error)).json(out);
   return res.json(out);
@@ -903,9 +904,9 @@ const capabilityStatusQuerySchema = z.object({
 
 hr_staffRouter.get('/capability-status', async (req, res) => {
   const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
-  if (!token) return res.status(400).json({ ok: false, error: 'Token is required' });
+  if (!token) return sendBadRequest(res, 'Token is required', 'token');
   const parsed = capabilityStatusQuerySchema.safeParse(req.query);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid query params' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'query');
 
   const capability = await enforceCapability({
     token,

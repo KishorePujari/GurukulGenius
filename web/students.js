@@ -444,6 +444,16 @@
     modalStatusEl.textContent = String(text || '');
     modalStatusEl.style.color = isError ? '#b42318' : '';
   }
+
+  function clearModalErrors() {
+    if (window.GGShell.clearFieldErrors && modal) window.GGShell.clearFieldErrors(modal);
+  }
+
+  function applyModalApiErrors(out) {
+    if (window.GGShell.applyFieldErrors && modal && out && Array.isArray(out.errors)) {
+      window.GGShell.applyFieldErrors(modal, out.errors);
+    }
+  }
   function setSensitiveReasonStatus(text, isError) {
     if (!sensitiveReasonStatus) return;
     sensitiveReasonStatus.textContent = String(text || '');
@@ -881,6 +891,7 @@
     stuConsentTextInput.value = 'I consent to processing sensitive student identity data for admission and compliance.';
     studentIdInput.value = '';
     setWizardStep(1);
+    clearModalErrors();
     setModalStatus('');
   }
 
@@ -919,6 +930,7 @@
   }
 
   function closeModal() {
+    clearModalErrors();
     modal.classList.add('hidden');
   }
 
@@ -1065,6 +1077,7 @@
 
   async function saveStudent() {
     if (window.GGShell.denyIfReadOnly(!canManage, (msg) => setModalStatus(msg, true), 'View-only access. You can view students but cannot modify.')) return;
+    clearModalErrors();
     if (!cleanText(stuFirstNameInput.value)) {
       setWizardStep(1);
       setModalStatus('First name is required.', true);
@@ -1079,6 +1092,7 @@
     setModalStatus('Saving student...');
     const out = await window.GGShell.postJson(window.GGShell.api('/students/upsert'), body);
     if (!out.ok) {
+      applyModalApiErrors(out);
       setModalStatus(out.error || 'Unable to save student', true);
       return;
     }

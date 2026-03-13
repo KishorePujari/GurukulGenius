@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import { sendBadRequest, sendZodValidationError } from '../utils/http-errors.js';
 import { requireModuleAccess } from './_authz.js';
 import {
   archiveStudent,
@@ -75,10 +76,10 @@ studentsRouter.get('/', async (req, res) => {
 
 studentsRouter.get('/lookups', async (req, res) => {
   const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
-  if (!token) return res.status(400).json({ ok: false, error: 'Token is required' });
+  if (!token) return sendBadRequest(res, 'Token is required', 'token');
 
   const parsed = lookupsQuerySchema.safeParse(req.query);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid query params' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'query');
 
   const out = await listStudentLookups({
     token,
@@ -90,10 +91,10 @@ studentsRouter.get('/lookups', async (req, res) => {
 
 studentsRouter.get('/list', async (req, res) => {
   const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
-  if (!token) return res.status(400).json({ ok: false, error: 'Token is required' });
+  if (!token) return sendBadRequest(res, 'Token is required', 'token');
 
   const parsed = listQuerySchema.safeParse(req.query);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid query params' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'query');
 
   const out = await listStudents({
     token,
@@ -112,9 +113,9 @@ studentsRouter.get('/list', async (req, res) => {
 
 studentsRouter.get('/sensitive', async (req, res) => {
   const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
-  if (!token) return res.status(400).json({ ok: false, error: 'Token is required' });
+  if (!token) return sendBadRequest(res, 'Token is required', 'token');
   const parsed = sensitiveQuerySchema.safeParse(req.query);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid query params' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'query');
   const out = await getStudentSensitiveDetails({
     token,
     institutionId: parsed.data.institutionId,
@@ -127,7 +128,7 @@ studentsRouter.get('/sensitive', async (req, res) => {
 
 studentsRouter.patch('/archive', async (req, res) => {
   const parsed = lifecycleSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid request payload' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
   const out = await archiveStudent(parsed.data);
   if (!out.ok) return res.status(statusFromError(out.error)).json(out);
   return res.json(out);
@@ -135,7 +136,7 @@ studentsRouter.patch('/archive', async (req, res) => {
 
 studentsRouter.patch('/restore', async (req, res) => {
   const parsed = lifecycleSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid request payload' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
   const out = await restoreStudent(parsed.data);
   if (!out.ok) return res.status(statusFromError(out.error)).json(out);
   return res.json(out);
@@ -143,7 +144,7 @@ studentsRouter.patch('/restore', async (req, res) => {
 
 studentsRouter.post('/upsert', async (req, res) => {
   const parsed = upsertSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid request payload' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
 
   const out = await upsertStudent({
     token: parsed.data.token,

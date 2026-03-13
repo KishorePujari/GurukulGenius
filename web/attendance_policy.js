@@ -36,16 +36,16 @@
         bodyHtml:
           '<input id="apPolicyId" type="hidden" />' +
           '<div class="admin-form-grid masters-form-grid">' +
-            '<label><span>Policy Code *</span><input id="apPolicyCode" maxlength="40" placeholder="e.g. DAILY_CLASSIC" /></label>' +
-            '<label><span>Policy Name *</span><input id="apPolicyName" maxlength="140" placeholder="e.g. Daily Attendance" /></label>' +
-            '<label><span>Capture Mode</span><select id="apMode"><option value="ONCE_DAILY">Once Daily</option><option value="EVERY_PERIOD">Every Period</option><option value="EVENT_BASED">Once an Event</option></select></label>' +
-            '<label><span>Required Periods/Day</span><input id="apPeriods" type="number" min="1" max="20" value="1" /></label>' +
-            '<label><span>Cutoff Time</span><input id="apCutoff" type="time" /></label>' +
-            '<label><span>Sort Order</span><input id="apSort" type="number" min="1" max="9999" value="100" /></label>' +
-            '<label><span>Allow Leave</span><select id="apAllowLeave"><option value="true">true</option><option value="false">false</option></select></label>' +
-            '<label><span>Auto Absent After Cutoff</span><select id="apAutoAbsent"><option value="false">false</option><option value="true">true</option></select></label>' +
-            '<label><span>Notify Parent On Absent</span><select id="apParentNotify"><option value="true">true</option><option value="false">false</option></select></label>' +
-            '<label><span>Active</span><select id="apActive"><option value="true">true</option><option value="false">false</option></select></label>' +
+            '<label><span>Policy Code *</span><input id="apPolicyCode" name="policyCode" maxlength="40" placeholder="e.g. DAILY_CLASSIC" /></label>' +
+            '<label><span>Policy Name *</span><input id="apPolicyName" name="policyName" maxlength="140" placeholder="e.g. Daily Attendance" /></label>' +
+            '<label><span>Capture Mode</span><select id="apMode" name="attendanceMode"><option value="ONCE_DAILY">Once Daily</option><option value="EVERY_PERIOD">Every Period</option><option value="EVENT_BASED">Once an Event</option></select></label>' +
+            '<label><span>Required Periods/Day</span><input id="apPeriods" name="requiredPeriodsPerDay" type="number" min="1" max="20" value="1" /></label>' +
+            '<label><span>Cutoff Time</span><input id="apCutoff" name="cutoffTime" type="time" /></label>' +
+            '<label><span>Sort Order</span><input id="apSort" name="sortOrder" type="number" min="1" max="9999" value="100" /></label>' +
+            '<label><span>Allow Leave</span><select id="apAllowLeave" name="allowLeaveMarking"><option value="true">true</option><option value="false">false</option></select></label>' +
+            '<label><span>Auto Absent After Cutoff</span><select id="apAutoAbsent" name="autoAbsentAfterCutoff"><option value="false">false</option><option value="true">true</option></select></label>' +
+            '<label><span>Notify Parent On Absent</span><select id="apParentNotify" name="notifyParentOnAbsent"><option value="true">true</option><option value="false">false</option></select></label>' +
+            '<label><span>Active</span><select id="apActive" name="isActive"><option value="true">true</option><option value="false">false</option></select></label>' +
           '</div>' +
           '<p id="apModalStatus" class="msg"></p>',
         saveBtnId: 'apSaveBtn',
@@ -98,6 +98,14 @@
   function institutionId() { return String(el.institution.value || '').trim(); }
   function setPageStatus(text, isError) { C.setStatus(el.status, text, isError); }
   function setModalStatus(text, isError) { C.setStatus(el.modalStatus, text, isError); }
+  function clearModalErrors() {
+    if (window.GGShell.clearFieldErrors && el.modal) window.GGShell.clearFieldErrors(el.modal);
+  }
+  function applyModalApiErrors(out) {
+    if (window.GGShell.applyFieldErrors && el.modal && out && Array.isArray(out.errors)) {
+      window.GGShell.applyFieldErrors(el.modal, out.errors);
+    }
+  }
   function toBool(text, fallback) {
     const value = String(text || '').trim().toLowerCase();
     if (value === 'true') return true;
@@ -218,12 +226,14 @@
     el.autoAbsent.value = String(isEdit ? Boolean(row.auto_absent_after_cutoff) : false);
     el.parentNotify.value = String(isEdit ? Boolean(row.notify_parent_on_absent) : true);
     el.active.value = String(isEdit ? Boolean(row.is_active) : true);
+    clearModalErrors();
     setModalStatus('');
     el.modal.classList.remove('hidden');
   }
 
   function closeModal() {
     el.modal.classList.add('hidden');
+    clearModalErrors();
     setModalStatus('');
   }
 
@@ -238,6 +248,7 @@
 
   async function savePolicy() {
     if (window.GGShell.denyIfReadOnly(!state.canManage, (msg) => setModalStatus(msg, true), READ_ONLY_REASON)) return;
+    clearModalErrors();
     const validationError = validateModal();
     if (validationError) return setModalStatus(validationError, true);
 
@@ -257,7 +268,10 @@
       sortOrder: Number(el.sort.value || 100),
       isActive: toBool(el.active.value, true)
     });
-    if (!out || out.ok === false) return setModalStatus((out && out.error) || 'Unable to save policy', true);
+    if (!out || out.ok === false) {
+      applyModalApiErrors(out);
+      return setModalStatus((out && out.error) || 'Unable to save policy', true);
+    }
 
     closeModal();
     setPageStatus('Policy saved.');

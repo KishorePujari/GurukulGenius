@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import { sendBadRequest, sendZodValidationError } from '../utils/http-errors.js';
 import {
   getCommunicationThreadMessages,
   getNotificationCatalog,
@@ -76,7 +77,7 @@ notificationsRouter.get('/catalog', async (_req, res) => {
 
 notificationsRouter.get('/preferences', async (req, res) => {
   const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
-  if (!token) return res.status(400).json({ ok: false, error: 'Token is required' });
+  if (!token) return sendBadRequest(res, 'Token is required', 'token');
 
   const out = await listResolvedNotificationPreferences({ token });
   if (!out.ok) return res.status(401).json(out);
@@ -95,7 +96,7 @@ const preferenceUpdateSchema = z.object({
 
 notificationsRouter.patch('/preferences', async (req, res) => {
   const parsed = preferenceUpdateSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid request payload' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
 
   const out = await updateUserNotificationPreferences(parsed.data);
   if (!out.ok) return res.status(401).json(out);
@@ -104,7 +105,7 @@ notificationsRouter.patch('/preferences', async (req, res) => {
 
 notificationsRouter.get('/institution/policies', async (req, res) => {
   const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
-  if (!token) return res.status(400).json({ ok: false, error: 'Token is required' });
+  if (!token) return sendBadRequest(res, 'Token is required', 'token');
 
   const out = await listInstitutionNotificationPolicies({ token });
   if (!out.ok) return res.status(401).json(out);
@@ -113,7 +114,7 @@ notificationsRouter.get('/institution/policies', async (req, res) => {
 
 notificationsRouter.get('/software/policies', async (req, res) => {
   const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
-  if (!token) return res.status(400).json({ ok: false, error: 'Token is required' });
+  if (!token) return sendBadRequest(res, 'Token is required', 'token');
 
   const out = await listSoftwareNotificationPolicies({ token });
   if (!out.ok) return res.status(401).json(out);
@@ -130,7 +131,7 @@ const institutionPolicyUpsertSchema = z.object({
 
 notificationsRouter.put('/institution/policies', async (req, res) => {
   const parsed = institutionPolicyUpsertSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid request payload' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
 
   const out = await upsertInstitutionNotificationPolicy(parsed.data);
   if (!out.ok) {
@@ -150,7 +151,7 @@ const softwarePolicyUpsertSchema = z.object({
 
 notificationsRouter.put('/software/policies', async (req, res) => {
   const parsed = softwarePolicyUpsertSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid request payload' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
 
   const out = await upsertSoftwareNotificationPolicy(parsed.data);
   if (!out.ok) {
@@ -168,10 +169,10 @@ const inboxQuerySchema = z.object({
 
 notificationsRouter.get('/inbox', async (req, res) => {
   const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
-  if (!token) return res.status(400).json({ ok: false, error: 'Token is required' });
+  if (!token) return sendBadRequest(res, 'Token is required', 'token');
 
   const parsed = inboxQuerySchema.safeParse(req.query);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid query params' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'query');
 
   const out = await listCommunicationInbox({
     token,
@@ -194,10 +195,10 @@ const threadMessagesQuerySchema = z.object({
 
 notificationsRouter.get('/thread/messages', async (req, res) => {
   const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
-  if (!token) return res.status(400).json({ ok: false, error: 'Token is required' });
+  if (!token) return sendBadRequest(res, 'Token is required', 'token');
 
   const parsed = threadMessagesQuerySchema.safeParse(req.query);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid query params' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'query');
 
   const out = await getCommunicationThreadMessages({
     token,
@@ -219,7 +220,7 @@ const markReadSchema = z.object({
 
 notificationsRouter.patch('/thread/read', async (req, res) => {
   const parsed = markReadSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid request payload' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
   const out = await markCommunicationThreadRead(parsed.data);
   if (!out.ok) {
     const status = out.error.includes('Not allowed') ? 403 : 400;
@@ -245,7 +246,7 @@ const sendMessageSchema = z.object({
 
 notificationsRouter.post('/thread/send', async (req, res) => {
   const parsed = sendMessageSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid request payload' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
   const out = await sendCommunicationMessage(parsed.data);
   if (!out.ok) {
     const status = out.error.includes('Not allowed') ? 403 : 400;
@@ -264,7 +265,7 @@ const deviceTokenSchema = z.object({
 
 notificationsRouter.put('/device-token', async (req, res) => {
   const parsed = deviceTokenSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid request payload' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
   const out = await registerNotificationDeviceToken(parsed.data);
   if (!out.ok) {
     const status = out.error.includes('Token') ? 401 : 400;
@@ -279,9 +280,9 @@ const reminderQuerySchema = z.object({
 
 notificationsRouter.get('/reminder-rules', async (req, res) => {
   const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
-  if (!token) return res.status(400).json({ ok: false, error: 'Token is required' });
+  if (!token) return sendBadRequest(res, 'Token is required', 'token');
   const parsed = reminderQuerySchema.safeParse(req.query);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid query params' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'query');
   const out = await listReminderRules({
     token,
     campusId: parsed.data.campusId
@@ -310,7 +311,7 @@ const reminderUpsertSchema = z.object({
 
 notificationsRouter.put('/reminder-rules', async (req, res) => {
   const parsed = reminderUpsertSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid request payload' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
   const out = await upsertReminderRule(parsed.data);
   if (!out.ok) {
     const status = out.error.includes('Not allowed') ? 403 : 400;
@@ -326,7 +327,7 @@ const runNowSchema = z.object({
 
 notificationsRouter.post('/reminder-rules/run-now', async (req, res) => {
   const parsed = runNowSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid request payload' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
   const out = await runReminderRulesNow(parsed.data);
   if (!out.ok) {
     const status = out.error.includes('Not allowed') ? 403 : 400;
@@ -347,7 +348,7 @@ const sosSendSchema = z.object({
 
 notificationsRouter.post('/sos/send', async (req, res) => {
   const parsed = sosSendSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid request payload' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
   const out = await sendSosAlert(parsed.data);
   if (!out.ok) {
     const status = out.error.includes('Not allowed') ? 403 : 400;
@@ -380,7 +381,7 @@ const sendSchema = z.object({
 
 notificationsRouter.post('/send', async (req, res) => {
   const parsed = sendSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid request payload' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
   const out = await sendNotificationV2(parsed.data);
   if (!out.ok) {
     const status = out.error.includes('Not allowed') ? 403 : 400;
@@ -414,7 +415,7 @@ const broadcastSchema = z.object({
 
 notificationsRouter.post('/broadcast', async (req, res) => {
   const parsed = broadcastSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid request payload' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
   const out = await broadcastNotificationV2(parsed.data);
   if (!out.ok) {
     const status = out.error.includes('Not allowed') ? 403 : 400;
@@ -436,7 +437,7 @@ const reportsQuerySchema = z.object({
 
 notificationsRouter.get('/reports', async (req, res) => {
   const parsed = reportsQuerySchema.safeParse(req.query);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid query params' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'query');
   const out = await getNotificationReportsV2(parsed.data);
   if (!out.ok) {
     const status = out.error.includes('Not allowed') ? 403 : 400;
@@ -465,7 +466,7 @@ const templateUpsertSchema = z.object({
 
 notificationsRouter.post('/templates', async (req, res) => {
   const parsed = templateUpsertSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid request payload' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
   const out = await upsertTemplateV2(parsed.data);
   if (!out.ok) {
     const status = out.error.includes('Not allowed') ? 403 : 400;
@@ -484,7 +485,7 @@ const templatesListQuerySchema = z.object({
 
 notificationsRouter.get('/templates', async (req, res) => {
   const parsed = templatesListQuerySchema.safeParse(req.query);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid query params' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'query');
   const out = await listTemplatesV2({
     token: parsed.data.token,
     institutionId: parsed.data.institutionId,
@@ -511,7 +512,7 @@ const templatePreviewSchema = z.object({
 
 notificationsRouter.post('/templates/preview', async (req, res) => {
   const parsed = templatePreviewSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid request payload' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
   const out = await previewTemplateV2(parsed.data);
   if (!out.ok) {
     const status = out.error.includes('Not allowed') ? 403 : 400;
@@ -537,7 +538,7 @@ const recipientPreferencesSchema = z.object({
 
 notificationsRouter.post('/recipient_preferences', async (req, res) => {
   const parsed = recipientPreferencesSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid request payload' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
   const out = await upsertRecipientPreferencesV2(parsed.data);
   if (!out.ok) {
     const status = out.error.includes('Not allowed') ? 403 : 400;
@@ -553,7 +554,7 @@ const recipientPrefQuerySchema = z.object({
 
 notificationsRouter.get('/recipient_preferences/:userId', async (req, res) => {
   const parsed = recipientPrefQuerySchema.safeParse(req.query);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid query params' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'query');
   const out = await getRecipientPreferencesV2({
     token: parsed.data.token,
     institutionId: parsed.data.institutionId,
@@ -575,7 +576,7 @@ const ackSchema = z.object({
 
 notificationsRouter.post('/acknowledge', async (req, res) => {
   const parsed = ackSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid request payload' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
   const out = await acknowledgeNotificationV2(parsed.data);
   if (!out.ok) {
     const status = out.error.includes('Not allowed') ? 403 : 400;
@@ -587,7 +588,7 @@ notificationsRouter.post('/acknowledge', async (req, res) => {
 notificationsRouter.get('/:id/status', async (req, res) => {
   const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
   const id = String(req.params.id || '').trim();
-  if (!token) return res.status(400).json({ ok: false, error: 'Token is required' });
+  if (!token) return sendBadRequest(res, 'Token is required', 'token');
   if (!id) return res.status(400).json({ ok: false, error: 'Notification id is required' });
   const out = await getNotificationStatusV2({ token, id });
   if (!out.ok) {
@@ -620,7 +621,7 @@ notificationsRouter.post('/callbacks/delivery', async (req, res) => {
   }
 
   const parsed = callbackSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid request payload' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
   const out = await handleDeliveryCallbackV2(parsed.data);
   if (!out.ok) return res.status(400).json(out);
   return res.json(out);
@@ -635,7 +636,7 @@ const scenarioRunSchema = z.object({
 
 notificationsRouter.post('/scenarios/run-now', async (req, res) => {
   const parsed = scenarioRunSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid request payload' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
   const out = await runCommunicationScenarios(parsed.data);
   if (!out.ok) {
     const status = out.error.includes('Not allowed') ? 403 : 401;

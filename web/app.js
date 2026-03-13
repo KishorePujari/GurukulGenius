@@ -19,6 +19,16 @@ function setMessage(msg, isError = false) {
   messageEl.style.color = isError ? '#b42318' : '#0f2f93';
 }
 
+function friendlyAuthError(raw, fallback) {
+  const text = String(raw || '').toLowerCase();
+  if (!text) return fallback;
+  if (text.includes('password')) return 'Password must be at least 6 characters.';
+  if (text.includes('mobile')) return 'Enter a valid mobile number.';
+  if (text.includes('otp')) return 'Enter a valid OTP.';
+  if (text.includes('token')) return 'Session is invalid. Please login again.';
+  return fallback;
+}
+
 async function postJson(url, body) {
   const res = await fetch(url, {
     method: 'POST',
@@ -88,7 +98,10 @@ async function handlePasswordLogin() {
   setBusy(true, 'Signing in', 'Validating credentials...');
   try {
     const out = await postJson(api('/auth/login'), { mobile, password });
-    if (!out.data.ok) return setMessage(out.data.error || 'Login failed', true);
+    if (!out.data.ok) {
+      const fallback = out.status === 401 ? 'Invalid mobile or password.' : 'Login failed.';
+      return setMessage(friendlyAuthError(out.data.error, fallback), true);
+    }
     persistAuth(out.data);
     setMessage('Login successful. Redirecting...');
     setTimeout(goToDashboard, 250);
@@ -107,7 +120,10 @@ async function handleOtpLogin() {
   setBusy(true, 'Verifying OTP', 'Checking OTP and creating session...');
   try {
     const out = await postJson(api('/auth/otp/verify'), { mobile, otp });
-    if (!out.data.ok) return setMessage(out.data.error || 'OTP failed', true);
+    if (!out.data.ok) {
+      const fallback = out.status === 401 ? 'Invalid or expired OTP.' : 'OTP verification failed.';
+      return setMessage(friendlyAuthError(out.data.error, fallback), true);
+    }
     persistAuth(out.data);
     setMessage('OTP verified. Redirecting...');
     setTimeout(goToDashboard, 250);
@@ -130,7 +146,9 @@ sendOtpBtn.addEventListener('click', async () => {
   setBusy(true, 'Sending OTP', 'Requesting one-time password...');
   try {
     const out = await postJson(api('/auth/otp/request'), { mobile });
-    if (!out.data.ok) return setMessage(out.data.error || 'Unable to send OTP', true);
+    if (!out.data.ok) {
+      return setMessage(friendlyAuthError(out.data.error, 'Unable to send OTP.'), true);
+    }
     setMessage(out.data.hint || 'OTP sent.');
   } catch (_err) {
     setMessage('Failed to request OTP', true);

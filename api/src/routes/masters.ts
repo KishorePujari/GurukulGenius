@@ -1,5 +1,6 @@
 import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
+import { sendBadRequest, sendZodValidationError } from '../utils/http-errors.js';
 import { requireModuleAccess, resolveToken } from './_authz.js';
 import {
   listMasterCatalog,
@@ -63,10 +64,10 @@ mastersRouter.get('/', async (req, res) => {
 
 mastersRouter.get('/catalog', async (req, res) => {
   const token = resolveToken(req);
-  if (!token) return res.status(400).json({ ok: false, error: 'Token is required' });
+  if (!token) return sendBadRequest(res, 'Token is required', 'token');
 
   const parsed = listSchema.safeParse(req.query);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid query params' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'query');
 
   const out = await listMasterCatalog({
     token,
@@ -85,10 +86,10 @@ mastersRouter.get('/catalog', async (req, res) => {
 
 mastersRouter.post('/catalog/upsert', async (req, res) => {
   const parsed = upsertSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid request payload' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
 
   const token = String(parsed.data.token || resolveToken(req) || '').trim();
-  if (!token) return res.status(400).json({ ok: false, error: 'Token is required' });
+  if (!token) return sendBadRequest(res, 'Token is required', 'token');
 
   const out = await upsertMasterCatalog({
     ...parsed.data,
@@ -104,7 +105,7 @@ async function listRolesOptionsHandler(
 ): Promise<void> {
   const token = resolveToken(req);
   if (!token) {
-    res.status(400).json({ ok: false, error: 'Token is required' });
+    sendBadRequest(res, 'Token is required', 'token');
     return;
   }
   const out = await listMasterRoleOptions({ token });

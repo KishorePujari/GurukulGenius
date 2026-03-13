@@ -306,6 +306,59 @@ export async function attendanceServiceHealth(): Promise<{ ok: boolean; module: 
   return { ok: true, module: 'attendance-service' };
 }
 
+export async function getAttendanceCapabilityStatus(input: {
+  token: string;
+  institutionId?: string;
+  featureCode: string;
+}): Promise<{ ok: true; isEnabled: boolean; canManage: boolean; featureCode: string } | { ok: false; error: string }> {
+  const resolved = await resolveTenantAccessFromToken({
+    token: input.token,
+    targetInstitutionId: input.institutionId
+  });
+  if (!resolved.ok) return resolved;
+  if (!canView(resolved.access)) return { ok: false, error: 'Not allowed to view attendance' };
+
+  const scoped = resolveInstitutionScope(resolved.access, input.institutionId);
+  if (!scoped.ok) return scoped;
+
+  const featureCode = cleanText(input.featureCode).toUpperCase();
+  if (!featureCode) return { ok: false, error: 'featureCode is required' };
+
+  const out = await db.query(
+    `SELECT
+       c.feature_code,
+       c.is_active,
+       pf.is_enabled AS product_enabled,
+       inf.is_enabled AS institution_enabled
+     FROM product_capabilities c
+     LEFT JOIN feature_flags pf
+       ON pf.feature_code = c.feature_code
+      AND pf.scope_type = 'PRODUCT'
+      AND pf.scope_ref_id IS NULL
+     LEFT JOIN feature_flags inf
+       ON inf.feature_code = c.feature_code
+      AND inf.scope_type = 'INSTITUTION'
+      AND inf.scope_ref_id = $2::uuid
+     WHERE c.feature_code = $1
+     LIMIT 1`,
+    [featureCode, scoped.institutionId]
+  );
+
+  if (!out.rowCount) {
+    return { ok: true, isEnabled: true, canManage: canManage(resolved.access), featureCode };
+  }
+
+  const row = out.rows[0] as {
+    is_active?: boolean;
+    product_enabled?: boolean | null;
+    institution_enabled?: boolean | null;
+  };
+  const productEnabled = row.product_enabled == null ? true : Boolean(row.product_enabled);
+  const institutionEnabled = row.institution_enabled == null ? null : Boolean(row.institution_enabled);
+  const isEnabled = Boolean(row.is_active) && (institutionEnabled == null ? productEnabled : institutionEnabled);
+  return { ok: true, isEnabled, canManage: canManage(resolved.access), featureCode };
+}
+
 export async function listAttendanceLookups(input: {
   token: string;
   institutionId?: string;

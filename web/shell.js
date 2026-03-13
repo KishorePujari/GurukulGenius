@@ -6,7 +6,7 @@
 
   const COMPANY_ROLES = new Set(['COMPANY_CEO', 'COMPANY_ASSOCIATE']);
   const SOFTWARE_ADMIN_ROLES = new Set(['COMPANY_CEO', 'COMPANY_ASSOCIATE']);
-  const INSTITUTION_ADMIN_ROLES = new Set(['CHAIRMAN_FOUNDER', 'SUPER_ADMIN', 'CAMPUS_ADMIN']);
+  const INSTITUTION_ADMIN_ROLES = new Set(['CHAIRMAN_FOUNDER', 'SUPER_ADMIN', 'CAMPUS_ADMIN', 'PRINCIPAL']);
   const HIGH_INSTITUTION_PROFILE_ROLES = new Set(['CHAIRMAN_FOUNDER', 'SUPER_ADMIN']);
   const POLICY_MODES = ['INHERIT', 'MANDATORY_ON', 'MANDATORY_OFF', 'USER_CONTROLLED'];
 
@@ -32,6 +32,31 @@
   };
 
   const NAV_ITEMS = [
+    {
+      group: 'Platform Settings',
+      items: [
+        { key: 'company_config', href: './company_config.html', label: 'Software Capabilities', roleClass: 'company-admin-only', id: 'navCompanyConfigBtn', icon: '<path d="M12 2a3 3 0 0 1 3 3v1.2a6.8 6.8 0 0 1 1.4.6l.9-.9a2 2 0 1 1 2.8 2.8l-.9.9a6.8 6.8 0 0 1 .6 1.4H21a2 2 0 1 1 0 4h-1.2a6.8 6.8 0 0 1-.6 1.4l.9.9a2 2 0 1 1-2.8 2.8l-.9-.9a6.8 6.8 0 0 1-1.4.6V21a3 3 0 0 1-6 0v-1.2a6.8 6.8 0 0 1-1.4-.6l-.9.9a2 2 0 1 1-2.8-2.8l.9-.9a6.8 6.8 0 0 1-.6-1.4H3a2 2 0 1 1 0-4h1.2a6.8 6.8 0 0 1 .6-1.4l-.9-.9a2 2 0 1 1 2.8-2.8l.9.9a6.8 6.8 0 0 1 1.4-.6V5a3 3 0 0 1 3-3zm0 7a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"/>' },
+        { key: 'institution_management', href: './institution_management.html', label: 'Institution Mgmt', roleClass: 'company-admin-only', icon: '<path d="M4 4h16v16H4zm3 3v2h10V7zm0 4v2h10v-2zm0 4v2h6v-2z"/>' },
+        { key: 'campus_management', href: './campus_management.html', label: 'Campus Mgmt', roleClass: 'company-admin-only', icon: '<path d="M3 19h18v2H3zm2-2V8l4-3 4 3v9H5zm10 0v-6l3-2 3 2v6z"/>' },
+        { key: 'class_assignment_roles_software', href: './class_assignment_roles_software.html', label: 'Class Roles (Software)', roleClass: 'company-admin-only', icon: '<path d="M4 4h16v4H4zm0 6h10v10H4zm12 0h4v10h-4z"/>' },
+        {
+          key: 'masters_data_platform',
+          label: 'Master Data',
+          icon: '<path d="M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v3H4zm0 5h16v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2zm3 2v2h4v-2zm0 3v2h7v-2z"/>',
+          roleClass: 'company-admin-only',
+          children: [
+            { key: 'boards_master', href: './boards_master.html', label: 'Boards', roleClass: 'company-admin-only', icon: '<path d="M4 5h16v3H4zm0 5h16v9H4zm3 2v5h2v-5zm4 0v5h2v-5z"/>' },
+            { key: 'countries_master', href: './countries_master.html', label: 'Countries', roleClass: 'company-admin-only', icon: '<path d="M12 3a9 9 0 1 0 9 9 9 9 0 0 0-9-9zm-1 2.1v3.2a14 14 0 0 1-3.7-.8A7 7 0 0 1 11 5.1zm2 13.8v-3.3a14 14 0 0 1 3.8.8A7 7 0 0 1 13 18.9z"/>' },
+            { key: 'states_master', href: './states_master.html', label: 'States', roleClass: 'company-admin-only', icon: '<path d="M5 5h14v14H5zm3 3h8v2H8zm0 4h6v2H8z"/>' },
+            { key: 'academic_years_master', href: './academic_years_master.html', label: 'Academic Years', roleClass: 'company-admin-only', icon: '<path d="M7 2v2H5a2 2 0 0 0-2 2v13a3 3 0 0 0 3 3h12a3 3 0 0 0 3-3V6a2 2 0 0 0-2-2h-2V2h-2v2H9V2zm11 8H6v9a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1z"/>' },
+            { key: 'qualifications_master', href: './qualifications_master.html', label: 'Qualifications', roleClass: 'company-admin-only', icon: '<path d="m12 3 9 5-9 5-9-5zm-6 7.5 6 3.3 6-3.3V14l-6 3.3L6 14z"/>' },
+            { key: 'departments_master', href: './departments_master.html', label: 'Departments', roleClass: 'company-admin-only', icon: '<path d="M4 4h7v7H4zm9 0h7v7h-7zM4 13h7v7H4zm9 0h7v7h-7z"/>' },
+            { key: 'designations_master', href: './designations_master.html', label: 'Designations', roleClass: 'company-admin-only', icon: '<path d="M12 2a5 5 0 0 1 5 5v2h1a2 2 0 0 1 2 2v9H4v-9a2 2 0 0 1 2-2h1V7a5 5 0 0 1 5-5zm-3 7h6V7a3 3 0 1 0-6 0z"/>' },
+            { key: 'roles_master', href: './roles_master.html', label: 'Roles', roleClass: 'company-admin-only', icon: '<path d="M12 2 4 6v6c0 5.2 3.4 9.9 8 11 4.6-1.1 8-5.8 8-11V6zm-1 7h2v5h-2zm0 6h2v2h-2z"/>' }
+          ]
+        }
+      ]
+    },
     { group: 'Overview', items: [{ key: 'dashboard', href: './dashboard.html', label: 'Home', icon: '<path d="M4 11.5 12 5l8 6.5V20a1 1 0 0 1-1 1h-4.8v-5.3a2.2 2.2 0 0 0-4.4 0V21H5a1 1 0 0 1-1-1z"/>' }] },
     {
       group: 'Academics',
@@ -92,40 +117,40 @@
           icon: '<path d="M12 2 4 6v6c0 5.2 3.4 9.9 8 11 4.6-1.1 8-5.8 8-11V6zm0 3.1L18 7.2V12c0 4.2-2.6 8.1-6 9.2-3.4-1.1-6-5-6-9.2V7.2zM11 10h2v6h-2zm0 7h2v2h-2z"/>',
           roleClass: 'institution-capability-only',
           children: [
-            { key: 'company_config', href: './company_config.html', label: 'Software Capabilities', roleClass: 'company-admin-only', id: 'navCompanyConfigBtn', icon: '<path d="M12 2a3 3 0 0 1 3 3v1.2a6.8 6.8 0 0 1 1.4.6l.9-.9a2 2 0 1 1 2.8 2.8l-.9.9a6.8 6.8 0 0 1 .6 1.4H21a2 2 0 1 1 0 4h-1.2a6.8 6.8 0 0 1-.6 1.4l.9.9a2 2 0 1 1-2.8 2.8l-.9-.9a6.8 6.8 0 0 1-1.4.6V21a3 3 0 0 1-6 0v-1.2a6.8 6.8 0 0 1-1.4-.6l-.9.9a2 2 0 1 1-2.8-2.8l.9-.9a6.8 6.8 0 0 1-.6-1.4H3a2 2 0 1 1 0-4h1.2a6.8 6.8 0 0 1 .6-1.4l-.9-.9a2 2 0 1 1 2.8-2.8l.9.9a6.8 6.8 0 0 1 1.4-.6V5a3 3 0 0 1 3-3zm0 7a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"/>' },
-            { key: 'class_assignment_roles_software', href: './class_assignment_roles_software.html', label: 'Class Roles (Software)', roleClass: 'company-admin-only', icon: '<path d="M4 4h16v4H4zm0 6h10v10H4zm12 0h4v10h-4z"/>' },
             { key: 'institution_config', href: './institution_config.html', label: 'Institution Overrides', roleClass: 'institution-capability-only', id: 'navInstitutionConfigBtn', icon: '<path d="M4 4h16v16H4zm3 3v10h10V7zm2 2h6v2H9zm0 4h4v2H9z"/>' },
             { key: 'class_assignment_roles_institution', href: './class_assignment_roles_institution.html', label: 'Class Roles (Institution)', roleClass: 'institution-capability-only', icon: '<path d="M3 6h18v3H3zm0 5h18v9H3zm4 2h4v2H7zm6 0h4v2h-4z"/>' },
             { key: 'rbac_matrix', href: './rbac_matrix.html', label: 'Role Access (RBAC)', roleClass: 'admin-access-only', icon: '<path d="M12 2 4 6v6c0 5.2 3.4 9.9 8 11 4.6-1.1 8-5.8 8-11V6zm-1 6h2v6h-2zm0 7h2v2h-2z"/>' },
+            { key: 'users', href: './users.html', label: 'Users', roleClass: 'admin-access-only', icon: '<path d="M16 13c2 0 3.5-1.6 3.5-3.5S18 6 16 6s-3.5 1.6-3.5 3.5S14 13 16 13zm-8 0c2 0 3.5-1.6 3.5-3.5S10 6 8 6 4.5 7.6 4.5 9.5 6 13 8 13zm0 2c-2.8 0-5 1.7-5 3.8V21h10v-2.2C13 16.7 10.8 15 8 15zm8 0c-.9 0-1.8.2-2.5.5 1.2.8 2 2 2 3.3V21H21v-2.2c0-2.1-2.2-3.8-5-3.8z"/>' },
             { key: 'user_access_overrides', href: './user_access_overrides.html', label: 'User Overrides', roleClass: 'admin-access-only', icon: '<path d="M12 4a4 4 0 1 1-4 4 4 4 0 0 1 4-4zm-7 14c0-3.3 3.1-5 7-5s7 1.7 7 5v2H5z"/>' },
             { key: 'access_audit', href: './access_audit.html', label: 'Access Audit', roleClass: 'admin-access-only', icon: '<path d="M12 3a9 9 0 1 0 9 9 9 9 0 0 0-9-9zm1 5v5.2l3.2 1.9-1 1.7-4.2-2.5V8z"/>' },
             { key: 'access_debug', href: './access_debug.html', label: 'Access Debug', roleClass: 'admin-access-only', icon: '<path d="M7 3h10v3h3v15H4V6h3zm1 5v2h8V8zm0 4v2h8v-2z"/>' }
           ]
         },
-        {
-          key: 'masters_data',
-          label: 'Master Data',
-          icon: '<path d="M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v3H4zm0 5h16v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2zm3 2v2h4v-2zm0 3v2h7v-2z"/>',
-          roleClass: 'admin-access-only',
-          children: [
-            { key: 'boards_master', href: './boards_master.html', label: 'Boards', roleClass: 'admin-access-only', icon: '<path d="M4 5h16v3H4zm0 5h16v9H4zm3 2v5h2v-5zm4 0v5h2v-5z"/>' },
-            { key: 'countries_master', href: './countries_master.html', label: 'Countries', roleClass: 'company-admin-only', icon: '<path d="M12 3a9 9 0 1 0 9 9 9 9 0 0 0-9-9zm-1 2.1v3.2a14 14 0 0 1-3.7-.8A7 7 0 0 1 11 5.1zm2 13.8v-3.3a14 14 0 0 1 3.8.8A7 7 0 0 1 13 18.9z"/>' },
-            { key: 'states_master', href: './states_master.html', label: 'States', roleClass: 'company-admin-only', icon: '<path d="M5 5h14v14H5zm3 3h8v2H8zm0 4h6v2H8z"/>' },
-            { key: 'courses_master', href: './courses_master.html', label: 'Courses', roleClass: 'admin-access-only', icon: '<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15.5a2.5 2.5 0 0 0-2.5-2.5H6.5A2.5 2.5 0 0 0 4 18.5zm2.5-.5A.5.5 0 0 0 6 5.5V16a3.9 3.9 0 0 1 1.5-.3H18V5z"/>' },
-            { key: 'academic_years_master', href: './academic_years_master.html', label: 'Academic Years', roleClass: 'admin-access-only', icon: '<path d="M7 2v2H5a2 2 0 0 0-2 2v13a3 3 0 0 0 3 3h12a3 3 0 0 0 3-3V6a2 2 0 0 0-2-2h-2V2h-2v2H9V2zm11 8H6v9a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1z"/>' },
-            { key: 'subjects_master', href: './subjects_master.html', label: 'Subjects', roleClass: 'admin-access-only', icon: '<path d="M4 6h16v12H4zm2 2v8h12V8zm2 2h8v2H8z"/>' },
-            { key: 'qualifications_master', href: './qualifications_master.html', label: 'Qualifications', roleClass: 'admin-access-only', icon: '<path d="m12 3 9 5-9 5-9-5zm-6 7.5 6 3.3 6-3.3V14l-6 3.3L6 14z"/>' },
-            { key: 'departments_master', href: './departments_master.html', label: 'Departments', roleClass: 'company-admin-only', icon: '<path d="M4 4h7v7H4zm9 0h7v7h-7zM4 13h7v7H4zm9 0h7v7h-7z"/>' },
-            { key: 'designations_master', href: './designations_master.html', label: 'Designations', roleClass: 'company-admin-only', icon: '<path d="M12 2a5 5 0 0 1 5 5v2h1a2 2 0 0 1 2 2v9H4v-9a2 2 0 0 1 2-2h1V7a5 5 0 0 1 5-5zm-3 7h6V7a3 3 0 1 0-6 0z"/>' },
-            { key: 'roles_master', href: './roles_master.html', label: 'Roles', roleClass: 'company-admin-only', icon: '<path d="M12 2 4 6v6c0 5.2 3.4 9.9 8 11 4.6-1.1 8-5.8 8-11V6zm-1 7h2v5h-2zm0 6h2v2h-2z"/>' }
-          ]
-        },
-        { key: 'institution_management', href: './institution_management.html', label: 'Institution Mgmt', roleClass: 'company-admin-only', icon: '<path d="M4 4h16v16H4zm3 3v2h10V7zm0 4v2h10v-2zm0 4v2h6v-2z"/>' },
-        { key: 'campus_management', href: './campus_management.html', label: 'Campus Mgmt', roleClass: 'campus-profile-only', icon: '<path d="M3 19h18v2H3zm2-2V8l4-3 4 3v9H5zm10 0v-6l3-2 3 2v6z"/>' }
+        { key: 'courses_master', href: './courses_master.html', label: 'Courses', roleClass: 'admin-access-only', icon: '<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15.5a2.5 2.5 0 0 0-2.5-2.5H6.5A2.5 2.5 0 0 0 4 18.5zm2.5-.5A.5.5 0 0 0 6 5.5V16a3.9 3.9 0 0 1 1.5-.3H18V5z"/>' },
+        { key: 'subjects_master', href: './subjects_master.html', label: 'Subjects', roleClass: 'admin-access-only', icon: '<path d="M4 6h16v12H4zm2 2v8h12V8zm2 2h8v2H8z"/>' }
       ]
     },
     { group: 'Personal', items: [{ key: 'personal_settings', href: './personal_settings.html', label: 'Personal Settings', icon: '<path d="M12 12a5 5 0 1 0-5-5 5 5 0 0 0 5 5zm0 2c-4.3 0-8 2.1-8 4.5V21h16v-2.5c0-2.4-3.7-4.5-8-4.5z"/>' }] }
   ];
+
+  const GROUP_TITLE_MAP = {
+    'Platform Settings': 'Platform Settings',
+    Overview: 'Operations',
+    Academics: 'Operations',
+    Finance: 'Operations',
+    HR: 'Settings',
+    Operations: 'Insights',
+    Admin: 'Settings',
+    Personal: 'My Space'
+  };
+
+  const GROUP_ICON_MAP = {
+    'Platform Settings': '<path d="M12 2a3 3 0 0 1 3 3v1.2a6.8 6.8 0 0 1 1.4.6l.9-.9a2 2 0 1 1 2.8 2.8l-.9.9a6.8 6.8 0 0 1 .6 1.4H21a2 2 0 1 1 0 4h-1.2a6.8 6.8 0 0 1-.6 1.4l.9.9a2 2 0 1 1-2.8 2.8l-.9-.9a6.8 6.8 0 0 1-1.4.6V21a3 3 0 0 1-6 0v-1.2a6.8 6.8 0 0 1-1.4-.6l-.9.9a2 2 0 1 1-2.8-2.8l.9-.9a6.8 6.8 0 0 1-.6-1.4H3a2 2 0 1 1 0-4h1.2a6.8 6.8 0 0 1 .6-1.4l-.9-.9a2 2 0 1 1 2.8-2.8l.9.9a6.8 6.8 0 0 1 1.4-.6V5a3 3 0 0 1 3-3zm0 7a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"/>',
+    Settings: '<path d="M4 4h16v16H4zm3 3v2h10V7zm0 4v2h10v-2zm0 4v2h6v-2z"/>',
+    Operations: '<path d="M4 11.5 12 5l8 6.5V20a1 1 0 0 1-1 1h-4.8v-5.3a2.2 2.2 0 0 0-4.4 0V21H5a1 1 0 0 1-1-1z"/>',
+    Insights: '<path d="M4 19h16v2H4zM6 17V9h2v8zm5 0V5h2v12zm5 0v-6h2v6z"/>',
+    'My Space': '<path d="M12 12a5 5 0 1 0-5-5 5 5 0 0 0 5 5zm0 2c-4.3 0-8 2.1-8 4.5V21h16v-2.5c0-2.4-3.7-4.5-8-4.5z"/>'
+  };
 
   let el = {};
 
@@ -197,8 +222,16 @@
     return explicit || toRoleDisplayName(profile?.roleCode);
   }
 
+  function normalizeRoleCode(raw) {
+    return String(raw || '')
+      .trim()
+      .toUpperCase()
+      .replace(/[^A-Z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '');
+  }
+
   function currentRoleCode() {
-    return String(state.activeProfile?.roleCode || '').trim().toUpperCase();
+    return normalizeRoleCode(state.activeProfile?.roleCode);
   }
 
   function iconSvg(path) {
@@ -229,7 +262,19 @@
   }
 
   function renderNav(activeNavKey) {
-    return NAV_ITEMS.map((group) => {
+    const mergedGroups = [];
+    const mergedIndex = new Map();
+    NAV_ITEMS.forEach((group) => {
+      const heading = GROUP_TITLE_MAP[group.group] || group.group;
+      if (!mergedIndex.has(heading)) {
+        mergedIndex.set(heading, mergedGroups.length);
+        mergedGroups.push({ heading, items: [] });
+      }
+      const idx = mergedIndex.get(heading);
+      mergedGroups[idx].items.push(...(Array.isArray(group.items) ? group.items : []));
+    });
+
+    return mergedGroups.map((group) => {
       const links = group.items.map((item) => {
         if (Array.isArray(item.children) && item.children.length) {
           const parentKey = String(item.key || '');
@@ -237,7 +282,7 @@
           const persisted = Object.prototype.hasOwnProperty.call(state.navSections, parentKey)
             ? Boolean(state.navSections[parentKey])
             : null;
-          const isOpen = parentActive || persisted === true;
+          const isOpen = persisted === null ? parentActive : persisted === true;
           const parentClasses = ['nav-parent'];
           if (isOpen) parentClasses.push('open');
           if (item.roleClass) parentClasses.push(item.roleClass);
@@ -271,8 +316,37 @@
         const idAttr = item.id ? ` id="${item.id}"` : '';
         return `<a${idAttr} href="${item.href}" class="${classes.join(' ')}" title="${item.label}">${iconSvg(item.icon)}<span class="nav-label">${item.label}</span></a>`;
       }).join('');
-      return `<p class="nav-group-title">${group.group}</p>${links}`;
+      const heading = group.heading;
+      const headingIcon = GROUP_ICON_MAP[heading] || GROUP_ICON_MAP.Operations;
+      const groupKey = `group::${heading}`;
+      const groupActive = Array.isArray(group.items)
+        && group.items.some((item) => {
+          if (String(item.key || '') === String(activeNavKey || '')) return true;
+          return hasActiveChild(item, activeNavKey);
+        });
+      const persisted = Object.prototype.hasOwnProperty.call(state.navSections, groupKey)
+        ? Boolean(state.navSections[groupKey])
+        : null;
+      const isOpen = persisted === null ? groupActive : persisted === true;
+      return `
+        <div class="nav-parent nav-group-parent ${isOpen ? 'open' : ''}" data-nav-parent="${groupKey}">
+          <button type="button" class="dash-nav-btn dash-nav-parent-btn nav-group-btn" title="${heading}" aria-expanded="${isOpen ? 'true' : 'false'}">
+            ${iconSvg(headingIcon)}
+            <span class="nav-label">${heading}</span>
+            <span class="nav-caret">⌄</span>
+          </button>
+          <div class="dash-sub-nav">${links}</div>
+        </div>
+      `;
     }).join('');
+  }
+
+  function setNavParentOpen(parent, isOpen) {
+    if (!(parent instanceof HTMLElement)) return;
+    const next = Boolean(isOpen);
+    parent.classList.toggle('open', next);
+    const btn = parent.querySelector(':scope > .dash-nav-parent-btn');
+    if (btn instanceof HTMLElement) btn.setAttribute('aria-expanded', next ? 'true' : 'false');
   }
 
   const templates = {
@@ -369,7 +443,7 @@
           <div class="dash-top-actions" role="toolbar" aria-label="Page actions">
             <select id="profileSelect" class="profile-combo hidden" aria-label="Switch role or kid profile"></select>
             <button id="refreshContextBtn" type="button" class="icon-action" title="Refresh"><svg viewBox="0 0 24 24"><path d="M12 5a7 7 0 1 1-6.4 9.8h2.2A5 5 0 1 0 12 7h-1.7l2.7-2.7L15.7 7z"/></svg><span>Refresh</span></button>
-            ${ENABLE_UI_MODE_TOGGLE ? '<button id="uiModeToggleBtn" type="button" class="icon-action" title="Visual mode"><svg viewBox="0 0 24 24"><path d="M12 3 4 7v5c0 5.2 3.4 9.9 8 11 4.6-1.1 8-5.8 8-11V7zm0 2.2L18 8v4c0 3.8-2.2 7.3-6 8.7-3.8-1.4-6-4.9-6-8.7V8z"/></svg><span>Neo</span></button>' : ''}
+            ${ENABLE_UI_MODE_TOGGLE ? '<button id="uiModeToggleBtn" type="button" class="icon-action" title="Style mode"><svg viewBox="0 0 24 24"><path d="M12 3 4 7v5c0 5.2 3.4 9.9 8 11 4.6-1.1 8-5.8 8-11V7zm0 2.2L18 8v4c0 3.8-2.2 7.3-6 8.7-3.8-1.4-6-4.9-6-8.7V8z"/></svg><span>Wow</span></button>' : ''}
             <button id="themeToggleBtn" type="button" class="icon-action" title="Theme"><svg viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a1 1 0 0 1 .9 1.5 7 7 0 0 0 7.4 10.1 1 1 0 0 1 1.5.8z"/></svg><span>Dark</span></button>
             <button id="logoutBtn" type="button" class="icon-action" title="Logout"><svg viewBox="0 0 24 24"><path d="M10 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5v-2H5V6h5zm6.6 3.4L15.2 8.8 17.4 11H8v2h9.4l-2.2 2.2 1.4 1.4L21.2 12z"/></svg><span>Logout</span></button>
             <button id="userAvatarBtn" class="user-avatar" type="button" aria-label="User profile"><img src="./assets/brand/logo-mark-64.png" alt="User profile" /></button>
@@ -461,6 +535,47 @@
     return true;
   }
 
+  function clearFieldErrors(root) {
+    if (!root || !(root instanceof HTMLElement)) return;
+    root.querySelectorAll('.field-error').forEach((node) => node.remove());
+    root.querySelectorAll('.input-error').forEach((node) => node.classList.remove('input-error'));
+  }
+
+  function applyFieldErrors(root, errors) {
+    if (!root || !(root instanceof HTMLElement)) return false;
+    clearFieldErrors(root);
+    const rows = Array.isArray(errors) ? errors : [];
+    let applied = false;
+    const normalizeKey = (value) => String(value || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    rows.forEach((row) => {
+      const field = String(row?.field || '').trim();
+      const message = String(row?.message || '').trim();
+      if (!field || !message) return;
+      const escaped = CSS.escape(field);
+      let input = root.querySelector(`[id="${escaped}"], [name="${escaped}"]`);
+      if (!(input instanceof HTMLElement)) {
+        const key = normalizeKey(field);
+        const all = Array.from(root.querySelectorAll('input, select, textarea'));
+        const match = all.find((node) => {
+          const idKey = normalizeKey(node.getAttribute('id'));
+          const nameKey = normalizeKey(node.getAttribute('name'));
+          return (idKey && (idKey === key || idKey.endsWith(key) || idKey.includes(key)))
+            || (nameKey && (nameKey === key || nameKey.endsWith(key) || nameKey.includes(key)));
+        });
+        if (match instanceof HTMLElement) input = match;
+      }
+      if (!(input instanceof HTMLElement)) return;
+      input.classList.add('input-error');
+      const msg = document.createElement('div');
+      msg.className = 'field-error';
+      msg.textContent = message;
+      const parent = input.closest('label') || input.parentElement;
+      if (parent) parent.appendChild(msg);
+      applied = true;
+    });
+    return applied;
+  }
+
   function setBusy(isBusy, title, text) {
     if (!el.waitOverlay || !el.waitTitle || !el.waitText) return;
     el.waitTitle.textContent = title || 'Please wait';
@@ -493,12 +608,12 @@
     state.uiMode = nextMode === 'neo' ? 'neo' : 'accessible';
     document.body.setAttribute('data-ui-mode', state.uiMode);
     if (el.uiModeToggleBtn) {
-      const nextLabel = state.uiMode === 'neo' ? 'A11y' : 'Neo';
+      const nextLabel = state.uiMode === 'neo' ? 'Classic' : 'Wow';
       const label = el.uiModeToggleBtn.querySelector('span');
       if (label) label.textContent = nextLabel;
       el.uiModeToggleBtn.title = state.uiMode === 'neo'
-        ? 'Switch to accessibility mode'
-        : 'Switch to neomorphism mode';
+        ? 'Switch to Classic style'
+        : 'Switch to Wow style';
     }
     try {
       localStorage.setItem('gg_ui_mode', state.uiMode);
@@ -527,13 +642,81 @@
     return 'light';
   }
 
+  function normalizeErrorText(input, fallback) {
+    const raw = String(input || '').trim();
+    if (!raw) return String(fallback || 'Something went wrong');
+    return raw.replace(/\s+/g, ' ');
+  }
+
+  async function parseJsonSafe(res) {
+    const text = await res.text();
+    if (!text) return null;
+    try {
+      return JSON.parse(text);
+    } catch (_err) {
+      return null;
+    }
+  }
+
+  function extractApiError(payload, status, fallback) {
+    if (payload && typeof payload === 'object') {
+      const direct = String(payload.error || payload.message || '').trim();
+      if (direct) return normalizeErrorText(direct, fallback);
+      if (Array.isArray(payload.errors) && payload.errors.length) {
+        const first = payload.errors[0];
+        if (typeof first === 'string') return normalizeErrorText(first, fallback);
+        if (first && typeof first === 'object') {
+          const field = Array.isArray(first.path) ? String(first.path.join('.')) : '';
+          const msg = String(first.message || '').trim();
+          if (field && msg) return normalizeErrorText(`${field}: ${msg}`, fallback);
+          if (msg) return normalizeErrorText(msg, fallback);
+        }
+      }
+    }
+    if (status === 400) return 'Invalid request. Please check highlighted fields.';
+    if (status === 401) return 'Your session is invalid. Please login again.';
+    if (status === 403) return 'You are not allowed to perform this action.';
+    if (status === 404) return 'Requested data was not found.';
+    if (status === 409) return 'Conflict detected. Refresh and try again.';
+    if (status >= 500) return 'Server error. Please try again.';
+    return normalizeErrorText('', fallback || `Request failed (${status})`);
+  }
+
+  function extractApiErrors(payload) {
+    if (!payload || typeof payload !== 'object') return [];
+    if (!Array.isArray(payload.errors)) return [];
+    return payload.errors
+      .map((row) => {
+        if (!row || typeof row !== 'object') return null;
+        const field = String(row.field || '').trim();
+        const message = String(row.message || '').trim();
+        if (!field && !message) return null;
+        return { field: field || 'request', message: message || 'Invalid value' };
+      })
+      .filter(Boolean);
+  }
+
   async function sendJson(method, url, body) {
-    const res = await fetch(url, {
-      method,
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body)
-    });
-    return await res.json();
+    let res;
+    try {
+      res = await fetch(url, {
+        method,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      });
+    } catch (_err) {
+      return { ok: false, error: 'Unable to reach server. Check API and network.' };
+    }
+    const payload = await parseJsonSafe(res);
+    if (!res.ok) {
+      return {
+        ok: false,
+        error: extractApiError(payload, res.status, `Request failed (${res.status})`),
+        errors: extractApiErrors(payload)
+      };
+    }
+    if (payload && typeof payload === 'object') return payload;
+    return { ok: false, error: 'Unexpected server response.', errors: [] };
   }
 
   async function postJson(url, body) { return sendJson('POST', url, body); }
@@ -541,8 +724,22 @@
   async function patchJson(url, body) { return sendJson('PATCH', url, body); }
 
   async function getJson(url) {
-    const res = await fetch(url);
-    return await res.json();
+    let res;
+    try {
+      res = await fetch(url);
+    } catch (_err) {
+      return { ok: false, error: 'Unable to reach server. Check API and network.' };
+    }
+    const payload = await parseJsonSafe(res);
+    if (!res.ok) {
+      return {
+        ok: false,
+        error: extractApiError(payload, res.status, `Request failed (${res.status})`),
+        errors: extractApiErrors(payload)
+      };
+    }
+    if (payload && typeof payload === 'object') return payload;
+    return { ok: false, error: 'Unexpected server response.', errors: [] };
   }
 
   function getInstitutionBrandingMap() {
@@ -677,6 +874,13 @@
     document.querySelectorAll('.nav-parent').forEach((parent) => {
       const visibleChildCount = parent.querySelectorAll('.dash-sub-nav .dash-nav-btn:not(.hidden)').length;
       parent.classList.toggle('hidden', visibleChildCount === 0);
+      if (visibleChildCount === 0) return;
+      const key = String(parent.getAttribute('data-nav-parent') || '').trim();
+      if (!key) return;
+      const persisted = Object.prototype.hasOwnProperty.call(state.navSections, key)
+        ? Boolean(state.navSections[key])
+        : parent.classList.contains('open');
+      setNavParentOpen(parent, persisted);
     });
   }
 
@@ -801,12 +1005,14 @@
 
   function botRouteFromText(input) {
     const q = String(input || '').toLowerCase();
+    if (q.includes('attendance review') || q.includes('attendance history') || q.includes('view attendance')) return './attendance_review.html';
     if (q.includes('attendance policy')) return './attendance_policy.html';
     if (q.includes('attendance compliance')) return './attendance_compliance.html';
     if (q.includes('attendance leave')) return './attendance_leaves.html';
     if (q.includes('attendance') || q.includes('class attendance')) return './attendance_take.html';
     if (q.includes('fee')) return './fees_collections.html';
     if (q.includes('timetable') || q.includes('exam')) return './timetable_exams.html';
+    if (q.includes('user')) return './users.html';
     if (q.includes('student')) return './students.html';
     if (q.includes('staff') || q.includes('payroll') || q.includes('hr')) return './staff_settings.html';
     if (q.includes('transport') || q.includes('bus')) return './transport.html';
@@ -850,7 +1056,7 @@
 
   function handleBotQuestion(text) {
     const q = String(text || '').toLowerCase();
-    if (q.includes('attendance')) return { reply: 'Attendance is split into policy, marking, compliance and parent summary screens.', actions: [{ label: 'Take Attendance', route: './attendance_take.html' }, { label: 'Attendance Compliance', route: './attendance_compliance.html' }] };
+    if (q.includes('attendance')) return { reply: 'Attendance is split into take, review, policy, compliance and parent summary screens.', actions: [{ label: 'Take Attendance', route: './attendance_take.html' }, { label: 'Attendance Review', route: './attendance_review.html' }, { label: 'Attendance Compliance', route: './attendance_compliance.html' }] };
     if (q.includes('fee')) return { reply: 'Fees overview is under Finance > Fees.', actions: [{ label: 'Open Fees', route: './fees_collections.html' }] };
     if (q.includes('transport')) return { reply: 'Transport alerts and routes are under Operations > Transport.', actions: [{ label: 'Open Transport', route: './transport.html' }] };
     if (q.includes('profile') || q.includes('role')) return { reply: 'Use the profile combo in the top-right strip to switch role/profile.', actions: [{ label: 'Open Personal Settings', route: './personal_settings.html' }] };
@@ -1161,18 +1367,22 @@
     }
 
     if (el.mobileMenuBtn) el.mobileMenuBtn.addEventListener('click', () => setNavOpen(!state.navOpen));
-    document.querySelectorAll('.dash-nav-parent-btn').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const parent = btn.closest('.nav-parent');
+    const navRoot = document.querySelector('.dash-nav');
+    if (navRoot) {
+      navRoot.addEventListener('click', (event) => {
+        const trigger = event.target instanceof Element ? event.target.closest('.dash-nav-parent-btn') : null;
+        if (!(trigger instanceof HTMLElement)) return;
+        const parent = trigger.closest('.nav-parent');
         const key = String(parent?.getAttribute('data-nav-parent') || '').trim();
-        if (!key) return;
+        if (!key || !(parent instanceof HTMLElement)) return;
+        event.preventDefault();
+        event.stopPropagation();
         const next = !parent.classList.contains('open');
-        parent.classList.toggle('open', next);
-        btn.setAttribute('aria-expanded', next ? 'true' : 'false');
+        setNavParentOpen(parent, next);
         state.navSections[key] = next;
         saveNavSections();
       });
-    });
+    }
     if (el.navBackdrop) el.navBackdrop.addEventListener('click', () => setNavOpen(false));
     if (el.botLauncher) el.botLauncher.addEventListener('click', openBot);
     if (el.botCloseBtn) el.botCloseBtn.addEventListener('click', () => el.botPanel?.classList.add('hidden'));
@@ -1263,6 +1473,8 @@
     denyIfReadOnly,
     setupTableControls
     ,
-    setUiMode
+    setUiMode,
+    clearFieldErrors,
+    applyFieldErrors
   };
 })();

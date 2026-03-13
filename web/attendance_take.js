@@ -16,6 +16,9 @@
     mobileMax: 767,
     tabletMax: 1099
   };
+  const REQUIRED_CAPABILITY = 'ATTENDANCE_TAKE';
+  const NO_ACCESS_REDIRECT = './dashboard.html';
+  const READ_ONLY_REASON = 'Read-only access. You can view attendance but cannot save.';
 
   window.GGShell.mountPage({
     title: 'Take Attendance',
@@ -25,10 +28,6 @@
       '<section class="dash-card at-shell">' +
         '<div class="dash-card-head table-actions-head at-head">' +
           '<h3>Attendance Marking</h3>' +
-          '<div class="at-head-actions">' +
-            '<button id="atLoadBtn" type="button" class="pill">Load Students</button>' +
-            '<button id="atSaveBtn" type="button" class="pill">Save Attendance</button>' +
-          '</div>' +
         '</div>' +
         '<div class="admin-filters at-filters">' +
           '<select id="atInstitution"></select>' +
@@ -38,6 +37,9 @@
           '<input id="atDate" type="date" />' +
           '<input id="atPeriod" type="number" min="1" max="20" value="1" placeholder="Period" />' +
           '<select id="atAcademicYear"></select>' +
+        '</div>' +
+        '<div class="at-filters-actions">' +
+          '<button id="atLoadBtn" type="button" class="pill">Load Students</button>' +
         '</div>' +
         '<div class="at-switch-row">' +
           '<div id="atViewSwitch" class="at-view-switch" role="tablist" aria-label="Attendance view selector">' +
@@ -58,6 +60,7 @@
           '<button id="atAllPresent" type="button" class="pill">Mark All Present</button>' +
           '<button id="atAllAbsent" type="button" class="pill">Mark All Absent</button>' +
           '<button id="atClearAll" type="button" class="pill">Clear All</button>' +
+          '<button id="atSaveBtn" type="button" class="pill">Save Attendance</button>' +
         '</div>' +
         '<div class="at-leave-notice" id="atLeaveNoticeWrap">' +
           '<h4>Leave Notice (Today)</h4>' +
@@ -156,6 +159,7 @@
     swipeByPointer: new Map(),
     sessionId: ''
   };
+  let canManage = false;
 
   function institutionId() { return String(el.institution.value || '').trim(); }
   function campusId() { return String(el.campus.value || '').trim(); }
@@ -316,12 +320,34 @@
     if (rows.length === 1) el.section.value = String(rows[0].id || '');
   }
 
+  function syncPeriodFieldByPolicy() {
+    const selectedCourseId = courseId();
+    const course = (state.lookups.courses || []).find((row) => String(row.id || '') === selectedCourseId);
+    const modeRaw = String(
+      (course && (course.attendanceMode || course.attendance_mode || course.attendancePolicyMode || course.policyMode || course.policy_mode)) || ''
+    )
+      .trim()
+      .toUpperCase();
+    const isOnceDaily = modeRaw === 'ONCE_DAILY' || modeRaw === 'ONCE_A_DAY' || modeRaw === 'DAILY' || modeRaw === 'DIALY';
+    if (isOnceDaily) {
+      el.period.value = '1';
+      el.period.disabled = true;
+      el.period.readOnly = true;
+      el.period.title = 'Period is locked for Once Daily attendance policy.';
+    } else {
+      el.period.disabled = false;
+      el.period.readOnly = false;
+      el.period.title = '';
+    }
+  }
+
   async function loadContext(preferredInstitutionId) {
     C.setStatus(el.status, 'Loading attendance context...');
     const currentSelectedInstitution = String(preferredInstitutionId || institutionId() || '').trim();
     const out = await C.loadLookups({ institutionId: currentSelectedInstitution || C.getActiveInstitutionId() });
     if (!out.ok) return C.setStatus(el.status, out.error || 'Unable to load context', true);
     state.lookups = out.data;
+    canManage = Boolean(out.canManage);
 
     C.fillSelect(el.institution, state.lookups.institutions, (x) => x.id, (x) => x.name, false);
     const activeId = C.getActiveInstitutionId();
@@ -337,8 +363,29 @@
     const currentYear = (state.lookups.academicYears || []).find((x) => x.isCurrent);
     if (currentYear) el.academicYear.value = String(currentYear.id || '');
 
+    syncPeriodFieldByPolicy();
+    window.GGShell.applyReadOnlyState(el.saveBtn, !canManage, READ_ONLY_REASON);
     renderSections();
     C.setStatus(el.status, 'Context loaded.');
+  }
+
+  async function ensureCapabilityEnabled(institutionId) {
+    const q = new URLSearchParams({
+      token: C.token(),
+      featureCode: REQUIRED_CAPABILITY
+    });
+    const inst = String(institutionId || institutionId() || '').trim();
+    if (inst) q.set('institutionId', inst);
+    const out = await window.GGShell.getJson(window.GGShell.api('/attendance/capability-status?' + q.toString()));
+    if (!out || out.ok === false || !out.isEnabled) {
+      C.setStatus(el.status, (out && out.error) || 'Attendance Marking capability is disabled for current context', true);
+      const reason = encodeURIComponent('capability_attendance_take_disabled');
+      window.setTimeout(() => {
+        window.location.href = `${NO_ACCESS_REDIRECT}?reason=${reason}`;
+      }, 900);
+      return false;
+    }
+    return true;
   }
 
   async function loadApprovedLeaves() {
@@ -380,6 +427,43 @@
       .join('');
   }
 
+  async function loadSessionEntriesById(sessionId) {
+    const id = String(sessionId || '').trim();
+    if (!id) return false;
+    const entryOut = await window.GGShell.getJson(
+      window.GGShell.api(`/attendance/sessions/entries?${C.buildQuery({
+        token: C.token(),
+        institutionId: institutionId() || undefined,
+        sessionId: id
+      })}`)
+    );
+    if (!entryOut || entryOut.ok === false) return false;
+
+    state.entryMap = new Map();
+    state.students.forEach((student) => {
+      const sid = String(student.studentId || '');
+      state.entryMap.set(sid, {
+        status: state.leaveSet.has(sid) ? 'LEAVE' : '',
+        inTime: '',
+        outTime: '',
+        remarks: ''
+      });
+    });
+
+    const entries = Array.isArray(entryOut.rows) ? entryOut.rows : [];
+    entries.forEach((row) => {
+      const sid = String(row.student_id || row.studentId || '').trim();
+      if (!sid) return;
+      state.entryMap.set(sid, {
+        status: String(row.status || '').toUpperCase(),
+        inTime: String(row.in_time || row.inTime || ''),
+        outTime: String(row.out_time || row.outTime || ''),
+        remarks: String(row.remarks || '')
+      });
+    });
+    return true;
+  }
+
   async function loadExistingEntries() {
     state.sessionId = '';
     const day = String(el.date.value || '').trim();
@@ -404,26 +488,7 @@
     if (!sessionId) return;
 
     state.sessionId = sessionId;
-    const entryOut = await window.GGShell.getJson(
-      window.GGShell.api(`/attendance/sessions/entries?${C.buildQuery({
-        token: C.token(),
-        institutionId: institutionId() || undefined,
-        sessionId
-      })}`)
-    );
-    if (!entryOut || entryOut.ok === false) return;
-
-    const entries = Array.isArray(entryOut.rows) ? entryOut.rows : [];
-    entries.forEach((row) => {
-      const sid = String(row.student_id || row.studentId || '').trim();
-      if (!sid) return;
-      state.entryMap.set(sid, {
-        status: String(row.status || '').toUpperCase(),
-        inTime: String(row.in_time || row.inTime || ''),
-        outTime: String(row.out_time || row.outTime || ''),
-        remarks: String(row.remarks || '')
-      });
-    });
+    await loadSessionEntriesById(sessionId);
   }
 
   function renderTable() {
@@ -720,7 +785,6 @@
     });
 
     await loadExistingEntries();
-
     renderTable();
     renderGallery(true);
     renderCarousel();
@@ -771,6 +835,7 @@
   }
 
   async function saveAttendance() {
+    if (window.GGShell.denyIfReadOnly(!canManage, (msg) => C.setStatus(el.status, msg, true), READ_ONLY_REASON)) return;
     const issue = validateBeforeSave();
     if (issue) return C.setStatus(el.status, issue, true);
 
@@ -819,9 +884,16 @@
   }
 
   function bind() {
-    el.institution.addEventListener('change', () => loadContext(String(el.institution.value || '').trim()));
+    el.institution.addEventListener('change', async () => {
+      const ok = await ensureCapabilityEnabled(String(el.institution.value || '').trim());
+      if (!ok) return;
+      await loadContext(String(el.institution.value || '').trim());
+    });
     el.campus.addEventListener('change', renderSections);
-    el.course.addEventListener('change', renderSections);
+    el.course.addEventListener('change', () => {
+      syncPeriodFieldByPolicy();
+      renderSections();
+    });
     el.academicYear.addEventListener('change', renderSections);
     el.loadBtn.addEventListener('click', loadStudents);
     el.saveBtn.addEventListener('click', saveAttendance);
@@ -933,7 +1005,13 @@
     el.date.value = C.getTodayIso();
     bind();
     applySupportedViewRules();
+    const activeInstitutionId = String((window.GGShell.getActiveProfile() || {}).tenantId || '').trim();
+    const capabilityOk = await ensureCapabilityEnabled(activeInstitutionId);
+    if (!capabilityOk) return;
     await loadContext();
+    if (!canManage) {
+      C.setStatus(el.status, 'Read-only access. Attendance can be viewed but not saved.', true);
+    }
     await loadStudents();
   })();
 })();

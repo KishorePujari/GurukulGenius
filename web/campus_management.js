@@ -309,6 +309,16 @@
     modalStatusEl.style.color = isError ? '#b42318' : '';
   }
 
+  function clearModalErrors() {
+    if (window.GGShell.clearFieldErrors && modal) window.GGShell.clearFieldErrors(modal);
+  }
+
+  function applyModalApiErrors(out) {
+    if (window.GGShell.applyFieldErrors && modal && out && Array.isArray(out.errors)) {
+      window.GGShell.applyFieldErrors(modal, out.errors);
+    }
+  }
+
   function setSectionsStatus(text, isError) {
     if (!sectionsStatusEl) return;
     sectionsStatusEl.textContent = String(text || '');
@@ -928,6 +938,7 @@
     if (isEdit && selectedAcademicYearId()) await loadCampusCourseStructure(activeModalCampusId);
 
     clearValidationUI();
+    clearModalErrors();
     setModalStatus('', false);
     setWizardStep(1);
     modal.classList.remove('hidden');
@@ -935,6 +946,7 @@
 
   function closeModal() {
     modal.classList.add('hidden');
+    clearModalErrors();
     setModalStatus('', false);
     activeModalCampusId = '';
   }
@@ -1543,6 +1555,7 @@
   async function saveCampus() {
     if (window.GGShell.denyIfReadOnly(!canManage, (msg) => setModalStatus(msg, true), readOnlyReason)) return;
     clearValidationUI();
+    clearModalErrors();
 
     const step1 = validateStep1();
     if (!step1.ok) {
@@ -1592,7 +1605,10 @@
 
     setModalStatus('Saving campus...');
     const out = await window.GGShell.postJson(window.GGShell.api('/institution/campuses/upsert'), payload);
-    if (!out.ok) return setModalStatus(out.error || 'Failed to save campus', true);
+    if (!out.ok) {
+      applyModalApiErrors(out);
+      return setModalStatus(out.error || 'Failed to save campus', true);
+    }
 
     closeModal();
     setStatus('Campus saved.');

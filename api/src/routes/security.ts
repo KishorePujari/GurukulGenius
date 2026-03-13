@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import { sendBadRequest, sendZodValidationError } from '../utils/http-errors.js';
 import {
   getAccountAccessPreview,
   getAccountPermissionOverrides,
@@ -42,10 +43,10 @@ const auditQuerySchema = z.object({
 
 securityRouter.get('/capabilities', async (req, res) => {
   const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
-  if (!token) return res.status(400).json({ ok: false, error: 'Token is required' });
+  if (!token) return sendBadRequest(res, 'Token is required', 'token');
 
   const parsed = targetInstitutionQuery.safeParse(req.query);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid query params' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'query');
 
   const out = await listCapabilities({
     token,
@@ -60,9 +61,9 @@ securityRouter.get('/capabilities', async (req, res) => {
 
 securityRouter.get('/audit/sensitive', async (req, res) => {
   const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
-  if (!token) return res.status(400).json({ ok: false, error: 'Token is required' });
+  if (!token) return sendBadRequest(res, 'Token is required', 'token');
   const parsed = auditQuerySchema.safeParse(req.query);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid query params' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'query');
   const out = await listSensitiveAccessAudit({
     token,
     institutionId: parsed.data.institutionId,
@@ -83,7 +84,7 @@ securityRouter.get('/audit/sensitive', async (req, res) => {
 
 securityRouter.get('/audit/institutions', async (req, res) => {
   const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
-  if (!token) return res.status(400).json({ ok: false, error: 'Token is required' });
+  if (!token) return sendBadRequest(res, 'Token is required', 'token');
   const out = await listAuditInstitutions({ token });
   if (!out.ok) {
     const status = out.error.toLowerCase().includes('allowed') ? 403 : 400;
@@ -101,7 +102,7 @@ const softwareCapabilitySchema = z.object({
 
 securityRouter.put('/capabilities/software', async (req, res) => {
   const parsed = softwareCapabilitySchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid request payload' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
 
   const out = await upsertSoftwareCapability(parsed.data);
   if (!out.ok) {
@@ -122,7 +123,7 @@ const institutionCapabilitySchema = z.object({
 
 securityRouter.put('/capabilities/institution', async (req, res) => {
   const parsed = institutionCapabilitySchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid request payload' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
 
   const out = await upsertInstitutionCapability({
     token: parsed.data.token,
@@ -141,10 +142,10 @@ securityRouter.put('/capabilities/institution', async (req, res) => {
 
 securityRouter.get('/rbac/matrix', async (req, res) => {
   const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
-  if (!token) return res.status(400).json({ ok: false, error: 'Token is required' });
+  if (!token) return sendBadRequest(res, 'Token is required', 'token');
 
   const parsed = targetInstitutionQuery.safeParse(req.query);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid query params' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'query');
 
   const out = await getRolePermissionMatrix({
     token,
@@ -168,7 +169,7 @@ const rolePermissionUpsertSchema = z.object({
 
 securityRouter.put('/rbac/role-permission', async (req, res) => {
   const parsed = rolePermissionUpsertSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid request payload' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
 
   const out = await upsertInstitutionRolePermission({
     token: parsed.data.token,
@@ -194,7 +195,7 @@ const rolePermissionResetSchema = z.object({
 
 securityRouter.put('/rbac/role-permission/reset', async (req, res) => {
   const parsed = rolePermissionResetSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid request payload' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
 
   const out = await resetInstitutionRolePermissions({
     token: parsed.data.token,
@@ -216,10 +217,10 @@ const accountSearchQuerySchema = z.object({
 
 securityRouter.get('/users/search', async (req, res) => {
   const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
-  if (!token) return res.status(400).json({ ok: false, error: 'Token is required' });
+  if (!token) return sendBadRequest(res, 'Token is required', 'token');
 
   const parsed = accountSearchQuerySchema.safeParse(req.query);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid query params' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'query');
 
   const out = await searchInstitutionAccounts({
     token,
@@ -240,10 +241,10 @@ const accountOverrideQuerySchema = z.object({
 
 securityRouter.get('/users/overrides', async (req, res) => {
   const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
-  if (!token) return res.status(400).json({ ok: false, error: 'Token is required' });
+  if (!token) return sendBadRequest(res, 'Token is required', 'token');
 
   const parsed = accountOverrideQuerySchema.safeParse(req.query);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid query params' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'query');
 
   const out = await getAccountPermissionOverrides({
     token,
@@ -259,10 +260,10 @@ securityRouter.get('/users/overrides', async (req, res) => {
 
 securityRouter.get('/users/access-preview', async (req, res) => {
   const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
-  if (!token) return res.status(400).json({ ok: false, error: 'Token is required' });
+  if (!token) return sendBadRequest(res, 'Token is required', 'token');
 
   const parsed = accountOverrideQuerySchema.safeParse(req.query);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid query params' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'query');
 
   const out = await getAccountAccessPreview({
     token,
@@ -289,7 +290,7 @@ const accountOverrideUpsertSchema = z.object({
 
 securityRouter.put('/users/overrides', async (req, res) => {
   const parsed = accountOverrideUpsertSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid request payload' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
 
   const out = await upsertAccountPermissionOverride({
     token: parsed.data.token,

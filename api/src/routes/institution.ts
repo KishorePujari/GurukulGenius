@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import { sendBadRequest, sendZodValidationError } from '../utils/http-errors.js';
 import {
   getCampusCourseStructure,
   listCampuses,
@@ -35,10 +36,10 @@ const institutionListQuerySchema = z.object({
 
 institutionRouter.get('/institutions', async (req, res) => {
   const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
-  if (!token) return res.status(400).json({ ok: false, error: 'Token is required' });
+  if (!token) return sendBadRequest(res, 'Token is required', 'token');
 
   const parsed = institutionListQuerySchema.safeParse(req.query);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid query params' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'query');
 
   const out = await listInstitutions({
     token,
@@ -80,7 +81,7 @@ const institutionUpsertSchema = z.object({
 
 institutionRouter.post('/institutions/upsert', async (req, res) => {
   const parsed = institutionUpsertSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid request payload' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
 
   const out = await upsertInstitution(parsed.data);
   if (!out.ok) {
@@ -100,7 +101,7 @@ const institutionLogoUploadSchema = z.object({
 
 institutionRouter.post('/institutions/logo/upload', async (req, res) => {
   const parsed = institutionLogoUploadSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid request payload' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
 
   const out = await uploadInstitutionLogo(parsed.data);
   if (!out.ok) {
@@ -118,7 +119,7 @@ const institutionStatusSchema = z.object({
 
 institutionRouter.patch('/institutions/status', async (req, res) => {
   const parsed = institutionStatusSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid request payload' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
 
   const out = await setInstitutionActive(parsed.data);
   if (!out.ok) {
@@ -138,10 +139,10 @@ const campusListQuerySchema = z.object({
 
 institutionRouter.get('/campuses', async (req, res) => {
   const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
-  if (!token) return res.status(400).json({ ok: false, error: 'Token is required' });
+  if (!token) return sendBadRequest(res, 'Token is required', 'token');
 
   const parsed = campusListQuerySchema.safeParse(req.query);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid query params' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'query');
 
   const out = await listCampuses({ token, ...parsed.data });
   if (!out.ok) {
@@ -158,10 +159,10 @@ const academicYearsQuerySchema = z.object({
 
 institutionRouter.get('/academic-years', async (req, res) => {
   const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
-  if (!token) return res.status(400).json({ ok: false, error: 'Token is required' });
+  if (!token) return sendBadRequest(res, 'Token is required', 'token');
 
   const parsed = academicYearsQuerySchema.safeParse(req.query);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid query params' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'query');
 
   const out = await listInstitutionAcademicYears({
     token,
@@ -189,7 +190,7 @@ const academicYearUpsertSchema = z.object({
 
 institutionRouter.post('/academic-years/upsert', async (req, res) => {
   const parsed = academicYearUpsertSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid request payload' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
 
   const out = await upsertInstitutionAcademicYear(parsed.data);
   if (!out.ok) {
@@ -207,7 +208,7 @@ const academicYearCurrentSchema = z.object({
 
 institutionRouter.post('/academic-years/set-current', async (req, res) => {
   const parsed = academicYearCurrentSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid request payload' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
 
   const out = await setInstitutionCurrentAcademicYear(parsed.data);
   if (!out.ok) {
@@ -250,7 +251,7 @@ const campusUpsertSchema = z.object({
 
 institutionRouter.post('/campuses/upsert', async (req, res) => {
   const parsed = campusUpsertSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid request payload' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
 
   const out = await upsertCampus(parsed.data);
   if (!out.ok) {
@@ -268,10 +269,10 @@ const campusCourseStructureQuerySchema = z.object({
 
 institutionRouter.get('/campuses/course-structure', async (req, res) => {
   const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
-  if (!token) return res.status(400).json({ ok: false, error: 'Token is required' });
+  if (!token) return sendBadRequest(res, 'Token is required', 'token');
 
   const parsed = campusCourseStructureQuerySchema.safeParse(req.query);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid query params' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'query');
 
   const out = await getCampusCourseStructure({ token, ...parsed.data });
   if (!out.ok) {
@@ -290,7 +291,7 @@ const campusStatusSchema = z.object({
 
 institutionRouter.patch('/campuses/status', async (req, res) => {
   const parsed = campusStatusSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid request payload' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
 
   const out = await setCampusActive(parsed.data);
   if (!out.ok) {

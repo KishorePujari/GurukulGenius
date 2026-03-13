@@ -1,8 +1,10 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import { sendBadRequest, sendZodValidationError } from '../utils/http-errors.js';
 import { requireModuleAccess } from './_authz.js';
 import {
   attendanceServiceHealth,
+  getAttendanceCapabilityStatus,
   getAttendanceCompliance,
   getWardAttendanceSummary,
   listWardOptions,
@@ -57,12 +59,33 @@ const lookupsQuerySchema = z.object({
   academicYearId: z.string().uuid().optional()
 });
 
+const capabilityStatusQuerySchema = z.object({
+  institutionId: z.string().uuid().optional(),
+  featureCode: z.string().min(1)
+});
+
+attendanceRouter.get('/capability-status', async (req, res) => {
+  const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
+  if (!token) return sendBadRequest(res, 'Token is required', 'token');
+
+  const parsed = capabilityStatusQuerySchema.safeParse(req.query);
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'query');
+
+  const out = await getAttendanceCapabilityStatus({
+    token,
+    institutionId: parsed.data.institutionId,
+    featureCode: parsed.data.featureCode
+  });
+  if (!out.ok) return res.status(statusFromError(out.error)).json(out);
+  return res.json(out);
+});
+
 attendanceRouter.get('/lookups', async (req, res) => {
   const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
-  if (!token) return res.status(400).json({ ok: false, error: 'Token is required' });
+  if (!token) return sendBadRequest(res, 'Token is required', 'token');
 
   const parsed = lookupsQuerySchema.safeParse(req.query);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid query params' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'query');
 
   const out = await listAttendanceLookups({
     token,
@@ -85,10 +108,10 @@ const policyListQuerySchema = z.object({
 
 attendanceRouter.get('/policies', async (req, res) => {
   const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
-  if (!token) return res.status(400).json({ ok: false, error: 'Token is required' });
+  if (!token) return sendBadRequest(res, 'Token is required', 'token');
 
   const parsed = policyListQuerySchema.safeParse(req.query);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid query params' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'query');
 
   const out = await listAttendancePolicies({
     token,
@@ -122,16 +145,7 @@ const policyUpsertSchema = z.object({
 
 attendanceRouter.post('/policies/upsert', async (req, res) => {
   const parsed = policyUpsertSchema.safeParse(req.body);
-  if (!parsed.success) {
-    return res.status(400).json({
-      ok: false,
-      error: 'Invalid request payload',
-      details: parsed.error.issues.map((issue) => ({
-        path: issue.path.join('.'),
-        message: issue.message
-      }))
-    });
-  }
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
 
   const out = await upsertAttendancePolicy(parsed.data);
   if (!out.ok) return res.status(statusFromError(out.error)).json(out);
@@ -160,7 +174,7 @@ const sessionUpsertSchema = z.object({
 
 attendanceRouter.post('/sessions/upsert', async (req, res) => {
   const parsed = sessionUpsertSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid request payload' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
 
   const out = await upsertAttendanceSession(parsed.data);
   if (!out.ok) return res.status(statusFromError(out.error)).json(out);
@@ -178,10 +192,10 @@ const sectionSessionsQuerySchema = z.object({
 
 attendanceRouter.get('/sessions', async (req, res) => {
   const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
-  if (!token) return res.status(400).json({ ok: false, error: 'Token is required' });
+  if (!token) return sendBadRequest(res, 'Token is required', 'token');
 
   const parsed = sectionSessionsQuerySchema.safeParse(req.query);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid query params' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'query');
 
   const out = await listSectionAttendance({
     token,
@@ -203,10 +217,10 @@ const sessionEntriesQuerySchema = z.object({
 
 attendanceRouter.get('/sessions/entries', async (req, res) => {
   const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
-  if (!token) return res.status(400).json({ ok: false, error: 'Token is required' });
+  if (!token) return sendBadRequest(res, 'Token is required', 'token');
 
   const parsed = sessionEntriesQuerySchema.safeParse(req.query);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid query params' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'query');
 
   const out = await listAttendanceEntries({
     token,
@@ -225,10 +239,10 @@ const complianceQuerySchema = z.object({
 
 attendanceRouter.get('/compliance', async (req, res) => {
   const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
-  if (!token) return res.status(400).json({ ok: false, error: 'Token is required' });
+  if (!token) return sendBadRequest(res, 'Token is required', 'token');
 
   const parsed = complianceQuerySchema.safeParse(req.query);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid query params' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'query');
 
   const out = await getAttendanceCompliance({
     token,
@@ -253,10 +267,10 @@ const leaveListQuerySchema = z.object({
 
 attendanceRouter.get('/leaves', async (req, res) => {
   const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
-  if (!token) return res.status(400).json({ ok: false, error: 'Token is required' });
+  if (!token) return sendBadRequest(res, 'Token is required', 'token');
 
   const parsed = leaveListQuerySchema.safeParse(req.query);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid query params' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'query');
 
   const out = await listStudentLeaveRequests({
     token,
@@ -284,7 +298,7 @@ const leaveRequestSchema = z.object({
 
 attendanceRouter.post('/leaves/request', async (req, res) => {
   const parsed = leaveRequestSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid request payload' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
 
   const out = await requestStudentLeave(parsed.data);
   if (!out.ok) return res.status(statusFromError(out.error)).json(out);
@@ -301,7 +315,7 @@ const leaveReviewSchema = z.object({
 
 attendanceRouter.post('/leaves/review', async (req, res) => {
   const parsed = leaveReviewSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid request payload' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
 
   const out = await reviewStudentLeaveRequest(parsed.data);
   if (!out.ok) return res.status(statusFromError(out.error)).json(out);
@@ -316,10 +330,10 @@ const wardSummaryQuerySchema = z.object({
 
 attendanceRouter.get('/ward-summary', async (req, res) => {
   const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
-  if (!token) return res.status(400).json({ ok: false, error: 'Token is required' });
+  if (!token) return sendBadRequest(res, 'Token is required', 'token');
 
   const parsed = wardSummaryQuerySchema.safeParse(req.query);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid query params' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'query');
 
   const out = await getWardAttendanceSummary({
     token,
@@ -337,10 +351,10 @@ const wardsQuerySchema = z.object({
 
 attendanceRouter.get('/wards', async (req, res) => {
   const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
-  if (!token) return res.status(400).json({ ok: false, error: 'Token is required' });
+  if (!token) return sendBadRequest(res, 'Token is required', 'token');
 
   const parsed = wardsQuerySchema.safeParse(req.query);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid query params' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'query');
 
   const out = await listWardOptions({
     token,

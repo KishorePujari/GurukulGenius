@@ -431,6 +431,16 @@
     modalStatusEl.style.color = isError ? '#b42318' : '';
   }
 
+  function clearModalErrors() {
+    if (window.GGShell.clearFieldErrors && modal) window.GGShell.clearFieldErrors(modal);
+  }
+
+  function applyModalApiErrors(out) {
+    if (window.GGShell.applyFieldErrors && modal && out && Array.isArray(out.errors)) {
+      window.GGShell.applyFieldErrors(modal, out.errors);
+    }
+  }
+
   function setSensitiveReasonStatus(text, isError) {
     if (!sensitiveReasonStatus) return;
     sensitiveReasonStatus.textContent = String(text || '');
@@ -1450,6 +1460,7 @@
     }
     renderStateOptions(staffCountryInput.value);
     staffActiveInput.value = 'true';
+    clearModalErrors();
     setModalStatus('', false);
     setModalWorkflowStatus('', false);
     currentModalWorkflowStaffId = '';
@@ -1535,6 +1546,7 @@
   }
 
   function closeModal() {
+    clearModalErrors();
     modal.classList.add('hidden');
   }
 
@@ -1708,6 +1720,7 @@
 
   async function saveStaff() {
     if (window.GGShell.denyIfReadOnly(!canManage, (msg) => setModalStatus(msg, true), readOnlyReason)) return;
+    clearModalErrors();
     const validation = validateAllWithUi();
     if (!validation.ok) {
       setWizardStep(validation.step || 1);
@@ -1769,7 +1782,10 @@
 
     setModalStatus('Saving staff...');
     const out = await window.GGShell.postJson(window.GGShell.api('/hr-staff/staff/upsert'), payload);
-    if (!out.ok) return setModalStatus(out.error || 'Failed to save staff', true);
+    if (!out.ok) {
+      applyModalApiErrors(out);
+      return setModalStatus(out.error || 'Failed to save staff', true);
+    }
     await loadRows();
     if (wasCreate && out.id) {
       staffIdInput.value = String(out.id || '');

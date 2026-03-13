@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import { sendBadRequest, sendZodValidationError } from '../utils/http-errors.js';
 import { requireModuleAccess } from './_authz.js';
 import {
   academicsServiceHealth,
@@ -57,10 +58,10 @@ const sectionsQuerySchema = z.object({
 
 academicsRouter.get('/sections', async (req, res) => {
   const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
-  if (!token) return res.status(400).json({ ok: false, error: 'Token is required' });
+  if (!token) return sendBadRequest(res, 'Token is required', 'token');
 
   const parsed = sectionsQuerySchema.safeParse(req.query);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid query params' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'query');
 
   const out = await listClassSections({
     token,
@@ -94,7 +95,7 @@ const sectionUpsertSchema = z.object({
 
 academicsRouter.post('/sections/upsert', async (req, res) => {
   const parsed = sectionUpsertSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid request payload' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
 
   const out = await upsertClassSection(parsed.data);
   if (!out.ok) {
@@ -114,10 +115,10 @@ const teacherCandidatesQuerySchema = z.object({
 
 academicsRouter.get('/teacher-candidates', async (req, res) => {
   const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
-  if (!token) return res.status(400).json({ ok: false, error: 'Token is required' });
+  if (!token) return sendBadRequest(res, 'Token is required', 'token');
 
   const parsed = teacherCandidatesQuerySchema.safeParse(req.query);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid query params' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'query');
 
   const out = await listTeacherCandidates({
     token,
@@ -141,10 +142,10 @@ const sectionAssignmentsQuerySchema = z.object({
 
 academicsRouter.get('/section-assignments', async (req, res) => {
   const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
-  if (!token) return res.status(400).json({ ok: false, error: 'Token is required' });
+  if (!token) return sendBadRequest(res, 'Token is required', 'token');
 
   const parsed = sectionAssignmentsQuerySchema.safeParse(req.query);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid query params' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'query');
 
   const out = await getSectionAssignments({
     token,
@@ -171,7 +172,7 @@ const sectionAssignmentsUpsertSchema = z.object({
 
 academicsRouter.post('/section-assignments/upsert', async (req, res) => {
   const parsed = sectionAssignmentsUpsertSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid request payload' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
 
   const out = await upsertSectionAssignments(parsed.data);
   if (!out.ok) {
@@ -188,10 +189,10 @@ const courseSubjectMapQuerySchema = z.object({
 
 academicsRouter.get('/course-subject-mappings', async (req, res) => {
   const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
-  if (!token) return res.status(400).json({ ok: false, error: 'Token is required' });
+  if (!token) return sendBadRequest(res, 'Token is required', 'token');
 
   const parsed = courseSubjectMapQuerySchema.safeParse(req.query);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid query params' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'query');
 
   const out = await getCourseSubjectMappings({
     token,
@@ -214,7 +215,7 @@ const courseSubjectMapUpsertSchema = z.object({
 
 academicsRouter.post('/course-subject-mappings/upsert', async (req, res) => {
   const parsed = courseSubjectMapUpsertSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid request payload' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
 
   const out = await upsertCourseSubjectMappings(parsed.data);
   if (!out.ok) {
@@ -231,10 +232,10 @@ const courseAttendancePolicyQuerySchema = z.object({
 
 academicsRouter.get('/course-attendance-policy-mappings', async (req, res) => {
   const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
-  if (!token) return res.status(400).json({ ok: false, error: 'Token is required' });
+  if (!token) return sendBadRequest(res, 'Token is required', 'token');
 
   const parsed = courseAttendancePolicyQuerySchema.safeParse(req.query);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid query params' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'query');
 
   const out = await getCourseAttendancePolicyMappings({
     token,
@@ -257,7 +258,7 @@ const courseAttendancePolicyUpsertSchema = z.object({
 
 academicsRouter.post('/course-attendance-policy-mappings/upsert', async (req, res) => {
   const parsed = courseAttendancePolicyUpsertSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid request payload' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
 
   const out = await upsertCourseAttendancePolicyMapping(parsed.data);
   if (!out.ok) {
@@ -269,7 +270,7 @@ academicsRouter.post('/course-attendance-policy-mappings/upsert', async (req, re
 
 academicsRouter.get('/section-assignment-roles/software', async (req, res) => {
   const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
-  if (!token) return res.status(400).json({ ok: false, error: 'Token is required' });
+  if (!token) return sendBadRequest(res, 'Token is required', 'token');
   const out = await listSoftwareSectionAssignmentRoles({ token });
   if (!out.ok) {
     const status = out.error.toLowerCase().includes('not allowed') || out.error.toLowerCase().includes('not authorized') ? 403 : 400;
@@ -296,7 +297,7 @@ const softwareRoleUpsertSchema = z.object({
 
 academicsRouter.post('/section-assignment-roles/software/upsert', async (req, res) => {
   const parsed = softwareRoleUpsertSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid request payload' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
   const out = await upsertSoftwareSectionAssignmentRoles(parsed.data);
   if (!out.ok) {
     const status = out.error.toLowerCase().includes('not allowed') || out.error.toLowerCase().includes('not authorized') ? 403 : 400;
@@ -311,9 +312,9 @@ const institutionRoleQuerySchema = z.object({
 
 academicsRouter.get('/section-assignment-roles/institution', async (req, res) => {
   const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
-  if (!token) return res.status(400).json({ ok: false, error: 'Token is required' });
+  if (!token) return sendBadRequest(res, 'Token is required', 'token');
   const parsed = institutionRoleQuerySchema.safeParse(req.query);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid query params' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'query');
   const out = await listInstitutionSectionAssignmentRoles({
     token,
     institutionId: parsed.data.institutionId
@@ -343,7 +344,7 @@ const institutionRoleUpsertSchema = z.object({
 
 academicsRouter.post('/section-assignment-roles/institution/upsert', async (req, res) => {
   const parsed = institutionRoleUpsertSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid request payload' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
   const out = await upsertInstitutionSectionAssignmentRoles(parsed.data);
   if (!out.ok) {
     const status = out.error.toLowerCase().includes('not allowed') || out.error.toLowerCase().includes('not authorized') ? 403 : 400;
@@ -359,9 +360,9 @@ const sectionAssignmentComposerQuerySchema = z.object({
 
 academicsRouter.get('/section-assignments/composer', async (req, res) => {
   const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
-  if (!token) return res.status(400).json({ ok: false, error: 'Token is required' });
+  if (!token) return sendBadRequest(res, 'Token is required', 'token');
   const parsed = sectionAssignmentComposerQuerySchema.safeParse(req.query);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid query params' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'query');
   const out = await getSectionAssignmentComposer({
     token,
     institutionId: parsed.data.institutionId,
@@ -394,7 +395,7 @@ const sectionAssignmentComposerUpsertSchema = z.object({
 
 academicsRouter.post('/section-assignments/composer/upsert', async (req, res) => {
   const parsed = sectionAssignmentComposerUpsertSchema.safeParse(req.body);
-  if (!parsed.success) return res.status(400).json({ ok: false, error: 'Invalid request payload' });
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
   const out = await upsertSectionRoleAssignments(parsed.data);
   if (!out.ok) {
     const status = out.error.toLowerCase().includes('not allowed') || out.error.toLowerCase().includes('not authorized') ? 403 : 400;
