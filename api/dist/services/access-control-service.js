@@ -1,0 +1,845 @@
+import { db } from '../db.js';
+import { resolveTenantAccessFromToken } from './tenant-access-service.js';
+const COMPANY_ROLES = new Set(['COMPANY_CEO', 'COMPANY_ASSOCIATE']);
+const INSTITUTION_ACCESS_ROLES = new Set(['CHAIRMAN_FOUNDER', 'SUPER_ADMIN', 'CAMPUS_ADMIN']);
+const INSTITUTION_CAPABILITY_ROLES = new Set(['CHAIRMAN_FOUNDER', 'SUPER_ADMIN']);
+const schema = {
+    checked: false,
+    hasProductCapabilities: false,
+    hasCapabilityPermissionMap: false,
+    hasInstitutionRolePermissions: false,
+    hasOverrideInstitutionColumn: false
+};
+function normalizeRoleCode(value) {
+    return String(value || '').trim().toUpperCase();
+}
+function normalizePermissionCode(value) {
+    return String(value || '').trim().toLowerCase();
+}
+function uniqueSorted(values) {
+    return Array.from(new Set(values.filter(Boolean))).sort((a, b) => a.localeCompare(b));
+}
+function normalizeModuleCode(value) {
+    return String(value || '').trim().toUpperCase() || 'GENERAL';
+}
+async function writeAccessAudit(input) {
+    const accountId = String(input.access.accountId || '').trim();
+    if (!accountId)
+        return;
+    await db.query(`INSERT INTO audit_logs
+      (tenant_institution_id, actor_account_id, actor_profile_id, event_code, event_status, module_code, payload_json, created_at)
+     VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5, 'ACCESS_CONTROL', $6::jsonb, NOW())`, [
+        String(input.access.tenantId || '').trim() || null,
+        accountId,
+        String(input.access.profileId || '').trim() || null,
+        String(input.eventCode || 'ACCESS_CONTROL_EVENT'),
+        input.eventStatus || 'SUCCESS',
+        JSON.stringify(input.payload || {})
+    ]);
+}
+async function ensureSchema() {
+    if (schema.checked)
+        return;
+    const result = await db.query(`SELECT table_name, column_name
+     FROM information_schema.columns
+     WHERE table_schema = 'public'
+       AND (
+         table_name IN ('product_capabilities', 'capability_permission_map', 'rbac_institution_role_permissions')
+         OR (table_name = 'auth_account_permission_overrides' AND column_name = 'institution_id')
+       )`);
+    for (const row of result.rows) {
+        const tableName = String(row.table_name || '');
+        const columnName = String(row.column_name || '');
+        if (tableName === 'product_capabilities')
+            schema.hasProductCapabilities = true;
+        if (tableName === 'capability_permission_map')
+            schema.hasCapabilityPermissionMap = true;
+        if (tableName === 'rbac_institution_role_permissions')
+            schema.hasInstitutionRolePermissions = true;
+        if (tableName === 'auth_account_permission_overrides' && columnName === 'institution_id') {
+            schema.hasOverrideInstitutionColumn = true;
+        }
+    }
+    schema.checked = true;
+}
+function canManageSoftware(access) {
+    if (access.isCompanyRole)
+        return true;
+    return access.roleCodes.some((code) => COMPANY_ROLES.has(normalizeRoleCode(code)));
+}
+function canManageInstitutionCapabilities(access) {
+    if (access.isCompanyRole)
+        return true;
+    return access.roleCodes.some((code) => INSTITUTION_CAPABILITY_ROLES.has(normalizeRoleCode(code)));
+}
+function canManageRbac(access) {
+    if (access.isCompanyRole)
+        return true;
+    return access.roleCodes.some((code) => INSTITUTION_ACCESS_ROLES.has(normalizeRoleCode(code)));
+}
+async function resolveAccess(input) {
+    const token = String(input.token || '').trim();
+    if (!token)
+        return { ok: false, error: 'Token is required' };
+    const out = await resolveTenantAccessFromToken({
+        token,
+        targetInstitutionId: String(input.targetInstitutionId || '').trim() || undefined
+    });
+    if (!out.ok)
+        return out;
+    return out;
+}
+function chooseInstitutionId(access, targetInstitutionId) {
+    const target = String(targetInstitutionId || '').trim();
+    if (!target)
+        return access.tenantId;
+    return access.isCompanyRole ? target : access.tenantId;
+}
+export async function listCapabilities(input) {
+    await ensureSchema();
+    const resolved = await resolveAccess(input);
+    if (!resolved.ok)
+        return resolved;
+    const access = resolved.access;
+    const institutionId = chooseInstitutionId(access, input.targetInstitutionId);
+    const rowsResult = schema.hasProductCapabilities
+        ? await db.query(`SELECT
+           c.feature_code,
+           c.feature_name,
+           c.module_code,
+           c.description,
+           c.allow_institution_override,
+           pf.is_enabled AS product_enabled,
+           pf.config_json AS product_config,
+           inf.is_enabled AS institution_enabled,
+           inf.config_json AS institution_config
+         FROM product_capabilities c
+         LEFT JOIN feature_flags pf
+           ON pf.feature_code = c.feature_code
+          AND pf.scope_type = 'PRODUCT'
+          AND pf.scope_ref_id IS NULL
+         LEFT JOIN feature_flags inf
+           ON inf.feature_code = c.feature_code
+          AND inf.scope_type = 'INSTITUTION'
+          AND inf.scope_ref_id = $1::uuid
+         WHERE c.is_active = TRUE
+         ORDER BY c.module_code ASC, c.sort_order ASC, c.feature_code ASC`, [institutionId])
+        : await db.query(`SELECT
+           x.feature_code,
+           NULL::text AS feature_name,
+           NULL::text AS module_code,
+           NULL::text AS description,
+           TRUE::boolean AS allow_institution_override,
+           pf.is_enabled AS product_enabled,
+           pf.config_json AS product_config,
+           inf.is_enabled AS institution_enabled,
+           inf.config_json AS institution_config
+         FROM (
+           SELECT DISTINCT feature_code
+           FROM feature_flags
+           WHERE (scope_type = 'PRODUCT' AND scope_ref_id IS NULL)
+              OR (scope_type = 'INSTITUTION' AND scope_ref_id = $1::uuid)
+         ) x
+         LEFT JOIN feature_flags pf
+           ON pf.feature_code = x.feature_code
+          AND pf.scope_type = 'PRODUCT'
+          AND pf.scope_ref_id IS NULL
+         LEFT JOIN feature_flags inf
+           ON inf.feature_code = x.feature_code
+          AND inf.scope_type = 'INSTITUTION'
+          AND inf.scope_ref_id = $1::uuid
+         ORDER BY x.feature_code ASC`, [institutionId]);
+    const capabilities = rowsResult.rows.map((row) => {
+        const allowInstitutionOverride = row.allow_institution_override == null ? true : Boolean(row.allow_institution_override);
+        const productEnabled = Boolean(row.product_enabled);
+        const institutionEnabled = row.institution_enabled == null ? null : Boolean(row.institution_enabled);
+        const effectiveEnabled = allowInstitutionOverride && institutionEnabled != null ? institutionEnabled : productEnabled;
+        return {
+            featureCode: String(row.feature_code || '').trim(),
+            featureName: String(row.feature_name || row.feature_code || '').trim(),
+            moduleCode: normalizeModuleCode(row.module_code),
+            description: String(row.description || '').trim(),
+            allowInstitutionOverride,
+            productEnabled,
+            institutionEnabled,
+            effectiveEnabled,
+            source: allowInstitutionOverride && institutionEnabled != null ? 'INSTITUTION' : 'PRODUCT',
+            productConfig: (row.product_config || {}),
+            institutionConfig: (row.institution_config || {}),
+            relatedPermissionCodes: []
+        };
+    });
+    const permissionResult = await db.query(`SELECT permission_code, module_code
+     FROM rbac_permissions
+     WHERE is_active = TRUE
+     ORDER BY permission_code ASC`);
+    const permissions = permissionResult.rows
+        .map((row) => ({
+        permissionCode: normalizePermissionCode(row.permission_code),
+        moduleCode: normalizeModuleCode(row.module_code)
+    }))
+        .filter((row) => row.permissionCode);
+    const explicitMapRows = schema.hasCapabilityPermissionMap
+        ? (await db.query(`SELECT
+             c.feature_code AS capability_code,
+             COALESCE(c.module_code, 'GENERAL') AS capability_module_code,
+             p.permission_code,
+             COALESCE(p.module_code, 'GENERAL') AS permission_module_code
+           FROM capability_permission_map m
+           JOIN product_capabilities c
+             ON c.id = m.capability_id
+            AND c.is_active = TRUE
+           JOIN rbac_permissions p
+             ON p.id = m.permission_id
+            AND p.is_active = TRUE
+           WHERE m.is_active = TRUE
+           ORDER BY c.feature_code ASC, p.permission_code ASC`)).rows
+        : [];
+    const modulePermissions = new Map();
+    permissions.forEach((row) => {
+        const bucket = modulePermissions.get(row.moduleCode) || [];
+        bucket.push(row.permissionCode);
+        modulePermissions.set(row.moduleCode, bucket);
+    });
+    const permissionsByCapability = new Map();
+    explicitMapRows.forEach((row) => {
+        const capabilityCode = String(row.capability_code || '').trim().toUpperCase();
+        const permissionCode = normalizePermissionCode(row.permission_code);
+        if (!capabilityCode || !permissionCode)
+            return;
+        const bucket = permissionsByCapability.get(capabilityCode) || [];
+        bucket.push(permissionCode);
+        permissionsByCapability.set(capabilityCode, bucket);
+    });
+    capabilities.forEach((capability) => {
+        const capabilityCode = String(capability.featureCode || '').trim().toUpperCase();
+        const explicit = permissionsByCapability.get(capabilityCode) || [];
+        const fallback = modulePermissions.get(normalizeModuleCode(capability.moduleCode)) || [];
+        capability.relatedPermissionCodes = uniqueSorted(explicit.length ? explicit : fallback);
+    });
+    return {
+        ok: true,
+        institutionId,
+        roleCode: access.roleCode,
+        canManageSoftware: canManageSoftware(access),
+        canManageInstitution: canManageInstitutionCapabilities(access),
+        capabilities
+    };
+}
+export async function upsertSoftwareCapability(input) {
+    await ensureSchema();
+    const resolved = await resolveAccess({ token: input.token });
+    if (!resolved.ok)
+        return resolved;
+    if (!canManageSoftware(resolved.access)) {
+        return { ok: false, error: 'Not allowed to manage software capabilities' };
+    }
+    const featureCode = String(input.featureCode || '').trim().toUpperCase();
+    if (!featureCode)
+        return { ok: false, error: 'featureCode is required' };
+    const config = input.config && typeof input.config === 'object' && !Array.isArray(input.config) ? input.config : {};
+    if (schema.hasProductCapabilities) {
+        const check = await db.query(`SELECT feature_code
+       FROM product_capabilities
+       WHERE feature_code = $1
+         AND is_active = TRUE`, [featureCode]);
+        if (!check.rowCount)
+            return { ok: false, error: 'Unknown capability code' };
+    }
+    const updateResult = await db.query(`UPDATE feature_flags
+     SET is_enabled = $2,
+         config_json = $3::jsonb,
+         updated_at = NOW()
+     WHERE feature_code = $1
+       AND scope_type = 'PRODUCT'
+       AND scope_ref_id IS NULL`, [featureCode, Boolean(input.isEnabled), JSON.stringify(config)]);
+    if (!updateResult.rowCount) {
+        await db.query(`INSERT INTO feature_flags
+        (feature_code, scope_type, scope_ref_id, is_enabled, config_json, created_at, updated_at)
+       VALUES ($1, 'PRODUCT', NULL, $2, $3::jsonb, NOW(), NOW())`, [featureCode, Boolean(input.isEnabled), JSON.stringify(config)]);
+    }
+    await writeAccessAudit({
+        access: resolved.access,
+        eventCode: 'CAPABILITY_SOFTWARE_UPDATED',
+        payload: {
+            featureCode,
+            isEnabled: Boolean(input.isEnabled)
+        }
+    });
+    return { ok: true };
+}
+export async function upsertInstitutionCapability(input) {
+    await ensureSchema();
+    const resolved = await resolveAccess({
+        token: input.token,
+        targetInstitutionId: input.targetInstitutionId
+    });
+    if (!resolved.ok)
+        return resolved;
+    if (!canManageInstitutionCapabilities(resolved.access)) {
+        return { ok: false, error: 'Not allowed to manage institution capabilities' };
+    }
+    const institutionId = chooseInstitutionId(resolved.access, input.targetInstitutionId);
+    const featureCode = String(input.featureCode || '').trim().toUpperCase();
+    if (!featureCode)
+        return { ok: false, error: 'featureCode is required' };
+    const config = input.config && typeof input.config === 'object' && !Array.isArray(input.config) ? input.config : {};
+    if (schema.hasProductCapabilities) {
+        const check = await db.query(`SELECT feature_code, allow_institution_override
+       FROM product_capabilities
+       WHERE feature_code = $1
+         AND is_active = TRUE`, [featureCode]);
+        if (!check.rowCount)
+            return { ok: false, error: 'Unknown capability code' };
+        if (!Boolean(check.rows[0].allow_institution_override)) {
+            return { ok: false, error: 'Institution override not allowed for this capability' };
+        }
+    }
+    if (Boolean(input.useProductDefault)) {
+        await db.query(`DELETE FROM feature_flags
+       WHERE feature_code = $1
+         AND scope_type = 'INSTITUTION'
+         AND scope_ref_id = $2::uuid`, [featureCode, institutionId]);
+        await writeAccessAudit({
+            access: resolved.access,
+            eventCode: 'CAPABILITY_INSTITUTION_RESET',
+            payload: {
+                institutionId,
+                featureCode,
+                source: 'PRODUCT_DEFAULT'
+            }
+        });
+        return { ok: true };
+    }
+    const updateResult = await db.query(`UPDATE feature_flags
+     SET is_enabled = $3,
+         config_json = $4::jsonb,
+         updated_at = NOW()
+     WHERE feature_code = $1
+       AND scope_type = 'INSTITUTION'
+       AND scope_ref_id = $2::uuid`, [featureCode, institutionId, Boolean(input.isEnabled), JSON.stringify(config)]);
+    if (!updateResult.rowCount) {
+        await db.query(`INSERT INTO feature_flags
+        (feature_code, scope_type, scope_ref_id, is_enabled, config_json, created_at, updated_at)
+       VALUES ($1, 'INSTITUTION', $2::uuid, $3, $4::jsonb, NOW(), NOW())`, [featureCode, institutionId, Boolean(input.isEnabled), JSON.stringify(config)]);
+    }
+    await writeAccessAudit({
+        access: resolved.access,
+        eventCode: 'CAPABILITY_INSTITUTION_UPDATED',
+        payload: {
+            institutionId,
+            featureCode,
+            isEnabled: Boolean(input.isEnabled)
+        }
+    });
+    return { ok: true };
+}
+export async function getRolePermissionMatrix(input) {
+    await ensureSchema();
+    const resolved = await resolveAccess({
+        token: input.token,
+        targetInstitutionId: input.targetInstitutionId
+    });
+    if (!resolved.ok)
+        return resolved;
+    const access = resolved.access;
+    const institutionId = chooseInstitutionId(access, input.targetInstitutionId);
+    const [rolesResult, permissionsResult, globalResult, institutionResult] = await Promise.all([
+        db.query(`SELECT id, role_code, role_name, role_scope
+       FROM roles
+       WHERE is_active = TRUE
+       ORDER BY role_scope ASC, role_name ASC, role_code ASC`),
+        db.query(`SELECT id, permission_code, permission_name, module_code
+       FROM rbac_permissions
+       WHERE is_active = TRUE
+       ORDER BY module_code ASC, permission_code ASC`),
+        db.query(`SELECT rp.role_id::text AS role_id, rp.permission_id::text AS permission_id
+       FROM rbac_role_permissions rp
+       WHERE rp.is_active = TRUE`),
+        schema.hasInstitutionRolePermissions
+            ? db.query(`SELECT role_id::text AS role_id, permission_id::text AS permission_id, is_allowed
+           FROM rbac_institution_role_permissions
+           WHERE institution_id = $1::uuid
+             AND is_active = TRUE`, [institutionId])
+            : Promise.resolve({ rows: [] })
+    ]);
+    const roles = rolesResult.rows.map((row) => ({
+        roleCode: String(row.role_code || ''),
+        roleName: String(row.role_name || row.role_code || ''),
+        roleScope: String(row.role_scope || '')
+    }));
+    const permissions = permissionsResult.rows.map((row) => ({
+        permissionCode: String(row.permission_code || ''),
+        permissionName: String(row.permission_name || row.permission_code || ''),
+        moduleCode: normalizeModuleCode(row.module_code),
+        relatedCapabilityCodes: []
+    }));
+    const capabilityRows = schema.hasProductCapabilities
+        ? (await db.query(`SELECT feature_code, module_code
+           FROM product_capabilities
+           WHERE is_active = TRUE
+           ORDER BY module_code ASC, feature_code ASC`)).rows
+        : (await db.query(`SELECT DISTINCT feature_code
+           FROM feature_flags
+           WHERE scope_type = 'PRODUCT'
+           ORDER BY feature_code ASC`)).rows.map((row) => ({ feature_code: row.feature_code, module_code: 'GENERAL' }));
+    const explicitMapRows = schema.hasCapabilityPermissionMap
+        ? (await db.query(`SELECT
+             c.feature_code AS capability_code,
+             COALESCE(c.module_code, 'GENERAL') AS capability_module_code,
+             p.permission_code,
+             COALESCE(p.module_code, 'GENERAL') AS permission_module_code
+           FROM capability_permission_map m
+           JOIN product_capabilities c
+             ON c.id = m.capability_id
+            AND c.is_active = TRUE
+           JOIN rbac_permissions p
+             ON p.id = m.permission_id
+            AND p.is_active = TRUE
+           WHERE m.is_active = TRUE
+           ORDER BY c.feature_code ASC, p.permission_code ASC`)).rows
+        : [];
+    const capabilitiesByModule = new Map();
+    capabilityRows.forEach((row) => {
+        const moduleCode = normalizeModuleCode(row.module_code);
+        const featureCode = String(row.feature_code || '').trim().toUpperCase();
+        if (!featureCode)
+            return;
+        const bucket = capabilitiesByModule.get(moduleCode) || [];
+        bucket.push(featureCode);
+        capabilitiesByModule.set(moduleCode, bucket);
+    });
+    const capabilityByPermission = new Map();
+    explicitMapRows.forEach((row) => {
+        const permissionCode = normalizePermissionCode(row.permission_code);
+        const capabilityCode = String(row.capability_code || '').trim().toUpperCase();
+        if (!permissionCode || !capabilityCode)
+            return;
+        const bucket = capabilityByPermission.get(permissionCode) || [];
+        bucket.push(capabilityCode);
+        capabilityByPermission.set(permissionCode, bucket);
+    });
+    permissions.forEach((permission) => {
+        const explicit = capabilityByPermission.get(normalizePermissionCode(permission.permissionCode)) || [];
+        const fallback = capabilitiesByModule.get(normalizeModuleCode(permission.moduleCode)) || [];
+        permission.relatedCapabilityCodes = uniqueSorted(explicit.length ? explicit : fallback);
+    });
+    const roleCodeById = new Map(rolesResult.rows.map((row) => [String(row.id), String(row.role_code)]));
+    const permissionCodeById = new Map(permissionsResult.rows.map((row) => [String(row.id), String(row.permission_code)]));
+    const globalSet = new Set(globalResult.rows
+        .map((row) => `${String(row.role_id)}::${String(row.permission_id)}`));
+    const institutionMap = new Map(institutionResult.rows
+        .map((row) => [`${String(row.role_id)}::${String(row.permission_id)}`, Boolean(row.is_allowed)]));
+    const rolePermissions = [];
+    for (const roleRow of rolesResult.rows) {
+        for (const permissionRow of permissionsResult.rows) {
+            const key = `${String(roleRow.id)}::${String(permissionRow.id)}`;
+            const hasGlobal = globalSet.has(key);
+            const hasInstitution = institutionMap.has(key);
+            const isAllowed = hasInstitution ? Boolean(institutionMap.get(key)) : hasGlobal;
+            if (!isAllowed && !hasInstitution && !hasGlobal)
+                continue;
+            rolePermissions.push({
+                roleCode: String(roleRow.role_code || ''),
+                permissionCode: String(permissionRow.permission_code || ''),
+                isAllowed,
+                source: hasInstitution ? 'INSTITUTION' : 'GLOBAL'
+            });
+        }
+    }
+    return {
+        ok: true,
+        institutionId,
+        roleCode: access.roleCode,
+        canManage: canManageRbac(access),
+        roles,
+        permissions,
+        rolePermissions
+    };
+}
+export async function upsertInstitutionRolePermission(input) {
+    await ensureSchema();
+    if (!schema.hasInstitutionRolePermissions) {
+        return { ok: false, error: 'Institution role permission table not found. Run latest migration.' };
+    }
+    const resolved = await resolveAccess({
+        token: input.token,
+        targetInstitutionId: input.targetInstitutionId
+    });
+    if (!resolved.ok)
+        return resolved;
+    if (!canManageRbac(resolved.access))
+        return { ok: false, error: 'Not allowed to manage RBAC' };
+    const institutionId = chooseInstitutionId(resolved.access, input.targetInstitutionId);
+    const roleCode = normalizeRoleCode(input.roleCode);
+    const permissionCode = normalizePermissionCode(input.permissionCode);
+    if (!roleCode || !permissionCode)
+        return { ok: false, error: 'roleCode and permissionCode are required' };
+    const roleResult = await db.query(`SELECT id FROM roles WHERE role_code = $1 AND is_active = TRUE LIMIT 1`, [roleCode]);
+    if (!roleResult.rowCount)
+        return { ok: false, error: 'Unknown roleCode' };
+    const permissionResult = await db.query(`SELECT id FROM rbac_permissions WHERE permission_code = $1 AND is_active = TRUE LIMIT 1`, [permissionCode]);
+    if (!permissionResult.rowCount)
+        return { ok: false, error: 'Unknown permissionCode' };
+    await db.query(`INSERT INTO rbac_institution_role_permissions
+      (institution_id, role_id, permission_id, is_allowed, reason, created_by_account_id, created_at, updated_at, is_active)
+     VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5, $6::uuid, NOW(), NOW(), TRUE)
+     ON CONFLICT (institution_id, role_id, permission_id) DO UPDATE
+       SET is_allowed = EXCLUDED.is_allowed,
+           reason = EXCLUDED.reason,
+           created_by_account_id = EXCLUDED.created_by_account_id,
+           is_active = TRUE,
+           updated_at = NOW()`, [
+        institutionId,
+        String(roleResult.rows[0].id),
+        String(permissionResult.rows[0].id),
+        Boolean(input.isAllowed),
+        String(input.reason || '').trim() || null,
+        resolved.access.accountId
+    ]);
+    await writeAccessAudit({
+        access: resolved.access,
+        eventCode: 'RBAC_ROLE_PERMISSION_UPDATED',
+        payload: {
+            institutionId,
+            roleCode,
+            permissionCode,
+            isAllowed: Boolean(input.isAllowed)
+        }
+    });
+    return { ok: true };
+}
+export async function resetInstitutionRolePermissions(input) {
+    await ensureSchema();
+    if (!schema.hasInstitutionRolePermissions) {
+        return { ok: false, error: 'Institution role permission table not found. Run latest migration.' };
+    }
+    const resolved = await resolveAccess({
+        token: input.token,
+        targetInstitutionId: input.targetInstitutionId
+    });
+    if (!resolved.ok)
+        return resolved;
+    if (!canManageRbac(resolved.access))
+        return { ok: false, error: 'Not allowed to manage RBAC' };
+    const institutionId = chooseInstitutionId(resolved.access, input.targetInstitutionId);
+    const roleCode = normalizeRoleCode(input.roleCode);
+    const moduleCode = String(input.moduleCode || '').trim().toUpperCase();
+    if (!roleCode)
+        return { ok: false, error: 'roleCode is required' };
+    const roleResult = await db.query(`SELECT id FROM roles WHERE role_code = $1 AND is_active = TRUE LIMIT 1`, [roleCode]);
+    if (!roleResult.rowCount)
+        return { ok: false, error: 'Unknown roleCode' };
+    const roleId = String(roleResult.rows[0].id);
+    const deleteResult = moduleCode
+        ? await db.query(`DELETE FROM rbac_institution_role_permissions
+         WHERE institution_id = $1::uuid
+           AND role_id = $2::uuid
+           AND permission_id IN (
+             SELECT id
+             FROM rbac_permissions
+             WHERE is_active = TRUE
+               AND UPPER(COALESCE(module_code, 'GENERAL')) = $3
+           )`, [institutionId, roleId, moduleCode])
+        : await db.query(`DELETE FROM rbac_institution_role_permissions
+         WHERE institution_id = $1::uuid
+           AND role_id = $2::uuid`, [institutionId, roleId]);
+    await writeAccessAudit({
+        access: resolved.access,
+        eventCode: 'RBAC_ROLE_PERMISSION_RESET',
+        payload: {
+            institutionId,
+            roleCode,
+            moduleCode: moduleCode || null,
+            cleared: Number(deleteResult.rowCount || 0)
+        }
+    });
+    return { ok: true, cleared: Number(deleteResult.rowCount || 0) };
+}
+export async function searchInstitutionAccounts(input) {
+    const query = String(input.q || '').trim();
+    if (!query)
+        return { ok: true, institutionId: '', accounts: [] };
+    const resolved = await resolveAccess({
+        token: input.token,
+        targetInstitutionId: input.targetInstitutionId
+    });
+    if (!resolved.ok)
+        return resolved;
+    if (!canManageRbac(resolved.access))
+        return { ok: false, error: 'Not allowed to view account access' };
+    const institutionId = chooseInstitutionId(resolved.access, input.targetInstitutionId);
+    const result = await db.query(`SELECT
+       a.id::text AS account_id,
+       a.mobile,
+       COALESCE(MAX(p.display_name), a.mobile) AS display_name,
+       COALESCE(array_remove(array_agg(DISTINCT r.role_code), NULL), ARRAY[]::text[]) AS roles
+     FROM auth_accounts a
+     JOIN auth_profiles p
+       ON p.account_id = a.id
+      AND p.institution_id = $1::uuid
+      AND p.is_active = TRUE
+     LEFT JOIN auth_profile_roles pr
+       ON pr.profile_id = p.id
+      AND pr.is_active = TRUE
+     LEFT JOIN roles r
+       ON r.id = pr.role_id
+      AND r.is_active = TRUE
+     WHERE a.is_active = TRUE
+       AND (
+         a.mobile ILIKE $2
+         OR p.display_name ILIKE $2
+       )
+     GROUP BY a.id, a.mobile
+     ORDER BY display_name ASC
+     LIMIT 30`, [institutionId, `%${query}%`]);
+    return {
+        ok: true,
+        institutionId,
+        accounts: result.rows.map((row) => ({
+            accountId: String(row.account_id || ''),
+            displayName: String(row.display_name || row.mobile || ''),
+            mobile: String(row.mobile || ''),
+            roles: uniqueSorted((Array.isArray(row.roles) ? row.roles : []).map((x) => normalizeRoleCode(x)))
+        }))
+    };
+}
+export async function getAccountPermissionOverrides(input) {
+    await ensureSchema();
+    const accountId = String(input.accountId || '').trim();
+    if (!accountId)
+        return { ok: false, error: 'accountId is required' };
+    const resolved = await resolveAccess({
+        token: input.token,
+        targetInstitutionId: input.targetInstitutionId
+    });
+    if (!resolved.ok)
+        return resolved;
+    if (!canManageRbac(resolved.access))
+        return { ok: false, error: 'Not allowed to view account overrides' };
+    const institutionId = chooseInstitutionId(resolved.access, input.targetInstitutionId);
+    const query = schema.hasOverrideInstitutionColumn
+        ? `SELECT
+         p.permission_code,
+         UPPER(o.effect) AS effect,
+         o.reason,
+         CASE WHEN o.valid_from IS NULL THEN NULL ELSE to_char(o.valid_from, 'YYYY-MM-DD"T"HH24:MI:SSOF') END AS valid_from,
+         CASE WHEN o.valid_until IS NULL THEN NULL ELSE to_char(o.valid_until, 'YYYY-MM-DD"T"HH24:MI:SSOF') END AS valid_until
+       FROM auth_account_permission_overrides o
+       JOIN rbac_permissions p ON p.id = o.permission_id
+       WHERE o.account_id = $1::uuid
+         AND p.is_active = TRUE
+         AND (o.institution_id IS NULL OR o.institution_id = $2::uuid)
+       ORDER BY p.permission_code ASC`
+        : `SELECT
+         p.permission_code,
+         UPPER(o.effect) AS effect,
+         o.reason,
+         CASE WHEN o.valid_from IS NULL THEN NULL ELSE to_char(o.valid_from, 'YYYY-MM-DD"T"HH24:MI:SSOF') END AS valid_from,
+         CASE WHEN o.valid_until IS NULL THEN NULL ELSE to_char(o.valid_until, 'YYYY-MM-DD"T"HH24:MI:SSOF') END AS valid_until
+       FROM auth_account_permission_overrides o
+       JOIN rbac_permissions p ON p.id = o.permission_id
+       WHERE o.account_id = $1::uuid
+         AND p.is_active = TRUE
+       ORDER BY p.permission_code ASC`;
+    const out = await db.query(query, schema.hasOverrideInstitutionColumn ? [accountId, institutionId] : [accountId]);
+    return {
+        ok: true,
+        institutionId,
+        accountId,
+        overrides: out.rows.map((row) => ({
+            permissionCode: normalizePermissionCode(row.permission_code),
+            effect: String(row.effect || 'ALLOW') === 'REVOKE' ? 'REVOKE' : 'ALLOW',
+            reason: row.reason ? String(row.reason) : null,
+            validFrom: row.valid_from ? String(row.valid_from) : null,
+            validUntil: row.valid_until ? String(row.valid_until) : null
+        }))
+    };
+}
+export async function getAccountAccessPreview(input) {
+    await ensureSchema();
+    const accountId = String(input.accountId || '').trim();
+    if (!accountId)
+        return { ok: false, error: 'accountId is required' };
+    const resolved = await resolveAccess({
+        token: input.token,
+        targetInstitutionId: input.targetInstitutionId
+    });
+    if (!resolved.ok)
+        return resolved;
+    if (!canManageRbac(resolved.access))
+        return { ok: false, error: 'Not allowed to view account access preview' };
+    const institutionId = chooseInstitutionId(resolved.access, input.targetInstitutionId);
+    const rolesResult = await db.query(`SELECT DISTINCT r.role_code
+     FROM auth_profiles ap
+     JOIN auth_profile_roles pr
+       ON pr.profile_id = ap.id
+      AND pr.is_active = TRUE
+     JOIN roles r
+       ON r.id = pr.role_id
+      AND r.is_active = TRUE
+     WHERE ap.account_id = $1::uuid
+       AND ap.institution_id = $2::uuid
+       AND ap.is_active = TRUE
+     ORDER BY r.role_code ASC`, [accountId, institutionId]);
+    const roles = uniqueSorted(rolesResult.rows.map((r) => normalizeRoleCode(r.role_code)));
+    const permissionResult = await db.query(`SELECT id::text AS id, permission_code, permission_name, module_code
+     FROM rbac_permissions
+     WHERE is_active = TRUE
+     ORDER BY module_code ASC, permission_code ASC`);
+    const roleMatrixResult = await db.query(`SELECT
+       p.permission_code,
+       COUNT(rp.id) FILTER (WHERE rp.id IS NOT NULL) AS global_count,
+       COUNT(irp.id) FILTER (WHERE irp.id IS NOT NULL AND irp.is_allowed = TRUE) AS inst_allow_count,
+       COUNT(irp.id) FILTER (WHERE irp.id IS NOT NULL AND irp.is_allowed = FALSE) AS inst_revoke_count
+     FROM rbac_permissions p
+     LEFT JOIN auth_profiles ap
+       ON ap.account_id = $1::uuid
+      AND ap.institution_id = $2::uuid
+      AND ap.is_active = TRUE
+     LEFT JOIN auth_profile_roles pr
+       ON pr.profile_id = ap.id
+      AND pr.is_active = TRUE
+     LEFT JOIN rbac_role_permissions rp
+       ON rp.role_id = pr.role_id
+      AND rp.permission_id = p.id
+      AND rp.is_active = TRUE
+     LEFT JOIN rbac_institution_role_permissions irp
+       ON irp.role_id = pr.role_id
+      AND irp.permission_id = p.id
+      AND irp.institution_id = $2::uuid
+      AND irp.is_active = TRUE
+     WHERE p.is_active = TRUE
+     GROUP BY p.permission_code`, [accountId, institutionId]);
+    const roleMatrixByPermission = new Map(roleMatrixResult.rows.map((row) => [
+        normalizePermissionCode(row.permission_code),
+        {
+            globalCount: Number(row.global_count || 0),
+            instAllowCount: Number(row.inst_allow_count || 0),
+            instRevokeCount: Number(row.inst_revoke_count || 0)
+        }
+    ]));
+    const overrideQuery = schema.hasOverrideInstitutionColumn
+        ? `SELECT p.permission_code, UPPER(o.effect) AS effect
+       FROM auth_account_permission_overrides o
+       JOIN rbac_permissions p ON p.id = o.permission_id
+       WHERE o.account_id = $1::uuid
+         AND p.is_active = TRUE
+         AND (o.institution_id IS NULL OR o.institution_id = $2::uuid)
+         AND (o.valid_from IS NULL OR o.valid_from <= NOW())
+         AND (o.valid_until IS NULL OR o.valid_until >= NOW())`
+        : `SELECT p.permission_code, UPPER(o.effect) AS effect
+       FROM auth_account_permission_overrides o
+       JOIN rbac_permissions p ON p.id = o.permission_id
+       WHERE o.account_id = $1::uuid
+         AND p.is_active = TRUE
+         AND (o.valid_from IS NULL OR o.valid_from <= NOW())
+         AND (o.valid_until IS NULL OR o.valid_until >= NOW())`;
+    const overrideResult = await db.query(overrideQuery, schema.hasOverrideInstitutionColumn ? [accountId, institutionId] : [accountId]);
+    const userOverrideByPermission = new Map(overrideResult.rows.map((row) => [
+        normalizePermissionCode(row.permission_code),
+        String(row.effect || '').toUpperCase() === 'REVOKE' ? 'REVOKE' : 'ALLOW'
+    ]));
+    const preview = permissionResult.rows.map((row) => {
+        const permissionCode = normalizePermissionCode(row.permission_code);
+        const matrix = roleMatrixByPermission.get(permissionCode) || { globalCount: 0, instAllowCount: 0, instRevokeCount: 0 };
+        const userOverride = userOverrideByPermission.get(permissionCode) || null;
+        const institutionOverride = matrix.instAllowCount > 0 ? 'ALLOW' : matrix.instRevokeCount > 0 ? 'REVOKE' : null;
+        const roleAllowed = matrix.instAllowCount > 0 ? true : matrix.instRevokeCount > 0 ? false : matrix.globalCount > 0;
+        const finalAllowed = userOverride ? userOverride === 'ALLOW' : roleAllowed;
+        const source = userOverride
+            ? 'USER_OVERRIDE'
+            : institutionOverride
+                ? 'ROLE_INSTITUTION'
+                : 'ROLE_GLOBAL';
+        return {
+            permissionCode,
+            permissionName: String(row.permission_name || row.permission_code || ''),
+            moduleCode: normalizeModuleCode(row.module_code),
+            roleAllowed,
+            institutionOverride,
+            userOverride,
+            finalAllowed,
+            source
+        };
+    });
+    return {
+        ok: true,
+        institutionId,
+        accountId,
+        roles,
+        preview
+    };
+}
+export async function upsertAccountPermissionOverride(input) {
+    await ensureSchema();
+    const accountId = String(input.accountId || '').trim();
+    const permissionCode = normalizePermissionCode(input.permissionCode);
+    if (!accountId || !permissionCode)
+        return { ok: false, error: 'accountId and permissionCode are required' };
+    const resolved = await resolveAccess({
+        token: input.token,
+        targetInstitutionId: input.targetInstitutionId
+    });
+    if (!resolved.ok)
+        return resolved;
+    if (!canManageRbac(resolved.access))
+        return { ok: false, error: 'Not allowed to manage account overrides' };
+    const institutionId = chooseInstitutionId(resolved.access, input.targetInstitutionId);
+    const effect = String(input.effect || 'ALLOW').toUpperCase() === 'REVOKE' ? 'REVOKE' : 'ALLOW';
+    const permissionResult = await db.query(`SELECT id FROM rbac_permissions WHERE permission_code = $1 AND is_active = TRUE LIMIT 1`, [permissionCode]);
+    if (!permissionResult.rowCount)
+        return { ok: false, error: 'Unknown permissionCode' };
+    const scopeDelete = schema.hasOverrideInstitutionColumn
+        ? `DELETE FROM auth_account_permission_overrides
+       WHERE account_id = $1::uuid
+         AND permission_id = $2::uuid
+         AND COALESCE(institution_id::text, '') = COALESCE($3::text, '')`
+        : `DELETE FROM auth_account_permission_overrides
+       WHERE account_id = $1::uuid
+         AND permission_id = $2::uuid`;
+    await db.query(scopeDelete, schema.hasOverrideInstitutionColumn
+        ? [accountId, String(permissionResult.rows[0].id), institutionId]
+        : [accountId, String(permissionResult.rows[0].id)]);
+    const insertSql = schema.hasOverrideInstitutionColumn
+        ? `INSERT INTO auth_account_permission_overrides
+         (account_id, institution_id, permission_id, effect, reason, valid_from, valid_until, created_by, created_at, updated_at)
+       VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5, NULLIF($6, '')::timestamptz, NULLIF($7, '')::timestamptz, $8::uuid, NOW(), NOW())`
+        : `INSERT INTO auth_account_permission_overrides
+         (account_id, permission_id, effect, reason, valid_from, valid_until, created_by, created_at, updated_at)
+       VALUES ($1::uuid, $2::uuid, $3, $4, NULLIF($5, '')::timestamptz, NULLIF($6, '')::timestamptz, $7::uuid, NOW(), NOW())`;
+    const params = schema.hasOverrideInstitutionColumn
+        ? [
+            accountId,
+            institutionId,
+            String(permissionResult.rows[0].id),
+            effect,
+            String(input.reason || '').trim() || null,
+            String(input.validFrom || '').trim(),
+            String(input.validUntil || '').trim(),
+            resolved.access.accountId
+        ]
+        : [
+            accountId,
+            String(permissionResult.rows[0].id),
+            effect,
+            String(input.reason || '').trim() || null,
+            String(input.validFrom || '').trim(),
+            String(input.validUntil || '').trim(),
+            resolved.access.accountId
+        ];
+    await db.query(insertSql, params);
+    await writeAccessAudit({
+        access: resolved.access,
+        eventCode: 'USER_PERMISSION_OVERRIDE_UPSERT',
+        payload: {
+            institutionId,
+            accountId,
+            permissionCode,
+            effect,
+            validFrom: String(input.validFrom || '').trim() || null,
+            validUntil: String(input.validUntil || '').trim() || null
+        }
+    });
+    return { ok: true };
+}

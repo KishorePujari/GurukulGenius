@@ -30,7 +30,6 @@
         '<button id="classSectionsCardViewBtn" type="button" class="pill">Card View</button>' +
       '</div>' +
       '<article id="classSectionsCardWrap" class="dash-card hidden">' +
-        '<div class="dash-card-head"><h3>Sections</h3><span class="pill">Compact Cards</span></div>' +
         '<div id="classSectionsCardList" class="responsive-card-grid"></div>' +
       '</article>' +
       window.GGShell.templates.adminModal({
@@ -94,6 +93,16 @@
   const cardList = document.getElementById('classSectionsCardList');
   const tableViewBtn = document.getElementById('classSectionsTableViewBtn');
   const cardViewBtn = document.getElementById('classSectionsCardViewBtn');
+  const viewSwitchWrap = document.querySelector('.staff-view-switch.responsive-view-switch');
+
+  window.GGShell.setupTableControls({
+    tableWrap,
+    pageMeta: pageMetaEl,
+    pageSize: pageSizeSelect,
+    prevBtn,
+    nextBtn,
+    viewSwitch: viewSwitchWrap
+  });
 
   const sectionModal = document.getElementById('sectionEditorModal');
   const sectionModalTitle = document.getElementById('sectionEditorTitle');
@@ -193,12 +202,12 @@
   async function loadInstitutions() {
     const tk = token();
     if (!tk) return;
-    const out = await window.GGShell.getJson(window.GGShell.api(`/institution/institutions?${buildQuery({ token: tk, page: 1, pageSize: 100 })}`));
+    const out = await window.GGShell.getJson(window.GGShell.api(`/institution/institutions?${buildQuery({ token: tk, page: 1, pageSize: 100, isActive: true })}`));
     if (!out || out.ok === false) {
       setStatus((out && out.error) || 'Failed to load institutions', true);
       return;
     }
-    institutions = Array.isArray(out.rows) ? out.rows : [];
+    institutions = Array.isArray(out.institutions) ? out.institutions : [];
     institutionSelect.innerHTML = institutions.map((row) => `<option value="${escapeHtml(row.institutionId)}">${escapeHtml(`${row.code} • ${row.name}`)}</option>`).join('');
     if (!institutionSelect.value && institutions.length) institutionSelect.value = String(institutions[0].institutionId || '');
   }

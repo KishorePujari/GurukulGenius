@@ -1,0 +1,199 @@
+import { db } from '../db.js';
+import { hasAnyPermission, resolveTenantAccessFromToken } from './tenant-access-service.js';
+function cleanText(value) {
+    return String(value || '').trim();
+}
+function canViewAudit(access) {
+    if (access.isCompanyRole || access.isInstitutionAdminRole)
+        return true;
+    return hasAnyPermission(access.permissions, ['access_control.manage']);
+}
+function resolveInstitutionId(access, requested) {
+    if (access.isCompanyRole)
+        return cleanText(requested) || cleanText(access.tenantId);
+    return cleanText(access.tenantId);
+}
+export async function listSensitiveAccessAudit(input) {
+    const resolved = await resolveTenantAccessFromToken({
+        token: cleanText(input.token),
+        targetInstitutionId: cleanText(input.institutionId) || undefined
+    });
+    if (!resolved.ok)
+        return resolved;
+    if (!canViewAudit(resolved.access))
+        return { ok: false, error: 'Not allowed to view audit logs' };
+    const institutionId = resolveInstitutionId(resolved.access, input.institutionId);
+    if (!institutionId)
+        return { ok: false, error: 'Institution context is required' };
+    const page = Math.max(1, Number(input.page || 1));
+    const pageSize = Math.max(5, Math.min(100, Number(input.pageSize || 20)));
+    const params = [institutionId];
+    const whereStudents = ['s.institution_id = $1::uuid'];
+    const whereStaff = ['st.institution_id = $1::uuid'];
+    const actionType = cleanText(input.actionType).toUpperCase();
+    if (actionType) {
+        params.push(actionType);
+        whereStudents.push(`a.action_type = $${params.length}`);
+        whereStaff.push(`$${params.length} = 'READ'`);
+    }
+    const fieldName = cleanText(input.fieldName).toUpperCase();
+    if (fieldName) {
+        params.push(`%${fieldName}%`);
+        whereStudents.push(`UPPER(COALESCE(a.field_name, '')) LIKE $${params.length}`);
+        whereStaff.push(`UPPER(COALESCE(a2.field_name, '')) LIKE $${params.length}`);
+    }
+    const search = cleanText(input.search).toLowerCase();
+    if (search) {
+        params.push(`%${search}%`);
+        whereStudents.push(`(
+      LOWER(COALESCE(s.full_name, '')) LIKE $${params.length}
+      OR LOWER(COALESCE(ap.display_name, '')) LIKE $${params.length}
+      OR LOWER(COALESCE(aa.mobile, '')) LIKE $${params.length}
+      OR LOWER(COALESCE(a.access_reason, '')) LIKE $${params.length}
+    )`);
+        whereStaff.push(`(
+      LOWER(COALESCE(st.full_name, '')) LIKE $${params.length}
+      OR LOWER(COALESCE(ap2.display_name, '')) LIKE $${params.length}
+      OR LOWER(COALESCE(aa2.mobile, '')) LIKE $${params.length}
+      OR LOWER(COALESCE(a2.reason, '')) LIKE $${params.length}
+    )`);
+    }
+    const dateFrom = cleanText(input.dateFrom);
+    if (dateFrom) {
+        params.push(dateFrom);
+        whereStudents.push(`a.created_at::date >= $${params.length}::date`);
+        whereStaff.push(`a2.created_at::date >= $${params.length}::date`);
+    }
+    const dateTo = cleanText(input.dateTo);
+    if (dateTo) {
+        params.push(dateTo);
+        whereStudents.push(`a.created_at::date <= $${params.length}::date`);
+        whereStaff.push(`a2.created_at::date <= $${params.length}::date`);
+    }
+    const whereStudentsSql = `WHERE ${whereStudents.join(' AND ')}`;
+    const whereStaffSql = `WHERE ${whereStaff.join(' AND ')}`;
+    const countRes = await db.query(`SELECT COUNT(*)::int AS total
+     FROM (
+       SELECT a.id
+       FROM student_sensitive_access_audit a
+       JOIN students s ON s.id = a.student_id
+       LEFT JOIN auth_accounts aa ON aa.id = a.actor_account_id
+       LEFT JOIN auth_profiles ap ON ap.id = a.actor_profile_id
+       ${whereStudentsSql}
+       UNION ALL
+       SELECT a2.id
+       FROM staff_audit_logs a2
+       JOIN staff st ON st.id = a2.staff_id
+       LEFT JOIN auth_accounts aa2 ON aa2.id = a2.actor_account_id
+       LEFT JOIN auth_profiles ap2 ON ap2.id = a2.actor_profile_id
+       ${whereStaffSql}
+         AND a2.event_code = 'SENSITIVE_READ'
+     ) x`, params);
+    const total = Number(countRes.rows[0]?.total || 0);
+    const totalPages = Math.max(1, Math.ceil(total / pageSize));
+    const offset = (page - 1) * pageSize;
+    const listParams = [...params, pageSize, offset];
+    const listRes = await db.query(`SELECT *
+     FROM (
+       SELECT
+         a.id::text AS audit_id,
+         'STUDENTS'::text AS module_name,
+         a.action_type,
+         a.field_name,
+         COALESCE(a.access_reason, '') AS access_reason,
+         a.created_at::text AS created_at,
+         s.id::text AS entity_id,
+         s.full_name AS entity_name,
+         COALESCE(aa.mobile, '') AS actor_mobile,
+         COALESCE(ap.display_name, '') AS actor_name
+       FROM student_sensitive_access_audit a
+       JOIN students s ON s.id = a.student_id
+       LEFT JOIN auth_accounts aa ON aa.id = a.actor_account_id
+       LEFT JOIN auth_profiles ap ON ap.id = a.actor_profile_id
+       ${whereStudentsSql}
+       UNION ALL
+       SELECT
+         a2.id::text AS audit_id,
+         'STAFF'::text AS module_name,
+         'READ'::text AS action_type,
+         COALESCE(a2.field_name, '') AS field_name,
+         COALESCE(a2.reason, '') AS access_reason,
+         a2.created_at::text AS created_at,
+         st.id::text AS entity_id,
+         st.full_name AS entity_name,
+         COALESCE(aa2.mobile, '') AS actor_mobile,
+         COALESCE(ap2.display_name, '') AS actor_name
+       FROM staff_audit_logs a2
+       JOIN staff st ON st.id = a2.staff_id
+       LEFT JOIN auth_accounts aa2 ON aa2.id = a2.actor_account_id
+       LEFT JOIN auth_profiles ap2 ON ap2.id = a2.actor_profile_id
+       ${whereStaffSql}
+         AND a2.event_code = 'SENSITIVE_READ'
+     ) audit
+     ORDER BY audit.created_at DESC
+     LIMIT $${listParams.length - 1}
+     OFFSET $${listParams.length}`, listParams);
+    return {
+        ok: true,
+        canManage: hasAnyPermission(resolved.access.permissions, ['access_control.manage']),
+        page,
+        pageSize,
+        total,
+        totalPages,
+        rows: listRes.rows.map((row) => ({
+            auditId: String(row.audit_id || ''),
+            module: String(row.module_name || 'STUDENTS'),
+            actionType: String(row.action_type || ''),
+            fieldName: String(row.field_name || ''),
+            accessReason: String(row.access_reason || ''),
+            createdAt: String(row.created_at || ''),
+            entityId: String(row.entity_id || ''),
+            entityName: String(row.entity_name || ''),
+            actorMobile: String(row.actor_mobile || ''),
+            actorName: String(row.actor_name || '')
+        }))
+    };
+}
+export async function listAuditInstitutions(input) {
+    const resolved = await resolveTenantAccessFromToken({
+        token: cleanText(input.token)
+    });
+    if (!resolved.ok)
+        return resolved;
+    if (!canViewAudit(resolved.access))
+        return { ok: false, error: 'Not allowed to view audit logs' };
+    if (resolved.access.isCompanyRole) {
+        const out = await db.query(`SELECT id::text AS id, name
+       FROM institutions
+       WHERE is_active = TRUE
+       ORDER BY LOWER(name) ASC
+       LIMIT 500`);
+        const institutions = out.rows.map((row) => ({
+            id: String(row.id || ''),
+            name: String(row.name || '')
+        }));
+        return {
+            ok: true,
+            institutions,
+            defaultInstitutionId: institutions[0]?.id || ''
+        };
+    }
+    const institutionId = cleanText(resolved.access.tenantId);
+    if (!institutionId)
+        return { ok: false, error: 'Institution context is required' };
+    const out = await db.query(`SELECT id::text AS id, name
+     FROM institutions
+     WHERE id = $1::uuid
+     LIMIT 1`, [institutionId]);
+    const row = out.rows[0] || null;
+    if (!row?.id)
+        return { ok: true, institutions: [], defaultInstitutionId: '' };
+    return {
+        ok: true,
+        institutions: [{ id: String(row.id), name: String(row.name || '') }],
+        defaultInstitutionId: String(row.id)
+    };
+}
+export async function security_auditServiceHealth() {
+    return { ok: true, module: 'security-audit-service' };
+}

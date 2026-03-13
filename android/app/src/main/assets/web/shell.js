@@ -6,7 +6,7 @@
 
   const COMPANY_ROLES = new Set(['COMPANY_CEO', 'COMPANY_ASSOCIATE']);
   const SOFTWARE_ADMIN_ROLES = new Set(['COMPANY_CEO', 'COMPANY_ASSOCIATE']);
-  const INSTITUTION_ADMIN_ROLES = new Set(['CHAIRMAN_FOUNDER', 'SUPER_ADMIN', 'CAMPUS_ADMIN']);
+  const INSTITUTION_ADMIN_ROLES = new Set(['CHAIRMAN_FOUNDER', 'SUPER_ADMIN', 'CAMPUS_ADMIN', 'PRINCIPAL']);
   const HIGH_INSTITUTION_PROFILE_ROLES = new Set(['CHAIRMAN_FOUNDER', 'SUPER_ADMIN']);
   const POLICY_MODES = ['INHERIT', 'MANDATORY_ON', 'MANDATORY_OFF', 'USER_CONTROLLED'];
 
@@ -32,13 +32,48 @@
   };
 
   const NAV_ITEMS = [
+    {
+      group: 'Platform Settings',
+      items: [
+        { key: 'company_config', href: './company_config.html', label: 'Software Capabilities', roleClass: 'company-admin-only', id: 'navCompanyConfigBtn', icon: '<path d="M12 2a3 3 0 0 1 3 3v1.2a6.8 6.8 0 0 1 1.4.6l.9-.9a2 2 0 1 1 2.8 2.8l-.9.9a6.8 6.8 0 0 1 .6 1.4H21a2 2 0 1 1 0 4h-1.2a6.8 6.8 0 0 1-.6 1.4l.9.9a2 2 0 1 1-2.8 2.8l-.9-.9a6.8 6.8 0 0 1-1.4.6V21a3 3 0 0 1-6 0v-1.2a6.8 6.8 0 0 1-1.4-.6l-.9.9a2 2 0 1 1-2.8-2.8l.9-.9a6.8 6.8 0 0 1-.6-1.4H3a2 2 0 1 1 0-4h1.2a6.8 6.8 0 0 1 .6-1.4l-.9-.9a2 2 0 1 1 2.8-2.8l.9.9a6.8 6.8 0 0 1 1.4-.6V5a3 3 0 0 1 3-3zm0 7a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"/>' },
+        { key: 'institution_management', href: './institution_management.html', label: 'Institution Mgmt', roleClass: 'company-admin-only', icon: '<path d="M4 4h16v16H4zm3 3v2h10V7zm0 4v2h10v-2zm0 4v2h6v-2z"/>' },
+        { key: 'campus_management', href: './campus_management.html', label: 'Campus Mgmt', roleClass: 'company-admin-only', icon: '<path d="M3 19h18v2H3zm2-2V8l4-3 4 3v9H5zm10 0v-6l3-2 3 2v6z"/>' },
+        { key: 'class_assignment_roles_software', href: './class_assignment_roles_software.html', label: 'Class Roles (Software)', roleClass: 'company-admin-only', icon: '<path d="M4 4h16v4H4zm0 6h10v10H4zm12 0h4v10h-4z"/>' },
+        {
+          key: 'masters_data_platform',
+          label: 'Master Data',
+          icon: '<path d="M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v3H4zm0 5h16v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2zm3 2v2h4v-2zm0 3v2h7v-2z"/>',
+          roleClass: 'company-admin-only',
+          children: [
+            { key: 'boards_master', href: './boards_master.html', label: 'Boards', roleClass: 'company-admin-only', icon: '<path d="M4 5h16v3H4zm0 5h16v9H4zm3 2v5h2v-5zm4 0v5h2v-5z"/>' },
+            { key: 'countries_master', href: './countries_master.html', label: 'Countries', roleClass: 'company-admin-only', icon: '<path d="M12 3a9 9 0 1 0 9 9 9 9 0 0 0-9-9zm-1 2.1v3.2a14 14 0 0 1-3.7-.8A7 7 0 0 1 11 5.1zm2 13.8v-3.3a14 14 0 0 1 3.8.8A7 7 0 0 1 13 18.9z"/>' },
+            { key: 'states_master', href: './states_master.html', label: 'States', roleClass: 'company-admin-only', icon: '<path d="M5 5h14v14H5zm3 3h8v2H8zm0 4h6v2H8z"/>' },
+            { key: 'academic_years_master', href: './academic_years_master.html', label: 'Academic Years', roleClass: 'company-admin-only', icon: '<path d="M7 2v2H5a2 2 0 0 0-2 2v13a3 3 0 0 0 3 3h12a3 3 0 0 0 3-3V6a2 2 0 0 0-2-2h-2V2h-2v2H9V2zm11 8H6v9a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1z"/>' },
+            { key: 'qualifications_master', href: './qualifications_master.html', label: 'Qualifications', roleClass: 'company-admin-only', icon: '<path d="m12 3 9 5-9 5-9-5zm-6 7.5 6 3.3 6-3.3V14l-6 3.3L6 14z"/>' },
+            { key: 'departments_master', href: './departments_master.html', label: 'Departments', roleClass: 'company-admin-only', icon: '<path d="M4 4h7v7H4zm9 0h7v7h-7zM4 13h7v7H4zm9 0h7v7h-7z"/>' },
+            { key: 'designations_master', href: './designations_master.html', label: 'Designations', roleClass: 'company-admin-only', icon: '<path d="M12 2a5 5 0 0 1 5 5v2h1a2 2 0 0 1 2 2v9H4v-9a2 2 0 0 1 2-2h1V7a5 5 0 0 1 5-5zm-3 7h6V7a3 3 0 1 0-6 0z"/>' },
+            { key: 'roles_master', href: './roles_master.html', label: 'Roles', roleClass: 'company-admin-only', icon: '<path d="M12 2 4 6v6c0 5.2 3.4 9.9 8 11 4.6-1.1 8-5.8 8-11V6zm-1 7h2v5h-2zm0 6h2v2h-2z"/>' }
+          ]
+        }
+      ]
+    },
     { group: 'Overview', items: [{ key: 'dashboard', href: './dashboard.html', label: 'Home', icon: '<path d="M4 11.5 12 5l8 6.5V20a1 1 0 0 1-1 1h-4.8v-5.3a2.2 2.2 0 0 0-4.4 0V21H5a1 1 0 0 1-1-1z"/>' }] },
     {
       group: 'Academics',
       items: [
         { key: 'students', href: './students.html', label: 'Students', icon: '<path d="M16 13c2 0 3.5-1.6 3.5-3.5S18 6 16 6s-3.5 1.6-3.5 3.5S14 13 16 13zm-8 0c2 0 3.5-1.6 3.5-3.5S10 6 8 6 4.5 7.6 4.5 9.5 6 13 8 13zm0 2c-2.8 0-5 1.7-5 3.8V21h10v-2.2C13 16.7 10.8 15 8 15zm8 0c-.9 0-1.8.2-2.5.5 1.2.8 2 2 2 3.3V21H21v-2.2c0-2.1-2.2-3.8-5-3.8z"/>' },
-        { key: 'class_sections', href: './class_sections.html', label: 'Class Sections', icon: '<path d="M4 5h16v4H4zm0 6h10v4H4zm0 6h16v4H4z"/>' },
-        { key: 'attendance', href: './attendance.html', label: 'Attendance', icon: '<path d="M7 2v2H5a2 2 0 0 0-2 2v13a3 3 0 0 0 3 3h12a3 3 0 0 0 3-3V6a2 2 0 0 0-2-2h-2V2h-2v2H9V2zm11 8H6v9a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1z"/>' },
+        {
+          key: 'attendance_suite',
+          label: 'Attendance',
+          icon: '<path d="M7 2v2H5a2 2 0 0 0-2 2v13a3 3 0 0 0 3 3h12a3 3 0 0 0 3-3V6a2 2 0 0 0-2-2h-2V2h-2v2H9V2zm11 8H6v9a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1z"/>',
+          children: [
+            { key: 'attendance_take', href: './attendance_take.html', label: 'Take Attendance', icon: '<path d="M9 2h6v2H9zM4 6h16v14H4zm3 3v2h10V9zm0 4v2h6v-2z"/>' },
+            { key: 'attendance_policy', href: './attendance_policy.html', label: 'Attendance Policy', icon: '<path d="M12 2a3 3 0 0 1 3 3v1.2a6.8 6.8 0 0 1 1.4.6l.9-.9a2 2 0 1 1 2.8 2.8l-.9.9a6.8 6.8 0 0 1 .6 1.4H21a2 2 0 1 1 0 4h-1.2a6.8 6.8 0 0 1-.6 1.4l.9.9a2 2 0 1 1-2.8 2.8l-.9-.9a6.8 6.8 0 0 1-1.4.6V21a3 3 0 1 1-6 0v-1.2a6.8 6.8 0 0 1-1.4-.6l-.9.9a2 2 0 1 1-2.8-2.8l.9-.9a6.8 6.8 0 0 1-.6-1.4H3a2 2 0 1 1 0-4h1.2a6.8 6.8 0 0 1 .6-1.4l-.9-.9a2 2 0 1 1 2.8-2.8l.9.9a6.8 6.8 0 0 1 1.4-.6V5a3 3 0 0 1 3-3zm0 7a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"/>' },
+            { key: 'attendance_compliance', href: './attendance_compliance.html', label: 'Attendance Compliance', icon: '<path d="M4 19h16v2H4zM6 17V9h2v8zm5 0V5h2v12zm5 0v-6h2v6z"/>' },
+            { key: 'attendance_leaves', href: './attendance_leaves.html', label: 'Student Leave Requests', icon: '<path d="M12 2 3 7v5c0 5.2 3.4 9.9 9 11 5.6-1.1 9-5.8 9-11V7zm-1 6h2v5h-2zm0 6h2v2h-2z"/>' },
+            { key: 'attendance_parent', href: './attendance_parent.html', label: 'Parent Attendance', icon: '<path d="M12 12a5 5 0 1 0-5-5 5 5 0 0 0 5 5zm0 2c-4.3 0-8 2.1-8 4.5V21h16v-2.5c0-2.4-3.7-4.5-8-4.5z"/>' }
+          ]
+        },
         { key: 'timetable_exams', href: './timetable_exams.html', label: 'Timetable & Exams', icon: '<path d="M4 19h16v2H4zM6 17V9h2v8zm5 0V5h2v12zm5 0v-6h2v6z"/>' }
       ]
     },
@@ -60,8 +95,8 @@
           label: 'Payroll',
           icon: '<path d="M3 6a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v12a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3zm3 1v10h12V7zm2 2h8v2H8zm0 4h5v2H8z"/>',
           children: [
-            { key: 'salary_settings', href: './salary_settings.html', label: 'Salary Settings' },
-            { key: 'payroll_processing', href: './payroll_processing.html', label: 'Payroll Processing' }
+            { key: 'salary_settings', href: './salary_settings.html', label: 'Salary Settings', icon: '<path d="M5 8h14v8H5zM4 6h16v2H4zm0 10h16v2H4z"/>' },
+            { key: 'payroll_processing', href: './payroll_processing.html', label: 'Payroll Processing', icon: '<path d="M5 4h14v16H5zm3 4h8v2H8zm0 4h8v2H8z"/>' }
           ]
         }
       ]
@@ -80,40 +115,42 @@
           key: 'access_control',
           label: 'Access Control',
           icon: '<path d="M12 2 4 6v6c0 5.2 3.4 9.9 8 11 4.6-1.1 8-5.8 8-11V6zm0 3.1L18 7.2V12c0 4.2-2.6 8.1-6 9.2-3.4-1.1-6-5-6-9.2V7.2zM11 10h2v6h-2zm0 7h2v2h-2z"/>',
-          roleClass: 'admin-access-only',
+          roleClass: 'institution-capability-only',
           children: [
-            { key: 'company_config', href: './company_config.html', label: 'Software Capabilities', roleClass: 'company-admin-only', id: 'navCompanyConfigBtn' },
-            { key: 'institution_config', href: './institution_config.html', label: 'Institution Overrides', roleClass: 'institution-capability-only', id: 'navInstitutionConfigBtn' },
-            { key: 'rbac_matrix', href: './rbac_matrix.html', label: 'Role Access (RBAC)', roleClass: 'admin-access-only' },
-            { key: 'user_access_overrides', href: './user_access_overrides.html', label: 'User Overrides', roleClass: 'admin-access-only' },
-            { key: 'access_audit', href: './access_audit.html', label: 'Access Audit', roleClass: 'admin-access-only' },
-            { key: 'access_debug', href: './access_debug.html', label: 'Access Debug', roleClass: 'admin-access-only' }
+            { key: 'institution_config', href: './institution_config.html', label: 'Institution Overrides', roleClass: 'institution-capability-only', id: 'navInstitutionConfigBtn', icon: '<path d="M4 4h16v16H4zm3 3v10h10V7zm2 2h6v2H9zm0 4h4v2H9z"/>' },
+            { key: 'class_assignment_roles_institution', href: './class_assignment_roles_institution.html', label: 'Class Roles (Institution)', roleClass: 'institution-capability-only', icon: '<path d="M3 6h18v3H3zm0 5h18v9H3zm4 2h4v2H7zm6 0h4v2h-4z"/>' },
+            { key: 'rbac_matrix', href: './rbac_matrix.html', label: 'Role Access (RBAC)', roleClass: 'admin-access-only', icon: '<path d="M12 2 4 6v6c0 5.2 3.4 9.9 8 11 4.6-1.1 8-5.8 8-11V6zm-1 6h2v6h-2zm0 7h2v2h-2z"/>' },
+            { key: 'users', href: './users.html', label: 'Users', roleClass: 'admin-access-only', icon: '<path d="M16 13c2 0 3.5-1.6 3.5-3.5S18 6 16 6s-3.5 1.6-3.5 3.5S14 13 16 13zm-8 0c2 0 3.5-1.6 3.5-3.5S10 6 8 6 4.5 7.6 4.5 9.5 6 13 8 13zm0 2c-2.8 0-5 1.7-5 3.8V21h10v-2.2C13 16.7 10.8 15 8 15zm8 0c-.9 0-1.8.2-2.5.5 1.2.8 2 2 2 3.3V21H21v-2.2c0-2.1-2.2-3.8-5-3.8z"/>' },
+            { key: 'user_access_overrides', href: './user_access_overrides.html', label: 'User Overrides', roleClass: 'admin-access-only', icon: '<path d="M12 4a4 4 0 1 1-4 4 4 4 0 0 1 4-4zm-7 14c0-3.3 3.1-5 7-5s7 1.7 7 5v2H5z"/>' },
+            { key: 'access_audit', href: './access_audit.html', label: 'Access Audit', roleClass: 'admin-access-only', icon: '<path d="M12 3a9 9 0 1 0 9 9 9 9 0 0 0-9-9zm1 5v5.2l3.2 1.9-1 1.7-4.2-2.5V8z"/>' },
+            { key: 'access_debug', href: './access_debug.html', label: 'Access Debug', roleClass: 'admin-access-only', icon: '<path d="M7 3h10v3h3v15H4V6h3zm1 5v2h8V8zm0 4v2h8v-2z"/>' }
           ]
         },
-        {
-          key: 'masters_data',
-          label: 'Master Data',
-          icon: '<path d="M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v3H4zm0 5h16v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2zm3 2v2h4v-2zm0 3v2h7v-2z"/>',
-          roleClass: 'admin-access-only',
-          children: [
-            { key: 'boards_master', href: './boards_master.html', label: 'Boards', roleClass: 'admin-access-only' },
-            { key: 'countries_master', href: './countries_master.html', label: 'Countries', roleClass: 'company-admin-only' },
-            { key: 'states_master', href: './states_master.html', label: 'States', roleClass: 'company-admin-only' },
-            { key: 'courses_master', href: './courses_master.html', label: 'Courses', roleClass: 'admin-access-only' },
-            { key: 'academic_years_master', href: './academic_years_master.html', label: 'Academic Years', roleClass: 'admin-access-only' },
-            { key: 'subjects_master', href: './subjects_master.html', label: 'Subjects', roleClass: 'admin-access-only' },
-            { key: 'qualifications_master', href: './qualifications_master.html', label: 'Qualifications', roleClass: 'admin-access-only' },
-            { key: 'departments_master', href: './departments_master.html', label: 'Departments', roleClass: 'company-admin-only' },
-            { key: 'designations_master', href: './designations_master.html', label: 'Designations', roleClass: 'company-admin-only' },
-            { key: 'roles_master', href: './roles_master.html', label: 'Roles', roleClass: 'company-admin-only' }
-          ]
-        },
-        { key: 'institution_management', href: './institution_management.html', label: 'Institution Mgmt', roleClass: 'company-admin-only', icon: '<path d="M4 4h16v16H4zm3 3v2h10V7zm0 4v2h10v-2zm0 4v2h6v-2z"/>' },
-        { key: 'campus_management', href: './campus_management.html', label: 'Campus Mgmt', roleClass: 'campus-profile-only', icon: '<path d="M3 19h18v2H3zm2-2V8l4-3 4 3v9H5zm10 0v-6l3-2 3 2v6z"/>' }
+        { key: 'courses_master', href: './courses_master.html', label: 'Courses', roleClass: 'admin-access-only', icon: '<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15.5a2.5 2.5 0 0 0-2.5-2.5H6.5A2.5 2.5 0 0 0 4 18.5zm2.5-.5A.5.5 0 0 0 6 5.5V16a3.9 3.9 0 0 1 1.5-.3H18V5z"/>' },
+        { key: 'subjects_master', href: './subjects_master.html', label: 'Subjects', roleClass: 'admin-access-only', icon: '<path d="M4 6h16v12H4zm2 2v8h12V8zm2 2h8v2H8z"/>' }
       ]
     },
     { group: 'Personal', items: [{ key: 'personal_settings', href: './personal_settings.html', label: 'Personal Settings', icon: '<path d="M12 12a5 5 0 1 0-5-5 5 5 0 0 0 5 5zm0 2c-4.3 0-8 2.1-8 4.5V21h16v-2.5c0-2.4-3.7-4.5-8-4.5z"/>' }] }
   ];
+
+  const GROUP_TITLE_MAP = {
+    'Platform Settings': 'Platform Settings',
+    Overview: 'Operations',
+    Academics: 'Operations',
+    Finance: 'Operations',
+    HR: 'Settings',
+    Operations: 'Insights',
+    Admin: 'Settings',
+    Personal: 'My Space'
+  };
+
+  const GROUP_ICON_MAP = {
+    'Platform Settings': '<path d="M12 2a3 3 0 0 1 3 3v1.2a6.8 6.8 0 0 1 1.4.6l.9-.9a2 2 0 1 1 2.8 2.8l-.9.9a6.8 6.8 0 0 1 .6 1.4H21a2 2 0 1 1 0 4h-1.2a6.8 6.8 0 0 1-.6 1.4l.9.9a2 2 0 1 1-2.8 2.8l-.9-.9a6.8 6.8 0 0 1-1.4.6V21a3 3 0 0 1-6 0v-1.2a6.8 6.8 0 0 1-1.4-.6l-.9.9a2 2 0 1 1-2.8-2.8l.9-.9a6.8 6.8 0 0 1-.6-1.4H3a2 2 0 1 1 0-4h1.2a6.8 6.8 0 0 1 .6-1.4l-.9-.9a2 2 0 1 1 2.8-2.8l.9.9a6.8 6.8 0 0 1 1.4-.6V5a3 3 0 0 1 3-3zm0 7a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"/>',
+    Settings: '<path d="M4 4h16v16H4zm3 3v2h10V7zm0 4v2h10v-2zm0 4v2h6v-2z"/>',
+    Operations: '<path d="M4 11.5 12 5l8 6.5V20a1 1 0 0 1-1 1h-4.8v-5.3a2.2 2.2 0 0 0-4.4 0V21H5a1 1 0 0 1-1-1z"/>',
+    Insights: '<path d="M4 19h16v2H4zM6 17V9h2v8zm5 0V5h2v12zm5 0v-6h2v6z"/>',
+    'My Space': '<path d="M12 12a5 5 0 1 0-5-5 5 5 0 0 0 5 5zm0 2c-4.3 0-8 2.1-8 4.5V21h16v-2.5c0-2.4-3.7-4.5-8-4.5z"/>'
+  };
 
   let el = {};
 
@@ -164,6 +201,10 @@
     bound: false
   };
 
+  const pushRegistrationState = {
+    inFlight: false
+  };
+
   function api(path) {
     return `${apiRoot}${path}`;
   }
@@ -185,8 +226,16 @@
     return explicit || toRoleDisplayName(profile?.roleCode);
   }
 
+  function normalizeRoleCode(raw) {
+    return String(raw || '')
+      .trim()
+      .toUpperCase()
+      .replace(/[^A-Z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '');
+  }
+
   function currentRoleCode() {
-    return String(state.activeProfile?.roleCode || '').trim().toUpperCase();
+    return normalizeRoleCode(state.activeProfile?.roleCode);
   }
 
   function iconSvg(path) {
@@ -217,7 +266,19 @@
   }
 
   function renderNav(activeNavKey) {
-    return NAV_ITEMS.map((group) => {
+    const mergedGroups = [];
+    const mergedIndex = new Map();
+    NAV_ITEMS.forEach((group) => {
+      const heading = GROUP_TITLE_MAP[group.group] || group.group;
+      if (!mergedIndex.has(heading)) {
+        mergedIndex.set(heading, mergedGroups.length);
+        mergedGroups.push({ heading, items: [] });
+      }
+      const idx = mergedIndex.get(heading);
+      mergedGroups[idx].items.push(...(Array.isArray(group.items) ? group.items : []));
+    });
+
+    return mergedGroups.map((group) => {
       const links = group.items.map((item) => {
         if (Array.isArray(item.children) && item.children.length) {
           const parentKey = String(item.key || '');
@@ -225,7 +286,7 @@
           const persisted = Object.prototype.hasOwnProperty.call(state.navSections, parentKey)
             ? Boolean(state.navSections[parentKey])
             : null;
-          const isOpen = parentActive || persisted === true;
+          const isOpen = persisted === null ? parentActive : persisted === true;
           const parentClasses = ['nav-parent'];
           if (isOpen) parentClasses.push('open');
           if (item.roleClass) parentClasses.push(item.roleClass);
@@ -235,7 +296,10 @@
             if (child.roleClass) classes.push(child.roleClass);
             if (child.key === activeNavKey) classes.push('active');
             const idAttr = child.id ? ` id="${child.id}"` : '';
-            return `<a${idAttr} href="${child.href}" class="${classes.join(' ')}" title="${child.label}" data-parent-key="${parentKey}"><span class="sub-dot"></span><span class="nav-label">${child.label}</span></a>`;
+            const childIcon = child.icon
+              ? `<span class="sub-ico">${iconSvg(child.icon)}</span>`
+              : '<span class="sub-dot" aria-hidden="true"></span>';
+            return `<a${idAttr} href="${child.href}" class="${classes.join(' ')}" title="${child.label}" data-parent-key="${parentKey}">${childIcon}<span class="nav-label">${child.label}</span></a>`;
           }).join('');
 
           return `
@@ -256,8 +320,37 @@
         const idAttr = item.id ? ` id="${item.id}"` : '';
         return `<a${idAttr} href="${item.href}" class="${classes.join(' ')}" title="${item.label}">${iconSvg(item.icon)}<span class="nav-label">${item.label}</span></a>`;
       }).join('');
-      return `<p class="nav-group-title">${group.group}</p>${links}`;
+      const heading = group.heading;
+      const headingIcon = GROUP_ICON_MAP[heading] || GROUP_ICON_MAP.Operations;
+      const groupKey = `group::${heading}`;
+      const groupActive = Array.isArray(group.items)
+        && group.items.some((item) => {
+          if (String(item.key || '') === String(activeNavKey || '')) return true;
+          return hasActiveChild(item, activeNavKey);
+        });
+      const persisted = Object.prototype.hasOwnProperty.call(state.navSections, groupKey)
+        ? Boolean(state.navSections[groupKey])
+        : null;
+      const isOpen = persisted === null ? groupActive : persisted === true;
+      return `
+        <div class="nav-parent nav-group-parent ${isOpen ? 'open' : ''}" data-nav-parent="${groupKey}">
+          <button type="button" class="dash-nav-btn dash-nav-parent-btn nav-group-btn" title="${heading}" aria-expanded="${isOpen ? 'true' : 'false'}">
+            ${iconSvg(headingIcon)}
+            <span class="nav-label">${heading}</span>
+            <span class="nav-caret">⌄</span>
+          </button>
+          <div class="dash-sub-nav">${links}</div>
+        </div>
+      `;
     }).join('');
+  }
+
+  function setNavParentOpen(parent, isOpen) {
+    if (!(parent instanceof HTMLElement)) return;
+    const next = Boolean(isOpen);
+    parent.classList.toggle('open', next);
+    const btn = parent.querySelector(':scope > .dash-nav-parent-btn');
+    if (btn instanceof HTMLElement) btn.setAttribute('aria-expanded', next ? 'true' : 'false');
   }
 
   const templates = {
@@ -300,9 +393,10 @@
       const addBtnHtml = hasAdd
         ? `<button id="${opts.addBtnId}" type="button" class="pill cta-create-inst"><span class="cta-create-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M11 5h2v14h-2zM5 11h14v2H5z"/></svg></span><span>${opts.addBtnLabel}</span><span class="cta-create-sheen" aria-hidden="true"></span></button>`
         : '';
+      const topActionsHtml = addBtnHtml ? `<div class="dash-card-head table-actions-head">${addBtnHtml}</div>` : '';
       return `
         <article class="dash-card">
-          <div class="dash-card-head"><h3>${opts.heading}</h3>${addBtnHtml}</div>
+          ${topActionsHtml}
           <div class="admin-filters">${opts.filtersHtml}</div>
           <p id="${opts.pageMetaId}" class="msg"></p>
           <div class="table-wrap"><table class="entity-table"><thead>${opts.tableHeadHtml}</thead><tbody id="${opts.tableBodyId}"></tbody></table></div>
@@ -326,6 +420,12 @@
 
   function mountPage(options) {
     const title = String(options?.title || 'Dashboard');
+    const safeTitle = title
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
     const activeNav = String(options?.activeNav || 'dashboard');
     const contentHtml = String(options?.contentHtml || '');
     const includeContextPanel = false;
@@ -347,7 +447,7 @@
           <div class="dash-top-actions" role="toolbar" aria-label="Page actions">
             <select id="profileSelect" class="profile-combo hidden" aria-label="Switch role or kid profile"></select>
             <button id="refreshContextBtn" type="button" class="icon-action" title="Refresh"><svg viewBox="0 0 24 24"><path d="M12 5a7 7 0 1 1-6.4 9.8h2.2A5 5 0 1 0 12 7h-1.7l2.7-2.7L15.7 7z"/></svg><span>Refresh</span></button>
-            ${ENABLE_UI_MODE_TOGGLE ? '<button id="uiModeToggleBtn" type="button" class="icon-action" title="Visual mode"><svg viewBox="0 0 24 24"><path d="M12 3 4 7v5c0 5.2 3.4 9.9 8 11 4.6-1.1 8-5.8 8-11V7zm0 2.2L18 8v4c0 3.8-2.2 7.3-6 8.7-3.8-1.4-6-4.9-6-8.7V8z"/></svg><span>Neo</span></button>' : ''}
+            ${ENABLE_UI_MODE_TOGGLE ? '<button id="uiModeToggleBtn" type="button" class="icon-action" title="Style mode"><svg viewBox="0 0 24 24"><path d="M12 3 4 7v5c0 5.2 3.4 9.9 8 11 4.6-1.1 8-5.8 8-11V7zm0 2.2L18 8v4c0 3.8-2.2 7.3-6 8.7-3.8-1.4-6-4.9-6-8.7V8z"/></svg><span>Wow</span></button>' : ''}
             <button id="themeToggleBtn" type="button" class="icon-action" title="Theme"><svg viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a1 1 0 0 1 .9 1.5 7 7 0 0 0 7.4 10.1 1 1 0 0 1 1.5.8z"/></svg><span>Dark</span></button>
             <button id="logoutBtn" type="button" class="icon-action" title="Logout"><svg viewBox="0 0 24 24"><path d="M10 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5v-2H5V6h5zm6.6 3.4L15.2 8.8 17.4 11H8v2h9.4l-2.2 2.2 1.4 1.4L21.2 12z"/></svg><span>Logout</span></button>
             <button id="userAvatarBtn" class="user-avatar" type="button" aria-label="User profile"><img src="./assets/brand/logo-mark-64.png" alt="User profile" /></button>
@@ -355,6 +455,7 @@
         </div>
 
         <section class="dash-main">
+          <div class="dash-topbar"><h1 class="dash-top-title">${safeTitle}</h1></div>
           <section class="dash-grid" style="grid-template-columns:1fr;">
             ${contentHtml}
             ${includeContextPanel ? '<section id="contextPanel" class="dash-card context-panel"><div class="dash-card-head"><h3>Active Context</h3><span class="pill">Live</span></div><div id="activeContextCard" class="context-card"></div></section>' : '<div id="activeContextCard" class="hidden"></div>'}
@@ -364,8 +465,9 @@
       </main>
       <div class="powered-footer">Engineered by <a href="${(window.GG_CONFIG && window.GG_CONFIG.BRAND_PRODUCT_URL) || '#'}" target="_blank" rel="noopener noreferrer">Gurukul Genius</a> • <a href="${(window.GG_CONFIG && window.GG_CONFIG.BRAND_COMPANY_URL) || '#'}" target="_blank" rel="noopener noreferrer">EverVictus</a></div>
       <div id="botNudge" class="bot-nudge hidden" role="status" aria-live="polite">
-        <span>Need help? Try GURU Assistant</span>
-        <button id="botNudgeTryBtn" type="button">Try GURU</button>
+        <span>Need help? Try</span>
+        <button id="botNudgeTryBtn" type="button">Guru</button>
+        <span>Assistant</span>
         <button id="botNudgeCloseBtn" type="button" aria-label="Dismiss">×</button>
       </div>
       <button id="botLauncher" class="bot-launcher" type="button" aria-label="Open Guru Bot">
@@ -387,6 +489,32 @@
     `;
 
     collectElements();
+    applyPageTitleInFirstCard(title, activeNav);
+  }
+
+  function applyPageTitleInFirstCard(title, activeNav) {
+    if (String(activeNav || '') === 'dashboard') return;
+    const safeTitle = String(title || '').trim();
+    if (!safeTitle) return;
+    const grid = document.querySelector('.dash-main .dash-grid');
+    if (!(grid instanceof HTMLElement)) return;
+    const firstCard = grid.querySelector(':scope > .dash-card');
+    if (!(firstCard instanceof HTMLElement)) return;
+
+    let head = firstCard.querySelector(':scope > .dash-card-head');
+    if (!(head instanceof HTMLElement)) {
+      head = document.createElement('div');
+      head.className = 'dash-card-head';
+      firstCard.insertBefore(head, firstCard.firstChild);
+    }
+    head.classList.add('page-title-actions-head');
+
+    let titleNode = head.querySelector(':scope > h3');
+    if (!(titleNode instanceof HTMLElement)) {
+      titleNode = document.createElement('h3');
+      head.insertBefore(titleNode, head.firstChild);
+    }
+    titleNode.textContent = safeTitle;
   }
 
   function setMessage(msg, isError) {
@@ -409,6 +537,47 @@
     if (!isReadOnly) return false;
     if (typeof onDeny === 'function') onDeny(String(reason || 'View-only access. You cannot modify this.'));
     return true;
+  }
+
+  function clearFieldErrors(root) {
+    if (!root || !(root instanceof HTMLElement)) return;
+    root.querySelectorAll('.field-error').forEach((node) => node.remove());
+    root.querySelectorAll('.input-error').forEach((node) => node.classList.remove('input-error'));
+  }
+
+  function applyFieldErrors(root, errors) {
+    if (!root || !(root instanceof HTMLElement)) return false;
+    clearFieldErrors(root);
+    const rows = Array.isArray(errors) ? errors : [];
+    let applied = false;
+    const normalizeKey = (value) => String(value || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    rows.forEach((row) => {
+      const field = String(row?.field || '').trim();
+      const message = String(row?.message || '').trim();
+      if (!field || !message) return;
+      const escaped = CSS.escape(field);
+      let input = root.querySelector(`[id="${escaped}"], [name="${escaped}"]`);
+      if (!(input instanceof HTMLElement)) {
+        const key = normalizeKey(field);
+        const all = Array.from(root.querySelectorAll('input, select, textarea'));
+        const match = all.find((node) => {
+          const idKey = normalizeKey(node.getAttribute('id'));
+          const nameKey = normalizeKey(node.getAttribute('name'));
+          return (idKey && (idKey === key || idKey.endsWith(key) || idKey.includes(key)))
+            || (nameKey && (nameKey === key || nameKey.endsWith(key) || nameKey.includes(key)));
+        });
+        if (match instanceof HTMLElement) input = match;
+      }
+      if (!(input instanceof HTMLElement)) return;
+      input.classList.add('input-error');
+      const msg = document.createElement('div');
+      msg.className = 'field-error';
+      msg.textContent = message;
+      const parent = input.closest('label') || input.parentElement;
+      if (parent) parent.appendChild(msg);
+      applied = true;
+    });
+    return applied;
   }
 
   function setBusy(isBusy, title, text) {
@@ -443,12 +612,12 @@
     state.uiMode = nextMode === 'neo' ? 'neo' : 'accessible';
     document.body.setAttribute('data-ui-mode', state.uiMode);
     if (el.uiModeToggleBtn) {
-      const nextLabel = state.uiMode === 'neo' ? 'A11y' : 'Neo';
+      const nextLabel = state.uiMode === 'neo' ? 'Classic' : 'Wow';
       const label = el.uiModeToggleBtn.querySelector('span');
       if (label) label.textContent = nextLabel;
       el.uiModeToggleBtn.title = state.uiMode === 'neo'
-        ? 'Switch to accessibility mode'
-        : 'Switch to neomorphism mode';
+        ? 'Switch to Classic style'
+        : 'Switch to Wow style';
     }
     try {
       localStorage.setItem('gg_ui_mode', state.uiMode);
@@ -477,13 +646,81 @@
     return 'light';
   }
 
+  function normalizeErrorText(input, fallback) {
+    const raw = String(input || '').trim();
+    if (!raw) return String(fallback || 'Something went wrong');
+    return raw.replace(/\s+/g, ' ');
+  }
+
+  async function parseJsonSafe(res) {
+    const text = await res.text();
+    if (!text) return null;
+    try {
+      return JSON.parse(text);
+    } catch (_err) {
+      return null;
+    }
+  }
+
+  function extractApiError(payload, status, fallback) {
+    if (payload && typeof payload === 'object') {
+      const direct = String(payload.error || payload.message || '').trim();
+      if (direct) return normalizeErrorText(direct, fallback);
+      if (Array.isArray(payload.errors) && payload.errors.length) {
+        const first = payload.errors[0];
+        if (typeof first === 'string') return normalizeErrorText(first, fallback);
+        if (first && typeof first === 'object') {
+          const field = Array.isArray(first.path) ? String(first.path.join('.')) : '';
+          const msg = String(first.message || '').trim();
+          if (field && msg) return normalizeErrorText(`${field}: ${msg}`, fallback);
+          if (msg) return normalizeErrorText(msg, fallback);
+        }
+      }
+    }
+    if (status === 400) return 'Invalid request. Please check highlighted fields.';
+    if (status === 401) return 'Your session is invalid. Please login again.';
+    if (status === 403) return 'You are not allowed to perform this action.';
+    if (status === 404) return 'Requested data was not found.';
+    if (status === 409) return 'Conflict detected. Refresh and try again.';
+    if (status >= 500) return 'Server error. Please try again.';
+    return normalizeErrorText('', fallback || `Request failed (${status})`);
+  }
+
+  function extractApiErrors(payload) {
+    if (!payload || typeof payload !== 'object') return [];
+    if (!Array.isArray(payload.errors)) return [];
+    return payload.errors
+      .map((row) => {
+        if (!row || typeof row !== 'object') return null;
+        const field = String(row.field || '').trim();
+        const message = String(row.message || '').trim();
+        if (!field && !message) return null;
+        return { field: field || 'request', message: message || 'Invalid value' };
+      })
+      .filter(Boolean);
+  }
+
   async function sendJson(method, url, body) {
-    const res = await fetch(url, {
-      method,
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body)
-    });
-    return await res.json();
+    let res;
+    try {
+      res = await fetch(url, {
+        method,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      });
+    } catch (_err) {
+      return { ok: false, error: 'Unable to reach server. Check API and network.' };
+    }
+    const payload = await parseJsonSafe(res);
+    if (!res.ok) {
+      return {
+        ok: false,
+        error: extractApiError(payload, res.status, `Request failed (${res.status})`),
+        errors: extractApiErrors(payload)
+      };
+    }
+    if (payload && typeof payload === 'object') return payload;
+    return { ok: false, error: 'Unexpected server response.', errors: [] };
   }
 
   async function postJson(url, body) { return sendJson('POST', url, body); }
@@ -491,8 +728,22 @@
   async function patchJson(url, body) { return sendJson('PATCH', url, body); }
 
   async function getJson(url) {
-    const res = await fetch(url);
-    return await res.json();
+    let res;
+    try {
+      res = await fetch(url);
+    } catch (_err) {
+      return { ok: false, error: 'Unable to reach server. Check API and network.' };
+    }
+    const payload = await parseJsonSafe(res);
+    if (!res.ok) {
+      return {
+        ok: false,
+        error: extractApiError(payload, res.status, `Request failed (${res.status})`),
+        errors: extractApiErrors(payload)
+      };
+    }
+    if (payload && typeof payload === 'object') return payload;
+    return { ok: false, error: 'Unexpected server response.', errors: [] };
   }
 
   function getInstitutionBrandingMap() {
@@ -523,9 +774,24 @@
       '--gg-icon-active',
       '--gg-icon-active-bg',
       '--gg-icon-active-border',
-      '--gg-icon-sub-dot'
+      '--gg-icon-sub-dot',
+      '--gg-brand-primary',
+      '--gg-brand-secondary',
+      '--gg-brand-accent',
+      '--gg-brand-primary-rgb',
+      '--gg-brand-secondary-rgb',
+      '--gg-brand-accent-rgb'
     ];
     keys.forEach((key) => document.body.style.removeProperty(key));
+  }
+
+  function hexToRgbTuple(input) {
+    const value = String(input || '').trim().replace('#', '');
+    if (!/^[0-9a-fA-F]{6}$/.test(value)) return '';
+    const r = parseInt(value.slice(0, 2), 16);
+    const g = parseInt(value.slice(2, 4), 16);
+    const b = parseInt(value.slice(4, 6), 16);
+    return `${r}, ${g}, ${b}`;
   }
 
   function applyBranding(activeProfile) {
@@ -572,6 +838,9 @@
     const bgColor = hexToRgba(activeColor, 0.08) || '#f8fbff';
     const hoverBg = hexToRgba(activeColor, 0.14) || '#eef6ff';
     const activeBg = hexToRgba(activeColor, 0.18) || '#e9f0ff';
+    const activeRgb = hexToRgbTuple(activeColor) || '31, 103, 255';
+    const secondaryRgb = hexToRgbTuple(dotColor) || activeRgb;
+    const accentRgb = hexToRgbTuple(defaultColor) || activeRgb;
 
     document.body.style.setProperty('--gg-icon-default', defaultColor);
     document.body.style.setProperty('--gg-icon-muted', dotColor);
@@ -582,6 +851,12 @@
     document.body.style.setProperty('--gg-icon-active-bg', activeBg);
     document.body.style.setProperty('--gg-icon-active-border', borderColor);
     document.body.style.setProperty('--gg-icon-sub-dot', dotColor);
+    document.body.style.setProperty('--gg-brand-primary', activeColor);
+    document.body.style.setProperty('--gg-brand-secondary', dotColor);
+    document.body.style.setProperty('--gg-brand-accent', defaultColor);
+    document.body.style.setProperty('--gg-brand-primary-rgb', activeRgb);
+    document.body.style.setProperty('--gg-brand-secondary-rgb', secondaryRgb);
+    document.body.style.setProperty('--gg-brand-accent-rgb', accentRgb);
   }
 
   function applyRoleGatedNav() {
@@ -603,6 +878,13 @@
     document.querySelectorAll('.nav-parent').forEach((parent) => {
       const visibleChildCount = parent.querySelectorAll('.dash-sub-nav .dash-nav-btn:not(.hidden)').length;
       parent.classList.toggle('hidden', visibleChildCount === 0);
+      if (visibleChildCount === 0) return;
+      const key = String(parent.getAttribute('data-nav-parent') || '').trim();
+      if (!key) return;
+      const persisted = Object.prototype.hasOwnProperty.call(state.navSections, key)
+        ? Boolean(state.navSections[key])
+        : parent.classList.contains('open');
+      setNavParentOpen(parent, persisted);
     });
   }
 
@@ -658,6 +940,15 @@
 
     const auth = JSON.parse(authRaw);
     state.sessionToken = String(auth.token || '').trim();
+    try {
+      const lastNudgeToken = String(sessionStorage.getItem('gg_bot_nudge_token') || '').trim();
+      if (state.sessionToken && lastNudgeToken !== state.sessionToken) {
+        sessionStorage.setItem('gg_bot_nudge_token', state.sessionToken);
+        sessionStorage.removeItem('gg_bot_nudge_seen');
+      }
+    } catch (_err) {
+      // ignore
+    }
     if (!state.sessionToken) {
       goToLogin('unauthorized');
       return;
@@ -681,6 +972,51 @@
     }));
 
     renderContext(out.activeProfile, out.profiles || []);
+    await registerNativePushToken(out.activeProfile);
+  }
+
+  function getNativePushToken() {
+    const fromStorage = String(localStorage.getItem('gg_native_push_token') || '').trim();
+    if (fromStorage) return fromStorage;
+    try {
+      if (window.GGNative && typeof window.GGNative.getPushToken === 'function') {
+        return String(window.GGNative.getPushToken() || '').trim();
+      }
+    } catch (_err) {
+      // ignore native bridge errors
+    }
+    return '';
+  }
+
+  async function registerNativePushToken(activeProfile) {
+    if (pushRegistrationState.inFlight) return;
+    const token = String(state.sessionToken || '').trim();
+    const pushToken = getNativePushToken();
+    const profileCampusId = String(activeProfile?.campusId || '').trim();
+    const profileInstitutionId = String(activeProfile?.tenantId || '').trim();
+    if (!token || !pushToken || !profileInstitutionId) return;
+
+    const dedupeKey = [token, pushToken, profileCampusId || '-', profileInstitutionId].join('|');
+    if (String(localStorage.getItem('gg_push_registration_key') || '') === dedupeKey) return;
+
+    pushRegistrationState.inFlight = true;
+    try {
+      const out = await putJson(api('/notifications/device-token'), {
+        token,
+        platform: 'ANDROID',
+        deviceToken: pushToken,
+        appVersion: 'android-webview',
+        deviceMetaJson: {
+          source: 'android_native_bridge',
+          campusId: profileCampusId || null
+        }
+      });
+      if (out?.ok) localStorage.setItem('gg_push_registration_key', dedupeKey);
+    } catch (_err) {
+      // best-effort registration; ignore failures silently here
+    } finally {
+      pushRegistrationState.inFlight = false;
+    }
   }
 
   function setNavPinned(next) {
@@ -718,9 +1054,14 @@
 
   function botRouteFromText(input) {
     const q = String(input || '').toLowerCase();
-    if (q.includes('attendance')) return './attendance.html';
+    if (q.includes('attendance review') || q.includes('attendance history') || q.includes('view attendance')) return './attendance_review.html';
+    if (q.includes('attendance policy')) return './attendance_policy.html';
+    if (q.includes('attendance compliance')) return './attendance_compliance.html';
+    if (q.includes('attendance leave')) return './attendance_leaves.html';
+    if (q.includes('attendance') || q.includes('class attendance')) return './attendance_take.html';
     if (q.includes('fee')) return './fees_collections.html';
     if (q.includes('timetable') || q.includes('exam')) return './timetable_exams.html';
+    if (q.includes('user')) return './users.html';
     if (q.includes('student')) return './students.html';
     if (q.includes('staff') || q.includes('payroll') || q.includes('hr')) return './staff_settings.html';
     if (q.includes('transport') || q.includes('bus')) return './transport.html';
@@ -764,7 +1105,7 @@
 
   function handleBotQuestion(text) {
     const q = String(text || '').toLowerCase();
-    if (q.includes('attendance')) return { reply: 'Attendance module is available under Academics > Attendance.', actions: [{ label: 'Open Attendance', route: './attendance.html' }] };
+    if (q.includes('attendance')) return { reply: 'Attendance is split into take, review, policy, compliance and parent summary screens.', actions: [{ label: 'Take Attendance', route: './attendance_take.html' }, { label: 'Attendance Review', route: './attendance_review.html' }, { label: 'Attendance Compliance', route: './attendance_compliance.html' }] };
     if (q.includes('fee')) return { reply: 'Fees overview is under Finance > Fees.', actions: [{ label: 'Open Fees', route: './fees_collections.html' }] };
     if (q.includes('transport')) return { reply: 'Transport alerts and routes are under Operations > Transport.', actions: [{ label: 'Open Transport', route: './transport.html' }] };
     if (q.includes('profile') || q.includes('role')) return { reply: 'Use the profile combo in the top-right strip to switch role/profile.', actions: [{ label: 'Open Personal Settings', route: './personal_settings.html' }] };
@@ -896,6 +1237,56 @@
     });
   }
 
+  function setupTableControls(options) {
+    const tableWrap = options && options.tableWrap ? options.tableWrap : null;
+    if (!tableWrap || !(tableWrap instanceof HTMLElement)) return null;
+    const card = tableWrap.closest('.dash-card');
+    if (!(card instanceof HTMLElement)) return null;
+    const pageMeta = options && options.pageMeta instanceof HTMLElement ? options.pageMeta : null;
+    const pageSize = options && options.pageSize instanceof HTMLElement ? options.pageSize : null;
+    const prevBtn = options && options.prevBtn instanceof HTMLElement ? options.prevBtn : null;
+    const nextBtn = options && options.nextBtn instanceof HTMLElement ? options.nextBtn : null;
+    const viewSwitch = options && options.viewSwitch instanceof HTMLElement ? options.viewSwitch : null;
+
+    let bar = card.querySelector('.table-control-bar');
+    if (!(bar instanceof HTMLElement)) {
+      bar = document.createElement('div');
+      bar.className = 'table-control-bar';
+      const meta = document.createElement('div');
+      meta.className = 'table-control-meta';
+      const actions = document.createElement('div');
+      actions.className = 'table-control-actions';
+      bar.appendChild(meta);
+      bar.appendChild(actions);
+      card.insertBefore(bar, tableWrap);
+    }
+    const metaWrap = bar.querySelector('.table-control-meta');
+    const actionsWrap = bar.querySelector('.table-control-actions');
+    if (!(metaWrap instanceof HTMLElement) || !(actionsWrap instanceof HTMLElement)) return bar;
+
+    if (pageMeta) {
+      pageMeta.classList.add('table-meta');
+      metaWrap.appendChild(pageMeta);
+    }
+
+    if (viewSwitch) {
+      viewSwitch.classList.add('table-control-view');
+      actionsWrap.appendChild(viewSwitch);
+    }
+
+    let pager = actionsWrap.querySelector('.table-control-pager');
+    if (!(pager instanceof HTMLElement)) {
+      pager = document.createElement('div');
+      pager.className = 'table-control-pager';
+      actionsWrap.appendChild(pager);
+    }
+
+    if (pageSize) pager.appendChild(pageSize);
+    if (prevBtn) pager.appendChild(prevBtn);
+    if (nextBtn) pager.appendChild(nextBtn);
+    return bar;
+  }
+
   function initResponsiveWizardTabs() {
     document.querySelectorAll('.wizard-steps-tabs').forEach((container) => {
       if (!(container instanceof HTMLElement)) return;
@@ -928,6 +1319,11 @@
     el.botPanel?.classList.remove('hidden');
     el.botLauncher?.classList.remove('bot-pulse');
     el.botNudge?.classList.add('hidden');
+    try {
+      sessionStorage.setItem('gg_bot_nudge_seen', '1');
+    } catch (_err) {
+      // ignore
+    }
     if (!el.botMessages?.children.length) {
       addBotMessage('Hi, I am GURU Assistant. Ask me about attendance, fees, timetable, staff, transport or notifications.', 'bot');
       addBotMessage('Quick help shortcuts:', 'bot', botRoleQuickReplies().map((item) => ({ label: item, route: botRouteFromText(item) })));
@@ -935,6 +1331,12 @@
   }
 
   function showBotAttentionNudge() {
+    try {
+      if (sessionStorage.getItem('gg_bot_nudge_seen') === '1') return;
+      sessionStorage.setItem('gg_bot_nudge_seen', '1');
+    } catch (_err) {
+      // ignore
+    }
     el.botLauncher?.classList.add('bot-pulse');
     el.botNudge?.classList.remove('hidden');
   }
@@ -1014,18 +1416,22 @@
     }
 
     if (el.mobileMenuBtn) el.mobileMenuBtn.addEventListener('click', () => setNavOpen(!state.navOpen));
-    document.querySelectorAll('.dash-nav-parent-btn').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const parent = btn.closest('.nav-parent');
+    const navRoot = document.querySelector('.dash-nav');
+    if (navRoot) {
+      navRoot.addEventListener('click', (event) => {
+        const trigger = event.target instanceof Element ? event.target.closest('.dash-nav-parent-btn') : null;
+        if (!(trigger instanceof HTMLElement)) return;
+        const parent = trigger.closest('.nav-parent');
         const key = String(parent?.getAttribute('data-nav-parent') || '').trim();
-        if (!key) return;
+        if (!key || !(parent instanceof HTMLElement)) return;
+        event.preventDefault();
+        event.stopPropagation();
         const next = !parent.classList.contains('open');
-        parent.classList.toggle('open', next);
-        btn.setAttribute('aria-expanded', next ? 'true' : 'false');
+        setNavParentOpen(parent, next);
         state.navSections[key] = next;
         saveNavSections();
       });
-    });
+    }
     if (el.navBackdrop) el.navBackdrop.addEventListener('click', () => setNavOpen(false));
     if (el.botLauncher) el.botLauncher.addEventListener('click', openBot);
     if (el.botCloseBtn) el.botCloseBtn.addEventListener('click', () => el.botPanel?.classList.add('hidden'));
@@ -1034,6 +1440,11 @@
       el.botNudgeCloseBtn.addEventListener('click', () => {
         el.botNudge?.classList.add('hidden');
         el.botLauncher?.classList.remove('bot-pulse');
+        try {
+          sessionStorage.setItem('gg_bot_nudge_seen', '1');
+        } catch (_err) {
+          // ignore
+        }
       });
     }
     if (el.botForm && el.botInput) {
@@ -1108,8 +1519,11 @@
     roleLabel,
     policyModes: POLICY_MODES,
     applyReadOnlyState,
-    denyIfReadOnly
+    denyIfReadOnly,
+    setupTableControls
     ,
-    setUiMode
+    setUiMode,
+    clearFieldErrors,
+    applyFieldErrors
   };
 })();

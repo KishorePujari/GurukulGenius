@@ -7,7 +7,7 @@
     includeContextPanel: false,
     contentHtml:
       '<section class="dash-card staff-filter-card">' +
-        '<div class="dash-card-head"><h3>Staff Directory</h3><button id="openStaffCreateBtn" type="button" class="pill cta-create-inst"><span class="cta-create-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M11 5h2v14h-2zM5 11h14v2H5z"/></svg></span><span>Add Staff</span><span class="cta-create-sheen" aria-hidden="true"></span></button></div>' +
+        '<div class="dash-card-head table-actions-head"><button id="openStaffCreateBtn" type="button" class="pill cta-create-inst"><span class="cta-create-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M11 5h2v14h-2zM5 11h14v2H5z"/></svg></span><span>Add Staff</span><span class="cta-create-sheen" aria-hidden="true"></span></button></div>' +
         '<div class="admin-filters">' +
           '<select id="staffInstitutionSelect"></select>' +
           '<select id="staffCampusFilter"></select>' +
@@ -230,6 +230,7 @@
   const tableBody = document.getElementById('staffTableBody');
   const pageMetaEl = document.getElementById('staffPageMeta');
   const statusEl = document.getElementById('staffStatus');
+  const viewSwitchWrap = document.querySelector('.staff-view-switch');
   const tableViewBtn = document.getElementById('staffTableViewBtn');
   const galleryViewBtn = document.getElementById('staffGalleryViewBtn');
   const galleryWrap = document.getElementById('staffGalleryWrap');
@@ -251,6 +252,15 @@
   const sensitiveReasonStatus = document.getElementById('staffSensitiveReasonStatus');
   const sensitiveReasonCancelBtn = document.getElementById('staffSensitiveReasonCancelBtn');
   const sensitiveReasonSubmitBtn = document.getElementById('staffSensitiveReasonSubmitBtn');
+
+  window.GGShell.setupTableControls({
+    tableWrap,
+    pageMeta: pageMetaEl,
+    pageSize: pageSizeSelect,
+    prevBtn,
+    nextBtn,
+    viewSwitch: viewSwitchWrap
+  });
 
   const modal = document.getElementById('staffModal');
   const modalTitle = document.getElementById('staffModalTitle');
@@ -419,6 +429,16 @@
   function setModalStatus(text, isError) {
     modalStatusEl.textContent = String(text || '');
     modalStatusEl.style.color = isError ? '#b42318' : '';
+  }
+
+  function clearModalErrors() {
+    if (window.GGShell.clearFieldErrors && modal) window.GGShell.clearFieldErrors(modal);
+  }
+
+  function applyModalApiErrors(out) {
+    if (window.GGShell.applyFieldErrors && modal && out && Array.isArray(out.errors)) {
+      window.GGShell.applyFieldErrors(modal, out.errors);
+    }
   }
 
   function setSensitiveReasonStatus(text, isError) {
@@ -1440,6 +1460,7 @@
     }
     renderStateOptions(staffCountryInput.value);
     staffActiveInput.value = 'true';
+    clearModalErrors();
     setModalStatus('', false);
     setModalWorkflowStatus('', false);
     currentModalWorkflowStaffId = '';
@@ -1525,6 +1546,7 @@
   }
 
   function closeModal() {
+    clearModalErrors();
     modal.classList.add('hidden');
   }
 
@@ -1698,6 +1720,7 @@
 
   async function saveStaff() {
     if (window.GGShell.denyIfReadOnly(!canManage, (msg) => setModalStatus(msg, true), readOnlyReason)) return;
+    clearModalErrors();
     const validation = validateAllWithUi();
     if (!validation.ok) {
       setWizardStep(validation.step || 1);
@@ -1759,7 +1782,10 @@
 
     setModalStatus('Saving staff...');
     const out = await window.GGShell.postJson(window.GGShell.api('/hr-staff/staff/upsert'), payload);
-    if (!out.ok) return setModalStatus(out.error || 'Failed to save staff', true);
+    if (!out.ok) {
+      applyModalApiErrors(out);
+      return setModalStatus(out.error || 'Failed to save staff', true);
+    }
     await loadRows();
     if (wasCreate && out.id) {
       staffIdInput.value = String(out.id || '');

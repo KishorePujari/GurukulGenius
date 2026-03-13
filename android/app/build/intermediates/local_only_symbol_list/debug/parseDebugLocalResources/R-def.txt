@@ -4,6 +4,8 @@ color gg_on_surface
 color gg_primary
 color gg_primary_light
 color gg_surface
+drawable ic_launcher
+drawable ic_launcher_round
 id swipeRefresh
 id topProgress
 id webView

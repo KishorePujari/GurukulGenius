@@ -613,6 +613,164 @@ export async function processNotificationQueue(input: {
   return { ok: true, processed, delivered, failed };
 }
 
+export async function processNotificationQueueAsActor(input: {
+  token: string;
+  institutionId?: string;
+  limit?: number;
+}): Promise<
+  | { ok: true; processed: number; delivered: number; failed: number }
+  | { ok: false; error: string }
+> {
+  const actor = await resolveActor({
+    token: input.token,
+    institutionId: input.institutionId
+  });
+  if (!actor.ok) return actor;
+
+  if (!hasAnyPermission(actor.permissions, ['notifications.manage', 'notifications.broadcast', 'notifications.send'])) {
+    await writeAudit({
+      institutionId: actor.institutionId,
+      campusId: actor.campusId,
+      actorAccountId: actor.accountId,
+      actorProfileId: actor.profileId,
+      actionCode: 'NOTIFICATION_QUEUE_PROCESS',
+      actionStatus: 'DENIED',
+      reason: 'Not allowed to process queue',
+      payload: { limit: Number(input.limit || 0) }
+    });
+    return { ok: false, error: 'Not allowed to process notification queue' };
+  }
+
+  const out = await processNotificationQueue({ limit: input.limit });
+  await writeAudit({
+    institutionId: actor.institutionId,
+    campusId: actor.campusId,
+    actorAccountId: actor.accountId,
+    actorProfileId: actor.profileId,
+    actionCode: 'NOTIFICATION_QUEUE_PROCESS',
+    actionStatus: 'SUCCESS',
+    payload: {
+      processed: out.processed,
+      delivered: out.delivered,
+      failed: out.failed,
+      limit: Number(input.limit || 0)
+    }
+  });
+  return out;
+}
+
+export async function getNotificationHealthAsActor(input: {
+  token: string;
+  institutionId?: string;
+}): Promise<
+  | {
+      ok: true;
+      providerMode: string;
+      institutionId: string;
+      queue: {
+        pending: number;
+        queued: number;
+        ackPending: number;
+        failed: number;
+        retryReady: number;
+        scheduledFuture: number;
+      };
+      broadcast: {
+        queued: number;
+        running: number;
+      };
+      providers: Array<{ channel: string; configured: boolean }>;
+      generatedAt: string;
+    }
+  | { ok: false; error: string }
+> {
+  const actor = await resolveActor({
+    token: input.token,
+    institutionId: input.institutionId
+  });
+  if (!actor.ok) return actor;
+
+  if (!hasAnyPermission(actor.permissions, ['notifications.manage', 'notifications.broadcast', 'notifications.send', 'notifications.reports.view'])) {
+    await writeAudit({
+      institutionId: actor.institutionId,
+      campusId: actor.campusId,
+      actorAccountId: actor.accountId,
+      actorProfileId: actor.profileId,
+      actionCode: 'NOTIFICATION_HEALTH_VIEW',
+      actionStatus: 'DENIED',
+      reason: 'Not allowed to view notification health'
+    });
+    return { ok: false, error: 'Not allowed to view notification health' };
+  }
+
+  const queueCounts = await db.query(
+    `SELECT
+       COUNT(*) FILTER (WHERE status = 'PENDING')::int AS pending_count,
+       COUNT(*) FILTER (WHERE status = 'QUEUED')::int AS queued_count,
+       COUNT(*) FILTER (WHERE status = 'ACK_PENDING')::int AS ack_pending_count,
+       COUNT(*) FILTER (WHERE status = 'FAILED')::int AS failed_count,
+       COUNT(*) FILTER (
+         WHERE status IN ('QUEUED', 'PENDING')
+           AND (scheduled_at IS NULL OR scheduled_at <= NOW())
+           AND (next_retry_at IS NULL OR next_retry_at <= NOW())
+       )::int AS retry_ready_count,
+       COUNT(*) FILTER (
+         WHERE status = 'QUEUED'
+           AND scheduled_at > NOW()
+       )::int AS scheduled_future_count
+     FROM notifications
+     WHERE institution_id = $1::uuid`,
+    [actor.institutionId]
+  );
+
+  const broadcastCounts = await db.query(
+    `SELECT
+       COUNT(*) FILTER (WHERE status = 'QUEUED')::int AS queued_count,
+       COUNT(*) FILTER (WHERE status = 'RUNNING')::int AS running_count
+     FROM broadcast_jobs
+     WHERE institution_id = $1::uuid`,
+    [actor.institutionId]
+  );
+
+  await writeAudit({
+    institutionId: actor.institutionId,
+    campusId: actor.campusId,
+    actorAccountId: actor.accountId,
+    actorProfileId: actor.profileId,
+    actionCode: 'NOTIFICATION_HEALTH_VIEW',
+    actionStatus: 'SUCCESS'
+  });
+
+  const queueRow = (queueCounts.rows?.[0] || {}) as Record<string, unknown>;
+  const broadcastRow = (broadcastCounts.rows?.[0] || {}) as Record<string, unknown>;
+
+  return {
+    ok: true,
+    providerMode: cleanText(process.env.NOTIF_PROVIDER_MODE || 'mock').toLowerCase() || 'mock',
+    institutionId: actor.institutionId,
+    queue: {
+      pending: Number(queueRow.pending_count || 0),
+      queued: Number(queueRow.queued_count || 0),
+      ackPending: Number(queueRow.ack_pending_count || 0),
+      failed: Number(queueRow.failed_count || 0),
+      retryReady: Number(queueRow.retry_ready_count || 0),
+      scheduledFuture: Number(queueRow.scheduled_future_count || 0)
+    },
+    broadcast: {
+      queued: Number(broadcastRow.queued_count || 0),
+      running: Number(broadcastRow.running_count || 0)
+    },
+    providers: [
+      { channel: 'PUSH', configured: cleanText(process.env.PUSH_PROVIDER_URL).length > 0 },
+      { channel: 'SMS', configured: cleanText(process.env.SMS_PROVIDER_URL).length > 0 },
+      { channel: 'EMAIL', configured: cleanText(process.env.EMAIL_PROVIDER_URL).length > 0 },
+      { channel: 'WHATSAPP', configured: cleanText(process.env.WHATSAPP_PROVIDER_URL).length > 0 },
+      { channel: 'IVR', configured: cleanText(process.env.IVR_PROVIDER_URL).length > 0 }
+    ],
+    generatedAt: new Date().toISOString()
+  };
+}
+
 async function insertNotification(input: {
   institutionId: string;
   campusId?: string | null;

@@ -248,8 +248,8 @@
           countryFilterHtml +
           '<label class="masters-field"><span>Search</span><input id="mastersSearchInput" placeholder="' + escapeHtml(cfg.searchPlaceholder) + '" /></label>' +
           '<label class="masters-field"><span>Status</span><select id="mastersStatusFilter"><option value="">All</option><option value="true">Active</option><option value="false">Inactive</option></select></label>' +
-          '<label class="masters-field"><span>Page Size</span><select id="mastersPageSizeInput"><option value="5">5</option><option value="10" selected>10</option><option value="20">20</option><option value="50">50</option></select></label>' +
           '<button id="mastersLoadBtn" type="button" class="pill">Load</button>' +
+          '<select id="mastersPageSizeInput" class="masters-page-size"><option value="5">5</option><option value="10" selected>10</option><option value="20">20</option><option value="50">50</option></select>' +
           '<button id="mastersPrevBtn" type="button" class="pill">Prev</button>' +
           '<button id="mastersNextBtn" type="button" class="pill">Next</button>',
         pageMetaId: 'mastersPageMeta',
@@ -277,10 +277,25 @@
           '<p id="masterModalStatus" class="msg"></p>',
         saveBtnId: 'saveMasterBtn',
         closeBtnId: 'closeMasterModalBtn'
+      }) +
+      window.GGShell.templates.adminModal({
+        id: 'courseSubjectMapModal',
+        titleId: 'courseSubjectMapModalTitle',
+        title: 'Course Subject Mapping',
+        bodyHtml:
+          '<input id="courseSubjectMapCourseId" type="hidden" />' +
+          '<div class="form-section">' +
+            '<div class="form-section-title">Enabled Subjects For Course</div>' +
+            '<p id="courseSubjectMapCourseLabel" class="context-meta"></p>' +
+            '<div id="courseSubjectMapList" class="board-checklist" role="group" aria-label="Course subject mapping"></div>' +
+          '</div>' +
+          '<p id="courseSubjectMapStatus" class="msg"></p>',
+        saveBtnId: 'saveCourseSubjectMapBtn',
+        closeBtnId: 'closeCourseSubjectMapBtn'
       })
   });
 
-  document.body.classList.add('masters-page');
+  document.body.classList.add('masters-page', `${cfg.type}-master-page`);
 
   const addBtn = document.getElementById('openMasterCreateBtn');
   const loadBtn = document.getElementById('mastersLoadBtn');
@@ -299,6 +314,38 @@
   const statusEl = document.getElementById('mastersStatus');
   const tableHeadRow = document.getElementById('mastersTableHeadRow');
   const tableBody = document.getElementById('mastersTableBody');
+  const tableWrap = tableBody ? tableBody.closest('.table-wrap') : null;
+  const card = tableWrap ? tableWrap.closest('.dash-card') : null;
+
+  let viewSwitchWrap = null;
+  let tableViewBtn = null;
+  let cardViewBtn = null;
+  let cardWrap = null;
+  let cardList = null;
+
+  if (cfg.type === 'courses' && card instanceof HTMLElement) {
+    viewSwitchWrap = document.createElement('div');
+    viewSwitchWrap.className = 'staff-view-switch responsive-view-switch';
+    viewSwitchWrap.innerHTML = '<button id="mastersTableViewBtn" type="button" class="pill active">Table View</button><button id="mastersCardViewBtn" type="button" class="pill">Card View</button>';
+    tableViewBtn = viewSwitchWrap.querySelector('#mastersTableViewBtn');
+    cardViewBtn = viewSwitchWrap.querySelector('#mastersCardViewBtn');
+
+    cardWrap = document.createElement('div');
+    cardWrap.id = 'mastersCardWrap';
+    cardWrap.className = 'hidden';
+    cardWrap.innerHTML = '<div id="mastersCardList" class="responsive-card-grid"></div>';
+    cardList = cardWrap.querySelector('#mastersCardList');
+    card.insertBefore(cardWrap, statusEl);
+  }
+
+  window.GGShell.setupTableControls({
+    tableWrap,
+    pageMeta,
+    pageSize: pageSizeInput,
+    prevBtn,
+    nextBtn,
+    viewSwitch: viewSwitchWrap
+  });
 
   const modal = document.getElementById('masterModal');
   const modalTitle = document.getElementById('masterModalTitle');
@@ -326,6 +373,14 @@
   const descriptionInput = document.getElementById('masterDescriptionInput');
   const defaultRolesField = document.getElementById('masterDefaultRolesField');
   const defaultRolesInput = document.getElementById('masterDefaultRolesInput');
+  const courseSubjectMapModal = document.getElementById('courseSubjectMapModal');
+  const courseSubjectMapModalTitle = document.getElementById('courseSubjectMapModalTitle');
+  const courseSubjectMapCourseIdInput = document.getElementById('courseSubjectMapCourseId');
+  const courseSubjectMapCourseLabel = document.getElementById('courseSubjectMapCourseLabel');
+  const courseSubjectMapList = document.getElementById('courseSubjectMapList');
+  const courseSubjectMapStatus = document.getElementById('courseSubjectMapStatus');
+  const saveCourseSubjectMapBtn = document.getElementById('saveCourseSubjectMapBtn');
+  const closeCourseSubjectMapBtn = document.getElementById('closeCourseSubjectMapBtn');
 
   const state = {
     page: 1,
@@ -339,7 +394,12 @@
     roleOptions: [],
     institutionOptions: [],
     countryOptions: [],
-    searchTimer: null
+    attendancePolicyOptions: [],
+    courseSubjectRows: [],
+    mappingCourseRow: null,
+    searchTimer: null,
+    viewMode: 'table',
+    preferredResponsiveMode: ''
   };
 
   function setPageStatus(text, isError) {
@@ -350,6 +410,12 @@
   function setModalStatus(text, isError) {
     modalStatusEl.textContent = String(text || '');
     modalStatusEl.style.color = isError ? '#b42318' : '';
+  }
+
+  function setCourseSubjectMapStatus(text, isError) {
+    if (!courseSubjectMapStatus) return;
+    courseSubjectMapStatus.textContent = String(text || '');
+    courseSubjectMapStatus.style.color = isError ? '#b42318' : '';
   }
 
   function isCompanyRole() {
@@ -482,12 +548,51 @@
     nextBtn.title = nextBtn.disabled ? 'No next page' : 'Next page';
   }
 
+  function setViewMode(nextMode) {
+    state.viewMode = nextMode === 'card' ? 'card' : 'table';
+    if (tableWrap instanceof HTMLElement) tableWrap.classList.toggle('hidden', state.viewMode !== 'table');
+    if (cardWrap instanceof HTMLElement) cardWrap.classList.toggle('hidden', state.viewMode !== 'card');
+    if (tableViewBtn instanceof HTMLElement) tableViewBtn.classList.toggle('active', state.viewMode === 'table');
+    if (cardViewBtn instanceof HTMLElement) cardViewBtn.classList.toggle('active', state.viewMode === 'card');
+  }
+
+  function applyResponsiveViewMode() {
+    if (cfg.type !== 'courses') return;
+    const isDesktop = window.innerWidth > 1100;
+    if (!isDesktop) {
+      setViewMode('card');
+      return;
+    }
+    setViewMode(state.preferredResponsiveMode === 'card' ? 'card' : 'table');
+  }
+
   function rowActionsHtml(row) {
     const id = escapeHtml(String(row.id || ''));
+    const selectedPolicyId = String(row.attendancePolicyId || '');
+    const policyOptionsHtml = cfg.type === 'courses'
+      ? '<option value="">Attendance Policy</option>' +
+        state.attendancePolicyOptions
+          .map((item) =>
+            '<option value="' + escapeHtml(item.policyId) + '"' + (String(item.policyId) === selectedPolicyId ? ' selected' : '') + '>' +
+            escapeHtml(item.policyName) +
+            '</option>'
+          )
+          .join('')
+      : '';
+    const policySelectHtml = cfg.type === 'courses'
+      ? '<select class="master-course-policy-select" data-id="' + id + '"' + (state.canManage ? '' : ' disabled aria-disabled="true" title="' + escapeHtml(READ_ONLY_REASON) + '"') + '>' + policyOptionsHtml + '</select>'
+      : '';
+
     if (state.canManage) {
-      return '<button type="button" class="pill table-action master-edit" data-id="' + id + '">Modify</button>';
+      const mapBtn = cfg.type === 'courses'
+        ? '<button type="button" class="pill table-action master-course-map" data-id="' + id + '">Map Subjects</button>'
+        : '';
+      return policySelectHtml + '<button type="button" class="pill table-action master-edit" data-id="' + id + '">Modify</button>' + mapBtn;
     }
-    return '<button type="button" class="pill table-action readonly-dither" disabled aria-disabled="true" title="' + escapeHtml(READ_ONLY_REASON) + '">Modify</button>';
+    const mapBtn = cfg.type === 'courses'
+      ? '<button type="button" class="pill table-action readonly-dither" disabled aria-disabled="true" title="' + escapeHtml(READ_ONLY_REASON) + '">Map Subjects</button>'
+      : '';
+    return policySelectHtml + '<button type="button" class="pill table-action readonly-dither" disabled aria-disabled="true" title="' + escapeHtml(READ_ONLY_REASON) + '">Modify</button>' + mapBtn;
   }
 
   function rowCellsFor(row) {
@@ -521,6 +626,44 @@
     return [row.code || '-', row.name || '-', row.roleScope || '-', row.isActive ? 'true' : 'false'];
   }
 
+  function renderCards() {
+    if (cfg.type !== 'courses' || !(cardList instanceof HTMLElement)) return;
+    if (!state.rows.length) {
+      cardList.innerHTML = '<div class="responsive-card-empty">No courses found.</div>';
+      return;
+    }
+    cardList.innerHTML = state.rows
+      .map((row) => {
+        const id = String(row.id || '');
+        const policyOptions = ['<option value="">Attendance Policy</option>']
+          .concat(
+            state.attendancePolicyOptions.map((item) =>
+              '<option value="' + escapeHtml(item.policyId) + '"' + (String(item.policyId) === String(row.attendancePolicyId || '') ? ' selected' : '') + '>' + escapeHtml(item.policyName) + '</option>'
+            )
+          )
+          .join('');
+        const policySelect = '<select class="master-course-policy-select" data-id="' + escapeHtml(id) + '"' + (state.canManage ? '' : ' disabled aria-disabled="true" title="' + escapeHtml(READ_ONLY_REASON) + '"') + '>' + policyOptions + '</select>';
+        const modifyBtn = state.canManage
+          ? '<button type="button" class="pill responsive-card-btn master-edit" data-id="' + escapeHtml(id) + '">Modify</button>'
+          : '<button type="button" class="pill responsive-card-btn readonly-dither" disabled aria-disabled="true" title="' + escapeHtml(READ_ONLY_REASON) + '">Modify</button>';
+        const mapBtn = state.canManage
+          ? '<button type="button" class="pill responsive-card-btn master-course-map" data-id="' + escapeHtml(id) + '">Map Subjects</button>'
+          : '<button type="button" class="pill responsive-card-btn readonly-dither" disabled aria-disabled="true" title="' + escapeHtml(READ_ONLY_REASON) + '">Map Subjects</button>';
+        return (
+          '<article class="responsive-card-item">' +
+            '<div class="responsive-card-head"><h4>' + escapeHtml(String(row.name || '-')) + '</h4><span class="pill">' + (row.isActive ? 'Active' : 'Inactive') + '</span></div>' +
+            '<div class="responsive-card-meta">' +
+              '<span>Code: ' + escapeHtml(String(row.code || '-')) + '</span>' +
+              '<span>Sort: ' + escapeHtml(String(row.sortOrder || 100)) + '</span>' +
+              '<span>Description: ' + escapeHtml(String(row.description || '-')) + '</span>' +
+            '</div>' +
+            '<div class="responsive-card-actions">' + policySelect + modifyBtn + mapBtn + '</div>' +
+          '</article>'
+        );
+      })
+      .join('');
+  }
+
   function renderRows() {
     tableBody.innerHTML = '';
     const columnCount = cfg.columns.length + 1;
@@ -549,7 +692,7 @@
     if (!institutionSelect || !institutionField || !institutionLabel) return;
 
     const token = window.GGShell.getSessionToken();
-    const params = new URLSearchParams({ token, page: '1', pageSize: '100' });
+    const params = new URLSearchParams({ token, page: '1', pageSize: '100', isActive: 'true' });
     const out = await window.GGShell.getJson(window.GGShell.api('/institution/institutions?' + params.toString()));
 
     if (out.ok && Array.isArray(out.institutions) && out.institutions.length) {
@@ -609,6 +752,91 @@
     defaultRolesInput.innerHTML = html;
   }
 
+  function renderCourseSubjectMapRows() {
+    if (!courseSubjectMapList) return;
+    if (!state.courseSubjectRows.length) {
+      courseSubjectMapList.innerHTML = '<div class="board-empty">No subjects found for this institution.</div>';
+      return;
+    }
+    courseSubjectMapList.innerHTML = state.courseSubjectRows
+      .map((row) => {
+        const checked = row.mapped ? 'checked' : '';
+        return (
+          '<label class="board-check-item">' +
+            '<input type="checkbox" data-subject-id="' + escapeHtml(row.subjectId) + '" ' + checked + ' />' +
+            '<span>' + escapeHtml(row.subjectName) + '</span>' +
+          '</label>'
+        );
+      })
+      .join('');
+  }
+
+  function selectedMappedSubjectIds() {
+    if (!courseSubjectMapList) return [];
+    return Array.from(courseSubjectMapList.querySelectorAll('input[type="checkbox"][data-subject-id]'))
+      .filter((input) => Boolean(input.checked))
+      .map((input) => String(input.getAttribute('data-subject-id') || '').trim())
+      .filter(Boolean);
+  }
+
+  function closeCourseSubjectMapModal() {
+    if (!courseSubjectMapModal) return;
+    courseSubjectMapModal.classList.add('hidden');
+    if (courseSubjectMapCourseIdInput) courseSubjectMapCourseIdInput.value = '';
+    state.mappingCourseRow = null;
+    state.courseSubjectRows = [];
+    renderCourseSubjectMapRows();
+    setCourseSubjectMapStatus('', false);
+  }
+
+  async function openCourseSubjectMapModal(row) {
+    if (!row || cfg.type !== 'courses') return;
+    if (window.GGShell.denyIfReadOnly(!state.canManage, (msg) => setPageStatus(msg, true), READ_ONLY_REASON)) return;
+    const institutionId = requiredInstitutionId();
+    state.mappingCourseRow = row;
+    if (courseSubjectMapCourseIdInput) courseSubjectMapCourseIdInput.value = String(row.id || '');
+    if (courseSubjectMapCourseLabel) {
+      const label = row.code ? `${row.code} • ${row.name}` : row.name;
+      courseSubjectMapCourseLabel.textContent = String(label || '');
+    }
+    if (courseSubjectMapModalTitle) courseSubjectMapModalTitle.textContent = 'Map Subjects • ' + String(row.name || 'Course');
+    setCourseSubjectMapStatus('Loading subject mappings...');
+    const out = await window.GGShell.getJson(window.GGShell.api('/academics/course-subject-mappings?' + new URLSearchParams({
+      token: window.GGShell.getSessionToken(),
+      institutionId,
+      courseId: String(row.id || '')
+    }).toString()));
+    if (!out || out.ok === false) {
+      state.courseSubjectRows = [];
+      renderCourseSubjectMapRows();
+      setCourseSubjectMapStatus((out && out.error) || 'Failed to load subject mappings', true);
+      courseSubjectMapModal.classList.remove('hidden');
+      return;
+    }
+    state.courseSubjectRows = Array.isArray(out.subjectRows) ? out.subjectRows : [];
+    renderCourseSubjectMapRows();
+    setCourseSubjectMapStatus('Loaded.');
+    courseSubjectMapModal.classList.remove('hidden');
+  }
+
+  async function saveCourseSubjectMap() {
+    if (cfg.type !== 'courses') return;
+    if (window.GGShell.denyIfReadOnly(!state.canManage, (msg) => setCourseSubjectMapStatus(msg, true), READ_ONLY_REASON)) return;
+    const courseId = String(courseSubjectMapCourseIdInput && courseSubjectMapCourseIdInput.value ? courseSubjectMapCourseIdInput.value : '').trim();
+    const institutionId = requiredInstitutionId();
+    if (!courseId) return setCourseSubjectMapStatus('Course context is missing', true);
+    setCourseSubjectMapStatus('Saving mappings...');
+    const out = await window.GGShell.postJson(window.GGShell.api('/academics/course-subject-mappings/upsert'), {
+      token: window.GGShell.getSessionToken(),
+      institutionId,
+      courseId,
+      subjectIds: selectedMappedSubjectIds()
+    });
+    if (!out || out.ok === false) return setCourseSubjectMapStatus((out && out.error) || 'Failed to save mappings', true);
+    setCourseSubjectMapStatus('Saved.');
+    closeCourseSubjectMapModal();
+  }
+
   async function loadRoleOptions() {
     if (!cfg.hasDefaultRoles) return;
     const token = window.GGShell.getSessionToken();
@@ -628,6 +856,60 @@
           .filter((row) => row.roleCode)
       : [];
     renderRoleOptions();
+  }
+
+  function formatAttendanceModeLabel(mode) {
+    const key = String(mode || '').trim().toUpperCase();
+    if (key === 'ONCE_DAILY' || key === 'DAILY') return 'Once Daily';
+    if (key === 'EVERY_PERIOD' || key === 'PERIODIC') return 'Every Period';
+    return 'Event Based';
+  }
+
+  async function loadAttendancePolicyOptions() {
+    if (cfg.type !== 'courses') return;
+    state.attendancePolicyOptions = [];
+    const institutionId = requiredInstitutionId();
+    const probeCourseId = String((state.rows && state.rows[0] && state.rows[0].id) || '').trim();
+    if (!probeCourseId) return;
+    const out = await window.GGShell.getJson(window.GGShell.api('/academics/course-attendance-policy-mappings?' + new URLSearchParams({
+      token: window.GGShell.getSessionToken(),
+      institutionId,
+      courseId: probeCourseId
+    }).toString()));
+    if (!out || out.ok === false) {
+      setPageStatus((out && out.error) || 'Unable to load attendance policy options', true);
+      return;
+    }
+    state.attendancePolicyOptions = (Array.isArray(out.policyRows) ? out.policyRows : [])
+      .map((row) => ({
+        policyId: String(row.policyId || '').trim(),
+        policyName: String(row.policyName || '').trim(),
+        attendanceModeLabel: formatAttendanceModeLabel(row.attendanceMode)
+      }))
+      .filter((row) => row.policyId);
+  }
+
+  async function saveCourseAttendancePolicy(courseId, policyId) {
+    if (cfg.type !== 'courses') return;
+    if (window.GGShell.denyIfReadOnly(!state.canManage, (msg) => setPageStatus(msg, true), READ_ONLY_REASON)) return;
+    const institutionId = requiredInstitutionId();
+    const out = await window.GGShell.postJson(window.GGShell.api('/academics/course-attendance-policy-mappings/upsert'), {
+      token: window.GGShell.getSessionToken(),
+      institutionId,
+      courseId: String(courseId || '').trim(),
+      policyId: String(policyId || '').trim() || null
+    });
+    if (!out || out.ok === false) {
+      setPageStatus((out && out.error) || 'Failed to save attendance policy mapping', true);
+      return;
+    }
+    const row = state.rows.find((item) => String(item.id || '') === String(courseId || '').trim());
+    if (row) {
+      row.attendancePolicyId = String(out.policyId || '');
+      const matched = state.attendancePolicyOptions.find((item) => item.policyId === row.attendancePolicyId);
+      row.attendancePolicyName = matched ? matched.policyName : '';
+    }
+    setPageStatus('Attendance policy mapped.');
   }
 
   function clearValidation() {
@@ -871,10 +1153,16 @@
     state.totalPages = Math.max(1, Number(out.totalPages || 1));
     state.nextSortOrder = Math.max(0, Number(out.nextSortOrder || 100));
 
+    if (cfg.type === 'courses') {
+      await loadAttendancePolicyOptions();
+    }
+
     window.GGShell.applyReadOnlyState(addBtn, !state.canManage, READ_ONLY_REASON);
     window.GGShell.applyReadOnlyState(saveBtn, !state.canManage, READ_ONLY_REASON);
 
     renderRows();
+    renderCards();
+    applyResponsiveViewMode();
     setPageStatus(state.canManage ? 'Ready.' : 'View-only access.');
   }
 
@@ -934,19 +1222,81 @@
     tableBody.addEventListener('click', (event) => {
       const target = event.target;
       if (!(target instanceof HTMLElement)) return;
-      if (!target.classList.contains('master-edit')) return;
       const id = String(target.getAttribute('data-id') || '');
       if (!id) return;
       const row = state.rows.find((item) => String(item.id || '') === id);
-      if (row) openModal(row);
+      if (!row) return;
+      if (target.classList.contains('master-edit')) {
+        openModal(row);
+        return;
+      }
+      if (target.classList.contains('master-course-map')) {
+        void openCourseSubjectMapModal(row);
+      }
     });
+
+    if (cardList instanceof HTMLElement) {
+      cardList.addEventListener('click', (event) => {
+        const target = event.target;
+        if (!(target instanceof HTMLElement)) return;
+        const id = String(target.getAttribute('data-id') || '');
+        if (!id) return;
+        const row = state.rows.find((item) => String(item.id || '') === id);
+        if (!row) return;
+        if (target.classList.contains('master-edit')) {
+          openModal(row);
+          return;
+        }
+        if (target.classList.contains('master-course-map')) {
+          void openCourseSubjectMapModal(row);
+        }
+      });
+      cardList.addEventListener('change', (event) => {
+        const target = event.target;
+        if (!(target instanceof HTMLSelectElement)) return;
+        if (!target.classList.contains('master-course-policy-select')) return;
+        const courseId = String(target.getAttribute('data-id') || '').trim();
+        if (!courseId) return;
+        void saveCourseAttendancePolicy(courseId, String(target.value || '').trim());
+      });
+    }
+
+    tableBody.addEventListener('change', (event) => {
+      const target = event.target;
+      if (!(target instanceof HTMLSelectElement)) return;
+      if (!target.classList.contains('master-course-policy-select')) return;
+      const courseId = String(target.getAttribute('data-id') || '').trim();
+      if (!courseId) return;
+      void saveCourseAttendancePolicy(courseId, String(target.value || '').trim());
+    });
+
+    if (tableViewBtn instanceof HTMLElement) {
+      tableViewBtn.addEventListener('click', () => {
+        state.preferredResponsiveMode = 'table';
+        applyResponsiveViewMode();
+      });
+    }
+    if (cardViewBtn instanceof HTMLElement) {
+      cardViewBtn.addEventListener('click', () => {
+        state.preferredResponsiveMode = 'card';
+        applyResponsiveViewMode();
+      });
+    }
+    window.addEventListener('resize', applyResponsiveViewMode);
 
     saveBtn.addEventListener('click', saveMaster);
     closeBtn.addEventListener('click', closeModal);
+    if (saveCourseSubjectMapBtn) saveCourseSubjectMapBtn.addEventListener('click', () => { void saveCourseSubjectMap(); });
+    if (closeCourseSubjectMapBtn) closeCourseSubjectMapBtn.addEventListener('click', closeCourseSubjectMapModal);
 
     modal.addEventListener('click', (event) => {
       if (event.target === modal) closeModal();
     });
+    if (courseSubjectMapModal) {
+      courseSubjectMapModal.addEventListener('click', (event) => {
+        if (event.target === courseSubjectMapModal) closeCourseSubjectMapModal();
+      });
+    }
 
     [codeInput, nameInput, descriptionInput, sortInput].forEach((input) => {
       if (!input) return;

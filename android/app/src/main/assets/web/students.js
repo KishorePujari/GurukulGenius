@@ -30,7 +30,6 @@
         '<button id="studentsCardViewBtn" type="button" class="pill">Card View</button>' +
       '</div>' +
       '<article id="studentsCardWrap" class="dash-card hidden">' +
-        '<div class="dash-card-head"><h3>Students</h3><span class="pill">Compact Cards</span></div>' +
         '<div id="studentsCardList" class="responsive-card-grid"></div>' +
       '</article>' +
       window.GGShell.templates.adminModal({
@@ -242,6 +241,7 @@
   const tableWrap = tableBody ? tableBody.closest('.table-wrap') : null;
   const studentsTableViewBtn = document.getElementById('studentsTableViewBtn');
   const studentsCardViewBtn = document.getElementById('studentsCardViewBtn');
+  const studentsViewSwitch = document.querySelector('.staff-view-switch.responsive-view-switch');
   const studentsCardWrap = document.getElementById('studentsCardWrap');
   const studentsCardList = document.getElementById('studentsCardList');
   const pageMetaEl = document.getElementById('studentsPageMeta');
@@ -256,6 +256,15 @@
   const sensitiveReasonStatus = document.getElementById('studentSensitiveReasonStatus');
   const sensitiveReasonCancelBtn = document.getElementById('studentSensitiveReasonCancelBtn');
   const sensitiveReasonSubmitBtn = document.getElementById('studentSensitiveReasonSubmitBtn');
+
+  window.GGShell.setupTableControls({
+    tableWrap,
+    pageMeta: pageMetaEl,
+    pageSize: pageSizeInput,
+    prevBtn,
+    nextBtn,
+    viewSwitch: studentsViewSwitch
+  });
 
   const modal = document.getElementById('studentModal');
   const modalTitle = document.getElementById('studentModalTitle');
@@ -434,6 +443,16 @@
   function setModalStatus(text, isError) {
     modalStatusEl.textContent = String(text || '');
     modalStatusEl.style.color = isError ? '#b42318' : '';
+  }
+
+  function clearModalErrors() {
+    if (window.GGShell.clearFieldErrors && modal) window.GGShell.clearFieldErrors(modal);
+  }
+
+  function applyModalApiErrors(out) {
+    if (window.GGShell.applyFieldErrors && modal && out && Array.isArray(out.errors)) {
+      window.GGShell.applyFieldErrors(modal, out.errors);
+    }
   }
   function setSensitiveReasonStatus(text, isError) {
     if (!sensitiveReasonStatus) return;
@@ -872,6 +891,7 @@
     stuConsentTextInput.value = 'I consent to processing sensitive student identity data for admission and compliance.';
     studentIdInput.value = '';
     setWizardStep(1);
+    clearModalErrors();
     setModalStatus('');
   }
 
@@ -910,6 +930,7 @@
   }
 
   function closeModal() {
+    clearModalErrors();
     modal.classList.add('hidden');
   }
 
@@ -1056,6 +1077,7 @@
 
   async function saveStudent() {
     if (window.GGShell.denyIfReadOnly(!canManage, (msg) => setModalStatus(msg, true), 'View-only access. You can view students but cannot modify.')) return;
+    clearModalErrors();
     if (!cleanText(stuFirstNameInput.value)) {
       setWizardStep(1);
       setModalStatus('First name is required.', true);
@@ -1070,6 +1092,7 @@
     setModalStatus('Saving student...');
     const out = await window.GGShell.postJson(window.GGShell.api('/students/upsert'), body);
     if (!out.ok) {
+      applyModalApiErrors(out);
       setModalStatus(out.error || 'Unable to save student', true);
       return;
     }

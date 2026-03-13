@@ -1,0 +1,233 @@
+import { Router } from 'express';
+import { z } from 'zod';
+import { sendBadRequest, sendZodValidationError } from '../utils/http-errors.js';
+import { changePassword, getAuthContext, listActiveRoles, listUserManagementCampuses, listUserManagementInstitutions, listUserManagementRoles, listUsersForManagement, loginWithPassword, requestLoginOtp, selectActiveProfile, upsertUserForManagement, verifyLoginOtp } from '../services/auth-service.js';
+import { getEffectiveAccessSnapshot } from '../services/tenant-access-service.js';
+export const authRouter = Router();
+authRouter.get('/', (_req, res) => {
+    res.json({ ok: true, module: 'auth', message: 'ready' });
+});
+const loginSchema = z.object({
+    mobile: z.string().min(10).max(15),
+    password: z.string().min(1).max(120)
+});
+authRouter.post('/login', async (req, res) => {
+    const parsed = loginSchema.safeParse(req.body);
+    if (!parsed.success)
+        return sendZodValidationError(res, parsed.error, 'body');
+    const out = await loginWithPassword(parsed.data);
+    if (!out.ok)
+        return res.status(401).json(out);
+    return res.json(out);
+});
+const otpSchema = z.object({
+    mobile: z.string().min(10).max(15),
+    otp: z.string().min(4).max(8)
+});
+const otpRequestSchema = z.object({
+    mobile: z.string().min(10).max(15)
+});
+authRouter.post('/otp/request', async (req, res) => {
+    const parsed = otpRequestSchema.safeParse(req.body);
+    if (!parsed.success)
+        return sendZodValidationError(res, parsed.error, 'body');
+    const out = await requestLoginOtp(parsed.data);
+    if (!out.ok)
+        return res.status(401).json(out);
+    return res.json(out);
+});
+authRouter.post('/otp/verify', async (req, res) => {
+    const parsed = otpSchema.safeParse(req.body);
+    if (!parsed.success)
+        return sendZodValidationError(res, parsed.error, 'body');
+    const out = await verifyLoginOtp(parsed.data);
+    if (!out.ok)
+        return res.status(401).json(out);
+    return res.json(out);
+});
+const selectSchema = z.object({
+    token: z.string().min(10),
+    profileId: z.string().uuid()
+});
+authRouter.post('/profile/select', async (req, res) => {
+    const parsed = selectSchema.safeParse(req.body);
+    if (!parsed.success)
+        return sendZodValidationError(res, parsed.error, 'body');
+    const out = await selectActiveProfile(parsed.data);
+    if (!out.ok)
+        return res.status(401).json(out);
+    return res.json(out);
+});
+authRouter.get('/me/context', async (req, res) => {
+    const authHeader = String(req.headers.authorization || '').trim();
+    const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    const token = bearer || String(req.query.token || '').trim();
+    if (!token)
+        return sendBadRequest(res, 'Token is required', 'token');
+    const out = await getAuthContext({ token });
+    if (!out.ok)
+        return res.status(401).json(out);
+    return res.json(out);
+});
+authRouter.get('/roles', async (req, res) => {
+    const authHeader = String(req.headers.authorization || '').trim();
+    const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    const token = bearer || String(req.query.token || '').trim();
+    if (!token)
+        return sendBadRequest(res, 'Token is required', 'token');
+    const out = await listActiveRoles({ token });
+    if (!out.ok)
+        return res.status(401).json(out);
+    return res.json(out);
+});
+authRouter.get('/me/effective-access', async (req, res) => {
+    const authHeader = String(req.headers.authorization || '').trim();
+    const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    const token = bearer || String(req.query.token || '').trim();
+    if (!token)
+        return sendBadRequest(res, 'Token is required', 'token');
+    const out = await getEffectiveAccessSnapshot({ token });
+    if (!out.ok) {
+        const status = String(out.error || '').toLowerCase().includes('allowed') ? 403 : 401;
+        return res.status(status).json(out);
+    }
+    return res.json(out);
+});
+const changePasswordSchema = z.object({
+    token: z.string().min(10),
+    currentPassword: z.string().min(1),
+    newPassword: z.string().min(6).max(120)
+});
+authRouter.post('/password/change', async (req, res) => {
+    const parsed = changePasswordSchema.safeParse(req.body);
+    if (!parsed.success)
+        return sendZodValidationError(res, parsed.error, 'body');
+    const out = await changePassword(parsed.data);
+    if (!out.ok)
+        return res.status(401).json(out);
+    return res.json(out);
+});
+const userInstitutionsQuerySchema = z.object({
+    token: z.string().min(10)
+});
+authRouter.get('/users/institutions', async (req, res) => {
+    const parsed = userInstitutionsQuerySchema.safeParse(req.query);
+    if (!parsed.success)
+        return sendZodValidationError(res, parsed.error, 'query');
+    const out = await listUserManagementInstitutions({
+        token: parsed.data.token
+    });
+    if (!out.ok) {
+        const status = out.error.includes('allowed') ? 403 : 401;
+        return res.status(status).json(out);
+    }
+    return res.json(out);
+});
+authRouter.get('/users/tenants', async (req, res) => {
+    const parsed = userInstitutionsQuerySchema.safeParse(req.query);
+    if (!parsed.success)
+        return sendZodValidationError(res, parsed.error, 'query');
+    const out = await listUserManagementInstitutions({ token: parsed.data.token });
+    if (!out.ok) {
+        const status = out.error.includes('allowed') ? 403 : 401;
+        return res.status(status).json(out);
+    }
+    return res.json({
+        ok: true,
+        institutions: out.institutions,
+        tenants: out.institutions.map((row) => ({
+            tenantId: row.institutionId,
+            code: row.code,
+            name: row.name
+        }))
+    });
+});
+const userRolesQuerySchema = z.object({
+    token: z.string().min(10),
+    institutionId: z.string().uuid().optional()
+});
+authRouter.get('/users/roles', async (req, res) => {
+    const parsed = userRolesQuerySchema.safeParse(req.query);
+    if (!parsed.success)
+        return sendZodValidationError(res, parsed.error, 'query');
+    const out = await listUserManagementRoles({
+        token: parsed.data.token,
+        institutionId: parsed.data.institutionId
+    });
+    if (!out.ok) {
+        const status = out.error.includes('allowed') ? 403 : 401;
+        return res.status(status).json(out);
+    }
+    return res.json(out);
+});
+const userCampusesQuerySchema = z.object({
+    token: z.string().min(10),
+    institutionId: z.string().uuid().optional()
+});
+authRouter.get('/users/campuses', async (req, res) => {
+    const parsed = userCampusesQuerySchema.safeParse(req.query);
+    if (!parsed.success)
+        return sendZodValidationError(res, parsed.error, 'query');
+    const out = await listUserManagementCampuses({
+        token: parsed.data.token,
+        institutionId: parsed.data.institutionId
+    });
+    if (!out.ok) {
+        const status = out.error.includes('allowed') ? 403 : 401;
+        return res.status(status).json(out);
+    }
+    return res.json(out);
+});
+const userListQuerySchema = z.object({
+    token: z.string().min(10),
+    institutionId: z.string().uuid().optional(),
+    page: z.coerce.number().int().min(1).optional(),
+    pageSize: z.coerce.number().int().min(1).max(100).optional(),
+    search: z.string().optional(),
+    roleCode: z.string().min(2).optional(),
+    campusId: z.string().uuid().optional(),
+    isActive: z.enum(['true', 'false']).optional()
+});
+authRouter.get('/users', async (req, res) => {
+    const parsed = userListQuerySchema.safeParse(req.query);
+    if (!parsed.success)
+        return sendZodValidationError(res, parsed.error, 'query');
+    const out = await listUsersForManagement({
+        token: parsed.data.token,
+        institutionId: parsed.data.institutionId,
+        page: parsed.data.page,
+        pageSize: parsed.data.pageSize,
+        search: parsed.data.search,
+        roleCode: parsed.data.roleCode,
+        campusId: parsed.data.campusId,
+        isActive: parsed.data.isActive === undefined ? undefined : parsed.data.isActive === 'true'
+    });
+    if (!out.ok) {
+        const status = out.error.includes('allowed') ? 403 : 401;
+        return res.status(status).json(out);
+    }
+    return res.json(out);
+});
+const userUpsertSchema = z.object({
+    token: z.string().min(10),
+    institutionId: z.string().uuid().optional(),
+    accountId: z.string().uuid().optional(),
+    mobile: z.string().regex(/^\d{10,15}$/),
+    displayName: z.string().max(120).optional(),
+    isActive: z.boolean().optional(),
+    defaultPassword: z.string().min(4).max(120).optional(),
+    roleCodes: z.array(z.string().min(2)).min(1),
+    campusIds: z.array(z.string().uuid()).optional(),
+    primaryCampusId: z.string().uuid().optional()
+});
+authRouter.post('/users/upsert', async (req, res) => {
+    const parsed = userUpsertSchema.safeParse(req.body);
+    if (!parsed.success)
+        return sendZodValidationError(res, parsed.error, 'body');
+    const out = await upsertUserForManagement(parsed.data);
+    if (!out.ok) {
+        const status = out.error.includes('allowed') ? 403 : 400;
+        return res.status(status).json(out);
+    }
+    return res.json(out);
+});

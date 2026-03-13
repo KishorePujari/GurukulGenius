@@ -150,9 +150,9 @@ MERGED from [androidx.startup:startup-runtime:1.1.1] /Users/kp020987/.gradle/cac
 	android:label
 		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:11:5-35
 	android:roundIcon
-		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:13:5-59
+		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:13:5-52
 	android:icon
-		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:10:5-54
+		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:10:5-41
 	android:allowBackup
 		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:9:5-31
 	android:theme

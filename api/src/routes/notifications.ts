@@ -22,11 +22,13 @@ import {
 import {
   acknowledgeNotification as acknowledgeNotificationV2,
   broadcastNotification as broadcastNotificationV2,
+  getNotificationHealthAsActor,
   getNotificationReports as getNotificationReportsV2,
   getNotificationStatus as getNotificationStatusV2,
   getRecipientPreferences as getRecipientPreferencesV2,
   handleDeliveryCallback as handleDeliveryCallbackV2,
   listTemplates as listTemplatesV2,
+  processNotificationQueueAsActor,
   previewTemplate as previewTemplateV2,
   sendNotification as sendNotificationV2,
   upsertRecipientPreferences as upsertRecipientPreferencesV2,
@@ -638,6 +640,39 @@ notificationsRouter.post('/scenarios/run-now', async (req, res) => {
   const parsed = scenarioRunSchema.safeParse(req.body);
   if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
   const out = await runCommunicationScenarios(parsed.data);
+  if (!out.ok) {
+    const status = out.error.includes('Not allowed') ? 403 : 401;
+    return res.status(status).json(out);
+  }
+  return res.json(out);
+});
+
+const queueProcessSchema = z.object({
+  token: z.string().min(10),
+  institutionId: z.string().uuid().optional(),
+  limit: z.coerce.number().int().min(1).max(500).optional()
+});
+
+notificationsRouter.post('/queue/process', async (req, res) => {
+  const parsed = queueProcessSchema.safeParse(req.body);
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
+  const out = await processNotificationQueueAsActor(parsed.data);
+  if (!out.ok) {
+    const status = out.error.includes('Not allowed') ? 403 : 401;
+    return res.status(status).json(out);
+  }
+  return res.json(out);
+});
+
+const healthQuerySchema = z.object({
+  token: z.string().min(10),
+  institutionId: z.string().uuid().optional()
+});
+
+notificationsRouter.get('/health', async (req, res) => {
+  const parsed = healthQuerySchema.safeParse(req.query);
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'query');
+  const out = await getNotificationHealthAsActor(parsed.data);
   if (!out.ok) {
     const status = out.error.includes('Not allowed') ? 403 : 401;
     return res.status(status).json(out);

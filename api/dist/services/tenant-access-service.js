@@ -1,0 +1,391 @@
+import { db } from '../db.js';
+import { getAuthContext } from './auth-service.js';
+const COMPANY_ROLE_CODES = new Set(['COMPANY_CEO', 'COMPANY_ASSOCIATE']);
+const INSTITUTION_ADMIN_ROLE_CODES = new Set(['CHAIRMAN_FOUNDER', 'SUPER_ADMIN', 'CAMPUS_ADMIN']);
+const schemaFlags = {
+    checked: false,
+    hasInstitutionRolePermissions: false,
+    hasOverrideInstitutionColumn: false
+};
+export function normalizeRoleCode(roleCode) {
+    return String(roleCode || '').trim().toUpperCase();
+}
+function normalizePermissionCode(permissionCode) {
+    return String(permissionCode || '').trim().toLowerCase();
+}
+function uniqueSorted(values) {
+    return Array.from(new Set(values.filter(Boolean))).sort((a, b) => a.localeCompare(b));
+}
+function fallbackPermissionByRole(roleCode) {
+    if (COMPANY_ROLE_CODES.has(roleCode)) {
+        return [
+            'institution.read',
+            'institution.manage',
+            'campus.read',
+            'campus.manage',
+            'access_control.manage',
+            'feature_flags.manage'
+        ];
+    }
+    if (INSTITUTION_ADMIN_ROLE_CODES.has(roleCode)) {
+        return ['institution.read', 'institution.manage', 'campus.read', 'campus.manage'];
+    }
+    return [];
+}
+async function ensureSchemaFlags() {
+    if (schemaFlags.checked)
+        return;
+    const result = await db.query(`SELECT table_name, column_name
+     FROM information_schema.columns
+     WHERE table_schema = 'public'
+       AND (
+         table_name = 'rbac_institution_role_permissions'
+         OR (table_name = 'auth_account_permission_overrides' AND column_name = 'institution_id')
+       )`);
+    for (const row of result.rows) {
+        const tableName = String(row.table_name || '');
+        const columnName = String(row.column_name || '');
+        if (tableName === 'rbac_institution_role_permissions') {
+            schemaFlags.hasInstitutionRolePermissions = true;
+        }
+        if (tableName === 'auth_account_permission_overrides' && columnName === 'institution_id') {
+            schemaFlags.hasOverrideInstitutionColumn = true;
+        }
+    }
+    schemaFlags.checked = true;
+}
+async function fetchRoleCodesForProfile(profileId) {
+    const result = await db.query(`SELECT DISTINCT r.role_code
+     FROM auth_profile_roles pr
+     JOIN roles r
+       ON r.id = pr.role_id
+      AND r.is_active = TRUE
+     WHERE pr.profile_id = $1::uuid
+       AND pr.is_active = TRUE`, [profileId]);
+    return uniqueSorted(result.rows.map((row) => normalizeRoleCode(String(row.role_code || ''))).filter(Boolean));
+}
+async function fetchPermissionsForProfile(profileId) {
+    const result = await db.query(`SELECT DISTINCT p.permission_code
+     FROM auth_profile_roles pr
+     JOIN rbac_role_permissions rp
+       ON rp.role_id = pr.role_id
+      AND rp.is_active = TRUE
+     JOIN rbac_permissions p
+       ON p.id = rp.permission_id
+      AND p.is_active = TRUE
+     WHERE pr.profile_id = $1::uuid
+       AND pr.is_active = TRUE`, [profileId]);
+    return uniqueSorted(result.rows.map((row) => normalizePermissionCode(String(row.permission_code || ''))).filter(Boolean));
+}
+async function fetchInstitutionRolePermissionOverrides(input) {
+    await ensureSchemaFlags();
+    if (!schemaFlags.hasInstitutionRolePermissions)
+        return [];
+    const institutionId = String(input.institutionId || '').trim();
+    if (!institutionId)
+        return [];
+    const result = await db.query(`SELECT DISTINCT p.permission_code, irp.is_allowed
+     FROM auth_profile_roles pr
+     JOIN rbac_institution_role_permissions irp
+       ON irp.role_id = pr.role_id
+      AND irp.is_active = TRUE
+      AND irp.institution_id = $2::uuid
+     JOIN rbac_permissions p
+       ON p.id = irp.permission_id
+      AND p.is_active = TRUE
+     WHERE pr.profile_id = $1::uuid
+       AND pr.is_active = TRUE`, [input.profileId, institutionId]);
+    return result.rows
+        .map((row) => ({
+        permissionCode: normalizePermissionCode(String(row.permission_code || '')),
+        isAllowed: Boolean(row.is_allowed)
+    }))
+        .filter((row) => row.permissionCode);
+}
+function applyInstitutionRoleOverrides(basePermissions, overrides) {
+    const out = new Set(basePermissions);
+    overrides.forEach((row) => {
+        if (row.isAllowed)
+            out.add(row.permissionCode);
+        else
+            out.delete(row.permissionCode);
+    });
+    return uniqueSorted(Array.from(out));
+}
+async function fetchPermissionOverrides(input) {
+    await ensureSchemaFlags();
+    const accountId = String(input.accountId || '').trim();
+    const institutionId = String(input.institutionId || '').trim();
+    if (!accountId)
+        return [];
+    const query = schemaFlags.hasOverrideInstitutionColumn
+        ? `SELECT p.permission_code, UPPER(o.effect) AS effect
+       FROM auth_account_permission_overrides o
+       JOIN rbac_permissions p ON p.id = o.permission_id
+       WHERE o.account_id = $1::uuid
+         AND p.is_active = TRUE
+         AND (o.institution_id IS NULL OR o.institution_id = NULLIF($2, '')::uuid)
+         AND (o.valid_from IS NULL OR o.valid_from <= NOW())
+         AND (o.valid_until IS NULL OR o.valid_until >= NOW())`
+        : `SELECT p.permission_code, UPPER(o.effect) AS effect
+       FROM auth_account_permission_overrides o
+       JOIN rbac_permissions p ON p.id = o.permission_id
+       WHERE o.account_id = $1::uuid
+         AND p.is_active = TRUE
+         AND (o.valid_from IS NULL OR o.valid_from <= NOW())
+         AND (o.valid_until IS NULL OR o.valid_until >= NOW())`;
+    const result = await db.query(query, schemaFlags.hasOverrideInstitutionColumn ? [accountId, institutionId] : [accountId]);
+    return result.rows
+        .map((row) => ({
+        permissionCode: normalizePermissionCode(String(row.permission_code || '')),
+        effect: String(row.effect || 'ALLOW') === 'REVOKE' ? 'REVOKE' : 'ALLOW'
+    }))
+        .filter((row) => row.permissionCode);
+}
+function applyPermissionOverrides(basePermissions, overrides) {
+    const out = new Set(basePermissions);
+    overrides.forEach((row) => {
+        if (row.effect === 'REVOKE')
+            out.delete(row.permissionCode);
+        else
+            out.add(row.permissionCode);
+    });
+    return uniqueSorted(Array.from(out));
+}
+async function fetchRawAccess(input) {
+    const [roleCodes, rolePermissions, roleOverrides, overrides] = await Promise.all([
+        fetchRoleCodesForProfile(input.profileId),
+        fetchPermissionsForProfile(input.profileId),
+        fetchInstitutionRolePermissionOverrides({
+            profileId: input.profileId,
+            institutionId: input.institutionId
+        }),
+        fetchPermissionOverrides({
+            accountId: input.accountId,
+            institutionId: input.institutionId
+        })
+    ]);
+    let permissions = applyPermissionOverrides(applyInstitutionRoleOverrides(rolePermissions, roleOverrides), overrides);
+    // Keep the system operable even before permission seeds are fully loaded.
+    if (!permissions.length) {
+        const fallback = roleCodes.flatMap((code) => fallbackPermissionByRole(code));
+        permissions = uniqueSorted(fallback.map((code) => normalizePermissionCode(code)));
+    }
+    return {
+        roleCodes,
+        permissions
+    };
+}
+export function hasAnyPermission(permissionList, required) {
+    const current = permissionList instanceof Set ? permissionList : new Set(permissionList.map((p) => normalizePermissionCode(p)));
+    return required.some((code) => current.has(normalizePermissionCode(code)));
+}
+export function canAccessInstitution(access, targetInstitutionId) {
+    const target = String(targetInstitutionId || '').trim();
+    if (!target)
+        return true;
+    if (access.isCompanyRole)
+        return true;
+    return access.tenantId === target;
+}
+export async function resolveTenantAccessFromToken(input) {
+    const token = String(input.token || '').trim();
+    if (!token)
+        return { ok: false, error: 'Token is required' };
+    const ctx = await getAuthContext({ token });
+    if (!ctx.ok || !ctx.activeProfile) {
+        return { ok: false, error: ctx.ok ? 'No active profile found' : ctx.error };
+    }
+    const roleCode = normalizeRoleCode(ctx.activeProfile.roleCode);
+    const targetInstitutionId = String(input.targetInstitutionId || '').trim();
+    const actorTenantId = String(ctx.activeProfile.tenantId || '').trim();
+    const profileId = String(ctx.activeProfile.profileId || '').trim();
+    const { roleCodes: roleCodesFromDb, permissions } = await fetchRawAccess({
+        accountId: ctx.accountId,
+        profileId,
+        institutionId: actorTenantId
+    });
+    const roleCodes = uniqueSorted([roleCode, ...roleCodesFromDb].map((code) => normalizeRoleCode(code)).filter(Boolean));
+    const isCompanyRole = roleCodes.some((code) => COMPANY_ROLE_CODES.has(code));
+    const isInstitutionAdminRole = roleCodes.some((code) => INSTITUTION_ADMIN_ROLE_CODES.has(code));
+    const effectiveRoleCode = roleCodes.includes(roleCode) ? roleCode : roleCodes[0] || 'USER';
+    const access = {
+        accountId: String(ctx.accountId),
+        profileId,
+        tenantId: actorTenantId,
+        campusId: ctx.activeProfile.campusId,
+        roleCode: effectiveRoleCode,
+        roleCodes,
+        permissions,
+        isCompanyRole,
+        isInstitutionAdminRole
+    };
+    if (targetInstitutionId && !canAccessInstitution(access, targetInstitutionId)) {
+        return { ok: false, error: 'Not authorized for institution' };
+    }
+    return { ok: true, access };
+}
+export async function assertTenantPermission(input) {
+    const resolved = await resolveTenantAccessFromToken({
+        token: input.token,
+        targetInstitutionId: input.targetInstitutionId
+    });
+    if (!resolved.ok)
+        return resolved;
+    if (!hasAnyPermission(resolved.access.permissions, input.anyOf || [])) {
+        return { ok: false, error: input.errorMessage || 'Not authorized' };
+    }
+    return resolved;
+}
+export async function resolveFeatureFlag(input) {
+    const featureCode = String(input.featureCode || '').trim();
+    if (!featureCode)
+        return { isEnabled: false, source: 'NONE' };
+    const institutionId = String(input.institutionId || '').trim();
+    const campusId = String(input.campusId || '').trim();
+    const result = await db.query(`SELECT scope_type, scope_ref_id::text AS scope_ref_id, is_enabled
+     FROM feature_flags
+     WHERE feature_code = $1
+       AND (
+         (scope_type = 'PRODUCT' AND scope_ref_id IS NULL)
+         OR (scope_type = 'INSTITUTION' AND scope_ref_id = NULLIF($2, '')::uuid)
+         OR (scope_type = 'CAMPUS' AND scope_ref_id = NULLIF($3, '')::uuid)
+       )`, [featureCode, institutionId, campusId]);
+    const rows = result.rows;
+    const campus = rows.find((row) => String(row.scope_type || '') === 'CAMPUS');
+    if (campus)
+        return { isEnabled: Boolean(campus.is_enabled), source: 'CAMPUS' };
+    const institution = rows.find((row) => String(row.scope_type || '') === 'INSTITUTION');
+    if (institution)
+        return { isEnabled: Boolean(institution.is_enabled), source: 'INSTITUTION' };
+    const product = rows.find((row) => String(row.scope_type || '') === 'PRODUCT');
+    if (product)
+        return { isEnabled: Boolean(product.is_enabled), source: 'PRODUCT' };
+    return { isEnabled: false, source: 'NONE' };
+}
+export async function getEffectiveAccessSnapshot(input) {
+    const resolved = await resolveTenantAccessFromToken({ token: input.token });
+    if (!resolved.ok)
+        return resolved;
+    const access = resolved.access;
+    if (!access.isCompanyRole && !access.isInstitutionAdminRole) {
+        return { ok: false, error: 'Not allowed to view effective access' };
+    }
+    const [roleConfigResult, overrideResult, featureResult] = await Promise.all([
+        db.query(`SELECT
+         r.role_code,
+         r.role_name,
+         r.role_scope,
+         p.permission_code
+       FROM auth_profile_roles pr
+       JOIN roles r
+         ON r.id = pr.role_id
+        AND r.is_active = TRUE
+       LEFT JOIN rbac_role_permissions rp
+         ON rp.role_id = r.id
+        AND rp.is_active = TRUE
+       LEFT JOIN rbac_permissions p
+         ON p.id = rp.permission_id
+        AND p.is_active = TRUE
+       WHERE pr.profile_id = $1::uuid
+         AND pr.is_active = TRUE
+       ORDER BY r.role_code ASC, p.permission_code ASC`, [access.profileId]),
+        db.query(`SELECT
+         p.permission_code,
+         UPPER(o.effect) AS effect,
+         o.reason,
+         CASE WHEN o.valid_from IS NULL THEN NULL ELSE to_char(o.valid_from, 'YYYY-MM-DD\"T\"HH24:MI:SSOF') END AS valid_from,
+         CASE WHEN o.valid_until IS NULL THEN NULL ELSE to_char(o.valid_until, 'YYYY-MM-DD\"T\"HH24:MI:SSOF') END AS valid_until
+       FROM auth_account_permission_overrides o
+       JOIN rbac_permissions p ON p.id = o.permission_id
+       WHERE o.account_id = $1::uuid
+         AND p.is_active = TRUE
+         AND (o.valid_from IS NULL OR o.valid_from <= NOW())
+         AND (o.valid_until IS NULL OR o.valid_until >= NOW())
+       ORDER BY p.permission_code ASC`, [access.accountId]),
+        db.query(`SELECT
+         feature_code,
+         scope_type,
+         scope_ref_id::text AS scope_ref_id,
+         is_enabled,
+         config_json
+       FROM feature_flags
+       WHERE (scope_type = 'PRODUCT' AND scope_ref_id IS NULL)
+          OR (scope_type = 'INSTITUTION' AND scope_ref_id = $1::uuid)
+          OR (scope_type = 'CAMPUS' AND scope_ref_id = $2::uuid)`, [access.tenantId, access.campusId])
+    ]);
+    const roleConfigMap = new Map();
+    roleConfigResult.rows.forEach((row) => {
+        const roleCode = normalizeRoleCode(row.role_code);
+        if (!roleCode)
+            return;
+        if (!roleConfigMap.has(roleCode)) {
+            roleConfigMap.set(roleCode, {
+                roleCode,
+                roleName: String(row.role_name || roleCode),
+                roleScope: String(row.role_scope || ''),
+                permissions: new Set()
+            });
+        }
+        const permissionCode = normalizePermissionCode(row.permission_code || '');
+        if (permissionCode)
+            roleConfigMap.get(roleCode)?.permissions.add(permissionCode);
+    });
+    const roleConfig = Array.from(roleConfigMap.values()).map((item) => ({
+        roleCode: item.roleCode,
+        roleName: item.roleName,
+        roleScope: item.roleScope,
+        permissions: Array.from(item.permissions).sort((a, b) => a.localeCompare(b))
+    }));
+    const accountPermissionOverrides = overrideResult.rows.map((row) => ({
+        permissionCode: normalizePermissionCode(row.permission_code),
+        effect: (String(row.effect || 'ALLOW') === 'REVOKE' ? 'REVOKE' : 'ALLOW'),
+        reason: row.reason || null,
+        validFrom: row.valid_from || null,
+        validUntil: row.valid_until || null
+    }));
+    const featureRows = featureResult.rows;
+    const effectiveFeatureMap = new Map();
+    const choose = (featureCode, source, isEnabled, config) => {
+        const existing = effectiveFeatureMap.get(featureCode);
+        const rank = { PRODUCT: 1, INSTITUTION: 2, CAMPUS: 3 };
+        if (!existing || rank[source] >= rank[existing.source]) {
+            effectiveFeatureMap.set(featureCode, {
+                featureCode,
+                isEnabled,
+                source,
+                config
+            });
+        }
+    };
+    featureRows.forEach((row) => {
+        const featureCode = String(row.feature_code || '').trim();
+        if (!featureCode)
+            return;
+        const scope = String(row.scope_type || '');
+        if (scope !== 'PRODUCT' && scope !== 'INSTITUTION' && scope !== 'CAMPUS')
+            return;
+        choose(featureCode, scope, Boolean(row.is_enabled), row.config_json || {});
+    });
+    return {
+        ok: true,
+        snapshot: {
+            accountId: access.accountId,
+            profileId: access.profileId,
+            tenantId: access.tenantId,
+            campusId: access.campusId,
+            roleCode: access.roleCode,
+            roleCodes: access.roleCodes,
+            isCompanyRole: access.isCompanyRole,
+            isInstitutionAdminRole: access.isInstitutionAdminRole,
+            roleConfig,
+            effectivePermissions: access.permissions,
+            accountPermissionOverrides,
+            effectiveFeatureFlags: Array.from(effectiveFeatureMap.values()).sort((a, b) => a.featureCode.localeCompare(b.featureCode)),
+            generatedAt: new Date().toISOString()
+        }
+    };
+}
+export async function tenant_accessServiceHealth() {
+    return { ok: true, module: 'tenant-access-service' };
+}

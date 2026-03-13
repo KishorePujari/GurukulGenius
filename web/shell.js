@@ -201,6 +201,10 @@
     bound: false
   };
 
+  const pushRegistrationState = {
+    inFlight: false
+  };
+
   function api(path) {
     return `${apiRoot}${path}`;
   }
@@ -968,6 +972,51 @@
     }));
 
     renderContext(out.activeProfile, out.profiles || []);
+    await registerNativePushToken(out.activeProfile);
+  }
+
+  function getNativePushToken() {
+    const fromStorage = String(localStorage.getItem('gg_native_push_token') || '').trim();
+    if (fromStorage) return fromStorage;
+    try {
+      if (window.GGNative && typeof window.GGNative.getPushToken === 'function') {
+        return String(window.GGNative.getPushToken() || '').trim();
+      }
+    } catch (_err) {
+      // ignore native bridge errors
+    }
+    return '';
+  }
+
+  async function registerNativePushToken(activeProfile) {
+    if (pushRegistrationState.inFlight) return;
+    const token = String(state.sessionToken || '').trim();
+    const pushToken = getNativePushToken();
+    const profileCampusId = String(activeProfile?.campusId || '').trim();
+    const profileInstitutionId = String(activeProfile?.tenantId || '').trim();
+    if (!token || !pushToken || !profileInstitutionId) return;
+
+    const dedupeKey = [token, pushToken, profileCampusId || '-', profileInstitutionId].join('|');
+    if (String(localStorage.getItem('gg_push_registration_key') || '') === dedupeKey) return;
+
+    pushRegistrationState.inFlight = true;
+    try {
+      const out = await putJson(api('/notifications/device-token'), {
+        token,
+        platform: 'ANDROID',
+        deviceToken: pushToken,
+        appVersion: 'android-webview',
+        deviceMetaJson: {
+          source: 'android_native_bridge',
+          campusId: profileCampusId || null
+        }
+      });
+      if (out?.ok) localStorage.setItem('gg_push_registration_key', dedupeKey);
+    } catch (_err) {
+      // best-effort registration; ignore failures silently here
+    } finally {
+      pushRegistrationState.inFlight = false;
+    }
   }
 
   function setNavPinned(next) {
