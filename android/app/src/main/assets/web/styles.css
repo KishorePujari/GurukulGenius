@@ -1168,10 +1168,10 @@ input:focus {
   gap: 0;
   padding-left: 0;
   padding-right: 0;
-  width: 52px;
-  min-width: 52px;
-  max-width: 52px;
-  height: 52px;
+  width: 46px;
+  min-width: 46px;
+  max-width: 46px;
+  height: 46px;
   border-radius: 999px;
   margin-left: auto;
   margin-right: auto;
@@ -1209,6 +1209,68 @@ input:focus {
   padding-left: 0 !important;
 }
 
+/* Collapsed dense rail (all modes/themes, desktop): icon-only, compact and aligned */
+.dash-shell:not(.nav-open) .dash-sidebar:not(:hover) .dash-nav {
+  gap: 12px;
+  padding: 2px 6px 8px;
+  overflow-x: hidden;
+}
+
+.dash-shell:not(.nav-open) .dash-sidebar:not(:hover) .dash-nav .nav-group-title {
+  display: none !important;
+  margin: 0 !important;
+  max-height: 0 !important;
+  opacity: 0 !important;
+}
+
+.dash-shell:not(.nav-open) .dash-sidebar:not(:hover) .dash-nav .nav-group-parent {
+  gap: 0;
+  margin: 0;
+  padding: 0;
+}
+
+.dash-shell:not(.nav-open) .dash-sidebar:not(:hover) .dash-nav .nav-group-parent > .nav-group-btn {
+  display: none !important;
+}
+
+.dash-shell:not(.nav-open) .dash-sidebar:not(:hover) .dash-nav .nav-group-parent > .dash-sub-nav {
+  display: grid !important;
+  gap: 12px;
+  max-height: none !important;
+  opacity: 1 !important;
+  overflow: visible !important;
+  padding-left: 0 !important;
+}
+
+.dash-shell:not(.nav-open) .dash-sidebar:not(:hover) .dash-nav .dash-nav-btn,
+.dash-shell:not(.nav-open) .dash-sidebar:not(:hover) .dash-nav .dash-sub-nav-btn {
+  display: grid;
+  place-items: center;
+  line-height: 1;
+}
+
+.dash-shell:not(.nav-open) .dash-sidebar:not(:hover) .dash-nav .dash-nav-btn .nav-ico,
+.dash-shell:not(.nav-open) .dash-sidebar:not(:hover) .dash-nav .dash-sub-nav-btn .nav-ico {
+  width: 18px;
+  height: 18px;
+  display: block;
+  margin: 0;
+  flex: 0 0 auto;
+}
+
+.dash-shell:not(.nav-open) .dash-sidebar:not(:hover) .dash-nav .dash-sub-nav-btn .sub-ico {
+  width: 18px;
+  height: 18px;
+  display: grid;
+  place-items: center;
+}
+
+.dash-shell:not(.nav-open) .dash-sidebar:not(:hover) .dash-nav .dash-sub-nav-btn .sub-dot {
+  width: 8px;
+  height: 8px;
+  margin: 0;
+}
+
 .dash-shell.nav-open .nav-group-title,
 .dash-sidebar:hover .nav-group-title {
   opacity: 1;
@@ -1219,6 +1281,11 @@ input:focus {
   color: var(--gg-icon-active);
   background: var(--gg-icon-active-bg);
   border-color: var(--gg-icon-active-border);
+}
+
+.dash-nav-parent-btn.active .nav-caret {
+  color: currentColor;
+  opacity: 1;
 }
 
 /* Compact sidebar rail guard (all themes/modes): avoid visual overlap in icon-only state */

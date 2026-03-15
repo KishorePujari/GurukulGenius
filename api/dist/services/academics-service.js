@@ -863,6 +863,8 @@ function toPolicyMode(value) {
         return 'ONCE_DAILY';
     if (mode === 'PERIODIC' || mode === 'EVERY_PERIOD')
         return 'EVERY_PERIOD';
+    if (mode === 'MIXED')
+        return 'MIXED';
     return 'EVENT_BASED';
 }
 export async function getCourseAttendancePolicyMappings(input) {
@@ -968,6 +970,154 @@ export async function upsertCourseAttendancePolicyMapping(input) {
         })
     ]);
     return { ok: true, courseId, policyId: policyId || null };
+}
+export async function getSectionAttendancePolicyMappings(input) {
+    const resolved = await resolveTenantAccessFromToken({
+        token: cleanText(input.token),
+        targetInstitutionId: cleanText(input.institutionId) || undefined
+    });
+    if (!resolved.ok)
+        return { ok: false, error: resolved.error };
+    if (!canView(resolved.access))
+        return { ok: false, error: 'Not allowed to view attendance policy mappings' };
+    const scoped = resolveInstitutionScope(resolved.access, input.institutionId);
+    if (!scoped.ok)
+        return scoped;
+    const institutionId = scoped.institutionId;
+    const sectionId = cleanText(input.sectionId);
+    if (!sectionId)
+        return { ok: false, error: 'sectionId is required' };
+    const sectionOut = await resolveSectionScope({ sectionId, institutionId });
+    if (!sectionOut.ok)
+        return sectionOut;
+    const dateText = /^\d{4}-\d{2}-\d{2}$/.test(cleanText(input.attendanceDate))
+        ? cleanText(input.attendanceDate)
+        : new Date().toISOString().slice(0, 10);
+    const selectedOut = await db.query(`SELECT
+       m.policy_id::text AS policy_id,
+       m.effective_from::text AS effective_from
+     FROM section_attendance_policy_mappings m
+     WHERE m.institution_id = $1::uuid
+       AND m.campus_course_section_id = $2::uuid
+       AND m.is_active = TRUE
+       AND m.effective_from <= $3::date
+     ORDER BY m.effective_from DESC, m.updated_at DESC
+     LIMIT 1`, [institutionId, sectionId, dateText]);
+    const policyOut = await db.query(`SELECT
+       p.id::text AS policy_id,
+       COALESCE(NULLIF(p.policy_name, ''), 'Policy') AS policy_name,
+       p.attendance_mode,
+       p.is_active
+     FROM attendance_policies p
+     WHERE p.institution_id = $1::uuid
+       AND p.is_active = TRUE
+       AND p.campus_id IS NULL
+       AND p.course_id IS NULL
+     ORDER BY LOWER(COALESCE(NULLIF(p.policy_name, ''), 'Policy')) ASC, p.updated_at DESC`, [institutionId]);
+    const historyOut = await db.query(`SELECT
+       m.id::text AS mapping_id,
+       m.policy_id::text AS policy_id,
+       COALESCE(NULLIF(p.policy_name, ''), 'Policy') AS policy_name,
+       p.attendance_mode,
+       m.effective_from::text AS effective_from,
+       m.is_active
+     FROM section_attendance_policy_mappings m
+     JOIN attendance_policies p ON p.id = m.policy_id
+     WHERE m.institution_id = $1::uuid
+       AND m.campus_course_section_id = $2::uuid
+     ORDER BY m.effective_from DESC, m.updated_at DESC
+     LIMIT 50`, [institutionId, sectionId]);
+    const selected = selectedOut.rows[0] || null;
+    return {
+        ok: true,
+        canManage: canManage(resolved.access),
+        sectionId,
+        selectedPolicyId: selected ? String(selected.policy_id || '') || null : null,
+        effectiveFrom: selected ? String(selected.effective_from || '') || null : null,
+        policyRows: policyOut.rows.map((row) => ({
+            policyId: String(row.policy_id || ''),
+            policyName: String(row.policy_name || ''),
+            attendanceMode: toPolicyMode(row.attendance_mode),
+            isActive: Boolean(row.is_active)
+        })),
+        historyRows: historyOut.rows.map((row) => ({
+            mappingId: String(row.mapping_id || ''),
+            policyId: String(row.policy_id || ''),
+            policyName: String(row.policy_name || ''),
+            attendanceMode: toPolicyMode(row.attendance_mode),
+            effectiveFrom: String(row.effective_from || ''),
+            isActive: Boolean(row.is_active)
+        }))
+    };
+}
+export async function upsertSectionAttendancePolicyMapping(input) {
+    const resolved = await resolveTenantAccessFromToken({
+        token: cleanText(input.token),
+        targetInstitutionId: cleanText(input.institutionId) || undefined
+    });
+    if (!resolved.ok)
+        return { ok: false, error: resolved.error };
+    if (!canManage(resolved.access))
+        return { ok: false, error: 'Not allowed to manage attendance policy mappings' };
+    const scoped = resolveInstitutionScope(resolved.access, input.institutionId);
+    if (!scoped.ok)
+        return scoped;
+    const institutionId = scoped.institutionId;
+    const sectionId = cleanText(input.sectionId);
+    const policyId = cleanText(input.policyId || '');
+    const effectiveFrom = cleanText(input.effectiveFrom);
+    if (!sectionId)
+        return { ok: false, error: 'sectionId is required' };
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(effectiveFrom))
+        return { ok: false, error: 'effectiveFrom is required' };
+    const sectionOut = await resolveSectionScope({ sectionId, institutionId });
+    if (!sectionOut.ok)
+        return sectionOut;
+    if (!policyId) {
+        await db.query(`UPDATE section_attendance_policy_mappings
+       SET is_active = FALSE,
+           updated_by = NULLIF($4, '')::uuid,
+           updated_at = NOW()
+       WHERE institution_id = $1::uuid
+         AND campus_course_section_id = $2::uuid
+         AND effective_from = $3::date`, [institutionId, sectionId, effectiveFrom, cleanText(resolved.access.accountId)]);
+    }
+    else {
+        const policyOut = await db.query(`SELECT id::text
+       FROM attendance_policies
+       WHERE id = $1::uuid
+         AND institution_id = $2::uuid
+         AND is_active = TRUE
+       LIMIT 1`, [policyId, institutionId]);
+        if (!policyOut.rowCount)
+            return { ok: false, error: 'Selected attendance policy is invalid for this institution' };
+        await db.query(`INSERT INTO section_attendance_policy_mappings
+        (institution_id, campus_course_section_id, policy_id, effective_from, is_active, created_by, updated_by, created_at, updated_at)
+       VALUES
+        ($1::uuid, $2::uuid, $3::uuid, $4::date, $5, NULLIF($6, '')::uuid, NULLIF($6, '')::uuid, NOW(), NOW())
+       ON CONFLICT (campus_course_section_id, effective_from)
+       DO UPDATE SET
+         policy_id = EXCLUDED.policy_id,
+         is_active = EXCLUDED.is_active,
+         updated_by = EXCLUDED.updated_by,
+         updated_at = NOW()`, [institutionId, sectionId, policyId, effectiveFrom, input.isActive !== false, cleanText(resolved.access.accountId)]);
+    }
+    await db.query(`INSERT INTO audit_logs
+      (tenant_institution_id, actor_account_id, actor_profile_id, event_code, event_status, module_code, payload_json, created_at)
+     VALUES
+      ($1::uuid, $2::uuid, $3::uuid, 'SECTION_ATTENDANCE_POLICY_MAPPING_UPSERT', 'SUCCESS', 'ACADEMICS', $4::jsonb, NOW())`, [
+        institutionId,
+        cleanText(resolved.access.accountId),
+        cleanText(resolved.access.profileId),
+        JSON.stringify({
+            sectionId,
+            courseId: sectionOut.row.courseId,
+            policyId: policyId || null,
+            effectiveFrom,
+            isActive: input.isActive !== false
+        })
+    ]);
+    return { ok: true, sectionId, policyId: policyId || null, effectiveFrom };
 }
 export async function listSoftwareSectionAssignmentRoles(input) {
     const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });

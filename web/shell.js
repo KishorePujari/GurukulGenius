@@ -68,8 +68,11 @@
           icon: '<path d="M7 2v2H5a2 2 0 0 0-2 2v13a3 3 0 0 0 3 3h12a3 3 0 0 0 3-3V6a2 2 0 0 0-2-2h-2V2h-2v2H9V2zm11 8H6v9a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1z"/>',
           children: [
             { key: 'attendance_take', href: './attendance_take.html', label: 'Take Attendance', icon: '<path d="M9 2h6v2H9zM4 6h16v14H4zm3 3v2h10V9zm0 4v2h6v-2z"/>' },
+            { key: 'attendance_review', href: './attendance_review.html', label: 'Attendance Review', icon: '<path d="M4 5h16v3H4zm0 5h16v11H4zm3 2v7h10v-7zm2 2h6v3H9z"/>' },
+            { key: 'attendance_corrections', href: './attendance_corrections.html', label: 'Attendance Corrections', icon: '<path d="M11 4h2v4h-2zm-5.7 3.3 1.4-1.4L9.5 8.7 8.1 10zm11.4 0L15.9 10l-1.4-1.3 2.8-2.8zM4 11h4v2H4zm12 0h4v2h-4zM8.1 16l1.4 1.3-2.8 2.8-1.4-1.4zm7.8 0 2.8 2.7-1.4 1.4-2.8-2.8zM12 9a4 4 0 1 0 0 8 4 4 0 0 0 0-8zm-1 2h2v3h-2zm0 4h2v2h-2z"/>' },
             { key: 'attendance_policy', href: './attendance_policy.html', label: 'Attendance Policy', icon: '<path d="M12 2a3 3 0 0 1 3 3v1.2a6.8 6.8 0 0 1 1.4.6l.9-.9a2 2 0 1 1 2.8 2.8l-.9.9a6.8 6.8 0 0 1 .6 1.4H21a2 2 0 1 1 0 4h-1.2a6.8 6.8 0 0 1-.6 1.4l.9.9a2 2 0 1 1-2.8 2.8l-.9-.9a6.8 6.8 0 0 1-1.4.6V21a3 3 0 1 1-6 0v-1.2a6.8 6.8 0 0 1-1.4-.6l-.9.9a2 2 0 1 1-2.8-2.8l.9-.9a6.8 6.8 0 0 1-.6-1.4H3a2 2 0 1 1 0-4h1.2a6.8 6.8 0 0 1 .6-1.4l-.9-.9a2 2 0 1 1 2.8-2.8l.9.9a6.8 6.8 0 0 1 1.4-.6V5a3 3 0 0 1 3-3zm0 7a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"/>' },
             { key: 'attendance_compliance', href: './attendance_compliance.html', label: 'Attendance Compliance', icon: '<path d="M4 19h16v2H4zM6 17V9h2v8zm5 0V5h2v12zm5 0v-6h2v6z"/>' },
+            { key: 'attendance_reports', href: './attendance_reports.html', label: 'Attendance Reports', icon: '<path d="M4 5h16v3H4zm0 5h16v11H4zm3 2v7h2v-7zm4 2v5h2v-5zm4-3v8h2v-8z"/>' },
             { key: 'attendance_leaves', href: './attendance_leaves.html', label: 'Student Leave Requests', icon: '<path d="M12 2 3 7v5c0 5.2 3.4 9.9 9 11 5.6-1.1 9-5.8 9-11V7zm-1 6h2v5h-2zm0 6h2v2h-2z"/>' },
             { key: 'attendance_parent', href: './attendance_parent.html', label: 'Parent Attendance', icon: '<path d="M12 12a5 5 0 1 0-5-5 5 5 0 0 0 5 5zm0 2c-4.3 0-8 2.1-8 4.5V21h16v-2.5c0-2.4-3.7-4.5-8-4.5z"/>' }
           ]
@@ -242,6 +245,14 @@
     return `<svg class="nav-ico" viewBox="0 0 24 24">${path}</svg>`;
   }
 
+  function escapeAttr(value) {
+    return String(value || '')
+      .replace(/&/g, '&amp;')
+      .replace(/"/g, '&quot;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+  }
+
   function hasActiveChild(item, activeNavKey) {
     if (!Array.isArray(item?.children)) return false;
     return item.children.some((child) => String(child.key || '') === String(activeNavKey || ''));
@@ -296,15 +307,17 @@
             if (child.roleClass) classes.push(child.roleClass);
             if (child.key === activeNavKey) classes.push('active');
             const idAttr = child.id ? ` id="${child.id}"` : '';
+            const labelAttr = escapeAttr(child.label);
             const childIcon = child.icon
               ? `<span class="sub-ico">${iconSvg(child.icon)}</span>`
               : '<span class="sub-dot" aria-hidden="true"></span>';
-            return `<a${idAttr} href="${child.href}" class="${classes.join(' ')}" title="${child.label}" data-parent-key="${parentKey}">${childIcon}<span class="nav-label">${child.label}</span></a>`;
+            return `<a${idAttr} href="${child.href}" class="${classes.join(' ')}" title="${labelAttr}" aria-label="${labelAttr}" data-parent-key="${parentKey}">${childIcon}<span class="nav-label">${child.label}</span></a>`;
           }).join('');
 
+          const itemLabelAttr = escapeAttr(item.label);
           return `
             <div class="${parentClasses.join(' ')}" data-nav-parent="${parentKey}">
-              <button type="button" class="dash-nav-btn dash-nav-parent-btn ${parentActive ? 'active' : ''}" title="${item.label}" aria-expanded="${isOpen ? 'true' : 'false'}">
+              <button type="button" class="dash-nav-btn dash-nav-parent-btn ${parentActive ? 'active' : ''}" title="${itemLabelAttr}" aria-label="${itemLabelAttr}" aria-expanded="${isOpen ? 'true' : 'false'}">
                 ${iconSvg(item.icon)}
                 <span class="nav-label">${item.label}</span>
                 <span class="nav-caret">⌄</span>
@@ -318,7 +331,8 @@
         if (item.roleClass) classes.push(item.roleClass);
         if (item.key === activeNavKey) classes.push('active');
         const idAttr = item.id ? ` id="${item.id}"` : '';
-        return `<a${idAttr} href="${item.href}" class="${classes.join(' ')}" title="${item.label}">${iconSvg(item.icon)}<span class="nav-label">${item.label}</span></a>`;
+        const itemLabelAttr = escapeAttr(item.label);
+        return `<a${idAttr} href="${item.href}" class="${classes.join(' ')}" title="${itemLabelAttr}" aria-label="${itemLabelAttr}">${iconSvg(item.icon)}<span class="nav-label">${item.label}</span></a>`;
       }).join('');
       const heading = group.heading;
       const headingIcon = GROUP_ICON_MAP[heading] || GROUP_ICON_MAP.Operations;
@@ -332,9 +346,10 @@
         ? Boolean(state.navSections[groupKey])
         : null;
       const isOpen = persisted === null ? groupActive : persisted === true;
+      const headingAttr = escapeAttr(heading);
       return `
         <div class="nav-parent nav-group-parent ${isOpen ? 'open' : ''}" data-nav-parent="${groupKey}">
-          <button type="button" class="dash-nav-btn dash-nav-parent-btn nav-group-btn" title="${heading}" aria-expanded="${isOpen ? 'true' : 'false'}">
+          <button type="button" class="dash-nav-btn dash-nav-parent-btn nav-group-btn" title="${headingAttr}" aria-label="${headingAttr}" aria-expanded="${isOpen ? 'true' : 'false'}">
             ${iconSvg(headingIcon)}
             <span class="nav-label">${heading}</span>
             <span class="nav-caret">⌄</span>
@@ -1057,6 +1072,7 @@
     if (q.includes('attendance review') || q.includes('attendance history') || q.includes('view attendance')) return './attendance_review.html';
     if (q.includes('attendance policy')) return './attendance_policy.html';
     if (q.includes('attendance compliance')) return './attendance_compliance.html';
+    if (q.includes('attendance report')) return './attendance_reports.html';
     if (q.includes('attendance leave')) return './attendance_leaves.html';
     if (q.includes('attendance') || q.includes('class attendance')) return './attendance_take.html';
     if (q.includes('fee')) return './fees_collections.html';
@@ -1105,7 +1121,7 @@
 
   function handleBotQuestion(text) {
     const q = String(text || '').toLowerCase();
-    if (q.includes('attendance')) return { reply: 'Attendance is split into take, review, policy, compliance and parent summary screens.', actions: [{ label: 'Take Attendance', route: './attendance_take.html' }, { label: 'Attendance Review', route: './attendance_review.html' }, { label: 'Attendance Compliance', route: './attendance_compliance.html' }] };
+    if (q.includes('attendance')) return { reply: 'Attendance is split into take, review, policy, compliance, reports and parent summary screens.', actions: [{ label: 'Take Attendance', route: './attendance_take.html' }, { label: 'Attendance Review', route: './attendance_review.html' }, { label: 'Attendance Reports', route: './attendance_reports.html' }, { label: 'Attendance Compliance', route: './attendance_compliance.html' }] };
     if (q.includes('fee')) return { reply: 'Fees overview is under Finance > Fees.', actions: [{ label: 'Open Fees', route: './fees_collections.html' }] };
     if (q.includes('transport')) return { reply: 'Transport alerts and routes are under Operations > Transport.', actions: [{ label: 'Open Transport', route: './transport.html' }] };
     if (q.includes('profile') || q.includes('role')) return { reply: 'Use the profile combo in the top-right strip to switch role/profile.', actions: [{ label: 'Open Personal Settings', route: './personal_settings.html' }] };
@@ -1381,6 +1397,14 @@
     if (el.userAvatarBtn) {
       el.userAvatarBtn.addEventListener('click', () => {
         window.location.href = './personal_settings.html';
+      });
+    }
+
+    if (el.sidebarLogoImg) {
+      el.sidebarLogoImg.style.cursor = 'pointer';
+      el.sidebarLogoImg.title = 'Go to Home';
+      el.sidebarLogoImg.addEventListener('click', () => {
+        window.location.href = './dashboard.html';
       });
     }
 

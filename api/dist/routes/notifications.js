@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { sendBadRequest, sendZodValidationError } from '../utils/http-errors.js';
 import { getCommunicationThreadMessages, getNotificationCatalog, listCommunicationInbox, listReminderRules, listInstitutionNotificationPolicies, listResolvedNotificationPreferences, listSoftwareNotificationPolicies, markCommunicationThreadRead, registerNotificationDeviceToken, runReminderRulesNow, sendCommunicationMessage, sendSosAlert, upsertInstitutionNotificationPolicy, upsertReminderRule, upsertSoftwareNotificationPolicy, updateUserNotificationPreferences } from '../services/notifications-service.js';
-import { acknowledgeNotification as acknowledgeNotificationV2, broadcastNotification as broadcastNotificationV2, getNotificationReports as getNotificationReportsV2, getNotificationStatus as getNotificationStatusV2, getRecipientPreferences as getRecipientPreferencesV2, handleDeliveryCallback as handleDeliveryCallbackV2, listTemplates as listTemplatesV2, processNotificationQueueAsActor, previewTemplate as previewTemplateV2, sendNotification as sendNotificationV2, upsertRecipientPreferences as upsertRecipientPreferencesV2, upsertTemplate as upsertTemplateV2 } from '../services/notification-center-service.js';
+import { acknowledgeNotification as acknowledgeNotificationV2, broadcastNotification as broadcastNotificationV2, getNotificationHealthAsActor, getNotificationReports as getNotificationReportsV2, getNotificationStatus as getNotificationStatusV2, getRecipientPreferences as getRecipientPreferencesV2, handleDeliveryCallback as handleDeliveryCallbackV2, listTemplates as listTemplatesV2, processNotificationQueueAsActor, previewTemplate as previewTemplateV2, sendNotification as sendNotificationV2, upsertRecipientPreferences as upsertRecipientPreferencesV2, upsertTemplate as upsertTemplateV2 } from '../services/notification-center-service.js';
 import { runCommunicationScenarios } from '../services/notification-scenarios-service.js';
 import { verifyWebhookSignature } from '../utils/webhook-signature.js';
 import { env } from '../config.js';
@@ -594,6 +594,21 @@ notificationsRouter.post('/queue/process', async (req, res) => {
     if (!parsed.success)
         return sendZodValidationError(res, parsed.error, 'body');
     const out = await processNotificationQueueAsActor(parsed.data);
+    if (!out.ok) {
+        const status = out.error.includes('Not allowed') ? 403 : 401;
+        return res.status(status).json(out);
+    }
+    return res.json(out);
+});
+const healthQuerySchema = z.object({
+    token: z.string().min(10),
+    institutionId: z.string().uuid().optional()
+});
+notificationsRouter.get('/health', async (req, res) => {
+    const parsed = healthQuerySchema.safeParse(req.query);
+    if (!parsed.success)
+        return sendZodValidationError(res, parsed.error, 'query');
+    const out = await getNotificationHealthAsActor(parsed.data);
     if (!out.ok) {
         const status = out.error.includes('Not allowed') ? 403 : 401;
         return res.status(status).json(out);

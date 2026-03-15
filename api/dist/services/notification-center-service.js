@@ -519,6 +519,82 @@ export async function processNotificationQueueAsActor(input) {
     });
     return out;
 }
+export async function getNotificationHealthAsActor(input) {
+    const actor = await resolveActor({
+        token: input.token,
+        institutionId: input.institutionId
+    });
+    if (!actor.ok)
+        return actor;
+    if (!hasAnyPermission(actor.permissions, ['notifications.manage', 'notifications.broadcast', 'notifications.send', 'notifications.reports.view'])) {
+        await writeAudit({
+            institutionId: actor.institutionId,
+            campusId: actor.campusId,
+            actorAccountId: actor.accountId,
+            actorProfileId: actor.profileId,
+            actionCode: 'NOTIFICATION_HEALTH_VIEW',
+            actionStatus: 'DENIED',
+            reason: 'Not allowed to view notification health'
+        });
+        return { ok: false, error: 'Not allowed to view notification health' };
+    }
+    const queueCounts = await db.query(`SELECT
+       COUNT(*) FILTER (WHERE status = 'PENDING')::int AS pending_count,
+       COUNT(*) FILTER (WHERE status = 'QUEUED')::int AS queued_count,
+       COUNT(*) FILTER (WHERE status = 'ACK_PENDING')::int AS ack_pending_count,
+       COUNT(*) FILTER (WHERE status = 'FAILED')::int AS failed_count,
+       COUNT(*) FILTER (
+         WHERE status IN ('QUEUED', 'PENDING')
+           AND (scheduled_at IS NULL OR scheduled_at <= NOW())
+           AND (next_retry_at IS NULL OR next_retry_at <= NOW())
+       )::int AS retry_ready_count,
+       COUNT(*) FILTER (
+         WHERE status = 'QUEUED'
+           AND scheduled_at > NOW()
+       )::int AS scheduled_future_count
+     FROM notifications
+     WHERE institution_id = $1::uuid`, [actor.institutionId]);
+    const broadcastCounts = await db.query(`SELECT
+       COUNT(*) FILTER (WHERE status = 'QUEUED')::int AS queued_count,
+       COUNT(*) FILTER (WHERE status = 'RUNNING')::int AS running_count
+     FROM broadcast_jobs
+     WHERE institution_id = $1::uuid`, [actor.institutionId]);
+    await writeAudit({
+        institutionId: actor.institutionId,
+        campusId: actor.campusId,
+        actorAccountId: actor.accountId,
+        actorProfileId: actor.profileId,
+        actionCode: 'NOTIFICATION_HEALTH_VIEW',
+        actionStatus: 'SUCCESS'
+    });
+    const queueRow = (queueCounts.rows?.[0] || {});
+    const broadcastRow = (broadcastCounts.rows?.[0] || {});
+    return {
+        ok: true,
+        providerMode: cleanText(process.env.NOTIF_PROVIDER_MODE || 'mock').toLowerCase() || 'mock',
+        institutionId: actor.institutionId,
+        queue: {
+            pending: Number(queueRow.pending_count || 0),
+            queued: Number(queueRow.queued_count || 0),
+            ackPending: Number(queueRow.ack_pending_count || 0),
+            failed: Number(queueRow.failed_count || 0),
+            retryReady: Number(queueRow.retry_ready_count || 0),
+            scheduledFuture: Number(queueRow.scheduled_future_count || 0)
+        },
+        broadcast: {
+            queued: Number(broadcastRow.queued_count || 0),
+            running: Number(broadcastRow.running_count || 0)
+        },
+        providers: [
+            { channel: 'PUSH', configured: cleanText(process.env.PUSH_PROVIDER_URL).length > 0 },
+            { channel: 'SMS', configured: cleanText(process.env.SMS_PROVIDER_URL).length > 0 },
+            { channel: 'EMAIL', configured: cleanText(process.env.EMAIL_PROVIDER_URL).length > 0 },
+            { channel: 'WHATSAPP', configured: cleanText(process.env.WHATSAPP_PROVIDER_URL).length > 0 },
+            { channel: 'IVR', configured: cleanText(process.env.IVR_PROVIDER_URL).length > 0 }
+        ],
+        generatedAt: new Date().toISOString()
+    };
+}
 async function insertNotification(input) {
     const out = await db.query(`INSERT INTO notifications
       (institution_id, campus_id, broadcast_job_id, template_id, profile_id, account_id, notification_code, title, message_body, payload_json, deep_link, channels_json, priority, status, scheduled_at, requires_ack, is_sensitive, created_by_profile_id, updated_by_profile_id, created_at, updated_at)

@@ -5,6 +5,7 @@ import { requireModuleAccess } from './_authz.js';
 import {
   academicsServiceHealth,
   getCourseAttendancePolicyMappings,
+  getSectionAttendancePolicyMappings,
   getCourseSubjectMappings,
   getSectionAssignmentComposer,
   getSectionAssignments,
@@ -14,6 +15,7 @@ import {
   listTeacherCandidates,
   upsertClassSection,
   upsertCourseAttendancePolicyMapping,
+  upsertSectionAttendancePolicyMapping,
   upsertCourseSubjectMappings,
   upsertInstitutionSectionAssignmentRoles,
   upsertSectionAssignments,
@@ -261,6 +263,53 @@ academicsRouter.post('/course-attendance-policy-mappings/upsert', async (req, re
   if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
 
   const out = await upsertCourseAttendancePolicyMapping(parsed.data);
+  if (!out.ok) {
+    const status = out.error.toLowerCase().includes('not allowed') || out.error.toLowerCase().includes('not authorized') ? 403 : 400;
+    return res.status(status).json(out);
+  }
+  return res.json(out);
+});
+
+const sectionAttendancePolicyQuerySchema = z.object({
+  institutionId: z.string().uuid().optional(),
+  sectionId: z.string().uuid(),
+  attendanceDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional()
+});
+
+academicsRouter.get('/section-attendance-policy-mappings', async (req, res) => {
+  const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
+  if (!token) return sendBadRequest(res, 'Token is required', 'token');
+
+  const parsed = sectionAttendancePolicyQuerySchema.safeParse(req.query);
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'query');
+
+  const out = await getSectionAttendancePolicyMappings({
+    token,
+    institutionId: parsed.data.institutionId,
+    sectionId: parsed.data.sectionId,
+    attendanceDate: parsed.data.attendanceDate
+  });
+  if (!out.ok) {
+    const status = out.error.toLowerCase().includes('not allowed') || out.error.toLowerCase().includes('not authorized') ? 403 : 400;
+    return res.status(status).json(out);
+  }
+  return res.json(out);
+});
+
+const sectionAttendancePolicyUpsertSchema = z.object({
+  token: z.string().min(10),
+  institutionId: z.string().uuid().optional(),
+  sectionId: z.string().uuid(),
+  policyId: z.string().uuid().nullable().optional(),
+  effectiveFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  isActive: z.boolean().optional()
+});
+
+academicsRouter.post('/section-attendance-policy-mappings/upsert', async (req, res) => {
+  const parsed = sectionAttendancePolicyUpsertSchema.safeParse(req.body);
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
+
+  const out = await upsertSectionAttendancePolicyMapping(parsed.data);
   if (!out.ok) {
     const status = out.error.toLowerCase().includes('not allowed') || out.error.toLowerCase().includes('not authorized') ? 403 : 400;
     return res.status(status).json(out);

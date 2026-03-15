@@ -17,10 +17,11 @@
           '<input id="alFrom" type="date" />' +
           '<input id="alTo" type="date" />' +
           '<input id="alReason" placeholder="Leave reason" />' +
+          '<input id="alAttachment" type="file" accept=".pdf,image/*" />' +
           '<select id="alStatusFilter"><option value="">All Status</option><option value="PENDING">PENDING</option><option value="APPROVED">APPROVED</option><option value="REJECTED">REJECTED</option><option value="CANCELLED">CANCELLED</option></select>' +
           '<button id="alRequestBtn" type="button" class="pill">Request Leave</button>' +
         '</div>' +
-        '<div class="table-wrap"><table class="entity-table"><thead><tr><th>Student</th><th>Section</th><th>From</th><th>To</th><th>Days</th><th>Status</th><th>Reason</th><th>Action</th></tr></thead><tbody id="alBody"></tbody></table></div>' +
+        '<div class="table-wrap"><table class="entity-table"><thead><tr><th>Student</th><th>Section</th><th>From</th><th>To</th><th>Days</th><th>Status</th><th>Reason</th><th>Attachment</th><th>Action</th></tr></thead><tbody id="alBody"></tbody></table></div>' +
         '<p id="alStatus" class="msg"></p>' +
       '</section>'
   });
@@ -34,6 +35,7 @@
     from: document.getElementById('alFrom'),
     to: document.getElementById('alTo'),
     reason: document.getElementById('alReason'),
+    attachment: document.getElementById('alAttachment'),
     statusFilter: document.getElementById('alStatusFilter'),
     loadBtn: document.getElementById('alLoadBtn'),
     requestBtn: document.getElementById('alRequestBtn'),
@@ -44,6 +46,16 @@
   function institutionId() { return String(el.institution.value || '').trim(); }
   function campusId() { return String(el.campus.value || '').trim(); }
   function studentId() { return String(el.student.value || '').trim(); }
+
+  function readFileAsDataUrl(file) {
+    return new Promise((resolve, reject) => {
+      if (!file) return resolve('');
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = () => reject(new Error('Unable to read attachment'));
+      reader.readAsDataURL(file);
+    });
+  }
 
   async function loadStudentsFallback() {
     const out = await window.GGShell.getJson(window.GGShell.api(`/students/list?${C.buildQuery({ token: C.token(), institutionId: institutionId() || undefined, campusId: campusId() || undefined, page: 1, pageSize: 500, isActive: true })}`));
@@ -74,6 +86,13 @@
     const fromDate = String(el.from.value || '').trim();
     const toDate = String(el.to.value || '').trim();
     if (!fromDate || !toDate) return C.setStatus(el.status, 'From/To date required.', true);
+    const attachmentFile = el.attachment && el.attachment.files && el.attachment.files[0] ? el.attachment.files[0] : null;
+    let attachmentDataUrl = '';
+    if (attachmentFile) {
+      const maxBytes = 8 * 1024 * 1024;
+      if (attachmentFile.size > maxBytes) return C.setStatus(el.status, 'Attachment too large. Max 8MB allowed.', true);
+      attachmentDataUrl = String(await readFileAsDataUrl(attachmentFile));
+    }
 
     C.setStatus(el.status, 'Submitting request...');
     const out = await window.GGShell.postJson(window.GGShell.api('/attendance/leaves/request'), {
@@ -82,10 +101,14 @@
       studentId: studentId(),
       fromDate,
       toDate,
-      reason: String(el.reason.value || '').trim() || undefined
+      reason: String(el.reason.value || '').trim() || undefined,
+      attachmentDataUrl: attachmentDataUrl || undefined,
+      attachmentFileName: attachmentFile ? String(attachmentFile.name || '') : undefined,
+      attachmentMimeType: attachmentFile ? String(attachmentFile.type || '') : undefined
     });
 
     if (!out || out.ok === false) return C.setStatus(el.status, (out && out.error) || 'Unable to request leave', true);
+    if (el.attachment) el.attachment.value = '';
     C.setStatus(el.status, 'Leave requested.');
     await loadRequests();
   }
@@ -129,6 +152,11 @@
       const actions = canReview
         ? `<button type="button" class="pill al-approve" data-id="${C.escapeHtml(row.leave_request_id)}">Approve</button><button type="button" class="pill al-reject" data-id="${C.escapeHtml(row.leave_request_id)}">Reject</button>`
         : '-';
+      const attachmentPath = String(row.attachment_path || '').trim();
+      const attachmentName = String(row.attachment_file_name || '').trim() || 'Download';
+      const attachmentHtml = attachmentPath
+        ? `<a class="pill" href="${C.escapeHtml(window.GGShell.api(attachmentPath))}" target="_blank" rel="noopener noreferrer">${C.escapeHtml(attachmentName)}</a>`
+        : '-';
       return (
         '<tr>' +
         `<td>${C.escapeHtml(row.student_name || '-')}</td>` +
@@ -138,10 +166,11 @@
         `<td>${C.escapeHtml(row.total_days || 0)}</td>` +
         `<td>${C.escapeHtml(row.status || '-')}</td>` +
         `<td>${C.escapeHtml(row.reason || '-')}</td>` +
+        `<td>${attachmentHtml}</td>` +
         `<td>${actions}</td>` +
         '</tr>'
       );
-    }).join('') || '<tr><td colspan="8">No leave requests found.</td></tr>';
+    }).join('') || '<tr><td colspan="9">No leave requests found.</td></tr>';
 
     Array.from(document.querySelectorAll('.al-approve')).forEach((btn) => btn.addEventListener('click', () => reviewLeave(String(btn.getAttribute('data-id') || ''), 'APPROVE')));
     Array.from(document.querySelectorAll('.al-reject')).forEach((btn) => btn.addEventListener('click', () => reviewLeave(String(btn.getAttribute('data-id') || ''), 'REJECT')));

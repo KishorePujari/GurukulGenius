@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { sendBadRequest, sendZodValidationError } from '../utils/http-errors.js';
 import { requireModuleAccess } from './_authz.js';
-import { attendanceServiceHealth, getAttendanceCapabilityStatus, getAttendanceCompliance, getWardAttendanceSummary, listWardOptions, listAttendanceEntries, listAttendanceLookups, listAttendancePolicies, listSectionAttendance, listStudentLeaveRequests, requestStudentLeave, reviewStudentLeaveRequest, upsertAttendancePolicy, upsertAttendanceSession } from '../services/attendance-service.js';
+import { attendanceServiceHealth, getEffectiveAttendancePolicy, getAttendanceCapabilityStatus, getAttendanceCompliance, listAttendanceCorrectionRequests, getWardAttendanceSummary, listWardOptions, listAttendanceEntries, listAttendanceLookups, listAttendancePolicies, listAttendanceReports, listSectionAttendance, listStudentLeaveRequests, requestStudentLeave, requestAttendanceCorrection, reviewStudentLeaveRequest, reviewAttendanceCorrection, upsertAttendancePolicy, upsertAttendanceSession } from '../services/attendance-service.js';
 export const attendanceRouter = Router();
 function resolveToken(req) {
     const authHeader = String(req.headers.authorization || '').trim();
@@ -105,13 +105,45 @@ attendanceRouter.get('/policies', async (req, res) => {
         return res.status(statusFromError(out.error)).json(out);
     return res.json(out);
 });
+const effectivePolicyQuerySchema = z.object({
+    institutionId: z.string().uuid().optional(),
+    campusCourseSectionId: z.string().uuid().optional(),
+    campusId: z.string().uuid().optional(),
+    courseId: z.string().uuid().optional(),
+    attendanceDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional()
+});
+attendanceRouter.get('/policies/effective', async (req, res) => {
+    const token = resolveToken(req);
+    if (!token)
+        return sendBadRequest(res, 'Token is required', 'token');
+    const parsed = effectivePolicyQuerySchema.safeParse(req.query);
+    if (!parsed.success)
+        return sendZodValidationError(res, parsed.error, 'query');
+    const out = await getEffectiveAttendancePolicy({
+        token,
+        institutionId: parsed.data.institutionId,
+        campusCourseSectionId: parsed.data.campusCourseSectionId,
+        campusId: parsed.data.campusId,
+        courseId: parsed.data.courseId,
+        attendanceDate: parsed.data.attendanceDate
+    });
+    if (!out.ok)
+        return res.status(statusFromError(out.error)).json(out);
+    return res.json(out);
+});
 const policyUpsertSchema = z.object({
     token: z.string().min(10),
     policyId: z.string().uuid().optional(),
     institutionId: z.string().uuid().optional(),
     policyCode: z.string().min(2).max(40).optional(),
     policyName: z.string().max(140).optional(),
-    attendanceMode: z.enum(['DAILY', 'PERIODIC', 'EVENT_BASED', 'ONCE_DAILY', 'EVERY_PERIOD']).optional(),
+    attendanceMode: z.enum(['DAILY', 'PERIODIC', 'EVENT_BASED', 'MIXED', 'ONCE_DAILY', 'EVERY_PERIOD']).optional(),
+    attendanceSources: z.array(z.enum(['MANUAL', 'RFID', 'BIOMETRIC', 'QR', 'MIXED'])).max(10).optional(),
+    allowedStatuses: z.array(z.enum(['PRESENT', 'ABSENT', 'LATE', 'LEAVE', 'HALF_DAY'])).min(1).max(10).optional(),
+    teacherEditWindowHours: z.coerce.number().int().min(0).max(168).optional(),
+    adminEditAfterLock: z.boolean().optional(),
+    requireReasonForEdit: z.boolean().optional(),
+    mobileViewMode: z.enum(['TABLE', 'GALLERY', 'FOCUS_CAROUSEL']).optional(),
     requiredPeriodsPerDay: z.coerce.number().int().min(1).max(20).optional(),
     allowLeaveMarking: z.boolean().optional(),
     cutoffTime: z.string().regex(/^\d{2}:\d{2}(:\d{2})?$/).optional(),
@@ -227,6 +259,111 @@ attendanceRouter.get('/compliance', async (req, res) => {
         return res.status(statusFromError(out.error)).json(out);
     return res.json(out);
 });
+const reportQuerySchema = z.object({
+    institutionId: z.string().uuid().optional(),
+    campusId: z.string().uuid().optional(),
+    courseId: z.string().uuid().optional(),
+    sectionId: z.string().uuid().optional(),
+    academicYearId: z.string().uuid().optional(),
+    fromDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+    toDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+    reportType: z
+        .enum(['DAILY_REGISTER', 'MONTHLY_REGISTER', 'STUDENT_SUMMARY', 'CLASS_SUMMARY', 'TEACHER_COMPLIANCE', 'LEAVE_REPORT'])
+        .optional(),
+    page: z.coerce.number().int().min(1).optional(),
+    pageSize: z.coerce.number().int().min(5).max(100).optional()
+});
+attendanceRouter.get('/reports', async (req, res) => {
+    const token = resolveToken(req);
+    if (!token)
+        return sendBadRequest(res, 'Token is required', 'token');
+    const parsed = reportQuerySchema.safeParse(req.query);
+    if (!parsed.success)
+        return sendZodValidationError(res, parsed.error, 'query');
+    const out = await listAttendanceReports({
+        token,
+        institutionId: parsed.data.institutionId,
+        campusId: parsed.data.campusId,
+        courseId: parsed.data.courseId,
+        sectionId: parsed.data.sectionId,
+        academicYearId: parsed.data.academicYearId,
+        fromDate: parsed.data.fromDate,
+        toDate: parsed.data.toDate,
+        reportType: parsed.data.reportType,
+        page: parsed.data.page,
+        pageSize: parsed.data.pageSize
+    });
+    if (!out.ok)
+        return res.status(statusFromError(out.error)).json(out);
+    return res.json(out);
+});
+const correctionListQuerySchema = z.object({
+    institutionId: z.string().uuid().optional(),
+    campusId: z.string().uuid().optional(),
+    sectionId: z.string().uuid().optional(),
+    status: z.enum(['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED']).optional(),
+    fromDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+    toDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+    page: z.coerce.number().int().min(1).optional(),
+    pageSize: z.coerce.number().int().min(5).max(100).optional()
+});
+attendanceRouter.get('/corrections', async (req, res) => {
+    const token = resolveToken(req);
+    if (!token)
+        return sendBadRequest(res, 'Token is required', 'token');
+    const parsed = correctionListQuerySchema.safeParse(req.query);
+    if (!parsed.success)
+        return sendZodValidationError(res, parsed.error, 'query');
+    const out = await listAttendanceCorrectionRequests({
+        token,
+        institutionId: parsed.data.institutionId,
+        campusId: parsed.data.campusId,
+        sectionId: parsed.data.sectionId,
+        status: parsed.data.status,
+        fromDate: parsed.data.fromDate,
+        toDate: parsed.data.toDate,
+        page: parsed.data.page,
+        pageSize: parsed.data.pageSize
+    });
+    if (!out.ok)
+        return res.status(statusFromError(out.error)).json(out);
+    return res.json(out);
+});
+const correctionRequestSchema = z.object({
+    token: z.string().min(10),
+    institutionId: z.string().uuid().optional(),
+    sectionId: z.string().uuid(),
+    studentId: z.string().uuid(),
+    attendanceDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    periodNo: z.coerce.number().int().min(1).max(20).optional(),
+    requestedStatus: z.enum(['PRESENT', 'ABSENT', 'LATE', 'LEAVE', 'HALF_DAY']),
+    reason: z.string().min(5).max(1000)
+});
+attendanceRouter.post('/corrections/request', async (req, res) => {
+    const parsed = correctionRequestSchema.safeParse(req.body);
+    if (!parsed.success)
+        return sendZodValidationError(res, parsed.error, 'body');
+    const out = await requestAttendanceCorrection(parsed.data);
+    if (!out.ok)
+        return res.status(statusFromError(out.error)).json(out);
+    return res.json(out);
+});
+const correctionReviewSchema = z.object({
+    token: z.string().min(10),
+    institutionId: z.string().uuid().optional(),
+    correctionRequestId: z.string().uuid(),
+    decision: z.enum(['APPROVE', 'REJECT', 'CANCEL']),
+    note: z.string().max(1000).optional()
+});
+attendanceRouter.post('/corrections/review', async (req, res) => {
+    const parsed = correctionReviewSchema.safeParse(req.body);
+    if (!parsed.success)
+        return sendZodValidationError(res, parsed.error, 'body');
+    const out = await reviewAttendanceCorrection(parsed.data);
+    if (!out.ok)
+        return res.status(statusFromError(out.error)).json(out);
+    return res.json(out);
+});
 const leaveListQuerySchema = z.object({
     institutionId: z.string().uuid().optional(),
     campusId: z.string().uuid().optional(),
@@ -265,7 +402,11 @@ const leaveRequestSchema = z.object({
     studentId: z.string().uuid(),
     fromDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
     toDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-    reason: z.string().max(800).optional()
+    reason: z.string().max(800).optional(),
+    attachmentDataUrl: z.string().max(12_000_000).optional(),
+    attachmentFileName: z.string().max(180).optional(),
+    attachmentMimeType: z.string().max(120).optional(),
+    attachmentUrl: z.string().max(400).optional()
 });
 attendanceRouter.post('/leaves/request', async (req, res) => {
     const parsed = leaveRequestSchema.safeParse(req.body);

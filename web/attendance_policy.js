@@ -24,7 +24,7 @@
         pageMetaId: 'apPageMeta',
         tableHeadHtml:
           '<tr>' +
-            '<th>Code</th><th>Name</th><th>Mode</th><th>Periods</th><th>Cutoff</th><th>Leave</th><th>Auto Absent</th><th>Parent Notify</th><th>Sort</th><th>Active</th><th>Actions</th>' +
+            '<th>Code</th><th>Name</th><th>Mode</th><th>Sources</th><th>Statuses</th><th>Edit Window</th><th>Mobile View</th><th>Periods</th><th>Cutoff</th><th>Leave</th><th>Auto Absent</th><th>Parent Notify</th><th>Sort</th><th>Active</th><th>Actions</th>' +
           '</tr>',
         tableBodyId: 'apBody',
         statusId: 'apStatus'
@@ -38,7 +38,13 @@
           '<div class="admin-form-grid masters-form-grid">' +
             '<label><span>Policy Code *</span><input id="apPolicyCode" name="policyCode" maxlength="40" placeholder="e.g. DAILY_CLASSIC" /></label>' +
             '<label><span>Policy Name *</span><input id="apPolicyName" name="policyName" maxlength="140" placeholder="e.g. Daily Attendance" /></label>' +
-            '<label><span>Capture Mode</span><select id="apMode" name="attendanceMode"><option value="ONCE_DAILY">Once Daily</option><option value="EVERY_PERIOD">Every Period</option><option value="EVENT_BASED">Once an Event</option></select></label>' +
+            '<label><span>Capture Mode</span><select id="apMode" name="attendanceMode"><option value="ONCE_DAILY">Once Daily</option><option value="EVERY_PERIOD">Every Period</option><option value="EVENT_BASED">Once an Event</option><option value="MIXED">Mixed</option></select></label>' +
+            '<label><span>Attendance Sources</span><input id="apSources" name="attendanceSources" placeholder="MANUAL, RFID, BIOMETRIC, QR, MIXED" /></label>' +
+            '<label><span>Allowed Statuses</span><input id="apAllowedStatuses" name="allowedStatuses" placeholder="PRESENT, ABSENT, LATE, LEAVE, HALF_DAY" /></label>' +
+            '<label><span>Teacher Edit Window (Hours)</span><input id="apTeacherEditHours" name="teacherEditWindowHours" type="number" min="0" max="168" value="0" /></label>' +
+            '<label><span>Admin Can Edit After Lock</span><select id="apAdminEditAfterLock" name="adminEditAfterLock"><option value="true">true</option><option value="false">false</option></select></label>' +
+            '<label><span>Require Reason For Edit</span><select id="apRequireReasonForEdit" name="requireReasonForEdit"><option value="true">true</option><option value="false">false</option></select></label>' +
+            '<label><span>Mobile View Mode</span><select id="apMobileViewMode" name="mobileViewMode"><option value="TABLE">Table</option><option value="GALLERY">Gallery</option><option value="FOCUS_CAROUSEL">Focus Carousel</option></select></label>' +
             '<label><span>Required Periods/Day</span><input id="apPeriods" name="requiredPeriodsPerDay" type="number" min="1" max="20" value="1" /></label>' +
             '<label><span>Cutoff Time</span><input id="apCutoff" name="cutoffTime" type="time" /></label>' +
             '<label><span>Sort Order</span><input id="apSort" name="sortOrder" type="number" min="1" max="9999" value="100" /></label>' +
@@ -76,6 +82,12 @@
     code: document.getElementById('apPolicyCode'),
     name: document.getElementById('apPolicyName'),
     mode: document.getElementById('apMode'),
+    sources: document.getElementById('apSources'),
+    allowedStatuses: document.getElementById('apAllowedStatuses'),
+    teacherEditHours: document.getElementById('apTeacherEditHours'),
+    adminEditAfterLock: document.getElementById('apAdminEditAfterLock'),
+    requireReasonForEdit: document.getElementById('apRequireReasonForEdit'),
+    mobileViewMode: document.getElementById('apMobileViewMode'),
     periods: document.getElementById('apPeriods'),
     cutoff: document.getElementById('apCutoff'),
     sort: document.getElementById('apSort'),
@@ -116,13 +128,25 @@
     const key = String(mode || '').trim().toUpperCase();
     if (key === 'DAILY' || key === 'ONCE_DAILY') return 'Once Daily';
     if (key === 'PERIODIC' || key === 'EVERY_PERIOD') return 'Every Period';
+    if (key === 'MIXED') return 'Mixed';
     return 'Once an Event';
   }
   function modeValue(mode) {
     const key = String(mode || '').trim().toUpperCase();
     if (key === 'DAILY' || key === 'ONCE_DAILY') return 'ONCE_DAILY';
     if (key === 'PERIODIC' || key === 'EVERY_PERIOD') return 'EVERY_PERIOD';
+    if (key === 'MIXED') return 'MIXED';
     return 'EVENT_BASED';
+  }
+  function normalizeCsv(value) {
+    return Array.from(new Set(String(value || '')
+      .split(',')
+      .map((x) => String(x || '').trim().toUpperCase())
+      .filter(Boolean)));
+  }
+  function csvFromArray(value) {
+    if (!Array.isArray(value)) return '';
+    return value.map((x) => String(x || '').trim().toUpperCase()).filter(Boolean).join(', ');
   }
 
   function updatePager() {
@@ -142,7 +166,7 @@
 
   function renderRows() {
     if (!state.rows.length) {
-      el.body.innerHTML = '<tr><td colspan="11">No policies found.</td></tr>';
+      el.body.innerHTML = '<tr><td colspan="15">No policies found.</td></tr>';
       updatePager();
       updateMeta();
       return;
@@ -157,6 +181,10 @@
           `<td>${C.escapeHtml(row.policy_code || '-')}</td>` +
           `<td>${C.escapeHtml(row.policy_name || '-')}</td>` +
           `<td>${C.escapeHtml(modeLabel(row.attendance_mode))}</td>` +
+          `<td>${C.escapeHtml(Array.isArray(row.attendance_sources) ? row.attendance_sources.join(', ') : '-')}</td>` +
+          `<td>${C.escapeHtml(Array.isArray(row.allowed_statuses) ? row.allowed_statuses.join(', ') : '-')}</td>` +
+          `<td>${C.escapeHtml(`${Number(row.teacher_edit_window_hours || 0)}h`)}</td>` +
+          `<td>${C.escapeHtml(row.mobile_view_mode || 'GALLERY')}</td>` +
           `<td>${C.escapeHtml(row.required_periods_per_day || 1)}</td>` +
           `<td>${C.escapeHtml(row.cutoff_time || '-')}</td>` +
           `<td>${Boolean(row.allow_leave_marking) ? 'Yes' : 'No'}</td>` +
@@ -219,6 +247,12 @@
     el.code.value = isEdit ? String(row.policy_code || '') : '';
     el.name.value = isEdit ? String(row.policy_name || '') : '';
     el.mode.value = isEdit ? modeValue(row.attendance_mode) : 'ONCE_DAILY';
+    el.sources.value = isEdit ? csvFromArray(row.attendance_sources) : 'MANUAL';
+    el.allowedStatuses.value = isEdit ? csvFromArray(row.allowed_statuses) : 'PRESENT, ABSENT, LATE, LEAVE, HALF_DAY';
+    el.teacherEditHours.value = String(isEdit ? Number(row.teacher_edit_window_hours || 0) : 0);
+    el.adminEditAfterLock.value = String(isEdit ? Boolean(row.admin_edit_after_lock) : true);
+    el.requireReasonForEdit.value = String(isEdit ? Boolean(row.require_reason_for_edit) : true);
+    el.mobileViewMode.value = String(isEdit ? (row.mobile_view_mode || 'GALLERY') : 'GALLERY');
     el.periods.value = String(isEdit ? Number(row.required_periods_per_day || 1) : 1);
     el.cutoff.value = isEdit ? String(row.cutoff_time || '') : '';
     el.sort.value = String(isEdit ? Number(row.sort_order || 100) : 100);
@@ -260,6 +294,12 @@
       policyCode: String(el.code.value || '').trim().toUpperCase(),
       policyName: String(el.name.value || '').trim(),
       attendanceMode: String(el.mode.value || 'ONCE_DAILY').trim(),
+      attendanceSources: normalizeCsv(el.sources.value),
+      allowedStatuses: normalizeCsv(el.allowedStatuses.value),
+      teacherEditWindowHours: Number(el.teacherEditHours.value || 0),
+      adminEditAfterLock: toBool(el.adminEditAfterLock.value, true),
+      requireReasonForEdit: toBool(el.requireReasonForEdit.value, true),
+      mobileViewMode: String(el.mobileViewMode.value || 'GALLERY').trim().toUpperCase(),
       requiredPeriodsPerDay: Number(el.periods.value || 1),
       cutoffTime: String(el.cutoff.value || '').trim() || undefined,
       allowLeaveMarking: toBool(el.allowLeave.value, true),

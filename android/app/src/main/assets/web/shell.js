@@ -242,6 +242,14 @@
     return `<svg class="nav-ico" viewBox="0 0 24 24">${path}</svg>`;
   }
 
+  function escapeAttr(value) {
+    return String(value || '')
+      .replace(/&/g, '&amp;')
+      .replace(/"/g, '&quot;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+  }
+
   function hasActiveChild(item, activeNavKey) {
     if (!Array.isArray(item?.children)) return false;
     return item.children.some((child) => String(child.key || '') === String(activeNavKey || ''));
@@ -296,15 +304,17 @@
             if (child.roleClass) classes.push(child.roleClass);
             if (child.key === activeNavKey) classes.push('active');
             const idAttr = child.id ? ` id="${child.id}"` : '';
+            const labelAttr = escapeAttr(child.label);
             const childIcon = child.icon
               ? `<span class="sub-ico">${iconSvg(child.icon)}</span>`
               : '<span class="sub-dot" aria-hidden="true"></span>';
-            return `<a${idAttr} href="${child.href}" class="${classes.join(' ')}" title="${child.label}" data-parent-key="${parentKey}">${childIcon}<span class="nav-label">${child.label}</span></a>`;
+            return `<a${idAttr} href="${child.href}" class="${classes.join(' ')}" title="${labelAttr}" aria-label="${labelAttr}" data-parent-key="${parentKey}">${childIcon}<span class="nav-label">${child.label}</span></a>`;
           }).join('');
 
+          const itemLabelAttr = escapeAttr(item.label);
           return `
             <div class="${parentClasses.join(' ')}" data-nav-parent="${parentKey}">
-              <button type="button" class="dash-nav-btn dash-nav-parent-btn ${parentActive ? 'active' : ''}" title="${item.label}" aria-expanded="${isOpen ? 'true' : 'false'}">
+              <button type="button" class="dash-nav-btn dash-nav-parent-btn ${parentActive ? 'active' : ''}" title="${itemLabelAttr}" aria-label="${itemLabelAttr}" aria-expanded="${isOpen ? 'true' : 'false'}">
                 ${iconSvg(item.icon)}
                 <span class="nav-label">${item.label}</span>
                 <span class="nav-caret">⌄</span>
@@ -318,7 +328,8 @@
         if (item.roleClass) classes.push(item.roleClass);
         if (item.key === activeNavKey) classes.push('active');
         const idAttr = item.id ? ` id="${item.id}"` : '';
-        return `<a${idAttr} href="${item.href}" class="${classes.join(' ')}" title="${item.label}">${iconSvg(item.icon)}<span class="nav-label">${item.label}</span></a>`;
+        const itemLabelAttr = escapeAttr(item.label);
+        return `<a${idAttr} href="${item.href}" class="${classes.join(' ')}" title="${itemLabelAttr}" aria-label="${itemLabelAttr}">${iconSvg(item.icon)}<span class="nav-label">${item.label}</span></a>`;
       }).join('');
       const heading = group.heading;
       const headingIcon = GROUP_ICON_MAP[heading] || GROUP_ICON_MAP.Operations;
@@ -332,9 +343,10 @@
         ? Boolean(state.navSections[groupKey])
         : null;
       const isOpen = persisted === null ? groupActive : persisted === true;
+      const headingAttr = escapeAttr(heading);
       return `
         <div class="nav-parent nav-group-parent ${isOpen ? 'open' : ''}" data-nav-parent="${groupKey}">
-          <button type="button" class="dash-nav-btn dash-nav-parent-btn nav-group-btn" title="${heading}" aria-expanded="${isOpen ? 'true' : 'false'}">
+          <button type="button" class="dash-nav-btn dash-nav-parent-btn nav-group-btn" title="${headingAttr}" aria-label="${headingAttr}" aria-expanded="${isOpen ? 'true' : 'false'}">
             ${iconSvg(headingIcon)}
             <span class="nav-label">${heading}</span>
             <span class="nav-caret">⌄</span>
@@ -1381,6 +1393,14 @@
     if (el.userAvatarBtn) {
       el.userAvatarBtn.addEventListener('click', () => {
         window.location.href = './personal_settings.html';
+      });
+    }
+
+    if (el.sidebarLogoImg) {
+      el.sidebarLogoImg.style.cursor = 'pointer';
+      el.sidebarLogoImg.title = 'Go to Home';
+      el.sidebarLogoImg.addEventListener('click', () => {
+        window.location.href = './dashboard.html';
       });
     }
 

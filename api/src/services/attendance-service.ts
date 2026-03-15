@@ -1,10 +1,13 @@
 import { db } from '../db.js';
 import { getAuthContext } from './auth-service.js';
 import { hasAnyPermission, resolveTenantAccessFromToken, type TenantAccessProfile } from './tenant-access-service.js';
+import fs from 'node:fs/promises';
+import path from 'node:path';
 
 const VIEW_ANY = ['attendance.view', 'attendance.manage', 'access_control.manage'];
 const MANAGE_ANY = ['attendance.manage', 'access_control.manage'];
 const TEACHER_ROLE_CODES = new Set(['PRIMARY_CLASS_TEACHER', 'SECONDARY_CLASS_TEACHER', 'CLASS_COORDINATOR', 'SUBJECT_TEACHER']);
+type AttendancePolicyMode = 'ONCE_DAILY' | 'EVERY_PERIOD' | 'EVENT_BASED' | 'MIXED';
 
 function cleanText(value: unknown): string {
   return String(value || '').trim();
@@ -39,12 +42,81 @@ function normalizePeriodNo(value: unknown): number {
   return Math.max(1, Math.min(20, Math.trunc(n)));
 }
 
+function toUiAttendanceMode(value: unknown): AttendancePolicyMode {
+  const mode = cleanText(value).toUpperCase();
+  if (mode === 'DAILY' || mode === 'ONCE_DAILY' || mode === 'ONCE_A_DAY' || mode === 'DIALY') return 'ONCE_DAILY';
+  if (mode === 'PERIODIC' || mode === 'EVERY_PERIOD') return 'EVERY_PERIOD';
+  if (mode === 'MIXED') return 'MIXED';
+  return 'EVENT_BASED';
+}
+
+function parseAttachmentDataUrl(input: unknown): { buffer: Buffer; extension: string; mimeType: string } | null {
+  const raw = cleanText(input);
+  if (!raw) return null;
+  const match = raw.match(/^data:([a-zA-Z0-9.+/-]+);base64,(.+)$/);
+  if (!match) return null;
+  const mimeType = String(match[1] || '').toLowerCase();
+  const ext =
+    mimeType === 'application/pdf' ? 'pdf'
+      : (mimeType === 'image/jpeg' || mimeType === 'image/jpg') ? 'jpg'
+        : mimeType === 'image/png' ? 'png'
+          : mimeType === 'image/webp' ? 'webp'
+            : mimeType === 'image/heic' ? 'heic'
+              : '';
+  if (!ext) return null;
+  const buffer = Buffer.from(String(match[2] || ''), 'base64');
+  if (!buffer.length) return null;
+  return { buffer, extension: ext, mimeType };
+}
+
+async function persistLeaveAttachment(input: {
+  institutionId: string;
+  studentId: string;
+  attachmentDataUrl?: string;
+  attachmentUrl?: string;
+  attachmentFileName?: string;
+}): Promise<{ attachmentPath: string; attachmentFileName: string } | null> {
+  const directUrl = cleanText(input.attachmentUrl);
+  if (directUrl) {
+    return {
+      attachmentPath: directUrl,
+      attachmentFileName: cleanText(input.attachmentFileName) || 'leave-attachment'
+    };
+  }
+
+  const parsed = parseAttachmentDataUrl(input.attachmentDataUrl);
+  if (!parsed) return null;
+
+  const maxBytes = 8 * 1024 * 1024;
+  if (parsed.buffer.length > maxBytes) throw new Error('Attachment too large. Max 8MB allowed.');
+
+  const baseDir = path.resolve(process.cwd(), 'uploads', 'attendance-leave-docs');
+  await fs.mkdir(baseDir, { recursive: true });
+
+  const safeInstitution = cleanText(input.institutionId).replace(/[^a-zA-Z0-9-]/g, '').toLowerCase();
+  const safeStudent = cleanText(input.studentId).replace(/[^a-zA-Z0-9-]/g, '').toLowerCase();
+  const fileName = `${safeInstitution}-${safeStudent}-${Date.now()}.${parsed.extension}`;
+  const absolutePath = path.resolve(baseDir, fileName);
+  await fs.writeFile(absolutePath, parsed.buffer);
+
+  return {
+    attachmentPath: `/${path.posix.join('uploads', 'attendance-leave-docs', fileName)}`,
+    attachmentFileName: cleanText(input.attachmentFileName) || fileName
+  };
+}
+
 function canView(access: TenantAccessProfile): boolean {
   return hasAnyPermission(access.permissions, VIEW_ANY);
 }
 
 function canManage(access: TenantAccessProfile): boolean {
   return hasAnyPermission(access.permissions, MANAGE_ANY);
+}
+
+function canTakeAttendance(access: TenantAccessProfile): boolean {
+  if (canManage(access) || access.isCompanyRole || access.isInstitutionAdminRole) return true;
+  const roleCodes = (access.roleCodes || []).map((code) => cleanText(code).toUpperCase());
+  return roleCodes.some((code) => code === 'TEACHER' || TEACHER_ROLE_CODES.has(code));
 }
 
 function resolveInstitutionScope(
@@ -139,6 +211,145 @@ async function resolveSectionScope(input: {
       courseId: String(row.course_id || ''),
       courseName: String(row.course_name || '')
     }
+  };
+}
+
+async function resolveEffectiveAttendancePolicyCore(input: {
+  institutionId: string;
+  campusId?: string;
+  courseId?: string;
+  sectionId?: string;
+  attendanceDate?: string;
+}): Promise<{
+  source: 'SECTION' | 'COURSE' | 'DEFAULT' | 'NONE';
+  policyId: string | null;
+  policyName: string;
+  attendanceMode: AttendancePolicyMode;
+  requiredPeriodsPerDay: number;
+  allowLeaveMarking: boolean;
+  allowedStatuses: string[];
+}> {
+  const institutionId = cleanText(input.institutionId);
+  const campusId = cleanText(input.campusId);
+  const courseId = cleanText(input.courseId);
+  const sectionId = cleanText(input.sectionId);
+  const attendanceDate = normalizeDate(input.attendanceDate) || new Date().toISOString().slice(0, 10);
+
+  if (sectionId) {
+    const sectionOut = await db.query(
+      `SELECT
+         p.id::text AS policy_id,
+         COALESCE(NULLIF(p.policy_name, ''), 'Section Policy') AS policy_name,
+         p.attendance_mode,
+         p.required_periods_per_day,
+         p.allow_leave_marking,
+         p.allowed_statuses
+       FROM section_attendance_policy_mappings spm
+       JOIN attendance_policies p ON p.id = spm.policy_id
+       WHERE spm.institution_id = $1::uuid
+         AND spm.campus_course_section_id = $2::uuid
+         AND spm.is_active = TRUE
+         AND spm.effective_from <= $3::date
+         AND p.institution_id = $1::uuid
+         AND p.is_active = TRUE
+       ORDER BY spm.effective_from DESC, spm.updated_at DESC
+       LIMIT 1`,
+      [institutionId, sectionId, attendanceDate]
+    );
+    if (sectionOut.rowCount) {
+      const row = sectionOut.rows[0] as Record<string, unknown>;
+      return {
+        source: 'SECTION',
+        policyId: String(row.policy_id || '') || null,
+        policyName: String(row.policy_name || 'Section Policy'),
+        attendanceMode: toUiAttendanceMode(row.attendance_mode),
+        requiredPeriodsPerDay: Math.max(1, Number(row.required_periods_per_day || 1)),
+        allowLeaveMarking: Boolean(row.allow_leave_marking),
+        allowedStatuses: Array.isArray(row.allowed_statuses)
+          ? row.allowed_statuses.map((x) => cleanText(x).toUpperCase()).filter(Boolean)
+          : ['PRESENT', 'ABSENT', 'LATE', 'LEAVE', 'HALF_DAY']
+      };
+    }
+  }
+
+  if (courseId) {
+    const courseOut = await db.query(
+      `SELECT
+         p.id::text AS policy_id,
+         COALESCE(NULLIF(p.policy_name, ''), 'Course Policy') AS policy_name,
+         p.attendance_mode,
+         p.required_periods_per_day,
+         p.allow_leave_marking,
+         p.allowed_statuses
+       FROM institution_courses ic
+       JOIN attendance_policies p ON p.id = ic.attendance_policy_id
+       WHERE ic.id = $1::uuid
+         AND ic.institution_id = $2::uuid
+         AND p.institution_id = $2::uuid
+         AND p.is_active = TRUE
+       LIMIT 1`,
+      [courseId, institutionId]
+    );
+    if (courseOut.rowCount) {
+      const row = courseOut.rows[0] as Record<string, unknown>;
+      return {
+        source: 'COURSE',
+        policyId: String(row.policy_id || '') || null,
+        policyName: String(row.policy_name || 'Course Policy'),
+        attendanceMode: toUiAttendanceMode(row.attendance_mode),
+        requiredPeriodsPerDay: Math.max(1, Number(row.required_periods_per_day || 1)),
+        allowLeaveMarking: Boolean(row.allow_leave_marking),
+        allowedStatuses: Array.isArray(row.allowed_statuses)
+          ? row.allowed_statuses.map((x) => cleanText(x).toUpperCase()).filter(Boolean)
+          : ['PRESENT', 'ABSENT', 'LATE', 'LEAVE', 'HALF_DAY']
+      };
+    }
+  }
+
+  const defaultOut = await db.query(
+    `SELECT
+       p.id::text AS policy_id,
+       COALESCE(NULLIF(p.policy_name, ''), 'Default Policy') AS policy_name,
+       p.attendance_mode,
+       p.required_periods_per_day,
+       p.allow_leave_marking,
+       p.allowed_statuses
+     FROM attendance_policies p
+     WHERE p.institution_id = $1::uuid
+       AND p.is_active = TRUE
+       AND (p.campus_id IS NULL OR p.campus_id = NULLIF($2, '')::uuid)
+       AND (p.course_id IS NULL OR p.course_id = NULLIF($3, '')::uuid)
+     ORDER BY
+       CASE WHEN p.campus_id IS NOT NULL THEN 0 ELSE 1 END,
+       CASE WHEN p.course_id IS NOT NULL THEN 0 ELSE 1 END,
+       p.updated_at DESC
+     LIMIT 1`,
+    [institutionId, campusId || '', courseId || '']
+  );
+
+  if (defaultOut.rowCount) {
+    const row = defaultOut.rows[0] as Record<string, unknown>;
+    return {
+      source: 'DEFAULT',
+      policyId: String(row.policy_id || '') || null,
+      policyName: String(row.policy_name || 'Default Policy'),
+      attendanceMode: toUiAttendanceMode(row.attendance_mode),
+      requiredPeriodsPerDay: Math.max(1, Number(row.required_periods_per_day || 1)),
+      allowLeaveMarking: Boolean(row.allow_leave_marking),
+      allowedStatuses: Array.isArray(row.allowed_statuses)
+        ? row.allowed_statuses.map((x) => cleanText(x).toUpperCase()).filter(Boolean)
+        : ['PRESENT', 'ABSENT', 'LATE', 'LEAVE', 'HALF_DAY']
+    };
+  }
+
+  return {
+    source: 'NONE',
+    policyId: null,
+    policyName: 'Fallback Policy',
+    attendanceMode: 'ONCE_DAILY',
+    requiredPeriodsPerDay: 1,
+    allowLeaveMarking: true,
+    allowedStatuses: ['PRESENT', 'ABSENT', 'LATE', 'LEAVE', 'HALF_DAY']
   };
 }
 
@@ -369,6 +580,7 @@ export async function listAttendanceLookups(input: {
   | {
       ok: true;
       canManage: boolean;
+      canTakeAttendance: boolean;
       institutionId: string;
       institutions: Array<{ id: string; name: string }>;
       campuses: Array<{ id: string; name: string }>;
@@ -407,11 +619,18 @@ export async function listAttendanceLookups(input: {
       [scoped.institutionId]
     ),
     db.query(
-      `SELECT id::text AS id, course_name
+      `SELECT
+         c.id::text AS id,
+         c.course_name,
+         c.attendance_policy_id::text AS attendance_policy_id,
+         COALESCE(NULLIF(p.policy_name, ''), '') AS attendance_policy_name,
+         p.attendance_mode
        FROM institution_courses
-       WHERE institution_id = $1::uuid
-         AND is_active = TRUE
-       ORDER BY sort_order ASC, course_name ASC`,
+       c
+       LEFT JOIN attendance_policies p ON p.id = c.attendance_policy_id
+       WHERE c.institution_id = $1::uuid
+         AND c.is_active = TRUE
+       ORDER BY c.sort_order ASC, c.course_name ASC`,
       [scoped.institutionId]
     ),
     db.query(
@@ -445,6 +664,7 @@ export async function listAttendanceLookups(input: {
   return {
     ok: true,
     canManage: canManage(resolved.access),
+    canTakeAttendance: canTakeAttendance(resolved.access),
     institutionId: scoped.institutionId,
     institutions: (institutionsRes.rows as Array<{ id?: string; name?: string }>).map((x) => ({
       id: String(x.id || ''),
@@ -454,9 +674,20 @@ export async function listAttendanceLookups(input: {
       id: String(x.id || ''),
       name: String(x.name || '')
     })),
-    courses: (coursesRes.rows as Array<{ id?: string; course_name?: string }>).map((x) => ({
+    courses: (
+      coursesRes.rows as Array<{
+        id?: string;
+        course_name?: string;
+        attendance_policy_id?: string;
+        attendance_policy_name?: string;
+        attendance_mode?: string;
+      }>
+    ).map((x) => ({
       id: String(x.id || ''),
-      name: String(x.course_name || '')
+      name: String(x.course_name || ''),
+      attendancePolicyId: String(x.attendance_policy_id || ''),
+      attendancePolicyName: String(x.attendance_policy_name || ''),
+      attendanceMode: toUiAttendanceMode(x.attendance_mode)
     })),
     academicYears: (yearsRes.rows as Array<{ id?: string; display_name?: string; is_current?: boolean }>).map((x) => ({
       id: String(x.id || ''),
@@ -532,6 +763,12 @@ export async function listAttendancePolicies(input: {
        p.policy_code,
        p.policy_name,
        p.attendance_mode,
+       p.attendance_sources,
+       p.allowed_statuses,
+       p.teacher_edit_window_hours,
+       p.admin_edit_after_lock,
+       p.require_reason_for_edit,
+       p.mobile_view_mode,
        p.required_periods_per_day,
        p.allow_leave_marking,
        p.cutoff_time::text AS cutoff_time,
@@ -561,6 +798,79 @@ export async function listAttendancePolicies(input: {
   };
 }
 
+export async function getEffectiveAttendancePolicy(input: {
+  token: string;
+  institutionId?: string;
+  campusCourseSectionId?: string;
+  campusId?: string;
+  courseId?: string;
+  attendanceDate?: string;
+}): Promise<
+  | {
+      ok: true;
+      canManage: boolean;
+      source: 'SECTION' | 'COURSE' | 'DEFAULT' | 'NONE';
+      policyId: string | null;
+      policyName: string;
+      attendanceMode: AttendancePolicyMode;
+      requiredPeriodsPerDay: number;
+      allowLeaveMarking: boolean;
+      allowedStatuses: string[];
+      sectionId: string | null;
+      courseId: string | null;
+      campusId: string | null;
+      attendanceDate: string;
+    }
+  | { ok: false; error: string }
+> {
+  const resolved = await resolveTenantAccessFromToken({ token: input.token, targetInstitutionId: input.institutionId });
+  if (!resolved.ok) return resolved;
+  if (!canView(resolved.access)) return { ok: false, error: 'Not allowed to view attendance policy' };
+
+  const scoped = resolveInstitutionScope(resolved.access, input.institutionId);
+  if (!scoped.ok) return scoped;
+
+  let sectionId = cleanText(input.campusCourseSectionId);
+  let sectionCourseId = cleanText(input.courseId);
+  let sectionCampusId = cleanText(input.campusId);
+  if (sectionId) {
+    const scope = await resolveSectionScope({
+      institutionId: scoped.institutionId,
+      campusCourseSectionId: sectionId
+    });
+    if (!scope.ok) return scope;
+    sectionCourseId = scope.row.courseId;
+    sectionCampusId = scope.row.campusId;
+  } else {
+    sectionId = '';
+  }
+
+  const attendanceDate = normalizeDate(input.attendanceDate) || new Date().toISOString().slice(0, 10);
+  const policy = await resolveEffectiveAttendancePolicyCore({
+    institutionId: scoped.institutionId,
+    campusId: sectionCampusId,
+    courseId: sectionCourseId,
+    sectionId,
+    attendanceDate
+  });
+
+  return {
+    ok: true,
+    canManage: canManage(resolved.access),
+    source: policy.source,
+    policyId: policy.policyId,
+    policyName: policy.policyName,
+    attendanceMode: policy.attendanceMode,
+    requiredPeriodsPerDay: policy.requiredPeriodsPerDay,
+    allowLeaveMarking: policy.allowLeaveMarking,
+    allowedStatuses: policy.allowedStatuses,
+    sectionId: sectionId || null,
+    courseId: sectionCourseId || null,
+    campusId: sectionCampusId || null,
+    attendanceDate
+  };
+}
+
 export async function upsertAttendancePolicy(input: {
   token: string;
   policyId?: string;
@@ -568,6 +878,12 @@ export async function upsertAttendancePolicy(input: {
   policyCode?: string;
   policyName?: string;
   attendanceMode?: string;
+  attendanceSources?: string[];
+  allowedStatuses?: string[];
+  teacherEditWindowHours?: number;
+  adminEditAfterLock?: boolean;
+  requireReasonForEdit?: boolean;
+  mobileViewMode?: string;
   requiredPeriodsPerDay?: number;
   allowLeaveMarking?: boolean;
   cutoffTime?: string;
@@ -591,14 +907,27 @@ export async function upsertAttendancePolicy(input: {
     ? 'DAILY'
     : mode === 'PERIODIC' || mode === 'EVERY_PERIOD'
       ? 'PERIODIC'
-      : 'EVENT_BASED';
+      : mode === 'MIXED'
+        ? 'MIXED'
+        : 'EVENT_BASED';
   const requiredPeriods = Math.max(1, Math.min(20, Math.trunc(Number(input.requiredPeriodsPerDay || 1))));
   const sortOrder = Math.max(1, Math.min(9999, Math.trunc(Number(input.sortOrder || 100))));
+  const teacherEditWindowHours = Math.max(0, Math.min(168, Math.trunc(Number(input.teacherEditWindowHours || 0))));
   const reminderMinutes = Number.isFinite(Number(input.reminderMinutesBefore))
     ? Math.max(0, Math.min(240, Math.trunc(Number(input.reminderMinutesBefore || 0))))
     : null;
   const cutoffText = cleanText(input.cutoffTime);
   const cutoffTime = /^\d{2}:\d{2}(:\d{2})?$/.test(cutoffText) ? cutoffText : null;
+  const allowedSourceSet = new Set(['MANUAL', 'RFID', 'BIOMETRIC', 'QR', 'MIXED']);
+  const allowedStatusSet = new Set(['PRESENT', 'ABSENT', 'LATE', 'LEAVE', 'HALF_DAY']);
+  const attendanceSources = Array.from(new Set((input.attendanceSources || [])
+    .map((x) => cleanText(x).toUpperCase())
+    .filter((x) => allowedSourceSet.has(x))));
+  const allowedStatuses = Array.from(new Set((input.allowedStatuses || [])
+    .map((x) => cleanText(x).toUpperCase())
+    .filter((x) => allowedStatusSet.has(x))));
+  const mobileViewRaw = cleanText(input.mobileViewMode).toUpperCase();
+  const mobileViewMode = ['TABLE', 'GALLERY', 'FOCUS_CAROUSEL'].includes(mobileViewRaw) ? mobileViewRaw : 'GALLERY';
 
   const out = await db.query(
     `INSERT INTO attendance_policies
@@ -608,6 +937,12 @@ export async function upsertAttendancePolicy(input: {
         policy_code,
         policy_name,
         attendance_mode,
+        attendance_sources,
+        allowed_statuses,
+        teacher_edit_window_hours,
+        admin_edit_after_lock,
+        require_reason_for_edit,
+        mobile_view_mode,
         required_periods_per_day,
         allow_leave_marking,
         cutoff_time,
@@ -629,17 +964,23 @@ export async function upsertAttendancePolicy(input: {
         NULLIF($3, ''),
         NULLIF($4, ''),
         $5,
-        $6,
-        $7,
-        NULLIF($8, '')::time,
+        $6::jsonb,
+        $7::jsonb,
+        $8,
         $9,
         $10,
         $11,
         $12,
         $13,
-        $14,
-        $15::uuid,
-        $15::uuid,
+        NULLIF($14, '')::time,
+        $15,
+        $16,
+        $17,
+        $18,
+        $19,
+        $20,
+        $21::uuid,
+        $21::uuid,
         NOW(),
         NOW()
       )
@@ -648,6 +989,12 @@ export async function upsertAttendancePolicy(input: {
        policy_code = EXCLUDED.policy_code,
        policy_name = EXCLUDED.policy_name,
        attendance_mode = EXCLUDED.attendance_mode,
+       attendance_sources = EXCLUDED.attendance_sources,
+       allowed_statuses = EXCLUDED.allowed_statuses,
+       teacher_edit_window_hours = EXCLUDED.teacher_edit_window_hours,
+       admin_edit_after_lock = EXCLUDED.admin_edit_after_lock,
+       require_reason_for_edit = EXCLUDED.require_reason_for_edit,
+       mobile_view_mode = EXCLUDED.mobile_view_mode,
        required_periods_per_day = EXCLUDED.required_periods_per_day,
        allow_leave_marking = EXCLUDED.allow_leave_marking,
        cutoff_time = EXCLUDED.cutoff_time,
@@ -666,6 +1013,12 @@ export async function upsertAttendancePolicy(input: {
       code || null,
       cleanText(input.policyName),
       attendanceMode,
+      JSON.stringify(attendanceSources.length ? attendanceSources : ['MANUAL']),
+      JSON.stringify(allowedStatuses.length ? allowedStatuses : ['PRESENT', 'ABSENT', 'LATE', 'LEAVE', 'HALF_DAY']),
+      teacherEditWindowHours,
+      input.adminEditAfterLock !== false,
+      input.requireReasonForEdit !== false,
+      mobileViewMode,
       requiredPeriods,
       input.allowLeaveMarking !== false,
       cutoffTime || '',
@@ -693,7 +1046,13 @@ export async function upsertAttendancePolicy(input: {
     payload: {
       policyId,
       policyCode: code || null,
-      attendanceMode
+      attendanceMode,
+      attendanceSources: attendanceSources.length ? attendanceSources : ['MANUAL'],
+      allowedStatuses: allowedStatuses.length ? allowedStatuses : ['PRESENT', 'ABSENT', 'LATE', 'LEAVE', 'HALF_DAY'],
+      teacherEditWindowHours,
+      adminEditAfterLock: input.adminEditAfterLock !== false,
+      requireReasonForEdit: input.requireReasonForEdit !== false,
+      mobileViewMode
     }
   });
 
@@ -766,7 +1125,16 @@ export async function upsertAttendanceSession(input: {
 
   const date = normalizeDate(input.attendanceDate);
   if (!date) return { ok: false, error: 'Valid attendanceDate is required' };
-  const periodNo = normalizePeriodNo(input.periodNo);
+  let periodNo = normalizePeriodNo(input.periodNo);
+
+  const effectivePolicy = await resolveEffectiveAttendancePolicyCore({
+    institutionId: scoped.institutionId,
+    campusId: sectionScope.row.campusId,
+    courseId: sectionScope.row.courseId,
+    sectionId: sectionScope.row.sectionId,
+    attendanceDate: date
+  });
+  if (effectivePolicy.attendanceMode === 'ONCE_DAILY') periodNo = 1;
 
   const manageCheck = await resolveManageMarkPermission({
     access: resolved.access,
@@ -1145,6 +1513,11 @@ export async function getAttendanceCompliance(input: {
   | {
       ok: true;
       month: string;
+      diagnostics: {
+        sessions: number;
+        mappedActors: number;
+        unmappedActors: number;
+      };
       rows: Array<Record<string, unknown>>;
     }
   | { ok: false; error: string }
@@ -1167,6 +1540,19 @@ export async function getAttendanceCompliance(input: {
          cco.campus_id::text AS campus_id,
          cco.course_id::text AS course_id,
          COALESCE(
+           (
+             SELECT p.required_periods_per_day
+             FROM section_attendance_policy_mappings spm
+             JOIN attendance_policies p ON p.id = spm.policy_id
+             WHERE spm.institution_id = cco.institution_id
+               AND spm.campus_course_section_id = cs.id
+               AND spm.is_active = TRUE
+               AND spm.effective_from <= $4::date
+               AND p.institution_id = cco.institution_id
+               AND p.is_active = TRUE
+             ORDER BY spm.effective_from DESC, spm.updated_at DESC
+             LIMIT 1
+           ),
            (
              SELECT p.required_periods_per_day
              FROM institution_courses ic
@@ -1214,44 +1600,146 @@ export async function getAttendanceCompliance(input: {
      ),
      expected AS (
        SELECT
-         staff_id,
+         staff_id AS actor_key,
          SUM(required_periods * $3::int)::int AS expected_periods
        FROM assigned
        GROUP BY staff_id
      ),
-     actual AS (
+     actual_raw AS (
        SELECT
-         COALESCE(s.taken_by_staff_id::text, '') AS staff_id,
+         COALESCE(
+           s.taken_by_staff_id::text,
+           sm.id::text,
+           CASE
+             WHEN COALESCE(s.taken_by_account_id, s.created_by, s.updated_by) IS NULL THEN 'unmapped'
+             ELSE ('acct:' || COALESCE(s.taken_by_account_id, s.created_by, s.updated_by)::text)
+           END
+         ) AS actor_key,
+         COALESCE(sm.full_name, ap.display_name, aa.mobile, 'Unmapped Marker') AS actor_name,
+         COALESCE(NULLIF(sm.employee_code, ''), aa.mobile, LEFT(COALESCE(s.taken_by_account_id::text, ''), 8)) AS actor_code,
          COUNT(*)::int AS actual_periods,
          COUNT(DISTINCT s.attendance_date)::int AS marked_days
        FROM attendance_sessions s
+       LEFT JOIN auth_accounts aa
+         ON aa.id = COALESCE(s.taken_by_account_id, s.created_by, s.updated_by)
+       LEFT JOIN LATERAL (
+         SELECT p.display_name
+         FROM auth_profiles p
+         WHERE p.account_id = COALESCE(s.taken_by_account_id, s.created_by, s.updated_by)
+           AND p.institution_id = s.institution_id
+           AND p.is_active = TRUE
+         ORDER BY p.is_default DESC, p.updated_at DESC
+         LIMIT 1
+       ) ap ON TRUE
+       LEFT JOIN staff_contacts sc
+         ON sc.mobile_primary = aa.mobile
+       LEFT JOIN staff sm
+         ON sm.id = sc.staff_id
+        AND sm.institution_id = s.institution_id
+        AND sm.soft_deleted = FALSE
+        AND sm.is_active = TRUE
        WHERE s.institution_id = $1::uuid
          AND s.is_active = TRUE
          AND s.attendance_date BETWEEN $4::date AND $5::date
+         AND (
+           s.taken_by_staff_id IS NOT NULL
+           OR sm.id IS NOT NULL
+           OR s.taken_by_account_id IS NOT NULL
+           OR s.created_by IS NOT NULL
+           OR s.updated_by IS NOT NULL
+         )
          AND ($2::uuid IS NULL OR s.campus_id = $2::uuid)
-       GROUP BY COALESCE(s.taken_by_staff_id::text, '')
+       GROUP BY
+         COALESCE(
+           s.taken_by_staff_id::text,
+           sm.id::text,
+           CASE
+             WHEN COALESCE(s.taken_by_account_id, s.created_by, s.updated_by) IS NULL THEN 'unmapped'
+             ELSE ('acct:' || COALESCE(s.taken_by_account_id, s.created_by, s.updated_by)::text)
+           END
+         ),
+         COALESCE(sm.full_name, ap.display_name, aa.mobile, 'Unmapped Marker'),
+         COALESCE(NULLIF(sm.employee_code, ''), aa.mobile, LEFT(COALESCE(s.taken_by_account_id::text, s.created_by::text, s.updated_by::text, ''), 8))
+     ),
+     actual AS (
+       SELECT
+         actor_key,
+         MAX(actor_name) AS actor_name,
+         MAX(actor_code) AS actor_code,
+         SUM(actual_periods)::int AS actual_periods,
+         SUM(marked_days)::int AS marked_days
+       FROM actual_raw
+       WHERE COALESCE(actor_key, '') <> ''
+       GROUP BY actor_key
+     ),
+     staff_base AS (
+       SELECT actor_key FROM expected
+       UNION
+       SELECT actor_key FROM actual
      )
      SELECT
-       e.staff_id,
-       st.full_name,
-       st.employee_code,
+       sb.actor_key AS staff_id,
+       COALESCE(st.full_name, a.actor_name, '-') AS full_name,
+       COALESCE(NULLIF(st.employee_code, ''), a.actor_code, '-') AS employee_code,
        COALESCE(e.expected_periods, 0) AS expected_periods,
        COALESCE(a.actual_periods, 0) AS actual_periods,
        COALESCE(a.marked_days, 0) AS marked_days,
        CASE
-         WHEN COALESCE(e.expected_periods, 0) <= 0 THEN 0
+         WHEN COALESCE(e.expected_periods, 0) <= 0 THEN CASE WHEN COALESCE(a.actual_periods, 0) > 0 THEN 100 ELSE 0 END
          ELSE ROUND((COALESCE(a.actual_periods, 0)::numeric / e.expected_periods::numeric) * 100, 2)
        END AS compliance_percent
-     FROM expected e
-     LEFT JOIN actual a ON a.staff_id = e.staff_id
-     LEFT JOIN staff st ON st.id::text = e.staff_id
+     FROM staff_base sb
+     LEFT JOIN expected e ON e.actor_key = sb.actor_key
+     LEFT JOIN actual a ON a.actor_key = sb.actor_key
+     LEFT JOIN staff st ON st.id::text = sb.actor_key
      ORDER BY compliance_percent DESC, st.full_name ASC`,
     [scoped.institutionId, campusId || null, monthInfo.dayCount, monthInfo.fromDate, monthInfo.toDate]
   );
 
+  const diagOut = await db.query(
+    `WITH actor_map AS (
+       SELECT
+         s.id::text AS session_id,
+         COALESCE(
+           s.taken_by_staff_id::text,
+           sm.id::text,
+           CASE
+             WHEN COALESCE(s.taken_by_account_id, s.created_by, s.updated_by) IS NULL THEN NULL
+             ELSE ('acct:' || COALESCE(s.taken_by_account_id, s.created_by, s.updated_by)::text)
+           END
+         ) AS actor_key
+       FROM attendance_sessions s
+       LEFT JOIN auth_accounts aa
+         ON aa.id = COALESCE(s.taken_by_account_id, s.created_by, s.updated_by)
+       LEFT JOIN staff_contacts sc
+         ON sc.mobile_primary = aa.mobile
+       LEFT JOIN staff sm
+         ON sm.id = sc.staff_id
+        AND sm.institution_id = s.institution_id
+        AND sm.soft_deleted = FALSE
+        AND sm.is_active = TRUE
+       WHERE s.institution_id = $1::uuid
+         AND s.is_active = TRUE
+         AND s.attendance_date BETWEEN $2::date AND $3::date
+         AND ($4::uuid IS NULL OR s.campus_id = $4::uuid)
+     )
+     SELECT
+       COUNT(*)::int AS sessions,
+       COUNT(*) FILTER (WHERE COALESCE(actor_key, '') <> '')::int AS mapped_actors,
+       COUNT(*) FILTER (WHERE COALESCE(actor_key, '') = '')::int AS unmapped_actors
+     FROM actor_map`,
+    [scoped.institutionId, monthInfo.fromDate, monthInfo.toDate, campusId || null]
+  );
+  const diagRow = (diagOut.rows[0] as { sessions?: number; mapped_actors?: number; unmapped_actors?: number } | undefined) || {};
+
   return {
     ok: true,
     month: monthInfo.month,
+    diagnostics: {
+      sessions: Number(diagRow.sessions || 0),
+      mappedActors: Number(diagRow.mapped_actors || 0),
+      unmappedActors: Number(diagRow.unmapped_actors || 0)
+    },
     rows: out.rows as Array<Record<string, unknown>>
   };
 }
@@ -1263,6 +1751,10 @@ export async function requestStudentLeave(input: {
   fromDate: string;
   toDate: string;
   reason?: string;
+  attachmentDataUrl?: string;
+  attachmentFileName?: string;
+  attachmentMimeType?: string;
+  attachmentUrl?: string;
 }): Promise<{ ok: true; leaveRequestId: string } | { ok: false; error: string }> {
   const resolved = await resolveTenantAccessFromToken({ token: input.token, targetInstitutionId: input.institutionId });
   if (!resolved.ok) return resolved;
@@ -1312,6 +1804,13 @@ export async function requestStudentLeave(input: {
   const start = new Date(`${fromDate}T00:00:00Z`);
   const end = new Date(`${toDate}T00:00:00Z`);
   const totalDays = Math.max(1, Math.floor((end.getTime() - start.getTime()) / 86400000) + 1);
+  const attachment = await persistLeaveAttachment({
+    institutionId: scoped.institutionId,
+    studentId,
+    attachmentDataUrl: input.attachmentDataUrl,
+    attachmentUrl: input.attachmentUrl,
+    attachmentFileName: input.attachmentFileName
+  });
 
   const out = await db.query(
     `INSERT INTO student_leave_requests
@@ -1325,6 +1824,8 @@ export async function requestStudentLeave(input: {
         to_date,
         total_days,
         reason,
+        attachment_path,
+        attachment_file_name,
         status,
         requested_by_account_id,
         requested_by_profile_id,
@@ -1345,12 +1846,14 @@ export async function requestStudentLeave(input: {
         $7::date,
         $8,
         NULLIF($9, ''),
+        NULLIF($10, ''),
+        NULLIF($11, ''),
         'PENDING',
-        $10::uuid,
-        $11::uuid,
+        $12::uuid,
+        $13::uuid,
         TRUE,
-        $10::uuid,
-        $10::uuid,
+        $12::uuid,
+        $12::uuid,
         NOW(),
         NOW()
       )
@@ -1365,6 +1868,8 @@ export async function requestStudentLeave(input: {
       toDate,
       totalDays,
       cleanText(input.reason),
+      attachment ? cleanText(attachment.attachmentPath) : '',
+      attachment ? cleanText(attachment.attachmentFileName) : '',
       resolved.access.accountId,
       resolved.access.profileId
     ]
@@ -1385,7 +1890,8 @@ export async function requestStudentLeave(input: {
       studentId,
       fromDate,
       toDate,
-      totalDays
+      totalDays,
+      hasAttachment: Boolean(attachment && attachment.attachmentPath)
     }
   });
 
@@ -1486,6 +1992,8 @@ export async function listStudentLeaveRequests(input: {
        r.to_date::text AS to_date,
        r.total_days,
        r.reason,
+       r.attachment_path,
+       r.attachment_file_name,
        r.status,
        r.review_notes,
        r.reviewed_at::text AS reviewed_at,
@@ -1511,6 +2019,300 @@ export async function listStudentLeaveRequests(input: {
     total,
     totalPages,
     rows: rowsOut.rows as Array<Record<string, unknown>>
+  };
+}
+
+type AttendanceReportType =
+  | 'DAILY_REGISTER'
+  | 'MONTHLY_REGISTER'
+  | 'STUDENT_SUMMARY'
+  | 'CLASS_SUMMARY'
+  | 'TEACHER_COMPLIANCE'
+  | 'LEAVE_REPORT';
+
+function normalizeReportType(value: unknown): AttendanceReportType {
+  const raw = cleanText(value).toUpperCase();
+  if (
+    raw === 'DAILY_REGISTER' ||
+    raw === 'MONTHLY_REGISTER' ||
+    raw === 'STUDENT_SUMMARY' ||
+    raw === 'CLASS_SUMMARY' ||
+    raw === 'TEACHER_COMPLIANCE' ||
+    raw === 'LEAVE_REPORT'
+  ) {
+    return raw;
+  }
+  return 'DAILY_REGISTER';
+}
+
+function reportMonthFromDateRange(fromDate: string): string {
+  const d = normalizeDate(fromDate) || new Date().toISOString().slice(0, 10);
+  return d.slice(0, 7);
+}
+
+export async function listAttendanceReports(input: {
+  token: string;
+  institutionId?: string;
+  campusId?: string;
+  courseId?: string;
+  sectionId?: string;
+  academicYearId?: string;
+  fromDate?: string;
+  toDate?: string;
+  reportType?: string;
+  page?: number;
+  pageSize?: number;
+}): Promise<
+  | {
+      ok: true;
+      institutionId: string;
+      reportType: AttendanceReportType;
+      fromDate: string;
+      toDate: string;
+      page: number;
+      pageSize: number;
+      total: number;
+      totalPages: number;
+      rows: Array<Record<string, unknown>>;
+    }
+  | { ok: false; error: string }
+> {
+  const resolved = await resolveTenantAccessFromToken({
+    token: input.token,
+    targetInstitutionId: input.institutionId
+  });
+  if (!resolved.ok) return resolved;
+  if (!canView(resolved.access)) return { ok: false, error: 'Not authorized to view attendance reports' };
+
+  const scoped = resolveInstitutionScope(resolved.access, input.institutionId);
+  if (!scoped.ok) return scoped;
+
+  const reportType = normalizeReportType(input.reportType);
+  const defaultBounds = monthsBounds('');
+  const fromDate = normalizeDate(input.fromDate) || defaultBounds.fromDate;
+  const toDate = normalizeDate(input.toDate) || defaultBounds.toDate;
+  if (fromDate > toDate) return { ok: false, error: 'fromDate cannot be after toDate' };
+
+  const page = normalizePage(input.page);
+  const pageSize = normalizePageSize(input.pageSize);
+  const offset = (page - 1) * pageSize;
+
+  const campusId = cleanText(input.campusId);
+  const courseId = cleanText(input.courseId);
+  const sectionId = cleanText(input.sectionId);
+  const academicYearId = cleanText(input.academicYearId);
+
+  if (reportType === 'TEACHER_COMPLIANCE') {
+    const out = await getAttendanceCompliance({
+      token: input.token,
+      institutionId: scoped.institutionId,
+      campusId: campusId || undefined,
+      month: reportMonthFromDateRange(fromDate)
+    });
+    if (!out.ok) return out;
+    const allRows = (out.rows || []).map((x) => ({
+      teacherName: cleanText(x.full_name),
+      teacherCode: cleanText(x.employee_code),
+      expectedEntries: Number(x.expected_periods || 0),
+      markedEntries: Number(x.actual_periods || 0),
+      markedDays: Number(x.marked_days || 0),
+      compliancePercent: Number(x.compliance_percent || 0)
+    }));
+    const total = allRows.length;
+    const rows = allRows.slice(offset, offset + pageSize);
+    return {
+      ok: true,
+      institutionId: scoped.institutionId,
+      reportType,
+      fromDate,
+      toDate,
+      page,
+      pageSize,
+      total,
+      totalPages: Math.max(1, Math.ceil(total / pageSize)),
+      rows
+    };
+  }
+
+  if (reportType === 'LEAVE_REPORT') {
+    const where: string[] = ['r.institution_id = $1::uuid', 'r.is_active = TRUE', 'r.from_date <= $3::date', 'r.to_date >= $2::date'];
+    const baseParams: unknown[] = [scoped.institutionId, fromDate, toDate];
+    if (campusId) {
+      baseParams.push(campusId);
+      where.push(`r.campus_id = $${baseParams.length}::uuid`);
+    }
+    const countOut = await db.query(
+      `SELECT COUNT(*)::int AS total
+       FROM student_leave_requests r
+       WHERE ${where.join(' AND ')}`,
+      baseParams
+    );
+    const total = Number(((countOut.rows[0] as { total?: number } | undefined) || {}).total || 0);
+    const rowsParams = [...baseParams, pageSize, offset];
+    const rowsOut = await db.query(
+      `SELECT
+         r.request_no,
+         r.status,
+         r.from_date::text AS from_date,
+         r.to_date::text AS to_date,
+         r.reason,
+         s.full_name AS student_name,
+         COALESCE(s.roll_number, s.admission_number, '') AS student_roll,
+         cs.section_name,
+         c.name AS campus_name,
+         req.mobile AS requested_by_mobile
+       FROM student_leave_requests r
+       LEFT JOIN students s ON s.id = r.student_id
+       LEFT JOIN campus_course_sections cs ON cs.id = r.campus_course_section_id
+       LEFT JOIN campuses c ON c.id = r.campus_id
+       LEFT JOIN auth_accounts req ON req.id = r.requested_by_account_id
+       WHERE ${where.join(' AND ')}
+       ORDER BY r.created_at DESC
+       LIMIT $${rowsParams.length - 1} OFFSET $${rowsParams.length}`,
+      rowsParams
+    );
+    return {
+      ok: true,
+      institutionId: scoped.institutionId,
+      reportType,
+      fromDate,
+      toDate,
+      page,
+      pageSize,
+      total,
+      totalPages: Math.max(1, Math.ceil(total / pageSize)),
+      rows: (rowsOut.rows as Array<Record<string, unknown>>).map((x) => ({
+        requestNo: cleanText(x.request_no),
+        studentName: cleanText(x.student_name),
+        studentRoll: cleanText(x.student_roll),
+        campusName: cleanText(x.campus_name),
+        sectionName: cleanText(x.section_name),
+        fromDate: cleanText(x.from_date),
+        toDate: cleanText(x.to_date),
+        status: cleanText(x.status),
+        requestedByMobile: cleanText(x.requested_by_mobile),
+        reason: cleanText(x.reason)
+      }))
+    };
+  }
+
+  const where: string[] = ['ses.institution_id = $1::uuid', 'ses.attendance_date BETWEEN $2::date AND $3::date'];
+  const baseParams: unknown[] = [scoped.institutionId, fromDate, toDate];
+
+  if (campusId) {
+    baseParams.push(campusId);
+    where.push(`cco.campus_id = $${baseParams.length}::uuid`);
+  }
+  if (courseId) {
+    baseParams.push(courseId);
+    where.push(`cco.course_id = $${baseParams.length}::uuid`);
+  }
+  if (sectionId) {
+    baseParams.push(sectionId);
+    where.push(`cs.id = $${baseParams.length}::uuid`);
+  }
+  if (academicYearId) {
+    baseParams.push(academicYearId);
+    where.push(`cco.academic_year_id = $${baseParams.length}::uuid`);
+  }
+
+  let groupedColumns = '';
+  let selectColumns = '';
+  if (reportType === 'DAILY_REGISTER') {
+    groupedColumns = 'ses.attendance_date, c.name, ic.course_name, cs.section_name';
+    selectColumns = `
+      ses.attendance_date::text AS bucket,
+      c.name AS campus_name,
+      ic.course_name,
+      cs.section_name`;
+  } else if (reportType === 'MONTHLY_REGISTER') {
+    groupedColumns = "DATE_TRUNC('month', ses.attendance_date), c.name, ic.course_name, cs.section_name";
+    selectColumns = `
+      TO_CHAR(DATE_TRUNC('month', ses.attendance_date), 'YYYY-MM') AS bucket,
+      c.name AS campus_name,
+      ic.course_name,
+      cs.section_name`;
+  } else if (reportType === 'STUDENT_SUMMARY') {
+    groupedColumns = 'st.id, st.full_name, st.roll_number, st.admission_number, c.name, ic.course_name, cs.section_name';
+    selectColumns = `
+      st.id::text AS student_id,
+      st.full_name AS student_name,
+      COALESCE(st.roll_number, st.admission_number, '') AS student_roll,
+      c.name AS campus_name,
+      ic.course_name,
+      cs.section_name`;
+  } else {
+    groupedColumns = 'cs.id, cs.section_name, c.name, ic.course_name';
+    selectColumns = `
+      cs.id::text AS section_id,
+      cs.section_name,
+      c.name AS campus_name,
+      ic.course_name`;
+  }
+
+  const countOut = await db.query(
+    `SELECT COUNT(*)::int AS total
+     FROM (
+       SELECT ${groupedColumns}
+       FROM attendance_sessions ses
+       JOIN attendance_entries e ON e.session_id = ses.id AND e.is_active = TRUE
+       JOIN students st ON st.id = e.student_id AND st.soft_deleted = FALSE
+       JOIN campus_course_sections cs ON cs.id = ses.campus_course_section_id
+       JOIN campus_course_offerings cco ON cco.id = cs.campus_course_offering_id
+       JOIN campuses c ON c.id = cco.campus_id
+       LEFT JOIN institution_courses ic ON ic.id = cco.course_id
+       WHERE ${where.join(' AND ')}
+       GROUP BY ${groupedColumns}
+     ) t`,
+    baseParams
+  );
+  const total = Number(((countOut.rows[0] as { total?: number } | undefined) || {}).total || 0);
+
+  const rowsParams = [...baseParams, pageSize, offset];
+  const rowsOut = await db.query(
+    `SELECT
+       ${selectColumns},
+       COUNT(*) FILTER (WHERE e.status = 'PRESENT')::int AS present_count,
+       COUNT(*) FILTER (WHERE e.status = 'ABSENT')::int AS absent_count,
+       COUNT(*) FILTER (WHERE e.status = 'LEAVE')::int AS leave_count,
+       COUNT(*) FILTER (WHERE e.status = 'LATE')::int AS late_count,
+       COUNT(*) FILTER (WHERE e.status = 'HALF_DAY')::int AS half_day_count,
+       COUNT(e.id)::int AS total_marked
+     FROM attendance_sessions ses
+     JOIN attendance_entries e ON e.session_id = ses.id AND e.is_active = TRUE
+     JOIN students st ON st.id = e.student_id AND st.soft_deleted = FALSE
+     JOIN campus_course_sections cs ON cs.id = ses.campus_course_section_id
+     JOIN campus_course_offerings cco ON cco.id = cs.campus_course_offering_id
+     JOIN campuses c ON c.id = cco.campus_id
+     LEFT JOIN institution_courses ic ON ic.id = cco.course_id
+     WHERE ${where.join(' AND ')}
+     GROUP BY ${groupedColumns}
+     ORDER BY 1 DESC
+     LIMIT $${rowsParams.length - 1} OFFSET $${rowsParams.length}`,
+    rowsParams
+  );
+
+  const rows = (rowsOut.rows as Array<Record<string, unknown>>).map((x) => {
+    const totalMarked = Number(x.total_marked || 0);
+    const effectivePresent = Number(x.present_count || 0) + Number(x.late_count || 0) + Number(x.half_day_count || 0);
+    const attendancePercent = totalMarked > 0 ? Number(((effectivePresent / totalMarked) * 100).toFixed(2)) : 0;
+    return {
+      ...x,
+      attendance_percent: attendancePercent
+    };
+  });
+
+  return {
+    ok: true,
+    institutionId: scoped.institutionId,
+    reportType,
+    fromDate,
+    toDate,
+    page,
+    pageSize,
+    total,
+    totalPages: Math.max(1, Math.ceil(total / pageSize)),
+    rows
   };
 }
 
@@ -1632,6 +2434,515 @@ export async function reviewStudentLeaveRequest(input: {
     leaveRequestId,
     status: targetStatus
   };
+}
+
+export async function listAttendanceCorrectionRequests(input: {
+  token: string;
+  institutionId?: string;
+  campusId?: string;
+  sectionId?: string;
+  status?: string;
+  fromDate?: string;
+  toDate?: string;
+  page?: number;
+  pageSize?: number;
+}): Promise<
+  | {
+      ok: true;
+      canReview: boolean;
+      page: number;
+      pageSize: number;
+      total: number;
+      totalPages: number;
+      rows: Array<Record<string, unknown>>;
+    }
+  | { ok: false; error: string }
+> {
+  const resolved = await resolveTenantAccessFromToken({ token: input.token, targetInstitutionId: input.institutionId });
+  if (!resolved.ok) return resolved;
+  if (!canView(resolved.access)) return { ok: false, error: 'Not allowed to view attendance corrections' };
+
+  const scoped = resolveInstitutionScope(resolved.access, input.institutionId);
+  if (!scoped.ok) return scoped;
+
+  const campusId = cleanText(input.campusId);
+  const sectionId = cleanText(input.sectionId);
+  const status = cleanText(input.status).toUpperCase();
+  const fromDate = normalizeOptionalDate(input.fromDate);
+  const toDate = normalizeOptionalDate(input.toDate);
+  const page = normalizePage(input.page);
+  const pageSize = normalizePageSize(input.pageSize);
+
+  const where: string[] = ['r.institution_id = $1::uuid', 'r.is_active = TRUE'];
+  const params: unknown[] = [scoped.institutionId];
+
+  if (campusId) {
+    params.push(campusId);
+    where.push(`r.campus_id = $${params.length}::uuid`);
+  }
+  if (sectionId) {
+    params.push(sectionId);
+    where.push(`r.campus_course_section_id = $${params.length}::uuid`);
+  }
+  if (status && ['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED'].includes(status)) {
+    params.push(status);
+    where.push(`r.status = $${params.length}`);
+  }
+  if (fromDate) {
+    params.push(fromDate);
+    where.push(`r.attendance_date >= $${params.length}::date`);
+  }
+  if (toDate) {
+    params.push(toDate);
+    where.push(`r.attendance_date <= $${params.length}::date`);
+  }
+
+  if (!resolved.access.isCompanyRole && !resolved.access.isInstitutionAdminRole && !canManage(resolved.access)) {
+    const ownStaffId = await resolveOwnStaffId({
+      accountId: resolved.access.accountId,
+      institutionId: scoped.institutionId
+    });
+    if (ownStaffId) {
+      params.push(ownStaffId);
+      where.push(
+        `(r.requested_by_account_id = $${params.length - 0}::uuid
+          OR EXISTS (
+            SELECT 1
+            FROM class_section_staff_assignments a
+            JOIN software_class_assignment_roles sr ON sr.id = a.software_role_id
+            WHERE a.institution_id = r.institution_id
+              AND a.campus_course_section_id = r.campus_course_section_id
+              AND a.staff_id = $${params.length}::uuid
+              AND a.is_active = TRUE
+              AND sr.is_active = TRUE
+          ))`
+      );
+    } else {
+      params.push(resolved.access.accountId);
+      where.push(`r.requested_by_account_id = $${params.length}::uuid`);
+    }
+  }
+
+  const countOut = await db.query(
+    `SELECT COUNT(*)::int AS total
+     FROM attendance_correction_requests r
+     WHERE ${where.join(' AND ')}`,
+    params
+  );
+  const total = Number(((countOut.rows[0] as { total?: number } | undefined) || {}).total || 0);
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const safePage = Math.min(page, totalPages);
+
+  params.push(pageSize);
+  params.push((safePage - 1) * pageSize);
+
+  const rowsOut = await db.query(
+    `SELECT
+       r.id::text AS correction_request_id,
+       r.campus_id::text AS campus_id,
+       c.name AS campus_name,
+       r.campus_course_section_id::text AS section_id,
+       cs.section_name,
+       r.session_id::text AS session_id,
+       r.student_id::text AS student_id,
+       s.full_name AS student_name,
+       COALESCE(s.admission_number, s.student_unique_id, '') AS student_ref,
+       r.attendance_date::text AS attendance_date,
+       r.period_no,
+       r.old_status,
+       r.requested_status,
+       r.reason,
+       r.status,
+       requester.mobile AS requested_by_mobile,
+       reviewer.mobile AS reviewed_by_mobile,
+       r.review_notes,
+       r.reviewed_at::text AS reviewed_at,
+       r.created_at::text AS created_at
+     FROM attendance_correction_requests r
+     JOIN students s ON s.id = r.student_id
+     LEFT JOIN campuses c ON c.id = r.campus_id
+     LEFT JOIN campus_course_sections cs ON cs.id = r.campus_course_section_id
+     LEFT JOIN auth_accounts requester ON requester.id = r.requested_by_account_id
+     LEFT JOIN auth_accounts reviewer ON reviewer.id = r.reviewed_by_account_id
+     WHERE ${where.join(' AND ')}
+     ORDER BY r.created_at DESC
+     LIMIT $${params.length - 1}
+     OFFSET $${params.length}`,
+    params
+  );
+
+  return {
+    ok: true,
+    canReview: canManage(resolved.access) || resolved.access.isInstitutionAdminRole,
+    page: safePage,
+    pageSize,
+    total,
+    totalPages,
+    rows: rowsOut.rows as Array<Record<string, unknown>>
+  };
+}
+
+export async function requestAttendanceCorrection(input: {
+  token: string;
+  institutionId?: string;
+  sectionId: string;
+  studentId: string;
+  attendanceDate: string;
+  periodNo?: number;
+  requestedStatus: 'PRESENT' | 'ABSENT' | 'LATE' | 'LEAVE' | 'HALF_DAY';
+  reason: string;
+}): Promise<{ ok: true; correctionRequestId: string } | { ok: false; error: string }> {
+  const resolved = await resolveTenantAccessFromToken({ token: input.token, targetInstitutionId: input.institutionId });
+  if (!resolved.ok) return resolved;
+  if (!canView(resolved.access)) return { ok: false, error: 'Not allowed to request attendance correction' };
+
+  const scoped = resolveInstitutionScope(resolved.access, input.institutionId);
+  if (!scoped.ok) return scoped;
+
+  const sectionScope = await resolveSectionScope({
+    institutionId: scoped.institutionId,
+    campusCourseSectionId: input.sectionId
+  });
+  if (!sectionScope.ok) return sectionScope;
+
+  const attendanceDate = normalizeDate(input.attendanceDate);
+  if (!attendanceDate) return { ok: false, error: 'Valid attendanceDate is required' };
+  const requestedStatus = cleanText(input.requestedStatus).toUpperCase();
+  if (!['PRESENT', 'ABSENT', 'LATE', 'LEAVE', 'HALF_DAY'].includes(requestedStatus)) {
+    return { ok: false, error: 'requestedStatus is invalid' };
+  }
+  const reason = cleanText(input.reason);
+  if (!reason || reason.length < 5) return { ok: false, error: 'Reason is required (min 5 chars)' };
+  const periodNo = normalizePeriodNo(input.periodNo);
+  const studentId = cleanText(input.studentId);
+  if (!studentId) return { ok: false, error: 'studentId is required' };
+
+  const permission = await resolveManageMarkPermission({
+    access: resolved.access,
+    institutionId: scoped.institutionId,
+    sectionId: sectionScope.row.sectionId
+  });
+  if (!permission.ok && !resolved.access.isInstitutionAdminRole && !resolved.access.isCompanyRole) {
+    return { ok: false, error: 'Not allowed to request correction for this section' };
+  }
+
+  const studentOut = await db.query(
+    `SELECT 1
+     FROM student_academic_details sad
+     JOIN students s ON s.id = sad.student_id
+     WHERE sad.institution_id = $1::uuid
+       AND sad.campus_course_section_id = $2::uuid
+       AND sad.student_id = $3::uuid
+       AND sad.is_active = TRUE
+       AND s.soft_deleted = FALSE
+     LIMIT 1`,
+    [scoped.institutionId, sectionScope.row.sectionId, studentId]
+  );
+  if (!studentOut.rowCount) return { ok: false, error: 'Student is not mapped to selected section' };
+
+  const entryOut = await db.query(
+    `SELECT
+       ses.id::text AS session_id,
+       e.status AS old_status
+     FROM attendance_sessions ses
+     LEFT JOIN attendance_entries e
+       ON e.session_id = ses.id
+      AND e.student_id = $4::uuid
+      AND e.is_active = TRUE
+     WHERE ses.institution_id = $1::uuid
+       AND ses.campus_course_section_id = $2::uuid
+       AND ses.attendance_date = $3::date
+       AND ses.period_no = $5
+       AND ses.is_active = TRUE
+     LIMIT 1`,
+    [scoped.institutionId, sectionScope.row.sectionId, attendanceDate, studentId, periodNo]
+  );
+
+  const row = (entryOut.rows[0] as Record<string, unknown> | undefined) || null;
+  const sessionId = row ? cleanText(row.session_id) : '';
+  const oldStatus = row ? cleanText(row.old_status).toUpperCase() : 'NOT_MARKED';
+  if (oldStatus === requestedStatus) return { ok: false, error: 'Requested status is same as current status' };
+
+  const out = await db.query(
+    `INSERT INTO attendance_correction_requests
+      (
+        institution_id,
+        campus_id,
+        campus_course_section_id,
+        session_id,
+        student_id,
+        attendance_date,
+        period_no,
+        old_status,
+        requested_status,
+        reason,
+        status,
+        requested_by_account_id,
+        requested_by_profile_id,
+        is_active,
+        created_by,
+        updated_by,
+        created_at,
+        updated_at
+      )
+     VALUES
+      (
+        $1::uuid,
+        NULLIF($2, '')::uuid,
+        $3::uuid,
+        NULLIF($4, '')::uuid,
+        $5::uuid,
+        $6::date,
+        $7,
+        $8,
+        $9,
+        $10,
+        'PENDING',
+        $11::uuid,
+        $12::uuid,
+        TRUE,
+        $11::uuid,
+        $11::uuid,
+        NOW(),
+        NOW()
+      )
+     RETURNING id::text AS correction_request_id`,
+    [
+      scoped.institutionId,
+      sectionScope.row.campusId,
+      sectionScope.row.sectionId,
+      sessionId || '',
+      studentId,
+      attendanceDate,
+      periodNo,
+      oldStatus || 'NOT_MARKED',
+      requestedStatus,
+      reason,
+      resolved.access.accountId,
+      resolved.access.profileId
+    ]
+  );
+
+  const correctionRequestId = cleanText(((out.rows[0] as { correction_request_id?: string } | undefined) || {}).correction_request_id);
+  if (!correctionRequestId) return { ok: false, error: 'Unable to create correction request' };
+
+  await writeAudit({
+    institutionId: scoped.institutionId,
+    campusId: sectionScope.row.campusId,
+    actorAccountId: resolved.access.accountId,
+    actorProfileId: resolved.access.profileId,
+    actionCode: 'ATTENDANCE_CORRECTION_REQUEST_CREATE',
+    entityType: 'ATTENDANCE_CORRECTION_REQUEST',
+    entityId: correctionRequestId,
+    payload: {
+      sectionId: sectionScope.row.sectionId,
+      studentId,
+      attendanceDate,
+      periodNo,
+      oldStatus,
+      requestedStatus
+    }
+  });
+
+  return { ok: true, correctionRequestId };
+}
+
+export async function reviewAttendanceCorrection(input: {
+  token: string;
+  institutionId?: string;
+  correctionRequestId: string;
+  decision: 'APPROVE' | 'REJECT' | 'CANCEL';
+  note?: string;
+}): Promise<{ ok: true; correctionRequestId: string; status: string } | { ok: false; error: string }> {
+  const resolved = await resolveTenantAccessFromToken({ token: input.token, targetInstitutionId: input.institutionId });
+  if (!resolved.ok) return resolved;
+
+  const scoped = resolveInstitutionScope(resolved.access, input.institutionId);
+  if (!scoped.ok) return scoped;
+  if (!(canManage(resolved.access) || resolved.access.isInstitutionAdminRole || resolved.access.isCompanyRole)) {
+    return { ok: false, error: 'Not allowed to review attendance corrections' };
+  }
+
+  const correctionRequestId = cleanText(input.correctionRequestId);
+  if (!correctionRequestId) return { ok: false, error: 'correctionRequestId is required' };
+
+  const currentOut = await db.query(
+    `SELECT
+       r.id::text AS correction_request_id,
+       r.campus_id::text AS campus_id,
+       r.campus_course_section_id::text AS section_id,
+       r.session_id::text AS session_id,
+       r.student_id::text AS student_id,
+       r.attendance_date::text AS attendance_date,
+       r.period_no,
+       r.old_status,
+       r.requested_status,
+       r.status,
+       ses.id::text AS existing_session_id
+     FROM attendance_correction_requests r
+     LEFT JOIN attendance_sessions ses
+       ON ses.institution_id = r.institution_id
+      AND ses.campus_course_section_id = r.campus_course_section_id
+      AND ses.attendance_date = r.attendance_date
+      AND ses.period_no = r.period_no
+      AND ses.is_active = TRUE
+     WHERE r.id = $1::uuid
+       AND r.institution_id = $2::uuid
+       AND r.is_active = TRUE
+     LIMIT 1`,
+    [correctionRequestId, scoped.institutionId]
+  );
+  if (!currentOut.rowCount) return { ok: false, error: 'Correction request not found' };
+  const row = currentOut.rows[0] as Record<string, unknown>;
+  const currentStatus = cleanText(row.status).toUpperCase();
+  if (currentStatus !== 'PENDING' && input.decision !== 'CANCEL') {
+    return { ok: false, error: 'Only pending requests can be reviewed' };
+  }
+
+  let targetStatus = 'PENDING';
+  if (input.decision === 'APPROVE') targetStatus = 'APPROVED';
+  if (input.decision === 'REJECT') targetStatus = 'REJECTED';
+  if (input.decision === 'CANCEL') targetStatus = 'CANCELLED';
+
+  let sessionId = cleanText(row.existing_session_id) || cleanText(row.session_id);
+  const sectionId = cleanText(row.section_id);
+  const attendanceDate = cleanText(row.attendance_date);
+  const periodNo = Number(row.period_no || 1);
+  const studentId = cleanText(row.student_id);
+  const requestedStatus = cleanText(row.requested_status).toUpperCase();
+
+  if (targetStatus === 'APPROVED') {
+    if (!sessionId) {
+      const sessionOut = await db.query(
+        `INSERT INTO attendance_sessions
+          (
+            institution_id,
+            campus_id,
+            academic_year_id,
+            campus_course_section_id,
+            attendance_date,
+            period_no,
+            taken_by_staff_id,
+            taken_by_account_id,
+            status,
+            notes,
+            is_active,
+            created_by,
+            updated_by,
+            created_at,
+            updated_at
+          )
+         VALUES
+          (
+            $1::uuid,
+            NULLIF($2, '')::uuid,
+            NULL,
+            $3::uuid,
+            $4::date,
+            $5,
+            NULL,
+            $6::uuid,
+            'SUBMITTED',
+            'Auto-created from correction approval',
+            TRUE,
+            $6::uuid,
+            $6::uuid,
+            NOW(),
+            NOW()
+          )
+         RETURNING id::text AS session_id`,
+        [scoped.institutionId, cleanText(row.campus_id), sectionId, attendanceDate, periodNo, resolved.access.accountId]
+      );
+      sessionId = cleanText(((sessionOut.rows[0] as { session_id?: string } | undefined) || {}).session_id);
+    }
+
+    await db.query(
+      `INSERT INTO attendance_entries
+        (
+          session_id,
+          institution_id,
+          student_id,
+          status,
+          remarks,
+          marked_by_account_id,
+          marked_at,
+          is_active,
+          created_by,
+          updated_by,
+          created_at,
+          updated_at
+        )
+       VALUES
+        (
+          $1::uuid,
+          $2::uuid,
+          $3::uuid,
+          $4,
+          NULLIF($5, ''),
+          $6::uuid,
+          NOW(),
+          TRUE,
+          $6::uuid,
+          $6::uuid,
+          NOW(),
+          NOW()
+        )
+       ON CONFLICT (session_id, student_id)
+       DO UPDATE SET
+         status = EXCLUDED.status,
+         remarks = EXCLUDED.remarks,
+         marked_by_account_id = EXCLUDED.marked_by_account_id,
+         marked_at = NOW(),
+         updated_by = EXCLUDED.updated_by,
+         updated_at = NOW(),
+         is_active = TRUE`,
+      [
+        sessionId,
+        scoped.institutionId,
+        studentId,
+        requestedStatus,
+        `Correction approved${cleanText(input.note) ? `: ${cleanText(input.note)}` : ''}`,
+        resolved.access.accountId
+      ]
+    );
+    if (sessionId) await recalcSessionSummary(sessionId);
+  }
+
+  await db.query(
+    `UPDATE attendance_correction_requests
+     SET
+       status = $1,
+       reviewed_by_account_id = $2::uuid,
+       reviewed_at = NOW(),
+       review_notes = NULLIF($3, ''),
+       session_id = COALESCE(NULLIF($4, '')::uuid, session_id),
+       updated_by = $2::uuid,
+       updated_at = NOW()
+     WHERE id = $5::uuid
+       AND institution_id = $6::uuid`,
+    [targetStatus, resolved.access.accountId, cleanText(input.note), sessionId || '', correctionRequestId, scoped.institutionId]
+  );
+
+  await writeAudit({
+    institutionId: scoped.institutionId,
+    campusId: cleanText(row.campus_id) || null,
+    actorAccountId: resolved.access.accountId,
+    actorProfileId: resolved.access.profileId,
+    actionCode: 'ATTENDANCE_CORRECTION_REQUEST_REVIEW',
+    entityType: 'ATTENDANCE_CORRECTION_REQUEST',
+    entityId: correctionRequestId,
+    payload: {
+      decision: input.decision,
+      status: targetStatus,
+      sectionId,
+      studentId,
+      attendanceDate,
+      periodNo,
+      requestedStatus
+    }
+  });
+
+  return { ok: true, correctionRequestId, status: targetStatus };
 }
 
 export async function getWardAttendanceSummary(input: {
