@@ -1,23 +1,41 @@
-# Attendance Module — Workflow Summary
+# Attendance Module Workflows
 
-## 1) Teacher marking flow
+## 1. Teacher Marking Flow
 1. Select institution/campus/course/section/date.
 2. Load students.
-3. Mark statuses (single/bulk/gesture depending on view).
-4. Save attendance session.
+3. System resolves effective attendance policy.
+4. UI adapts to policy and device view.
+5. Teacher marks statuses using single/bulk/gesture mode.
+6. Save attendance session.
+7. Notifications may trigger based on policy.
 
-## 2) Admin review flow
+## 2. Admin Review Flow
 1. Open attendance review matrix.
-2. Select month + section context.
-3. Modify exceptional cells.
-4. Save updates and audit corrections.
+2. Select month and section scope.
+3. Review session history and exceptional cells.
+4. Modify allowed entries or raise correction workflow.
+5. Save updates.
+6. Audit changes recorded.
 
-## 3) Compliance flow
-1. Select period and scope.
-2. Load compliance stats by teacher/section.
-3. Review expected vs marked.
+## 3. Compliance Flow
+1. Select scope and period/date range.
+2. Load expected vs actual marking summary.
+3. Review missing attendance and late marking.
+4. Drill into teacher/section level.
 
-## 4) Leave + correction flow
-1. Submit leave/correction request.
-2. Approver reviews in corrections/approval surfaces.
-3. Approved state reflected in attendance review data.
+## 4. Leave Flow
+1. Parent/student submits leave request.
+2. Approver reviews request.
+3. Approver approves/rejects.
+4. Approved leave is reflected in attendance review and summary views.
+
+## 5. Correction Flow
+1. User submits correction request.
+2. Approver reviews old/new values and reason.
+3. Decision is recorded.
+4. Approved correction updates review data and audit logs.
+
+## 6. Parent Review Flow
+1. Parent opens ward attendance screen.
+2. Selects ward if multiple.
+3. Views summary, trend, leave history, and class-average comparison.

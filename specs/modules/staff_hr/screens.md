@@ -1,18 +1,326 @@
-# Staff & HR Module — Screens
+# Staff HR Screens
 
-## Implemented screens
-- `staff_settings.html`
-- `hr_settings.html`
-- `salary_settings.html`
-- `payroll_processing.html`
-- `workflow_approvals.html`
-- `leave_policy.html`
-- `employee_salary.html` (legacy page still present)
+## Screen 1: staff_dashboard.html
 
-## Current UX
-- Staff list supports table/gallery view.
-- Add/edit staff uses tabbed modal workflow.
-- HR validation/settings and leave policy baseline screens are available.
+Purpose:
+HR and workforce summary.
 
-## Gaps / next
-- Some payroll/approval flows need deeper end-to-end completion.
+Widgets:
+- total active staff
+- teaching vs non-teaching
+- vacancies open
+- interviews pending
+- leave pending approval
+- payroll pending / last run summary
+- tax proof pending verification
+- appraisal cycle progress
+- resignations / transfers in progress
+
+---
+
+## Screen 2: staff_list.html
+
+Purpose:
+View and search staff records.
+
+Columns:
+- employee code
+- photo
+- name
+- designation
+- department
+- campus
+- category
+- employment type
+- status
+
+Filters:
+- campus
+- department
+- designation
+- category
+- teaching/non-teaching
+- active/inactive
+- payroll enabled
+- contract/permanent
+
+Actions:
+- create staff
+- view profile
+- edit
+- open payroll
+- open appraisal
+- open tax profile
+- transfer
+- terminate
+
+---
+
+## Screen 3: staff_create_edit.html
+
+Purpose:
+Create or update staff profile.
+
+Sections:
+1. Basic profile
+2. Employment details
+3. Campus/department/designation
+4. Qualifications
+5. Contact and address
+6. Sensitive/government IDs
+7. Documents
+8. Payroll settings summary
+9. Tax setup summary
+
+Fields include:
+- employee code
+- name
+- gender
+- date of birth
+- contact details
+- department
+- designation
+- employment type
+- joining date
+- reporting manager
+- teaching / non-teaching
+- campus assignment
+- qualification
+- photo
+
+---
+
+## Screen 4: vacancy_management.html
+
+Purpose:
+Manage open vacancies.
+
+Functions:
+- create vacancy
+- define role/designation
+- define campus and department
+- publish/close vacancy
+- track applicants
+
+---
+
+## Screen 5: interview_selection.html
+
+Purpose:
+Manage interview rounds and selection.
+
+Functions:
+- shortlist candidates
+- schedule interview
+- record feedback
+- mark selected/rejected/on-hold
+- convert selected candidate to staff onboarding
+
+---
+
+## Screen 6: staff_documents.html
+
+Purpose:
+Manage staff compliance and verification documents.
+
+Examples:
+- Aadhaar
+- PAN
+- appointment letter
+- qualification certificates
+- police verification
+- medical fitness
+- contract documents
+
+Functions:
+- upload
+- verify
+- reject
+- replace
+- expiry tracking
+
+---
+
+## Screen 7: staff_leave.html
+
+Purpose:
+Leave balances, requests, approvals.
+
+Functions:
+- self request leave
+- HR/admin approval
+- leave policy linkage
+- leave balance display
+- leave history
+
+---
+
+## Screen 8: payroll_configuration.html
+
+Purpose:
+Institution-level payroll configuration.
+
+Functions:
+- define salary component catalog
+- define default salary structure templates
+- define schedule/frequency
+- define routing and publishing rules
+- define statutory defaults (PF/ESI/PT/TDS)
+- define old/new regime defaults
+- define tax-proof windows
+- define payslip publication rules
+
+Sections:
+- payroll components
+- payroll schedules
+- tax/statutory settings
+- institution defaults
+- reminder and proof deadlines
+
+---
+
+## Screen 9: staff_payroll_profile.html
+
+Purpose:
+Per-person payroll setup and override.
+
+Functions:
+- enable payroll for staff
+- assign salary structure
+- override base salary/components
+- override tax applicability
+- set PF/ESI/PT/TDS specifics
+- hold salary if needed
+- manage bank details
+- salary history
+
+---
+
+## Screen 10: payroll_processing.html
+
+Purpose:
+Run payroll.
+
+Functions:
+- payroll preview
+- run payroll
+- recompute selected staff
+- lock/unlock run
+- publish payslips
+- retry failed items
+- review run errors
+
+Views:
+- payroll run summary
+- per employee item list
+- variance view
+
+---
+
+## Screen 11: payslip_center.html
+
+Purpose:
+View/publish/download payslips.
+
+Functions:
+- self-view payslip
+- admin all-view
+- bulk download
+- bulk publish
+- publish audit
+
+---
+
+## Screen 12: tax_profile.html
+
+Purpose:
+Manage staff tax regime and declarations.
+
+Functions:
+- select tax regime (old/new)
+- view financial year profile
+- edit declarations
+- upload proofs
+- view proof verification status
+- view TDS summary
+
+Sections:
+- selected regime
+- declaration summary
+- proof checklist
+- verification notes
+- FY status
+
+---
+
+## Screen 13: tax_proof_review.html
+
+Purpose:
+HR/Finance verifies submitted tax proofs.
+
+Functions:
+- review proof by employee
+- approve/reject proof
+- enter verified amount
+- add review comments
+- track pending items
+- lock verification after cutoff
+
+---
+
+## Screen 14: appraisal_cycles.html
+
+Purpose:
+Manage appraisal periods.
+
+Functions:
+- create cycle
+- define participants
+- assign templates
+- set rating workflow
+- set due dates
+
+---
+
+## Screen 15: appraisal_review.html
+
+Purpose:
+Record and review appraisals.
+
+Functions:
+- self review
+- manager review
+- final reviewer decision
+- rating
+- comments
+- increment recommendation
+- promotion recommendation
+
+---
+
+## Screen 16: salary_advance_loan.html
+
+Purpose:
+Manage salary advances and staff loans.
+
+Functions:
+- request
+- approve/reject
+- define repayment schedule
+- payroll deduction linkage
+- balance tracking
+
+---
+
+## Screen 17: transfer_termination.html
+
+Purpose:
+Manage transfer, resignation, and termination.
+
+Functions:
+- initiate transfer
+- approve/reject transfer
+- resignation recording
+- termination recording
+- final settlement trigger
+- exit documentation

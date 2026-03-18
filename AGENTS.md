@@ -1,119 +1,122 @@
 # AGENTS.md
 Guidelines for AI agents (Codex) working in this repository.
 
-This repository implements a **multi-tenant AI-powered Education OS** supporting:
+This repository implements **Gurukul Genius**, a scalable multi-tenant Education OS.
+
+The platform supports:
 
 - Schools
 - Colleges
 - Universities
-- Training Institutes
+- Training institutes
 
-The system is designed for **lakhs of users**, **offline-first mobile support**, and **multi-region scaling**.
+The system must scale to **lakhs of users** while remaining **low-cost, secure, and modular**.
 
-AI agents must follow the architecture and constraints defined here.
-
----
-
-# 1 Product Overview
-
-Product Name: Gurukul Genius
-
-Platform capabilities:
-
-- Student lifecycle management
-- Academic management
-- Attendance
-- Fees and accounting
-- HR and payroll
-- Transport
-- Library
-- Hostel
-- LMS
-- Communication system
-- AI tutor
-- Leadership analytics dashboards
+Agents must follow the architecture and conventions defined here.
 
 ---
 
-# 2 Architecture Principles
+# 1 Product Philosophy
 
-The system follows:
+This system must feel like a **modern product**, not legacy ERP.
 
-Central Authentication Gateway  
-Multi-tenant Architecture  
-Region based server clusters  
-Offline-first mobile apps  
+Key design goals:
 
-Architecture flow:
+- fast workflows
+- minimal clicks
+- mobile-first usability
+- clear dashboards
+- responsive UI
+- scalable backend
+- strict tenant isolation
+- role-driven access
+
+Focus on **usability and clarity** over unnecessary complexity.
+
+---
+
+# 2 Architecture Overview
+
+The platform uses **centralized authentication with regional routing**.
+
+System flow:
 
 User Device
 → Global Gateway
-→ Auth Service
+→ Authentication Service
 → Tenant Resolver
-→ Regional API
+→ Regional API Server
 → Domain Services
-→ Database
+→ Database Cluster
 
-Agents must NOT bypass this routing model.
+All users must authenticate through the central authentication system.
+
+Agents must **not bypass this routing model**.
 
 ---
 
-# 3 Multi-Tenant Rules
+# 3 Multi-Tenant Architecture Rules
 
-This is a strict multi-tenant system.
+This system is strictly **multi-tenant**.
 
-All tenant-owned records MUST include:
+All tenant data must include:
+
+
 institution_id
 campus_id (if applicable)
+
 
 Rules:
 
 - All queries must filter by institution_id
-- Data must never leak between institutions
+- No cross-institution data leakage
 - Company-level roles may access multiple institutions
-- Institution-level roles cannot cross institutions
+- Institution-level roles must remain scoped
 
-Never hardcode institution values.
+Never hardcode institution identifiers.
 
 ---
 
 # 4 Role Based Access Control
 
-RBAC is enforced at API layer.
+RBAC must be enforced at the **API level**.
 
-Roles include:
+Role families:
 
-Company Roles
+### Company Roles
+
 - COMPANY_CEO
 - COMPANY_ASSOCIATE
 
-Institution Roles
-- CHAIRMAN_FOUNDER
+### Institution Leadership
+
+- CHAIRMAN
 - SUPER_ADMIN
 - CAMPUS_ADMIN
 - PRINCIPAL
+- VICE_PRINCIPAL
 
-Academic Roles
+### Academic Roles
+
 - TEACHER
 - STUDENT
 - PARENT
 
-Operations Roles
+### Operations Roles
+
 - HR_ADMIN
 - LIBRARIAN
 - SECURITY
 - DRIVER
 - HOSTEL_WARDEN
 - STORE_MANAGER
-- ATTENDANT
-- FEE_COLLECTOR
-- FRONT_DESK
+- HEALTH_OFFICER
 
-Agents must ensure:
+Agents must enforce:
 
 - UI visibility rules
 - API permission checks
-- audit logs for sensitive actions
+- audit logging for sensitive operations
 
 ---
 
@@ -123,34 +126,47 @@ Sensitive data includes:
 
 - Aadhaar
 - PAN
-- phone numbers
 - personal addresses
-- payroll data
+- phone numbers
+- payroll details
 
-Rules:
+Security rules:
 
-- Encrypt sensitive data
-- Mask sensitive fields in UI
-- Never send government IDs via notification channels
-- Always log changes/access to sensitive records
+- encrypt sensitive fields
+- mask sensitive data in UI
+- restrict access by role
+- audit all sensitive data modifications
+
+Sensitive identifiers must never be exposed through notifications.
 
 ---
 
 # 6 Coding Standards
 
-Backend
+Backend stack:
 
 - Node.js
 - TypeScript
 - PostgreSQL
 
-Rules:
+Structure:
 
-- Controllers must remain thin
-- Business logic belongs in services
-- Database queries go through repositories
-- All APIs must validate input
-- Use migrations for schema changes
+
+/src
+/modules
+/controllers
+/services
+/repositories
+/routes
+
+
+Guidelines:
+
+- controllers must remain thin
+- business logic must be inside services
+- database queries must go through repositories
+- input validation required for all APIs
+- migrations required for schema changes
 
 ---
 
@@ -158,169 +174,178 @@ Rules:
 
 UI must follow the platform design system.
 
-Design principles:
+Principles:
 
 - clean
-- modern
 - minimal
 - responsive
+- accessible
 
 Device expectations:
 
-Desktop
-- data dense
-- tables and dashboards
+### Desktop
 
-Tablet
-- gallery layouts
+- dense data layout
+- dashboards
+- tables
 
-Mobile
-- focused workflows
-- vertical layouts
+### Tablet
+
+- gallery layout
+
+### Mobile
+
+- simplified workflows
 - large action buttons
+- vertical navigation
 
-Attendance UI must support:
-
-- table view
-- gallery view
-- focus carousel view
+Important modules like **attendance must support multiple UI modes**.
 
 ---
 
-# 8 Offline First Mobile Behavior
+# 8 Offline First Design
 
-Mobile apps must support offline mode.
+Mobile clients must support **offline workflows** where possible.
 
-Offline supported flows include:
+Offline support required for:
 
 - attendance marking
-- homework posting
-- message drafts
+- homework drafting
 - student lookup
+- message drafts
 
-Offline data must sync automatically once network returns.
+Offline actions must sync automatically when connectivity returns.
 
-Conflicts must follow defined merge policies.
+Conflicts must follow defined merge rules.
 
 ---
 
 # 9 Notification System
 
-Notifications use queue architecture.
+Notifications are event-driven.
 
-Channels:
+Channels supported:
 
-- in-app
+- in-app notifications
 - push notifications
 - email
 - SMS
-- official WhatsApp
+- official WhatsApp integration
 
 Rules:
 
-- queue-based delivery
-- retry logic
-- fallback channels
+- delivery must use queues
+- retry logic required
+- fallback channels allowed
 - respect user notification preferences
 
 ---
 
-# 10 Performance Requirements
+# 10 Performance Targets
 
 System must support large scale.
 
-Targets:
+Performance goals:
 
 - API P95 < 2 seconds
-- Attendance marking < 500ms perceived response
-- Dashboard loads via cached summaries
+- attendance marking < 500ms perceived UI response
+- dashboards should use cached summary data
 
-Avoid heavy joins in real-time APIs.
+Avoid expensive real-time queries.
 
 ---
 
-# 11 Implementation Workflow for Codex
+# 11 Observability
 
-Before implementing any feature:
+All modules must support observability.
+
+Required:
+
+- audit logs
+- metrics
+- error monitoring
+- queue monitoring
+- health checks
+
+---
+
+# 12 Module Documentation
+
+Each module must exist under:
+
+
+specs/modules/<module_name>/
+
+
+Each module must contain:
+
+
+overview.md
+roles_permissions.md
+screens.md
+workflows.md
+data_model.md
+api_contracts.md
+ui_behavior.md
+reports.md
+acceptance_criteria.md
+
+
+Agents must read module documents before implementing.
+
+---
+
+# 13 Implementation Workflow
+
+Before implementing a module, agents must:
 
 1. Read architecture documents
-2. Read feature specification
-3. Generate implementation plan
+2. Read module documentation
+3. Produce implementation plan
 4. Define database schema
-5. Define API endpoints
+5. Define APIs
 6. Define UI screens
 7. Implement backend
 8. Implement frontend
 9. Add tests
-10. Validate RBAC and multi-tenant rules
-
----
-
-# 12 Mandatory Checks Before Code Is Accepted
-
-For any module:
-
-- tenant filtering enforced
-- RBAC checks implemented
-- audit logging added
-- API validation implemented
-- mobile view considered
-- offline behavior evaluated
-
----
-
-# 13 Design Philosophy
-
-The system must feel like a **modern platform**, not legacy ERP.
-
-Focus on:
-
-- fast workflows
-- minimal clicks
-- clear dashboards
-- elegant animations
-- intuitive mobile usage
-
-User productivity is the priority.
+10. Verify RBAC and multi-tenant rules
 
 ---
 
 # 14 AI Features
 
-The platform includes AI capabilities.
+The platform includes AI functionality:
 
 Examples:
 
 - personalized AI tutor
-- academic risk detection
+- academic performance prediction
 - attendance trend analysis
 - automated report comments
-- parent guidance suggestions
+- parent guidance insights
 
-Agents should design systems that allow future AI expansion.
+Agents should design extensible systems to support future AI expansion.
 
 ---
 
 # 15 Repository Conventions
 
-Features are stored under:
-features/
-attendance/
-fees/
-timetable/
-communication/
+Modules live under:
 
-Each feature folder contains:
 
-- scope
-- screens
-- workflows
-- data model
-- APIs
-- acceptance criteria
+specs/modules/
 
-Agents must read feature documents before implementing.
 
----
+Examples:
 
-# End of AGENTS.md
+
+attendance
+students
+fees
+academics
+communication
+transport
+staff_hr
+
+
+Agents must **not invent new modules without documentation**.

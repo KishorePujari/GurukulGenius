@@ -1279,17 +1279,7 @@ export async function getAttendanceCompliance(input) {
            OR s.updated_by IS NOT NULL
          )
          AND ($2::uuid IS NULL OR s.campus_id = $2::uuid)
-       GROUP BY
-         COALESCE(
-           s.taken_by_staff_id::text,
-           sm.id::text,
-           CASE
-             WHEN COALESCE(s.taken_by_account_id, s.created_by, s.updated_by) IS NULL THEN 'unmapped'
-             ELSE ('acct:' || COALESCE(s.taken_by_account_id, s.created_by, s.updated_by)::text)
-           END
-         ),
-         COALESCE(sm.full_name, ap.display_name, aa.mobile, 'Unmapped Marker'),
-         COALESCE(NULLIF(sm.employee_code, ''), aa.mobile, LEFT(COALESCE(s.taken_by_account_id::text, s.created_by::text, s.updated_by::text, ''), 8))
+       GROUP BY 1, 2, 3
      ),
      actual AS (
        SELECT

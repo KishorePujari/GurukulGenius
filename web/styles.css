@@ -5131,6 +5131,80 @@ a.pill[aria-disabled='true'] {
   width: 100%;
 }
 
+.mobile-bottom-nav-shell {
+  display: none;
+  position: fixed;
+  left: 50%;
+  bottom: 8px;
+  transform: translateX(-50%);
+  width: calc(100vw - 16px);
+  z-index: 55;
+}
+
+.mobile-bottom-nav {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+  border: 1px solid #d9e6f7;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.96);
+  box-shadow: 0 14px 30px rgba(20, 48, 86, 0.16);
+  padding: 6px;
+}
+
+.mobile-bottom-btn {
+  border: 1px solid #dce8f8;
+  background: transparent;
+  color: #45617a;
+  border-radius: 12px;
+  min-height: 54px;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 4px;
+  padding: 4px 2px;
+  cursor: pointer;
+}
+
+.mobile-bottom-btn .nav-ico {
+  width: 18px;
+  height: 18px;
+  fill: currentColor;
+}
+
+.mobile-bottom-btn span {
+  font-size: 0.66rem;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.mobile-bottom-btn.active {
+  color: #1b4f98;
+  background: #e7f0ff;
+  border-color: #bed4f2;
+  box-shadow: inset 0 -2px 0 0 #1b4f98, 0 6px 16px rgba(27, 79, 152, 0.12);
+}
+
+.dashboard-page[data-theme='dark'] .mobile-bottom-nav {
+  background: rgba(20, 31, 46, 0.94);
+  border-color: #2e4461;
+}
+
+.dashboard-page[data-theme='dark'] .mobile-bottom-btn {
+  color: #a8bdd8;
+  border-color: #2e4461;
+}
+
+.dashboard-page[data-theme='dark'] .mobile-bottom-btn.active {
+  background: rgba(34, 70, 116, 0.85);
+  border-color: #3e618f;
+  color: #e3efff;
+  box-shadow: inset 0 -2px 0 0 #7fb3ff;
+}
+
 .mobile-only {
   display: none;
 }
@@ -5200,6 +5274,7 @@ a.pill[aria-disabled='true'] {
     width: 100vw;
     margin-left: 0;
     padding-top: 78px;
+    padding-bottom: 94px;
   }
   .dash-top-strip {
     left: 0;
@@ -5322,6 +5397,9 @@ a.pill[aria-disabled='true'] {
   }
   .mobile-only {
     display: inline-flex;
+  }
+  .mobile-bottom-nav-shell {
+    display: block;
   }
   .dashboard-bottom-tabs-shell {
     bottom: 8px;

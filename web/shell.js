@@ -57,9 +57,9 @@
         }
       ]
     },
-    { group: 'Overview', items: [{ key: 'dashboard', href: './dashboard.html', label: 'Home', icon: '<path d="M4 11.5 12 5l8 6.5V20a1 1 0 0 1-1 1h-4.8v-5.3a2.2 2.2 0 0 0-4.4 0V21H5a1 1 0 0 1-1-1z"/>' }] },
+    { group: 'Operations', items: [{ key: 'dashboard', href: './dashboard.html', label: 'Home', icon: '<path d="M4 11.5 12 5l8 6.5V20a1 1 0 0 1-1 1h-4.8v-5.3a2.2 2.2 0 0 0-4.4 0V21H5a1 1 0 0 1-1-1z"/>' }] },
     {
-      group: 'Academics',
+      group: 'Operations',
       items: [
         { key: 'students', href: './students.html', label: 'Students', icon: '<path d="M16 13c2 0 3.5-1.6 3.5-3.5S18 6 16 6s-3.5 1.6-3.5 3.5S14 13 16 13zm-8 0c2 0 3.5-1.6 3.5-3.5S10 6 8 6 4.5 7.6 4.5 9.5 6 13 8 13zm0 2c-2.8 0-5 1.7-5 3.8V21h10v-2.2C13 16.7 10.8 15 8 15zm8 0c-.9 0-1.8.2-2.5.5 1.2.8 2 2 2 3.3V21H21v-2.2c0-2.1-2.2-3.8-5-3.8z"/>' },
         {
@@ -69,10 +69,6 @@
           children: [
             { key: 'attendance_take', href: './attendance_take.html', label: 'Take Attendance', icon: '<path d="M9 2h6v2H9zM4 6h16v14H4zm3 3v2h10V9zm0 4v2h6v-2z"/>' },
             { key: 'attendance_review', href: './attendance_review.html', label: 'Attendance Review', icon: '<path d="M4 5h16v3H4zm0 5h16v11H4zm3 2v7h10v-7zm2 2h6v3H9z"/>' },
-            { key: 'attendance_corrections', href: './attendance_corrections.html', label: 'Attendance Corrections', icon: '<path d="M11 4h2v4h-2zm-5.7 3.3 1.4-1.4L9.5 8.7 8.1 10zm11.4 0L15.9 10l-1.4-1.3 2.8-2.8zM4 11h4v2H4zm12 0h4v2h-4zM8.1 16l1.4 1.3-2.8 2.8-1.4-1.4zm7.8 0 2.8 2.7-1.4 1.4-2.8-2.8zM12 9a4 4 0 1 0 0 8 4 4 0 0 0 0-8zm-1 2h2v3h-2zm0 4h2v2h-2z"/>' },
-            { key: 'attendance_policy', href: './attendance_policy.html', label: 'Attendance Policy', icon: '<path d="M12 2a3 3 0 0 1 3 3v1.2a6.8 6.8 0 0 1 1.4.6l.9-.9a2 2 0 1 1 2.8 2.8l-.9.9a6.8 6.8 0 0 1 .6 1.4H21a2 2 0 1 1 0 4h-1.2a6.8 6.8 0 0 1-.6 1.4l.9.9a2 2 0 1 1-2.8 2.8l-.9-.9a6.8 6.8 0 0 1-1.4.6V21a3 3 0 1 1-6 0v-1.2a6.8 6.8 0 0 1-1.4-.6l-.9.9a2 2 0 1 1-2.8-2.8l.9-.9a6.8 6.8 0 0 1-.6-1.4H3a2 2 0 1 1 0-4h1.2a6.8 6.8 0 0 1 .6-1.4l-.9-.9a2 2 0 1 1 2.8-2.8l.9.9a6.8 6.8 0 0 1 1.4-.6V5a3 3 0 0 1 3-3zm0 7a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"/>' },
-            { key: 'attendance_compliance', href: './attendance_compliance.html', label: 'Attendance Compliance', icon: '<path d="M4 19h16v2H4zM6 17V9h2v8zm5 0V5h2v12zm5 0v-6h2v6z"/>' },
-            { key: 'attendance_reports', href: './attendance_reports.html', label: 'Attendance Reports', icon: '<path d="M4 5h16v3H4zm0 5h16v11H4zm3 2v7h2v-7zm4 2v5h2v-5zm4-3v8h2v-8z"/>' },
             { key: 'attendance_leaves', href: './attendance_leaves.html', label: 'Student Leave Requests', icon: '<path d="M12 2 3 7v5c0 5.2 3.4 9.9 9 11 5.6-1.1 9-5.8 9-11V7zm-1 6h2v5h-2zm0 6h2v2h-2z"/>' },
             { key: 'attendance_parent', href: './attendance_parent.html', label: 'Parent Attendance', icon: '<path d="M12 12a5 5 0 1 0-5-5 5 5 0 0 0 5 5zm0 2c-4.3 0-8 2.1-8 4.5V21h16v-2.5c0-2.4-3.7-4.5-8-4.5z"/>' }
           ]
@@ -81,13 +77,13 @@
       ]
     },
     {
-      group: 'Finance',
+      group: 'Operations',
       items: [
         { key: 'fees_collections', href: './fees_collections.html', label: 'Fees', icon: '<path d="M3 7.5A2.5 2.5 0 0 1 5.5 5h13A2.5 2.5 0 0 1 21 7.5v9A2.5 2.5 0 0 1 18.5 19h-13A2.5 2.5 0 0 1 3 16.5zm2.5.5v1h13V8zm0 3v5h13v-5z"/>' }
       ]
     },
     {
-      group: 'HR',
+      group: 'Settings',
       items: [
         { key: 'hr_settings', href: './hr_settings.html', label: 'HR Settings', icon: '<path d="M12 2a2 2 0 0 1 2 2v1.2a7.1 7.1 0 0 1 1.8.8l.9-.9a2 2 0 1 1 2.8 2.8l-.9.9a7.1 7.1 0 0 1 .8 1.8H21a2 2 0 1 1 0 4h-1.2a7.1 7.1 0 0 1-.8 1.8l.9.9a2 2 0 1 1-2.8 2.8l-.9-.9a7.1 7.1 0 0 1-1.8.8V22a2 2 0 1 1-4 0v-1.2a7.1 7.1 0 0 1-1.8-.8l-.9.9a2 2 0 1 1-2.8-2.8l.9-.9a7.1 7.1 0 0 1-.8-1.8H3a2 2 0 1 1 0-4h1.2a7.1 7.1 0 0 1 .8-1.8l-.9-.9a2 2 0 1 1 2.8-2.8l.9.9a7.1 7.1 0 0 1 1.8-.8V4a2 2 0 0 1 2-2zm0 6a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/>' },
         { key: 'staff_settings', href: './staff_settings.html', label: 'Staff Management', icon: '<path d="M16 13c2 0 3.5-1.6 3.5-3.5S18 6 16 6s-3.5 1.6-3.5 3.5S14 13 16 13zm-8 0c2 0 3.5-1.6 3.5-3.5S10 6 8 6 4.5 7.6 4.5 9.5 6 13 8 13zm0 2c-2.8 0-5 1.7-5 3.8V21h10v-2.2C13 16.7 10.8 15 8 15zm8 0c-.9 0-1.8.2-2.5.5 1.2.8 2 2 2 3.3V21H21v-2.2c0-2.1-2.2-3.8-5-3.8z"/>' },
@@ -105,14 +101,15 @@
       ]
     },
     {
-      group: 'Operations',
+      group: 'Insights',
       items: [
-        { key: 'transport', href: './transport.html', label: 'Transport', icon: '<path d="M5 16a2 2 0 0 1-2-2v-3.5A4.5 4.5 0 0 1 7.5 6h6A4.5 4.5 0 0 1 18 10.5V14a2 2 0 0 1-2 2h-1.5v2H9v-2zm1-2h9v-3.5A2.5 2.5 0 0 0 12.5 8h-6A2.5 2.5 0 0 0 4 10.5V14zM7.5 20a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm8 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z"/>' },
-        { key: 'notifications_communication', href: './notifications_communication.html', label: 'Notifications', icon: '<path d="M12 22a2.5 2.5 0 0 0 2.4-2h-4.8A2.5 2.5 0 0 0 12 22zm7-6V11a7 7 0 1 0-14 0v5L3 18v1h18v-1z"/>' }
+        { key: 'attendance_compliance', href: './attendance_compliance.html', label: 'Attendance Compliance', roleClass: 'admin-access-only', icon: '<path d="M4 19h16v2H4zM6 17V9h2v8zm5 0V5h2v12zm5 0v-6h2v6z"/>' },
+        { key: 'attendance_reports', href: './attendance_reports.html', label: 'Attendance Reports', roleClass: 'admin-access-only', icon: '<path d="M4 5h16v3H4zm0 5h16v11H4zm3 2v7h2v-7zm4 2v5h2v-5zm4-3v8h2v-8z"/>' },
+        { key: 'attendance_corrections', href: './attendance_corrections.html', label: 'Attendance Corrections', roleClass: 'admin-access-only', icon: '<path d="M11 4h2v4h-2zm-5.7 3.3 1.4-1.4L9.5 8.7 8.1 10zm11.4 0L15.9 10l-1.4-1.3 2.8-2.8zM4 11h4v2H4zm12 0h4v2h-4zM8.1 16l1.4 1.3-2.8 2.8-1.4-1.4zm7.8 0 2.8 2.7-1.4 1.4-2.8-2.8zM12 9a4 4 0 1 0 0 8 4 4 0 0 0 0-8zm-1 2h2v3h-2zm0 4h2v2h-2z"/>' }
       ]
     },
     {
-      group: 'Admin',
+      group: 'Settings',
       items: [
         {
           key: 'access_control',
@@ -130,21 +127,26 @@
           ]
         },
         { key: 'courses_master', href: './courses_master.html', label: 'Courses', roleClass: 'admin-access-only', icon: '<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15.5a2.5 2.5 0 0 0-2.5-2.5H6.5A2.5 2.5 0 0 0 4 18.5zm2.5-.5A.5.5 0 0 0 6 5.5V16a3.9 3.9 0 0 1 1.5-.3H18V5z"/>' },
-        { key: 'subjects_master', href: './subjects_master.html', label: 'Subjects', roleClass: 'admin-access-only', icon: '<path d="M4 6h16v12H4zm2 2v8h12V8zm2 2h8v2H8z"/>' }
+        { key: 'subjects_master', href: './subjects_master.html', label: 'Subjects', roleClass: 'admin-access-only', icon: '<path d="M4 6h16v12H4zm2 2v8h12V8zm2 2h8v2H8z"/>' },
+        { key: 'attendance_policy', href: './attendance_policy.html', label: 'Attendance Policy', roleClass: 'admin-access-only', icon: '<path d="M12 2a3 3 0 0 1 3 3v1.2a6.8 6.8 0 0 1 1.4.6l.9-.9a2 2 0 1 1 2.8 2.8l-.9.9a6.8 6.8 0 0 1 .6 1.4H21a2 2 0 1 1 0 4h-1.2a6.8 6.8 0 0 1-.6 1.4l.9.9a2 2 0 1 1-2.8 2.8l-.9-.9a6.8 6.8 0 0 1-1.4.6V21a3 3 0 1 1-6 0v-1.2a6.8 6.8 0 0 1-1.4-.6l-.9.9a2 2 0 1 1-2.8-2.8l.9-.9a6.8 6.8 0 0 1-.6-1.4H3a2 2 0 1 1 0-4h1.2a6.8 6.8 0 0 1 .6-1.4l-.9-.9a2 2 0 1 1 2.8-2.8l.9.9a6.8 6.8 0 0 1 1.4-.6V5a3 3 0 0 1 3-3zm0 7a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"/>' }
       ]
     },
-    { group: 'Personal', items: [{ key: 'personal_settings', href: './personal_settings.html', label: 'Personal Settings', icon: '<path d="M12 12a5 5 0 1 0-5-5 5 5 0 0 0 5 5zm0 2c-4.3 0-8 2.1-8 4.5V21h16v-2.5c0-2.4-3.7-4.5-8-4.5z"/>' }] }
+    {
+      group: 'Operations',
+      items: [
+        { key: 'transport', href: './transport.html', label: 'Transport', icon: '<path d="M5 16a2 2 0 0 1-2-2v-3.5A4.5 4.5 0 0 1 7.5 6h6A4.5 4.5 0 0 1 18 10.5V14a2 2 0 0 1-2 2h-1.5v2H9v-2zm1-2h9v-3.5A2.5 2.5 0 0 0 12.5 8h-6A2.5 2.5 0 0 0 4 10.5V14zM7.5 20a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm8 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z"/>' },
+        { key: 'notifications_communication', href: './notifications_communication.html', label: 'Communication', icon: '<path d="M12 22a2.5 2.5 0 0 0 2.4-2h-4.8A2.5 2.5 0 0 0 12 22zm7-6V11a7 7 0 1 0-14 0v5L3 18v1h18v-1z"/>' }
+      ]
+    },
+    { group: 'My Space', items: [{ key: 'personal_settings', href: './personal_settings.html', label: 'Personal Settings', icon: '<path d="M12 12a5 5 0 1 0-5-5 5 5 0 0 0 5 5zm0 2c-4.3 0-8 2.1-8 4.5V21h16v-2.5c0-2.4-3.7-4.5-8-4.5z"/>' }] }
   ];
 
   const GROUP_TITLE_MAP = {
     'Platform Settings': 'Platform Settings',
-    Overview: 'Operations',
-    Academics: 'Operations',
-    Finance: 'Operations',
-    HR: 'Settings',
-    Operations: 'Insights',
-    Admin: 'Settings',
-    Personal: 'My Space'
+    Operations: 'Operations',
+    Settings: 'Settings',
+    Insights: 'Insights',
+    'My Space': 'My Space'
   };
 
   const GROUP_ICON_MAP = {
@@ -153,6 +155,38 @@
     Operations: '<path d="M4 11.5 12 5l8 6.5V20a1 1 0 0 1-1 1h-4.8v-5.3a2.2 2.2 0 0 0-4.4 0V21H5a1 1 0 0 1-1-1z"/>',
     Insights: '<path d="M4 19h16v2H4zM6 17V9h2v8zm5 0V5h2v12zm5 0v-6h2v6z"/>',
     'My Space': '<path d="M12 12a5 5 0 1 0-5-5 5 5 0 0 0 5 5zm0 2c-4.3 0-8 2.1-8 4.5V21h16v-2.5c0-2.4-3.7-4.5-8-4.5z"/>'
+  };
+
+  const ROLE_NAV_KEYS = {
+    COMPANY_CEO: ['dashboard', 'company_config', 'institution_management', 'campus_management', 'class_assignment_roles_software', 'masters_data_platform', 'boards_master', 'countries_master', 'states_master', 'academic_years_master', 'qualifications_master', 'departments_master', 'designations_master', 'roles_master', 'access_control', 'institution_config', 'class_assignment_roles_institution', 'rbac_matrix', 'users', 'user_access_overrides', 'access_audit', 'access_debug', 'attendance_compliance', 'attendance_reports', 'attendance_corrections', 'personal_settings'],
+    COMPANY_ASSOCIATE: ['dashboard', 'company_config', 'institution_management', 'campus_management', 'class_assignment_roles_software', 'masters_data_platform', 'boards_master', 'countries_master', 'states_master', 'academic_years_master', 'qualifications_master', 'departments_master', 'designations_master', 'roles_master', 'access_control', 'institution_config', 'class_assignment_roles_institution', 'rbac_matrix', 'users', 'user_access_overrides', 'access_audit', 'access_debug', 'attendance_compliance', 'attendance_reports', 'attendance_corrections', 'personal_settings'],
+    CHAIRMAN_FOUNDER: ['dashboard', 'students', 'attendance_suite', 'attendance_take', 'attendance_review', 'attendance_leaves', 'attendance_parent', 'timetable_exams', 'fees_collections', 'transport', 'notifications_communication', 'staff_settings', 'workflow_approvals', 'leave_policy', 'finance_payroll', 'salary_settings', 'payroll_processing', 'access_control', 'institution_config', 'class_assignment_roles_institution', 'rbac_matrix', 'users', 'user_access_overrides', 'access_audit', 'courses_master', 'subjects_master', 'attendance_policy', 'attendance_compliance', 'attendance_reports', 'attendance_corrections', 'personal_settings'],
+    SUPER_ADMIN: ['dashboard', 'students', 'attendance_suite', 'attendance_take', 'attendance_review', 'attendance_leaves', 'attendance_parent', 'timetable_exams', 'fees_collections', 'transport', 'notifications_communication', 'hr_settings', 'staff_settings', 'workflow_approvals', 'leave_policy', 'finance_payroll', 'salary_settings', 'payroll_processing', 'access_control', 'institution_config', 'class_assignment_roles_institution', 'rbac_matrix', 'users', 'user_access_overrides', 'access_audit', 'courses_master', 'subjects_master', 'attendance_policy', 'attendance_compliance', 'attendance_reports', 'attendance_corrections', 'personal_settings'],
+    CAMPUS_ADMIN: ['dashboard', 'students', 'attendance_suite', 'attendance_take', 'attendance_review', 'attendance_leaves', 'attendance_parent', 'timetable_exams', 'fees_collections', 'transport', 'notifications_communication', 'hr_settings', 'staff_settings', 'workflow_approvals', 'leave_policy', 'finance_payroll', 'salary_settings', 'payroll_processing', 'access_control', 'class_assignment_roles_institution', 'rbac_matrix', 'users', 'user_access_overrides', 'courses_master', 'subjects_master', 'attendance_policy', 'attendance_compliance', 'attendance_reports', 'attendance_corrections', 'personal_settings'],
+    PRINCIPAL: ['dashboard', 'students', 'attendance_suite', 'attendance_take', 'attendance_review', 'attendance_leaves', 'attendance_parent', 'timetable_exams', 'fees_collections', 'transport', 'notifications_communication', 'staff_settings', 'workflow_approvals', 'leave_policy', 'access_control', 'class_assignment_roles_institution', 'rbac_matrix', 'users', 'user_access_overrides', 'courses_master', 'subjects_master', 'attendance_policy', 'attendance_compliance', 'attendance_reports', 'attendance_corrections', 'personal_settings'],
+    TEACHER: ['dashboard', 'students', 'attendance_suite', 'attendance_take', 'attendance_review', 'attendance_leaves', 'attendance_parent', 'timetable_exams', 'notifications_communication', 'personal_settings'],
+    PARENT: ['dashboard', 'attendance_parent', 'fees_collections', 'timetable_exams', 'transport', 'notifications_communication', 'personal_settings'],
+    STUDENT: ['dashboard', 'attendance_parent', 'timetable_exams', 'transport', 'notifications_communication', 'personal_settings'],
+    HR_ADMIN: ['dashboard', 'staff_settings', 'hr_settings', 'workflow_approvals', 'leave_policy', 'finance_payroll', 'salary_settings', 'payroll_processing', 'personal_settings'],
+    FEE_COLLECTOR: ['dashboard', 'fees_collections', 'notifications_communication', 'personal_settings'],
+    LIBRARIAN: ['dashboard', 'students', 'notifications_communication', 'personal_settings'],
+    SECURITY: ['dashboard', 'transport', 'notifications_communication', 'personal_settings'],
+    DRIVER: ['dashboard', 'transport', 'notifications_communication', 'personal_settings'],
+    FRONT_DESK: ['dashboard', 'students', 'notifications_communication', 'personal_settings'],
+    ATTENDANT: ['dashboard', 'students', 'attendance_suite', 'attendance_take', 'attendance_review', 'notifications_communication', 'personal_settings'],
+    HOSTEL_WARDEN: ['dashboard', 'students', 'attendance_suite', 'attendance_take', 'attendance_review', 'notifications_communication', 'personal_settings'],
+    USER: ['dashboard', 'personal_settings']
+  };
+
+  const MOBILE_PROFILE_TABS = {
+    DEFAULT: ['dashboard', 'tasks', 'notifications', 'guru', 'more'],
+    TEACHER: ['dashboard', 'attendance_take', 'notifications', 'guru', 'more'],
+    PARENT: ['dashboard', 'attendance_parent', 'notifications', 'guru', 'more'],
+    STUDENT: ['dashboard', 'attendance_parent', 'notifications', 'guru', 'more'],
+    FEE_COLLECTOR: ['dashboard', 'fees_collections', 'notifications', 'guru', 'more'],
+    SECURITY: ['dashboard', 'transport', 'notifications', 'guru', 'more'],
+    DRIVER: ['dashboard', 'transport', 'notifications', 'guru', 'more'],
+    HR_ADMIN: ['dashboard', 'staff_settings', 'notifications', 'guru', 'more']
   };
 
   let el = {};
@@ -201,6 +235,7 @@
     uiMode: 'accessible',
     activeProfile: null,
     profiles: [],
+    activeNavKey: 'dashboard',
     bound: false
   };
 
@@ -276,7 +311,117 @@
     }
   }
 
-  function renderNav(activeNavKey) {
+  function allowedNavKeysForRole(roleCode) {
+    const key = normalizeRoleCode(roleCode);
+    const direct = ROLE_NAV_KEYS[key];
+    if (Array.isArray(direct) && direct.length) return new Set(direct);
+    return new Set(['dashboard', 'personal_settings']);
+  }
+
+  function isItemAllowedByRole(item, allowedSet) {
+    if (!item || !(allowedSet instanceof Set)) return true;
+    const key = String(item.key || '').trim();
+    if (!key) return true;
+    return allowedSet.has(key);
+  }
+
+  function findNavItemByKey(navKey) {
+    const wanted = String(navKey || '').trim();
+    if (!wanted) return null;
+    for (const group of NAV_ITEMS) {
+      const items = Array.isArray(group?.items) ? group.items : [];
+      for (const item of items) {
+        if (String(item?.key || '') === wanted) return item;
+        const children = Array.isArray(item?.children) ? item.children : [];
+        for (const child of children) {
+          if (String(child?.key || '') === wanted) return child;
+        }
+      }
+    }
+    return null;
+  }
+
+  function mobileTabsForRole(roleCode) {
+    const key = normalizeRoleCode(roleCode);
+    const tabs = MOBILE_PROFILE_TABS[key] || MOBILE_PROFILE_TABS.DEFAULT;
+    return Array.isArray(tabs) && tabs.length ? tabs : MOBILE_PROFILE_TABS.DEFAULT;
+  }
+
+  function mobileTabMeta(tabKey) {
+    const key = String(tabKey || '').trim();
+    if (key === 'tasks') {
+      return {
+        key,
+        label: 'Tasks',
+        route: './workflow_approvals.html',
+        icon: '<path d="M4 4h16v4H4zm0 6h16v10H4zm3 2v2h4v-2zm0 4v2h7v-2z"/>'
+      };
+    }
+    if (key === 'notifications') {
+      return {
+        key,
+        label: 'Notifications',
+        route: './notifications_communication.html',
+        icon: '<path d="M12 22a2.5 2.5 0 0 0 2.4-2h-4.8A2.5 2.5 0 0 0 12 22zm7-6V11a7 7 0 1 0-14 0v5L3 18v1h18v-1z"/>'
+      };
+    }
+    if (key === 'guru') {
+      return {
+        key,
+        label: 'Guru',
+        route: '#guru-panel',
+        icon: '<path d="M12 3c4.97 0 9 3.36 9 7.5S16.97 18 12 18c-.94 0-1.85-.12-2.7-.34L4 21l1.5-4.2C4 15.5 3 13.7 3 10.5 3 6.36 7.03 3 12 3z"/>'
+      };
+    }
+    if (key === 'more') {
+      return {
+        key,
+        label: 'More',
+        route: '#more',
+        icon: '<path d="M4 6h16v2H4zm0 5h16v2H4zm0 5h16v2H4z"/>'
+      };
+    }
+    const navItem = findNavItemByKey(key);
+    if (navItem) {
+      return {
+        key,
+        label: String(navItem.label || 'Open'),
+        route: String(navItem.href || './dashboard.html'),
+        icon: String(navItem.icon || '<path d="M4 11.5 12 5l8 6.5V20a1 1 0 0 1-1 1h-4.8v-5.3a2.2 2.2 0 0 0-4.4 0V21H5a1 1 0 0 1-1-1z"/>')
+      };
+    }
+    return {
+      key,
+      label: 'Home',
+      route: './dashboard.html',
+      icon: '<path d="M4 11.5 12 5l8 6.5V20a1 1 0 0 1-1 1h-4.8v-5.3a2.2 2.2 0 0 0-4.4 0V21H5a1 1 0 0 1-1-1z"/>'
+    };
+  }
+
+  function renderMobileBottomNav(activeNavKey) {
+    const role = currentRoleCode();
+    const tabs = mobileTabsForRole(role);
+    const activeKey = String(activeNavKey || state.activeNavKey || '').trim();
+    const html = tabs.map((tabKey) => {
+      const meta = mobileTabMeta(tabKey);
+      const isMore = meta.key === 'more';
+      const isGuru = meta.key === 'guru';
+      const isActive = !isMore && (meta.key === activeKey || meta.route === window.location.pathname.split('/').pop());
+      const cls = ['mobile-bottom-btn'];
+      if (isActive) cls.push('active');
+      const attr = isMore
+        ? ' data-mobile-action="more"'
+        : isGuru
+          ? ' data-mobile-action="guru"'
+          : ` data-mobile-route="${escapeAttr(meta.route)}"`;
+      const labelAttr = escapeAttr(meta.label);
+      return `<button type="button" class="${cls.join(' ')}" title="${labelAttr}" aria-label="${labelAttr}"${attr}>${iconSvg(meta.icon)}<span>${meta.label}</span></button>`;
+    }).join('');
+    return `<div id="mobileBottomNav" class="mobile-bottom-nav-shell"><nav class="mobile-bottom-nav" aria-label="Mobile quick navigation">${html}</nav></div>`;
+  }
+
+  function renderNav(activeNavKey, roleCode) {
+    const allowed = allowedNavKeysForRole(roleCode);
     const mergedGroups = [];
     const mergedIndex = new Map();
     NAV_ITEMS.forEach((group) => {
@@ -286,10 +431,21 @@
         mergedGroups.push({ heading, items: [] });
       }
       const idx = mergedIndex.get(heading);
-      mergedGroups[idx].items.push(...(Array.isArray(group.items) ? group.items : []));
+      const sourceItems = Array.isArray(group.items) ? group.items : [];
+      sourceItems.forEach((item) => {
+        if (Array.isArray(item.children) && item.children.length) {
+          const children = item.children.filter((child) => isItemAllowedByRole(child, allowed));
+          if (!children.length) return;
+          if (!isItemAllowedByRole(item, allowed)) return;
+          mergedGroups[idx].items.push({ ...item, children });
+          return;
+        }
+        if (isItemAllowedByRole(item, allowed)) mergedGroups[idx].items.push(item);
+      });
     });
 
     return mergedGroups.map((group) => {
+      if (!Array.isArray(group.items) || !group.items.length) return '';
       const links = group.items.map((item) => {
         if (Array.isArray(item.children) && item.children.length) {
           const parentKey = String(item.key || '');
@@ -347,6 +503,7 @@
         : null;
       const isOpen = persisted === null ? groupActive : persisted === true;
       const headingAttr = escapeAttr(heading);
+      if (!links) return '';
       return `
         <div class="nav-parent nav-group-parent ${isOpen ? 'open' : ''}" data-nav-parent="${groupKey}">
           <button type="button" class="dash-nav-btn dash-nav-parent-btn nav-group-btn" title="${headingAttr}" aria-label="${headingAttr}" aria-expanded="${isOpen ? 'true' : 'false'}">
@@ -357,7 +514,7 @@
           <div class="dash-sub-nav">${links}</div>
         </div>
       `;
-    }).join('');
+    }).filter(Boolean).join('');
   }
 
   function setNavParentOpen(parent, isOpen) {
@@ -444,6 +601,7 @@
     const activeNav = String(options?.activeNav || 'dashboard');
     const contentHtml = String(options?.contentHtml || '');
     const includeContextPanel = false;
+    state.activeNavKey = activeNav;
     state.navSections = readNavSections();
 
     document.body.className = 'dashboard-page';
@@ -452,7 +610,7 @@
         <aside class="dash-sidebar">
           <div class="dash-brand-meta"><div class="dash-logo"><img id="sidebarLogoImg" src="./assets/brand/logo-mark-64.png" alt="Organization logo" /></div><p id="sidebarBrandName" class="dash-brand-name">Gurukul Genius</p></div>
           <button id="navToggleBtn" class="nav-toggle-btn" type="button" aria-pressed="false" title="Pin sidebar" aria-label="Toggle sidebar"></button>
-          <nav class="dash-nav">${renderNav(activeNav)}</nav>
+          <nav class="dash-nav">${renderNav(activeNav, currentRoleCode())}</nav>
         </aside>
 
         <div class="dash-top-strip">
@@ -479,6 +637,7 @@
         </section>
       </main>
       <div class="powered-footer">Engineered by <a href="${(window.GG_CONFIG && window.GG_CONFIG.BRAND_PRODUCT_URL) || '#'}" target="_blank" rel="noopener noreferrer">Gurukul Genius</a> • <a href="${(window.GG_CONFIG && window.GG_CONFIG.BRAND_COMPANY_URL) || '#'}" target="_blank" rel="noopener noreferrer">EverVictus</a></div>
+      ${renderMobileBottomNav(activeNav)}
       <div id="botNudge" class="bot-nudge hidden" role="status" aria-live="polite">
         <span>Need help? Try</span>
         <button id="botNudgeTryBtn" type="button">Guru</button>
@@ -906,6 +1065,7 @@
   function renderContext(activeProfile, profiles) {
     state.activeProfile = activeProfile || null;
     state.profiles = Array.isArray(profiles) ? profiles : [];
+    state.activeNavKey = String(state.activeNavKey || 'dashboard');
 
     const campusLabel = activeProfile?.campusName || activeProfile?.campusId || '-';
     const roleDisplay = roleLabel(activeProfile);
@@ -919,6 +1079,11 @@
       `;
     }
 
+    const navRoot = document.querySelector('.dash-nav');
+    if (navRoot instanceof HTMLElement) navRoot.innerHTML = renderNav(state.activeNavKey, currentRoleCode());
+    const mobileBottom = document.getElementById('mobileBottomNav');
+    if (mobileBottom instanceof HTMLElement) mobileBottom.outerHTML = renderMobileBottomNav(state.activeNavKey);
+    collectElements();
     applyBranding(activeProfile);
     applyRoleGatedNav();
 
@@ -1440,6 +1605,25 @@
     }
 
     if (el.mobileMenuBtn) el.mobileMenuBtn.addEventListener('click', () => setNavOpen(!state.navOpen));
+    document.addEventListener('click', (event) => {
+      const target = event.target instanceof Element ? event.target.closest('.mobile-bottom-btn') : null;
+      if (!(target instanceof HTMLElement)) return;
+      const action = String(target.getAttribute('data-mobile-action') || '').trim();
+      if (action === 'more') {
+        event.preventDefault();
+        setNavOpen(!state.navOpen);
+        return;
+      }
+      if (action === 'guru') {
+        event.preventDefault();
+        openBot();
+        return;
+      }
+      const route = String(target.getAttribute('data-mobile-route') || '').trim();
+      if (!route) return;
+      event.preventDefault();
+      window.location.href = route;
+    });
     const navRoot = document.querySelector('.dash-nav');
     if (navRoot) {
       navRoot.addEventListener('click', (event) => {

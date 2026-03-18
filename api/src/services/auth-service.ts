@@ -3,6 +3,7 @@ import { db } from '../db.js';
 import { env } from '../config.js';
 
 type SessionResult = {
+  sessionId: string;
   token: string;
   refreshToken: string;
 };
@@ -41,6 +42,17 @@ const INSTITUTION_USER_ADMIN_ROLE_CODES = new Set(['CHAIRMAN_FOUNDER', 'SUPER_AD
 
 function hashToken(token: string): string {
   return crypto.createHash('sha256').update(token).digest('hex');
+}
+
+function parseDurationToIntervalLiteral(value: string, fallbackMinutes: number): { count: number; unit: 'minutes' | 'hours' | 'days' } {
+  const text = String(value || '').trim().toLowerCase();
+  const match = text.match(/^(\d+)\s*([mhd])$/);
+  if (!match) return { count: fallbackMinutes, unit: 'minutes' };
+  const count = Math.max(1, Number(match[1] || 0));
+  const code = String(match[2] || 'm');
+  if (code === 'h') return { count, unit: 'hours' };
+  if (code === 'd') return { count, unit: 'days' };
+  return { count, unit: 'minutes' };
 }
 
 async function fetchProfiles(accountId: string): Promise<ProfileView[]> {
@@ -120,6 +132,25 @@ async function resolveSession(token: string): Promise<SessionView | null> {
   };
 }
 
+async function resolveSessionByRefreshToken(refreshToken: string): Promise<SessionView | null> {
+  const result = await db.query(
+    `SELECT id, account_id, active_profile_id
+     FROM auth_sessions
+     WHERE refresh_token_hash = $1
+       AND revoked_at IS NULL
+       AND COALESCE(refresh_expires_at, expires_at) > NOW()
+     ORDER BY created_at DESC
+     LIMIT 1`,
+    [hashToken(refreshToken)]
+  );
+  if (!result.rowCount) return null;
+  return {
+    sessionId: String(result.rows[0].id),
+    accountId: String(result.rows[0].account_id),
+    activeProfileId: result.rows[0].active_profile_id ? String(result.rows[0].active_profile_id) : null
+  };
+}
+
 async function writeAudit(input: {
   institutionId: string | null;
   accountId: string;
@@ -151,14 +182,33 @@ async function createSession(accountId: string, activeProfileId: string): Promis
   const accessHash = hashToken(token);
   const refreshHash = hashToken(refreshToken);
 
-  await db.query(
+  const accessTtl = parseDurationToIntervalLiteral(env.ACCESS_TOKEN_TTL, 15);
+  const refreshDays = Math.max(1, Number(env.REFRESH_TOKEN_TTL_DAYS || 30));
+  const inserted = await db.query(
     `INSERT INTO auth_sessions
-      (account_id, active_profile_id, access_token_hash, refresh_token_hash, expires_at, created_at)
-     VALUES ($1, $2, $3, $4, NOW() + INTERVAL '12 hours', NOW())`,
-    [accountId, activeProfileId, accessHash, refreshHash]
+      (account_id, active_profile_id, access_token_hash, refresh_token_hash, expires_at, refresh_expires_at, created_at)
+     VALUES ($1, $2, $3, $4, NOW() + ($5::INT * (CASE WHEN $6 = 'minutes' THEN INTERVAL '1 minute' WHEN $6 = 'hours' THEN INTERVAL '1 hour' ELSE INTERVAL '1 day' END)), NOW() + ($7::INT * INTERVAL '1 day'), NOW())
+     RETURNING id::text AS session_id`,
+    [accountId, activeProfileId, accessHash, refreshHash, accessTtl.count, accessTtl.unit, refreshDays]
   );
 
-  return { token, refreshToken };
+  return {
+    sessionId: String(inserted.rows[0]?.session_id || ''),
+    token,
+    refreshToken
+  };
+}
+
+async function issuePasswordResetToken(accountId: string): Promise<string> {
+  const resetToken = crypto.randomBytes(24).toString('hex');
+  const tokenHash = hashToken(resetToken);
+  await db.query(
+    `INSERT INTO auth_password_reset_tokens
+      (account_id, token_hash, expires_at, created_at)
+     VALUES ($1::uuid, $2, NOW() + ($3::INT * INTERVAL '1 minute'), NOW())`,
+    [accountId, tokenHash, env.OTP_TTL_MINUTES]
+  );
+  return resetToken;
 }
 
 export async function loginWithPassword(input: {
@@ -294,6 +344,154 @@ export async function verifyLoginOtp(input: {
   const session = await createSession(accountId, activeProfile.profileId);
 
   return { ok: true, ...session, profiles, activeProfile };
+}
+
+export async function refreshSession(input: {
+  refreshToken: string;
+}): Promise<
+  | { ok: true; token: string; refreshToken: string; profiles: ProfileView[]; activeProfile: ProfileView; accountId: string }
+  | { ok: false; error: string }
+> {
+  const refreshToken = String(input.refreshToken || '').trim();
+  if (!refreshToken) return { ok: false, error: 'Refresh token is required' };
+
+  const existing = await resolveSessionByRefreshToken(refreshToken);
+  if (!existing) return { ok: false, error: 'Refresh session expired' };
+
+  const profiles = await fetchProfiles(existing.accountId);
+  if (!profiles.length) return { ok: false, error: 'No active profile mapped' };
+  const activeProfile = profiles.find((p) => p.profileId === existing.activeProfileId) || profiles[0];
+  const nextSession = await createSession(existing.accountId, activeProfile.profileId);
+
+  await db.query(
+    `UPDATE auth_sessions
+     SET revoked_at = NOW()
+     WHERE id = $1::uuid
+       AND revoked_at IS NULL`,
+    [existing.sessionId]
+  );
+
+  await writeAudit({
+    institutionId: activeProfile.tenantId,
+    accountId: existing.accountId,
+    profileId: activeProfile.profileId,
+    eventCode: 'AUTH_SESSION_REFRESH',
+    payload: {
+      previousSessionId: existing.sessionId,
+      sessionId: nextSession.sessionId
+    }
+  });
+
+  return {
+    ok: true,
+    token: nextSession.token,
+    refreshToken: nextSession.refreshToken,
+    profiles,
+    activeProfile,
+    accountId: existing.accountId
+  };
+}
+
+export async function logoutSession(input: {
+  token: string;
+}): Promise<{ ok: true } | { ok: false; error: string }> {
+  const token = String(input.token || '').trim();
+  if (!token) return { ok: false, error: 'Token is required' };
+  const session = await resolveSession(token);
+  if (!session) return { ok: false, error: 'Session expired' };
+
+  await db.query(
+    `UPDATE auth_sessions
+     SET revoked_at = NOW()
+     WHERE access_token_hash = $1
+       AND revoked_at IS NULL`,
+    [hashToken(token)]
+  );
+
+  const profiles = await fetchProfiles(session.accountId);
+  const active = profiles.find((p) => p.profileId === session.activeProfileId) || profiles[0] || null;
+  await writeAudit({
+    institutionId: active?.tenantId || null,
+    accountId: session.accountId,
+    profileId: active?.profileId || null,
+    eventCode: 'AUTH_LOGOUT',
+    payload: {
+      sessionId: session.sessionId
+    }
+  });
+  return { ok: true };
+}
+
+export async function requestPasswordReset(input: {
+  mobile: string;
+}): Promise<{ ok: true; hint: string } | { ok: false; error: string }> {
+  const mobile = String(input.mobile || '').trim();
+  if (!mobile) return { ok: false, error: 'Mobile is required' };
+  const accountResult = await db.query(
+    `SELECT id, is_active, is_locked
+     FROM auth_accounts
+     WHERE mobile = $1`,
+    [mobile]
+  );
+  if (!accountResult.rowCount) return { ok: false, error: 'Account not found' };
+  const account = accountResult.rows[0];
+  if (!account.is_active) return { ok: false, error: 'Account inactive' };
+  if (account.is_locked) return { ok: false, error: 'Account locked' };
+
+  const resetToken = await issuePasswordResetToken(String(account.id));
+  return { ok: true, hint: `Password reset token generated. Use ${resetToken} for demo.` };
+}
+
+export async function confirmPasswordReset(input: {
+  mobile: string;
+  resetToken: string;
+  newPassword: string;
+}): Promise<{ ok: true } | { ok: false; error: string }> {
+  const mobile = String(input.mobile || '').trim();
+  const resetToken = String(input.resetToken || '').trim();
+  const newPassword = String(input.newPassword || '').trim();
+  if (!mobile || !resetToken || !newPassword) return { ok: false, error: 'Mobile, resetToken and newPassword are required' };
+  if (newPassword.length < 6) return { ok: false, error: 'New password must be at least 6 characters' };
+
+  const tokenHash = hashToken(resetToken);
+  const row = await db.query(
+    `SELECT pr.id::text AS reset_id, a.id::text AS account_id
+     FROM auth_password_reset_tokens pr
+     JOIN auth_accounts a
+       ON a.id = pr.account_id
+      AND a.mobile = $1
+      AND a.is_active = TRUE
+     WHERE pr.token_hash = $2
+       AND pr.used_at IS NULL
+       AND pr.expires_at > NOW()
+     ORDER BY pr.created_at DESC
+     LIMIT 1`,
+    [mobile, tokenHash]
+  );
+  if (!row.rowCount) return { ok: false, error: 'Invalid or expired reset token' };
+
+  const resetId = String(row.rows[0].reset_id || '');
+  const accountId = String(row.rows[0].account_id || '');
+
+  await db.query(
+    `UPDATE auth_accounts
+     SET password_hash = crypt($2, gen_salt('bf')),
+         failed_attempts = 0,
+         is_locked = FALSE,
+         updated_at = NOW()
+     WHERE id = $1::uuid`,
+    [accountId, newPassword]
+  );
+  await db.query(`UPDATE auth_password_reset_tokens SET used_at = NOW() WHERE id = $1::uuid`, [resetId]);
+
+  await writeAudit({
+    institutionId: null,
+    accountId,
+    profileId: null,
+    eventCode: 'AUTH_PASSWORD_RESET',
+    payload: { resetId }
+  });
+  return { ok: true };
 }
 
 export async function selectActiveProfile(input: {

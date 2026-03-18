@@ -35,11 +35,16 @@
   function campusId() { return String(el.campus.value || '').trim(); }
 
   async function loadContext() {
+    const selectedInstitutionBefore = institutionId();
     const out = await C.loadLookups({ institutionId: institutionId() || C.getActiveInstitutionId() });
     if (!out.ok) return C.setStatus(el.status, out.error || 'Unable to load context', true);
     C.fillSelect(el.institution, out.data.institutions, (x) => x.id, (x) => x.name, false);
     const activeId = C.getActiveInstitutionId();
-    if (activeId && out.data.institutions.some((x) => String(x.id) === activeId)) el.institution.value = activeId;
+    if (selectedInstitutionBefore && out.data.institutions.some((x) => String(x.id) === selectedInstitutionBefore)) {
+      el.institution.value = selectedInstitutionBefore;
+    } else if (activeId && out.data.institutions.some((x) => String(x.id) === activeId)) {
+      el.institution.value = activeId;
+    }
     C.fillSelect(el.campus, out.data.campuses, (x) => x.id, (x) => x.name, true, 'All Campuses');
     await loadCompliance();
   }

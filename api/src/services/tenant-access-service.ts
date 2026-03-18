@@ -48,12 +48,16 @@ type SchemaFlags = {
   checked: boolean;
   hasInstitutionRolePermissions: boolean;
   hasOverrideInstitutionColumn: boolean;
+  hasProductCapabilities: boolean;
+  hasCapabilityPermissionMap: boolean;
 };
 
 const schemaFlags: SchemaFlags = {
   checked: false,
   hasInstitutionRolePermissions: false,
-  hasOverrideInstitutionColumn: false
+  hasOverrideInstitutionColumn: false,
+  hasProductCapabilities: false,
+  hasCapabilityPermissionMap: false
 };
 
 export function normalizeRoleCode(roleCode?: string): string {
@@ -93,7 +97,7 @@ async function ensureSchemaFlags(): Promise<void> {
      FROM information_schema.columns
      WHERE table_schema = 'public'
        AND (
-         table_name = 'rbac_institution_role_permissions'
+         table_name IN ('rbac_institution_role_permissions', 'product_capabilities', 'capability_permission_map')
          OR (table_name = 'auth_account_permission_overrides' AND column_name = 'institution_id')
        )`
   );
@@ -103,6 +107,12 @@ async function ensureSchemaFlags(): Promise<void> {
     const columnName = String(row.column_name || '');
     if (tableName === 'rbac_institution_role_permissions') {
       schemaFlags.hasInstitutionRolePermissions = true;
+    }
+    if (tableName === 'product_capabilities') {
+      schemaFlags.hasProductCapabilities = true;
+    }
+    if (tableName === 'capability_permission_map') {
+      schemaFlags.hasCapabilityPermissionMap = true;
     }
     if (tableName === 'auth_account_permission_overrides' && columnName === 'institution_id') {
       schemaFlags.hasOverrideInstitutionColumn = true;
@@ -181,15 +191,20 @@ async function fetchInstitutionRolePermissionOverrides(input: {
 }
 
 function applyInstitutionRoleOverrides(
-  basePermissions: string[],
+  basePermissions: Set<string>,
+  deniedPermissions: Set<string>,
   overrides: Array<{ permissionCode: string; isAllowed: boolean }>
-): string[] {
+): Set<string> {
   const out = new Set(basePermissions);
   overrides.forEach((row) => {
-    if (row.isAllowed) out.add(row.permissionCode);
-    else out.delete(row.permissionCode);
+    if (row.isAllowed) {
+      if (!deniedPermissions.has(row.permissionCode)) out.add(row.permissionCode);
+      return;
+    }
+    out.delete(row.permissionCode);
+    deniedPermissions.add(row.permissionCode);
   });
-  return uniqueSorted(Array.from(out));
+  return out;
 }
 
 async function fetchPermissionOverrides(input: {
@@ -231,16 +246,142 @@ async function fetchPermissionOverrides(input: {
     .filter((row: { permissionCode: string }) => row.permissionCode);
 }
 
-function applyPermissionOverrides(basePermissions: string[], overrides: Array<{ permissionCode: string; effect: 'ALLOW' | 'REVOKE' }>): string[] {
+function applyPermissionOverrides(
+  basePermissions: Set<string>,
+  deniedPermissions: Set<string>,
+  overrides: Array<{ permissionCode: string; effect: 'ALLOW' | 'REVOKE' }>
+): Set<string> {
   const out = new Set(basePermissions);
   overrides.forEach((row) => {
-    if (row.effect === 'REVOKE') out.delete(row.permissionCode);
-    else out.add(row.permissionCode);
+    if (row.effect === 'REVOKE') {
+      out.delete(row.permissionCode);
+      deniedPermissions.add(row.permissionCode);
+      return;
+    }
+    if (!deniedPermissions.has(row.permissionCode)) out.add(row.permissionCode);
   });
-  return uniqueSorted(Array.from(out));
+  return out;
 }
 
-async function fetchRawAccess(input: { accountId: string; profileId: string; institutionId: string }): Promise<RawAccess> {
+async function fetchFeatureDisabledPermissions(input: {
+  institutionId: string;
+  campusId?: string | null;
+}): Promise<Set<string>> {
+  await ensureSchemaFlags();
+  if (!schemaFlags.hasProductCapabilities) return new Set<string>();
+
+  const institutionId = String(input.institutionId || '').trim();
+  const campusId = String(input.campusId || '').trim();
+  if (!institutionId) return new Set<string>();
+
+  const capabilityRows = (
+    await db.query(
+      `SELECT
+         c.feature_code,
+         COALESCE(c.module_code, 'GENERAL') AS module_code,
+         c.default_enabled,
+         c.allow_institution_override,
+         (
+           SELECT ff.is_enabled
+           FROM feature_flags ff
+           WHERE ff.feature_code = c.feature_code
+             AND ff.scope_type = 'CAMPUS'
+             AND ff.scope_ref_id = NULLIF($2, '')::uuid
+           ORDER BY ff.updated_at DESC
+           LIMIT 1
+         ) AS campus_enabled,
+         (
+           SELECT ff.is_enabled
+           FROM feature_flags ff
+           WHERE ff.feature_code = c.feature_code
+             AND ff.scope_type = 'INSTITUTION'
+             AND ff.scope_ref_id = $1::uuid
+           ORDER BY ff.updated_at DESC
+           LIMIT 1
+         ) AS institution_enabled
+       FROM product_capabilities c
+       WHERE c.is_active = TRUE`,
+      [institutionId, campusId]
+    )
+  ).rows as Array<{
+    feature_code?: string;
+    module_code?: string;
+    default_enabled?: boolean;
+    allow_institution_override?: boolean;
+    campus_enabled?: boolean | null;
+    institution_enabled?: boolean | null;
+  }>;
+
+  const disabledCapabilityCodes = new Set<string>();
+  capabilityRows.forEach((row) => {
+    const featureCode = String(row.feature_code || '').trim().toUpperCase();
+    if (!featureCode) return;
+    const defaultEnabled = Boolean(row.default_enabled);
+    const allowInstitutionOverride = row.allow_institution_override == null ? true : Boolean(row.allow_institution_override);
+    let effectiveEnabled = defaultEnabled;
+    if (allowInstitutionOverride && row.institution_enabled != null) effectiveEnabled = Boolean(row.institution_enabled);
+    if (row.campus_enabled != null) effectiveEnabled = Boolean(row.campus_enabled);
+    if (!effectiveEnabled) disabledCapabilityCodes.add(featureCode);
+  });
+  if (!disabledCapabilityCodes.size) return new Set<string>();
+
+  const modulePermissions = new Map<string, string[]>();
+  const permissions = (
+    await db.query(
+      `SELECT permission_code, COALESCE(module_code, 'GENERAL') AS module_code
+       FROM rbac_permissions
+       WHERE is_active = TRUE`
+    )
+  ).rows as Array<{ permission_code?: string; module_code?: string }>;
+  permissions.forEach((row) => {
+    const moduleCode = String(row.module_code || '').trim().toUpperCase();
+    const permissionCode = normalizePermissionCode(row.permission_code);
+    if (!moduleCode || !permissionCode) return;
+    const bucket = modulePermissions.get(moduleCode) || [];
+    bucket.push(permissionCode);
+    modulePermissions.set(moduleCode, bucket);
+  });
+
+  const explicitMap = new Map<string, Set<string>>();
+  if (schemaFlags.hasCapabilityPermissionMap) {
+    const rows = (
+      await db.query(
+        `SELECT c.feature_code, p.permission_code
+         FROM capability_permission_map m
+         JOIN product_capabilities c ON c.id = m.capability_id AND c.is_active = TRUE
+         JOIN rbac_permissions p ON p.id = m.permission_id AND p.is_active = TRUE
+         WHERE m.is_active = TRUE`
+      )
+    ).rows as Array<{ feature_code?: string; permission_code?: string }>;
+    rows.forEach((row) => {
+      const code = String(row.feature_code || '').trim().toUpperCase();
+      const permissionCode = normalizePermissionCode(row.permission_code);
+      if (!code || !permissionCode) return;
+      const bucket = explicitMap.get(code) || new Set<string>();
+      bucket.add(permissionCode);
+      explicitMap.set(code, bucket);
+    });
+  }
+
+  const out = new Set<string>();
+  disabledCapabilityCodes.forEach((featureCode) => {
+    const explicit = explicitMap.get(featureCode);
+    if (explicit?.size) {
+      explicit.forEach((permissionCode) => out.add(permissionCode));
+      return;
+    }
+    const moduleCode = String(
+      capabilityRows.find((row) => String(row.feature_code || '').trim().toUpperCase() === featureCode)?.module_code || 'GENERAL'
+    )
+      .trim()
+      .toUpperCase();
+    const fallback = modulePermissions.get(moduleCode) || [];
+    fallback.forEach((permissionCode) => out.add(permissionCode));
+  });
+  return out;
+}
+
+async function fetchRawAccess(input: { accountId: string; profileId: string; institutionId: string; campusId?: string | null }): Promise<RawAccess> {
   const [roleCodes, rolePermissions, roleOverrides, overrides] = await Promise.all([
     fetchRoleCodesForProfile(input.profileId),
     fetchPermissionsForProfile(input.profileId),
@@ -253,12 +394,31 @@ async function fetchRawAccess(input: { accountId: string; profileId: string; ins
       institutionId: input.institutionId
     })
   ]);
-  let permissions = applyPermissionOverrides(applyInstitutionRoleOverrides(rolePermissions, roleOverrides), overrides);
+  const deniedPermissions = new Set<string>();
+  let permissionSet = applyPermissionOverrides(
+    applyInstitutionRoleOverrides(new Set(rolePermissions), deniedPermissions, roleOverrides),
+    deniedPermissions,
+    overrides
+  );
+
+  const disabledByCapability = await fetchFeatureDisabledPermissions({
+    institutionId: input.institutionId,
+    campusId: input.campusId || null
+  });
+  disabledByCapability.forEach((permissionCode) => {
+    permissionSet.delete(permissionCode);
+    deniedPermissions.add(permissionCode);
+  });
+  let permissions = uniqueSorted(Array.from(permissionSet));
 
   // Keep the system operable even before permission seeds are fully loaded.
   if (!permissions.length) {
     const fallback = roleCodes.flatMap((code) => fallbackPermissionByRole(code));
-    permissions = uniqueSorted(fallback.map((code) => normalizePermissionCode(code)));
+    permissions = uniqueSorted(
+      fallback
+        .map((code) => normalizePermissionCode(code))
+        .filter((code) => code && !deniedPermissions.has(code))
+    );
   }
 
   return {
@@ -299,7 +459,8 @@ export async function resolveTenantAccessFromToken(input: {
   const { roleCodes: roleCodesFromDb, permissions } = await fetchRawAccess({
     accountId: ctx.accountId,
     profileId,
-    institutionId: actorTenantId
+    institutionId: actorTenantId,
+    campusId: ctx.activeProfile.campusId
   });
   const roleCodes = uniqueSorted(
     [roleCode, ...roleCodesFromDb].map((code) => normalizeRoleCode(code)).filter(Boolean)

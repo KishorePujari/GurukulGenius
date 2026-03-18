@@ -1,38 +1,104 @@
-# Attendance — API Contracts
+# Attendance API Contracts
 
-Base: `/v1/attendance`
+Base:
+`/v1/attendance`
 
 ## Lookup and policy
-- `GET /lookups`
-- `GET /capability-status`
-- `GET /policies`
-- `GET /policies/effective`
-- `POST /policies/upsert`
+
+### GET /lookups
+Returns:
+- attendance statuses
+- attendance modes
+- relevant filters/lookups
+
+### GET /capability-status
+Returns:
+- role/capability status for attendance features
+
+### GET /policies
+List available attendance policies.
+
+### GET /policies/effective
+Resolve effective attendance policy for given scope.
+
+### POST /policies/upsert
+Create or update policy.
+
+---
 
 ## Sessions
-- `POST /sessions/upsert`
-- `GET /sessions`
-- `GET /sessions/entries`
+
+### POST /sessions/upsert
+Create or update attendance session and entries.
+
+Request skeleton:
+{
+  "token": "...",
+  "campusCourseSectionId": "...",
+  "attendanceDate": "YYYY-MM-DD",
+  "periodNo": 1,
+  "entries": [
+    { "studentId": 1, "status": "PRESENT", "remarks": "" }
+  ]
+}
+
+### GET /sessions
+List sessions by scope/date.
+
+### GET /sessions/entries
+Return detailed entries for a session.
+
+---
 
 ## Analytics and reports
-- `GET /compliance`
-- `GET /reports`
+
+### GET /compliance
+Return attendance compliance summary.
+
+### GET /reports
+Return/export attendance reports by requested type.
+
+---
 
 ## Corrections
-- `GET /corrections`
-- `POST /corrections/request`
-- `POST /corrections/review`
+
+### GET /corrections
+List correction requests.
+
+### POST /corrections/request
+Submit correction request.
+
+### POST /corrections/review
+Approve/reject correction request.
+
+---
 
 ## Leaves
-- `GET /leaves`
-- `POST /leaves/request`
-- `POST /leaves/review`
 
-## Parent/ward
-- `GET /wards`
-- `GET /ward-summary`
+### GET /leaves
+List leave requests.
 
-## Request skeletons
-- `POST /sessions/upsert`: `{ token, campusCourseSectionId, attendanceDate, periodNo?, entries:[{studentId,status,remarks?}] }`
-- `POST /leaves/request`: `{ token, studentId, fromDate, toDate, reason, ... }`
-- `POST /corrections/request`: `{ token, ...correctionPayload }`
+### POST /leaves/request
+Submit leave request.
+
+Request skeleton:
+{
+  "token": "...",
+  "studentId": 1,
+  "fromDate": "YYYY-MM-DD",
+  "toDate": "YYYY-MM-DD",
+  "reason": "Medical leave"
+}
+
+### POST /leaves/review
+Approve/reject leave request.
+
+---
+
+## Parent / Ward
+
+### GET /wards
+List wards visible to logged-in parent.
+
+### GET /ward-summary
+Return ward attendance summary, trends, leave history, and comparison metrics.

@@ -1,0 +1,556 @@
+# Offline Sync Strategy
+
+This document defines the offline and sync architecture for Gurukul Genius.
+
+It applies to:
+- Web runtime
+- Android shell
+- iOS shell
+- Windows shell
+- macOS shell
+
+The goal is to support selective offline capability in a safe, scalable, and user-friendly way.
+
+This is not a full offline-first platform for every feature.
+It is a controlled offline strategy for the workflows that benefit most from resilience in low-connectivity conditions.
+
+---
+
+# 1. Purpose
+
+The offline strategy should provide:
+
+- graceful behavior during poor connectivity
+- cached access to selected recent data
+- local capture of selected actions
+- safe retry after reconnect
+- clear sync status to users
+- minimal data loss risk
+- predictable conflict handling
+
+---
+
+# 2. Offline Philosophy
+
+Gurukul Genius should support **selective offline operations**, not unrestricted offline access.
+
+This means:
+
+## Supported Offline
+- read recent cached data where safe
+- queue selected user actions
+- sync later when network returns
+
+## Not Fully Supported Offline
+- live payment
+- real-time transport tracking
+- high-risk approvals
+- broad admin configuration
+- analytics that depend on fresh server state
+- unrestricted cross-module edits
+
+The product should not pretend everything works offline.
+
+---
+
+# 3. Offline Capability Tiers
+
+## Tier 1: Cached Read-Only
+User can see recently cached information.
+
+Examples:
+- recent dashboard snapshot
+- student basic details
+- class list
+- attendance list for selected class
+- issued library items summary
+- parent child summary
+
+## Tier 2: Offline Capture with Later Sync
+User can perform an action locally.
+Action is stored in a sync queue and submitted later.
+
+Examples:
+- attendance marking
+- visitor pickup note capture
+- expense draft entry
+- store distribution draft
+- basic note/comment entry
+
+## Tier 3: Online Required
+Action requires active connection.
+
+Examples:
+- fee payment processing
+- result publication
+- payroll finalization
+- role/permission updates
+- deep settings changes
+- transport live map
+
+---
+
+# 4. Recommended First Offline Candidates
+
+These should be prioritized for MVP or early post-MVP:
+
+## 4.1 Attendance
+Strong candidate because:
+- teachers may face poor connectivity
+- daily use is high-frequency
+- delayed sync is acceptable if tracked clearly
+
+Offline support:
+- preload student list
+- allow mark attendance locally
+- queue submission
+- sync later
+
+## 4.2 Student Basic Lookup
+Support cached read-only access to:
+- student list
+- student profile basics
+- parent contact basics
+- class rosters
+
+## 4.3 Notifications Snapshot
+Allow viewing recent notifications already cached.
+Do not assume fresh delivery while offline.
+
+## 4.4 Visitor / Pickup Assist (Selective)
+Allow local capture of checkpoint state only if sync policy is safe.
+Use carefully due to security sensitivity.
+
+## 4.5 Store / Distribution Assist
+Allow local marking draft for distribution if later sync is acceptable and conflicts are manageable.
+
+## 4.6 Library Issue/Return Assist (Optional)
+Support only after queueing and conflict handling are well tested.
+
+---
+
+# 5. Data Storage Layers
+
+The client runtime may use:
+
+- Service Worker for asset caching
+- IndexedDB or equivalent structured local storage for queued actions and cached records
+- secure local storage for limited sensitive runtime metadata if needed
+
+Rules:
+- do not use ad hoc scattered local storage for business records
+- use a structured local data model
+- keep cached data scoped by tenant and user profile where required
+
+---
+
+# 6. Cache Categories
+
+## 6.1 Static Asset Cache
+Includes:
+- HTML shell
+- JS bundles
+- CSS
+- icons
+- lightweight assets
+
+Purpose:
+Allow app launch and UI rendering even in weak connectivity.
+
+## 6.2 Reference Data Cache
+Includes:
+- code sets needed for active workflows
+- class list
+- section list
+- subject list
+- student roster for selected teacher/classes
+- selected product/item catalogs where relevant
+
+Purpose:
+Support forms and list rendering without network.
+
+## 6.3 Recent Operational Data Cache
+Includes:
+- recent attendance sessions
+- recent student profiles opened
+- recent notifications
+- recent dashboard summary
+
+Purpose:
+Support practical offline access to last-used data.
+
+## 6.4 Sync Queue
+Stores user actions waiting to sync.
+
+Examples:
+- attendance save request
+- expense draft save
+- comment add
+- local distribution mark
+
+---
+
+# 7. Sync Queue Model
+
+Every queued action should capture:
+
+- queue_item_id
+- tenant_id
+- user_id
+- module_name
+- action_type
+- payload
+- created_at
+- local_status
+- retry_count
+- last_attempt_at
+- conflict_state
+- related_entity_keys
+
+Suggested statuses:
+- QUEUED
+- SYNCING
+- SYNCED
+- FAILED_RETRYABLE
+- FAILED_CONFLICT
+- CANCELLED
+
+---
+
+# 8. Queueable Action Rules
+
+An action is queueable only if:
+
+- it can be replayed safely
+- it does not require immediate external side effects
+- conflict can be resolved or surfaced
+- the user understands it is pending sync
+
+Examples of good queueable actions:
+- attendance mark submission
+- note/comment draft
+- local checklist completion
+- local store distribution draft
+
+Examples of poor queueable actions:
+- fee payment settlement
+- payroll publish
+- result publish
+- permission change
+- critical compliance approval
+
+---
+
+# 9. UI Sync States
+
+The user must always understand sync status.
+
+Recommended states:
+
+## Online
+All actions sync normally.
+
+## Offline
+No connection.
+Queued actions will sync later.
+
+## Sync Pending
+There are unsynced local actions.
+
+## Syncing
+Queued actions are being uploaded.
+
+## Sync Failed
+Some actions require retry or review.
+
+## Conflict Detected
+At least one queued action conflicts with server state.
+
+---
+
+# 10. User Feedback Rules
+
+When offline:
+- show unobtrusive but visible offline banner
+- label queued actions clearly
+- avoid fake “saved successfully” unless explicitly “saved offline”
+
+Recommended messages:
+- Offline mode: your changes will sync when connection returns.
+- Attendance saved locally and waiting to sync.
+- 2 actions pending sync.
+- Some items could not sync and need review.
+
+Avoid misleading messages like:
+- Saved successfully
+when server persistence did not occur.
+
+---
+
+# 11. Sync Triggers
+
+Recommended sync triggers:
+
+## Automatic
+- network reconnect
+- app resume / foreground
+- periodic retry timer
+- manual refresh action
+
+## Manual
+- user taps “Sync Now”
+- user opens pending sync center
+
+---
+
+# 12. Sync Ordering Rules
+
+Queue items should sync in controlled order.
+
+Suggested rules:
+- preserve order within same module/entity when needed
+- prioritize critical educational workflows first
+- prevent duplicate submission of same logical action
+- deduplicate safely if queue contains equivalent retries
+
+Examples:
+- attendance session create before attendance finalize
+- note create before note update
+
+---
+
+# 13. Conflict Handling Strategy
+
+Conflicts will happen when:
+- server state changed while client was offline
+- another user updated same record
+- action is no longer valid
+- target entity no longer exists
+
+## Conflict Types
+- VERSION_CONFLICT
+- ENTITY_NOT_FOUND
+- POLICY_BLOCKED
+- DUPLICATE_ACTION
+- PERMISSION_CHANGED
+
+## Conflict Resolution Modes
+
+### Automatic Resolution
+Use when action is harmless or mergeable.
+
+### Manual Review
+Use when user input is needed.
+
+### Server Wins
+Use for sensitive states where stale client action must not override server truth.
+
+### Client Retry After Refresh
+Use when local state can be refreshed and replayed.
+
+---
+
+# 14. Attendance Conflict Strategy
+
+Attendance is a key offline workflow and needs explicit handling.
+
+## Safe Model
+Queue submission against:
+- class
+- date
+- attendance mode
+- teacher
+- local version / session reference if available
+
+## Conflict Examples
+- attendance already finalized by another user
+- correction window closed
+- class mapping changed
+- student list changed
+
+## Recommended Behavior
+- if session still open and not changed materially -> apply
+- if finalized or locked -> raise conflict and require admin/teacher review
+- show user which session failed and why
+
+---
+
+# 15. Draft vs Final Model
+
+For some workflows, offline should save only a draft locally, not a final authoritative action.
+
+Examples:
+- long forms
+- expense entry
+- note-taking
+- store distribution draft
+
+This can reduce conflict risk.
+
+Recommended pattern:
+- local draft
+- server finalization when online
+
+---
+
+# 16. Data Freshness Rules
+
+Cached data must be labeled or inferable as not necessarily fresh.
+
+Examples:
+- Last updated 8 minutes ago
+- Offline snapshot
+- Last synced at 10:32 AM
+
+Do not present stale data as live, especially for:
+- transport
+- finance balances
+- compliance severity
+- live notifications
+
+---
+
+# 17. Tenant and Role Isolation
+
+Offline data must remain scoped.
+
+Rules:
+- cache and queue entries must be namespaced by tenant
+- role/profile switches must isolate offline data correctly
+- logout must clear or protect scoped offline data appropriately
+- cross-tenant leakage through cache is unacceptable
+
+---
+
+# 18. Security Rules
+
+Because local data exists offline:
+
+- avoid storing highly sensitive fields unless truly required
+- mask or omit sensitive PII where possible
+- use secure storage for sensitive tokens/keys
+- clear queued data on logout if policy requires
+- respect demo mode restrictions separately from offline logic
+
+Examples of data to minimize locally:
+- full government IDs
+- salary details
+- tax proofs
+- sensitive medical data
+
+---
+
+# 19. Demo Mode Interaction
+
+Demo mode and offline mode must coexist safely.
+
+Rules:
+- demo mode may still cache assets and recent demo data
+- demo write blocking remains in force even if offline
+- do not queue real demo writes for later sync
+- demo interactions may be local-session only
+
+---
+
+# 20. Sync Center UI
+
+Recommended future or advanced screen:
+- pending actions list
+- failed sync items
+- conflicts
+- retry button
+- details drawer
+
+Suggested fields:
+- module
+- action type
+- created at
+- current sync status
+- error/conflict summary
+- retry action
+
+This is especially useful for:
+- teachers
+- field staff
+- store operators
+- security flows
+
+---
+
+# 21. Recommended MVP Offline Scope
+
+For MVP, support only:
+
+- asset caching
+- recent dashboard snapshot
+- teacher attendance capture queue
+- recent student/class reference data
+- offline banner and sync status
+
+Defer until later:
+- complex offline edits
+- finance posting
+- result publication
+- multi-entity admin workflows
+
+This keeps risk manageable.
+
+---
+
+# 22. Suggested Architecture Components
+
+## Client Runtime
+- cache manager
+- offline detector
+- sync queue manager
+- conflict resolver
+- sync status presenter
+
+## Backend
+- idempotent APIs where needed
+- action replay safety
+- version/conflict response codes
+- sync-friendly endpoints for queue replay
+
+---
+
+# 23. API Response Expectations for Sync
+
+Server responses should help sync logic.
+
+Useful response codes:
+- OK
+- DUPLICATE_ACCEPTED
+- CONFLICT
+- LOCKED
+- PERMISSION_DENIED
+- INVALID_STATE
+- RETRY_LATER
+
+These should be translated into user-friendly sync outcomes.
+
+---
+
+# 24. Metrics to Track
+
+The system should track:
+
+- queued actions count
+- sync success rate
+- sync failure rate
+- conflict frequency
+- offline session count
+- average time to sync after reconnect
+
+This helps improve product reliability.
+
+---
+
+# 25. Non-Negotiable Rules
+
+- offline support must be selective and explicit
+- users must know when actions are queued vs synced
+- sensitive workflows should stay online-only unless strongly justified
+- queued actions must be scoped by tenant and user
+- conflict handling must be visible and safe
+- MVP should keep offline scope narrow and high-value

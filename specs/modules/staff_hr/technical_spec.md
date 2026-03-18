@@ -1,14 +1,36 @@
-# Staff & HR Module — Technical Spec
+# Staff HR Module Technical Spec
 
-## Backend surface
-- Route: `hr-staff.ts`
-- Related: workflow/leave behavior via staff services and migrations
+## Backend Surface
 
-## Schema tracks
-- Normalized staff schema (`039`, `040`)
-- HR rules and media/pay-rule extensions (`031`, `032`, `036`)
-- Workflow/leave policy support (`042`, `043`)
+Recommended route groups:
+- hr-staff.ts
+- payroll.ts (if split later; may remain under hr-staff initially)
 
-## Security
-- Sensitive identity fields with masking/encryption pattern where configured.
-- Role-based edit/approve expectations for self-service trajectories.
+Service areas:
+- staff master
+- recruitment
+- documents/compliance
+- leave linkage
+- payroll configuration
+- payroll profiles and overrides
+- payroll processing
+- tax management
+- appraisals
+- separation workflows
+
+## Technical Rules
+
+- staff data must be institution scoped
+- payroll and tax data must be stored in dedicated protected tables
+- institution-level payroll defaults must be resolvable into individual staff payroll profile
+- per-person overrides must be tracked and auditable
+- payroll transactions must be immutable once run/published, with correction via explicit follow-up records
+- tax proof workflows must be financial-year aware
+- appraisal history must not be overwritten destructively
+
+## Performance Notes
+
+- staff list and search should use indexed fields (employee code, campus, department, designation, status)
+- payroll dashboards should use summary/cache tables where useful
+- payroll runs should support asynchronous processing for large staff sets
+- proof and document lists should be paginated

@@ -1,0 +1,18 @@
+# Attendance Module Acceptance Criteria
+
+The module is complete when:
+
+1. Attendance policies can be created and updated by authorized users.
+2. Effective attendance policy resolution works for configured scope.
+3. Teachers can mark attendance through supported views.
+4. Review matrix loads and reflects saved sessions correctly.
+5. Leave requests can be submitted, reviewed, and reflected in attendance.
+6. Correction requests can be raised, reviewed, and audited.
+7. Compliance view shows expected vs marked attendance accurately.
+8. Reports can be generated and exported.
+9. Parent ward summary shows only authorized ward data.
+10. All APIs enforce tenant isolation.
+11. All APIs enforce RBAC permissions.
+12. Edit/review actions obey policy lock rules.
+13. Attendance UI works across desktop, tablet, and mobile.
+14. All sensitive and correction-related actions are auditable.

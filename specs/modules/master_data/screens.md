@@ -1,20 +1,85 @@
-# Master Data Module — Screens
+# Master Data Screens
 
-## Implemented screens
-- `boards_master.html`
-- `countries_master.html`
-- `states_master.html`
-- `courses_master.html`
-- `subjects_master.html`
-- `academic_years_master.html`
-- `qualifications_master.html`
-- `departments_master.html`
-- `designations_master.html`
-- `roles_master.html`
+The Master module provides a unified master management interface.
 
-## Current behavior
-- CRUD with filter/load/pagination baseline.
-- Course-to-subject and attendance-policy mapping support via actions.
+---
 
-## Notes
-- Product-level masters vs institution-enabled selections are separated in schema.
+# Master Catalog Screen
+
+Purpose:
+
+List all master categories.
+
+Columns:
+
+master name  
+scope  
+module  
+status  
+
+Filters:
+
+scope  
+module  
+active/inactive  
+
+Actions:
+
+view values  
+manage values  
+
+---
+
+# Master Values Screen
+
+Purpose:
+
+Manage values within a master.
+
+Columns:
+
+code  
+name  
+description  
+scope  
+status  
+sort_order  
+
+Actions:
+
+create  
+edit  
+activate  
+deactivate  
+
+---
+
+# Create / Edit Master Value
+
+Fields:
+
+code  
+name  
+description  
+status  
+sort_order  
+
+Optional:
+
+metadata_json  
+
+Validation:
+
+code must be unique within master.
+
+---
+
+# Scope Display
+
+UI must display scope clearly:
+
+Platform  
+Institution  
+Campus  
+
+Platform values appear read-only for institutions.

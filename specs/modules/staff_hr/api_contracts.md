@@ -1,47 +1,197 @@
-# Staff & HR — API Contracts
+# Staff HR API Contracts
 
-Base: `/v1/hr-staff`
+Base:
+`/v1/hr-staff`
 
-## Core staff
-- `GET /lookups`
-- `GET /staff`
-- `POST /staff/upsert`
-- `PATCH /staff/status`
-- `PATCH /staff/archive`
-- `PATCH /staff/restore`
-- `POST /staff/photo/upload`
-- `GET /staff/sensitive`
+## Staff Master
 
-## Workflow and qualifications/experience
-- `GET /staff/workflow`
-- `POST /staff/workflow/qualification/upsert`
-- `PATCH /staff/workflow/qualification/deactivate`
-- `POST /staff/workflow/experience/upsert`
-- `PATCH /staff/workflow/experience/deactivate`
-- `POST /staff/workflow/attendance/upsert`
-- `POST /staff/workflow/leave/upsert`
-- `GET /staff/workflow/requests`
-- `POST /staff/workflow/request/review`
+### GET /staff
+List staff.
 
-## Leave policy and requests
-- `GET /leave/policies`
-- `POST /leave/policies/upsert`
-- `GET /leave/requests`
-- `POST /leave/requests/apply`
-- `POST /leave/requests/review`
+### POST /staff
+Create staff.
 
-## Self-service + tasks
-- `GET /self/profile`
-- `POST /self/profile/upsert`
-- `POST /self/photo/upload`
-- `GET /self/workflow`
-- `POST /self/workflow/document/upload`
-- `GET /self/leave-summary`
-- `GET /tasks`
-- `POST /tasks/state`
+### GET /staff/{id}
+Get staff profile.
 
-## Utility
-- `GET /validation-rules`
-- `POST /validation-rules/upsert`
-- `GET /ifsc/details`
-- `GET /capability-status`
+### PUT /staff/{id}
+Update staff profile.
+
+### GET /staff/{id}/sensitive
+Get sensitive staff detail.
+
+### PUT /staff/{id}/sensitive
+Update sensitive staff detail.
+
+---
+
+## Documents
+
+### GET /staff/{id}/documents
+List documents.
+
+### POST /staff/{id}/documents
+Upload/add document.
+
+### PUT /staff/{id}/documents/{documentId}
+Review/update document metadata.
+
+---
+
+## Vacancies / Recruitment
+
+### GET /vacancies
+List vacancies.
+
+### POST /vacancies/upsert
+Create or update vacancy.
+
+### GET /interviews
+List interviews.
+
+### POST /interviews/upsert
+Create or update interview record.
+
+---
+
+## Leave
+
+### GET /leave-requests
+List leave requests.
+
+### POST /leave-requests/request
+Create leave request.
+
+### POST /leave-requests/review
+Approve/reject leave request.
+
+---
+
+## Payroll Policy / Config
+
+### GET /payroll/policies
+List payroll policies.
+
+### POST /payroll/policies/upsert
+Create or update payroll policy.
+
+### GET /payroll/policies/{id}/components
+List payroll components.
+
+### POST /payroll/policies/{id}/components/upsert
+Create or update payroll component.
+
+---
+
+## Staff Payroll Profiles / Overrides
+
+### GET /payroll/staff-profiles
+List staff payroll profiles.
+
+### GET /payroll/staff-profiles/{staffId}
+Get staff payroll profile.
+
+### POST /payroll/staff-profiles/{staffId}/upsert
+Create or update staff payroll profile.
+
+### POST /payroll/staff-profiles/{staffId}/overrides/upsert
+Create or update payroll override.
+
+---
+
+## Payroll Processing
+
+### GET /payroll/runs
+List payroll runs.
+
+### POST /payroll/runs/preview
+Preview payroll run.
+
+### POST /payroll/runs/process
+Process payroll run.
+
+### POST /payroll/runs/{runId}/publish
+Publish payslips.
+
+### POST /payroll/runs/{runId}/unlock
+Unlock payroll run if allowed.
+
+---
+
+## Payslips
+
+### GET /payslips/self
+Get self payslips.
+
+### GET /payslips
+List payslips for authorized users.
+
+### GET /payslips/{runItemId}
+Get payslip detail.
+
+### GET /payslips/{runItemId}/download
+Download payslip.
+
+---
+
+## Tax Management
+
+### GET /tax/profile/{staffId}
+Get staff tax profile for FY.
+
+### POST /tax/profile/{staffId}/upsert
+Create or update tax profile.
+
+### POST /tax/profile/{staffId}/select-regime
+Select old/new regime.
+
+### GET /tax/proofs/{staffId}
+List proofs.
+
+### POST /tax/proofs/{staffId}/submit
+Submit proof.
+
+### POST /tax/proofs/{staffId}/review
+Review proof.
+
+---
+
+## Appraisals
+
+### GET /appraisals/cycles
+List appraisal cycles.
+
+### POST /appraisals/cycles/upsert
+Create or update appraisal cycle.
+
+### GET /appraisals/reviews
+List appraisal reviews.
+
+### POST /appraisals/reviews/upsert
+Create or update review.
+
+### POST /appraisals/reviews/{id}/finalize
+Finalize review.
+
+---
+
+## Advances / Loans
+
+### GET /advances-loans
+List advances/loans.
+
+### POST /advances-loans/request
+Create request.
+
+### POST /advances-loans/review
+Approve/reject request.
+
+---
+
+## Transfer / Termination
+
+### POST /staff/{id}/transfer
+Initiate transfer.
+
+### POST /staff/{id}/termination
+Initiate termination or resignation closure.

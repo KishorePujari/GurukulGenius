@@ -1,13 +1,64 @@
-# Authentication Module — Screens
+# Authentication Screens
 
-## Implemented screens
-- `index.html`
+## Login Screen
 
-## Current behavior
-- Mobile + password/OTP login mode switching.
-- Context-aware redirect after successful login.
-- Unauthorized fallback to login with reason.
+Users enter credentials.
 
-## Gaps / next
-- Production OTP provider finalization.
-- Additional lockout/risk telemetry polishing.
+Fields:
+
+- email / username / mobile
+- password
+- login button
+- forgot password link
+
+Mobile features:
+
+- biometric login
+- OTP login
+
+---
+
+## OTP Verification Screen
+
+Fields:
+
+- OTP input
+- resend OTP
+- verify button
+
+---
+
+## Password Reset Request Screen
+
+Fields:
+
+- email / mobile
+
+Actions:
+
+- send reset link
+- send OTP
+
+---
+
+## Password Reset Screen
+
+Fields:
+
+- new password
+- confirm password
+
+Rules:
+
+- minimum length
+- complexity rules
+
+---
+
+## Session Expired Screen
+
+Displayed when token expires.
+
+Actions:
+
+- re-login

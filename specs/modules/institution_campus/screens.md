@@ -1,14 +1,110 @@
-# Institution & Campus Module — Screens
+# Institution & Campus Screens
 
-## Implemented screens
-- `institution_management.html`
-- `campus_management.html`
+## Institution List Screen
 
-## Key UI workflows
-- List/search/paginate institutions and campuses.
-- Add/edit dialogs (tab-based in current UI pattern).
-- Campus-level course/section setup hooks.
+Displays all institutions.
 
-## Notes
-- Inactive institutions should be excluded from dependent selectors.
-- Responsive table/card switching used in these screens.
+Fields:
+
+- institution name
+- board
+- number of campuses
+- status
+
+Actions:
+
+- create institution
+- edit institution
+- view campuses
+
+---
+
+## Institution Creation Screen
+
+Fields:
+
+- institution name
+- institution code
+- board(s)
+- address
+- contact details
+- timezone
+- language settings
+
+Actions:
+
+- save
+- cancel
+
+---
+
+## Campus List Screen
+
+Displays campuses under an institution.
+
+Fields:
+
+- campus name
+- address
+- campus admin
+- courses offered
+
+Actions:
+
+- create campus
+- edit campus
+- deactivate campus
+
+---
+
+## Campus Creation Screen
+
+Fields:
+
+- campus name
+- campus code
+- address
+- contact details
+- campus admin
+
+---
+
+## Course / Program Screen
+
+Fields:
+
+- course name
+- course type
+- board
+- duration
+- campus assignment
+
+Examples:
+
+CBSE Grade 8  
+BSc Computer Science  
+Java Programming Bootcamp
+
+---
+
+## Class / Section Screen
+
+Fields:
+
+- course
+- academic year
+- class name
+- section name
+- class teacher
+- room
+
+---
+
+## Academic Year Screen
+
+Fields:
+
+- academic year name
+- start date
+- end date
+- status

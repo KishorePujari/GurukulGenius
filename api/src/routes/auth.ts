@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { sendBadRequest, sendZodValidationError } from '../utils/http-errors.js';
 import {
   changePassword,
+  confirmPasswordReset,
   getAuthContext,
   listActiveRoles,
   listUserManagementCampuses,
@@ -10,14 +11,43 @@ import {
   listUserManagementRoles,
   listUsersForManagement,
   loginWithPassword,
+  logoutSession,
+  refreshSession,
+  requestPasswordReset,
   requestLoginOtp,
   selectActiveProfile,
   upsertUserForManagement,
   verifyLoginOtp
 } from '../services/auth-service.js';
 import { getEffectiveAccessSnapshot } from '../services/tenant-access-service.js';
+import { createSimpleRateLimiter } from '../middleware/rate-limit.js';
 
 export const authRouter = Router();
+
+const loginRateLimit = createSimpleRateLimiter({
+  bucketKey: 'auth:login',
+  windowMs: 60_000,
+  maxHits: 10,
+  message: 'Too many login attempts. Please try again in a minute.'
+});
+const otpRequestRateLimit = createSimpleRateLimiter({
+  bucketKey: 'auth:otp:request',
+  windowMs: 60_000,
+  maxHits: 5,
+  message: 'Too many OTP requests. Please try again in a minute.'
+});
+const otpVerifyRateLimit = createSimpleRateLimiter({
+  bucketKey: 'auth:otp:verify',
+  windowMs: 60_000,
+  maxHits: 12,
+  message: 'Too many OTP verification attempts. Please try again shortly.'
+});
+const passwordResetRateLimit = createSimpleRateLimiter({
+  bucketKey: 'auth:password:reset',
+  windowMs: 60_000,
+  maxHits: 5,
+  message: 'Too many password reset attempts. Please try again shortly.'
+});
 
 authRouter.get('/', (_req, res) => {
   res.json({ ok: true, module: 'auth', message: 'ready' });
@@ -28,7 +58,7 @@ const loginSchema = z.object({
   password: z.string().min(1).max(120)
 });
 
-authRouter.post('/login', async (req, res) => {
+authRouter.post('/login', loginRateLimit, async (req, res) => {
   const parsed = loginSchema.safeParse(req.body);
   if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
 
@@ -46,7 +76,7 @@ const otpRequestSchema = z.object({
   mobile: z.string().min(10).max(15)
 });
 
-authRouter.post('/otp/request', async (req, res) => {
+authRouter.post('/otp/request', otpRequestRateLimit, async (req, res) => {
   const parsed = otpRequestSchema.safeParse(req.body);
   if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
 
@@ -55,7 +85,7 @@ authRouter.post('/otp/request', async (req, res) => {
   return res.json(out);
 });
 
-authRouter.post('/otp/verify', async (req, res) => {
+authRouter.post('/otp/verify', otpVerifyRateLimit, async (req, res) => {
   const parsed = otpSchema.safeParse(req.body);
   if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
 
@@ -126,6 +156,56 @@ authRouter.post('/password/change', async (req, res) => {
 
   const out = await changePassword(parsed.data);
   if (!out.ok) return res.status(401).json(out);
+  return res.json(out);
+});
+
+const refreshSchema = z.object({
+  refreshToken: z.string().min(10)
+});
+
+authRouter.post('/refresh', async (req, res) => {
+  const parsed = refreshSchema.safeParse(req.body);
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
+  const out = await refreshSession(parsed.data);
+  if (!out.ok) return res.status(401).json(out);
+  return res.json(out);
+});
+
+const logoutSchema = z.object({
+  token: z.string().min(10)
+});
+
+authRouter.post('/logout', async (req, res) => {
+  const parsed = logoutSchema.safeParse(req.body);
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
+  const out = await logoutSession(parsed.data);
+  if (!out.ok) return res.status(401).json(out);
+  return res.json(out);
+});
+
+const passwordResetRequestSchema = z.object({
+  mobile: z.string().min(10).max(15)
+});
+
+authRouter.post('/password/reset/request', passwordResetRateLimit, async (req, res) => {
+  const parsed = passwordResetRequestSchema.safeParse(req.body);
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
+  const out = await requestPasswordReset(parsed.data);
+  if (!out.ok) return res.status(400).json(out);
+  return res.json(out);
+});
+
+const passwordResetConfirmSchema = z.object({
+  mobile: z.string().min(10).max(15),
+  resetToken: z.string().min(10),
+  newPassword: z.string().min(6).max(120)
+});
+
+authRouter.post('/password/reset/confirm', passwordResetRateLimit, async (req, res) => {
+  const parsed = passwordResetConfirmSchema.safeParse(req.body);
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
+  const out = await confirmPasswordReset(parsed.data);
+  if (!out.ok) return res.status(400).json(out);
   return res.json(out);
 });
 

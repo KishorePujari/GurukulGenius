@@ -1,17 +1,44 @@
-# Attendance Module — Technical Spec
+# Attendance Module Technical Spec
 
-## Backend routes/services
-- Route: `attendance.ts`
-- Services: `attendance-service.ts` (policies, sessions, leaves, compliance, reports, corrections)
+## Backend Routes / Services
 
-## Schema track
-- `049` attendance core
-- `050`, `051`, `056`, `057` policy mapping/advanced fields
-- `055` leave attachments
-- `058` correction requests
-- `053` attendance capabilities mapping
+Route:
+- attendance.ts
+
+Services:
+- attendance-service.ts
+
+Service responsibilities include:
+- policies
+- effective policy resolution
+- sessions
+- leave requests
+- corrections
+- compliance
+- reports
+- ward summary
+
+## Schema Track / Migration References
+
+- 049 attendance core
+- 050 policy mapping / advanced fields
+- 051 policy mapping / advanced fields
+- 053 attendance capabilities mapping
+- 055 leave attachments
+- 056 advanced policy fields
+- 057 advanced policy fields
+- 058 correction requests
 
 ## Enforcement
-- Tenant and role checks in all report/session endpoints.
-- Course-section and academic-year scoped operations.
-- Support for review/edit workflows post marking.
+
+- tenant and role checks on all policy, session, report, leave, correction, and parent summary endpoints
+- course/section and academic-year scoped operations
+- review/edit workflows must respect policy lock rules
+- audit required for corrections and sensitive attendance edits
+
+## Implementation Notes
+
+- keep policy resolution centralized in service layer
+- use summary/cache support for heavy reports/compliance pages
+- separate review matrix loading from mutation endpoints
+- ensure parent/ward endpoints expose only permitted ward scope

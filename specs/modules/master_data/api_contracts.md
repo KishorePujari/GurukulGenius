@@ -1,19 +1,66 @@
-# Master Data — API Contracts
+# Master Data API Contracts
 
-Base: `/v1/masters`
+Base path:
 
-## Endpoints
-- `GET /`
-- `GET /catalog` (type, search, page, pageSize, institutionId as applicable)
-- `POST /catalog/upsert`
-- `GET /roles/options`
-- `GET /roles`
+/v1/masters
 
-## Typical catalog request
-`GET /catalog?type=boards&page=1&pageSize=20&token=...`
+---
 
-## Typical upsert request
-`POST /catalog/upsert` with `{ token, type, ...entityFields }`
+# List Master Sets
 
-## Notes
-- Some catalogs are software-level; some are institution-level.
+GET /v1/masters
+
+Returns list of master categories.
+
+---
+
+# Get Master Values
+
+GET /v1/masters/{master_code}
+
+Example:
+
+GET /v1/masters/BOARDS
+
+Response:
+
+values list.
+
+---
+
+# Create Master Value
+
+POST /v1/masters/{master_code}
+
+Body:
+
+code  
+name  
+description  
+sort_order  
+
+Permission required:
+
+masters.create
+
+---
+
+# Update Master Value
+
+PUT /v1/masters/{master_code}/{value_id}
+
+Body:
+
+name  
+description  
+status  
+
+---
+
+# Activate / Deactivate Value
+
+PATCH /v1/masters/{master_code}/{value_id}/status
+
+Body:
+
+status
