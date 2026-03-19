@@ -23,8 +23,6 @@
         </header>
 
         <section class="login-panel">
-          <p class="hint">Demo: <strong>9999999999</strong> / <strong>Admin@123</strong> / OTP <strong>123456</strong></p>
-
           <form id="loginForm" class="form">
             <label for="mobile">Mobile Number</label>
             <input id="mobile" type="text" maxlength="15" value="9999999999" />
@@ -44,14 +42,20 @@
 
             <div id="otpField" class="field hidden">
               <label for="otp">OTP</label>
+              <p id="otpStepHint" class="inline-note">Step 1: Click Send OTP</p>
               <div class="otp-row">
                 <input id="otp" type="text" maxlength="8" placeholder="Enter OTP" />
                 <button id="sendOtpBtn" type="button" class="btn light otp-send">Send OTP</button>
               </div>
             </div>
 
-            <button type="submit" class="btn primary">Login</button>
+            <button id="loginSubmitBtn" type="submit" class="btn primary">Login</button>
           </form>
+
+          <div class="login-links">
+            <a id="forgotPasswordLink" href="./forgot_password.html" class="text-link">Forgot password?</a>
+            <button id="demoModeLink" type="button" class="btn light demo-cta">Try Demo Experience</button>
+          </div>
 
           <p id="message" class="msg"></p>
         </section>

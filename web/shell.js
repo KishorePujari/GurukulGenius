@@ -221,7 +221,12 @@
       botCloseBtn: document.getElementById('botCloseBtn'),
       botMessages: document.getElementById('botMessages'),
       botForm: document.getElementById('botForm'),
-      botInput: document.getElementById('botInput')
+      botInput: document.getElementById('botInput'),
+      demoSessionBanner: document.getElementById('demoSessionBanner'),
+      demoBannerRole: document.getElementById('demoBannerRole'),
+      demoSwitchRoleBtn: document.getElementById('demoSwitchRoleBtn'),
+      demoResetBtn: document.getElementById('demoResetBtn'),
+      demoExitBtn: document.getElementById('demoExitBtn')
     };
   }
 
@@ -236,7 +241,10 @@
     activeProfile: null,
     profiles: [],
     activeNavKey: 'dashboard',
-    bound: false
+    bound: false,
+    isDemo: false,
+    demoRoleCode: '',
+    demoRoleName: ''
   };
 
   const pushRegistrationState = {
@@ -274,6 +282,17 @@
 
   function currentRoleCode() {
     return normalizeRoleCode(state.activeProfile?.roleCode);
+  }
+
+  function syncDemoSessionBanner() {
+    const banner = el.demoSessionBanner;
+    if (!(banner instanceof HTMLElement)) return;
+    banner.classList.toggle('hidden', !state.isDemo);
+    if (!state.isDemo) return;
+    if (el.demoBannerRole) {
+      const roleText = String(state.demoRoleName || toRoleDisplayName(state.demoRoleCode || currentRoleCode()) || 'Demo Role').trim();
+      el.demoBannerRole.textContent = roleText;
+    }
   }
 
   function iconSvg(path) {
@@ -628,6 +647,18 @@
         </div>
 
         <section class="dash-main">
+          <div id="demoSessionBanner" class="demo-session-banner hidden">
+            <div class="demo-session-meta">
+              <strong>Demo Mode</strong>
+              <span id="demoBannerRole">-</span>
+              <span>Changes are not saved permanently.</span>
+            </div>
+            <div class="demo-session-actions">
+              <button id="demoSwitchRoleBtn" type="button" class="pill">Switch Role</button>
+              <button id="demoResetBtn" type="button" class="pill">Reset Demo</button>
+              <button id="demoExitBtn" type="button" class="pill">Exit Demo</button>
+            </div>
+          </div>
           <div class="dash-topbar"><h1 class="dash-top-title">${safeTitle}</h1></div>
           <section class="dash-grid" style="grid-template-columns:1fr;">
             ${contentHtml}
@@ -766,6 +797,10 @@
     window.location.href = `./index.html?reason=${r}`;
   }
 
+  function goToFirstLoginPasswordChange() {
+    window.location.href = './first_login_password_change.html';
+  }
+
   function setTheme(nextTheme) {
     state.theme = nextTheme === 'dark' ? 'dark' : 'light';
     document.body.setAttribute('data-theme', state.theme);
@@ -837,6 +872,10 @@
   }
 
   function extractApiError(payload, status, fallback) {
+    const directError = String(payload?.error || payload?.message || '').trim();
+    if (directError.toLowerCase().includes('password_change_required')) {
+      return 'Password update required before using this page.';
+    }
     if (payload && typeof payload === 'object') {
       const direct = String(payload.error || payload.message || '').trim();
       if (direct) return normalizeErrorText(direct, fallback);
@@ -887,6 +926,11 @@
     }
     const payload = await parseJsonSafe(res);
     if (!res.ok) {
+      const directError = String(payload?.error || payload?.message || '').toLowerCase();
+      if (directError.includes('password_change_required')) {
+        goToFirstLoginPasswordChange();
+        return { ok: false, error: 'Password update required before using this page.', errors: [] };
+      }
       return {
         ok: false,
         error: extractApiError(payload, res.status, `Request failed (${res.status})`),
@@ -910,6 +954,11 @@
     }
     const payload = await parseJsonSafe(res);
     if (!res.ok) {
+      const directError = String(payload?.error || payload?.message || '').toLowerCase();
+      if (directError.includes('password_change_required')) {
+        goToFirstLoginPasswordChange();
+        return { ok: false, error: 'Password update required before using this page.', errors: [] };
+      }
       return {
         ok: false,
         error: extractApiError(payload, res.status, `Request failed (${res.status})`),
@@ -1120,6 +1169,9 @@
 
     const auth = JSON.parse(authRaw);
     state.sessionToken = String(auth.token || '').trim();
+    state.isDemo = Boolean(auth.isDemo);
+    state.demoRoleCode = String(auth.demoRoleCode || '').trim();
+    state.demoRoleName = String(auth.demoRoleName || '').trim();
     try {
       const lastNudgeToken = String(sessionStorage.getItem('gg_bot_nudge_token') || '').trim();
       if (state.sessionToken && lastNudgeToken !== state.sessionToken) {
@@ -1145,13 +1197,35 @@
       return;
     }
 
+    const currentPage = String(window.location.pathname.split('/').pop() || '').trim();
+    if (Boolean(out.requiresPasswordChange) && currentPage !== 'first_login_password_change.html') {
+      localStorage.setItem('gg_auth', JSON.stringify({
+        ...auth,
+        profiles: out.profiles || [],
+        activeProfile: out.activeProfile || null,
+        requiresPasswordChange: true,
+        isDemo: Boolean(auth.isDemo),
+        demoRoleCode: String(auth.demoRoleCode || ''),
+        demoRoleName: String(auth.demoRoleName || ''),
+        demoInstitutionCode: String(auth.demoInstitutionCode || '')
+      }));
+      goToFirstLoginPasswordChange();
+      return;
+    }
+
     localStorage.setItem('gg_auth', JSON.stringify({
       ...auth,
       profiles: out.profiles || [],
-      activeProfile: out.activeProfile || null
+      activeProfile: out.activeProfile || null,
+      requiresPasswordChange: Boolean(out.requiresPasswordChange),
+      isDemo: Boolean(auth.isDemo),
+      demoRoleCode: String(auth.demoRoleCode || ''),
+      demoRoleName: String(auth.demoRoleName || ''),
+      demoInstitutionCode: String(auth.demoInstitutionCode || '')
     }));
 
     renderContext(out.activeProfile, out.profiles || []);
+    syncDemoSessionBanner();
     await registerNativePushToken(out.activeProfile);
   }
 
@@ -1663,6 +1737,30 @@
         addBotMessage(text, 'user');
         el.botInput.value = '';
         await askBot(text);
+      });
+    }
+
+    if (el.demoSwitchRoleBtn) {
+      el.demoSwitchRoleBtn.addEventListener('click', () => {
+        window.location.href = './demo_login.html';
+      });
+    }
+    if (el.demoResetBtn) {
+      el.demoResetBtn.addEventListener('click', () => {
+        try {
+          sessionStorage.removeItem('gg_bot_nudge_seen');
+          sessionStorage.removeItem('gg_bot_nudge_token');
+        } catch (_err) {
+          // ignore
+        }
+        setMessage('Demo session reset for this browser tab.');
+        window.location.reload();
+      });
+    }
+    if (el.demoExitBtn) {
+      el.demoExitBtn.addEventListener('click', () => {
+        localStorage.removeItem('gg_auth');
+        goToLogin('logged-out');
       });
     }
 

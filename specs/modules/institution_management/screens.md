@@ -48,6 +48,7 @@ Fields:
 - institution name
 - institution code
 - institution type
+- Default institution login password for all users.
 - legal entity name
 - registration number
 - address

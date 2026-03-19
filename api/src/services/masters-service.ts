@@ -132,10 +132,7 @@ export async function listMasterCatalog(input: {
   search?: string;
   isActive?: boolean;
 }): Promise<ListCatalogResult> {
-  const resolved = await resolveTenantAccessFromToken({
-    token: cleanText(input.token),
-    targetInstitutionId: isGlobalMasterType(input.type) ? undefined : cleanText(input.institutionId) || undefined
-  });
+  const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
   if (!resolved.ok) return errorStatus(resolved.error);
   if (!canView(resolved.access)) return errorStatus('Not allowed to view masters');
 
@@ -601,10 +598,7 @@ export async function upsertMasterCatalog(input: {
   isActive?: boolean;
   defaultRoleCodes?: string[];
 }): Promise<UpsertCatalogResult> {
-  const resolved = await resolveTenantAccessFromToken({
-    token: cleanText(input.token),
-    targetInstitutionId: isGlobalMasterType(input.type) ? undefined : cleanText(input.institutionId) || undefined
-  });
+  const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
   if (!resolved.ok) return errorStatus(resolved.error);
   if (!canManage(resolved.access)) return errorStatus('Not allowed to manage masters');
 

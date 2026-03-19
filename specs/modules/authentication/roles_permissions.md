@@ -51,6 +51,12 @@ Campus Admin
 HR Admin (staff only)  
 Admission module (students/parents)
 
+Account creation rules:
+
+- if institution default password is applied, set account flag `force_password_change = true`
+- set `password_state = DEFAULT_ASSIGNED`
+- first successful login must be routed to mandatory password change screen
+
 ---
 
 ## Who Can Reset Passwords
@@ -62,3 +68,15 @@ Self reset:
 Admin reset:
 - Super Admin
 - Campus Admin
+
+Admin reset rules:
+
+- admin-triggered reset sets `force_password_change = true`
+- set `password_state = ADMIN_RESET`
+- user cannot access business APIs until password is changed
+
+Self-reset rules:
+
+- self-reset (forgot password workflow) sets `force_password_change = true`
+- set `password_state = RESET_REQUIRED`
+- user must login and complete in-app password change before accessing protected modules

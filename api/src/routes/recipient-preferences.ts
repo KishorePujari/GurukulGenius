@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { sendBadRequest, sendZodValidationError } from '../utils/http-errors.js';
+import { statusFromAccessError } from './_status.js';
 import { getRecipientPreferences, upsertRecipientPreferences } from '../services/notification-center-service.js';
 
 export const recipientPreferencesRouter = Router();
@@ -24,10 +25,7 @@ recipientPreferencesRouter.post('/', async (req, res) => {
   const parsed = upsertSchema.safeParse(req.body);
   if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
   const out = await upsertRecipientPreferences(parsed.data);
-  if (!out.ok) {
-    const status = out.error.includes('Not allowed') ? 403 : 400;
-    return res.status(status).json(out);
-  }
+  if (!out.ok) return res.status(statusFromAccessError(out.error, 400)).json(out);
   return res.json(out);
 });
 
@@ -44,9 +42,6 @@ recipientPreferencesRouter.get('/:userId', async (req, res) => {
     institutionId: parsed.data.institutionId,
     userId: String(req.params.userId || '')
   });
-  if (!out.ok) {
-    const status = out.error.includes('Not allowed') ? 403 : 400;
-    return res.status(status).json(out);
-  }
+  if (!out.ok) return res.status(statusFromAccessError(out.error, 400)).json(out);
   return res.json(out);
 });

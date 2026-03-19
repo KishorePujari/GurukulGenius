@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { sendBadRequest, sendZodValidationError } from '../utils/http-errors.js';
+import { statusFromAccessError } from './_status.js';
 import { listTemplates, previewTemplate, upsertTemplate } from '../services/notification-center-service.js';
 
 export const templatesRouter = Router();
@@ -27,10 +28,7 @@ templatesRouter.post('/', async (req, res) => {
   const parsed = upsertSchema.safeParse(req.body);
   if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
   const out = await upsertTemplate(parsed.data);
-  if (!out.ok) {
-    const status = out.error.includes('Not allowed') ? 403 : 400;
-    return res.status(status).json(out);
-  }
+  if (!out.ok) return res.status(statusFromAccessError(out.error, 400)).json(out);
   return res.json(out);
 });
 
@@ -52,10 +50,7 @@ templatesRouter.get('/', async (req, res) => {
     languageCode: parsed.data.languageCode,
     includeInactive: parsed.data.includeInactive === 'true'
   });
-  if (!out.ok) {
-    const status = out.error.includes('Not allowed') ? 403 : 400;
-    return res.status(status).json(out);
-  }
+  if (!out.ok) return res.status(statusFromAccessError(out.error, 400)).json(out);
   return res.json(out);
 });
 
@@ -73,9 +68,6 @@ templatesRouter.post('/preview', async (req, res) => {
   const parsed = previewSchema.safeParse(req.body);
   if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
   const out = await previewTemplate(parsed.data);
-  if (!out.ok) {
-    const status = out.error.includes('Not allowed') ? 403 : 400;
-    return res.status(status).json(out);
-  }
+  if (!out.ok) return res.status(statusFromAccessError(out.error, 400)).json(out);
   return res.json(out);
 });

@@ -7,8 +7,10 @@
 3. System retrieves user roles
 4. System identifies tenant
 5. System issues access token
-6. Client stores token
-7. Client redirected to dashboard
+6. System returns `requiresPasswordChange` in auth response
+7. Client stores token
+8. If `requiresPasswordChange = true`, redirect to first-login password change screen
+9. If `requiresPasswordChange = false`, redirect to dashboard
 
 ---
 
@@ -18,16 +20,64 @@
 2. System sends OTP
 3. User enters OTP
 4. System validates OTP
-5. Token issued
+5. Token issued with `requiresPasswordChange`
+6. If `requiresPasswordChange = true`, force first-login password change
+7. Else proceed to dashboard
+
+---
+
+## First Login Password Change Workflow
+
+1. Account is created/reset with institution default/admin-set password
+2. System sets `force_password_change = true`
+3. User logs in using password or OTP
+4. Client is redirected to first-login password change screen
+5. User changes password successfully
+6. System sets:
+   - `force_password_change = false`
+   - `password_state = 'USER_SET'`
+   - `password_changed_at = NOW()`
+7. User is allowed to access normal app routes
+
+---
+
+## Forced Password Change Enforcement Workflow
+
+1. Auth middleware reads session account context
+2. If `force_password_change = true`, block protected business APIs
+3. Allow only safe auth endpoints:
+   - auth context
+   - password change
+   - logout
+4. Return consistent error: `PASSWORD_CHANGE_REQUIRED`
+5. Client routes user back to first-login password change screen
 
 ---
 
 ## Password Reset Workflow
 
 1. User requests password reset
-2. System sends reset link
-3. User opens link
+2. System sends reset token/link
+3. User opens link/screen
 4. User sets new password
+5. System marks reset token as used
+6. System sets `force_password_change = true` and `password_state = RESET_REQUIRED`
+7. User logs in
+8. System redirects user to first-login password change screen
+9. User changes password in-app and force flag is cleared
+
+## OTP-Disabled Recovery Workflow
+
+1. User opens forgot-password page
+2. System checks `/auth/login/options` for OTP availability
+3. If OTP is disabled, user must provide:
+   - institution code
+   - identity type + value
+   - date of birth
+4. System verifies identity against institution student/staff records linked to mobile
+5. On successful verification, reset token is issued
+6. User completes reset using token and new password
+7. Account remains `requiresPasswordChange = true` until in-app password change is completed after login
 
 ---
 
@@ -36,3 +86,4 @@
 1. Client sends refresh token
 2. System validates refresh token
 3. New access token issued
+4. Response includes `requiresPasswordChange` flag so client can enforce redirect if needed

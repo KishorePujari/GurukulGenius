@@ -11,12 +11,36 @@ Goal:
 
 ---
 
+# Implemented Flow (Current)
+
+1. User opens `index.html` and clicks **Try Demo Experience**.
+2. User lands on `demo_login.html`.
+3. System fetches allowed demo roles from `GET /v1/auth/demo/roles`.
+4. User selects role and clicks **Start Demo**.
+5. System starts demo session using `POST /v1/auth/demo/start`.
+6. User is redirected to `dashboard.html` with demo auth context.
+7. Persistent demo banner is shown in shell.
+
+Current role policy:
+- Demo roles intentionally exclude company roles.
+- `COMPANY_CEO` and `COMPANY_ASSOCIATE` must never be returned by demo roles API.
+
+---
+
+# Planned Enhancements (Not Yet Implemented)
+
+- `demo_loading.html` animated setup transition.
+- Guided tour overlays (dashboard -> attendance -> guru -> notifications).
+- Conversion prompt screen after engagement.
+- Contextual demo walkthrough by selected role.
+
+---
+
 # 1. Entry Point (Login Screen)
 
 ## UI Elements
 
 - Login button
-- Create Institution
 - Try Demo Experience (primary highlight)
 
 ## CTA

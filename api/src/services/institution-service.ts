@@ -1384,10 +1384,7 @@ export async function setCampusActive(input: {
   isActive: boolean;
 }): Promise<{ ok: true } | { ok: false; error: string }> {
   const targetInstitutionId = cleanText(input.institutionId);
-  const auth = await resolveTenantAccessFromToken({
-    token: input.token,
-    targetInstitutionId: targetInstitutionId || undefined
-  });
+  const auth = await resolveTenantAccessFromToken({ token: input.token });
   if (!auth.ok) return auth;
   if (!canUseCampusProfile(auth.access)) return { ok: false, error: 'Not allowed to manage campus profile' };
   if (!hasAnyPermission(auth.access.permissions, ['campus.manage', 'access_control.manage'])) {

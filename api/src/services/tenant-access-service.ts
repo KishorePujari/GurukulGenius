@@ -16,6 +16,10 @@ export type TenantAccessProfile = {
   isInstitutionAdminRole: boolean;
 };
 
+type ScopedInstitutionResult =
+  | { ok: true; institutionId: string; usedOverride: boolean }
+  | { ok: false; error: string };
+
 type RoleConfigRow = {
   role_code: string;
   role_name: string;
@@ -279,8 +283,16 @@ async function fetchFeatureDisabledPermissions(input: {
       `SELECT
          c.feature_code,
          COALESCE(c.module_code, 'GENERAL') AS module_code,
-         c.default_enabled,
          c.allow_institution_override,
+         (
+           SELECT ff.is_enabled
+           FROM feature_flags ff
+           WHERE ff.feature_code = c.feature_code
+             AND ff.scope_type = 'PRODUCT'
+             AND ff.scope_ref_id IS NULL
+           ORDER BY ff.updated_at DESC
+           LIMIT 1
+         ) AS product_enabled,
          (
            SELECT ff.is_enabled
            FROM feature_flags ff
@@ -306,8 +318,8 @@ async function fetchFeatureDisabledPermissions(input: {
   ).rows as Array<{
     feature_code?: string;
     module_code?: string;
-    default_enabled?: boolean;
     allow_institution_override?: boolean;
+    product_enabled?: boolean | null;
     campus_enabled?: boolean | null;
     institution_enabled?: boolean | null;
   }>;
@@ -316,7 +328,7 @@ async function fetchFeatureDisabledPermissions(input: {
   capabilityRows.forEach((row) => {
     const featureCode = String(row.feature_code || '').trim().toUpperCase();
     if (!featureCode) return;
-    const defaultEnabled = Boolean(row.default_enabled);
+    const defaultEnabled = row.product_enabled == null ? true : Boolean(row.product_enabled);
     const allowInstitutionOverride = row.allow_institution_override == null ? true : Boolean(row.allow_institution_override);
     let effectiveEnabled = defaultEnabled;
     if (allowInstitutionOverride && row.institution_enabled != null) effectiveEnabled = Boolean(row.institution_enabled);
@@ -439,6 +451,59 @@ export function canAccessInstitution(access: TenantAccessProfile, targetInstitut
   return access.tenantId === target;
 }
 
+async function writeTenantScopeAudit(input: {
+  access: TenantAccessProfile;
+  eventCode: string;
+  eventStatus?: 'SUCCESS' | 'FAILURE' | 'DENIED';
+  payload?: Record<string, unknown>;
+}): Promise<void> {
+  await db.query(
+    `INSERT INTO audit_logs
+      (tenant_institution_id, actor_account_id, actor_profile_id, event_code, event_status, module_code, payload_json, created_at)
+     VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5, 'TENANT_SCOPE', $6::jsonb, NOW())`,
+    [
+      String(input.access.tenantId || '').trim() || null,
+      String(input.access.accountId || '').trim() || null,
+      String(input.access.profileId || '').trim() || null,
+      String(input.eventCode || 'TENANT_SCOPE_OVERRIDE'),
+      input.eventStatus || 'SUCCESS',
+      JSON.stringify(input.payload || {})
+    ]
+  );
+}
+
+export async function resolveScopedInstitution(input: {
+  access: TenantAccessProfile;
+  requestedInstitutionId?: string;
+  allowCompanyOverride?: boolean;
+  auditEventCode?: string;
+  auditPayload?: Record<string, unknown>;
+}): Promise<ScopedInstitutionResult> {
+  const requestedInstitutionId = String(input.requestedInstitutionId || '').trim();
+  const actorInstitutionId = String(input.access.tenantId || '').trim();
+  if (!requestedInstitutionId || requestedInstitutionId === actorInstitutionId) {
+    return { ok: true, institutionId: actorInstitutionId, usedOverride: false };
+  }
+  if (!input.allowCompanyOverride) {
+    return { ok: true, institutionId: actorInstitutionId, usedOverride: false };
+  }
+  if (!input.access.isCompanyRole) {
+    return { ok: false, error: 'Not authorized for institution' };
+  }
+
+  await writeTenantScopeAudit({
+    access: input.access,
+    eventCode: String(input.auditEventCode || 'TENANT_SCOPE_OVERRIDE'),
+    payload: {
+      requestedInstitutionId,
+      actorInstitutionId,
+      ...((input.auditPayload || {}) as Record<string, unknown>)
+    }
+  });
+
+  return { ok: true, institutionId: requestedInstitutionId, usedOverride: true };
+}
+
 export async function resolveTenantAccessFromToken(input: {
   token: string;
   targetInstitutionId?: string;
@@ -449,6 +514,9 @@ export async function resolveTenantAccessFromToken(input: {
   const ctx = await getAuthContext({ token });
   if (!ctx.ok || !ctx.activeProfile) {
     return { ok: false, error: ctx.ok ? 'No active profile found' : ctx.error };
+  }
+  if (ctx.requiresPasswordChange) {
+    return { ok: false, error: 'PASSWORD_CHANGE_REQUIRED' };
   }
 
   const roleCode = normalizeRoleCode(ctx.activeProfile.roleCode);
@@ -494,11 +562,19 @@ export async function assertTenantPermission(input: {
   targetInstitutionId?: string;
   errorMessage?: string;
 }): Promise<{ ok: true; access: TenantAccessProfile } | { ok: false; error: string }> {
-  const resolved = await resolveTenantAccessFromToken({
-    token: input.token,
-    targetInstitutionId: input.targetInstitutionId
-  });
+  const resolved = await resolveTenantAccessFromToken({ token: input.token });
   if (!resolved.ok) return resolved;
+
+  const requestedInstitutionId = String(input.targetInstitutionId || '').trim();
+  if (requestedInstitutionId) {
+    const scoped = await resolveScopedInstitution({
+      access: resolved.access,
+      requestedInstitutionId,
+      allowCompanyOverride: true,
+      auditEventCode: 'TENANT_SCOPE_ASSERT_PERMISSION'
+    });
+    if (!scoped.ok) return { ok: false, error: scoped.error };
+  }
 
   if (!hasAnyPermission(resolved.access.permissions, input.anyOf || [])) {
     return { ok: false, error: input.errorMessage || 'Not authorized' };

@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { sendBadRequest, sendZodValidationError } from '../utils/http-errors.js';
+import { statusFromAccessError } from './_status.js';
 import { requireModuleAccess } from './_authz.js';
 import {
   academicsServiceHealth,
@@ -76,10 +77,7 @@ academicsRouter.get('/sections', async (req, res) => {
     pageSize: parsed.data.pageSize,
     isActive: parsed.data.isActive === undefined ? undefined : parsed.data.isActive === 'true'
   });
-  if (!out.ok) {
-    const status = out.error.toLowerCase().includes('not allowed') || out.error.toLowerCase().includes('not authorized') ? 403 : 400;
-    return res.status(status).json(out);
-  }
+  if (!out.ok) return res.status(statusFromAccessError(out.error, 400)).json(out);
   return res.json(out);
 });
 
@@ -100,10 +98,7 @@ academicsRouter.post('/sections/upsert', async (req, res) => {
   if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
 
   const out = await upsertClassSection(parsed.data);
-  if (!out.ok) {
-    const status = out.error.toLowerCase().includes('not allowed') || out.error.toLowerCase().includes('not authorized') ? 403 : 400;
-    return res.status(status).json(out);
-  }
+  if (!out.ok) return res.status(statusFromAccessError(out.error, 400)).json(out);
   return res.json(out);
 });
 
@@ -130,10 +125,7 @@ academicsRouter.get('/teacher-candidates', async (req, res) => {
     page: parsed.data.page,
     pageSize: parsed.data.pageSize
   });
-  if (!out.ok) {
-    const status = out.error.toLowerCase().includes('not allowed') || out.error.toLowerCase().includes('not authorized') ? 403 : 400;
-    return res.status(status).json(out);
-  }
+  if (!out.ok) return res.status(statusFromAccessError(out.error, 400)).json(out);
   return res.json(out);
 });
 
@@ -154,10 +146,7 @@ academicsRouter.get('/section-assignments', async (req, res) => {
     institutionId: parsed.data.institutionId,
     sectionId: parsed.data.sectionId
   });
-  if (!out.ok) {
-    const status = out.error.toLowerCase().includes('not allowed') || out.error.toLowerCase().includes('not authorized') ? 403 : 400;
-    return res.status(status).json(out);
-  }
+  if (!out.ok) return res.status(statusFromAccessError(out.error, 400)).json(out);
   return res.json(out);
 });
 
@@ -177,10 +166,7 @@ academicsRouter.post('/section-assignments/upsert', async (req, res) => {
   if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
 
   const out = await upsertSectionAssignments(parsed.data);
-  if (!out.ok) {
-    const status = out.error.toLowerCase().includes('not allowed') || out.error.toLowerCase().includes('not authorized') ? 403 : 400;
-    return res.status(status).json(out);
-  }
+  if (!out.ok) return res.status(statusFromAccessError(out.error, 400)).json(out);
   return res.json(out);
 });
 
@@ -201,10 +187,7 @@ academicsRouter.get('/course-subject-mappings', async (req, res) => {
     institutionId: parsed.data.institutionId,
     courseId: parsed.data.courseId
   });
-  if (!out.ok) {
-    const status = out.error.toLowerCase().includes('not allowed') || out.error.toLowerCase().includes('not authorized') ? 403 : 400;
-    return res.status(status).json(out);
-  }
+  if (!out.ok) return res.status(statusFromAccessError(out.error, 400)).json(out);
   return res.json(out);
 });
 
@@ -220,10 +203,7 @@ academicsRouter.post('/course-subject-mappings/upsert', async (req, res) => {
   if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
 
   const out = await upsertCourseSubjectMappings(parsed.data);
-  if (!out.ok) {
-    const status = out.error.toLowerCase().includes('not allowed') || out.error.toLowerCase().includes('not authorized') ? 403 : 400;
-    return res.status(status).json(out);
-  }
+  if (!out.ok) return res.status(statusFromAccessError(out.error, 400)).json(out);
   return res.json(out);
 });
 
@@ -244,10 +224,7 @@ academicsRouter.get('/course-attendance-policy-mappings', async (req, res) => {
     institutionId: parsed.data.institutionId,
     courseId: parsed.data.courseId
   });
-  if (!out.ok) {
-    const status = out.error.toLowerCase().includes('not allowed') || out.error.toLowerCase().includes('not authorized') ? 403 : 400;
-    return res.status(status).json(out);
-  }
+  if (!out.ok) return res.status(statusFromAccessError(out.error, 400)).json(out);
   return res.json(out);
 });
 
@@ -263,10 +240,7 @@ academicsRouter.post('/course-attendance-policy-mappings/upsert', async (req, re
   if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
 
   const out = await upsertCourseAttendancePolicyMapping(parsed.data);
-  if (!out.ok) {
-    const status = out.error.toLowerCase().includes('not allowed') || out.error.toLowerCase().includes('not authorized') ? 403 : 400;
-    return res.status(status).json(out);
-  }
+  if (!out.ok) return res.status(statusFromAccessError(out.error, 400)).json(out);
   return res.json(out);
 });
 
@@ -289,10 +263,7 @@ academicsRouter.get('/section-attendance-policy-mappings', async (req, res) => {
     sectionId: parsed.data.sectionId,
     attendanceDate: parsed.data.attendanceDate
   });
-  if (!out.ok) {
-    const status = out.error.toLowerCase().includes('not allowed') || out.error.toLowerCase().includes('not authorized') ? 403 : 400;
-    return res.status(status).json(out);
-  }
+  if (!out.ok) return res.status(statusFromAccessError(out.error, 400)).json(out);
   return res.json(out);
 });
 
@@ -310,10 +281,7 @@ academicsRouter.post('/section-attendance-policy-mappings/upsert', async (req, r
   if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
 
   const out = await upsertSectionAttendancePolicyMapping(parsed.data);
-  if (!out.ok) {
-    const status = out.error.toLowerCase().includes('not allowed') || out.error.toLowerCase().includes('not authorized') ? 403 : 400;
-    return res.status(status).json(out);
-  }
+  if (!out.ok) return res.status(statusFromAccessError(out.error, 400)).json(out);
   return res.json(out);
 });
 
@@ -321,10 +289,7 @@ academicsRouter.get('/section-assignment-roles/software', async (req, res) => {
   const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
   if (!token) return sendBadRequest(res, 'Token is required', 'token');
   const out = await listSoftwareSectionAssignmentRoles({ token });
-  if (!out.ok) {
-    const status = out.error.toLowerCase().includes('not allowed') || out.error.toLowerCase().includes('not authorized') ? 403 : 400;
-    return res.status(status).json(out);
-  }
+  if (!out.ok) return res.status(statusFromAccessError(out.error, 400)).json(out);
   return res.json(out);
 });
 
@@ -348,10 +313,7 @@ academicsRouter.post('/section-assignment-roles/software/upsert', async (req, re
   const parsed = softwareRoleUpsertSchema.safeParse(req.body);
   if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
   const out = await upsertSoftwareSectionAssignmentRoles(parsed.data);
-  if (!out.ok) {
-    const status = out.error.toLowerCase().includes('not allowed') || out.error.toLowerCase().includes('not authorized') ? 403 : 400;
-    return res.status(status).json(out);
-  }
+  if (!out.ok) return res.status(statusFromAccessError(out.error, 400)).json(out);
   return res.json(out);
 });
 
@@ -368,10 +330,7 @@ academicsRouter.get('/section-assignment-roles/institution', async (req, res) =>
     token,
     institutionId: parsed.data.institutionId
   });
-  if (!out.ok) {
-    const status = out.error.toLowerCase().includes('not allowed') || out.error.toLowerCase().includes('not authorized') ? 403 : 400;
-    return res.status(status).json(out);
-  }
+  if (!out.ok) return res.status(statusFromAccessError(out.error, 400)).json(out);
   return res.json(out);
 });
 
@@ -395,10 +354,7 @@ academicsRouter.post('/section-assignment-roles/institution/upsert', async (req,
   const parsed = institutionRoleUpsertSchema.safeParse(req.body);
   if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
   const out = await upsertInstitutionSectionAssignmentRoles(parsed.data);
-  if (!out.ok) {
-    const status = out.error.toLowerCase().includes('not allowed') || out.error.toLowerCase().includes('not authorized') ? 403 : 400;
-    return res.status(status).json(out);
-  }
+  if (!out.ok) return res.status(statusFromAccessError(out.error, 400)).json(out);
   return res.json(out);
 });
 
@@ -417,10 +373,7 @@ academicsRouter.get('/section-assignments/composer', async (req, res) => {
     institutionId: parsed.data.institutionId,
     sectionId: parsed.data.sectionId
   });
-  if (!out.ok) {
-    const status = out.error.toLowerCase().includes('not allowed') || out.error.toLowerCase().includes('not authorized') ? 403 : 400;
-    return res.status(status).json(out);
-  }
+  if (!out.ok) return res.status(statusFromAccessError(out.error, 400)).json(out);
   return res.json(out);
 });
 
@@ -446,9 +399,6 @@ academicsRouter.post('/section-assignments/composer/upsert', async (req, res) =>
   const parsed = sectionAssignmentComposerUpsertSchema.safeParse(req.body);
   if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
   const out = await upsertSectionRoleAssignments(parsed.data);
-  if (!out.ok) {
-    const status = out.error.toLowerCase().includes('not allowed') || out.error.toLowerCase().includes('not authorized') ? 403 : 400;
-    return res.status(status).json(out);
-  }
+  if (!out.ok) return res.status(statusFromAccessError(out.error, 400)).json(out);
   return res.json(out);
 });

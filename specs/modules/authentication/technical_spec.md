@@ -8,7 +8,12 @@
 - Token issuance and reuse in shell/API calls.
 - Profile/role context determines downstream access.
 - No direct module access without valid token.
+- First-login/admin-reset accounts must carry `force_password_change` and cannot access business APIs until password update succeeds.
+- Login/OTP/refresh responses must include `requiresPasswordChange`.
+- Middleware must enforce `PASSWORD_CHANGE_REQUIRED` for protected endpoints while force flag is true.
+- Forgot-password must support OTP-disabled recovery verification (institution code + identity + DOB) before reset token issue.
 
 ## Security
 - Secrets from environment variables.
 - Session/token checks before protected route execution.
+- Audit every force-flag transition and password-change completion.

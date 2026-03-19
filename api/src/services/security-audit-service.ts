@@ -41,10 +41,7 @@ export async function listSensitiveAccessAudit(input: {
     }
   | { ok: false; error: string }
 > {
-  const resolved = await resolveTenantAccessFromToken({
-    token: cleanText(input.token),
-    targetInstitutionId: cleanText(input.institutionId) || undefined
-  });
+  const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
   if (!resolved.ok) return resolved;
   if (!canViewAudit(resolved.access)) return { ok: false, error: 'Not allowed to view audit logs' };
 

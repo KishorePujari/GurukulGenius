@@ -522,10 +522,7 @@ export async function getAttendanceCapabilityStatus(input: {
   institutionId?: string;
   featureCode: string;
 }): Promise<{ ok: true; isEnabled: boolean; canManage: boolean; featureCode: string } | { ok: false; error: string }> {
-  const resolved = await resolveTenantAccessFromToken({
-    token: input.token,
-    targetInstitutionId: input.institutionId
-  });
+  const resolved = await resolveTenantAccessFromToken({ token: input.token });
   if (!resolved.ok) return resolved;
   if (!canView(resolved.access)) return { ok: false, error: 'Not allowed to view attendance' };
 
@@ -590,10 +587,7 @@ export async function listAttendanceLookups(input: {
     }
   | { ok: false; error: string }
 > {
-  const resolved = await resolveTenantAccessFromToken({
-    token: input.token,
-    targetInstitutionId: input.institutionId
-  });
+  const resolved = await resolveTenantAccessFromToken({ token: input.token });
   if (!resolved.ok) return resolved;
   if (!canView(resolved.access)) return { ok: false, error: 'Not allowed to view attendance' };
 
@@ -723,7 +717,7 @@ export async function listAttendancePolicies(input: {
     }
   | { ok: false; error: string }
 > {
-  const resolved = await resolveTenantAccessFromToken({ token: input.token, targetInstitutionId: input.institutionId });
+  const resolved = await resolveTenantAccessFromToken({ token: input.token });
   if (!resolved.ok) return resolved;
   if (!canView(resolved.access)) return { ok: false, error: 'Not allowed to view attendance policies' };
 
@@ -823,7 +817,7 @@ export async function getEffectiveAttendancePolicy(input: {
     }
   | { ok: false; error: string }
 > {
-  const resolved = await resolveTenantAccessFromToken({ token: input.token, targetInstitutionId: input.institutionId });
+  const resolved = await resolveTenantAccessFromToken({ token: input.token });
   if (!resolved.ok) return resolved;
   if (!canView(resolved.access)) return { ok: false, error: 'Not allowed to view attendance policy' };
 
@@ -894,7 +888,7 @@ export async function upsertAttendancePolicy(input: {
   sortOrder?: number;
   isActive?: boolean;
 }): Promise<{ ok: true; policyId: string } | { ok: false; error: string }> {
-  const resolved = await resolveTenantAccessFromToken({ token: input.token, targetInstitutionId: input.institutionId });
+  const resolved = await resolveTenantAccessFromToken({ token: input.token });
   if (!resolved.ok) return resolved;
   if (!canManage(resolved.access)) return { ok: false, error: 'Not allowed to manage attendance policies' };
 
@@ -1110,7 +1104,7 @@ export async function upsertAttendanceSession(input: {
     }
   | { ok: false; error: string }
 > {
-  const resolved = await resolveTenantAccessFromToken({ token: input.token, targetInstitutionId: input.institutionId });
+  const resolved = await resolveTenantAccessFromToken({ token: input.token });
   if (!resolved.ok) return resolved;
   if (!canView(resolved.access)) return { ok: false, error: 'Not allowed to mark attendance' };
 
@@ -1373,7 +1367,7 @@ export async function listSectionAttendance(input: {
     }
   | { ok: false; error: string }
 > {
-  const resolved = await resolveTenantAccessFromToken({ token: input.token, targetInstitutionId: input.institutionId });
+  const resolved = await resolveTenantAccessFromToken({ token: input.token });
   if (!resolved.ok) return resolved;
   if (!canView(resolved.access)) return { ok: false, error: 'Not allowed to view attendance' };
 
@@ -1455,7 +1449,7 @@ export async function listAttendanceEntries(input: {
     }
   | { ok: false; error: string }
 > {
-  const resolved = await resolveTenantAccessFromToken({ token: input.token, targetInstitutionId: input.institutionId });
+  const resolved = await resolveTenantAccessFromToken({ token: input.token });
   if (!resolved.ok) return resolved;
   if (!canView(resolved.access)) return { ok: false, error: 'Not allowed to view attendance entries' };
 
@@ -1522,7 +1516,7 @@ export async function getAttendanceCompliance(input: {
     }
   | { ok: false; error: string }
 > {
-  const resolved = await resolveTenantAccessFromToken({ token: input.token, targetInstitutionId: input.institutionId });
+  const resolved = await resolveTenantAccessFromToken({ token: input.token });
   if (!resolved.ok) return resolved;
   if (!canView(resolved.access)) return { ok: false, error: 'Not allowed to view attendance compliance' };
 
@@ -1746,7 +1740,7 @@ export async function requestStudentLeave(input: {
   attachmentMimeType?: string;
   attachmentUrl?: string;
 }): Promise<{ ok: true; leaveRequestId: string } | { ok: false; error: string }> {
-  const resolved = await resolveTenantAccessFromToken({ token: input.token, targetInstitutionId: input.institutionId });
+  const resolved = await resolveTenantAccessFromToken({ token: input.token });
   if (!resolved.ok) return resolved;
 
   const scoped = resolveInstitutionScope(resolved.access, input.institutionId);
@@ -1910,7 +1904,7 @@ export async function listStudentLeaveRequests(input: {
     }
   | { ok: false; error: string }
 > {
-  const resolved = await resolveTenantAccessFromToken({ token: input.token, targetInstitutionId: input.institutionId });
+  const resolved = await resolveTenantAccessFromToken({ token: input.token });
   if (!resolved.ok) return resolved;
 
   if (!hasAnyPermission(resolved.access.permissions, ['attendance.view', 'attendance.manage', 'students.view', 'students.manage', 'access_control.manage'])) {
@@ -2067,10 +2061,7 @@ export async function listAttendanceReports(input: {
     }
   | { ok: false; error: string }
 > {
-  const resolved = await resolveTenantAccessFromToken({
-    token: input.token,
-    targetInstitutionId: input.institutionId
-  });
+  const resolved = await resolveTenantAccessFromToken({ token: input.token });
   if (!resolved.ok) return resolved;
   if (!canView(resolved.access)) return { ok: false, error: 'Not authorized to view attendance reports' };
 
@@ -2313,7 +2304,7 @@ export async function reviewStudentLeaveRequest(input: {
   decision: 'APPROVE' | 'REJECT' | 'CANCEL';
   note?: string;
 }): Promise<{ ok: true; leaveRequestId: string; status: string } | { ok: false; error: string }> {
-  const resolved = await resolveTenantAccessFromToken({ token: input.token, targetInstitutionId: input.institutionId });
+  const resolved = await resolveTenantAccessFromToken({ token: input.token });
   if (!resolved.ok) return resolved;
 
   const scoped = resolveInstitutionScope(resolved.access, input.institutionId);
@@ -2448,7 +2439,7 @@ export async function listAttendanceCorrectionRequests(input: {
     }
   | { ok: false; error: string }
 > {
-  const resolved = await resolveTenantAccessFromToken({ token: input.token, targetInstitutionId: input.institutionId });
+  const resolved = await resolveTenantAccessFromToken({ token: input.token });
   if (!resolved.ok) return resolved;
   if (!canView(resolved.access)) return { ok: false, error: 'Not allowed to view attendance corrections' };
 
@@ -2582,7 +2573,7 @@ export async function requestAttendanceCorrection(input: {
   requestedStatus: 'PRESENT' | 'ABSENT' | 'LATE' | 'LEAVE' | 'HALF_DAY';
   reason: string;
 }): Promise<{ ok: true; correctionRequestId: string } | { ok: false; error: string }> {
-  const resolved = await resolveTenantAccessFromToken({ token: input.token, targetInstitutionId: input.institutionId });
+  const resolved = await resolveTenantAccessFromToken({ token: input.token });
   if (!resolved.ok) return resolved;
   if (!canView(resolved.access)) return { ok: false, error: 'Not allowed to request attendance correction' };
 
@@ -2744,7 +2735,7 @@ export async function reviewAttendanceCorrection(input: {
   decision: 'APPROVE' | 'REJECT' | 'CANCEL';
   note?: string;
 }): Promise<{ ok: true; correctionRequestId: string; status: string } | { ok: false; error: string }> {
-  const resolved = await resolveTenantAccessFromToken({ token: input.token, targetInstitutionId: input.institutionId });
+  const resolved = await resolveTenantAccessFromToken({ token: input.token });
   if (!resolved.ok) return resolved;
 
   const scoped = resolveInstitutionScope(resolved.access, input.institutionId);
@@ -2969,7 +2960,7 @@ export async function getWardAttendanceSummary(input: {
     }
   | { ok: false; error: string }
 > {
-  const resolved = await resolveTenantAccessFromToken({ token: input.token, targetInstitutionId: input.institutionId });
+  const resolved = await resolveTenantAccessFromToken({ token: input.token });
   if (!resolved.ok) return resolved;
 
   if (!hasAnyPermission(resolved.access.permissions, ['attendance.view', 'attendance.manage', 'students.view', 'students.manage', 'access_control.manage'])) {
@@ -3170,7 +3161,7 @@ export async function listWardOptions(input: {
     }
   | { ok: false; error: string }
 > {
-  const resolved = await resolveTenantAccessFromToken({ token: input.token, targetInstitutionId: input.institutionId });
+  const resolved = await resolveTenantAccessFromToken({ token: input.token });
   if (!resolved.ok) return resolved;
 
   const scoped = resolveInstitutionScope(resolved.access, input.institutionId);

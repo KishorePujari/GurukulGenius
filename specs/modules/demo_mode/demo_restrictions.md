@@ -8,6 +8,22 @@ Demo mode must feel interactive and real, but it must protect demo data integrit
 
 ---
 
+# Current Enforcement Status
+
+Implemented now:
+- Demo session identification exists in client auth context (`isDemo` and demo metadata).
+- Demo entry is role-scoped and excludes company roles.
+- Persistent in-app banner communicates demo context.
+
+Pending (must be completed for full restriction compliance):
+- Server-side write-block middleware/guard across all mutation APIs.
+- Standard API response contract for blocked writes:
+  - `code: "DEMO_WRITE_BLOCKED"`
+  - user-friendly message.
+- Consistent frontend handling for blocked writes.
+
+---
+
 # 1. Core Rule
 
 Demo mode uses real application screens and real application flows, but persistence is restricted.

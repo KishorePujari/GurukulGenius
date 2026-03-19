@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { sendBadRequest, sendZodValidationError } from '../utils/http-errors.js';
+import { statusFromAccessError } from './_status.js';
 import {
   getAccountAccessPreview,
   getAccountPermissionOverrides,
@@ -52,10 +53,7 @@ securityRouter.get('/capabilities', async (req, res) => {
     token,
     targetInstitutionId: parsed.data.institutionId
   });
-  if (!out.ok) {
-    const status = out.error.toLowerCase().includes('allowed') ? 403 : 401;
-    return res.status(status).json(out);
-  }
+  if (!out.ok) return res.status(statusFromAccessError(out.error, 401)).json(out);
   return res.json(out);
 });
 
@@ -75,10 +73,7 @@ securityRouter.get('/audit/sensitive', async (req, res) => {
     dateFrom: parsed.data.dateFrom,
     dateTo: parsed.data.dateTo
   });
-  if (!out.ok) {
-    const status = out.error.toLowerCase().includes('allowed') ? 403 : 400;
-    return res.status(status).json(out);
-  }
+  if (!out.ok) return res.status(statusFromAccessError(out.error, 400)).json(out);
   return res.json(out);
 });
 
@@ -86,10 +81,7 @@ securityRouter.get('/audit/institutions', async (req, res) => {
   const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
   if (!token) return sendBadRequest(res, 'Token is required', 'token');
   const out = await listAuditInstitutions({ token });
-  if (!out.ok) {
-    const status = out.error.toLowerCase().includes('allowed') ? 403 : 400;
-    return res.status(status).json(out);
-  }
+  if (!out.ok) return res.status(statusFromAccessError(out.error, 400)).json(out);
   return res.json(out);
 });
 
@@ -105,10 +97,7 @@ securityRouter.put('/capabilities/software', async (req, res) => {
   if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
 
   const out = await upsertSoftwareCapability(parsed.data);
-  if (!out.ok) {
-    const status = out.error.toLowerCase().includes('allowed') ? 403 : 400;
-    return res.status(status).json(out);
-  }
+  if (!out.ok) return res.status(statusFromAccessError(out.error, 400)).json(out);
   return res.json(out);
 });
 
@@ -133,10 +122,7 @@ securityRouter.put('/capabilities/institution', async (req, res) => {
     useProductDefault: parsed.data.useProductDefault,
     config: parsed.data.config
   });
-  if (!out.ok) {
-    const status = out.error.toLowerCase().includes('allowed') ? 403 : 400;
-    return res.status(status).json(out);
-  }
+  if (!out.ok) return res.status(statusFromAccessError(out.error, 400)).json(out);
   return res.json(out);
 });
 
@@ -151,10 +137,7 @@ securityRouter.get('/rbac/matrix', async (req, res) => {
     token,
     targetInstitutionId: parsed.data.institutionId
   });
-  if (!out.ok) {
-    const status = out.error.toLowerCase().includes('allowed') ? 403 : 401;
-    return res.status(status).json(out);
-  }
+  if (!out.ok) return res.status(statusFromAccessError(out.error, 401)).json(out);
   return res.json(out);
 });
 
@@ -179,10 +162,7 @@ securityRouter.put('/rbac/role-permission', async (req, res) => {
     isAllowed: parsed.data.isAllowed,
     reason: parsed.data.reason
   });
-  if (!out.ok) {
-    const status = out.error.toLowerCase().includes('allowed') ? 403 : 400;
-    return res.status(status).json(out);
-  }
+  if (!out.ok) return res.status(statusFromAccessError(out.error, 400)).json(out);
   return res.json(out);
 });
 
@@ -203,10 +183,7 @@ securityRouter.put('/rbac/role-permission/reset', async (req, res) => {
     roleCode: parsed.data.roleCode,
     moduleCode: parsed.data.moduleCode
   });
-  if (!out.ok) {
-    const status = out.error.toLowerCase().includes('allowed') ? 403 : 400;
-    return res.status(status).json(out);
-  }
+  if (!out.ok) return res.status(statusFromAccessError(out.error, 400)).json(out);
   return res.json(out);
 });
 
@@ -227,10 +204,7 @@ securityRouter.get('/users/search', async (req, res) => {
     q: parsed.data.q,
     targetInstitutionId: parsed.data.institutionId
   });
-  if (!out.ok) {
-    const status = out.error.toLowerCase().includes('allowed') ? 403 : 401;
-    return res.status(status).json(out);
-  }
+  if (!out.ok) return res.status(statusFromAccessError(out.error, 401)).json(out);
   return res.json(out);
 });
 
@@ -251,10 +225,7 @@ securityRouter.get('/users/overrides', async (req, res) => {
     accountId: parsed.data.accountId,
     targetInstitutionId: parsed.data.institutionId
   });
-  if (!out.ok) {
-    const status = out.error.toLowerCase().includes('allowed') ? 403 : 401;
-    return res.status(status).json(out);
-  }
+  if (!out.ok) return res.status(statusFromAccessError(out.error, 401)).json(out);
   return res.json(out);
 });
 
@@ -270,10 +241,7 @@ securityRouter.get('/users/access-preview', async (req, res) => {
     accountId: parsed.data.accountId,
     targetInstitutionId: parsed.data.institutionId
   });
-  if (!out.ok) {
-    const status = out.error.toLowerCase().includes('allowed') ? 403 : 401;
-    return res.status(status).json(out);
-  }
+  if (!out.ok) return res.status(statusFromAccessError(out.error, 401)).json(out);
   return res.json(out);
 });
 
@@ -302,9 +270,6 @@ securityRouter.put('/users/overrides', async (req, res) => {
     validFrom: parsed.data.validFrom,
     validUntil: parsed.data.validUntil
   });
-  if (!out.ok) {
-    const status = out.error.toLowerCase().includes('allowed') ? 403 : 400;
-    return res.status(status).json(out);
-  }
+  if (!out.ok) return res.status(statusFromAccessError(out.error, 400)).json(out);
   return res.json(out);
 });

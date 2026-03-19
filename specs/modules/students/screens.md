@@ -67,7 +67,9 @@ Access:
 Sections:
 1. Basic profile
 2. Academic mapping
-3. Parent/guardian details
+3. Parent/guardian details 
+    - When we add parent or guardians we create users with therir mobile number and the default first time login password is need to configured at institute level configuration.
+    - the role would be PARENT
 4. Address
 5. Government IDs / sensitive details
 6. Health

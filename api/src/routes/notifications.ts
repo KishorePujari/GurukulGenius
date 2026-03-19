@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { sendBadRequest, sendZodValidationError } from '../utils/http-errors.js';
+import { statusFromAccessError } from './_status.js';
 import {
   getCommunicationThreadMessages,
   getNotificationCatalog,
@@ -136,10 +137,7 @@ notificationsRouter.put('/institution/policies', async (req, res) => {
   if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
 
   const out = await upsertInstitutionNotificationPolicy(parsed.data);
-  if (!out.ok) {
-    const status = out.error.includes('Not allowed') ? 403 : 401;
-    return res.status(status).json(out);
-  }
+  if (!out.ok) return res.status(statusFromAccessError(out.error, 401)).json(out);
   return res.json(out);
 });
 
@@ -156,10 +154,7 @@ notificationsRouter.put('/software/policies', async (req, res) => {
   if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
 
   const out = await upsertSoftwareNotificationPolicy(parsed.data);
-  if (!out.ok) {
-    const status = out.error.includes('Not allowed') ? 403 : 401;
-    return res.status(status).json(out);
-  }
+  if (!out.ok) return res.status(statusFromAccessError(out.error, 401)).json(out);
   return res.json(out);
 });
 
@@ -182,10 +177,7 @@ notificationsRouter.get('/inbox', async (req, res) => {
     pageSize: parsed.data.pageSize,
     includeArchived: parsed.data.includeArchived === 'true'
   });
-  if (!out.ok) {
-    const status = out.error.includes('Not allowed') ? 403 : 401;
-    return res.status(status).json(out);
-  }
+  if (!out.ok) return res.status(statusFromAccessError(out.error, 401)).json(out);
   return res.json(out);
 });
 
@@ -208,10 +200,7 @@ notificationsRouter.get('/thread/messages', async (req, res) => {
     page: parsed.data.page,
     pageSize: parsed.data.pageSize
   });
-  if (!out.ok) {
-    const status = out.error.includes('Not allowed') ? 403 : 400;
-    return res.status(status).json(out);
-  }
+  if (!out.ok) return res.status(statusFromAccessError(out.error, 400)).json(out);
   return res.json(out);
 });
 
@@ -224,10 +213,7 @@ notificationsRouter.patch('/thread/read', async (req, res) => {
   const parsed = markReadSchema.safeParse(req.body);
   if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
   const out = await markCommunicationThreadRead(parsed.data);
-  if (!out.ok) {
-    const status = out.error.includes('Not allowed') ? 403 : 400;
-    return res.status(status).json(out);
-  }
+  if (!out.ok) return res.status(statusFromAccessError(out.error, 400)).json(out);
   return res.json(out);
 });
 
@@ -250,10 +236,7 @@ notificationsRouter.post('/thread/send', async (req, res) => {
   const parsed = sendMessageSchema.safeParse(req.body);
   if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
   const out = await sendCommunicationMessage(parsed.data);
-  if (!out.ok) {
-    const status = out.error.includes('Not allowed') ? 403 : 400;
-    return res.status(status).json(out);
-  }
+  if (!out.ok) return res.status(statusFromAccessError(out.error, 400)).json(out);
   return res.json(out);
 });
 
@@ -269,10 +252,7 @@ notificationsRouter.put('/device-token', async (req, res) => {
   const parsed = deviceTokenSchema.safeParse(req.body);
   if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
   const out = await registerNotificationDeviceToken(parsed.data);
-  if (!out.ok) {
-    const status = out.error.includes('Token') ? 401 : 400;
-    return res.status(status).json(out);
-  }
+  if (!out.ok) return res.status(statusFromAccessError(out.error, 400)).json(out);
   return res.json(out);
 });
 
@@ -289,10 +269,7 @@ notificationsRouter.get('/reminder-rules', async (req, res) => {
     token,
     campusId: parsed.data.campusId
   });
-  if (!out.ok) {
-    const status = out.error.includes('Not allowed') ? 403 : 401;
-    return res.status(status).json(out);
-  }
+  if (!out.ok) return res.status(statusFromAccessError(out.error, 401)).json(out);
   return res.json(out);
 });
 
@@ -315,10 +292,7 @@ notificationsRouter.put('/reminder-rules', async (req, res) => {
   const parsed = reminderUpsertSchema.safeParse(req.body);
   if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
   const out = await upsertReminderRule(parsed.data);
-  if (!out.ok) {
-    const status = out.error.includes('Not allowed') ? 403 : 400;
-    return res.status(status).json(out);
-  }
+  if (!out.ok) return res.status(statusFromAccessError(out.error, 400)).json(out);
   return res.json(out);
 });
 
@@ -331,10 +305,7 @@ notificationsRouter.post('/reminder-rules/run-now', async (req, res) => {
   const parsed = runNowSchema.safeParse(req.body);
   if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
   const out = await runReminderRulesNow(parsed.data);
-  if (!out.ok) {
-    const status = out.error.includes('Not allowed') ? 403 : 400;
-    return res.status(status).json(out);
-  }
+  if (!out.ok) return res.status(statusFromAccessError(out.error, 400)).json(out);
   return res.json(out);
 });
 
@@ -352,10 +323,7 @@ notificationsRouter.post('/sos/send', async (req, res) => {
   const parsed = sosSendSchema.safeParse(req.body);
   if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
   const out = await sendSosAlert(parsed.data);
-  if (!out.ok) {
-    const status = out.error.includes('Not allowed') ? 403 : 400;
-    return res.status(status).json(out);
-  }
+  if (!out.ok) return res.status(statusFromAccessError(out.error, 400)).json(out);
   return res.json(out);
 });
 
@@ -385,10 +353,7 @@ notificationsRouter.post('/send', async (req, res) => {
   const parsed = sendSchema.safeParse(req.body);
   if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
   const out = await sendNotificationV2(parsed.data);
-  if (!out.ok) {
-    const status = out.error.includes('Not allowed') ? 403 : 400;
-    return res.status(status).json(out);
-  }
+  if (!out.ok) return res.status(statusFromAccessError(out.error, 400)).json(out);
   return res.json(out);
 });
 
@@ -419,10 +384,7 @@ notificationsRouter.post('/broadcast', async (req, res) => {
   const parsed = broadcastSchema.safeParse(req.body);
   if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
   const out = await broadcastNotificationV2(parsed.data);
-  if (!out.ok) {
-    const status = out.error.includes('Not allowed') ? 403 : 400;
-    return res.status(status).json(out);
-  }
+  if (!out.ok) return res.status(statusFromAccessError(out.error, 400)).json(out);
   return res.json(out);
 });
 
@@ -441,10 +403,7 @@ notificationsRouter.get('/reports', async (req, res) => {
   const parsed = reportsQuerySchema.safeParse(req.query);
   if (!parsed.success) return sendZodValidationError(res, parsed.error, 'query');
   const out = await getNotificationReportsV2(parsed.data);
-  if (!out.ok) {
-    const status = out.error.includes('Not allowed') ? 403 : 400;
-    return res.status(status).json(out);
-  }
+  if (!out.ok) return res.status(statusFromAccessError(out.error, 400)).json(out);
   return res.json(out);
 });
 
@@ -470,10 +429,7 @@ notificationsRouter.post('/templates', async (req, res) => {
   const parsed = templateUpsertSchema.safeParse(req.body);
   if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
   const out = await upsertTemplateV2(parsed.data);
-  if (!out.ok) {
-    const status = out.error.includes('Not allowed') ? 403 : 400;
-    return res.status(status).json(out);
-  }
+  if (!out.ok) return res.status(statusFromAccessError(out.error, 400)).json(out);
   return res.json(out);
 });
 
@@ -495,10 +451,7 @@ notificationsRouter.get('/templates', async (req, res) => {
     languageCode: parsed.data.languageCode,
     includeInactive: parsed.data.includeInactive === 'true'
   });
-  if (!out.ok) {
-    const status = out.error.includes('Not allowed') ? 403 : 400;
-    return res.status(status).json(out);
-  }
+  if (!out.ok) return res.status(statusFromAccessError(out.error, 400)).json(out);
   return res.json(out);
 });
 
@@ -516,10 +469,7 @@ notificationsRouter.post('/templates/preview', async (req, res) => {
   const parsed = templatePreviewSchema.safeParse(req.body);
   if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
   const out = await previewTemplateV2(parsed.data);
-  if (!out.ok) {
-    const status = out.error.includes('Not allowed') ? 403 : 400;
-    return res.status(status).json(out);
-  }
+  if (!out.ok) return res.status(statusFromAccessError(out.error, 400)).json(out);
   return res.json(out);
 });
 
@@ -542,10 +492,7 @@ notificationsRouter.post('/recipient_preferences', async (req, res) => {
   const parsed = recipientPreferencesSchema.safeParse(req.body);
   if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
   const out = await upsertRecipientPreferencesV2(parsed.data);
-  if (!out.ok) {
-    const status = out.error.includes('Not allowed') ? 403 : 400;
-    return res.status(status).json(out);
-  }
+  if (!out.ok) return res.status(statusFromAccessError(out.error, 400)).json(out);
   return res.json(out);
 });
 
@@ -562,10 +509,7 @@ notificationsRouter.get('/recipient_preferences/:userId', async (req, res) => {
     institutionId: parsed.data.institutionId,
     userId: String(req.params.userId || '')
   });
-  if (!out.ok) {
-    const status = out.error.includes('Not allowed') ? 403 : 400;
-    return res.status(status).json(out);
-  }
+  if (!out.ok) return res.status(statusFromAccessError(out.error, 400)).json(out);
   return res.json(out);
 });
 
@@ -580,10 +524,7 @@ notificationsRouter.post('/acknowledge', async (req, res) => {
   const parsed = ackSchema.safeParse(req.body);
   if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
   const out = await acknowledgeNotificationV2(parsed.data);
-  if (!out.ok) {
-    const status = out.error.includes('Not allowed') ? 403 : 400;
-    return res.status(status).json(out);
-  }
+  if (!out.ok) return res.status(statusFromAccessError(out.error, 400)).json(out);
   return res.json(out);
 });
 
@@ -593,10 +534,7 @@ notificationsRouter.get('/:id/status', async (req, res) => {
   if (!token) return sendBadRequest(res, 'Token is required', 'token');
   if (!id) return res.status(400).json({ ok: false, error: 'Notification id is required' });
   const out = await getNotificationStatusV2({ token, id });
-  if (!out.ok) {
-    const status = out.error.includes('Not allowed') ? 403 : 404;
-    return res.status(status).json(out);
-  }
+  if (!out.ok) return res.status(statusFromAccessError(out.error, 404)).json(out);
   return res.json(out);
 });
 
@@ -640,10 +578,7 @@ notificationsRouter.post('/scenarios/run-now', async (req, res) => {
   const parsed = scenarioRunSchema.safeParse(req.body);
   if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
   const out = await runCommunicationScenarios(parsed.data);
-  if (!out.ok) {
-    const status = out.error.includes('Not allowed') ? 403 : 401;
-    return res.status(status).json(out);
-  }
+  if (!out.ok) return res.status(statusFromAccessError(out.error, 401)).json(out);
   return res.json(out);
 });
 
@@ -657,10 +592,7 @@ notificationsRouter.post('/queue/process', async (req, res) => {
   const parsed = queueProcessSchema.safeParse(req.body);
   if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
   const out = await processNotificationQueueAsActor(parsed.data);
-  if (!out.ok) {
-    const status = out.error.includes('Not allowed') ? 403 : 401;
-    return res.status(status).json(out);
-  }
+  if (!out.ok) return res.status(statusFromAccessError(out.error, 401)).json(out);
   return res.json(out);
 });
 
@@ -673,9 +605,6 @@ notificationsRouter.get('/health', async (req, res) => {
   const parsed = healthQuerySchema.safeParse(req.query);
   if (!parsed.success) return sendZodValidationError(res, parsed.error, 'query');
   const out = await getNotificationHealthAsActor(parsed.data);
-  if (!out.ok) {
-    const status = out.error.includes('Not allowed') ? 403 : 401;
-    return res.status(status).json(out);
-  }
+  if (!out.ok) return res.status(statusFromAccessError(out.error, 401)).json(out);
   return res.json(out);
 });

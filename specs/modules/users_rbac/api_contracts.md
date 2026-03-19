@@ -1,27 +1,57 @@
-# Users & RBAC — API Contracts
+# Users & RBAC API Contracts
 
-## Users (auth module)
-Base: `/v1/auth`
-- `GET /users/institutions`
-- `GET /users/roles`
-- `GET /users/campuses`
-- `GET /users`
-- `POST /users/upsert`
+Base:
+`/v1/users-rbac`
 
-## Access control (security module)
-Base: `/v1/security`
-- `GET /capabilities`
-- `PUT /capabilities/software`
-- `PUT /capabilities/institution`
-- `GET /rbac/matrix`
-- `PUT /rbac/role-permission`
-- `PUT /rbac/role-permission/reset`
-- `GET /users/search`
-- `GET /users/overrides`
-- `PUT /users/overrides`
-- `GET /users/access-preview`
-- `GET /audit/sensitive`
-- `GET /audit/institutions`
+## Users
+- GET /users
+- POST /users
+- GET /users/{id}
+- PUT /users/{id}
+- PATCH /users/{id}/status
 
-## RBAC
-- API is the source of truth for permission checks; UI visibility alone is not enough.
+---
+
+## Profiles
+- GET /users/{id}/profiles
+- POST /users/{id}/profiles
+- PUT /profiles/{id}
+- PATCH /profiles/{id}/default
+
+---
+
+## Roles
+- GET /roles
+- POST /roles
+- GET /roles/{id}
+- PUT /roles/{id}
+
+---
+
+## Role Permissions
+- GET /roles/{id}/permissions
+- PUT /roles/{id}/permissions
+
+---
+
+## Tenant Overrides
+- GET /institutions/{institutionId}/role-overrides
+- PUT /institutions/{institutionId}/role-overrides
+
+---
+
+## User Overrides
+- GET /users/{id}/overrides
+- PUT /users/{id}/overrides
+
+---
+
+## Effective Access
+- GET /users/{id}/effective-access
+- GET /me/effective-access
+
+---
+
+## Audit
+- GET /audit/access
+- GET /audit/profile-switches

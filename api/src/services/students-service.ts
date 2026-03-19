@@ -1003,10 +1003,7 @@ export async function getStudentSensitiveDetails(input: {
     }
   | { ok: false; error: string }
 > {
-  const resolved = await resolveTenantAccessFromToken({
-    token: input.token,
-    targetInstitutionId: input.institutionId
-  });
+  const resolved = await resolveTenantAccessFromToken({ token: input.token });
   if (!resolved.ok) return resolved;
   if (!hasAnyPermission(resolved.access.permissions, ['students.view', 'students.manage', 'access_control.manage'])) {
     return { ok: false, error: 'Not allowed to view students' };

@@ -1,5 +1,5 @@
 import { db } from '../db.js';
-import { resolveTenantAccessFromToken } from './tenant-access-service.js';
+import { resolveScopedInstitution, resolveTenantAccessFromToken } from './tenant-access-service.js';
 
 const COMPANY_ROLES = new Set(['COMPANY_CEO', 'COMPANY_ASSOCIATE']);
 const INSTITUTION_ACCESS_ROLES = new Set(['CHAIRMAN_FOUNDER', 'SUPER_ADMIN', 'CAMPUS_ADMIN']);
@@ -104,18 +104,9 @@ async function resolveAccess(input: { token: string; targetInstitutionId?: strin
   const token = String(input.token || '').trim();
   if (!token) return { ok: false as const, error: 'Token is required' };
 
-  const out = await resolveTenantAccessFromToken({
-    token,
-    targetInstitutionId: String(input.targetInstitutionId || '').trim() || undefined
-  });
+  const out = await resolveTenantAccessFromToken({ token });
   if (!out.ok) return out;
   return out;
-}
-
-function chooseInstitutionId(access: { isCompanyRole: boolean; tenantId: string }, targetInstitutionId?: string): string {
-  const target = String(targetInstitutionId || '').trim();
-  if (!target) return access.tenantId;
-  return access.isCompanyRole ? target : access.tenantId;
 }
 
 type CapabilityRow = {
@@ -190,7 +181,15 @@ export async function listCapabilities(input: {
   const resolved = await resolveAccess(input);
   if (!resolved.ok) return resolved;
   const access = resolved.access;
-  const institutionId = chooseInstitutionId(access, input.targetInstitutionId);
+  const scoped = await resolveScopedInstitution({
+    access,
+    requestedInstitutionId: input.targetInstitutionId,
+    allowCompanyOverride: true,
+    auditEventCode: 'ACCESS_CAPABILITY_LIST_SCOPE_OVERRIDE',
+    auditPayload: { operation: 'listCapabilities' }
+  });
+  if (!scoped.ok) return scoped;
+  const institutionId = scoped.institutionId;
 
   const rowsResult = schema.hasProductCapabilities
     ? await db.query(
@@ -412,7 +411,15 @@ export async function upsertInstitutionCapability(input: {
     return { ok: false, error: 'Not allowed to manage institution capabilities' };
   }
 
-  const institutionId = chooseInstitutionId(resolved.access, input.targetInstitutionId);
+  const scoped = await resolveScopedInstitution({
+    access: resolved.access,
+    requestedInstitutionId: input.targetInstitutionId,
+    allowCompanyOverride: true,
+    auditEventCode: 'ACCESS_CAPABILITY_INSTITUTION_SCOPE_OVERRIDE',
+    auditPayload: { operation: 'upsertInstitutionCapability' }
+  });
+  if (!scoped.ok) return scoped;
+  const institutionId = scoped.institutionId;
   const featureCode = String(input.featureCode || '').trim().toUpperCase();
   if (!featureCode) return { ok: false, error: 'featureCode is required' };
   const config = input.config && typeof input.config === 'object' && !Array.isArray(input.config) ? input.config : {};
@@ -505,7 +512,15 @@ export async function getRolePermissionMatrix(input: {
   if (!resolved.ok) return resolved;
 
   const access = resolved.access;
-  const institutionId = chooseInstitutionId(access, input.targetInstitutionId);
+  const scoped = await resolveScopedInstitution({
+    access,
+    requestedInstitutionId: input.targetInstitutionId,
+    allowCompanyOverride: true,
+    auditEventCode: 'ACCESS_RBAC_MATRIX_SCOPE_OVERRIDE',
+    auditPayload: { operation: 'getRolePermissionMatrix' }
+  });
+  if (!scoped.ok) return scoped;
+  const institutionId = scoped.institutionId;
 
   const [rolesResult, permissionsResult, globalResult, institutionResult] = await Promise.all([
     db.query(
@@ -680,7 +695,15 @@ export async function upsertInstitutionRolePermission(input: {
   if (!resolved.ok) return resolved;
   if (!canManageRbac(resolved.access)) return { ok: false, error: 'Not allowed to manage RBAC' };
 
-  const institutionId = chooseInstitutionId(resolved.access, input.targetInstitutionId);
+  const scoped = await resolveScopedInstitution({
+    access: resolved.access,
+    requestedInstitutionId: input.targetInstitutionId,
+    allowCompanyOverride: true,
+    auditEventCode: 'ACCESS_RBAC_UPSERT_SCOPE_OVERRIDE',
+    auditPayload: { operation: 'upsertInstitutionRolePermission' }
+  });
+  if (!scoped.ok) return scoped;
+  const institutionId = scoped.institutionId;
   const roleCode = normalizeRoleCode(input.roleCode);
   const permissionCode = normalizePermissionCode(input.permissionCode);
   if (!roleCode || !permissionCode) return { ok: false, error: 'roleCode and permissionCode are required' };
@@ -743,7 +766,15 @@ export async function resetInstitutionRolePermissions(input: {
   if (!resolved.ok) return resolved;
   if (!canManageRbac(resolved.access)) return { ok: false, error: 'Not allowed to manage RBAC' };
 
-  const institutionId = chooseInstitutionId(resolved.access, input.targetInstitutionId);
+  const scoped = await resolveScopedInstitution({
+    access: resolved.access,
+    requestedInstitutionId: input.targetInstitutionId,
+    allowCompanyOverride: true,
+    auditEventCode: 'ACCESS_RBAC_RESET_SCOPE_OVERRIDE',
+    auditPayload: { operation: 'resetInstitutionRolePermissions' }
+  });
+  if (!scoped.ok) return scoped;
+  const institutionId = scoped.institutionId;
   const roleCode = normalizeRoleCode(input.roleCode);
   const moduleCode = String(input.moduleCode || '').trim().toUpperCase();
   if (!roleCode) return { ok: false, error: 'roleCode is required' };
@@ -808,7 +839,15 @@ export async function searchInstitutionAccounts(input: {
   if (!resolved.ok) return resolved;
   if (!canManageRbac(resolved.access)) return { ok: false, error: 'Not allowed to view account access' };
 
-  const institutionId = chooseInstitutionId(resolved.access, input.targetInstitutionId);
+  const scoped = await resolveScopedInstitution({
+    access: resolved.access,
+    requestedInstitutionId: input.targetInstitutionId,
+    allowCompanyOverride: true,
+    auditEventCode: 'ACCESS_ACCOUNT_SEARCH_SCOPE_OVERRIDE',
+    auditPayload: { operation: 'searchInstitutionAccounts' }
+  });
+  if (!scoped.ok) return scoped;
+  const institutionId = scoped.institutionId;
 
   const result = await db.query(
     `SELECT
@@ -888,7 +927,15 @@ export async function getAccountPermissionOverrides(input: {
   if (!resolved.ok) return resolved;
   if (!canManageRbac(resolved.access)) return { ok: false, error: 'Not allowed to view account overrides' };
 
-  const institutionId = chooseInstitutionId(resolved.access, input.targetInstitutionId);
+  const scoped = await resolveScopedInstitution({
+    access: resolved.access,
+    requestedInstitutionId: input.targetInstitutionId,
+    allowCompanyOverride: true,
+    auditEventCode: 'ACCESS_ACCOUNT_OVERRIDES_SCOPE_OVERRIDE',
+    auditPayload: { operation: 'getAccountPermissionOverrides' }
+  });
+  if (!scoped.ok) return scoped;
+  const institutionId = scoped.institutionId;
 
   const query = schema.hasOverrideInstitutionColumn
     ? `SELECT
@@ -967,7 +1014,15 @@ export async function getAccountAccessPreview(input: {
   if (!resolved.ok) return resolved;
   if (!canManageRbac(resolved.access)) return { ok: false, error: 'Not allowed to view account access preview' };
 
-  const institutionId = chooseInstitutionId(resolved.access, input.targetInstitutionId);
+  const scoped = await resolveScopedInstitution({
+    access: resolved.access,
+    requestedInstitutionId: input.targetInstitutionId,
+    allowCompanyOverride: true,
+    auditEventCode: 'ACCESS_ACCOUNT_PREVIEW_SCOPE_OVERRIDE',
+    auditPayload: { operation: 'getAccountAccessPreview' }
+  });
+  if (!scoped.ok) return scoped;
+  const institutionId = scoped.institutionId;
 
   const rolesResult = await db.query(
     `SELECT DISTINCT r.role_code
@@ -1112,7 +1167,15 @@ export async function upsertAccountPermissionOverride(input: {
   if (!resolved.ok) return resolved;
   if (!canManageRbac(resolved.access)) return { ok: false, error: 'Not allowed to manage account overrides' };
 
-  const institutionId = chooseInstitutionId(resolved.access, input.targetInstitutionId);
+  const scoped = await resolveScopedInstitution({
+    access: resolved.access,
+    requestedInstitutionId: input.targetInstitutionId,
+    allowCompanyOverride: true,
+    auditEventCode: 'ACCESS_ACCOUNT_OVERRIDE_UPSERT_SCOPE_OVERRIDE',
+    auditPayload: { operation: 'upsertAccountPermissionOverride' }
+  });
+  if (!scoped.ok) return scoped;
+  const institutionId = scoped.institutionId;
   const effect = String(input.effect || 'ALLOW').toUpperCase() === 'REVOKE' ? 'REVOKE' : 'ALLOW';
 
   const permissionResult = await db.query(

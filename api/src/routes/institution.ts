@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { sendBadRequest, sendZodValidationError } from '../utils/http-errors.js';
+import { statusFromAccessError } from './_status.js';
 import {
   getCampusCourseStructure,
   listCampuses,
@@ -48,10 +49,7 @@ institutionRouter.get('/institutions', async (req, res) => {
     search: parsed.data.search,
     isActive: parsed.data.isActive === undefined ? undefined : parsed.data.isActive === 'true'
   });
-  if (!out.ok) {
-    const status = out.error.includes('allowed') ? 403 : 401;
-    return res.status(status).json(out);
-  }
+  if (!out.ok) return res.status(statusFromAccessError(out.error, 401)).json(out);
   return res.json(out);
 });
 
@@ -84,10 +82,7 @@ institutionRouter.post('/institutions/upsert', async (req, res) => {
   if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
 
   const out = await upsertInstitution(parsed.data);
-  if (!out.ok) {
-    const status = out.error.includes('allowed') ? 403 : 400;
-    return res.status(status).json(out);
-  }
+  if (!out.ok) return res.status(statusFromAccessError(out.error, 400)).json(out);
   return res.json(out);
 });
 
@@ -104,10 +99,7 @@ institutionRouter.post('/institutions/logo/upload', async (req, res) => {
   if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
 
   const out = await uploadInstitutionLogo(parsed.data);
-  if (!out.ok) {
-    const status = out.error.includes('allowed') ? 403 : 400;
-    return res.status(status).json(out);
-  }
+  if (!out.ok) return res.status(statusFromAccessError(out.error, 400)).json(out);
   return res.json(out);
 });
 
@@ -122,10 +114,7 @@ institutionRouter.patch('/institutions/status', async (req, res) => {
   if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
 
   const out = await setInstitutionActive(parsed.data);
-  if (!out.ok) {
-    const status = out.error.includes('allowed') ? 403 : 400;
-    return res.status(status).json(out);
-  }
+  if (!out.ok) return res.status(statusFromAccessError(out.error, 400)).json(out);
   return res.json(out);
 });
 
@@ -145,10 +134,7 @@ institutionRouter.get('/campuses', async (req, res) => {
   if (!parsed.success) return sendZodValidationError(res, parsed.error, 'query');
 
   const out = await listCampuses({ token, ...parsed.data });
-  if (!out.ok) {
-    const status = out.error.includes('allowed') ? 403 : 401;
-    return res.status(status).json(out);
-  }
+  if (!out.ok) return res.status(statusFromAccessError(out.error, 401)).json(out);
   return res.json(out);
 });
 
@@ -169,10 +155,7 @@ institutionRouter.get('/academic-years', async (req, res) => {
     institutionId: parsed.data.institutionId,
     includeInactive: parsed.data.includeInactive === 'true'
   });
-  if (!out.ok) {
-    const status = out.error.includes('allowed') ? 403 : 401;
-    return res.status(status).json(out);
-  }
+  if (!out.ok) return res.status(statusFromAccessError(out.error, 401)).json(out);
   return res.json(out);
 });
 
@@ -193,10 +176,7 @@ institutionRouter.post('/academic-years/upsert', async (req, res) => {
   if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
 
   const out = await upsertInstitutionAcademicYear(parsed.data);
-  if (!out.ok) {
-    const status = out.error.includes('allowed') ? 403 : 400;
-    return res.status(status).json(out);
-  }
+  if (!out.ok) return res.status(statusFromAccessError(out.error, 400)).json(out);
   return res.json(out);
 });
 
@@ -211,10 +191,7 @@ institutionRouter.post('/academic-years/set-current', async (req, res) => {
   if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
 
   const out = await setInstitutionCurrentAcademicYear(parsed.data);
-  if (!out.ok) {
-    const status = out.error.includes('allowed') ? 403 : 400;
-    return res.status(status).json(out);
-  }
+  if (!out.ok) return res.status(statusFromAccessError(out.error, 400)).json(out);
   return res.json(out);
 });
 
@@ -254,10 +231,7 @@ institutionRouter.post('/campuses/upsert', async (req, res) => {
   if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
 
   const out = await upsertCampus(parsed.data);
-  if (!out.ok) {
-    const status = out.error.includes('allowed') ? 403 : 400;
-    return res.status(status).json(out);
-  }
+  if (!out.ok) return res.status(statusFromAccessError(out.error, 400)).json(out);
   return res.json(out);
 });
 
@@ -275,10 +249,7 @@ institutionRouter.get('/campuses/course-structure', async (req, res) => {
   if (!parsed.success) return sendZodValidationError(res, parsed.error, 'query');
 
   const out = await getCampusCourseStructure({ token, ...parsed.data });
-  if (!out.ok) {
-    const status = out.error.includes('allowed') ? 403 : 400;
-    return res.status(status).json(out);
-  }
+  if (!out.ok) return res.status(statusFromAccessError(out.error, 400)).json(out);
   return res.json(out);
 });
 
@@ -294,9 +265,6 @@ institutionRouter.patch('/campuses/status', async (req, res) => {
   if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
 
   const out = await setCampusActive(parsed.data);
-  if (!out.ok) {
-    const status = out.error.includes('allowed') ? 403 : 400;
-    return res.status(status).json(out);
-  }
+  if (!out.ok) return res.status(statusFromAccessError(out.error, 400)).json(out);
   return res.json(out);
 });

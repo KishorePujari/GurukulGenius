@@ -6,13 +6,23 @@ const modePasswordText = document.getElementById('modePasswordText');
 const modeOtpText = document.getElementById('modeOtpText');
 const passwordField = document.getElementById('passwordField');
 const otpField = document.getElementById('otpField');
+const otpInput = document.getElementById('otp');
+const otpStepHint = document.getElementById('otpStepHint');
 const sendOtpBtn = document.getElementById('sendOtpBtn');
+const loginSubmitBtn = document.getElementById('loginSubmitBtn');
+const forgotPasswordLink = document.getElementById('forgotPasswordLink');
+const demoModeLink = document.getElementById('demoModeLink');
 const waitOverlay = document.getElementById('waitOverlay');
 const waitTitle = document.getElementById('waitTitle');
 const waitText = document.getElementById('waitText');
 const apiRoot = (window.GG_CONFIG && window.GG_CONFIG.API_V1_ROOT) || '/v1';
 
 let authMode = 'password';
+let otpSwitchEnabled = true;
+let otpDisabledReason = 'OTP Option is not enabled by your institution';
+let otpRequested = false;
+let otpCooldownEndsAt = 0;
+let otpCooldownTimer = null;
 
 function setMessage(msg, isError = false) {
   messageEl.textContent = msg;
@@ -49,7 +59,87 @@ function setBusy(isBusy, title = 'Please wait', text = 'Processing your request.
   waitOverlay.classList.toggle('hidden', !isBusy);
 }
 
+function normalizeMobile(raw) {
+  return String(raw || '').replace(/[^\d]/g, '').trim();
+}
+
+function setOtpSwitchVisibility(isVisible) {
+  if (!modeSwitch) return;
+  modeSwitch.classList.toggle('hidden', !isVisible);
+}
+
+function applyOtpSwitchState() {
+  if (!modeSwitch || !modeToggle || !modeOtpText) return;
+  const disabled = !otpSwitchEnabled;
+  modeSwitch.classList.toggle('is-disabled', disabled);
+  modeToggle.setAttribute('aria-disabled', disabled ? 'true' : 'false');
+  modeToggle.setAttribute('title', disabled ? 'OTP Option is not enabled by your institution' : 'Toggle login mode');
+  modeOtpText.setAttribute('title', disabled ? 'OTP Option is not enabled by your institution' : 'Use OTP login');
+}
+
+function remainingOtpCooldownSeconds() {
+  if (!otpCooldownEndsAt) return 0;
+  return Math.max(0, Math.ceil((otpCooldownEndsAt - Date.now()) / 1000));
+}
+
+function stopOtpCooldownTimer() {
+  if (otpCooldownTimer) {
+    clearInterval(otpCooldownTimer);
+    otpCooldownTimer = null;
+  }
+}
+
+function syncOtpFlowUi() {
+  const cooldown = remainingOtpCooldownSeconds();
+  if (authMode !== 'otp') return;
+
+  if (otpInput) otpInput.disabled = !otpRequested;
+
+  if (sendOtpBtn) {
+    if (cooldown > 0) {
+      sendOtpBtn.disabled = true;
+      sendOtpBtn.textContent = `Resend in ${cooldown}s`;
+    } else {
+      sendOtpBtn.disabled = false;
+      sendOtpBtn.textContent = otpRequested ? 'Resend OTP' : 'Send OTP';
+    }
+  }
+
+  if (loginSubmitBtn) {
+    loginSubmitBtn.disabled = !otpRequested;
+  }
+
+  if (otpStepHint) {
+    if (!otpRequested) otpStepHint.textContent = 'Step 1: Click Send OTP';
+    else if (cooldown > 0) otpStepHint.textContent = `Step 2: Enter OTP and verify (Resend in ${cooldown}s)`;
+    else otpStepHint.textContent = 'Step 2: Enter OTP and verify';
+  }
+}
+
+function startOtpCooldown(seconds = 30) {
+  otpCooldownEndsAt = Date.now() + seconds * 1000;
+  stopOtpCooldownTimer();
+  syncOtpFlowUi();
+  otpCooldownTimer = setInterval(() => {
+    const remaining = remainingOtpCooldownSeconds();
+    syncOtpFlowUi();
+    if (remaining <= 0) stopOtpCooldownTimer();
+  }, 250);
+}
+
+function resetOtpFlow() {
+  otpRequested = false;
+  otpCooldownEndsAt = 0;
+  stopOtpCooldownTimer();
+  if (otpInput) otpInput.value = '';
+  syncOtpFlowUi();
+}
+
 function setAuthMode(mode) {
+  if (mode === 'otp' && !otpSwitchEnabled) {
+    setMessage(otpDisabledReason || 'OTP Option is not enabled by your institution', true);
+    mode = 'password';
+  }
   authMode = mode === 'otp' ? 'otp' : 'password';
   modeSwitch.classList.toggle('is-otp', authMode === 'otp');
   modeToggle.setAttribute('aria-checked', authMode === 'otp' ? 'true' : 'false');
@@ -58,6 +148,11 @@ function setAuthMode(mode) {
   modeOtpText.classList.toggle('active', authMode === 'otp');
   passwordField.classList.toggle('hidden', authMode !== 'password');
   otpField.classList.toggle('hidden', authMode !== 'otp');
+  if (loginSubmitBtn) {
+    loginSubmitBtn.textContent = authMode === 'otp' ? 'Verify OTP and Login' : 'Login';
+    loginSubmitBtn.disabled = false;
+  }
+  syncOtpFlowUi();
 }
 
 function persistAuth(payload) {
@@ -66,6 +161,11 @@ function persistAuth(payload) {
     refreshToken: payload.refreshToken,
     profiles: payload.profiles || [],
     activeProfile: payload.activeProfile || null,
+    isDemo: Boolean(payload.isDemo),
+    demoRoleCode: String(payload.demoRoleCode || ''),
+    demoRoleName: String(payload.demoRoleName || ''),
+    demoInstitutionCode: String(payload.demoInstitutionCode || ''),
+    requiresPasswordChange: Boolean(payload.requiresPasswordChange),
     loggedInAt: new Date().toISOString()
   };
   localStorage.setItem('gg_auth', JSON.stringify(auth));
@@ -73,6 +173,10 @@ function persistAuth(payload) {
 
 function goToDashboard() {
   window.location.href = './dashboard.html';
+}
+
+function goToFirstLoginPasswordChange() {
+  window.location.href = './first_login_password_change.html';
 }
 
 function applyLoginNoticeFromQuery() {
@@ -92,8 +196,66 @@ function applyLoginNoticeFromQuery() {
   }
 }
 
+async function postOrGetJson(url, method = 'GET', body) {
+  const opts = method === 'GET'
+    ? { method: 'GET' }
+    : {
+      method,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body || {})
+    };
+  const res = await fetch(url, opts);
+  return { status: res.status, data: await res.json() };
+}
+
+async function refreshOtpAvailability(options = { silent: false }) {
+  const mobileRaw = document.getElementById('mobile').value;
+  const mobile = normalizeMobile(mobileRaw);
+  if (!mobile || mobile.length < 10) {
+    otpSwitchEnabled = false;
+    otpDisabledReason = 'Enter registered mobile number to use OTP.';
+    setOtpSwitchVisibility(true);
+    applyOtpSwitchState();
+    setAuthMode('password');
+    resetOtpFlow();
+    return false;
+  }
+
+  try {
+    const out = await postOrGetJson(`${api('/auth/login/options')}?mobile=${encodeURIComponent(mobile)}`, 'GET');
+    if (!out.data.ok) {
+      otpSwitchEnabled = false;
+      otpDisabledReason = friendlyAuthError(out.data.error, 'OTP Option is not enabled by your institution');
+      setOtpSwitchVisibility(true);
+      applyOtpSwitchState();
+      setAuthMode('password');
+      resetOtpFlow();
+      return false;
+    }
+    otpSwitchEnabled = Boolean(out.data.otpEnabled);
+    otpDisabledReason = String(out.data.reason || 'OTP Option is not enabled by your institution');
+    setOtpSwitchVisibility(true);
+    applyOtpSwitchState();
+    if (!otpSwitchEnabled) {
+      setAuthMode('password');
+      resetOtpFlow();
+      return false;
+    }
+    return true;
+  } catch (_err) {
+    otpSwitchEnabled = false;
+    otpDisabledReason = 'Unable to verify OTP availability right now.';
+    setOtpSwitchVisibility(true);
+    applyOtpSwitchState();
+    setAuthMode('password');
+    setOtpAvailabilityMessage(otpDisabledReason, true);
+    resetOtpFlow();
+    return false;
+  }
+}
+
 async function handlePasswordLogin() {
-  const mobile = document.getElementById('mobile').value.trim();
+  const mobile = normalizeMobile(document.getElementById('mobile').value);
   const password = document.getElementById('password').value;
   setBusy(true, 'Signing in', 'Validating credentials...');
   try {
@@ -103,6 +265,11 @@ async function handlePasswordLogin() {
       return setMessage(friendlyAuthError(out.data.error, fallback), true);
     }
     persistAuth(out.data);
+    if (Boolean(out.data.requiresPasswordChange)) {
+      setMessage('Password update required. Redirecting...');
+      setTimeout(goToFirstLoginPasswordChange, 250);
+      return;
+    }
     setMessage('Login successful. Redirecting...');
     setTimeout(goToDashboard, 250);
   } catch (_err) {
@@ -113,8 +280,12 @@ async function handlePasswordLogin() {
 }
 
 async function handleOtpLogin() {
-  const mobile = document.getElementById('mobile').value.trim();
-  const otp = document.getElementById('otp').value.trim();
+  const canUseOtp = await refreshOtpAvailability({ silent: true });
+  if (!canUseOtp) {
+    return setMessage(otpDisabledReason || 'Not enabled by your institution.', true);
+  }
+  const mobile = normalizeMobile(document.getElementById('mobile').value);
+  const otp = otpInput.value.trim();
   if (!otp) return setMessage('Enter OTP or click Send OTP', true);
 
   setBusy(true, 'Verifying OTP', 'Checking OTP and creating session...');
@@ -125,6 +296,11 @@ async function handleOtpLogin() {
       return setMessage(friendlyAuthError(out.data.error, fallback), true);
     }
     persistAuth(out.data);
+    if (Boolean(out.data.requiresPasswordChange)) {
+      setMessage('Password update required. Redirecting...');
+      setTimeout(goToFirstLoginPasswordChange, 250);
+      return;
+    }
     setMessage('OTP verified. Redirecting...');
     setTimeout(goToDashboard, 250);
   } catch (_err) {
@@ -142,23 +318,64 @@ loginForm.addEventListener('submit', async (e) => {
 });
 
 sendOtpBtn.addEventListener('click', async () => {
-  const mobile = document.getElementById('mobile').value.trim();
+  if (remainingOtpCooldownSeconds() > 0) return;
+  const canUseOtp = await refreshOtpAvailability({ silent: false });
+  if (!canUseOtp) {
+    return setMessage(otpDisabledReason || 'Not enabled by your institution.', true);
+  }
+  const mobile = normalizeMobile(document.getElementById('mobile').value);
   setBusy(true, 'Sending OTP', 'Requesting one-time password...');
   try {
     const out = await postJson(api('/auth/otp/request'), { mobile });
     if (!out.data.ok) {
       return setMessage(friendlyAuthError(out.data.error, 'Unable to send OTP.'), true);
     }
+    otpRequested = true;
+    if (otpInput) otpInput.disabled = false;
+    startOtpCooldown(30);
     setMessage(out.data.hint || 'OTP sent.');
   } catch (_err) {
     setMessage('Failed to request OTP', true);
   } finally {
+    syncOtpFlowUi();
     setBusy(false);
   }
 });
 
-modeToggle.addEventListener('click', () => setAuthMode(authMode === 'password' ? 'otp' : 'password'));
+document.getElementById('mobile').addEventListener('input', () => {
+  resetOtpFlow();
+});
+
+document.getElementById('mobile').addEventListener('blur', () => {
+  refreshOtpAvailability({ silent: false });
+});
+
+modeToggle.addEventListener('click', async () => {
+  if (authMode === 'password') {
+    const canUseOtp = await refreshOtpAvailability({ silent: false });
+    if (!canUseOtp) {
+      setMessage(otpDisabledReason || 'OTP Option is not enabled by your institution', true);
+      return;
+    }
+  }
+  setAuthMode(authMode === 'password' ? 'otp' : 'password');
+});
 modePasswordText.addEventListener('click', () => setAuthMode('password'));
-modeOtpText.addEventListener('click', () => setAuthMode('otp'));
+modeOtpText.addEventListener('click', async () => {
+  const canUseOtp = await refreshOtpAvailability({ silent: false });
+  if (!canUseOtp) {
+    setMessage(otpDisabledReason || 'OTP Option is not enabled by your institution', true);
+    return;
+  }
+  setAuthMode('otp');
+});
+
+demoModeLink.addEventListener('click', () => {
+  window.location.href = './demo_login.html';
+});
+
 setAuthMode('password');
+applyOtpSwitchState();
+resetOtpFlow();
+refreshOtpAvailability({ silent: true });
 applyLoginNoticeFromQuery();
