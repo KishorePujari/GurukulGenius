@@ -10,6 +10,11 @@ Base:
 - PUT /homework/{id}
 - DELETE /homework/{id}
 
+Role-scope behavior:
+- parent/student calls are ward-scoped automatically
+- parent/student receives only `PUBLISHED` / `CLOSED` homework
+- optional query `studentId` allowed only for linked ward IDs
+
 ---
 
 ## Submission

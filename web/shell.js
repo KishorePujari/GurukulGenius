@@ -67,6 +67,7 @@
       group: 'Operations',
       items: [
         { key: 'students', href: './students.html', label: 'Students', icon: '<path d="M16 13c2 0 3.5-1.6 3.5-3.5S18 6 16 6s-3.5 1.6-3.5 3.5S14 13 16 13zm-8 0c2 0 3.5-1.6 3.5-3.5S10 6 8 6 4.5 7.6 4.5 9.5 6 13 8 13zm0 2c-2.8 0-5 1.7-5 3.8V21h10v-2.2C13 16.7 10.8 15 8 15zm8 0c-.9 0-1.8.2-2.5.5 1.2.8 2 2 2 3.3V21H21v-2.2c0-2.1-2.2-3.8-5-3.8z"/>' },
+        { key: 'homework', href: './homework.html', label: 'Homework', icon: '<path d="M6 3h9l5 5v13H6zm8 1.5V9h4.5M9 13h8v2H9zm0 4h6v2H9z"/>' },
         {
           key: 'attendance_suite',
           label: 'Attendance',
@@ -162,15 +163,15 @@
   };
 
   const ROLE_NAV_KEYS = {
-    COMPANY_CEO: ['dashboard', 'company_config', 'institution_config', 'capability_registry', 'capability_features', 'capability_dependencies', 'institution_management', 'campus_management', 'class_assignment_roles_software', 'rbac_matrix', 'masters_data_platform', 'boards_master', 'countries_master', 'states_master', 'academic_years_master', 'qualifications_master', 'departments_master', 'designations_master', 'roles_master', 'access_control', 'class_assignment_roles_institution', 'rbac_matrix_institution', 'users', 'user_access_overrides', 'access_audit', 'access_debug', 'attendance_compliance', 'attendance_reports', 'attendance_corrections', 'personal_settings'],
-    COMPANY_ASSOCIATE: ['dashboard', 'company_config', 'institution_config', 'capability_registry', 'capability_features', 'capability_dependencies', 'institution_management', 'campus_management', 'class_assignment_roles_software', 'rbac_matrix', 'masters_data_platform', 'boards_master', 'countries_master', 'states_master', 'academic_years_master', 'qualifications_master', 'departments_master', 'designations_master', 'roles_master', 'access_control', 'class_assignment_roles_institution', 'rbac_matrix_institution', 'users', 'user_access_overrides', 'access_audit', 'access_debug', 'attendance_compliance', 'attendance_reports', 'attendance_corrections', 'personal_settings'],
-    CHAIRMAN_FOUNDER: ['dashboard', 'students', 'attendance_suite', 'attendance_take', 'attendance_review', 'attendance_leaves', 'attendance_parent', 'timetable_exams', 'fees_collections', 'transport', 'notifications_communication', 'staff_settings', 'workflow_approvals', 'leave_policy', 'finance_payroll', 'salary_settings', 'payroll_processing', 'access_control', 'class_assignment_roles_institution', 'rbac_matrix_institution', 'users', 'user_access_overrides', 'access_audit', 'courses_master', 'subjects_master', 'attendance_policy', 'attendance_compliance', 'attendance_reports', 'attendance_corrections', 'personal_settings'],
-    SUPER_ADMIN: ['dashboard', 'students', 'attendance_suite', 'attendance_take', 'attendance_review', 'attendance_leaves', 'attendance_parent', 'timetable_exams', 'fees_collections', 'transport', 'notifications_communication', 'hr_settings', 'staff_settings', 'workflow_approvals', 'leave_policy', 'finance_payroll', 'salary_settings', 'payroll_processing', 'access_control', 'class_assignment_roles_institution', 'rbac_matrix_institution', 'users', 'user_access_overrides', 'access_audit', 'courses_master', 'subjects_master', 'attendance_policy', 'attendance_compliance', 'attendance_reports', 'attendance_corrections', 'personal_settings'],
-    CAMPUS_ADMIN: ['dashboard', 'students', 'attendance_suite', 'attendance_take', 'attendance_review', 'attendance_leaves', 'attendance_parent', 'timetable_exams', 'fees_collections', 'transport', 'notifications_communication', 'hr_settings', 'staff_settings', 'workflow_approvals', 'leave_policy', 'finance_payroll', 'salary_settings', 'payroll_processing', 'access_control', 'class_assignment_roles_institution', 'rbac_matrix_institution', 'users', 'user_access_overrides', 'courses_master', 'subjects_master', 'attendance_policy', 'attendance_compliance', 'attendance_reports', 'attendance_corrections', 'personal_settings'],
-    PRINCIPAL: ['dashboard', 'students', 'attendance_suite', 'attendance_take', 'attendance_review', 'attendance_leaves', 'attendance_parent', 'timetable_exams', 'fees_collections', 'transport', 'notifications_communication', 'staff_settings', 'workflow_approvals', 'leave_policy', 'access_control', 'class_assignment_roles_institution', 'rbac_matrix_institution', 'users', 'user_access_overrides', 'courses_master', 'subjects_master', 'attendance_policy', 'attendance_compliance', 'attendance_reports', 'attendance_corrections', 'personal_settings'],
-    TEACHER: ['dashboard', 'students', 'attendance_suite', 'attendance_take', 'attendance_review', 'attendance_leaves', 'attendance_parent', 'timetable_exams', 'notifications_communication', 'personal_settings'],
-    PARENT: ['dashboard', 'attendance_parent', 'fees_collections', 'timetable_exams', 'transport', 'notifications_communication', 'personal_settings'],
-    STUDENT: ['dashboard', 'attendance_parent', 'timetable_exams', 'transport', 'notifications_communication', 'personal_settings'],
+    COMPANY_CEO: ['dashboard', 'company_config', 'institution_config', 'capability_registry', 'capability_features', 'capability_dependencies', 'institution_management', 'campus_management', 'class_assignment_roles_software', 'rbac_matrix', 'masters_data_platform', 'boards_master', 'countries_master', 'states_master', 'academic_years_master', 'qualifications_master', 'departments_master', 'designations_master', 'roles_master', 'homework', 'access_control', 'class_assignment_roles_institution', 'rbac_matrix_institution', 'users', 'user_access_overrides', 'access_audit', 'access_debug', 'attendance_compliance', 'attendance_reports', 'attendance_corrections', 'personal_settings'],
+    COMPANY_ASSOCIATE: ['dashboard', 'company_config', 'institution_config', 'capability_registry', 'capability_features', 'capability_dependencies', 'institution_management', 'campus_management', 'class_assignment_roles_software', 'rbac_matrix', 'masters_data_platform', 'boards_master', 'countries_master', 'states_master', 'academic_years_master', 'qualifications_master', 'departments_master', 'designations_master', 'roles_master', 'homework', 'access_control', 'class_assignment_roles_institution', 'rbac_matrix_institution', 'users', 'user_access_overrides', 'access_audit', 'access_debug', 'attendance_compliance', 'attendance_reports', 'attendance_corrections', 'personal_settings'],
+    CHAIRMAN_FOUNDER: ['dashboard', 'students', 'homework', 'attendance_suite', 'attendance_take', 'attendance_review', 'attendance_leaves', 'attendance_parent', 'timetable_exams', 'fees_collections', 'transport', 'notifications_communication', 'staff_settings', 'workflow_approvals', 'leave_policy', 'finance_payroll', 'salary_settings', 'payroll_processing', 'access_control', 'class_assignment_roles_institution', 'rbac_matrix_institution', 'users', 'user_access_overrides', 'access_audit', 'courses_master', 'subjects_master', 'attendance_policy', 'attendance_compliance', 'attendance_reports', 'attendance_corrections', 'personal_settings'],
+    SUPER_ADMIN: ['dashboard', 'students', 'homework', 'attendance_suite', 'attendance_take', 'attendance_review', 'attendance_leaves', 'attendance_parent', 'timetable_exams', 'fees_collections', 'transport', 'notifications_communication', 'hr_settings', 'staff_settings', 'workflow_approvals', 'leave_policy', 'finance_payroll', 'salary_settings', 'payroll_processing', 'access_control', 'class_assignment_roles_institution', 'rbac_matrix_institution', 'users', 'user_access_overrides', 'access_audit', 'courses_master', 'subjects_master', 'attendance_policy', 'attendance_compliance', 'attendance_reports', 'attendance_corrections', 'personal_settings'],
+    CAMPUS_ADMIN: ['dashboard', 'students', 'homework', 'attendance_suite', 'attendance_take', 'attendance_review', 'attendance_leaves', 'attendance_parent', 'timetable_exams', 'fees_collections', 'transport', 'notifications_communication', 'hr_settings', 'staff_settings', 'workflow_approvals', 'leave_policy', 'finance_payroll', 'salary_settings', 'payroll_processing', 'access_control', 'class_assignment_roles_institution', 'rbac_matrix_institution', 'users', 'user_access_overrides', 'courses_master', 'subjects_master', 'attendance_policy', 'attendance_compliance', 'attendance_reports', 'attendance_corrections', 'personal_settings'],
+    PRINCIPAL: ['dashboard', 'students', 'homework', 'attendance_suite', 'attendance_take', 'attendance_review', 'attendance_leaves', 'attendance_parent', 'timetable_exams', 'fees_collections', 'transport', 'notifications_communication', 'staff_settings', 'workflow_approvals', 'leave_policy', 'access_control', 'class_assignment_roles_institution', 'rbac_matrix_institution', 'users', 'user_access_overrides', 'courses_master', 'subjects_master', 'attendance_policy', 'attendance_compliance', 'attendance_reports', 'attendance_corrections', 'personal_settings'],
+    TEACHER: ['dashboard', 'students', 'homework', 'attendance_suite', 'attendance_take', 'attendance_review', 'attendance_leaves', 'attendance_parent', 'timetable_exams', 'notifications_communication', 'personal_settings'],
+    PARENT: ['dashboard', 'homework', 'attendance_parent', 'fees_collections', 'timetable_exams', 'transport', 'notifications_communication', 'personal_settings'],
+    STUDENT: ['dashboard', 'homework', 'attendance_parent', 'timetable_exams', 'transport', 'notifications_communication', 'personal_settings'],
     HR_ADMIN: ['dashboard', 'staff_settings', 'hr_settings', 'workflow_approvals', 'leave_policy', 'finance_payroll', 'salary_settings', 'payroll_processing', 'personal_settings'],
     FEE_COLLECTOR: ['dashboard', 'fees_collections', 'notifications_communication', 'personal_settings'],
     LIBRARIAN: ['dashboard', 'students', 'notifications_communication', 'personal_settings'],
@@ -364,6 +365,16 @@
     return null;
   }
 
+  function roleAwareNavHref(navItemOrKey, fallbackHref, roleCode) {
+    const key = typeof navItemOrKey === 'string'
+      ? String(navItemOrKey || '').trim()
+      : String((navItemOrKey && navItemOrKey.key) || '').trim();
+    const href = String(fallbackHref || (typeof navItemOrKey === 'object' && navItemOrKey ? navItemOrKey.href : '') || './dashboard.html');
+    const role = normalizeRoleCode(roleCode || currentRoleCode());
+    if (key === 'homework' && (role === 'PARENT' || role === 'STUDENT')) return './homework_parent.html';
+    return href;
+  }
+
   function mobileTabsForRole(roleCode) {
     const key = normalizeRoleCode(roleCode);
     const tabs = MOBILE_PROFILE_TABS[key] || MOBILE_PROFILE_TABS.DEFAULT;
@@ -406,10 +417,11 @@
     }
     const navItem = findNavItemByKey(key);
     if (navItem) {
+      const route = roleAwareNavHref(navItem, String(navItem.href || './dashboard.html'), currentRoleCode());
       return {
         key,
         label: String(navItem.label || 'Open'),
-        route: String(navItem.href || './dashboard.html'),
+        route,
         icon: String(navItem.icon || '<path d="M4 11.5 12 5l8 6.5V20a1 1 0 0 1-1 1h-4.8v-5.3a2.2 2.2 0 0 0-4.4 0V21H5a1 1 0 0 1-1-1z"/>')
       };
     }
@@ -490,7 +502,8 @@
             const childIcon = child.icon
               ? `<span class="sub-ico">${iconSvg(child.icon)}</span>`
               : '<span class="sub-dot" aria-hidden="true"></span>';
-            return `<a${idAttr} href="${child.href}" class="${classes.join(' ')}" title="${labelAttr}" aria-label="${labelAttr}" data-parent-key="${parentKey}">${childIcon}<span class="nav-label">${child.label}</span></a>`;
+            const childHref = roleAwareNavHref(child, child.href, roleCode);
+            return `<a${idAttr} href="${childHref}" class="${classes.join(' ')}" title="${labelAttr}" aria-label="${labelAttr}" data-parent-key="${parentKey}">${childIcon}<span class="nav-label">${child.label}</span></a>`;
           }).join('');
 
           const itemLabelAttr = escapeAttr(item.label);
@@ -511,7 +524,8 @@
         if (item.key === activeNavKey) classes.push('active');
         const idAttr = item.id ? ` id="${item.id}"` : '';
         const itemLabelAttr = escapeAttr(item.label);
-        return `<a${idAttr} href="${item.href}" class="${classes.join(' ')}" title="${itemLabelAttr}" aria-label="${itemLabelAttr}">${iconSvg(item.icon)}<span class="nav-label">${item.label}</span></a>`;
+        const itemHref = roleAwareNavHref(item, item.href, roleCode);
+        return `<a${idAttr} href="${itemHref}" class="${classes.join(' ')}" title="${itemLabelAttr}" aria-label="${itemLabelAttr}">${iconSvg(item.icon)}<span class="nav-label">${item.label}</span></a>`;
       }).join('');
       const heading = group.heading;
       const headingIcon = GROUP_ICON_MAP[heading] || GROUP_ICON_MAP.Operations;

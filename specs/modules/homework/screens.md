@@ -11,6 +11,26 @@
 
 ---
 
+## 1A. Parent Homework Feed
+/homework_parent
+
+- parent/student specific page
+- no page-level ward selector (uses global top ward/profile switch)
+- day-wise grouped feed
+- latest due date on top
+- day tone headers for quick scan:
+  - Needs Attention (overdue)
+  - Today Priority
+  - Tomorrow
+  - Upcoming
+- quick status:
+  - pending
+  - submitted
+  - evaluated
+  - late pending
+
+---
+
 ## 2. Create Homework
 /homework/create
 
@@ -33,6 +53,7 @@ Fields:
 - full description
 - attachments
 - submissions list
+- for parent/student: only linked ward submissions visible
 
 ---
 

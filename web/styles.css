@@ -3638,6 +3638,260 @@ select:focus {
   justify-content: flex-end;
 }
 
+.hwp-root {
+  overflow: hidden;
+}
+
+.hwp-filters {
+  align-items: end;
+}
+
+.hwp-summary-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 6px 0 10px;
+}
+
+.hwp-chip-pending {
+  background: #fff3d6;
+  color: #7a5200;
+  border-color: #ffd889;
+}
+
+.hwp-chip-submitted {
+  background: #e8f0ff;
+  color: #1d4a96;
+  border-color: #bcd2ff;
+}
+
+.hwp-chip-evaluated {
+  background: #e8f8ef;
+  color: #0c6a38;
+  border-color: #9de0b8;
+}
+
+.hwp-chip-late {
+  background: #fdeaea;
+  color: #9c2d2d;
+  border-color: #f4b7b7;
+}
+
+.hwp-meta {
+  margin-bottom: 8px;
+}
+
+.hwp-day-section {
+  margin-bottom: 14px;
+  padding: 12px;
+}
+
+.hwp-day-head {
+  margin-bottom: 10px;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.hwp-day-head .msg {
+  margin: 0;
+}
+
+.hwp-day-tag {
+  padding: 2px 10px;
+  border: 1px solid #d5e3f5;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+
+.hwp-day-overdue {
+  border-color: #f3c4c4;
+  background: linear-gradient(180deg, #fff3f3, #fffaf9);
+}
+
+.hwp-day-overdue .hwp-day-head h3 {
+  color: #8c2626;
+}
+
+.hwp-day-overdue .hwp-day-tag {
+  border-color: #f0aaaa;
+  color: #8c2626;
+  background: #ffe6e6;
+}
+
+.hwp-day-today {
+  border-color: #bcd7ff;
+  background: linear-gradient(180deg, #f4f8ff, #fbfdff);
+}
+
+.hwp-day-today .hwp-day-head h3 {
+  color: #1d4a96;
+}
+
+.hwp-day-today .hwp-day-tag {
+  border-color: #b8d0ff;
+  color: #1d4a96;
+  background: #e9f1ff;
+}
+
+.hwp-day-tomorrow {
+  border-color: #cbe8cd;
+  background: linear-gradient(180deg, #f3fbf4, #fcfffc);
+}
+
+.hwp-day-tomorrow .hwp-day-head h3 {
+  color: #0c6a38;
+}
+
+.hwp-day-tomorrow .hwp-day-tag {
+  border-color: #b6ddb8;
+  color: #0c6a38;
+  background: #e7f7ea;
+}
+
+.hwp-day-upcoming .hwp-day-tag {
+  border-color: #d5e3f5;
+  color: #45617a;
+  background: #f6faff;
+}
+
+.hwp-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 10px;
+}
+
+.hwp-card {
+  padding: 14px;
+}
+
+.hwp-card-head {
+  margin-bottom: 8px;
+}
+
+.hwp-card-head h3 {
+  font-size: 1rem;
+}
+
+.hwp-line {
+  margin: 0 0 8px;
+}
+
+.hwp-chip-line {
+  margin: 6px 0 8px;
+}
+
+.hwp-status-chip {
+  font-weight: 700;
+}
+
+.hwp-status-pending {
+  background: #fff3d6;
+  color: #7a5200;
+  border-color: #ffd889;
+}
+
+.hwp-status-submitted {
+  background: #e8f0ff;
+  color: #1d4a96;
+  border-color: #bcd2ff;
+}
+
+.hwp-status-evaluated {
+  background: #e8f8ef;
+  color: #0c6a38;
+  border-color: #9de0b8;
+}
+
+.hwp-status-late {
+  background: #fdeaea;
+  color: #9c2d2d;
+  border-color: #f4b7b7;
+}
+
+.hwp-actions {
+  margin: 8px 0 0;
+}
+
+.hwp-open-btn {
+  min-width: 122px;
+}
+
+.hwp-empty {
+  padding: 16px;
+}
+
+.dashboard-page[data-theme='dark'] .hwp-chip-pending,
+.dashboard-page[data-theme='dark'] .hwp-status-pending {
+  background: rgba(133, 94, 0, 0.34);
+  color: #ffd98f;
+  border-color: rgba(255, 199, 84, 0.45);
+}
+
+.dashboard-page[data-theme='dark'] .hwp-chip-submitted,
+.dashboard-page[data-theme='dark'] .hwp-status-submitted {
+  background: rgba(47, 92, 170, 0.34);
+  color: #b6d2ff;
+  border-color: rgba(117, 163, 245, 0.45);
+}
+
+.dashboard-page[data-theme='dark'] .hwp-chip-evaluated,
+.dashboard-page[data-theme='dark'] .hwp-status-evaluated {
+  background: rgba(19, 110, 67, 0.34);
+  color: #a8efc9;
+  border-color: rgba(92, 191, 141, 0.45);
+}
+
+.dashboard-page[data-theme='dark'] .hwp-chip-late,
+.dashboard-page[data-theme='dark'] .hwp-status-late {
+  background: rgba(143, 44, 44, 0.34);
+  color: #ffc1c1;
+  border-color: rgba(239, 137, 137, 0.45);
+}
+
+.dashboard-page[data-theme='dark'] .hwp-day-tag {
+  border-color: #35527a;
+  color: #b8cce9;
+  background: rgba(35, 57, 87, 0.55);
+}
+
+.dashboard-page[data-theme='dark'] .hwp-day-overdue {
+  border-color: #6c3b48;
+  background: linear-gradient(180deg, rgba(69, 38, 47, 0.55), rgba(30, 25, 34, 0.5));
+}
+
+.dashboard-page[data-theme='dark'] .hwp-day-overdue .hwp-day-head h3,
+.dashboard-page[data-theme='dark'] .hwp-day-overdue .hwp-day-tag {
+  color: #ffc8d0;
+  border-color: #8f5562;
+  background: rgba(88, 48, 57, 0.45);
+}
+
+.dashboard-page[data-theme='dark'] .hwp-day-today {
+  border-color: #2f5d93;
+  background: linear-gradient(180deg, rgba(23, 53, 90, 0.5), rgba(18, 35, 60, 0.42));
+}
+
+.dashboard-page[data-theme='dark'] .hwp-day-today .hwp-day-head h3,
+.dashboard-page[data-theme='dark'] .hwp-day-today .hwp-day-tag {
+  color: #cde3ff;
+  border-color: #5079ac;
+  background: rgba(40, 71, 113, 0.45);
+}
+
+.dashboard-page[data-theme='dark'] .hwp-day-tomorrow {
+  border-color: #3f6b56;
+  background: linear-gradient(180deg, rgba(29, 73, 55, 0.5), rgba(18, 39, 34, 0.42));
+}
+
+.dashboard-page[data-theme='dark'] .hwp-day-tomorrow .hwp-day-head h3,
+.dashboard-page[data-theme='dark'] .hwp-day-tomorrow .hwp-day-tag {
+  color: #c0efcf;
+  border-color: #5b8f73;
+  background: rgba(38, 76, 60, 0.45);
+}
+
 .responsive-card-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
@@ -5729,6 +5983,18 @@ a.pill[aria-disabled='true'] {
     bottom: 10px;
     font-size: 0.72rem;
     padding: 4px 8px;
+  }
+  .hwp-card-grid {
+    grid-template-columns: 1fr;
+  }
+  .hwp-day-section {
+    padding: 10px;
+  }
+  .hwp-card {
+    padding: 12px;
+  }
+  .hwp-card-head h3 {
+    font-size: 0.95rem;
   }
 }
 

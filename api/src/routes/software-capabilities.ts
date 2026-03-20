@@ -6,11 +6,13 @@ import {
   deleteCapabilityDependency,
   getCapabilityDependencyHealth,
   listCapabilityDependencies,
+  listCapabilityPlanMappings,
   listCapabilities,
   listCapabilityRegistry,
   listEffectiveCapabilities,
   upsertCapabilityFeatureMapping,
   upsertCapabilityDependency,
+  upsertCapabilityPlanMapping,
   upsertCapabilityRegistry,
   upsertInstitutionCapability,
   upsertSoftwareCapability
@@ -88,6 +90,18 @@ const dependencyDeleteSchema = z.object({
   dependencyId: z.string().uuid()
 });
 
+const planMappingQuerySchema = z.object({
+  planCode: z.string().max(60).optional()
+});
+
+const planMappingUpsertSchema = z.object({
+  token: z.string().min(10),
+  planCode: z.string().min(1).max(60),
+  capabilityCode: z.string().min(1),
+  defaultEnabled: z.boolean(),
+  isActive: z.boolean().optional()
+});
+
 softwareCapabilitiesRouter.get('/', async (req, res) => {
   const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
   if (!token) return sendBadRequest(res, 'Token is required', 'token');
@@ -138,6 +152,24 @@ softwareCapabilitiesRouter.get('/dependencies', async (req, res) => {
   if (!token) return sendBadRequest(res, 'Token is required', 'token');
   const capabilityCode = String(req.query.capabilityCode || '').trim();
   const out = await listCapabilityDependencies({ token, capabilityCode: capabilityCode || undefined });
+  if (!out.ok) return res.status(statusFromAccessError(out.error, 400)).json(out);
+  return res.json(out);
+});
+
+softwareCapabilitiesRouter.get('/plan-mappings', async (req, res) => {
+  const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
+  if (!token) return sendBadRequest(res, 'Token is required', 'token');
+  const parsed = planMappingQuerySchema.safeParse(req.query);
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'query');
+  const out = await listCapabilityPlanMappings({ token, planCode: parsed.data.planCode });
+  if (!out.ok) return res.status(statusFromAccessError(out.error, 400)).json(out);
+  return res.json(out);
+});
+
+softwareCapabilitiesRouter.put('/plan-mappings', async (req, res) => {
+  const parsed = planMappingUpsertSchema.safeParse(req.body);
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
+  const out = await upsertCapabilityPlanMapping(parsed.data);
   if (!out.ok) return res.status(statusFromAccessError(out.error, 400)).json(out);
   return res.json(out);
 });

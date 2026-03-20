@@ -30,6 +30,7 @@ The Homework module manages assignment lifecycle:
 - calendar view
 - analytics
 - AI assistance
+- dedicated parent/student homework feed (`/homework_parent`) with day-wise grouping and latest-first ordering
 
 ---
 

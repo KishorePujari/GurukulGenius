@@ -12,6 +12,7 @@
 ## Parent
 - view homework
 - view performance
+- access dedicated parent feed (`/homework_parent`) scoped to active ward/profile context
 
 ## Admin
 - view all data

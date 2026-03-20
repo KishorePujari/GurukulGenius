@@ -15,6 +15,14 @@
 
 ---
 
+## 2A. Parent Tracking
+- parent opens `/homework_parent`
+- system shows ward homework grouped day-wise (latest first)
+- system marks each day bucket with priority tone (Needs Attention / Today Priority / Tomorrow / Upcoming)
+- parent opens homework detail to monitor ward submission/evaluation status
+
+---
+
 ## 3. Evaluation
 - teacher reviews submission
 - assigns marks

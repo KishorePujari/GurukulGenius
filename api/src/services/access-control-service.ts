@@ -12,6 +12,7 @@ type SchemaSupport = {
   hasOverrideInstitutionColumn: boolean;
   hasCoreCapabilityColumn: boolean;
   hasCapabilityDependencies: boolean;
+  hasCapabilityPlanMappings: boolean;
 };
 
 const schema: SchemaSupport = {
@@ -21,7 +22,8 @@ const schema: SchemaSupport = {
   hasInstitutionRolePermissions: false,
   hasOverrideInstitutionColumn: false,
   hasCoreCapabilityColumn: false,
-  hasCapabilityDependencies: false
+  hasCapabilityDependencies: false,
+  hasCapabilityPlanMappings: false
 };
 
 function normalizeRoleCode(value: unknown): string {
@@ -70,7 +72,7 @@ async function ensureSchema(): Promise<void> {
      FROM information_schema.columns
      WHERE table_schema = 'public'
        AND (
-         table_name IN ('product_capabilities', 'capability_permission_map', 'rbac_institution_role_permissions', 'capability_dependencies')
+         table_name IN ('product_capabilities', 'capability_permission_map', 'rbac_institution_role_permissions', 'capability_dependencies', 'software_capability_plan_mappings')
          OR (table_name = 'auth_account_permission_overrides' AND column_name = 'institution_id')
        )`
   );
@@ -82,6 +84,7 @@ async function ensureSchema(): Promise<void> {
     if (tableName === 'capability_permission_map') schema.hasCapabilityPermissionMap = true;
     if (tableName === 'rbac_institution_role_permissions') schema.hasInstitutionRolePermissions = true;
     if (tableName === 'capability_dependencies') schema.hasCapabilityDependencies = true;
+    if (tableName === 'software_capability_plan_mappings') schema.hasCapabilityPlanMappings = true;
     if (tableName === 'product_capabilities' && columnName === 'is_core_capability') schema.hasCoreCapabilityColumn = true;
     if (tableName === 'auth_account_permission_overrides' && columnName === 'institution_id') {
       schema.hasOverrideInstitutionColumn = true;
@@ -2311,5 +2314,176 @@ export async function listEffectiveCapabilities(input: {
     institutionId,
     roleCode: resolved.access.roleCode,
     capabilities
+  };
+}
+
+export async function listCapabilityPlanMappings(input: {
+  token: string;
+  planCode?: string;
+}): Promise<
+  | {
+      ok: true;
+      mappings: Array<{
+        id: string;
+        planCode: string;
+        capabilityId: string;
+        capabilityCode: string;
+        capabilityName: string;
+        defaultEnabled: boolean;
+        isActive: boolean;
+        createdAt: string;
+        updatedAt: string;
+      }>;
+    }
+  | AccessControlError
+> {
+  await ensureSchema();
+  const resolved = await resolveAccess({ token: input.token });
+  if (!resolved.ok) return resolved;
+  if (!canManageSoftware(resolved.access)) {
+    return asAccessControlError('Only company roles can view plan mappings', 'UNAUTHORIZED');
+  }
+  if (!schema.hasCapabilityPlanMappings || !schema.hasProductCapabilities) {
+    return { ok: true, mappings: [] };
+  }
+  const planCode = String(input.planCode || '')
+    .trim()
+    .toUpperCase();
+
+  const rows = (
+    await db.query(
+      `SELECT
+         m.id::text AS id,
+         m.plan_code,
+         m.capability_id::text AS capability_id,
+         c.feature_code,
+         c.feature_name,
+         m.default_enabled,
+         m.is_active,
+         m.created_at,
+         m.updated_at
+       FROM software_capability_plan_mappings m
+       JOIN product_capabilities c ON c.id = m.capability_id
+       WHERE m.is_active = TRUE
+         AND ($1::text = '' OR m.plan_code = $1::text)
+       ORDER BY m.plan_code ASC, c.feature_code ASC`,
+      [planCode]
+    )
+  ).rows as Array<{
+    id?: string;
+    plan_code?: string;
+    capability_id?: string;
+    feature_code?: string;
+    feature_name?: string;
+    default_enabled?: boolean;
+    is_active?: boolean;
+    created_at?: string;
+    updated_at?: string;
+  }>;
+
+  return {
+    ok: true,
+    mappings: rows.map((row) => ({
+      id: String(row.id || ''),
+      planCode: String(row.plan_code || '').trim().toUpperCase(),
+      capabilityId: String(row.capability_id || ''),
+      capabilityCode: String(row.feature_code || '').trim().toUpperCase(),
+      capabilityName: String(row.feature_name || row.feature_code || '').trim(),
+      defaultEnabled: Boolean(row.default_enabled),
+      isActive: row.is_active == null ? true : Boolean(row.is_active),
+      createdAt: String(row.created_at || ''),
+      updatedAt: String(row.updated_at || '')
+    }))
+  };
+}
+
+export async function upsertCapabilityPlanMapping(input: {
+  token: string;
+  planCode: string;
+  capabilityCode: string;
+  defaultEnabled: boolean;
+  isActive?: boolean;
+}): Promise<
+  | {
+      ok: true;
+      mapping: {
+        id: string;
+        planCode: string;
+        capabilityCode: string;
+        defaultEnabled: boolean;
+        isActive: boolean;
+      };
+    }
+  | AccessControlError
+> {
+  await ensureSchema();
+  const resolved = await resolveAccess({ token: input.token });
+  if (!resolved.ok) return resolved;
+  if (!canManageSoftware(resolved.access)) {
+    return asAccessControlError('Only company roles can manage plan mappings', 'UNAUTHORIZED');
+  }
+  if (!schema.hasCapabilityPlanMappings || !schema.hasProductCapabilities) {
+    return asAccessControlError('Plan mapping table is not available', 'PLAN_MAPPING_SCHEMA_MISSING');
+  }
+
+  const planCode = String(input.planCode || '')
+    .trim()
+    .toUpperCase();
+  const capabilityCode = String(input.capabilityCode || '')
+    .trim()
+    .toUpperCase();
+  if (!planCode) return asAccessControlError('planCode is required', 'INVALID_PLAN_CODE');
+  if (!capabilityCode) return asAccessControlError('capabilityCode is required', 'INVALID_CAPABILITY_CODE');
+
+  const capabilityRow = (
+    await db.query(
+      `SELECT id::text AS id
+       FROM product_capabilities
+       WHERE feature_code = $1::text
+         AND is_active = TRUE
+       LIMIT 1`,
+      [capabilityCode]
+    )
+  ).rows[0] as { id?: string } | undefined;
+  if (!capabilityRow?.id) {
+    return asAccessControlError('Capability not found', 'CAPABILITY_NOT_FOUND', { capabilityCode });
+  }
+
+  const saved = (
+    await db.query(
+      `INSERT INTO software_capability_plan_mappings
+         (plan_code, capability_id, default_enabled, is_active, created_at, updated_at)
+       VALUES ($1::text, $2::uuid, $3::boolean, $4::boolean, NOW(), NOW())
+       ON CONFLICT (plan_code, capability_id)
+       DO UPDATE SET
+         default_enabled = EXCLUDED.default_enabled,
+         is_active = EXCLUDED.is_active,
+         updated_at = NOW()
+       RETURNING id::text AS id, plan_code, default_enabled, is_active`,
+      [planCode, capabilityRow.id, Boolean(input.defaultEnabled), input.isActive == null ? true : Boolean(input.isActive)]
+    )
+  ).rows[0] as { id?: string; plan_code?: string; default_enabled?: boolean; is_active?: boolean };
+
+  await writeAccessAudit({
+    access: resolved.access,
+    eventCode: 'CAPABILITY_PLAN_MAPPING_UPSERT',
+    eventStatus: 'SUCCESS',
+    payload: {
+      planCode,
+      capabilityCode,
+      defaultEnabled: Boolean(saved.default_enabled),
+      isActive: saved.is_active == null ? true : Boolean(saved.is_active)
+    }
+  });
+
+  return {
+    ok: true,
+    mapping: {
+      id: String(saved.id || ''),
+      planCode: String(saved.plan_code || planCode).trim().toUpperCase(),
+      capabilityCode,
+      defaultEnabled: Boolean(saved.default_enabled),
+      isActive: saved.is_active == null ? true : Boolean(saved.is_active)
+    }
   };
 }

@@ -45,6 +45,9 @@
 
 ## Students / academics
 - `students.html`
+- `homework.html`
+- `homework_parent.html`
+- `homework_detail.html`
 - `class_sections.html`
 - `class_assignment_roles_software.html`
 - `class_assignment_roles_institution.html`
