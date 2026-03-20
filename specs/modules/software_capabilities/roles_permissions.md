@@ -21,18 +21,22 @@ Can:
 
 ### SUPER_ADMIN
 Can:
-- view tenant-available capabilities
-- manage institution-level overrides only if platform policy allows
-- cannot manage global capability registry by default
+- view enabled capabilities as effective outcome
+- cannot manage global capability registry
+- cannot manage institution override control-plane
 
 ### CAMPUS_ADMIN
 May:
-- view enabled institution features
-- enable/disable institution-allowed optional features if policy allows
+- view enabled institution features only
+- cannot manage control-plane overrides
 
 ### Other Roles
 Usually:
 - no access to capability administration
+
+## Control-plane ownership rule
+- Capability registry and institution override screens are available only under `Platform Settings`.
+- Only `COMPANY_CEO` and `COMPANY_ASSOCIATE` can access these screens and APIs.
 
 ---
 

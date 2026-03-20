@@ -1,5 +1,41 @@
 # Software Capabilities Screens
 
+## Implementation Status (March 2026)
+
+This section tracks current state against the control-plane target.
+
+1. Software Capability Toggle (Global) → `Done`
+- current page: `company_config.html`
+
+2. Capability + Sub-Feature Catalog → `Done`
+- `capability_registry.html` for software-level capability catalog CRUD
+- `capability_features.html` for capability to permission (sub-feature) mapping
+
+3. Institution Capability Override (Capability + Sub-Feature) → `Partial`
+- current page: `institution_config.html`
+- capability-level override exists
+- sub-feature-level override pending as dedicated flow
+
+4. Software RBAC Matrix → `Done`
+- current page: `rbac_matrix.html`
+- software-baseline separation implemented
+- navigation: `Platform Settings` → `Role Access (Software)`
+
+5. Institution RBAC Override → `Done`
+- dedicated page: `rbac_matrix_institution.html`
+- navigation: `Settings` → `Access Control` → `Role Access (Institution)`
+
+6. User Special Grant/Revoke → `Done`
+- current page: `user_access_overrides.html`
+
+7. Codex Capability Registration Governance → `Done (docs) / Partial (automation)`
+- documentation complete
+- CI/script enforcement pending
+
+8. Capability/RBAC Audit Trail → `Partial`
+- current page: `access_audit.html`
+- dedicated capability/RBAC mutation audit views pending
+
 ## 1. Capability Dashboard
 
 Purpose:
@@ -17,6 +53,10 @@ Actions:
 - open tenant overrides
 - open audit
 - search capability
+
+Current implementation baseline:
+- `company_config.html` provides software-level toggles grouped by module.
+- Must continue to remain instant-save and capability-aware.
 
 ---
 
@@ -41,6 +81,11 @@ Actions:
 - open feature matrix
 - open dependencies
 
+Must include:
+- core capability badge/lock
+- dependency warning before disable
+- impact summary (institutions affected)
+
 ---
 
 ## 3. Feature Matrix
@@ -59,6 +104,8 @@ Actions:
 - edit feature
 - deactivate feature
 - regenerate defaults if allowed
+
+Must show capability-permission mapping count and quick link to RBAC matrix.
 
 ---
 
@@ -86,6 +133,10 @@ Actions:
 - disable for tenant
 - bulk enable/disable
 - open history
+
+Current implementation baseline:
+- `institution_config.html` supports per-capability institution overrides.
+- Must hide non-overrideable capabilities as read-only.
 
 ---
 
@@ -121,6 +172,8 @@ Filters:
 Actions:
 - export audit
 - open related item
+
+Must include actor, institution, capability, old state, new state, reason.
 
 ---
 

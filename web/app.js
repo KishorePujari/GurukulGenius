@@ -19,7 +19,7 @@ const apiRoot = (window.GG_CONFIG && window.GG_CONFIG.API_V1_ROOT) || '/v1';
 
 let authMode = 'password';
 let otpSwitchEnabled = true;
-let otpDisabledReason = 'OTP Option is not enabled by your institution';
+let otpDisabledReason = 'OTP via SMS is disabled by your institution';
 let otpRequested = false;
 let otpCooldownEndsAt = 0;
 let otpCooldownTimer = null;
@@ -73,8 +73,8 @@ function applyOtpSwitchState() {
   const disabled = !otpSwitchEnabled;
   modeSwitch.classList.toggle('is-disabled', disabled);
   modeToggle.setAttribute('aria-disabled', disabled ? 'true' : 'false');
-  modeToggle.setAttribute('title', disabled ? 'OTP Option is not enabled by your institution' : 'Toggle login mode');
-  modeOtpText.setAttribute('title', disabled ? 'OTP Option is not enabled by your institution' : 'Use OTP login');
+  modeToggle.setAttribute('title', disabled ? (otpDisabledReason || 'OTP Option is not enabled by your institution') : 'Toggle login mode');
+  modeOtpText.setAttribute('title', disabled ? (otpDisabledReason || 'OTP Option is not enabled by your institution') : 'Use OTP login');
 }
 
 function remainingOtpCooldownSeconds() {

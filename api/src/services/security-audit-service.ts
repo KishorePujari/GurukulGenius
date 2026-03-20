@@ -188,6 +188,146 @@ export async function listSensitiveAccessAudit(input: {
   };
 }
 
+export async function listAccessControlAudit(input: {
+  token: string;
+  institutionId?: string;
+  page?: number;
+  pageSize?: number;
+  eventCode?: string;
+  search?: string;
+  dateFrom?: string;
+  dateTo?: string;
+}): Promise<
+  | {
+      ok: true;
+      canManage: boolean;
+      page: number;
+      pageSize: number;
+      total: number;
+      totalPages: number;
+      rows: Array<Record<string, unknown>>;
+    }
+  | { ok: false; error: string }
+> {
+  const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
+  if (!resolved.ok) return resolved;
+  if (!canViewAudit(resolved.access)) return { ok: false, error: 'Not allowed to view audit logs' };
+
+  const institutionId = resolveInstitutionId(resolved.access, input.institutionId);
+  if (!institutionId) return { ok: false, error: 'Institution context is required' };
+
+  const page = Math.max(1, Number(input.page || 1));
+  const pageSize = Math.max(5, Math.min(200, Number(input.pageSize || 20)));
+  const params: unknown[] = [institutionId];
+  const where: string[] = [
+    `(
+      CASE
+        WHEN a.tenant_institution_id IS NULL THEN $1::uuid
+        ELSE a.tenant_institution_id
+      END
+    ) = $1::uuid`,
+    `COALESCE(a.module_code, '') = 'ACCESS_CONTROL'`
+  ];
+
+  const eventCode = cleanText(input.eventCode).toUpperCase();
+  if (eventCode) {
+    params.push(eventCode);
+    where.push(`UPPER(COALESCE(a.event_code, '')) LIKE $${params.length}`);
+  }
+
+  const search = cleanText(input.search).toLowerCase();
+  if (search) {
+    params.push(`%${search}%`);
+    where.push(`(
+      LOWER(COALESCE(a.event_code, '')) LIKE $${params.length}
+      OR LOWER(COALESCE(a.event_status, '')) LIKE $${params.length}
+      OR LOWER(COALESCE(ap.display_name, '')) LIKE $${params.length}
+      OR LOWER(COALESCE(aa.mobile, '')) LIKE $${params.length}
+      OR LOWER(COALESCE(i.name, '')) LIKE $${params.length}
+      OR LOWER(COALESCE(a.payload_json::text, '')) LIKE $${params.length}
+    )`);
+  }
+
+  const dateFrom = cleanText(input.dateFrom);
+  if (dateFrom) {
+    params.push(dateFrom);
+    where.push(`a.created_at::date >= $${params.length}::date`);
+  }
+
+  const dateTo = cleanText(input.dateTo);
+  if (dateTo) {
+    params.push(dateTo);
+    where.push(`a.created_at::date <= $${params.length}::date`);
+  }
+
+  const whereSql = `WHERE ${where.join(' AND ')}`;
+  const countRes = await db.query(
+    `SELECT COUNT(*)::int AS total
+     FROM audit_logs a
+     LEFT JOIN auth_accounts aa ON aa.id = a.actor_account_id
+     LEFT JOIN auth_profiles ap ON ap.id = a.actor_profile_id
+     LEFT JOIN institutions i ON i.id = (
+       CASE
+         WHEN a.tenant_institution_id IS NULL THEN $1::uuid
+         ELSE a.tenant_institution_id
+       END
+     )
+     ${whereSql}`,
+    params
+  );
+  const total = Number((countRes.rows[0] as { total?: number } | undefined)?.total || 0);
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const offset = (page - 1) * pageSize;
+
+  const listParams = [...params, pageSize, offset];
+  const listRes = await db.query(
+    `SELECT
+       a.id::text AS audit_id,
+       a.event_code,
+       a.event_status,
+       a.created_at::text AS created_at,
+       COALESCE(aa.mobile, '') AS actor_mobile,
+       COALESCE(ap.display_name, '') AS actor_name,
+       COALESCE(i.id::text, '') AS institution_id,
+       COALESCE(i.name, '') AS institution_name,
+       COALESCE(a.payload_json, '{}'::jsonb) AS payload_json
+     FROM audit_logs a
+     LEFT JOIN auth_accounts aa ON aa.id = a.actor_account_id
+     LEFT JOIN auth_profiles ap ON ap.id = a.actor_profile_id
+     LEFT JOIN institutions i ON i.id = (
+       CASE
+         WHEN a.tenant_institution_id IS NULL THEN $1::uuid
+         ELSE a.tenant_institution_id
+       END
+     )
+     ${whereSql}
+     ORDER BY a.created_at DESC
+     LIMIT $${listParams.length - 1}
+     OFFSET $${listParams.length}`,
+    listParams
+  );
+
+  return {
+    ok: true,
+    canManage: hasAnyPermission(resolved.access.permissions, ['access_control.manage']),
+    page,
+    pageSize,
+    total,
+    totalPages,
+    rows: (listRes.rows as Array<Record<string, unknown>>).map((row) => ({
+      auditId: String(row.audit_id || ''),
+      eventCode: String(row.event_code || ''),
+      eventStatus: String(row.event_status || ''),
+      createdAt: String(row.created_at || ''),
+      actorName: String(row.actor_name || ''),
+      actorMobile: String(row.actor_mobile || ''),
+      institutionId: String(row.institution_id || ''),
+      institutionName: String(row.institution_name || ''),
+      payload: row.payload_json || {}
+    }))
+  };
+}
+
 export async function listAuditInstitutions(input: {
   token: string;
 }): Promise<

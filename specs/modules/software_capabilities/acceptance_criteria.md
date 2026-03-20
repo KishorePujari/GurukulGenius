@@ -10,3 +10,7 @@
 - API access blocks when capability disabled
 - audit logs capture changes
 - protected core capabilities are handled safely
+- global OFF always wins over tenant ON
+- institution override cannot enable software-disabled capability
+- capability toggle impact is reflected in sidebar without hard refresh
+- denied toggle attempts (core/dependency block) are audited

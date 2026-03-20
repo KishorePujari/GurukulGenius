@@ -422,3 +422,25 @@ Whenever a capability is deprecated:
 - Codex must consult this index before module/page generation
 - implementation priority should be explicit
 - status must be kept current
+
+
+### Accounting Core
+- file: specs/page_bindings/accounting_core.md
+- capability: ACCOUNTING_CORE
+- primary roles: FINANCE, SUPER_ADMIN, AUDITOR, CHAIRMAN_FOUNDER
+- priority: HIGH
+- status: COMPLETE
+
+### Digital Notice Board
+- file: specs/page_bindings/digital_notice_board.md
+- capability: DIGITAL_NOTICE_BOARD
+- primary roles: ADMIN, TEACHER, STUDENT, PARENT
+- priority: HIGH
+- status: COMPLETE
+
+### Homework
+- file: specs/page_bindings/homework.md
+- capability: HOMEWORK
+- primary roles: TEACHER, STUDENT, PARENT
+- priority: HIGH
+- status: COMPLETE

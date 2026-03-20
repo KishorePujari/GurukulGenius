@@ -169,6 +169,11 @@ Codex MUST:
 
 1. Create capability entry
 2. Auto-generate default features
+3. Map capability to permissions
+4. Seed role default permissions
+5. Add page/navigation bindings
+6. Add API guard checks
+7. Add audit events for mutations
 
 ---
 
@@ -231,6 +236,11 @@ IF feature not allowed in role → DENY
 IF user override exists → APPLY override
 
 ELSE → ALLOW
+
+Important enforcement:
+- capability-disabled always denies access (software or tenant level)
+- user `ALLOW` cannot bypass capability-disabled state
+- user `REVOKE` must deny even when role allows
 
 
 ---
@@ -309,6 +319,10 @@ Every API must validate:
 
 - capability enabled
 - feature permission
+
+Standard denial codes:
+- capability disabled: `CAPABILITY_DISABLED`
+- permission denied: `RBAC_DENIED`
 
 ---
 

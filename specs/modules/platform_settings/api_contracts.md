@@ -22,5 +22,16 @@ Base: `/v1/academics`
 - `GET /section-assignment-roles/software`
 - `POST /section-assignment-roles/software/upsert`
 
+## Capability controls
+Base: `/v1/security` (current) and `/v1/software-capabilities` (target)
+- `GET /capabilities`
+- `PUT /capabilities/software`
+- `PUT /capabilities/institution`
+- `GET /rbac/matrix`
+- `PUT /rbac/role-permission`
+- `PUT /rbac/role-permission/reset`
+- `GET /users/overrides`
+- `PUT /users/overrides`
+
 ## RBAC notes
 - Company roles are primary operators for platform-level setup.

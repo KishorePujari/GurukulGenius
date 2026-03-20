@@ -16,8 +16,8 @@
 
 ## Effective Access Preview
 - show source of permission:
-  - role default
-  - tenant override
+  - software default
+  - institution override
   - user override
 
 ---

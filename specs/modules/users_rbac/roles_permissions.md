@@ -7,7 +7,8 @@
 Can manage:
 - roles
 - permissions
-- tenant overrides
+- software defaults
+- institution overrides
 - user overrides
 - access audit
 

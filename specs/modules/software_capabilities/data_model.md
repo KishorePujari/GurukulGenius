@@ -21,6 +21,10 @@
 Purpose:
 Master registry of platform capabilities.
 
+Implementation mapping:
+- current physical catalog table is `product_capabilities`.
+- logical contract name remains `software_capabilities`.
+
 ---
 
 ## software_capability_features
@@ -73,6 +77,10 @@ Examples:
 
 Purpose:
 Tenant-level capability override state.
+
+Implementation mapping:
+- current physical storage is institution-scope rows in `feature_flags`.
+- logical contract name remains `tenant_capabilities`.
 
 ---
 
@@ -134,3 +142,21 @@ Optional for early stage, but schema can exist.
 
 Purpose:
 Optional cache to improve repeated capability checks.
+
+---
+
+## Existing Core Tables Used by Foundation
+
+- `product_capabilities`
+- `feature_flags`
+- `capability_permission_map`
+- `rbac_role_permissions`
+- `rbac_institution_role_permissions`
+- `auth_account_permission_overrides`
+
+These tables together implement:
+- software capability enable/disable
+- institution override
+- role baseline permissions
+- institution role overrides
+- user grant/revoke overrides

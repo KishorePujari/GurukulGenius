@@ -2,10 +2,11 @@
 
 ## Backend Responsibilities
 - resolve effective access
-- merge role defaults + tenant overrides + user overrides
+- merge software defaults + institution overrides + user overrides
 - expose permission checks to all modules
 - support profile switching
 - support audit logging
+- enforce capability gate before permission evaluation
 
 ---
 
@@ -15,6 +16,10 @@
 3. role default permission
 4. institution override
 5. user override
+
+Override rule:
+- user `REVOKE` beats role/institution `ALLOW`
+- user `ALLOW` cannot bypass capability-disabled state
 
 ---
 
@@ -31,7 +36,7 @@
 ## Cache Considerations
 Effective permissions may be cached briefly per active profile/session, but must refresh after:
 - role permission update
-- tenant override update
+- institution override update
 - user override update
 - profile switch
 
@@ -41,3 +46,19 @@ Effective permissions may be cached briefly per active profile/session, but must
 - all RBAC admin actions require audit
 - permission mutation routes require strong authorization
 - sensitive actions should capture reason where applicable
+
+---
+
+## UI Model
+
+Must provide separate control surfaces:
+
+1. software RBAC defaults (platform baseline)
+2. institution RBAC overrides
+3. user grant/revoke special overrides
+
+Each page must display effective-source tags (`GLOBAL`, `INSTITUTION`, `USER`).
+
+Current route split:
+- software baseline API surface: `/v1/security/rbac/software/*`
+- institution override API surface: `/v1/security/rbac/*` (with `institutionId`)

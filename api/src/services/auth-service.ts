@@ -289,7 +289,7 @@ export async function listDemoRoles(): Promise<{
       roleCode: String(row.role_code || ''),
       roleName: String(row.role_name || row.role_code || ''),
       usersCount: Number(row.users_count || 0)
-    })).filter((row) => row.roleCode && row.usersCount > 0)
+    })).filter((row: DemoRoleRow) => row.roleCode && row.usersCount > 0)
   };
 }
 
@@ -464,6 +464,12 @@ export async function requestLoginOtp(input: {
   const mobile = String(input.mobile || '').trim();
   if (!mobile) return { ok: false, error: 'Mobile is required' };
 
+  const loginOptions = await getLoginOptions({ mobile });
+  if (!loginOptions.ok) return { ok: false, error: loginOptions.error };
+  if (!loginOptions.otpEnabled) {
+    return { ok: false, error: String(loginOptions.reason || 'OTP Option is not enabled by your institution') };
+  }
+
   const accountResult = await db.query(
     `SELECT id, is_active, is_locked
      FROM auth_accounts
@@ -530,7 +536,9 @@ export async function getLoginOptions(input: {
   }));
   const institutionIds = institutions.map((x: { institutionId: string }) => x.institutionId).filter(Boolean);
 
-  const capabilityCodes = ['OTP_LOGIN', 'AUTH_OTP_LOGIN', 'LOGIN_OTP'];
+  const otpCapabilityCodes = ['AUTH_LOGIN_OTP', 'OTP_LOGIN', 'AUTH_OTP_LOGIN', 'LOGIN_OTP'];
+  const smsCapabilityCodes = ['SMS_INTEGRATION'];
+  const capabilityCodes = Array.from(new Set([...otpCapabilityCodes, ...smsCapabilityCodes]));
   let hasCapabilityRows = false;
   const productCapability = new Map<string, boolean>();
   const institutionCapability = new Map<string, Map<string, boolean>>();
@@ -567,17 +575,47 @@ export async function getLoginOptions(input: {
     });
   }
 
-  const featureEnabledForInstitution = (institutionId: string): boolean => {
-    if (!hasCapabilityRows) return true;
+  const resolveFeatureForInstitution = (institutionId: string, featureCodes: string[]): boolean => {
+    const candidates = featureCodes
+      .map((x) => String(x || '').trim().toUpperCase())
+      .filter(Boolean);
+    if (!candidates.length) return true;
     const institutionRows = institutionCapability.get(institutionId);
     if (institutionRows && institutionRows.size) {
-      return Array.from(institutionRows.values()).some(Boolean);
+      let seen = false;
+      for (const code of candidates) {
+        if (institutionRows.has(code)) {
+          seen = true;
+          if (Boolean(institutionRows.get(code))) return true;
+        }
+      }
+      if (seen) return false;
     }
     if (productCapability.size) {
-      return Array.from(productCapability.values()).some(Boolean);
+      let seen = false;
+      for (const code of candidates) {
+        if (productCapability.has(code)) {
+          seen = true;
+          if (Boolean(productCapability.get(code))) return true;
+        }
+      }
+      if (seen) return false;
     }
     return true;
   };
+
+  const otpCapabilityEnabledForInstitution = (institutionId: string): boolean => {
+    if (!hasCapabilityRows) return true;
+    return resolveFeatureForInstitution(institutionId, otpCapabilityCodes);
+  };
+
+  const smsCapabilityEnabledForInstitution = (institutionId: string): boolean => {
+    if (!hasCapabilityRows) return true;
+    return resolveFeatureForInstitution(institutionId, smsCapabilityCodes);
+  };
+
+  const featureEnabledForInstitution = (institutionId: string): boolean =>
+    otpCapabilityEnabledForInstitution(institutionId) && smsCapabilityEnabledForInstitution(institutionId);
 
   const otpEnabled = institutions.some(
     (row: { institutionId: string; institutionOtpEnabled: boolean }) => row.institutionOtpEnabled && featureEnabledForInstitution(row.institutionId)
@@ -589,6 +627,18 @@ export async function getLoginOptions(input: {
     return { ok: true, otpEnabled: false, reason: 'OTP Option is not enabled by your institution' };
   }
   if (hasCapabilityRows) {
+    const anyOtpCapabilityEnabled = institutions.some(
+      (row: { institutionId: string }) => otpCapabilityEnabledForInstitution(row.institutionId)
+    );
+    const anySmsCapabilityEnabled = institutions.some(
+      (row: { institutionId: string }) => smsCapabilityEnabledForInstitution(row.institutionId)
+    );
+    if (!anySmsCapabilityEnabled) {
+      return { ok: true, otpEnabled: false, reason: 'OTP via SMS is disabled by your institution' };
+    }
+    if (!anyOtpCapabilityEnabled) {
+      return { ok: true, otpEnabled: false, reason: 'OTP Option is not enabled by your institution' };
+    }
     return { ok: true, otpEnabled: false, reason: 'OTP Option is not enabled by your institution' };
   }
 

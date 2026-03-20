@@ -10,6 +10,10 @@
 - Access control stack (capabilities, role matrix, overrides, feature flags).
 
 ## In Progress
+- Software capability module contract alignment (`/v1/software-capabilities` target surface).
+- Dependency validation + core capability protection for toggle flows.
+- Dedicated capability audit/report pages.
+- Capability sub-feature catalog UI (registry + feature matrix).
 - Communication system (compose/inbox/reminders/SOS).
 - Notification queue runner and channel connectors.
 - Mobile/tablet UX hardening across module pages.

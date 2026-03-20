@@ -2,14 +2,15 @@
   'use strict';
 
   window.GGShell.mountPage({
-    title: 'Role Access (RBAC)',
+    title: 'Software Role Access (RBAC)',
     activeNav: 'rbac_matrix',
     contentHtml: `
       <article class="dash-card access-full">
         <div class="dash-card-head">
-          <h3>Role vs Functionality Matrix</h3>
+          <h3>Role Access (Software Defaults)</h3>
           <button id="rbacRefreshBtn" type="button" class="pill">Refresh</button>
         </div>
+        <p class="msg">Platform Settings: global baseline permissions for all institutions. Changes here affect product defaults.</p>
         <div class="admin-filters">
           <input id="rbacSearchInput" type="text" placeholder="Search permission / module..." />
           <input id="rbacCapabilitySearchInput" type="text" placeholder="Filter by capability code..." />
@@ -187,7 +188,7 @@
     if (window.GGShell.denyIfReadOnly(!(snapshot && snapshot.canManage), (msg) => setStatus(msg, true), readOnlyReason)) return;
     busy = true;
     setStatus('Saving RBAC override...');
-    const out = await window.GGShell.putJson(window.GGShell.api('/security/rbac/role-permission'), {
+    const out = await window.GGShell.putJson(window.GGShell.api('/security/rbac/software/role-permission'), {
       token: window.GGShell.getSessionToken(),
       roleCode,
       permissionCode,
@@ -241,7 +242,7 @@
   async function loadMatrix() {
     setStatus('Loading role matrix...');
     const token = window.GGShell.getSessionToken();
-    const out = await window.GGShell.getJson(window.GGShell.api('/security/rbac/matrix?token=' + encodeURIComponent(token)));
+    const out = await window.GGShell.getJson(window.GGShell.api('/security/rbac/software/matrix?token=' + encodeURIComponent(token)));
     if (!out.ok) {
       wrap.innerHTML = '';
       snapshot = null;
@@ -279,7 +280,7 @@
     busy = true;
     setStatus(`Allowing ${rows.length} permissions for ${roleCode} in ${moduleCode}...`);
     for (const row of rows) {
-      const out = await window.GGShell.putJson(window.GGShell.api('/security/rbac/role-permission'), {
+      const out = await window.GGShell.putJson(window.GGShell.api('/security/rbac/software/role-permission'), {
         token: window.GGShell.getSessionToken(),
         roleCode,
         permissionCode: row.permissionCode,
@@ -306,7 +307,7 @@
 
     busy = true;
     setStatus(`Resetting overrides for ${roleCode} in ${moduleCode}...`);
-    const out = await window.GGShell.putJson(window.GGShell.api('/security/rbac/role-permission/reset'), {
+    const out = await window.GGShell.putJson(window.GGShell.api('/security/rbac/software/role-permission/reset'), {
       token: window.GGShell.getSessionToken(),
       roleCode,
       moduleCode
@@ -322,6 +323,11 @@
 
   (async () => {
     await window.GGShell.boot();
+    const role = String(window.GGShell.getRoleCode() || '').trim().toUpperCase();
+    if (role && role !== 'COMPANY_CEO' && role !== 'COMPANY_ASSOCIATE') {
+      window.location.href = './rbac_matrix_institution.html';
+      return;
+    }
     await loadMatrix();
   })();
 })();

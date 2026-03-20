@@ -9,6 +9,8 @@ SOFTWARE_CAPABILITIES
 
 route: /software-capabilities
 
+current_web_page: `company_config.html`
+
 view_feature: software_capabilities.view
 
 navigation:
@@ -40,6 +42,7 @@ guru:
 ## Page: Capability Registry
 
 route: /software-capabilities/registry
+current_web_page: `capability_registry.html`
 
 view_feature: software_capabilities.view
 
@@ -71,6 +74,7 @@ guru:
 ## Page: Feature Matrix
 
 route: /software-capabilities/features
+current_web_page: `capability_features.html`
 
 view_feature: software_capabilities.manage
 
@@ -102,6 +106,8 @@ guru:
 ## Page: Tenant Capability Overrides
 
 route: /software-capabilities/tenants
+
+current_web_page: `institution_config.html`
 
 view_feature: software_capabilities.manage
 

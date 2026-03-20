@@ -81,6 +81,15 @@ This enables:
   - campus level
   - user level where allowed
 
+Access resolution order (mandatory):
+1. software capability state
+2. institution capability override
+3. role default permission
+4. institution role override
+5. user override
+
+Global capability OFF is final and cannot be bypassed by role/user allow.
+
 ## 3.3 Secure Data Design
 - sensitive data must be split into normalized tables
 - sensitive values must be encrypted and masked where needed

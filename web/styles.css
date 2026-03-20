@@ -2247,6 +2247,55 @@ select:focus {
   border-bottom: 1px solid #e7effa;
 }
 
+.institution-config-page .dash-main {
+  padding-top: 66px;
+}
+
+.institution-config-page .dash-topbar {
+  display: none;
+}
+
+.institution-config-page .dash-grid {
+  align-content: start;
+}
+
+.institution-config-card {
+  padding: 10px;
+}
+
+.institution-config-intro {
+  margin: 2px 0 8px;
+}
+
+.institution-config-filters {
+  grid-template-columns: minmax(260px, 360px) minmax(220px, 1fr) minmax(220px, 260px) auto;
+  border: 1px solid #d6e4f6;
+  border-radius: 12px;
+  padding: 10px;
+  position: static;
+  background: #f9fcff;
+  backdrop-filter: none;
+}
+
+.institution-config-filters select,
+.institution-config-filters input {
+  height: 38px;
+}
+
+.institution-config-filters .capability-changed-only {
+  height: 38px;
+}
+
+.institution-config-chips {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+}
+
+.institution-config-chips .pill {
+  min-height: 32px;
+}
+
 .capability-filters input {
   height: 36px;
   border: 1px solid #d4e2f2;
@@ -2359,6 +2408,21 @@ select:focus {
   color: #1f476a;
 }
 
+.capability-core-badge {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 6px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: #7a4300;
+  background: #ffe4bf;
+  border: 1px solid #ffd199;
+  vertical-align: middle;
+}
+
 .capability-feature-code {
   font-size: 0.74rem;
   color: #5e7892;
@@ -2386,10 +2450,27 @@ select:focus {
   text-decoration: underline;
 }
 
+.capability-dependency-note {
+  margin-top: 5px;
+  font-size: 0.72rem;
+  color: #5a7590;
+}
+
+.capability-dependency-ok {
+  color: #106f45;
+}
+
+.capability-dependency-warn {
+  color: #b54708;
+  font-weight: 600;
+}
+
 .capability-feature-actions {
   display: flex;
   align-items: center;
   gap: 8px;
+  justify-content: flex-end;
+  flex-wrap: wrap;
 }
 
 .capability-toggle-wrap {
@@ -2495,10 +2576,21 @@ select:focus {
   border-bottom-color: #2b3f5d;
 }
 
+.dashboard-page[data-theme='dark'] .institution-config-filters {
+  background: rgba(15, 23, 36, 0.92);
+  border-color: #2b3f5d;
+}
+
 .dashboard-page[data-theme='dark'] .capability-module-picker summary,
 .dashboard-page[data-theme='dark'] .capability-module-option,
 .dashboard-page[data-theme='dark'] .capability-feature-name {
   color: #dce8f8;
+}
+
+.dashboard-page[data-theme='dark'] .capability-core-badge {
+  color: #ffd792;
+  background: rgba(150, 91, 5, 0.25);
+  border-color: rgba(255, 195, 112, 0.45);
 }
 
 .dashboard-page[data-theme='dark'] .capability-module-options {
@@ -2526,6 +2618,18 @@ select:focus {
 
 .dashboard-page[data-theme='dark'] .capability-feature-links-warning a {
   color: #9ec8ff;
+}
+
+.dashboard-page[data-theme='dark'] .capability-dependency-note {
+  color: #88a8c6;
+}
+
+.dashboard-page[data-theme='dark'] .capability-dependency-ok {
+  color: #3fd08e;
+}
+
+.dashboard-page[data-theme='dark'] .capability-dependency-warn {
+  color: #ffb56b;
 }
 
 .dashboard-page[data-theme='dark'] .capability-saving {
@@ -5374,6 +5478,12 @@ a.pill[aria-disabled='true'] {
   .capability-module-grid {
     grid-template-columns: 1fr;
   }
+  .institution-config-filters {
+    grid-template-columns: 1fr 1fr;
+  }
+  .institution-config-chips {
+    justify-content: flex-start;
+  }
   .dash-grid {
     grid-template-columns: 1fr;
   }
@@ -5440,6 +5550,14 @@ a.pill[aria-disabled='true'] {
   .capability-filters {
     grid-template-columns: 1fr;
     top: 62px;
+  }
+  .institution-config-filters {
+    grid-template-columns: 1fr;
+  }
+  .institution-config-filters .capability-module-picker,
+  .institution-config-filters .capability-changed-only,
+  .institution-config-filters .institution-config-chips {
+    width: 100%;
   }
   .dash-nav-btn {
     font-size: 0.78rem;

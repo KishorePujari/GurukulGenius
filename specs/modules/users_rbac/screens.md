@@ -37,18 +37,23 @@
 - role vs feature matrix
 - allow/revoke permissions
 - filter by capability
+- source badge per cell (Global / Institution / User effective impact)
+- implemented page: `rbac_matrix.html` (software baseline defaults)
 
 ---
 
 ## 6. Tenant Role Overrides
 - institution-specific role adjustments
 - compare base role vs override
+- bulk module-level allow/reset actions
+- implemented page: `rbac_matrix_institution.html` (selected institution)
 
 ---
 
 ## 7. User Overrides
 - per-user allow/revoke
 - effective permissions preview
+- optional validity window + reason capture
 
 ---
 
@@ -64,3 +69,14 @@
 - users with many overrides
 - inactive accounts
 - duplicate role assignments
+
+---
+
+## Navigation Notes
+
+- Software RBAC defaults page is platform-scoped (company roles).
+- Institution RBAC overrides page is institution-scoped.
+- User overrides page is institution-scoped and role-restricted.
+- Menu placement:
+  - `Platform Settings` → `Role Access (Software)` (`rbac_matrix.html`)
+  - `Settings` → `Access Control` → `Role Access (Institution)` (`rbac_matrix_institution.html`)

@@ -59,9 +59,28 @@ Modules:
 - permissions
 - overrides
 - enforcement layer
+- software capability control plane
+- institution capability overrides
+- software/institution/user layered access resolution
 
 Why:
 Security backbone.
+
+### 2.3.1 Foundation Control Plane (Mandatory Subset)
+
+The following screens are part of Phase 1 completion:
+
+1. software capability global toggle
+2. capability + sub-feature catalog
+3. institution capability override
+4. software RBAC matrix
+5. institution RBAC override
+6. user special grant/revoke
+7. codex registration governance (doc + automation)
+8. capability/RBAC audit trail
+
+Reference:
+- `specs/modules/software_capabilities/implementation_backlog.md`
 
 ---
 

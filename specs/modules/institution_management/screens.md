@@ -48,7 +48,6 @@ Fields:
 - institution name
 - institution code
 - institution type
-- Default institution login password for all users.
 - legal entity name
 - registration number
 - address
@@ -60,6 +59,7 @@ Fields:
 - supported boards
 - default language
 - active status
+- Default institution login password for all users.
 
 Configuration fields:
 - logo

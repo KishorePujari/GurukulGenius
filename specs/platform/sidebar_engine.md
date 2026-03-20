@@ -221,11 +221,18 @@ SMS capability enabled globally
 but disabled for tenant A
 → tenant A users do not see SMS-related menu/actions
 
+Rule:
+- UI hiding is mandatory, but API guard remains authoritative.
+- Deep links to disabled modules must redirect to dashboard with a capability-disabled message.
+
 ## 7.3 Capability Enabled but User Lacks `.view`
 If capability is enabled but user lacks view permission:
 - hide the menu item
 - block direct route access
 - do not show action button
+
+Rule:
+- Parent menu sections with no visible children should not render.
 
 ## 7.4 Capability Enabled and User Has `.view` but not `.manage`
 - show menu
@@ -236,6 +243,21 @@ Example:
 `users.view` only
 → user sees Users page
 → user does not see Add User, Edit User, Disable User
+
+---
+
+# 7.5 Platform Settings Group Rule
+
+`Platform Settings` is company-focused configuration. It may include:
+- Software Capabilities
+- Institution Management
+- Campus Management
+- Software Class Roles
+- Master Data (platform catalogs)
+
+Visibility:
+- primarily COMPANY_CEO / COMPANY_ASSOCIATE
+- hidden for non-company roles unless explicitly granted by policy.
 
 ---
 

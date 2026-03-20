@@ -10,6 +10,8 @@
 ## Platform / setup
 - `company_config.html`
 - `institution_config.html`
+- `capability_registry.html`
+- `capability_features.html`
 - `institution_management.html`
 - `campus_management.html`
 
@@ -28,6 +30,7 @@
 ## Access / users
 - `users.html`
 - `rbac_matrix.html`
+- `rbac_matrix_institution.html`
 - `user_access_overrides.html`
 - `access_debug.html`
 - `access_audit.html`

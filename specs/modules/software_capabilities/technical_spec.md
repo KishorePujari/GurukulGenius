@@ -126,3 +126,7 @@ When a new capability is introduced, implementation is incomplete unless all are
 5. page/nav capability binding
 6. API guard checks
 7. audit event definitions
+
+Validation gate:
+- run `npm run check:capability-onboarding` in `api/`
+- this must fail on missing capability registry/feature-flag/mapping package integrity

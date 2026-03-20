@@ -3,7 +3,6 @@ import { resolveScopedInstitution, resolveTenantAccessFromToken } from './tenant
 
 const COMPANY_ROLES = new Set(['COMPANY_CEO', 'COMPANY_ASSOCIATE']);
 const INSTITUTION_ACCESS_ROLES = new Set(['CHAIRMAN_FOUNDER', 'SUPER_ADMIN', 'CAMPUS_ADMIN']);
-const INSTITUTION_CAPABILITY_ROLES = new Set(['CHAIRMAN_FOUNDER', 'SUPER_ADMIN']);
 
 type SchemaSupport = {
   checked: boolean;
@@ -11,6 +10,8 @@ type SchemaSupport = {
   hasCapabilityPermissionMap: boolean;
   hasInstitutionRolePermissions: boolean;
   hasOverrideInstitutionColumn: boolean;
+  hasCoreCapabilityColumn: boolean;
+  hasCapabilityDependencies: boolean;
 };
 
 const schema: SchemaSupport = {
@@ -18,7 +19,9 @@ const schema: SchemaSupport = {
   hasProductCapabilities: false,
   hasCapabilityPermissionMap: false,
   hasInstitutionRolePermissions: false,
-  hasOverrideInstitutionColumn: false
+  hasOverrideInstitutionColumn: false,
+  hasCoreCapabilityColumn: false,
+  hasCapabilityDependencies: false
 };
 
 function normalizeRoleCode(value: unknown): string {
@@ -67,7 +70,7 @@ async function ensureSchema(): Promise<void> {
      FROM information_schema.columns
      WHERE table_schema = 'public'
        AND (
-         table_name IN ('product_capabilities', 'capability_permission_map', 'rbac_institution_role_permissions')
+         table_name IN ('product_capabilities', 'capability_permission_map', 'rbac_institution_role_permissions', 'capability_dependencies')
          OR (table_name = 'auth_account_permission_overrides' AND column_name = 'institution_id')
        )`
   );
@@ -78,6 +81,8 @@ async function ensureSchema(): Promise<void> {
     if (tableName === 'product_capabilities') schema.hasProductCapabilities = true;
     if (tableName === 'capability_permission_map') schema.hasCapabilityPermissionMap = true;
     if (tableName === 'rbac_institution_role_permissions') schema.hasInstitutionRolePermissions = true;
+    if (tableName === 'capability_dependencies') schema.hasCapabilityDependencies = true;
+    if (tableName === 'product_capabilities' && columnName === 'is_core_capability') schema.hasCoreCapabilityColumn = true;
     if (tableName === 'auth_account_permission_overrides' && columnName === 'institution_id') {
       schema.hasOverrideInstitutionColumn = true;
     }
@@ -92,7 +97,7 @@ function canManageSoftware(access: { roleCodes: string[]; isCompanyRole: boolean
 
 function canManageInstitutionCapabilities(access: { roleCodes: string[]; isCompanyRole: boolean }): boolean {
   if (access.isCompanyRole) return true;
-  return access.roleCodes.some((code) => INSTITUTION_CAPABILITY_ROLES.has(normalizeRoleCode(code)));
+  return access.roleCodes.some((code) => COMPANY_ROLES.has(normalizeRoleCode(code)));
 }
 
 function canManageRbac(access: { roleCodes: string[]; isCompanyRole: boolean }): boolean {
@@ -115,6 +120,7 @@ type CapabilityRow = {
   module_code: string | null;
   description: string | null;
   allow_institution_override: boolean | null;
+  is_core_capability: boolean | null;
   product_enabled: boolean | null;
   product_config: Record<string, unknown> | null;
   institution_enabled: boolean | null;
@@ -127,6 +133,7 @@ type CapabilityView = {
   moduleCode: string;
   description: string;
   allowInstitutionOverride: boolean;
+  isCoreCapability: boolean;
   productEnabled: boolean;
   institutionEnabled: boolean | null;
   effectiveEnabled: boolean;
@@ -150,6 +157,204 @@ type CapabilityPermissionMapRow = {
   permission_module_code: string;
 };
 
+type CapabilityRegistryRow = {
+  id: string;
+  feature_code: string;
+  feature_name: string;
+  module_code: string | null;
+  description: string | null;
+  allow_institution_override: boolean | null;
+  is_core_capability?: boolean | null;
+  sort_order: number | null;
+  is_active: boolean | null;
+};
+
+type AccessControlError = {
+  ok: false;
+  error: string;
+  errorCode?: string;
+  details?: Record<string, unknown>;
+};
+
+type EffectiveCapabilityState = {
+  capabilityId: string;
+  featureCode: string;
+  featureName: string;
+  moduleCode: string;
+  allowInstitutionOverride: boolean;
+  isCoreCapability: boolean;
+  productEnabled: boolean;
+  institutionEnabled: boolean | null;
+  effectiveEnabled: boolean;
+  source: 'PRODUCT' | 'INSTITUTION';
+};
+
+type CapabilityDependencyRow = {
+  dependency_id: string;
+  source_capability_id: string;
+  source_capability_code: string;
+  source_capability_name: string | null;
+  depends_on_capability_id: string;
+  depends_on_capability_code: string;
+  depends_on_capability_name: string | null;
+  dependency_type: string;
+  is_active: boolean | null;
+};
+
+function asAccessControlError(
+  error: string,
+  errorCode?: string,
+  details?: Record<string, unknown>
+): AccessControlError {
+  return { ok: false, error, errorCode, details };
+}
+
+async function fetchEffectiveCapabilityStates(institutionId: string): Promise<Map<string, EffectiveCapabilityState>> {
+  await ensureSchema();
+  if (!schema.hasProductCapabilities) return new Map<string, EffectiveCapabilityState>();
+
+  const rows = (
+    await db.query(
+      `SELECT
+         c.id::text AS capability_id,
+         c.feature_code,
+         c.feature_name,
+         c.module_code,
+         c.allow_institution_override,
+         ${schema.hasCoreCapabilityColumn ? 'c.is_core_capability' : 'FALSE::boolean AS is_core_capability'},
+         pf.is_enabled AS product_enabled,
+         inf.is_enabled AS institution_enabled
+       FROM product_capabilities c
+       LEFT JOIN feature_flags pf
+         ON pf.feature_code = c.feature_code
+        AND pf.scope_type = 'PRODUCT'
+        AND pf.scope_ref_id IS NULL
+       LEFT JOIN feature_flags inf
+         ON inf.feature_code = c.feature_code
+        AND inf.scope_type = 'INSTITUTION'
+        AND inf.scope_ref_id = $1::uuid
+       WHERE c.is_active = TRUE
+       ORDER BY c.feature_code ASC`,
+      [institutionId]
+    )
+  ).rows as Array<{
+    capability_id?: string;
+    feature_code?: string;
+    feature_name?: string | null;
+    module_code?: string | null;
+    allow_institution_override?: boolean | null;
+    is_core_capability?: boolean | null;
+    product_enabled?: boolean | null;
+    institution_enabled?: boolean | null;
+  }>;
+
+  const out = new Map<string, EffectiveCapabilityState>();
+  rows.forEach((row) => {
+    const featureCode = String(row.feature_code || '').trim().toUpperCase();
+    if (!featureCode) return;
+    const allowInstitutionOverride = row.allow_institution_override == null ? true : Boolean(row.allow_institution_override);
+    const productEnabled = row.product_enabled == null ? true : Boolean(row.product_enabled);
+    const institutionEnabled = row.institution_enabled == null ? null : Boolean(row.institution_enabled);
+    const effectiveEnabled = allowInstitutionOverride && institutionEnabled != null ? institutionEnabled : productEnabled;
+    out.set(featureCode, {
+      capabilityId: String(row.capability_id || '').trim(),
+      featureCode,
+      featureName: String(row.feature_name || featureCode).trim(),
+      moduleCode: normalizeModuleCode(row.module_code),
+      allowInstitutionOverride,
+      isCoreCapability: row.is_core_capability == null ? false : Boolean(row.is_core_capability),
+      productEnabled,
+      institutionEnabled,
+      effectiveEnabled,
+      source: allowInstitutionOverride && institutionEnabled != null ? 'INSTITUTION' : 'PRODUCT'
+    });
+  });
+  return out;
+}
+
+async function fetchActiveCapabilityDependencies(): Promise<CapabilityDependencyRow[]> {
+  await ensureSchema();
+  if (!schema.hasProductCapabilities || !schema.hasCapabilityDependencies) return [];
+  return (
+    await db.query(
+      `SELECT
+         d.id::text AS dependency_id,
+         d.source_capability_id::text AS source_capability_id,
+         sc.feature_code AS source_capability_code,
+         sc.feature_name AS source_capability_name,
+         d.depends_on_capability_id::text AS depends_on_capability_id,
+         dc.feature_code AS depends_on_capability_code,
+         dc.feature_name AS depends_on_capability_name,
+         UPPER(d.dependency_type)::text AS dependency_type,
+         d.is_active
+       FROM capability_dependencies d
+       JOIN product_capabilities sc ON sc.id = d.source_capability_id AND sc.is_active = TRUE
+       JOIN product_capabilities dc ON dc.id = d.depends_on_capability_id AND dc.is_active = TRUE
+       WHERE d.is_active = TRUE
+       ORDER BY sc.feature_code ASC, d.dependency_type ASC, dc.feature_code ASC`
+    )
+  ).rows as CapabilityDependencyRow[];
+}
+
+async function resolveDependencyBlocks(input: {
+  featureCode: string;
+  targetEnabled: boolean;
+  institutionId: string;
+}): Promise<
+  | { ok: true; blocked?: never }
+  | { ok: false; error: string; errorCode: 'CORE_CAPABILITY_PROTECTED' | 'DEPENDENCY_UNMET' | 'DEPENDENCY_BLOCKED'; details: Record<string, unknown> }
+> {
+  const featureCode = String(input.featureCode || '').trim().toUpperCase();
+  if (!featureCode) return { ok: true };
+  const states = await fetchEffectiveCapabilityStates(input.institutionId);
+  const current = states.get(featureCode);
+  if (!current) return { ok: true };
+
+  if (!input.targetEnabled && current.isCoreCapability) {
+    return {
+      ok: false,
+      error: `${featureCode} is a core capability and cannot be disabled`,
+      errorCode: 'CORE_CAPABILITY_PROTECTED',
+      details: { capabilityCode: featureCode }
+    };
+  }
+
+  const dependencies = await fetchActiveCapabilityDependencies();
+  if (!dependencies.length) return { ok: true };
+
+  if (input.targetEnabled) {
+    const unmet = dependencies
+      .filter((row) => String(row.source_capability_code || '').trim().toUpperCase() === featureCode)
+      .filter((row) => String(row.dependency_type || '').toUpperCase() === 'HARD')
+      .map((row) => String(row.depends_on_capability_code || '').trim().toUpperCase())
+      .filter((depCode) => depCode && depCode !== featureCode)
+      .filter((depCode) => !Boolean(states.get(depCode)?.effectiveEnabled));
+    if (unmet.length) {
+      return {
+        ok: false,
+        error: `Cannot enable ${featureCode}; required dependency is disabled`,
+        errorCode: 'DEPENDENCY_UNMET',
+        details: { capabilityCode: featureCode, unmetDependencies: uniqueSorted(unmet) }
+      };
+    }
+    return { ok: true };
+  }
+
+  const blockedBy = dependencies
+    .filter((row) => String(row.depends_on_capability_code || '').trim().toUpperCase() === featureCode)
+    .filter((row) => String(row.dependency_type || '').toUpperCase() === 'HARD')
+    .map((row) => String(row.source_capability_code || '').trim().toUpperCase())
+    .filter((srcCode) => srcCode && srcCode !== featureCode)
+    .filter((srcCode) => Boolean(states.get(srcCode)?.effectiveEnabled));
+  if (!blockedBy.length) return { ok: true };
+  return {
+    ok: false,
+    error: `Cannot disable ${featureCode}; active capabilities depend on it`,
+    errorCode: 'DEPENDENCY_BLOCKED',
+    details: { capabilityCode: featureCode, blockedBy: uniqueSorted(blockedBy) }
+  };
+}
+
 export async function listCapabilities(input: {
   token: string;
   targetInstitutionId?: string;
@@ -166,6 +371,7 @@ export async function listCapabilities(input: {
         moduleCode: string;
         description: string;
         allowInstitutionOverride: boolean;
+        isCoreCapability: boolean;
         productEnabled: boolean;
         institutionEnabled: boolean | null;
         effectiveEnabled: boolean;
@@ -199,6 +405,7 @@ export async function listCapabilities(input: {
            c.module_code,
            c.description,
            c.allow_institution_override,
+           ${schema.hasCoreCapabilityColumn ? 'c.is_core_capability' : 'FALSE::boolean AS is_core_capability'},
            pf.is_enabled AS product_enabled,
            pf.config_json AS product_config,
            inf.is_enabled AS institution_enabled,
@@ -223,6 +430,7 @@ export async function listCapabilities(input: {
            NULL::text AS module_code,
            NULL::text AS description,
            TRUE::boolean AS allow_institution_override,
+           FALSE::boolean AS is_core_capability,
            pf.is_enabled AS product_enabled,
            pf.config_json AS product_config,
            inf.is_enabled AS institution_enabled,
@@ -256,6 +464,7 @@ export async function listCapabilities(input: {
       moduleCode: normalizeModuleCode(row.module_code),
       description: String(row.description || '').trim(),
       allowInstitutionOverride,
+      isCoreCapability: row.is_core_capability == null ? false : Boolean(row.is_core_capability),
       productEnabled,
       institutionEnabled,
       effectiveEnabled,
@@ -339,16 +548,14 @@ export async function upsertSoftwareCapability(input: {
   featureCode: string;
   isEnabled: boolean;
   config?: Record<string, unknown>;
-}): Promise<{ ok: true } | { ok: false; error: string }> {
+}): Promise<{ ok: true } | AccessControlError> {
   await ensureSchema();
   const resolved = await resolveAccess({ token: input.token });
   if (!resolved.ok) return resolved;
-  if (!canManageSoftware(resolved.access)) {
-    return { ok: false, error: 'Not allowed to manage software capabilities' };
-  }
+  if (!canManageSoftware(resolved.access)) return asAccessControlError('Not allowed to manage software capabilities');
 
   const featureCode = String(input.featureCode || '').trim().toUpperCase();
-  if (!featureCode) return { ok: false, error: 'featureCode is required' };
+  if (!featureCode) return asAccessControlError('featureCode is required');
   const config = input.config && typeof input.config === 'object' && !Array.isArray(input.config) ? input.config : {};
 
   if (schema.hasProductCapabilities) {
@@ -359,7 +566,27 @@ export async function upsertSoftwareCapability(input: {
          AND is_active = TRUE`,
       [featureCode]
     );
-    if (!check.rowCount) return { ok: false, error: 'Unknown capability code' };
+    if (!check.rowCount) return asAccessControlError('Unknown capability code');
+  }
+
+  const dependencyGate = await resolveDependencyBlocks({
+    featureCode,
+    targetEnabled: Boolean(input.isEnabled),
+    institutionId: String(resolved.access.tenantId || '').trim()
+  });
+  if (!dependencyGate.ok) {
+    await writeAccessAudit({
+      access: resolved.access,
+      eventCode: 'CAPABILITY_SOFTWARE_UPDATE_DENIED',
+      eventStatus: 'DENIED',
+      payload: {
+        featureCode,
+        attemptedEnabled: Boolean(input.isEnabled),
+        reasonCode: dependencyGate.errorCode,
+        details: dependencyGate.details || {}
+      }
+    });
+    return asAccessControlError(dependencyGate.error, dependencyGate.errorCode, dependencyGate.details);
   }
 
   const updateResult = await db.query(
@@ -400,16 +627,14 @@ export async function upsertInstitutionCapability(input: {
   useProductDefault?: boolean;
   targetInstitutionId?: string;
   config?: Record<string, unknown>;
-}): Promise<{ ok: true } | { ok: false; error: string }> {
+}): Promise<{ ok: true } | AccessControlError> {
   await ensureSchema();
   const resolved = await resolveAccess({
     token: input.token,
     targetInstitutionId: input.targetInstitutionId
   });
   if (!resolved.ok) return resolved;
-  if (!canManageInstitutionCapabilities(resolved.access)) {
-    return { ok: false, error: 'Not allowed to manage institution capabilities' };
-  }
+  if (!canManageInstitutionCapabilities(resolved.access)) return asAccessControlError('Not allowed to manage institution capabilities');
 
   const scoped = await resolveScopedInstitution({
     access: resolved.access,
@@ -421,7 +646,7 @@ export async function upsertInstitutionCapability(input: {
   if (!scoped.ok) return scoped;
   const institutionId = scoped.institutionId;
   const featureCode = String(input.featureCode || '').trim().toUpperCase();
-  if (!featureCode) return { ok: false, error: 'featureCode is required' };
+  if (!featureCode) return asAccessControlError('featureCode is required');
   const config = input.config && typeof input.config === 'object' && !Array.isArray(input.config) ? input.config : {};
 
   if (schema.hasProductCapabilities) {
@@ -432,9 +657,9 @@ export async function upsertInstitutionCapability(input: {
          AND is_active = TRUE`,
       [featureCode]
     );
-    if (!check.rowCount) return { ok: false, error: 'Unknown capability code' };
+    if (!check.rowCount) return asAccessControlError('Unknown capability code');
     if (!Boolean(check.rows[0].allow_institution_override)) {
-      return { ok: false, error: 'Institution override not allowed for this capability' };
+      return asAccessControlError('Institution override not allowed for this capability');
     }
   }
 
@@ -456,6 +681,47 @@ export async function upsertInstitutionCapability(input: {
       }
     });
     return { ok: true };
+  }
+
+  const states = await fetchEffectiveCapabilityStates(institutionId);
+  const current = states.get(featureCode);
+  const productEnabled = current ? current.productEnabled : true;
+  if (Boolean(input.isEnabled) && !productEnabled) {
+    const details = { capabilityCode: featureCode, productEnabled: false };
+    await writeAccessAudit({
+      access: resolved.access,
+      eventCode: 'CAPABILITY_INSTITUTION_UPDATE_DENIED',
+      eventStatus: 'DENIED',
+      payload: {
+        institutionId,
+        featureCode,
+        attemptedEnabled: true,
+        reasonCode: 'DEPENDENCY_UNMET',
+        details
+      }
+    });
+    return asAccessControlError('Cannot enable capability at institution level while software default is disabled', 'DEPENDENCY_UNMET', details);
+  }
+
+  const dependencyGate = await resolveDependencyBlocks({
+    featureCode,
+    targetEnabled: Boolean(input.isEnabled),
+    institutionId
+  });
+  if (!dependencyGate.ok) {
+    await writeAccessAudit({
+      access: resolved.access,
+      eventCode: 'CAPABILITY_INSTITUTION_UPDATE_DENIED',
+      eventStatus: 'DENIED',
+      payload: {
+        institutionId,
+        featureCode,
+        attemptedEnabled: Boolean(input.isEnabled),
+        reasonCode: dependencyGate.errorCode,
+        details: dependencyGate.details || {}
+      }
+    });
+    return asAccessControlError(dependencyGate.error, dependencyGate.errorCode, dependencyGate.details);
   }
 
   const updateResult = await db.query(
@@ -673,6 +939,263 @@ export async function getRolePermissionMatrix(input: {
     permissions,
     rolePermissions
   };
+}
+
+export async function getSoftwareRolePermissionMatrix(input: {
+  token: string;
+}): Promise<
+  | {
+      ok: true;
+      roleCode: string;
+      canManage: boolean;
+      roles: Array<{ roleCode: string; roleName: string; roleScope: string }>;
+      permissions: Array<{ permissionCode: string; permissionName: string; moduleCode: string; relatedCapabilityCodes: string[] }>;
+      rolePermissions: Array<{ roleCode: string; permissionCode: string; isAllowed: boolean; source: 'GLOBAL' }>;
+    }
+  | { ok: false; error: string }
+> {
+  await ensureSchema();
+  const resolved = await resolveAccess({ token: input.token });
+  if (!resolved.ok) return resolved;
+  const access = resolved.access;
+  if (!access.isCompanyRole) return { ok: false, error: 'Not allowed to view software RBAC' };
+
+  const [rolesResult, permissionsResult, globalResult] = await Promise.all([
+    db.query(
+      `SELECT id, role_code, role_name, role_scope
+       FROM roles
+       WHERE is_active = TRUE
+       ORDER BY role_scope ASC, role_name ASC, role_code ASC`
+    ),
+    db.query(
+      `SELECT id, permission_code, permission_name, module_code
+       FROM rbac_permissions
+       WHERE is_active = TRUE
+       ORDER BY module_code ASC, permission_code ASC`
+    ),
+    db.query(
+      `SELECT rp.role_id::text AS role_id, rp.permission_id::text AS permission_id
+       FROM rbac_role_permissions rp
+       WHERE rp.is_active = TRUE`
+    )
+  ]);
+
+  const roles = (rolesResult.rows as Array<{ role_code: string; role_name: string; role_scope: string }>).map((row) => ({
+    roleCode: String(row.role_code || ''),
+    roleName: String(row.role_name || row.role_code || ''),
+    roleScope: String(row.role_scope || '')
+  }));
+
+  const permissions: PermissionView[] = (permissionsResult.rows as Array<{ permission_code: string; permission_name: string; module_code: string }>).map((row) => ({
+    permissionCode: String(row.permission_code || ''),
+    permissionName: String(row.permission_name || row.permission_code || ''),
+    moduleCode: normalizeModuleCode(row.module_code),
+    relatedCapabilityCodes: [] as string[]
+  }));
+
+  const capabilityRows = schema.hasProductCapabilities
+    ? (
+        await db.query(
+          `SELECT feature_code, module_code
+           FROM product_capabilities
+           WHERE is_active = TRUE
+           ORDER BY module_code ASC, feature_code ASC`
+        )
+      ).rows as Array<{ feature_code?: string; module_code?: string }>
+    : (
+        await db.query(
+          `SELECT DISTINCT feature_code
+           FROM feature_flags
+           WHERE scope_type = 'PRODUCT'
+           ORDER BY feature_code ASC`
+        )
+      ).rows.map((row: { feature_code?: string }) => ({ feature_code: row.feature_code, module_code: 'GENERAL' }));
+
+  const explicitMapRows: CapabilityPermissionMapRow[] = schema.hasCapabilityPermissionMap
+    ? (
+        await db.query(
+          `SELECT
+             c.feature_code AS capability_code,
+             COALESCE(c.module_code, 'GENERAL') AS capability_module_code,
+             p.permission_code,
+             COALESCE(p.module_code, 'GENERAL') AS permission_module_code
+           FROM capability_permission_map m
+           JOIN product_capabilities c
+             ON c.id = m.capability_id
+            AND c.is_active = TRUE
+           JOIN rbac_permissions p
+             ON p.id = m.permission_id
+            AND p.is_active = TRUE
+           WHERE m.is_active = TRUE
+           ORDER BY c.feature_code ASC, p.permission_code ASC`
+        )
+      ).rows as CapabilityPermissionMapRow[]
+    : [];
+
+  const capabilitiesByModule = new Map<string, string[]>();
+  capabilityRows.forEach((row: { feature_code?: string; module_code?: string }) => {
+    const moduleCode = normalizeModuleCode(row.module_code);
+    const featureCode = String(row.feature_code || '').trim().toUpperCase();
+    if (!featureCode) return;
+    const bucket = capabilitiesByModule.get(moduleCode) || [];
+    bucket.push(featureCode);
+    capabilitiesByModule.set(moduleCode, bucket);
+  });
+
+  const capabilityByPermission = new Map<string, string[]>();
+  explicitMapRows.forEach((row) => {
+    const permissionCode = normalizePermissionCode(row.permission_code);
+    const capabilityCode = String(row.capability_code || '').trim().toUpperCase();
+    if (!permissionCode || !capabilityCode) return;
+    const bucket = capabilityByPermission.get(permissionCode) || [];
+    bucket.push(capabilityCode);
+    capabilityByPermission.set(permissionCode, bucket);
+  });
+
+  permissions.forEach((permission) => {
+    const explicit = capabilityByPermission.get(normalizePermissionCode(permission.permissionCode)) || [];
+    const fallback = capabilitiesByModule.get(normalizeModuleCode(permission.moduleCode)) || [];
+    permission.relatedCapabilityCodes = uniqueSorted(explicit.length ? explicit : fallback);
+  });
+
+  const rolePermissions: Array<{ roleCode: string; permissionCode: string; isAllowed: boolean; source: 'GLOBAL' }> = [];
+  const roleCodeById = new Map((rolesResult.rows as Array<{ id: string; role_code: string }>).map((row) => [String(row.id), String(row.role_code)]));
+  const permissionCodeById = new Map(
+    (permissionsResult.rows as Array<{ id: string; permission_code: string }>).map((row) => [String(row.id), String(row.permission_code)])
+  );
+  (globalResult.rows as Array<{ role_id: string; permission_id: string }>).forEach((row) => {
+    const roleCode = roleCodeById.get(String(row.role_id || '')) || '';
+    const permissionCode = permissionCodeById.get(String(row.permission_id || '')) || '';
+    if (!roleCode || !permissionCode) return;
+    rolePermissions.push({
+      roleCode,
+      permissionCode,
+      isAllowed: true,
+      source: 'GLOBAL'
+    });
+  });
+
+  return {
+    ok: true,
+    roleCode: access.roleCode,
+    canManage: canManageSoftware(access),
+    roles,
+    permissions,
+    rolePermissions
+  };
+}
+
+export async function upsertSoftwareRolePermission(input: {
+  token: string;
+  roleCode: string;
+  permissionCode: string;
+  isAllowed: boolean;
+}): Promise<{ ok: true } | { ok: false; error: string }> {
+  await ensureSchema();
+  const resolved = await resolveAccess({ token: input.token });
+  if (!resolved.ok) return resolved;
+  if (!canManageSoftware(resolved.access)) return { ok: false, error: 'Not allowed to manage software RBAC' };
+
+  const roleCode = normalizeRoleCode(input.roleCode);
+  const permissionCode = normalizePermissionCode(input.permissionCode);
+  if (!roleCode || !permissionCode) return { ok: false, error: 'roleCode and permissionCode are required' };
+
+  const roleResult = await db.query(`SELECT id FROM roles WHERE role_code = $1 AND is_active = TRUE LIMIT 1`, [roleCode]);
+  if (!roleResult.rowCount) return { ok: false, error: 'Unknown roleCode' };
+  const permissionResult = await db.query(
+    `SELECT id FROM rbac_permissions WHERE permission_code = $1 AND is_active = TRUE LIMIT 1`,
+    [permissionCode]
+  );
+  if (!permissionResult.rowCount) return { ok: false, error: 'Unknown permissionCode' };
+  const roleId = String(roleResult.rows[0].id);
+  const permissionId = String(permissionResult.rows[0].id);
+
+  if (Boolean(input.isAllowed)) {
+    await db.query(
+      `INSERT INTO rbac_role_permissions
+        (role_id, permission_id, is_active, created_at, updated_at)
+       VALUES ($1::uuid, $2::uuid, TRUE, NOW(), NOW())
+       ON CONFLICT (role_id, permission_id) DO UPDATE
+         SET is_active = TRUE,
+             updated_at = NOW()`,
+      [roleId, permissionId]
+    );
+  } else {
+    await db.query(
+      `UPDATE rbac_role_permissions
+       SET is_active = FALSE,
+           updated_at = NOW()
+       WHERE role_id = $1::uuid
+         AND permission_id = $2::uuid`,
+      [roleId, permissionId]
+    );
+  }
+
+  await writeAccessAudit({
+    access: resolved.access,
+    eventCode: 'RBAC_SOFTWARE_ROLE_PERMISSION_UPDATED',
+    payload: {
+      roleCode,
+      permissionCode,
+      isAllowed: Boolean(input.isAllowed)
+    }
+  });
+  return { ok: true };
+}
+
+export async function resetSoftwareRolePermissions(input: {
+  token: string;
+  roleCode: string;
+  moduleCode?: string;
+}): Promise<{ ok: true; cleared: number } | { ok: false; error: string }> {
+  await ensureSchema();
+  const resolved = await resolveAccess({ token: input.token });
+  if (!resolved.ok) return resolved;
+  if (!canManageSoftware(resolved.access)) return { ok: false, error: 'Not allowed to manage software RBAC' };
+
+  const roleCode = normalizeRoleCode(input.roleCode);
+  const moduleCode = String(input.moduleCode || '').trim().toUpperCase();
+  if (!roleCode) return { ok: false, error: 'roleCode is required' };
+
+  const roleResult = await db.query(`SELECT id FROM roles WHERE role_code = $1 AND is_active = TRUE LIMIT 1`, [roleCode]);
+  if (!roleResult.rowCount) return { ok: false, error: 'Unknown roleCode' };
+  const roleId = String(roleResult.rows[0].id);
+
+  const resetResult = moduleCode
+    ? await db.query(
+        `UPDATE rbac_role_permissions
+         SET is_active = FALSE,
+             updated_at = NOW()
+         WHERE role_id = $1::uuid
+           AND permission_id IN (
+             SELECT id
+             FROM rbac_permissions
+             WHERE is_active = TRUE
+               AND UPPER(COALESCE(module_code, 'GENERAL')) = $2
+           )
+           AND is_active = TRUE`,
+        [roleId, moduleCode]
+      )
+    : await db.query(
+        `UPDATE rbac_role_permissions
+         SET is_active = FALSE,
+             updated_at = NOW()
+         WHERE role_id = $1::uuid
+           AND is_active = TRUE`,
+        [roleId]
+      );
+
+  await writeAccessAudit({
+    access: resolved.access,
+    eventCode: 'RBAC_SOFTWARE_ROLE_PERMISSION_RESET',
+    payload: {
+      roleCode,
+      moduleCode: moduleCode || null,
+      cleared: Number(resetResult.rowCount || 0)
+    }
+  });
+
+  return { ok: true, cleared: Number(resetResult.rowCount || 0) };
 }
 
 export async function upsertInstitutionRolePermission(input: {
@@ -1240,4 +1763,553 @@ export async function upsertAccountPermissionOverride(input: {
     }
   });
   return { ok: true };
+}
+
+export async function listCapabilityRegistry(input: {
+  token: string;
+}): Promise<
+  | {
+      ok: true;
+      canManage: boolean;
+      capabilities: Array<{
+        capabilityId: string;
+        capabilityCode: string;
+        capabilityName: string;
+        moduleCode: string;
+        description: string;
+        allowInstitutionOverride: boolean;
+        sortOrder: number;
+        isActive: boolean;
+        mappedFeatures: Array<{ permissionCode: string; permissionName: string; moduleCode: string }>;
+      }>;
+    }
+  | { ok: false; error: string }
+> {
+  await ensureSchema();
+  if (!schema.hasProductCapabilities) return { ok: false, error: 'Capability catalog is not available in this database.' };
+  const resolved = await resolveAccess({ token: input.token });
+  if (!resolved.ok) return resolved;
+  const canManage = canManageSoftware(resolved.access);
+  if (!canManage) return { ok: false, error: 'Not allowed to access capability registry' };
+
+  const capsResult = await db.query(
+    `SELECT id, feature_code, feature_name, module_code, description,
+            allow_institution_override, sort_order, is_active
+     FROM product_capabilities
+     ORDER BY module_code ASC, sort_order ASC, feature_code ASC`
+  );
+  const mapRows = schema.hasCapabilityPermissionMap
+    ? (
+        await db.query(
+          `SELECT
+             c.id AS capability_id,
+             p.permission_code,
+             p.permission_name,
+             COALESCE(p.module_code, 'GENERAL') AS module_code
+           FROM capability_permission_map m
+           JOIN product_capabilities c ON c.id = m.capability_id
+           JOIN rbac_permissions p ON p.id = m.permission_id
+           WHERE m.is_active = TRUE
+             AND p.is_active = TRUE
+           ORDER BY p.permission_code ASC`
+        )
+      ).rows as Array<{ capability_id: string; permission_code: string; permission_name: string | null; module_code: string | null }>
+    : [];
+
+  const mappedByCap = new Map<string, Array<{ permissionCode: string; permissionName: string; moduleCode: string }>>();
+  mapRows.forEach((row) => {
+    const capId = String(row.capability_id || '').trim();
+    if (!capId) return;
+    const bucket = mappedByCap.get(capId) || [];
+    bucket.push({
+      permissionCode: normalizePermissionCode(row.permission_code),
+      permissionName: String(row.permission_name || row.permission_code || '').trim(),
+      moduleCode: normalizeModuleCode(row.module_code)
+    });
+    mappedByCap.set(capId, bucket);
+  });
+
+  const capabilities = (capsResult.rows as CapabilityRegistryRow[]).map((row) => ({
+    capabilityId: String(row.id || '').trim(),
+    capabilityCode: String(row.feature_code || '').trim().toUpperCase(),
+    capabilityName: String(row.feature_name || row.feature_code || '').trim(),
+    moduleCode: normalizeModuleCode(row.module_code),
+    description: String(row.description || '').trim(),
+    allowInstitutionOverride: row.allow_institution_override == null ? true : Boolean(row.allow_institution_override),
+    sortOrder: Number(row.sort_order || 100),
+    isActive: row.is_active == null ? true : Boolean(row.is_active),
+    mappedFeatures: (mappedByCap.get(String(row.id || '').trim()) || []).sort((a, b) => a.permissionCode.localeCompare(b.permissionCode))
+  }));
+
+  return { ok: true, canManage, capabilities };
+}
+
+export async function upsertCapabilityRegistry(input: {
+  token: string;
+  capabilityCode: string;
+  capabilityName: string;
+  moduleCode: string;
+  description?: string;
+  allowInstitutionOverride: boolean;
+  sortOrder?: number;
+  isActive?: boolean;
+}): Promise<{ ok: true } | { ok: false; error: string }> {
+  await ensureSchema();
+  if (!schema.hasProductCapabilities) return { ok: false, error: 'Capability catalog is not available in this database.' };
+  const resolved = await resolveAccess({ token: input.token });
+  if (!resolved.ok) return resolved;
+  if (!canManageSoftware(resolved.access)) return { ok: false, error: 'Not allowed to manage capability registry' };
+
+  const capabilityCode = String(input.capabilityCode || '').trim().toUpperCase();
+  const capabilityName = String(input.capabilityName || '').trim();
+  if (!capabilityCode || !capabilityName) return { ok: false, error: 'capabilityCode and capabilityName are required' };
+
+  await db.query(
+    `INSERT INTO product_capabilities
+      (feature_code, feature_name, module_code, description, allow_institution_override, sort_order, is_active, updated_at)
+     VALUES ($1, $2, $3, $4, $5, $6, COALESCE($7, TRUE), NOW())
+     ON CONFLICT (feature_code)
+     DO UPDATE SET
+       feature_name = EXCLUDED.feature_name,
+       module_code = EXCLUDED.module_code,
+       description = EXCLUDED.description,
+       allow_institution_override = EXCLUDED.allow_institution_override,
+       sort_order = EXCLUDED.sort_order,
+       is_active = COALESCE(EXCLUDED.is_active, product_capabilities.is_active),
+       updated_at = NOW()`,
+    [
+      capabilityCode,
+      capabilityName,
+      normalizeModuleCode(input.moduleCode),
+      String(input.description || '').trim() || null,
+      Boolean(input.allowInstitutionOverride),
+      Number.isFinite(Number(input.sortOrder)) ? Number(input.sortOrder) : 100,
+      input.isActive == null ? null : Boolean(input.isActive)
+    ]
+  );
+
+  await db.query(
+    `INSERT INTO feature_flags
+      (feature_code, scope_type, scope_ref_id, is_enabled, config_json, created_at, updated_at)
+     VALUES ($1, 'PRODUCT', NULL, TRUE, '{}'::jsonb, NOW(), NOW())
+     ON CONFLICT DO NOTHING`,
+    [capabilityCode]
+  );
+
+  await writeAccessAudit({
+    access: resolved.access,
+    eventCode: 'CAPABILITY_REGISTRY_UPSERT',
+    payload: { capabilityCode, moduleCode: normalizeModuleCode(input.moduleCode) }
+  });
+  return { ok: true };
+}
+
+export async function upsertCapabilityFeatureMapping(input: {
+  token: string;
+  capabilityCode: string;
+  permissionCode: string;
+  permissionName?: string;
+  permissionModuleCode?: string;
+  isActive: boolean;
+}): Promise<{ ok: true } | { ok: false; error: string }> {
+  await ensureSchema();
+  if (!schema.hasProductCapabilities || !schema.hasCapabilityPermissionMap) {
+    return { ok: false, error: 'Capability feature mapping is not available in this database.' };
+  }
+  const resolved = await resolveAccess({ token: input.token });
+  if (!resolved.ok) return resolved;
+  if (!canManageSoftware(resolved.access)) return { ok: false, error: 'Not allowed to manage capability features' };
+
+  const capabilityCode = String(input.capabilityCode || '').trim().toUpperCase();
+  const permissionCode = normalizePermissionCode(input.permissionCode);
+  if (!capabilityCode || !permissionCode) return { ok: false, error: 'capabilityCode and permissionCode are required' };
+
+  const capResult = await db.query(
+    `SELECT id FROM product_capabilities WHERE feature_code = $1 LIMIT 1`,
+    [capabilityCode]
+  );
+  if (!capResult.rowCount) return { ok: false, error: 'Unknown capabilityCode' };
+  const capabilityId = String(capResult.rows[0].id);
+
+  let permissionId = '';
+  const permissionResult = await db.query(
+    `SELECT id FROM rbac_permissions WHERE permission_code = $1 LIMIT 1`,
+    [permissionCode]
+  );
+  if (permissionResult.rowCount) {
+    permissionId = String(permissionResult.rows[0].id || '');
+    await db.query(`UPDATE rbac_permissions SET is_active = TRUE, updated_at = NOW() WHERE id = $1::uuid`, [permissionId]);
+  } else {
+    if (!String(input.permissionName || '').trim()) return { ok: false, error: 'permissionName is required for a new permission code' };
+    const created = await db.query(
+      `INSERT INTO rbac_permissions
+        (permission_code, permission_name, module_code, is_active, created_at, updated_at)
+       VALUES ($1, $2, $3, TRUE, NOW(), NOW())
+       RETURNING id`,
+      [permissionCode, String(input.permissionName || '').trim(), normalizeModuleCode(input.permissionModuleCode || 'GENERAL')]
+    );
+    permissionId = String(created.rows[0].id || '');
+  }
+  if (!permissionId) return { ok: false, error: 'Failed to resolve permission id' };
+
+  await db.query(
+    `INSERT INTO capability_permission_map
+      (capability_id, permission_id, is_active, created_at, updated_at)
+     VALUES ($1::uuid, $2::uuid, $3, NOW(), NOW())
+     ON CONFLICT (capability_id, permission_id)
+     DO UPDATE SET is_active = EXCLUDED.is_active, updated_at = NOW()`,
+    [capabilityId, permissionId, Boolean(input.isActive)]
+  );
+
+  await writeAccessAudit({
+    access: resolved.access,
+    eventCode: 'CAPABILITY_FEATURE_MAPPING_UPSERT',
+    payload: { capabilityCode, permissionCode, isActive: Boolean(input.isActive) }
+  });
+  return { ok: true };
+}
+
+export async function listCapabilityDependencies(input: {
+  token: string;
+  capabilityCode?: string;
+}): Promise<
+  | {
+      ok: true;
+      canManage: boolean;
+      dependencies: Array<{
+        dependencyId: string;
+        sourceCapabilityCode: string;
+        sourceCapabilityName: string;
+        dependsOnCapabilityCode: string;
+        dependsOnCapabilityName: string;
+        dependencyType: 'HARD' | 'SOFT';
+        isActive: boolean;
+      }>;
+    }
+  | AccessControlError
+> {
+  await ensureSchema();
+  if (!schema.hasProductCapabilities || !schema.hasCapabilityDependencies) {
+    return asAccessControlError('Capability dependency catalog is not available in this database.');
+  }
+  const resolved = await resolveAccess({ token: input.token });
+  if (!resolved.ok) return resolved;
+  const canManage = canManageSoftware(resolved.access);
+  if (!canManage) return asAccessControlError('Not allowed to access capability dependencies');
+
+  const wantedCode = String(input.capabilityCode || '').trim().toUpperCase();
+  const params: unknown[] = [];
+  const where: string[] = ['d.is_active = TRUE', 'sc.is_active = TRUE', 'dc.is_active = TRUE'];
+  if (wantedCode) {
+    params.push(wantedCode);
+    where.push(`(UPPER(sc.feature_code) = $${params.length} OR UPPER(dc.feature_code) = $${params.length})`);
+  }
+  const rows = (
+    await db.query(
+      `SELECT
+         d.id::text AS dependency_id,
+         sc.feature_code AS source_capability_code,
+         sc.feature_name AS source_capability_name,
+         dc.feature_code AS depends_on_capability_code,
+         dc.feature_name AS depends_on_capability_name,
+         UPPER(d.dependency_type)::text AS dependency_type,
+         d.is_active
+       FROM capability_dependencies d
+       JOIN product_capabilities sc ON sc.id = d.source_capability_id
+       JOIN product_capabilities dc ON dc.id = d.depends_on_capability_id
+       WHERE ${where.join(' AND ')}
+       ORDER BY sc.feature_code ASC, d.dependency_type ASC, dc.feature_code ASC`,
+      params
+    )
+  ).rows as Array<{
+    dependency_id?: string;
+    source_capability_code?: string;
+    source_capability_name?: string | null;
+    depends_on_capability_code?: string;
+    depends_on_capability_name?: string | null;
+    dependency_type?: string | null;
+    is_active?: boolean | null;
+  }>;
+
+  return {
+    ok: true,
+    canManage,
+    dependencies: rows.map((row) => ({
+      dependencyId: String(row.dependency_id || ''),
+      sourceCapabilityCode: String(row.source_capability_code || '').trim().toUpperCase(),
+      sourceCapabilityName: String(row.source_capability_name || row.source_capability_code || '').trim(),
+      dependsOnCapabilityCode: String(row.depends_on_capability_code || '').trim().toUpperCase(),
+      dependsOnCapabilityName: String(row.depends_on_capability_name || row.depends_on_capability_code || '').trim(),
+      dependencyType: String(row.dependency_type || 'HARD').toUpperCase() === 'SOFT' ? 'SOFT' : 'HARD',
+      isActive: row.is_active == null ? true : Boolean(row.is_active)
+    }))
+  };
+}
+
+export async function upsertCapabilityDependency(input: {
+  token: string;
+  dependencyId?: string;
+  sourceCapabilityCode: string;
+  dependsOnCapabilityCode: string;
+  dependencyType: 'HARD' | 'SOFT';
+  isActive?: boolean;
+}): Promise<{ ok: true; dependencyId: string } | AccessControlError> {
+  await ensureSchema();
+  if (!schema.hasProductCapabilities || !schema.hasCapabilityDependencies) {
+    return asAccessControlError('Capability dependency catalog is not available in this database.');
+  }
+  const resolved = await resolveAccess({ token: input.token });
+  if (!resolved.ok) return resolved;
+  if (!canManageSoftware(resolved.access)) return asAccessControlError('Not allowed to manage capability dependencies');
+
+  const sourceCode = String(input.sourceCapabilityCode || '').trim().toUpperCase();
+  const dependsOnCode = String(input.dependsOnCapabilityCode || '').trim().toUpperCase();
+  const dependencyType = String(input.dependencyType || '').trim().toUpperCase() === 'SOFT' ? 'SOFT' : 'HARD';
+  if (!sourceCode || !dependsOnCode) return asAccessControlError('sourceCapabilityCode and dependsOnCapabilityCode are required');
+  if (sourceCode === dependsOnCode) return asAccessControlError('Capability cannot depend on itself');
+
+  const capRows = (
+    await db.query(
+      `SELECT id::text AS id, feature_code
+       FROM product_capabilities
+       WHERE feature_code IN ($1, $2)
+         AND is_active = TRUE`,
+      [sourceCode, dependsOnCode]
+    )
+  ).rows as Array<{ id?: string; feature_code?: string }>;
+  const sourceId = String(capRows.find((r) => String(r.feature_code || '').toUpperCase() === sourceCode)?.id || '');
+  const dependsOnId = String(capRows.find((r) => String(r.feature_code || '').toUpperCase() === dependsOnCode)?.id || '');
+  if (!sourceId || !dependsOnId) return asAccessControlError('One or both capabilities do not exist');
+
+  let dependencyId = String(input.dependencyId || '').trim();
+  if (dependencyId) {
+    const updated = await db.query(
+      `UPDATE capability_dependencies
+       SET source_capability_id = $2::uuid,
+           depends_on_capability_id = $3::uuid,
+           dependency_type = $4,
+           is_active = COALESCE($5, is_active),
+           updated_at = NOW()
+       WHERE id = $1::uuid
+       RETURNING id::text`,
+      [dependencyId, sourceId, dependsOnId, dependencyType, input.isActive == null ? null : Boolean(input.isActive)]
+    );
+    if (!updated.rowCount) return asAccessControlError('Dependency id not found');
+    dependencyId = String(updated.rows[0].id || dependencyId);
+  } else {
+    const inserted = await db.query(
+      `INSERT INTO capability_dependencies
+        (source_capability_id, depends_on_capability_id, dependency_type, is_active, created_by_account_id, created_at, updated_at)
+       VALUES ($1::uuid, $2::uuid, $3, COALESCE($4, TRUE), $5::uuid, NOW(), NOW())
+       ON CONFLICT (source_capability_id, depends_on_capability_id)
+       DO UPDATE SET
+         dependency_type = EXCLUDED.dependency_type,
+         is_active = COALESCE(EXCLUDED.is_active, capability_dependencies.is_active),
+         updated_at = NOW()
+       RETURNING id::text`,
+      [sourceId, dependsOnId, dependencyType, input.isActive == null ? null : Boolean(input.isActive), resolved.access.accountId]
+    );
+    dependencyId = String(inserted.rows[0].id || '');
+  }
+
+  await writeAccessAudit({
+    access: resolved.access,
+    eventCode: 'CAPABILITY_DEPENDENCY_UPSERT',
+    payload: {
+      dependencyId,
+      sourceCapabilityCode: sourceCode,
+      dependsOnCapabilityCode: dependsOnCode,
+      dependencyType,
+      isActive: input.isActive == null ? true : Boolean(input.isActive)
+    }
+  });
+  return { ok: true, dependencyId };
+}
+
+export async function deleteCapabilityDependency(input: {
+  token: string;
+  dependencyId: string;
+}): Promise<{ ok: true } | AccessControlError> {
+  await ensureSchema();
+  if (!schema.hasProductCapabilities || !schema.hasCapabilityDependencies) {
+    return asAccessControlError('Capability dependency catalog is not available in this database.');
+  }
+  const resolved = await resolveAccess({ token: input.token });
+  if (!resolved.ok) return resolved;
+  if (!canManageSoftware(resolved.access)) return asAccessControlError('Not allowed to manage capability dependencies');
+  const dependencyId = String(input.dependencyId || '').trim();
+  if (!dependencyId) return asAccessControlError('dependencyId is required');
+
+  const out = await db.query(
+    `UPDATE capability_dependencies
+     SET is_active = FALSE,
+         updated_at = NOW()
+     WHERE id = $1::uuid`,
+    [dependencyId]
+  );
+  if (!out.rowCount) return asAccessControlError('Dependency id not found');
+
+  await writeAccessAudit({
+    access: resolved.access,
+    eventCode: 'CAPABILITY_DEPENDENCY_DELETED',
+    payload: { dependencyId }
+  });
+  return { ok: true };
+}
+
+export async function getCapabilityDependencyHealth(input: {
+  token: string;
+  capabilityCode: string;
+  targetInstitutionId?: string;
+}): Promise<
+  | {
+      ok: true;
+      institutionId: string;
+      capabilityCode: string;
+      capabilityName: string;
+      isCoreCapability: boolean;
+      effectiveEnabled: boolean;
+      dependencies: Array<{ capabilityCode: string; capabilityName: string; dependencyType: 'HARD' | 'SOFT'; isEnabled: boolean }>;
+      dependents: Array<{ capabilityCode: string; capabilityName: string; dependencyType: 'HARD' | 'SOFT'; isEnabled: boolean }>;
+      hardDependenciesHealthy: boolean;
+      hardDependentsBlockingDisable: boolean;
+    }
+  | AccessControlError
+> {
+  await ensureSchema();
+  const resolved = await resolveAccess({ token: input.token, targetInstitutionId: input.targetInstitutionId });
+  if (!resolved.ok) return resolved;
+  const scoped = await resolveScopedInstitution({
+    access: resolved.access,
+    requestedInstitutionId: input.targetInstitutionId,
+    allowCompanyOverride: true,
+    auditEventCode: 'ACCESS_CAPABILITY_DEPENDENCY_HEALTH_SCOPE_OVERRIDE',
+    auditPayload: { operation: 'getCapabilityDependencyHealth' }
+  });
+  if (!scoped.ok) return scoped;
+  const institutionId = scoped.institutionId;
+  const capabilityCode = String(input.capabilityCode || '').trim().toUpperCase();
+  if (!capabilityCode) return asAccessControlError('capabilityCode is required');
+
+  const states = await fetchEffectiveCapabilityStates(institutionId);
+  const current = states.get(capabilityCode);
+  if (!current) return asAccessControlError('Unknown capability code');
+  const dependencies = await fetchActiveCapabilityDependencies();
+
+  const inDeps: Array<{ capabilityCode: string; capabilityName: string; dependencyType: 'HARD' | 'SOFT'; isEnabled: boolean }> = dependencies
+    .filter((row) => String(row.source_capability_code || '').trim().toUpperCase() === capabilityCode)
+    .map((row) => {
+      const code = String(row.depends_on_capability_code || '').trim().toUpperCase();
+      const depState = states.get(code);
+      const dependencyType: 'HARD' | 'SOFT' = String(row.dependency_type || 'HARD').toUpperCase() === 'SOFT' ? 'SOFT' : 'HARD';
+      return {
+        capabilityCode: code,
+        capabilityName: String(row.depends_on_capability_name || code),
+        dependencyType,
+        isEnabled: Boolean(depState?.effectiveEnabled)
+      };
+    });
+
+  const outDeps: Array<{ capabilityCode: string; capabilityName: string; dependencyType: 'HARD' | 'SOFT'; isEnabled: boolean }> = dependencies
+    .filter((row) => String(row.depends_on_capability_code || '').trim().toUpperCase() === capabilityCode)
+    .map((row) => {
+      const code = String(row.source_capability_code || '').trim().toUpperCase();
+      const depState = states.get(code);
+      const dependencyType: 'HARD' | 'SOFT' = String(row.dependency_type || 'HARD').toUpperCase() === 'SOFT' ? 'SOFT' : 'HARD';
+      return {
+        capabilityCode: code,
+        capabilityName: String(row.source_capability_name || code),
+        dependencyType,
+        isEnabled: Boolean(depState?.effectiveEnabled)
+      };
+    });
+
+  return {
+    ok: true,
+    institutionId,
+    capabilityCode,
+    capabilityName: current.featureName,
+    isCoreCapability: current.isCoreCapability,
+    effectiveEnabled: current.effectiveEnabled,
+    dependencies: inDeps,
+    dependents: outDeps,
+    hardDependenciesHealthy: inDeps.filter((x) => x.dependencyType === 'HARD').every((x) => x.isEnabled),
+    hardDependentsBlockingDisable: outDeps.filter((x) => x.dependencyType === 'HARD').some((x) => x.isEnabled)
+  };
+}
+
+export async function listEffectiveCapabilities(input: {
+  token: string;
+  targetInstitutionId?: string;
+}): Promise<
+  | {
+      ok: true;
+      institutionId: string;
+      roleCode: string;
+      capabilities: Array<{
+        featureCode: string;
+        featureName: string;
+        moduleCode: string;
+        isCoreCapability: boolean;
+        productEnabled: boolean;
+        institutionEnabled: boolean | null;
+        effectiveEnabled: boolean;
+        source: 'PRODUCT' | 'INSTITUTION';
+        hardDependencies: string[];
+        unmetHardDependencies: string[];
+      }>;
+    }
+  | AccessControlError
+> {
+  await ensureSchema();
+  const resolved = await resolveAccess({ token: input.token, targetInstitutionId: input.targetInstitutionId });
+  if (!resolved.ok) return resolved;
+  const scoped = await resolveScopedInstitution({
+    access: resolved.access,
+    requestedInstitutionId: input.targetInstitutionId,
+    allowCompanyOverride: true,
+    auditEventCode: 'ACCESS_EFFECTIVE_CAPABILITIES_SCOPE_OVERRIDE',
+    auditPayload: { operation: 'listEffectiveCapabilities' }
+  });
+  if (!scoped.ok) return scoped;
+  const institutionId = scoped.institutionId;
+
+  const states = await fetchEffectiveCapabilityStates(institutionId);
+  const dependencies = await fetchActiveCapabilityDependencies();
+  const depsBySource = new Map<string, string[]>();
+  dependencies.forEach((row) => {
+    if (String(row.dependency_type || '').toUpperCase() !== 'HARD') return;
+    const sourceCode = String(row.source_capability_code || '').trim().toUpperCase();
+    const depCode = String(row.depends_on_capability_code || '').trim().toUpperCase();
+    if (!sourceCode || !depCode) return;
+    const bucket = depsBySource.get(sourceCode) || [];
+    bucket.push(depCode);
+    depsBySource.set(sourceCode, bucket);
+  });
+
+  const capabilities = Array.from(states.values())
+    .map((row) => {
+      const hardDependencies = uniqueSorted(depsBySource.get(row.featureCode) || []);
+      const unmetHardDependencies = hardDependencies.filter((depCode) => !Boolean(states.get(depCode)?.effectiveEnabled));
+      return {
+        featureCode: row.featureCode,
+        featureName: row.featureName,
+        moduleCode: row.moduleCode,
+        isCoreCapability: row.isCoreCapability,
+        productEnabled: row.productEnabled,
+        institutionEnabled: row.institutionEnabled,
+        effectiveEnabled: row.effectiveEnabled && unmetHardDependencies.length === 0,
+        source: row.source,
+        hardDependencies,
+        unmetHardDependencies
+      };
+    })
+    .sort((a, b) => a.featureCode.localeCompare(b.featureCode));
+
+  return {
+    ok: true,
+    institutionId,
+    roleCode: resolved.access.roleCode,
+    capabilities
+  };
 }

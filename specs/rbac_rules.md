@@ -23,7 +23,7 @@ RBAC access is determined through layered evaluation.
 
 Access is computed using the following sources:
 
-1. Role permissions
+1. Software default role permissions
 2. Institution role overrides
 3. User-specific overrides
 4. Feature flag gating
@@ -34,13 +34,13 @@ These layers are applied sequentially to determine the final effective permissio
 
 # 2. Enforcement Model
 
-## Base Role Permissions
+## Software Default Role Permissions
 
 Role permissions are defined in:
 
 `rbac_role_permissions`
 
-These represent default access for each role.
+These represent software default access for each role.
 
 Example:
 
@@ -95,7 +95,7 @@ Overrides may be scoped to:
 Effective permissions must be resolved in the following order.
 
 1. Resolve active user profile and role(s)
-2. Load role permissions
+2. Load software default role permissions
 3. Apply institution role overrides
 4. Apply user overrides
 5. Apply feature flag gating
@@ -434,8 +434,23 @@ All modules must:
 
 - enforce RBAC at API layer
 - respect tenant boundaries
+- keep software defaults separate from institution overrides
 - support role overrides
 - support user overrides
 - respect feature flags
 - provide clear UI permission feedback
 - log RBAC configuration changes
+
+---
+
+# 17. RBAC Control Surfaces
+
+RBAC configuration must stay split into dedicated screens:
+
+- **Software Defaults (Platform Settings)**  
+  Page: `rbac_matrix.html`  
+  Scope: global software default role permissions
+
+- **Institution Overrides (Settings > Access Control)**  
+  Page: `rbac_matrix_institution.html`  
+  Scope: selected institution only

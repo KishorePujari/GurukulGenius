@@ -11,6 +11,7 @@
     "start": "node dist/server.js",
     "typecheck": "tsc --noEmit",
     "migrate:student-photos-uuid": "tsx scripts/migrate-student-photos-to-uuid.ts",
+    "check:capability-onboarding": "node scripts/check-capability-onboarding.mjs",
     "lint": "echo 'lint setup pending'",
     "test": "echo 'test setup pending'"
   },
