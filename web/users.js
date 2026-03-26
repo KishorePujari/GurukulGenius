@@ -212,6 +212,9 @@
     }
     tableBody.innerHTML = users.map((row) => {
       const aid = escapeHtml(row.accountId);
+      const campusText = Array.isArray(row.campusNames) && row.campusNames.length
+        ? row.campusNames.join(', ')
+        : (row.campusName || '-');
       const actions = canManage
         ? `<button type="button" class="pill" data-action="edit" data-account-id="${aid}">Edit</button><button type="button" class="pill" data-action="toggle" data-account-id="${aid}">${row.isActive ? 'Deactivate' : 'Activate'}</button>`
         : '<span class="context-meta">View only</span>';
@@ -220,7 +223,7 @@
           `<td>${escapeHtml(row.displayName || '-')}</td>` +
           `<td>${escapeHtml(row.mobile || '-')}</td>` +
           `<td>${escapeHtml(roleDisplayFromCodes(row.roleCodes))}</td>` +
-          `<td>${escapeHtml(row.campusName || '-')}</td>` +
+          `<td>${escapeHtml(campusText)}</td>` +
           `<td>${row.isActive ? 'true' : 'false'}</td>` +
           `<td>${actions}</td>` +
         '</tr>'
@@ -314,8 +317,12 @@
     displayNameInput.value = String(row.displayName || '');
     activeInput.value = row.isActive ? 'true' : 'false';
     renderRoleOptions(row.roleCodes || []);
-    renderCampusOptions(row.campusId ? [row.campusId] : []);
-    if (row.campusId) primaryCampusSelect.value = row.campusId;
+    const campusIds = Array.isArray(row.campusIds) && row.campusIds.length
+      ? row.campusIds
+      : (row.campusId ? [row.campusId] : []);
+    renderCampusOptions(campusIds);
+    const primary = String(row.primaryCampusId || row.campusId || '').trim();
+    if (primary) primaryCampusSelect.value = primary;
     modalTitle.textContent = 'Modify User';
     modal.classList.remove('hidden');
   }
@@ -361,6 +368,9 @@
   async function toggleUser(accountId) {
     const row = usersByAccount.get(String(accountId || ''));
     if (!row) return;
+    const rowCampusIds = Array.isArray(row.campusIds) && row.campusIds.length
+      ? row.campusIds
+      : (row.campusId ? [row.campusId] : []);
     const out = await window.GGShell.postJson(window.GGShell.api('/auth/users/upsert'), {
       token: token(),
       institutionId: institutionId() || undefined,
@@ -369,8 +379,8 @@
       displayName: row.displayName || undefined,
       isActive: !row.isActive,
       roleCodes: row.roleCodes || ['USER'],
-      campusIds: row.campusId ? [row.campusId] : [],
-      primaryCampusId: row.campusId || undefined
+      campusIds: rowCampusIds,
+      primaryCampusId: String(row.primaryCampusId || row.campusId || '').trim() || undefined
     });
     if (!out.ok) throw new Error(out.error || 'Failed to update user status');
     await loadUsers();

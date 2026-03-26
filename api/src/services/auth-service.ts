@@ -1674,8 +1674,12 @@ export async function listUsersForManagement(input: {
       mobile: string;
       displayName: string;
       isActive: boolean;
+      primaryCampusId: string | null;
+      primaryCampusName: string | null;
       campusId: string | null;
       campusName: string | null;
+      campusIds: string[];
+      campusNames: string[];
       roleCodes: string[];
       roleNames: string[];
       profileId: string;
@@ -1722,7 +1726,13 @@ export async function listUsersForManagement(input: {
   }
   if (campusId) {
     params.push(campusId);
-    where.push(`p.campus_id = $${params.length}::uuid`);
+    where.push(`EXISTS (
+      SELECT 1
+      FROM auth_profile_campuses apc2
+      WHERE apc2.profile_id = p.id
+        AND apc2.is_active = TRUE
+        AND apc2.campus_id = $${params.length}::uuid
+    )`);
   }
   if (typeof input.isActive === 'boolean') {
     params.push(Boolean(input.isActive));
@@ -1750,13 +1760,22 @@ export async function listUsersForManagement(input: {
        a.is_active,
        p.id::text AS profile_id,
        p.display_name,
+       p.campus_id::text AS primary_campus_id,
+       c.name AS primary_campus_name,
        p.campus_id::text AS campus_id,
        c.name AS campus_name,
+       COALESCE(array_remove(array_agg(DISTINCT apc.campus_id::text ORDER BY apc.campus_id::text), NULL), ARRAY[]::TEXT[]) AS campus_ids,
+       COALESCE(array_remove(array_agg(DISTINCT cscope.name ORDER BY cscope.name), NULL), ARRAY[]::TEXT[]) AS campus_names,
        COALESCE(array_remove(array_agg(DISTINCT r.role_code ORDER BY r.role_code), NULL), ARRAY[]::TEXT[]) AS role_codes,
        COALESCE(array_remove(array_agg(DISTINCT r.role_name ORDER BY r.role_name), NULL), ARRAY[]::TEXT[]) AS role_names
      FROM auth_profiles p
      JOIN auth_accounts a ON a.id = p.account_id
      LEFT JOIN campuses c ON c.id = p.campus_id
+     LEFT JOIN auth_profile_campuses apc
+       ON apc.profile_id = p.id
+      AND apc.is_active = TRUE
+     LEFT JOIN campuses cscope
+       ON cscope.id = apc.campus_id
      LEFT JOIN auth_profile_roles pr
        ON pr.profile_id = p.id
       AND pr.is_active = TRUE
@@ -1782,8 +1801,12 @@ export async function listUsersForManagement(input: {
       mobile: String(row.mobile || ''),
       displayName: String(row.display_name || ''),
       isActive: Boolean(row.is_active),
+      primaryCampusId: row.primary_campus_id ? String(row.primary_campus_id) : null,
+      primaryCampusName: row.primary_campus_name ? String(row.primary_campus_name) : null,
       campusId: row.campus_id ? String(row.campus_id) : null,
       campusName: row.campus_name ? String(row.campus_name) : null,
+      campusIds: Array.isArray(row.campus_ids) ? row.campus_ids.map((x: unknown) => String(x || '')).filter(Boolean) : [],
+      campusNames: Array.isArray(row.campus_names) ? row.campus_names.map((x: unknown) => String(x || '')).filter(Boolean) : [],
       roleCodes: Array.isArray(row.role_codes) ? row.role_codes.map((x: unknown) => String(x || '')) : [],
       roleNames: Array.isArray(row.role_names) ? row.role_names.map((x: unknown) => String(x || '')) : [],
       profileId: String(row.profile_id || '')
@@ -1842,10 +1865,11 @@ export async function upsertUserForManagement(input: {
   if (requestedCampusIds.some((id) => !allowedCampusSet.has(id))) {
     return { ok: false, error: 'One or more campuses are invalid for the institution' };
   }
-  const preferredPrimary = String(input.primaryCampusId || '').trim();
-  const primaryCampusId = preferredPrimary && allowedCampusSet.has(preferredPrimary)
-    ? preferredPrimary
-    : (requestedCampusIds[0] || '');
+    const preferredPrimary = String(input.primaryCampusId || '').trim();
+    const primaryCampusId = preferredPrimary && allowedCampusSet.has(preferredPrimary)
+      ? preferredPrimary
+      : (requestedCampusIds[0] || '');
+    const effectiveCampusIds = Array.from(new Set((requestedCampusIds.length ? requestedCampusIds : (primaryCampusId ? [primaryCampusId] : []))));
 
   const displayName = String(input.displayName || '').trim() || mobile;
   const defaultPassword = String(input.defaultPassword || '').trim();
@@ -1967,6 +1991,26 @@ export async function upsertUserForManagement(input: {
     }
 
     await client.query(
+      `UPDATE auth_profile_campuses
+       SET is_active = FALSE,
+           updated_at = NOW()
+       WHERE profile_id = $1::uuid`,
+      [profileId]
+    );
+    for (const campusId of effectiveCampusIds) {
+      await client.query(
+        `INSERT INTO auth_profile_campuses
+          (profile_id, campus_id, is_active, created_at, updated_at)
+         VALUES ($1::uuid, $2::uuid, TRUE, NOW(), NOW())
+         ON CONFLICT (profile_id, campus_id)
+         DO UPDATE SET
+           is_active = TRUE,
+           updated_at = NOW()`,
+        [profileId, campusId]
+      );
+    }
+
+    await client.query(
       `UPDATE auth_profile_roles
        SET is_active = FALSE,
            is_primary = FALSE,
@@ -2001,7 +2045,7 @@ export async function upsertUserForManagement(input: {
         targetProfileId: profileId,
         roleCodes,
         primaryCampusId: primaryCampusId || null,
-        campusIds: requestedCampusIds
+        campusIds: effectiveCampusIds
       }
     });
 

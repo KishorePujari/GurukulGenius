@@ -24,7 +24,7 @@ async function resolveRunAccess(input) {
     if (!token)
         return { ok: false, error: 'Token is required' };
     const [access, ctx] = await Promise.all([
-        resolveTenantAccessFromToken({ token, targetInstitutionId: cleanText(input.institutionId) || undefined }),
+        resolveTenantAccessFromToken({ token }),
         getAuthContext({ token })
     ]);
     if (!access.ok)

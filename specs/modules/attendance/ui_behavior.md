@@ -37,3 +37,7 @@
 - no access
 - error/retry
 - read-only
+
+## Institution Selector Rule
+- if accessible institution count = 1, auto-select institution and hide selector
+- if accessible institution count > 1, show selector and require explicit change where needed

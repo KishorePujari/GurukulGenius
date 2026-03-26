@@ -9,6 +9,7 @@ export type TenantAccessProfile = {
   profileId: string;
   tenantId: string;
   campusId: string | null;
+  allowedCampusIds: string[];
   roleCode: string;
   roleCodes: string[];
   permissions: string[];
@@ -47,6 +48,47 @@ type RawAccess = {
   roleCodes: string[];
   permissions: string[];
 };
+
+async function fetchAllowedCampusIdsForAccess(input: {
+  profileId: string;
+  institutionId: string;
+  campusId?: string | null;
+  isCompanyRole: boolean;
+  isInstitutionAdminRole: boolean;
+}): Promise<string[]> {
+  const institutionId = String(input.institutionId || '').trim();
+  if (!institutionId) return [];
+
+  if (input.isCompanyRole || input.isInstitutionAdminRole) {
+    const allCampuses = await db.query(
+      `SELECT id::text AS id
+       FROM campuses
+       WHERE institution_id = $1::uuid
+         AND is_active = TRUE
+       ORDER BY name ASC`,
+      [institutionId]
+    );
+    return uniqueSorted((allCampuses.rows as Array<{ id?: string }>).map((r) => String(r.id || '').trim()).filter(Boolean));
+  }
+
+  const mapped = await db.query(
+    `SELECT DISTINCT apc.campus_id::text AS id
+     FROM auth_profile_campuses apc
+     JOIN campuses c
+       ON c.id = apc.campus_id
+      AND c.is_active = TRUE
+     WHERE apc.profile_id = $1::uuid
+       AND apc.is_active = TRUE
+       AND c.institution_id = $2::uuid
+     ORDER BY apc.campus_id::text ASC`,
+    [String(input.profileId || '').trim(), institutionId]
+  );
+  const mappedIds = uniqueSorted((mapped.rows as Array<{ id?: string }>).map((r) => String(r.id || '').trim()).filter(Boolean));
+  if (mappedIds.length) return mappedIds;
+
+  const fallbackCampusId = String(input.campusId || '').trim();
+  return fallbackCampusId ? [fallbackCampusId] : [];
+}
 
 type SchemaFlags = {
   checked: boolean;
@@ -536,12 +578,20 @@ export async function resolveTenantAccessFromToken(input: {
   const isCompanyRole = roleCodes.some((code) => COMPANY_ROLE_CODES.has(code));
   const isInstitutionAdminRole = roleCodes.some((code) => INSTITUTION_ADMIN_ROLE_CODES.has(code));
   const effectiveRoleCode = roleCodes.includes(roleCode) ? roleCode : roleCodes[0] || 'USER';
+  const allowedCampusIds = await fetchAllowedCampusIdsForAccess({
+    profileId,
+    institutionId: actorTenantId,
+    campusId: ctx.activeProfile.campusId,
+    isCompanyRole,
+    isInstitutionAdminRole
+  });
 
   const access: TenantAccessProfile = {
     accountId: String(ctx.accountId),
     profileId,
     tenantId: actorTenantId,
     campusId: ctx.activeProfile.campusId,
+    allowedCampusIds,
     roleCode: effectiveRoleCode,
     roleCodes,
     permissions,
@@ -625,6 +675,7 @@ export async function getEffectiveAccessSnapshot(input: {
       profileId: string;
       tenantId: string;
       campusId: string | null;
+      allowedCampusIds: string[];
       roleCode: string;
       roleCodes: string[];
       isCompanyRole: boolean;
@@ -657,9 +708,6 @@ export async function getEffectiveAccessSnapshot(input: {
   const resolved = await resolveTenantAccessFromToken({ token: input.token });
   if (!resolved.ok) return resolved;
   const access = resolved.access;
-  if (!access.isCompanyRole && !access.isInstitutionAdminRole) {
-    return { ok: false, error: 'Not allowed to view effective access' };
-  }
 
   const [roleConfigResult, overrideResult, featureResult] = await Promise.all([
     db.query(
@@ -775,6 +823,7 @@ export async function getEffectiveAccessSnapshot(input: {
       profileId: access.profileId,
       tenantId: access.tenantId,
       campusId: access.campusId,
+      allowedCampusIds: access.allowedCampusIds,
       roleCode: access.roleCode,
       roleCodes: access.roleCodes,
       isCompanyRole: access.isCompanyRole,

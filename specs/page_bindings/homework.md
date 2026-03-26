@@ -7,29 +7,35 @@ HOMEWORK
 
 ## Page: Homework Feed
 
-route: /homework
+route: /manage_homework
 
 view_feature: homework.view
 
 navigation:
-- group: Academics
-- label: Homework
+- group: Operations
+- label: Manage Homework
 
 roles:
 - TEACHER
-- STUDENT
-- PARENT
+- SUPER_ADMIN
+- CAMPUS_ADMIN
+- PRINCIPAL
 
 ---
 
-## Page: Create Homework
+## Page: Parent Homework
 
-route: /homework/create
+route: /homework_parent
 
-view_feature: homework.create
+view_feature: homework.view
+
+navigation:
+- group: Home
+- label: Homework
 
 roles:
-- TEACHER
+- PARENT
+- STUDENT
 
 ---
 
@@ -65,10 +71,14 @@ roles:
 
 ## Page: Analytics
 
-route: /homework/analytics
+route: /homework_analytics
 
 view_feature: homework.analytics
 
 roles:
-- ADMIN
+- COMPANY_CEO
+- COMPANY_ASSOCIATE
+- SUPER_ADMIN
+- CAMPUS_ADMIN
+- PRINCIPAL
 - TEACHER

@@ -1,0 +1,1179 @@
+import { db } from '../db.js';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { hasAnyPermission, resolveTenantAccessFromToken } from './tenant-access-service.js';
+const VIEW_ANY = [
+    'homework.view',
+    'homework.create',
+    'homework.submit',
+    'homework.evaluate',
+    'homework.analytics',
+    'access_control.manage'
+];
+const MANAGE_ANY = ['homework.create', 'homework.evaluate', 'access_control.manage'];
+function safeFileExtFromMime(mimeType) {
+    const mime = String(mimeType || '').toLowerCase();
+    if (mime.includes('png'))
+        return 'png';
+    if (mime.includes('jpeg') || mime.includes('jpg'))
+        return 'jpg';
+    if (mime.includes('webp'))
+        return 'webp';
+    if (mime.includes('gif'))
+        return 'gif';
+    if (mime.includes('pdf'))
+        return 'pdf';
+    if (mime.includes('msword'))
+        return 'doc';
+    if (mime.includes('wordprocessingml'))
+        return 'docx';
+    if (mime.includes('spreadsheetml'))
+        return 'xlsx';
+    if (mime.includes('excel'))
+        return 'xls';
+    if (mime.includes('text/plain'))
+        return 'txt';
+    return 'bin';
+}
+function parseDataUrl(raw) {
+    const text = cleanText(raw);
+    const match = text.match(/^data:([a-zA-Z0-9.+/-]+);base64,(.+)$/);
+    if (!match)
+        return null;
+    try {
+        return {
+            mimeType: String(match[1] || 'application/octet-stream').toLowerCase(),
+            buffer: Buffer.from(String(match[2] || ''), 'base64')
+        };
+    }
+    catch (_err) {
+        return null;
+    }
+}
+function cleanText(value) {
+    return String(value || '').trim();
+}
+function normalizePage(value) {
+    const n = Number(value || 1);
+    if (!Number.isFinite(n))
+        return 1;
+    return Math.max(1, Math.trunc(n));
+}
+function normalizePageSize(value) {
+    const n = Number(value || 10);
+    if (!Number.isFinite(n))
+        return 10;
+    return Math.max(5, Math.min(100, Math.trunc(n)));
+}
+function normalizeDate(value) {
+    const text = cleanText(value);
+    return /^\d{4}-\d{2}-\d{2}$/.test(text) ? text : '';
+}
+function normalizeStatus(value) {
+    const text = cleanText(value).toUpperCase();
+    if (text === 'DRAFT' || text === 'PUBLISHED' || text === 'CLOSED' || text === 'ARCHIVED')
+        return text;
+    return '';
+}
+function normalizeDifficulty(value) {
+    const text = cleanText(value).toUpperCase();
+    if (text === 'LOW' || text === 'MEDIUM' || text === 'HIGH')
+        return text;
+    return 'MEDIUM';
+}
+function canView(access) {
+    return hasAnyPermission(access.permissions, VIEW_ANY);
+}
+function canManage(access) {
+    return hasAnyPermission(access.permissions, MANAGE_ANY);
+}
+function normalizeRoleSet(access) {
+    return new Set((Array.isArray(access.roleCodes) ? access.roleCodes : []).map((x) => cleanText(x).toUpperCase()).filter(Boolean));
+}
+function resolveViewerType(access) {
+    const roleSet = normalizeRoleSet(access);
+    if (roleSet.has('PARENT'))
+        return 'PARENT';
+    if (roleSet.has('STUDENT'))
+        return 'STUDENT';
+    return 'GENERAL';
+}
+async function resolveLinkedWardsForAccount(input) {
+    const out = await db.query(`SELECT DISTINCT
+       s.id::text AS student_id,
+       COALESCE(s.full_name, '-') AS full_name,
+       COALESCE(s.admission_number, '-') AS admission_number
+     FROM auth_accounts a
+     JOIN students s
+       ON s.institution_id = $2::uuid
+      AND s.is_active = TRUE
+      AND s.soft_deleted = FALSE
+     LEFT JOIN student_parents sp
+       ON sp.student_id = s.id
+      AND sp.mobile_number = a.mobile
+     WHERE a.id = $1::uuid
+       AND (
+         s.student_mobile = a.mobile
+         OR sp.id IS NOT NULL
+       )
+     ORDER BY COALESCE(s.full_name, '-') ASC`, [cleanText(input.accountId), cleanText(input.institutionId)]);
+    return out.rows
+        .map((row) => ({
+        studentId: cleanText(row.student_id),
+        fullName: cleanText(row.full_name) || '-',
+        admissionNumber: cleanText(row.admission_number) || '-'
+    }))
+        .filter((row) => row.studentId);
+}
+function resolveInstitutionScope(access, requestedInstitutionId) {
+    const requested = cleanText(requestedInstitutionId);
+    if (access.isCompanyRole) {
+        const institutionId = requested || cleanText(access.tenantId);
+        if (!institutionId)
+            return { ok: false, error: 'institutionId is required' };
+        return { ok: true, institutionId };
+    }
+    const own = cleanText(access.tenantId);
+    if (!own)
+        return { ok: false, error: 'Institution context is required' };
+    if (requested && requested !== own)
+        return { ok: false, error: 'Not authorized for institution' };
+    return { ok: true, institutionId: own };
+}
+export async function listHomeworkLookups(input) {
+    const resolved = await resolveTenantAccessFromToken({ token: input.token });
+    if (!resolved.ok)
+        return resolved;
+    if (!canView(resolved.access))
+        return { ok: false, error: 'Not allowed to view homework' };
+    const scoped = resolveInstitutionScope(resolved.access, input.institutionId);
+    if (!scoped.ok)
+        return scoped;
+    const campusId = cleanText(input.campusId);
+    const courseId = cleanText(input.courseId);
+    const academicYearId = cleanText(input.academicYearId);
+    const viewerType = resolveViewerType(resolved.access);
+    const scopedToWards = !resolved.access.isCompanyRole && !resolved.access.isInstitutionAdminRole && !canManage(resolved.access)
+        && (viewerType === 'PARENT' || viewerType === 'STUDENT');
+    const wards = scopedToWards
+        ? await resolveLinkedWardsForAccount({
+            accountId: resolved.access.accountId,
+            institutionId: scoped.institutionId
+        })
+        : [];
+    const institutionsPromise = resolved.access.isCompanyRole
+        ? db.query(`SELECT id::text AS id, name FROM institutions WHERE is_active = TRUE ORDER BY name ASC`)
+        : db.query(`SELECT id::text AS id, name FROM institutions WHERE id = $1::uuid AND is_active = TRUE`, [scoped.institutionId]);
+    const [institutionsRes, campusesRes, coursesRes, yearsRes, sectionsRes, subjectsRes] = await Promise.all([
+        institutionsPromise,
+        db.query(`SELECT id::text AS id, name
+       FROM campuses
+       WHERE institution_id = $1::uuid
+         AND is_active = TRUE
+       ORDER BY name ASC`, [scoped.institutionId]),
+        db.query(`SELECT id::text AS id, course_name
+       FROM institution_courses
+       WHERE institution_id = $1::uuid
+         AND is_active = TRUE
+       ORDER BY sort_order ASC, LOWER(course_name) ASC`, [scoped.institutionId]),
+        db.query(`SELECT id::text AS id, display_name, is_current
+       FROM institution_academic_years
+       WHERE institution_id = $1::uuid
+         AND is_active = TRUE
+       ORDER BY is_current DESC, COALESCE(start_date, DATE '1900-01-01') DESC`, [scoped.institutionId]),
+        db.query(`SELECT
+         cs.id::text AS id,
+         cs.section_name,
+         cco.campus_id::text AS campus_id,
+         cco.course_id::text AS course_id,
+         cco.academic_year_id::text AS academic_year_id
+       FROM campus_course_sections cs
+       JOIN campus_course_offerings cco ON cco.id = cs.campus_course_offering_id
+       WHERE cco.institution_id = $1::uuid
+         AND cs.is_active = TRUE
+         AND cco.is_active = TRUE
+         AND ($2::uuid IS NULL OR cco.campus_id = $2::uuid)
+         AND ($3::uuid IS NULL OR cco.course_id = $3::uuid)
+         AND ($4::uuid IS NULL OR cco.academic_year_id = $4::uuid)
+       ORDER BY cs.section_name ASC`, [scoped.institutionId, campusId || null, courseId || null, academicYearId || null]),
+        db.query(`SELECT id::text AS id, subject_name
+       FROM institution_subjects
+       WHERE institution_id = $1::uuid
+         AND is_active = TRUE
+       ORDER BY sort_order ASC, LOWER(subject_name) ASC`, [scoped.institutionId])
+    ]);
+    return {
+        ok: true,
+        canManage: canManage(resolved.access),
+        viewerType,
+        institutionId: scoped.institutionId,
+        institutions: institutionsRes.rows.map((x) => ({
+            id: String(x.id || ''),
+            name: String(x.name || '')
+        })),
+        campuses: campusesRes.rows.map((x) => ({
+            id: String(x.id || ''),
+            name: String(x.name || '')
+        })),
+        courses: coursesRes.rows.map((x) => ({
+            id: String(x.id || ''),
+            name: String(x.course_name || '')
+        })),
+        academicYears: yearsRes.rows.map((x) => ({
+            id: String(x.id || ''),
+            name: String(x.display_name || ''),
+            isCurrent: Boolean(x.is_current)
+        })),
+        sections: sectionsRes.rows.map((x) => ({
+            id: String(x.id || ''),
+            name: String(x.section_name || ''),
+            campusId: String(x.campus_id || ''),
+            courseId: String(x.course_id || ''),
+            academicYearId: String(x.academic_year_id || '')
+        })),
+        subjects: subjectsRes.rows.map((x) => ({
+            id: String(x.id || ''),
+            name: String(x.subject_name || '')
+        })),
+        wards
+    };
+}
+export async function listHomework(input) {
+    const resolved = await resolveTenantAccessFromToken({ token: input.token });
+    if (!resolved.ok)
+        return resolved;
+    if (!canView(resolved.access))
+        return { ok: false, error: 'Not allowed to view homework' };
+    const scoped = resolveInstitutionScope(resolved.access, input.institutionId);
+    if (!scoped.ok)
+        return scoped;
+    const page = normalizePage(input.page);
+    const pageSize = normalizePageSize(input.pageSize);
+    const search = cleanText(input.search).toLowerCase();
+    const status = normalizeStatus(input.status);
+    const dueFrom = normalizeDate(input.dueFrom);
+    const dueTo = normalizeDate(input.dueTo);
+    const viewerType = resolveViewerType(resolved.access);
+    const scopedToWards = !resolved.access.isCompanyRole && !resolved.access.isInstitutionAdminRole && !canManage(resolved.access)
+        && (viewerType === 'PARENT' || viewerType === 'STUDENT');
+    const linkedWards = scopedToWards
+        ? await resolveLinkedWardsForAccount({
+            accountId: resolved.access.accountId,
+            institutionId: scoped.institutionId
+        })
+        : [];
+    const linkedStudentIds = linkedWards.map((x) => x.studentId);
+    const requestedStudentId = cleanText(input.studentId);
+    let scopedStudentIds = linkedStudentIds;
+    if (scopedToWards && requestedStudentId) {
+        if (!linkedStudentIds.includes(requestedStudentId))
+            return { ok: false, error: 'Not allowed to access selected ward' };
+        scopedStudentIds = [requestedStudentId];
+    }
+    const params = [scoped.institutionId];
+    const where = ['h.institution_id = $1::uuid', 'h.is_active = TRUE'];
+    let scopedStudentIdsParamIndex = 0;
+    if (scopedToWards) {
+        if (!scopedStudentIds.length) {
+            return {
+                ok: true,
+                canManage: false,
+                viewerType,
+                scopedToWards: true,
+                page,
+                pageSize,
+                total: 0,
+                totalPages: 1,
+                rows: []
+            };
+        }
+        params.push(scopedStudentIds);
+        scopedStudentIdsParamIndex = params.length;
+        where.push(`h.status IN ('PUBLISHED', 'CLOSED')`);
+        where.push(`EXISTS (
+         SELECT 1
+         FROM student_academic_details sad
+         WHERE sad.student_id = ANY($${scopedStudentIdsParamIndex}::uuid[])
+           AND sad.institution_id = h.institution_id
+           AND sad.is_active = TRUE
+           AND sad.is_current = TRUE
+           AND sad.course_id = h.course_id
+           AND sad.campus_course_section_id = h.section_id
+       )`);
+    }
+    const campusId = cleanText(input.campusId);
+    if (campusId) {
+        params.push(campusId);
+        where.push(`h.campus_id = $${params.length}::uuid`);
+    }
+    const courseId = cleanText(input.courseId);
+    if (courseId) {
+        params.push(courseId);
+        where.push(`h.course_id = $${params.length}::uuid`);
+    }
+    const sectionId = cleanText(input.sectionId);
+    if (sectionId) {
+        params.push(sectionId);
+        where.push(`h.section_id = $${params.length}::uuid`);
+    }
+    const subjectId = cleanText(input.subjectId);
+    if (subjectId) {
+        params.push(subjectId);
+        where.push(`h.subject_id = $${params.length}::uuid`);
+    }
+    if (status) {
+        params.push(status);
+        where.push(`h.status = $${params.length}`);
+    }
+    if (dueFrom) {
+        params.push(dueFrom);
+        where.push(`h.due_at::date >= $${params.length}::date`);
+    }
+    if (dueTo) {
+        params.push(dueTo);
+        where.push(`h.due_at::date <= $${params.length}::date`);
+    }
+    if (search) {
+        params.push(`%${search}%`);
+        where.push(`LOWER(COALESCE(h.title, '') || ' ' || COALESCE(h.description, '')) LIKE $${params.length}`);
+    }
+    const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
+    const countOut = await db.query(`SELECT COUNT(*)::int AS total
+     FROM homework h
+     ${whereSql}`, params);
+    const total = Number((countOut.rows[0] || {}).total || 0);
+    const totalPages = Math.max(1, Math.ceil(total / pageSize));
+    const safePage = Math.min(page, totalPages);
+    params.push(pageSize);
+    params.push((safePage - 1) * pageSize);
+    const wardStatsSql = scopedToWards
+        ? `LEFT JOIN LATERAL (
+         SELECT
+           COUNT(DISTINCT sad.student_id)::int AS applicable_wards,
+           COUNT(DISTINCT hs.student_id)::int AS submitted_wards,
+           COUNT(DISTINCT hs.student_id) FILTER (WHERE hs.status = 'EVALUATED')::int AS evaluated_wards
+         FROM student_academic_details sad
+         LEFT JOIN homework_submissions hs
+           ON hs.homework_id = h.id
+          AND hs.student_id = sad.student_id
+          AND hs.is_active = TRUE
+         WHERE sad.student_id = ANY($${scopedStudentIdsParamIndex}::uuid[])
+           AND sad.institution_id = h.institution_id
+           AND sad.is_active = TRUE
+           AND sad.is_current = TRUE
+           AND sad.course_id = h.course_id
+           AND sad.campus_course_section_id = h.section_id
+       ) ward_sub ON TRUE`
+        : `LEFT JOIN LATERAL (
+         SELECT
+           0::int AS applicable_wards,
+           0::int AS submitted_wards,
+           0::int AS evaluated_wards
+       ) ward_sub ON TRUE`;
+    const out = await db.query(`SELECT
+       h.id::text AS homework_id,
+       h.institution_id::text AS institution_id,
+       h.campus_id::text AS campus_id,
+       h.course_id::text AS course_id,
+       h.section_id::text AS section_id,
+       h.subject_id::text AS subject_id,
+       COALESCE(cs.section_name, '-') AS section_name,
+       COALESCE(c.course_name, '-') AS course_name,
+       COALESCE(s.subject_name, '-') AS subject_name,
+       h.title,
+       h.description,
+       h.content_language_code,
+       h.secondary_language_code,
+       h.assignment_type,
+       h.difficulty_level,
+       h.due_at::text AS due_at,
+       h.status,
+       h.allow_resubmission,
+       h.estimated_time_minutes,
+       h.max_marks,
+       COALESCE(a.mobile, '') AS assigned_by,
+       h.assigned_at::text AS assigned_at,
+       COALESCE(sub.submission_count, 0)::int AS submission_count,
+       COALESCE(sub.evaluated_count, 0)::int AS evaluated_count,
+       COALESCE(ward_sub.applicable_wards, 0)::int AS applicable_wards,
+       COALESCE(ward_sub.submitted_wards, 0)::int AS submitted_wards,
+       COALESCE(ward_sub.evaluated_wards, 0)::int AS evaluated_wards
+     FROM homework h
+     LEFT JOIN campus_course_sections cs
+       ON cs.id = h.section_id
+     LEFT JOIN institution_courses c
+       ON c.id = h.course_id
+     LEFT JOIN institution_subjects s
+       ON s.id = h.subject_id
+     LEFT JOIN auth_accounts a
+       ON a.id = h.assigned_by_account_id
+     LEFT JOIN (
+       SELECT
+         hs.homework_id,
+         COUNT(*)::int AS submission_count,
+         COUNT(*) FILTER (WHERE hs.status = 'EVALUATED')::int AS evaluated_count
+       FROM homework_submissions hs
+       WHERE hs.is_active = TRUE
+       GROUP BY hs.homework_id
+     ) sub ON sub.homework_id = h.id
+     ${wardStatsSql}
+     ${whereSql}
+     ORDER BY h.due_at DESC, h.created_at DESC
+     LIMIT $${params.length - 1}
+     OFFSET $${params.length}`, params);
+    const rows = out.rows.map((row) => ({
+        homeworkId: String(row.homework_id || ''),
+        institutionId: String(row.institution_id || ''),
+        campusId: String(row.campus_id || ''),
+        courseId: String(row.course_id || ''),
+        sectionId: String(row.section_id || ''),
+        subjectId: String(row.subject_id || ''),
+        sectionName: String(row.section_name || ''),
+        courseName: String(row.course_name || ''),
+        subjectName: String(row.subject_name || ''),
+        title: String(row.title || ''),
+        description: String(row.description || ''),
+        contentLanguageCode: String(row.content_language_code || 'en-IN'),
+        secondaryLanguageCode: String(row.secondary_language_code || ''),
+        assignmentType: String(row.assignment_type || 'WRITTEN'),
+        difficultyLevel: String(row.difficulty_level || 'MEDIUM'),
+        dueAt: String(row.due_at || ''),
+        status: String(row.status || 'DRAFT'),
+        allowResubmission: Boolean(row.allow_resubmission),
+        estimatedTimeMinutes: Number(row.estimated_time_minutes || 0),
+        maxMarks: row.max_marks == null ? null : Number(row.max_marks),
+        assignedBy: String(row.assigned_by || ''),
+        assignedAt: String(row.assigned_at || ''),
+        submissionCount: Number(row.submission_count || 0),
+        evaluatedCount: Number(row.evaluated_count || 0),
+        applicableWards: Number(row.applicable_wards || 0),
+        submittedWards: Number(row.submitted_wards || 0),
+        evaluatedWards: Number(row.evaluated_wards || 0)
+    }));
+    return {
+        ok: true,
+        canManage: canManage(resolved.access),
+        viewerType,
+        scopedToWards,
+        page: safePage,
+        pageSize,
+        total,
+        totalPages,
+        rows
+    };
+}
+export async function upsertHomework(input) {
+    const resolved = await resolveTenantAccessFromToken({ token: input.token });
+    if (!resolved.ok)
+        return resolved;
+    if (!canManage(resolved.access))
+        return { ok: false, error: 'Not allowed to manage homework' };
+    const scoped = resolveInstitutionScope(resolved.access, input.institutionId);
+    if (!scoped.ok)
+        return scoped;
+    const homeworkId = cleanText(input.homeworkId);
+    const campusId = cleanText(input.campusId);
+    const courseId = cleanText(input.courseId);
+    const sectionId = cleanText(input.sectionId);
+    const subjectId = cleanText(input.subjectId);
+    const academicYearId = cleanText(input.academicYearId);
+    const title = cleanText(input.title);
+    const description = cleanText(input.description);
+    const contentLanguageCode = cleanText(input.contentLanguageCode) || 'en-IN';
+    const secondaryLanguageCode = cleanText(input.secondaryLanguageCode || '');
+    const assignmentType = cleanText(input.assignmentType).toUpperCase() || 'WRITTEN';
+    const difficultyLevel = normalizeDifficulty(input.difficultyLevel);
+    const dueAt = cleanText(input.dueAt);
+    const status = normalizeStatus(input.status) || 'PUBLISHED';
+    const estimated = Number(input.estimatedTimeMinutes || 0);
+    const maxMarks = input.maxMarks == null ? null : Number(input.maxMarks);
+    if (!title)
+        return { ok: false, error: 'title is required' };
+    if (!sectionId)
+        return { ok: false, error: 'sectionId is required' };
+    if (!courseId)
+        return { ok: false, error: 'courseId is required' };
+    if (!dueAt)
+        return { ok: false, error: 'dueAt is required' };
+    if (!/^\d{4}-\d{2}-\d{2}T/.test(dueAt) && !/^\d{4}-\d{2}-\d{2}$/.test(dueAt)) {
+        return { ok: false, error: 'dueAt must be a valid date/datetime' };
+    }
+    if (!Number.isFinite(estimated) || estimated < 0 || estimated > 1440) {
+        return { ok: false, error: 'estimatedTimeMinutes must be between 0 and 1440' };
+    }
+    if (maxMarks != null && (!Number.isFinite(maxMarks) || maxMarks < 0 || maxMarks > 1000)) {
+        return { ok: false, error: 'maxMarks must be between 0 and 1000' };
+    }
+    if (homeworkId) {
+        const updated = await db.query(`UPDATE homework
+       SET campus_id = $2::uuid,
+           course_id = $3::uuid,
+           section_id = $4::uuid,
+           subject_id = NULLIF($5, '')::uuid,
+           academic_year_id = NULLIF($6, '')::uuid,
+           title = $7,
+           description = $8,
+           content_language_code = $9,
+           secondary_language_code = NULLIF($10, ''),
+           assignment_type = $11,
+           difficulty_level = $12,
+           estimated_time_minutes = $13,
+           max_marks = $14,
+           due_at = $15::timestamptz,
+           allow_resubmission = $16,
+           status = $17,
+           updated_at = NOW()
+       WHERE id = $1::uuid
+         AND institution_id = $18::uuid
+         AND is_active = TRUE
+       RETURNING id::text AS id`, [
+            homeworkId,
+            campusId || null,
+            courseId,
+            sectionId,
+            subjectId,
+            academicYearId,
+            title,
+            description || null,
+            contentLanguageCode,
+            secondaryLanguageCode,
+            assignmentType,
+            difficultyLevel,
+            Math.trunc(estimated),
+            maxMarks,
+            dueAt,
+            input.allowResubmission == null ? false : Boolean(input.allowResubmission),
+            status,
+            scoped.institutionId
+        ]);
+        const row = updated.rows[0];
+        if (!row?.id)
+            return { ok: false, error: 'Homework not found' };
+        return { ok: true, homeworkId: String(row.id) };
+    }
+    const created = await db.query(`INSERT INTO homework (
+       institution_id, campus_id, course_id, section_id, subject_id, academic_year_id,
+       title, description, content_language_code, secondary_language_code, assignment_type, difficulty_level, estimated_time_minutes, max_marks,
+       assigned_by_account_id, assigned_by_profile_id, assigned_at, due_at, allow_resubmission, status,
+       is_active, created_at, updated_at
+     )
+     VALUES (
+       $1::uuid, $2::uuid, $3::uuid, $4::uuid, NULLIF($5, '')::uuid, NULLIF($6, '')::uuid,
+       $7, $8, $9, NULLIF($10, ''), $11, $12, $13, $14,
+       $15::uuid, $16::uuid, NOW(), $17::timestamptz, $18, $19, TRUE, NOW(), NOW()
+     )
+     RETURNING id::text AS id`, [
+        scoped.institutionId,
+        campusId || null,
+        courseId,
+        sectionId,
+        subjectId,
+        academicYearId,
+        title,
+        description || null,
+        contentLanguageCode,
+        secondaryLanguageCode,
+        assignmentType,
+        difficultyLevel,
+        Math.trunc(estimated),
+        maxMarks,
+        resolved.access.accountId,
+        cleanText(resolved.access.profileId) || null,
+        dueAt,
+        input.allowResubmission == null ? false : Boolean(input.allowResubmission),
+        status
+    ]);
+    return { ok: true, homeworkId: String((created.rows[0] || {}).id || '') };
+}
+export async function getHomeworkDetail(input) {
+    const resolved = await resolveTenantAccessFromToken({ token: input.token });
+    if (!resolved.ok)
+        return resolved;
+    if (!canView(resolved.access))
+        return { ok: false, error: 'Not allowed to view homework' };
+    const scoped = resolveInstitutionScope(resolved.access, input.institutionId);
+    if (!scoped.ok)
+        return scoped;
+    const viewerType = resolveViewerType(resolved.access);
+    const scopedToWards = !resolved.access.isCompanyRole && !resolved.access.isInstitutionAdminRole && !canManage(resolved.access)
+        && (viewerType === 'PARENT' || viewerType === 'STUDENT');
+    const linkedWards = scopedToWards
+        ? await resolveLinkedWardsForAccount({
+            accountId: resolved.access.accountId,
+            institutionId: scoped.institutionId
+        })
+        : [];
+    const linkedStudentIds = linkedWards.map((x) => x.studentId);
+    if (scopedToWards && !linkedStudentIds.length)
+        return { ok: false, error: 'No linked ward found for this account' };
+    const homeworkId = cleanText(input.homeworkId);
+    if (!homeworkId)
+        return { ok: false, error: 'homeworkId is required' };
+    const headOut = await db.query(`SELECT
+       h.id::text AS homework_id,
+       h.institution_id::text AS institution_id,
+       h.campus_id::text AS campus_id,
+       h.course_id::text AS course_id,
+       h.section_id::text AS section_id,
+       h.subject_id::text AS subject_id,
+       h.academic_year_id::text AS academic_year_id,
+       COALESCE(ca.name, '-') AS campus_name,
+       COALESCE(ic.course_name, '-') AS course_name,
+       COALESCE(cs.section_name, '-') AS section_name,
+       COALESCE(subj.subject_name, '-') AS subject_name,
+       COALESCE(ay.display_name, '-') AS academic_year_name,
+       h.title,
+       h.description,
+       h.content_language_code,
+       h.secondary_language_code,
+       h.assignment_type,
+       h.difficulty_level,
+       h.estimated_time_minutes,
+       h.max_marks,
+       h.due_at::text AS due_at,
+       h.assigned_at::text AS assigned_at,
+       h.status,
+       h.allow_resubmission,
+       COALESCE(a.mobile, '') AS assigned_by
+     FROM homework h
+     LEFT JOIN campuses ca ON ca.id = h.campus_id
+     LEFT JOIN institution_courses ic ON ic.id = h.course_id
+     LEFT JOIN campus_course_sections cs ON cs.id = h.section_id
+     LEFT JOIN institution_subjects subj ON subj.id = h.subject_id
+     LEFT JOIN institution_academic_years ay ON ay.id = h.academic_year_id
+     LEFT JOIN auth_accounts a ON a.id = h.assigned_by_account_id
+     WHERE h.id = $1::uuid
+       AND h.institution_id = $2::uuid
+       AND h.is_active = TRUE
+     LIMIT 1`, [homeworkId, scoped.institutionId]);
+    const row = headOut.rows[0];
+    if (!row)
+        return { ok: false, error: 'Homework not found' };
+    if (scopedToWards) {
+        const rowStatus = cleanText(row.status).toUpperCase();
+        if (rowStatus !== 'PUBLISHED' && rowStatus !== 'CLOSED')
+            return { ok: false, error: 'Not allowed to view this homework' };
+        const accessCheck = await db.query(`SELECT 1
+       FROM student_academic_details sad
+       WHERE sad.institution_id = $1::uuid
+         AND sad.is_active = TRUE
+         AND sad.is_current = TRUE
+         AND sad.student_id = ANY($2::uuid[])
+         AND sad.course_id = $3::uuid
+         AND sad.campus_course_section_id = $4::uuid
+       LIMIT 1`, [scoped.institutionId, linkedStudentIds, String(row.course_id || ''), String(row.section_id || '')]);
+        if (!accessCheck.rowCount)
+            return { ok: false, error: 'Not allowed to view this homework' };
+    }
+    const [attachmentsOut, submissionsOut] = await Promise.all([
+        db.query(`SELECT
+         id::text AS attachment_id,
+         file_key,
+         file_name,
+         mime_type,
+         file_size_bytes,
+         checksum_sha256,
+         storage_provider,
+         bucket_name,
+         version_id,
+         file_url,
+         file_type,
+         created_at::text AS created_at
+       FROM homework_attachments
+       WHERE homework_id = $1::uuid
+         AND is_active = TRUE
+       ORDER BY created_at DESC`, [homeworkId]),
+        db.query(`SELECT
+         hs.id::text AS submission_id,
+         hs.student_id::text AS student_id,
+         COALESCE(s.full_name, '-') AS student_name,
+         COALESCE(s.admission_number, '-') AS admission_number,
+         hs.submission_type,
+         hs.submission_file_name,
+         hs.submission_mime_type,
+         hs.submission_file_size_bytes,
+         hs.submission_file_key,
+         hs.submission_file_url,
+         hs.text_answer,
+         hs.submitted_at::text AS submitted_at,
+         hs.is_late,
+         hs.attempt_number,
+         hs.status,
+         he.marks_obtained,
+         he.feedback_text,
+         he.evaluated_at::text AS evaluated_at
+       FROM homework_submissions hs
+       LEFT JOIN students s ON s.id = hs.student_id
+       LEFT JOIN LATERAL (
+         SELECT
+           e.marks_obtained,
+           e.feedback_text,
+           e.evaluated_at
+         FROM homework_evaluations e
+         WHERE e.submission_id = hs.id
+           AND e.is_active = TRUE
+         ORDER BY e.evaluated_at DESC
+         LIMIT 1
+       ) he ON TRUE
+       WHERE hs.homework_id = $1::uuid
+         AND hs.is_active = TRUE
+         AND ($2::boolean = FALSE OR hs.student_id = ANY($3::uuid[]))
+       ORDER BY hs.submitted_at DESC
+       LIMIT 300`, [homeworkId, scopedToWards, linkedStudentIds])
+    ]);
+    await db.query(`INSERT INTO homework_read_log (
+       homework_id, account_id, read_at
+     )
+     VALUES ($1::uuid, $2::uuid, NOW())
+     ON CONFLICT (homework_id, account_id)
+     DO UPDATE SET read_at = NOW()`, [homeworkId, resolved.access.accountId]);
+    const [assignedOut, readSummaryOut, readLogOut] = await Promise.all([
+        db.query(`SELECT COUNT(DISTINCT sad.student_id)::int AS assigned_students
+       FROM student_academic_details sad
+       WHERE sad.institution_id = $1::uuid
+         AND sad.is_active = TRUE
+         AND sad.is_current = TRUE
+         AND sad.course_id = $2::uuid
+         AND sad.campus_course_section_id = $3::uuid`, [scoped.institutionId, String(row.course_id || ''), String(row.section_id || '')]),
+        db.query(`SELECT COUNT(DISTINCT account_id)::int AS read_count
+       FROM homework_read_log
+       WHERE homework_id = $1::uuid`, [homeworkId]),
+        scopedToWards
+            ? db.query(`SELECT
+           hrl.account_id::text AS account_id,
+           COALESCE(aa.mobile, '-') AS reader_label,
+           hrl.read_at::text AS read_at
+         FROM homework_read_log hrl
+         LEFT JOIN auth_accounts aa ON aa.id = hrl.account_id
+         WHERE hrl.homework_id = $1::uuid
+           AND hrl.account_id = $2::uuid
+         ORDER BY hrl.read_at DESC
+         LIMIT 20`, [homeworkId, resolved.access.accountId])
+            : db.query(`SELECT
+           hrl.account_id::text AS account_id,
+           COALESCE(aa.mobile, '-') AS reader_label,
+           hrl.read_at::text AS read_at
+         FROM homework_read_log hrl
+         LEFT JOIN auth_accounts aa ON aa.id = hrl.account_id
+         WHERE hrl.homework_id = $1::uuid
+         ORDER BY hrl.read_at DESC
+         LIMIT 120`, [homeworkId])
+    ]);
+    const assignedStudents = Number((assignedOut.rows[0] || {}).assigned_students || 0);
+    const readCount = Number((readSummaryOut.rows[0] || {}).read_count || 0);
+    const readRate = assignedStudents > 0 ? Math.round((readCount / assignedStudents) * 1000) / 10 : 0;
+    const readSummary = {
+        readTrackingVisible: !scopedToWards,
+        assignedStudents,
+        readCount,
+        unreadCount: Math.max(0, assignedStudents - readCount),
+        readRate
+    };
+    return {
+        ok: true,
+        canManage: canManage(resolved.access),
+        viewerType,
+        scopedToWards,
+        homework: row,
+        attachments: attachmentsOut.rows,
+        submissions: submissionsOut.rows,
+        readSummary,
+        readLog: readLogOut.rows
+    };
+}
+export async function listHomeworkReadLog(input) {
+    const resolved = await resolveTenantAccessFromToken({ token: input.token });
+    if (!resolved.ok)
+        return resolved;
+    if (!canView(resolved.access))
+        return { ok: false, error: 'Not allowed to view homework' };
+    const scoped = resolveInstitutionScope(resolved.access, input.institutionId);
+    if (!scoped.ok)
+        return scoped;
+    const homeworkId = cleanText(input.homeworkId);
+    if (!homeworkId)
+        return { ok: false, error: 'homeworkId is required' };
+    const page = normalizePage(input.page);
+    const pageSize = normalizePageSize(input.pageSize);
+    const scopeCheck = await db.query(`SELECT 1
+     FROM homework h
+     WHERE h.id = $1::uuid
+       AND h.institution_id = $2::uuid
+       AND h.is_active = TRUE
+     LIMIT 1`, [homeworkId, scoped.institutionId]);
+    if (!scopeCheck.rowCount)
+        return { ok: false, error: 'Homework not found' };
+    const countOut = await db.query(`SELECT COUNT(*)::int AS total
+     FROM homework_read_log hrl
+     WHERE hrl.homework_id = $1::uuid`, [homeworkId]);
+    const total = Number((countOut.rows[0] || {}).total || 0);
+    const totalPages = Math.max(1, Math.ceil(total / pageSize));
+    const safePage = Math.min(page, totalPages);
+    const out = await db.query(`SELECT
+       hrl.account_id::text AS account_id,
+       COALESCE(aa.mobile, '-') AS reader_label,
+       hrl.read_at::text AS read_at
+     FROM homework_read_log hrl
+     LEFT JOIN auth_accounts aa ON aa.id = hrl.account_id
+     WHERE hrl.homework_id = $1::uuid
+     ORDER BY hrl.read_at DESC
+     LIMIT $2::int
+     OFFSET $3::int`, [homeworkId, pageSize, (safePage - 1) * pageSize]);
+    return {
+        ok: true,
+        page: safePage,
+        pageSize,
+        total,
+        totalPages,
+        rows: out.rows
+    };
+}
+export async function getHomeworkCalendar(input) {
+    const resolved = await resolveTenantAccessFromToken({ token: input.token });
+    if (!resolved.ok)
+        return resolved;
+    if (!canView(resolved.access))
+        return { ok: false, error: 'Not allowed to view homework' };
+    const scoped = resolveInstitutionScope(resolved.access, input.institutionId);
+    if (!scoped.ok)
+        return scoped;
+    const viewerType = resolveViewerType(resolved.access);
+    const scopedToWards = !resolved.access.isCompanyRole && !resolved.access.isInstitutionAdminRole && !canManage(resolved.access)
+        && (viewerType === 'PARENT' || viewerType === 'STUDENT');
+    const linkedWards = scopedToWards
+        ? await resolveLinkedWardsForAccount({ accountId: resolved.access.accountId, institutionId: scoped.institutionId })
+        : [];
+    const linkedStudentIds = linkedWards.map((x) => x.studentId);
+    if (scopedToWards && !linkedStudentIds.length) {
+        return { ok: true, viewerType, scopedToWards, month: cleanText(input.month) || '', rows: [], totals: { total: 0, published: 0, closed: 0, draft: 0, archived: 0 } };
+    }
+    const month = /^\d{4}-\d{2}$/.test(cleanText(input.month))
+        ? cleanText(input.month)
+        : new Date().toISOString().slice(0, 7);
+    const fromDate = `${month}-01`;
+    const params = [scoped.institutionId, fromDate];
+    const where = [
+        'h.institution_id = $1::uuid',
+        'h.is_active = TRUE',
+        "h.due_at::date >= $2::date",
+        "h.due_at::date < ($2::date + INTERVAL '1 month')"
+    ];
+    if (scopedToWards) {
+        params.push(linkedStudentIds);
+        where.push(`h.status IN ('PUBLISHED', 'CLOSED')`);
+        where.push(`EXISTS (
+         SELECT 1
+         FROM student_academic_details sad
+         WHERE sad.student_id = ANY($${params.length}::uuid[])
+           AND sad.institution_id = h.institution_id
+           AND sad.is_active = TRUE
+           AND sad.is_current = TRUE
+           AND sad.course_id = h.course_id
+           AND sad.campus_course_section_id = h.section_id
+       )`);
+    }
+    const campusId = cleanText(input.campusId);
+    if (campusId) {
+        params.push(campusId);
+        where.push(`h.campus_id = $${params.length}::uuid`);
+    }
+    const courseId = cleanText(input.courseId);
+    if (courseId) {
+        params.push(courseId);
+        where.push(`h.course_id = $${params.length}::uuid`);
+    }
+    const sectionId = cleanText(input.sectionId);
+    if (sectionId) {
+        params.push(sectionId);
+        where.push(`h.section_id = $${params.length}::uuid`);
+    }
+    const subjectId = cleanText(input.subjectId);
+    if (subjectId) {
+        params.push(subjectId);
+        where.push(`h.subject_id = $${params.length}::uuid`);
+    }
+    const whereSql = `WHERE ${where.join(' AND ')}`;
+    const out = await db.query(`SELECT
+       h.due_at::date::text AS due_date,
+       COUNT(*)::int AS total_count,
+       COUNT(*) FILTER (WHERE h.status = 'PUBLISHED')::int AS published_count,
+       COUNT(*) FILTER (WHERE h.status = 'CLOSED')::int AS closed_count,
+       COUNT(*) FILTER (WHERE h.status = 'DRAFT')::int AS draft_count,
+       COUNT(*) FILTER (WHERE h.status = 'ARCHIVED')::int AS archived_count
+     FROM homework h
+     ${whereSql}
+     GROUP BY h.due_at::date
+     ORDER BY h.due_at::date ASC`, params);
+    const rows = out.rows.map((r) => ({
+        dueDate: String(r.due_date || ''),
+        totalCount: Number(r.total_count || 0),
+        publishedCount: Number(r.published_count || 0),
+        closedCount: Number(r.closed_count || 0),
+        draftCount: Number(r.draft_count || 0),
+        archivedCount: Number(r.archived_count || 0)
+    }));
+    const totals = rows.reduce((acc, row) => {
+        acc.total += Number(row.totalCount || 0);
+        acc.published += Number(row.publishedCount || 0);
+        acc.closed += Number(row.closedCount || 0);
+        acc.draft += Number(row.draftCount || 0);
+        acc.archived += Number(row.archivedCount || 0);
+        return acc;
+    }, { total: 0, published: 0, closed: 0, draft: 0, archived: 0 });
+    return { ok: true, viewerType, scopedToWards, month, rows, totals };
+}
+export async function getHomeworkAnalytics(input) {
+    const resolved = await resolveTenantAccessFromToken({ token: input.token });
+    if (!resolved.ok)
+        return resolved;
+    if (!canView(resolved.access))
+        return { ok: false, error: 'Not allowed to view homework' };
+    const scoped = resolveInstitutionScope(resolved.access, input.institutionId);
+    if (!scoped.ok)
+        return scoped;
+    const viewerType = resolveViewerType(resolved.access);
+    const scopedToWards = !resolved.access.isCompanyRole && !resolved.access.isInstitutionAdminRole && !canManage(resolved.access)
+        && (viewerType === 'PARENT' || viewerType === 'STUDENT');
+    const linkedWards = scopedToWards
+        ? await resolveLinkedWardsForAccount({ accountId: resolved.access.accountId, institutionId: scoped.institutionId })
+        : [];
+    const linkedStudentIds = linkedWards.map((x) => x.studentId);
+    if (scopedToWards && !linkedStudentIds.length) {
+        return {
+            ok: true,
+            viewerType,
+            scopedToWards,
+            fromDate: normalizeDate(input.fromDate) || '',
+            toDate: normalizeDate(input.toDate) || '',
+            summary: { totalHomework: 0, totalSubmissions: 0, evaluatedSubmissions: 0, lateSubmissions: 0, completionRate: 0, evaluationRate: 0, lateRate: 0 },
+            bySubject: []
+        };
+    }
+    const fromDate = normalizeDate(input.fromDate) || `${new Date().toISOString().slice(0, 7)}-01`;
+    const toDate = normalizeDate(input.toDate) || new Date().toISOString().slice(0, 10);
+    if (toDate < fromDate)
+        return { ok: false, error: 'toDate must be >= fromDate' };
+    const params = [scoped.institutionId, fromDate, toDate];
+    const where = [
+        'h.institution_id = $1::uuid',
+        'h.is_active = TRUE',
+        'h.due_at::date >= $2::date',
+        'h.due_at::date <= $3::date'
+    ];
+    if (scopedToWards) {
+        params.push(linkedStudentIds);
+        where.push(`EXISTS (
+         SELECT 1
+         FROM student_academic_details sad
+         WHERE sad.student_id = ANY($${params.length}::uuid[])
+           AND sad.institution_id = h.institution_id
+           AND sad.is_active = TRUE
+           AND sad.is_current = TRUE
+           AND sad.course_id = h.course_id
+           AND sad.campus_course_section_id = h.section_id
+       )`);
+    }
+    const campusId = cleanText(input.campusId);
+    if (campusId) {
+        params.push(campusId);
+        where.push(`h.campus_id = $${params.length}::uuid`);
+    }
+    const courseId = cleanText(input.courseId);
+    if (courseId) {
+        params.push(courseId);
+        where.push(`h.course_id = $${params.length}::uuid`);
+    }
+    const sectionId = cleanText(input.sectionId);
+    if (sectionId) {
+        params.push(sectionId);
+        where.push(`h.section_id = $${params.length}::uuid`);
+    }
+    const subjectId = cleanText(input.subjectId);
+    if (subjectId) {
+        params.push(subjectId);
+        where.push(`h.subject_id = $${params.length}::uuid`);
+    }
+    const whereSql = `WHERE ${where.join(' AND ')}`;
+    const [summaryOut, bySubjectOut] = await Promise.all([
+        db.query(`SELECT
+         COUNT(DISTINCT h.id)::int AS total_homework,
+         COUNT(hs.id)::int AS total_submissions,
+         COUNT(hs.id) FILTER (WHERE hs.status = 'EVALUATED')::int AS evaluated_submissions,
+         COUNT(hs.id) FILTER (WHERE hs.is_late = TRUE)::int AS late_submissions
+       FROM homework h
+       LEFT JOIN homework_submissions hs
+         ON hs.homework_id = h.id
+        AND hs.is_active = TRUE
+       ${whereSql}`, params),
+        db.query(`SELECT
+         COALESCE(s.subject_name, 'Unmapped') AS subject_name,
+         COUNT(DISTINCT h.id)::int AS total_homework,
+         COUNT(hs.id)::int AS total_submissions,
+         COUNT(hs.id) FILTER (WHERE hs.status = 'EVALUATED')::int AS evaluated_submissions,
+         COUNT(hs.id) FILTER (WHERE hs.is_late = TRUE)::int AS late_submissions
+       FROM homework h
+       LEFT JOIN institution_subjects s ON s.id = h.subject_id
+       LEFT JOIN homework_submissions hs
+         ON hs.homework_id = h.id
+        AND hs.is_active = TRUE
+       ${whereSql}
+       GROUP BY COALESCE(s.subject_name, 'Unmapped')
+       ORDER BY total_homework DESC, subject_name ASC`, params)
+    ]);
+    const s = summaryOut.rows[0] || {};
+    const totalHomework = Number(s.total_homework || 0);
+    const totalSubmissions = Number(s.total_submissions || 0);
+    const evaluatedSubmissions = Number(s.evaluated_submissions || 0);
+    const lateSubmissions = Number(s.late_submissions || 0);
+    const completionRate = totalHomework > 0 ? Math.round((totalSubmissions / totalHomework) * 1000) / 10 : 0;
+    const evaluationRate = totalSubmissions > 0 ? Math.round((evaluatedSubmissions / totalSubmissions) * 1000) / 10 : 0;
+    const lateRate = totalSubmissions > 0 ? Math.round((lateSubmissions / totalSubmissions) * 1000) / 10 : 0;
+    return {
+        ok: true,
+        viewerType,
+        scopedToWards,
+        fromDate,
+        toDate,
+        summary: {
+            totalHomework,
+            totalSubmissions,
+            evaluatedSubmissions,
+            lateSubmissions,
+            completionRate,
+            evaluationRate,
+            lateRate
+        },
+        bySubject: bySubjectOut.rows.map((r) => ({
+            subjectName: String(r.subject_name || ''),
+            totalHomework: Number(r.total_homework || 0),
+            totalSubmissions: Number(r.total_submissions || 0),
+            evaluatedSubmissions: Number(r.evaluated_submissions || 0),
+            lateSubmissions: Number(r.late_submissions || 0)
+        }))
+    };
+}
+async function persistHomeworkAttachment(input) {
+    const directUrl = cleanText(input.fileUrl);
+    if (directUrl) {
+        return {
+            fileKey: directUrl,
+            fileUrl: directUrl,
+            fileName: cleanText(input.fileName) || 'attachment',
+            mimeType: cleanText(input.mimeType) || null,
+            fileSizeBytes: null,
+            storageProvider: cleanText(input.mimeType) ? 'URL' : null
+        };
+    }
+    const parsed = parseDataUrl(String(input.fileDataUrl || ''));
+    if (!parsed) {
+        throw new Error('Provide either fileUrl or valid fileDataUrl');
+    }
+    const ext = safeFileExtFromMime(parsed.mimeType);
+    const safeHomeworkId = cleanText(input.homeworkId).replace(/[^a-zA-Z0-9_-]/g, '') || 'homework';
+    const fileName = `${safeHomeworkId}-${Date.now()}.${ext}`;
+    const relPath = `/${path.posix.join('uploads', 'homework-attachments', fileName)}`;
+    const uploadsDir = path.resolve(process.cwd(), 'uploads', 'homework-attachments');
+    await fs.mkdir(uploadsDir, { recursive: true });
+    await fs.writeFile(path.resolve(uploadsDir, fileName), parsed.buffer);
+    return {
+        fileKey: relPath,
+        fileUrl: relPath,
+        fileName: cleanText(input.fileName) || fileName,
+        mimeType: parsed.mimeType,
+        fileSizeBytes: parsed.buffer.length,
+        storageProvider: 'LOCAL'
+    };
+}
+export async function addHomeworkAttachment(input) {
+    const resolved = await resolveTenantAccessFromToken({ token: input.token });
+    if (!resolved.ok)
+        return resolved;
+    if (!canManage(resolved.access))
+        return { ok: false, error: 'Not allowed to manage homework' };
+    const scoped = resolveInstitutionScope(resolved.access, input.institutionId);
+    if (!scoped.ok)
+        return scoped;
+    const homeworkId = cleanText(input.homeworkId);
+    if (!homeworkId)
+        return { ok: false, error: 'homeworkId is required' };
+    const fileName = cleanText(input.fileName);
+    if (!fileName)
+        return { ok: false, error: 'fileName is required' };
+    const homeworkOut = await db.query(`SELECT id
+     FROM homework
+     WHERE id = $1::uuid
+       AND institution_id = $2::uuid
+       AND is_active = TRUE
+     LIMIT 1`, [homeworkId, scoped.institutionId]);
+    if (!homeworkOut.rows.length)
+        return { ok: false, error: 'Homework not found' };
+    let persisted;
+    const explicitFileKey = cleanText(input.fileKey);
+    if (explicitFileKey) {
+        persisted = {
+            fileKey: explicitFileKey,
+            fileUrl: cleanText(input.fileUrl) || explicitFileKey,
+            fileName,
+            mimeType: cleanText(input.mimeType) || null,
+            fileSizeBytes: null,
+            storageProvider: cleanText(input.storageProvider) || 'REMOTE'
+        };
+    }
+    else {
+        try {
+            persisted = await persistHomeworkAttachment({
+                homeworkId,
+                fileName,
+                fileUrl: input.fileUrl,
+                fileDataUrl: input.fileDataUrl,
+                mimeType: input.mimeType
+            });
+        }
+        catch (err) {
+            return { ok: false, error: String(err?.message || 'Unable to save attachment') };
+        }
+    }
+    const out = await db.query(`INSERT INTO homework_attachments (
+       homework_id,
+       file_key,
+       file_name,
+       mime_type,
+       file_size_bytes,
+       storage_provider,
+       bucket_name,
+       version_id,
+       file_url,
+       file_type,
+       is_active,
+       created_at,
+       updated_at
+     )
+     VALUES (
+       $1::uuid,
+       NULLIF($2, ''),
+       $3,
+       NULLIF($4, ''),
+       $5,
+       NULLIF($6, ''),
+       NULLIF($7, ''),
+       NULLIF($8, ''),
+       NULLIF($9, ''),
+       NULLIF($10, ''),
+       TRUE,
+       NOW(),
+       NOW()
+     )
+     RETURNING id::text AS id`, [
+        homeworkId,
+        persisted.fileKey || '',
+        persisted.fileName,
+        persisted.mimeType || '',
+        persisted.fileSizeBytes,
+        cleanText(input.storageProvider) || persisted.storageProvider || '',
+        cleanText(input.bucketName) || '',
+        cleanText(input.versionId) || '',
+        persisted.fileUrl || '',
+        cleanText(input.fileType) || 'GENERAL'
+    ]);
+    return { ok: true, attachmentId: String((out.rows[0] || {}).id || '') };
+}

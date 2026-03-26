@@ -174,6 +174,15 @@ Codex MUST:
 5. Add page/navigation bindings
 6. Add API guard checks
 7. Add audit events for mutations
+8. Run capability onboarding validation (`npm run check:capability-onboarding`) before merge
+
+Non-negotiable automation guard:
+- Every active permission in `rbac_permissions` must be mapped to at least one active capability via `capability_permission_map`.
+- No new module/feature is complete until:
+  - `product_capabilities` seed exists
+  - PRODUCT `feature_flags` seed exists
+  - capability-permission mapping exists
+  - onboarding check passes
 
 ---
 

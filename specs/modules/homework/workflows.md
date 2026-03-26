@@ -4,7 +4,20 @@
 - teacher creates homework
 - assigns audience
 - sets due date
-- system triggers notifications
+- default due datetime for new homework = tomorrow
+- selects primary language (and optional secondary language)
+- types content using native keyboard or phonetic helper
+- adds PDF/image/camera attachments
+- saves as draft or publishes
+- system triggers notifications on publish
+
+Access gate:
+- assignment create/edit workflow requires `homework.create`.
+- `homework.evaluate` alone is not sufficient to create or modify homework.
+
+Creation actions:
+- Save Draft -> status `DRAFT`
+- Publish -> status `PUBLISHED` (for new)
 
 ---
 
@@ -12,13 +25,24 @@
 - student submits work
 - system marks late if after due date
 - submission stored
+- submission text must preserve selected language unicode content
+- system records attempt number (`1,2,3...`)
+- when resubmission not allowed:
+  - first successful submission locks further submit actions
+- when resubmission allowed:
+  - new attempt created with `RESUBMITTED`
+  - previous attempt remains for audit history
 
 ---
 
 ## 2A. Parent Tracking
 - parent opens `/homework_parent`
-- system shows ward homework grouped day-wise (latest first)
-- system marks each day bucket with priority tone (Needs Attention / Today Priority / Tomorrow / Upcoming)
+- system shows assigned published homework for active ward
+- day-wise grouped with immediate priority:
+  - Today
+  - Tomorrow
+  - Upcoming
+  - Overdue
 - parent opens homework detail to monitor ward submission/evaluation status
 
 ---
@@ -28,18 +52,24 @@
 - assigns marks
 - adds feedback
 - result published
+- system validates marks against homework max marks
+- latest evaluation is shown in student/parent detail
+- rejected submissions can be re-submitted only if homework allows resubmission
 
 ---
 
 ## 4. Reminder Flow
 - reminder before due
 - reminder after missed
+- reminder message content must use homework language where template allows
 
 ---
 
 ## 5. Resubmission
 - allowed based on config
 - version tracking
+- each version tied to attempt number and submitted timestamp
+- UI shows latest + historical attempts
 
 ---
 

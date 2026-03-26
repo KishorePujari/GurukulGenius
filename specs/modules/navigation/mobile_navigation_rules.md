@@ -52,6 +52,18 @@ Users often want either:
 
 Support both clearly.
 
+## 1.6 Single Institution Auto-Select Rule
+For any screen with an institution filter/selector:
+- if accessible institution count = 1:
+  - auto-select institution in state
+  - hide institution selector from UI
+  - still pass institution_id in API calls
+- if accessible institution count > 1:
+  - show institution selector
+  - require explicit selection before data load where applicable
+
+This rule applies to desktop/tablet/mobile consistently.
+
 ---
 
 # 2. Recommended Mobile Navigation Model

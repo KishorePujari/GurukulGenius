@@ -33,6 +33,11 @@ Core controls:
 - clear all
 - save / submit
 
+Institution selector behavior:
+- if user has access to only one institution, auto-select and hide institution control
+- if user has access to multiple institutions, show institution selector
+- API calls still pass effective institution_id in both cases
+
 Student cards/rows show:
 - photo
 - roll number
@@ -61,6 +66,10 @@ Functions:
 - filter by class/section/date/period
 - open correction context
 - view audit markers
+
+Institution selector behavior:
+- auto-select + hide for single-institution users
+- show selector for multi-institution users
 
 ---
 

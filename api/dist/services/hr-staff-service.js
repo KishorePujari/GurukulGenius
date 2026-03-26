@@ -195,10 +195,7 @@ export async function hr_staffServiceHealth() {
     return { ok: true, module: 'hr-staff' };
 }
 export async function listStaffLookups(input) {
-    const resolved = await resolveTenantAccessFromToken({
-        token: cleanText(input.token),
-        targetInstitutionId: cleanText(input.institutionId) || undefined
-    });
+    const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
     if (!resolved.ok)
         return { ok: false, error: resolved.error };
     if (!canView(resolved.access))
@@ -290,10 +287,7 @@ export async function listStaffLookups(input) {
     };
 }
 export async function listStaffProfiles(input) {
-    const resolved = await resolveTenantAccessFromToken({
-        token: cleanText(input.token),
-        targetInstitutionId: cleanText(input.institutionId) || undefined
-    });
+    const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
     if (!resolved.ok)
         return { ok: false, error: resolved.error };
     if (!canView(resolved.access))
@@ -497,10 +491,7 @@ export async function listStaffProfiles(input) {
     };
 }
 export async function upsertStaffProfile(input) {
-    const resolved = await resolveTenantAccessFromToken({
-        token: cleanText(input.token),
-        targetInstitutionId: cleanText(input.institutionId) || undefined
-    });
+    const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
     if (!resolved.ok)
         return { ok: false, error: resolved.error };
     if (!canManage(resolved.access))
@@ -856,10 +847,7 @@ export async function upsertStaffProfile(input) {
     }
 }
 export async function setStaffActive(input) {
-    const resolved = await resolveTenantAccessFromToken({
-        token: cleanText(input.token),
-        targetInstitutionId: cleanText(input.institutionId) || undefined
-    });
+    const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
     if (!resolved.ok)
         return { ok: false, error: resolved.error };
     if (!canManage(resolved.access))
@@ -886,10 +874,7 @@ export async function setStaffActive(input) {
     return { ok: true };
 }
 export async function archiveStaffProfile(input) {
-    const resolved = await resolveTenantAccessFromToken({
-        token: cleanText(input.token),
-        targetInstitutionId: cleanText(input.institutionId) || undefined
-    });
+    const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
     if (!resolved.ok)
         return { ok: false, error: resolved.error };
     if (!canManage(resolved.access))
@@ -917,10 +902,7 @@ export async function archiveStaffProfile(input) {
     return { ok: true };
 }
 export async function restoreStaffProfile(input) {
-    const resolved = await resolveTenantAccessFromToken({
-        token: cleanText(input.token),
-        targetInstitutionId: cleanText(input.institutionId) || undefined
-    });
+    const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
     if (!resolved.ok)
         return { ok: false, error: resolved.error };
     if (!canManage(resolved.access))
@@ -947,10 +929,7 @@ export async function restoreStaffProfile(input) {
     return { ok: true };
 }
 export async function getStaffWorkflow(input) {
-    const resolved = await resolveTenantAccessFromToken({
-        token: cleanText(input.token),
-        targetInstitutionId: cleanText(input.institutionId) || undefined
-    });
+    const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
     if (!resolved.ok)
         return { ok: false, error: resolved.error };
     if (!canView(resolved.access))
@@ -1042,10 +1021,7 @@ export async function getStaffWorkflow(input) {
     };
 }
 export async function upsertStaffQualification(input) {
-    const resolved = await resolveTenantAccessFromToken({
-        token: cleanText(input.token),
-        targetInstitutionId: cleanText(input.institutionId) || undefined
-    });
+    const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
     if (!resolved.ok)
         return { ok: false, error: resolved.error };
     const scoped = scopeForInstitution(resolved.access, input.institutionId);
@@ -1170,10 +1146,7 @@ export async function upsertStaffQualification(input) {
     return { ok: true };
 }
 export async function deactivateStaffQualification(input) {
-    const resolved = await resolveTenantAccessFromToken({
-        token: cleanText(input.token),
-        targetInstitutionId: cleanText(input.institutionId) || undefined
-    });
+    const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
     if (!resolved.ok)
         return { ok: false, error: resolved.error };
     const scoped = scopeForInstitution(resolved.access, input.institutionId);
@@ -1206,10 +1179,7 @@ export async function deactivateStaffQualification(input) {
     return { ok: true };
 }
 export async function upsertStaffExperience(input) {
-    const resolved = await resolveTenantAccessFromToken({
-        token: cleanText(input.token),
-        targetInstitutionId: cleanText(input.institutionId) || undefined
-    });
+    const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
     if (!resolved.ok)
         return { ok: false, error: resolved.error };
     const scoped = scopeForInstitution(resolved.access, input.institutionId);
@@ -1306,10 +1276,7 @@ export async function upsertStaffExperience(input) {
     return { ok: true };
 }
 export async function deactivateStaffExperience(input) {
-    const resolved = await resolveTenantAccessFromToken({
-        token: cleanText(input.token),
-        targetInstitutionId: cleanText(input.institutionId) || undefined
-    });
+    const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
     if (!resolved.ok)
         return { ok: false, error: resolved.error };
     const scoped = scopeForInstitution(resolved.access, input.institutionId);
@@ -1342,10 +1309,7 @@ export async function deactivateStaffExperience(input) {
     return { ok: true };
 }
 export async function upsertStaffAttendanceSettings(input) {
-    const resolved = await resolveTenantAccessFromToken({
-        token: cleanText(input.token),
-        targetInstitutionId: cleanText(input.institutionId) || undefined
-    });
+    const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
     if (!resolved.ok)
         return { ok: false, error: resolved.error };
     if (!canManage(resolved.access))
@@ -1385,10 +1349,7 @@ export async function upsertStaffAttendanceSettings(input) {
     return { ok: true };
 }
 export async function upsertStaffLeaveBalance(input) {
-    const resolved = await resolveTenantAccessFromToken({
-        token: cleanText(input.token),
-        targetInstitutionId: cleanText(input.institutionId) || undefined
-    });
+    const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
     if (!resolved.ok)
         return { ok: false, error: resolved.error };
     if (!canManage(resolved.access))
@@ -1423,10 +1384,7 @@ export async function upsertStaffLeaveBalance(input) {
     return { ok: true };
 }
 export async function listStaffWorkflowRequests(input) {
-    const resolved = await resolveTenantAccessFromToken({
-        token: cleanText(input.token),
-        targetInstitutionId: cleanText(input.institutionId) || undefined
-    });
+    const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
     if (!resolved.ok)
         return { ok: false, error: resolved.error };
     if (!canManage(resolved.access))
@@ -1478,10 +1436,7 @@ export async function listStaffWorkflowRequests(input) {
     return { ok: true, rows: out.rows };
 }
 export async function reviewStaffWorkflowRequest(input) {
-    const resolved = await resolveTenantAccessFromToken({
-        token: cleanText(input.token),
-        targetInstitutionId: cleanText(input.institutionId) || undefined
-    });
+    const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
     if (!resolved.ok)
         return { ok: false, error: resolved.error };
     if (!canManage(resolved.access))
@@ -1711,10 +1666,7 @@ export async function reviewStaffWorkflowRequest(input) {
     return { ok: true };
 }
 export async function listInstitutionLeavePolicies(input) {
-    const resolved = await resolveTenantAccessFromToken({
-        token: cleanText(input.token),
-        targetInstitutionId: cleanText(input.institutionId) || undefined
-    });
+    const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
     if (!resolved.ok)
         return { ok: false, error: resolved.error };
     if (!canView(resolved.access))
@@ -1729,10 +1681,7 @@ export async function listInstitutionLeavePolicies(input) {
     return { ok: true, canManage: canManage(resolved.access), rows: out.rows };
 }
 export async function upsertInstitutionLeavePolicy(input) {
-    const resolved = await resolveTenantAccessFromToken({
-        token: cleanText(input.token),
-        targetInstitutionId: cleanText(input.institutionId) || undefined
-    });
+    const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
     if (!resolved.ok)
         return { ok: false, error: resolved.error };
     if (!canManage(resolved.access))
@@ -1766,10 +1715,7 @@ export async function upsertInstitutionLeavePolicy(input) {
     return { ok: true };
 }
 export async function applyStaffLeaveRequest(input) {
-    const resolved = await resolveTenantAccessFromToken({
-        token: cleanText(input.token),
-        targetInstitutionId: cleanText(input.institutionId) || undefined
-    });
+    const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
     if (!resolved.ok)
         return { ok: false, error: resolved.error };
     if (!canView(resolved.access))
@@ -1823,10 +1769,7 @@ export async function applyStaffLeaveRequest(input) {
     return { ok: true };
 }
 export async function reviewStaffLeaveRequest(input) {
-    const resolved = await resolveTenantAccessFromToken({
-        token: cleanText(input.token),
-        targetInstitutionId: cleanText(input.institutionId) || undefined
-    });
+    const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
     if (!resolved.ok)
         return { ok: false, error: resolved.error };
     if (!canManage(resolved.access))
@@ -1886,10 +1829,7 @@ export async function reviewStaffLeaveRequest(input) {
     return { ok: true };
 }
 export async function listStaffLeaveRequests(input) {
-    const resolved = await resolveTenantAccessFromToken({
-        token: cleanText(input.token),
-        targetInstitutionId: cleanText(input.institutionId) || undefined
-    });
+    const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
     if (!resolved.ok)
         return { ok: false, error: resolved.error };
     if (!canView(resolved.access))
@@ -1925,10 +1865,7 @@ export async function listStaffLeaveRequests(input) {
     return { ok: true, canManage: canManage(resolved.access), rows: out.rows };
 }
 export async function getStaffSensitiveDetails(input) {
-    const resolved = await resolveTenantAccessFromToken({
-        token: cleanText(input.token),
-        targetInstitutionId: cleanText(input.institutionId) || undefined
-    });
+    const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
     if (!resolved.ok)
         return { ok: false, error: resolved.error };
     if (!canView(resolved.access))
@@ -1996,10 +1933,7 @@ export async function getStaffSensitiveDetails(input) {
     };
 }
 export async function loadStaffValidationRules(input) {
-    const resolved = await resolveTenantAccessFromToken({
-        token: cleanText(input.token),
-        targetInstitutionId: cleanText(input.institutionId) || undefined
-    });
+    const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
     if (!resolved.ok)
         return { ok: false, error: resolved.error };
     if (!canView(resolved.access))
@@ -2070,10 +2004,7 @@ export async function loadStaffValidationRules(input) {
     };
 }
 export async function saveStaffValidationRules(input) {
-    const resolved = await resolveTenantAccessFromToken({
-        token: cleanText(input.token),
-        targetInstitutionId: cleanText(input.institutionId) || undefined
-    });
+    const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
     if (!resolved.ok)
         return { ok: false, error: resolved.error };
     if (!canManage(resolved.access))
@@ -2173,10 +2104,7 @@ export async function saveStaffValidationRules(input) {
     return { ok: true };
 }
 export async function uploadStaffPhoto(input) {
-    const resolved = await resolveTenantAccessFromToken({
-        token: cleanText(input.token),
-        targetInstitutionId: cleanText(input.institutionId) || undefined
-    });
+    const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
     if (!resolved.ok)
         return { ok: false, error: resolved.error };
     if (!canManage(resolved.access))
@@ -2363,10 +2291,7 @@ export async function lookupIfscDetails(input) {
     }
 }
 async function resolveOwnStaffIdentity(input) {
-    const resolved = await resolveTenantAccessFromToken({
-        token: cleanText(input.token),
-        targetInstitutionId: cleanText(input.institutionId) || undefined
-    });
+    const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
     if (!resolved.ok)
         return { ok: false, error: resolved.error };
     const scoped = scopeForInstitution(resolved.access, input.institutionId);
@@ -2568,10 +2493,7 @@ export async function getOwnLeaveSummary(input) {
     };
 }
 export async function listMyActionTasks(input) {
-    const resolved = await resolveTenantAccessFromToken({
-        token: cleanText(input.token),
-        targetInstitutionId: cleanText(input.institutionId) || undefined
-    });
+    const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
     if (!resolved.ok)
         return { ok: false, error: resolved.error };
     const scoped = scopeForInstitution(resolved.access, input.institutionId);
@@ -2749,10 +2671,7 @@ async function buildMyProfileCompletenessTask(input) {
     });
 }
 export async function updateMyTaskState(input) {
-    const resolved = await resolveTenantAccessFromToken({
-        token: cleanText(input.token),
-        targetInstitutionId: cleanText(input.institutionId) || undefined
-    });
+    const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
     if (!resolved.ok)
         return { ok: false, error: resolved.error };
     const scoped = scopeForInstitution(resolved.access, input.institutionId);

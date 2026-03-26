@@ -401,10 +401,7 @@ export async function attendanceServiceHealth() {
     return { ok: true, module: 'attendance-service' };
 }
 export async function getAttendanceCapabilityStatus(input) {
-    const resolved = await resolveTenantAccessFromToken({
-        token: input.token,
-        targetInstitutionId: input.institutionId
-    });
+    const resolved = await resolveTenantAccessFromToken({ token: input.token });
     if (!resolved.ok)
         return resolved;
     if (!canView(resolved.access))
@@ -441,10 +438,7 @@ export async function getAttendanceCapabilityStatus(input) {
     return { ok: true, isEnabled, canManage: canManage(resolved.access), featureCode };
 }
 export async function listAttendanceLookups(input) {
-    const resolved = await resolveTenantAccessFromToken({
-        token: input.token,
-        targetInstitutionId: input.institutionId
-    });
+    const resolved = await resolveTenantAccessFromToken({ token: input.token });
     if (!resolved.ok)
         return resolved;
     if (!canView(resolved.access))
@@ -533,7 +527,7 @@ export async function listAttendanceLookups(input) {
     };
 }
 export async function listAttendancePolicies(input) {
-    const resolved = await resolveTenantAccessFromToken({ token: input.token, targetInstitutionId: input.institutionId });
+    const resolved = await resolveTenantAccessFromToken({ token: input.token });
     if (!resolved.ok)
         return resolved;
     if (!canView(resolved.access))
@@ -599,7 +593,7 @@ export async function listAttendancePolicies(input) {
     };
 }
 export async function getEffectiveAttendancePolicy(input) {
-    const resolved = await resolveTenantAccessFromToken({ token: input.token, targetInstitutionId: input.institutionId });
+    const resolved = await resolveTenantAccessFromToken({ token: input.token });
     if (!resolved.ok)
         return resolved;
     if (!canView(resolved.access))
@@ -648,7 +642,7 @@ export async function getEffectiveAttendancePolicy(input) {
     };
 }
 export async function upsertAttendancePolicy(input) {
-    const resolved = await resolveTenantAccessFromToken({ token: input.token, targetInstitutionId: input.institutionId });
+    const resolved = await resolveTenantAccessFromToken({ token: input.token });
     if (!resolved.ok)
         return resolved;
     if (!canManage(resolved.access))
@@ -819,7 +813,7 @@ async function resolveApprovedLeaveDaysByStudent(input) {
     return new Set(out.rows.map((x) => cleanText(x.student_id)).filter(Boolean));
 }
 export async function upsertAttendanceSession(input) {
-    const resolved = await resolveTenantAccessFromToken({ token: input.token, targetInstitutionId: input.institutionId });
+    const resolved = await resolveTenantAccessFromToken({ token: input.token });
     if (!resolved.ok)
         return resolved;
     if (!canView(resolved.access))
@@ -1045,7 +1039,7 @@ export async function upsertAttendanceSession(input) {
     };
 }
 export async function listSectionAttendance(input) {
-    const resolved = await resolveTenantAccessFromToken({ token: input.token, targetInstitutionId: input.institutionId });
+    const resolved = await resolveTenantAccessFromToken({ token: input.token });
     if (!resolved.ok)
         return resolved;
     if (!canView(resolved.access))
@@ -1108,7 +1102,7 @@ export async function listSectionAttendance(input) {
     };
 }
 export async function listAttendanceEntries(input) {
-    const resolved = await resolveTenantAccessFromToken({ token: input.token, targetInstitutionId: input.institutionId });
+    const resolved = await resolveTenantAccessFromToken({ token: input.token });
     if (!resolved.ok)
         return resolved;
     if (!canView(resolved.access))
@@ -1153,7 +1147,7 @@ function monthsBounds(monthText) {
     return { month, fromDate, toDate, dayCount: toDateObj.getUTCDate() };
 }
 export async function getAttendanceCompliance(input) {
-    const resolved = await resolveTenantAccessFromToken({ token: input.token, targetInstitutionId: input.institutionId });
+    const resolved = await resolveTenantAccessFromToken({ token: input.token });
     if (!resolved.ok)
         return resolved;
     if (!canView(resolved.access))
@@ -1357,7 +1351,7 @@ export async function getAttendanceCompliance(input) {
     };
 }
 export async function requestStudentLeave(input) {
-    const resolved = await resolveTenantAccessFromToken({ token: input.token, targetInstitutionId: input.institutionId });
+    const resolved = await resolveTenantAccessFromToken({ token: input.token });
     if (!resolved.ok)
         return resolved;
     const scoped = resolveInstitutionScope(resolved.access, input.institutionId);
@@ -1489,7 +1483,7 @@ export async function requestStudentLeave(input) {
     return { ok: true, leaveRequestId };
 }
 export async function listStudentLeaveRequests(input) {
-    const resolved = await resolveTenantAccessFromToken({ token: input.token, targetInstitutionId: input.institutionId });
+    const resolved = await resolveTenantAccessFromToken({ token: input.token });
     if (!resolved.ok)
         return resolved;
     if (!hasAnyPermission(resolved.access.permissions, ['attendance.view', 'attendance.manage', 'students.view', 'students.manage', 'access_control.manage'])) {
@@ -1597,10 +1591,7 @@ function reportMonthFromDateRange(fromDate) {
     return d.slice(0, 7);
 }
 export async function listAttendanceReports(input) {
-    const resolved = await resolveTenantAccessFromToken({
-        token: input.token,
-        targetInstitutionId: input.institutionId
-    });
+    const resolved = await resolveTenantAccessFromToken({ token: input.token });
     if (!resolved.ok)
         return resolved;
     if (!canView(resolved.access))
@@ -1819,7 +1810,7 @@ export async function listAttendanceReports(input) {
     };
 }
 export async function reviewStudentLeaveRequest(input) {
-    const resolved = await resolveTenantAccessFromToken({ token: input.token, targetInstitutionId: input.institutionId });
+    const resolved = await resolveTenantAccessFromToken({ token: input.token });
     if (!resolved.ok)
         return resolved;
     const scoped = resolveInstitutionScope(resolved.access, input.institutionId);
@@ -1915,7 +1906,7 @@ export async function reviewStudentLeaveRequest(input) {
     };
 }
 export async function listAttendanceCorrectionRequests(input) {
-    const resolved = await resolveTenantAccessFromToken({ token: input.token, targetInstitutionId: input.institutionId });
+    const resolved = await resolveTenantAccessFromToken({ token: input.token });
     if (!resolved.ok)
         return resolved;
     if (!canView(resolved.access))
@@ -2026,7 +2017,7 @@ export async function listAttendanceCorrectionRequests(input) {
     };
 }
 export async function requestAttendanceCorrection(input) {
-    const resolved = await resolveTenantAccessFromToken({ token: input.token, targetInstitutionId: input.institutionId });
+    const resolved = await resolveTenantAccessFromToken({ token: input.token });
     if (!resolved.ok)
         return resolved;
     if (!canView(resolved.access))
@@ -2171,7 +2162,7 @@ export async function requestAttendanceCorrection(input) {
     return { ok: true, correctionRequestId };
 }
 export async function reviewAttendanceCorrection(input) {
-    const resolved = await resolveTenantAccessFromToken({ token: input.token, targetInstitutionId: input.institutionId });
+    const resolved = await resolveTenantAccessFromToken({ token: input.token });
     if (!resolved.ok)
         return resolved;
     const scoped = resolveInstitutionScope(resolved.access, input.institutionId);
@@ -2348,7 +2339,7 @@ export async function reviewAttendanceCorrection(input) {
     return { ok: true, correctionRequestId, status: targetStatus };
 }
 export async function getWardAttendanceSummary(input) {
-    const resolved = await resolveTenantAccessFromToken({ token: input.token, targetInstitutionId: input.institutionId });
+    const resolved = await resolveTenantAccessFromToken({ token: input.token });
     if (!resolved.ok)
         return resolved;
     if (!hasAnyPermission(resolved.access.permissions, ['attendance.view', 'attendance.manage', 'students.view', 'students.manage', 'access_control.manage'])) {
@@ -2519,7 +2510,7 @@ export async function getWardAttendanceSummary(input) {
     };
 }
 export async function listWardOptions(input) {
-    const resolved = await resolveTenantAccessFromToken({ token: input.token, targetInstitutionId: input.institutionId });
+    const resolved = await resolveTenantAccessFromToken({ token: input.token });
     if (!resolved.ok)
         return resolved;
     const scoped = resolveInstitutionScope(resolved.access, input.institutionId);

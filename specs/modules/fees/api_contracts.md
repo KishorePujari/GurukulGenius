@@ -3,6 +3,10 @@
 Base:
 `/v1/fees`
 
+Common UI rule:
+- institution selector auto-hides when only one institution is available to current user
+- institution selector is shown for multi-institution users
+
 ## Fee Plans
 
 ### GET /plans

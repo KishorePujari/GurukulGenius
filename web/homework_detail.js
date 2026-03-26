@@ -2,10 +2,13 @@
   'use strict';
 
   const READ_ONLY_REASON = 'View-only access. You cannot add attachments.';
+  const params = new URLSearchParams(window.location.search);
+  const homeworkId = String(params.get('id') || '').trim();
+  const fromParentView = String(params.get('from') || '').trim().toLowerCase() === 'parent';
 
   window.GGShell.mountPage({
     title: 'Homework Detail',
-    activeNav: 'homework',
+    activeNav: fromParentView ? 'homework_parent' : 'manage_homework',
     includeContextPanel: false,
     contentHtml:
       '<article class="dash-card">' +
@@ -13,11 +16,21 @@
           '<button id="hwBackBtn" type="button" class="pill">Back to Homework</button>' +
           '<button id="hwAttachmentOpenBtn" type="button" class="pill">Add Attachment</button>' +
         '</div>' +
+        '<div id="hwParentView" class="hwd-parent-view hidden">' +
+          '<section id="hwParentSummary" class="hwd-parent-summary"></section>' +
+          '<section class="hwd-parent-section">' +
+            '<h3>Attachments</h3>' +
+            '<div id="hwParentAttachments" class="hwd-parent-attachments"></div>' +
+          '</section>' +
+        '</div>' +
         '<div id="hwDetailHead" class="admin-form-grid masters-form-grid"></div>' +
         '<h3 id="hwAttachmentsHeading">Attachments</h3>' +
         '<div class="table-wrap"><table class="entity-table"><thead><tr><th>Name</th><th>Type</th><th>Provider</th><th>Size</th><th>Added On</th><th>Open</th></tr></thead><tbody id="hwAttachmentBody"></tbody></table></div>' +
         '<h3 id="hwSubmissionsHeading">Submissions</h3>' +
         '<div class="table-wrap"><table class="entity-table"><thead><tr><th>Student</th><th>Admission</th><th>Status</th><th>Type</th><th>Submitted At</th><th>Marks</th><th>Answer</th></tr></thead><tbody id="hwSubmissionBody"></tbody></table></div>' +
+        '<h3 id="hwReadHeading">Read Tracking</h3>' +
+        '<p id="hwReadSummary" class="msg">-</p>' +
+        '<div class="table-wrap"><table class="entity-table"><thead><tr><th>Reader</th><th>Read At</th></tr></thead><tbody id="hwReadBody"></tbody></table></div>' +
         '<p id="hwDetailStatus" class="msg"></p>' +
       '</article>' +
       window.GGShell.templates.adminModal({
@@ -44,16 +57,19 @@
 
   document.body.classList.add('masters-page');
 
-  const params = new URLSearchParams(window.location.search);
-  const homeworkId = String(params.get('id') || '').trim();
-
   const el = {
     backBtn: document.getElementById('hwBackBtn'),
     attachmentOpenBtn: document.getElementById('hwAttachmentOpenBtn'),
+    parentView: document.getElementById('hwParentView'),
+    parentSummary: document.getElementById('hwParentSummary'),
+    parentAttachments: document.getElementById('hwParentAttachments'),
     detailHead: document.getElementById('hwDetailHead'),
     submissionsHeading: document.getElementById('hwSubmissionsHeading'),
+    readHeading: document.getElementById('hwReadHeading'),
+    readSummary: document.getElementById('hwReadSummary'),
     attachmentBody: document.getElementById('hwAttachmentBody'),
     submissionBody: document.getElementById('hwSubmissionBody'),
+    readBody: document.getElementById('hwReadBody'),
     status: document.getElementById('hwDetailStatus'),
     attachmentModal: document.getElementById('hwAttachmentModal'),
     attachmentModalTitle: document.getElementById('hwAttachmentModalTitle'),
@@ -77,6 +93,10 @@
     viewerType: 'GENERAL',
     scopedToWards: false
   };
+
+  function isParentReadOnlyView() {
+    return fromParentView || state.scopedToWards || state.viewerType === 'PARENT' || state.viewerType === 'STUDENT';
+  }
 
   function setStatus(text, isError) {
     if (!(el.status instanceof HTMLElement)) return;
@@ -115,8 +135,41 @@
     return `${(n / (1024 * 1024)).toFixed(1)} MB`;
   }
 
+  function normalizeBaseUrl(value) {
+    return String(value || '').replace(/\/+$/, '');
+  }
+
+  function resolveAttachmentUrl(raw) {
+    const v = String(raw || '').trim();
+    if (!v) return '';
+    if (/^(https?:)?\/\//i.test(v) || /^data:/i.test(v) || /^blob:/i.test(v)) return v;
+    const base = normalizeBaseUrl((window.GG_CONFIG && window.GG_CONFIG.API_ROOT) || '');
+    if (!base) return v;
+    if (v.startsWith('/')) return `${base}${v}`;
+    return `${base}/${v}`;
+  }
+
+  function dueToneClass(value) {
+    const t = String(value || '').trim();
+    if (!t) return 'is-normal';
+    const d = new Date(t);
+    if (Number.isNaN(d.getTime())) return 'is-normal';
+    const now = new Date();
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    const due = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+    if (due < today) return 'is-overdue';
+    if (due === today) return 'is-today';
+    const tomorrow = today + (24 * 60 * 60 * 1000);
+    if (due === tomorrow) return 'is-tomorrow';
+    return 'is-normal';
+  }
+
   function renderHeader(homework) {
     if (!(el.detailHead instanceof HTMLElement)) return;
+    if (isParentReadOnlyView()) {
+      el.detailHead.innerHTML = '';
+      return;
+    }
     el.detailHead.innerHTML =
       `<label><span>Title</span><input readonly value="${escapeHtml(homework.title || '-')}" /></label>` +
       `<label><span>Status</span><input readonly value="${escapeHtml(homework.status || '-')}" /></label>` +
@@ -124,6 +177,8 @@
       `<label><span>Course</span><input readonly value="${escapeHtml(homework.course_name || '-')}" /></label>` +
       `<label><span>Section</span><input readonly value="${escapeHtml(homework.section_name || '-')}" /></label>` +
       `<label><span>Subject</span><input readonly value="${escapeHtml(homework.subject_name || '-')}" /></label>` +
+      `<label><span>Primary Language</span><input readonly value="${escapeHtml(homework.content_language_code || 'en-IN')}" /></label>` +
+      `<label><span>Secondary Language</span><input readonly value="${escapeHtml(homework.secondary_language_code || '-')}" /></label>` +
       `<label><span>Academic Year</span><input readonly value="${escapeHtml(homework.academic_year_name || '-')}" /></label>` +
       `<label><span>Due At</span><input readonly value="${escapeHtml(fmtDate(homework.due_at))}" /></label>` +
       `<label><span>Assigned By</span><input readonly value="${escapeHtml(homework.assigned_by || '-')}" /></label>` +
@@ -135,6 +190,76 @@
       `<label class="full-width"><span>Description</span><textarea rows="3" readonly>${escapeHtml(homework.description || '-')}</textarea></label>`;
   }
 
+  function renderParentCard(homework, attachments) {
+    if (!(el.parentSummary instanceof HTMLElement) || !(el.parentAttachments instanceof HTMLElement)) return;
+    const subject = escapeHtml(homework.subject_name || '-');
+    const course = escapeHtml(homework.course_name || '-');
+    const section = escapeHtml(homework.section_name || '-');
+    const dueAt = escapeHtml(fmtDate(homework.due_at));
+    const assignedBy = escapeHtml(homework.assigned_by || '-');
+    const assignedAt = escapeHtml(fmtDate(homework.assigned_at));
+    const title = escapeHtml(homework.title || '-');
+    const description = escapeHtml(homework.description || '-');
+    const dueTone = dueToneClass(homework.due_at);
+
+    el.parentSummary.innerHTML =
+      '<div class="hwd-parent-hero">' +
+        '<div class="hwd-parent-title-row">' +
+          `<h2>${title}</h2>` +
+          `<span class="pill hwd-parent-due ${dueTone}">Due: ${dueAt}</span>` +
+        '</div>' +
+        `<p class="hwd-parent-subline"><strong>${subject}</strong> • ${course} • Section ${section}</p>` +
+        '<div class="hwd-parent-meta-grid">' +
+          `<div class="hwd-parent-meta-item"><span>Assigned By</span><strong>${assignedBy}</strong></div>` +
+          `<div class="hwd-parent-meta-item"><span>Assigned At</span><strong>${assignedAt}</strong></div>` +
+        '</div>' +
+      '</div>' +
+      '<div class="hwd-parent-section">' +
+        '<h3>Description</h3>' +
+        `<p class="hwd-parent-description">${description}</p>` +
+      '</div>';
+
+    const list = Array.isArray(attachments) ? attachments : [];
+    if (!list.length) {
+      el.parentAttachments.innerHTML = '<div class="hwd-parent-empty">No attachments for this homework.</div>';
+      return;
+    }
+    el.parentAttachments.innerHTML = list.map((x) => {
+      const fileName = escapeHtml(x.file_name || 'Attachment');
+      const fileType = escapeHtml(x.file_type || '-');
+      const addedOn = escapeHtml(fmtDate(x.created_at));
+      const size = escapeHtml(fmtSize(x.file_size_bytes));
+      const provider = escapeHtml(x.storage_provider || '-');
+      const rawUrl = String(x.file_url || x.file_key || '').trim();
+      const url = resolveAttachmentUrl(rawUrl);
+      const mime = String(x.mime_type || '').toLowerCase();
+      const lowerName = String(x.file_name || '').toLowerCase();
+      const isImage = mime.startsWith('image/') || /\.(png|jpe?g|webp|gif|svg)$/.test(lowerName);
+      const isPdf = mime.includes('pdf') || /\.pdf$/.test(lowerName);
+      const preview = url
+        ? (
+          isImage
+            ? `<div class="hwd-parent-preview"><img src="${escapeHtml(url)}" alt="${fileName}" loading="lazy" /></div>`
+            : `<div class="hwd-parent-preview hwd-parent-preview-generic">${isPdf ? 'PDF' : 'FILE'}</div>`
+        )
+        : '<div class="hwd-parent-preview hwd-parent-preview-generic">NO FILE</div>';
+      const openCta = url
+        ? `<a class="pill table-action hwd-parent-open" target="_blank" rel="noopener noreferrer" href="${escapeHtml(url)}">Open Attachment</a>`
+        : '<span class="pill readonly-dither">No File</span>';
+      return (
+        '<article class="hwd-parent-attachment-card">' +
+          preview +
+          `<h4>${fileName}</h4>` +
+          `<p><strong>Type:</strong> ${fileType}</p>` +
+          `<p><strong>Size:</strong> ${size}</p>` +
+          `<p><strong>Provider:</strong> ${provider}</p>` +
+          `<p><strong>Added:</strong> ${addedOn}</p>` +
+          `<div class="hwd-parent-attachment-actions">${openCta}</div>` +
+        '</article>'
+      );
+    }).join('');
+  }
+
   function renderAttachments(rows) {
     if (!(el.attachmentBody instanceof HTMLElement)) return;
     const list = Array.isArray(rows) ? rows : [];
@@ -143,7 +268,8 @@
       return;
     }
     el.attachmentBody.innerHTML = list.map((x) => {
-      const url = String(x.file_url || x.file_key || '').trim();
+      const rawUrl = String(x.file_url || x.file_key || '').trim();
+      const url = resolveAttachmentUrl(rawUrl);
       const open = url ? `<a class="pill table-action" target="_blank" rel="noopener noreferrer" href="${escapeHtml(url)}">Open</a>` : '-';
       return (
         '<tr>' +
@@ -160,6 +286,10 @@
 
   function renderSubmissions(rows) {
     if (!(el.submissionBody instanceof HTMLElement)) return;
+    if (isParentReadOnlyView()) {
+      el.submissionBody.innerHTML = '<tr><td colspan="7">Not shown in parent view.</td></tr>';
+      return;
+    }
     const list = Array.isArray(rows) ? rows : [];
     if (!list.length) {
       el.submissionBody.innerHTML = '<tr><td colspan="7">No submissions.</td></tr>';
@@ -181,6 +311,35 @@
     }).join('');
   }
 
+  function renderReadTracking(readSummary, rows) {
+    if (!(el.readBody instanceof HTMLElement) || !(el.readSummary instanceof HTMLElement) || !(el.readHeading instanceof HTMLElement)) return;
+    const summary = readSummary && typeof readSummary === 'object' ? readSummary : {};
+    const visible = Boolean(summary.readTrackingVisible);
+    const assigned = Number(summary.assignedStudents || 0);
+    const readCount = Number(summary.readCount || 0);
+    const unread = Number(summary.unreadCount || 0);
+    const rate = Number(summary.readRate || 0);
+
+    el.readHeading.classList.toggle('hidden', !visible);
+    el.readSummary.classList.toggle('hidden', !visible);
+    const readWrap = el.readBody.closest('.table-wrap');
+    if (readWrap) readWrap.classList.toggle('hidden', !visible);
+    if (!visible) return;
+
+    el.readSummary.textContent = `Read ${readCount}/${assigned} (${rate}%) • Unread ${unread}`;
+    const list = Array.isArray(rows) ? rows : [];
+    if (!list.length) {
+      el.readBody.innerHTML = '<tr><td colspan="2">No read entries yet.</td></tr>';
+      return;
+    }
+    el.readBody.innerHTML = list.map((x) => (
+      '<tr>' +
+        `<td>${escapeHtml(x.reader_label || '-')}</td>` +
+        `<td>${escapeHtml(fmtDate(x.read_at))}</td>` +
+      '</tr>'
+    )).join('');
+  }
+
   async function loadDetail() {
     if (!homeworkId) {
       setStatus('Missing homework id in URL.', true);
@@ -198,14 +357,34 @@
     state.institutionId = String((out.homework && out.homework.institution_id) || '').trim();
     renderHeader(out.homework || {});
     renderAttachments(out.attachments || []);
+    renderParentCard(out.homework || {}, out.attachments || []);
     renderSubmissions(out.submissions || []);
+    renderReadTracking(out.readSummary || {}, out.readLog || []);
+    const parentView = isParentReadOnlyView();
+    if (el.parentView instanceof HTMLElement) el.parentView.classList.toggle('hidden', !parentView);
+    if (el.detailHead instanceof HTMLElement) el.detailHead.classList.toggle('hidden', parentView);
+    if (el.status instanceof HTMLElement) el.status.classList.toggle('hidden', parentView);
+    if (el.attachmentOpenBtn instanceof HTMLElement) el.attachmentOpenBtn.classList.toggle('hidden', parentView);
+    if (el.submissionsHeading instanceof HTMLElement) el.submissionsHeading.classList.toggle('hidden', parentView);
+    const subWrap = el.submissionBody && el.submissionBody.closest('.table-wrap');
+    if (subWrap) subWrap.classList.toggle('hidden', parentView);
+    if (el.attachmentBody instanceof HTMLElement) {
+      const attachmentTableWrap = el.attachmentBody.closest('.table-wrap');
+      if (attachmentTableWrap) attachmentTableWrap.classList.toggle('hidden', parentView);
+    }
+    const attachmentHeading = document.getElementById('hwAttachmentsHeading');
+    if (attachmentHeading instanceof HTMLElement) attachmentHeading.classList.toggle('hidden', parentView);
+    if (el.readHeading instanceof HTMLElement) el.readHeading.classList.toggle('hidden', parentView);
+    if (el.readSummary instanceof HTMLElement) el.readSummary.classList.toggle('hidden', parentView);
+    const readWrap = el.readBody && el.readBody.closest('.table-wrap');
+    if (readWrap) readWrap.classList.toggle('hidden', parentView);
     if (el.submissionsHeading instanceof HTMLElement) {
       el.submissionsHeading.textContent = state.scopedToWards ? 'My Ward Submissions' : 'Submissions';
     }
     window.GGShell.applyReadOnlyState(el.attachmentOpenBtn, !state.canManage, READ_ONLY_REASON);
     window.GGShell.applyReadOnlyState(el.attachmentSaveBtn, !state.canManage, READ_ONLY_REASON);
-    if (state.scopedToWards) {
-      setStatus('Showing submissions for your linked ward(s).');
+    if (parentView) {
+      setStatus('Showing homework details for your ward.');
       return;
     }
     setStatus(state.canManage ? 'Ready.' : 'View-only access.');
@@ -258,7 +437,15 @@
   }
 
   function bind() {
-    if (el.backBtn) el.backBtn.addEventListener('click', () => { window.location.href = './homework.html'; });
+    if (el.backBtn) {
+      el.backBtn.addEventListener('click', () => {
+        if (fromParentView) {
+          window.location.href = './homework_parent.html';
+          return;
+        }
+        window.location.href = './manage_homework.html';
+      });
+    }
     if (el.attachmentOpenBtn) el.attachmentOpenBtn.addEventListener('click', openAttachmentModal);
     if (el.attachmentCloseBtn) el.attachmentCloseBtn.addEventListener('click', closeAttachmentModal);
     if (el.attachmentSaveBtn) el.attachmentSaveBtn.addEventListener('click', saveAttachment);

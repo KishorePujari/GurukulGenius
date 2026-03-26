@@ -10,6 +10,13 @@ Returns:
 - attendance statuses
 - attendance modes
 - relevant filters/lookups
+- institutions
+- campuses
+- courses
+- sections
+
+UI rule:
+- if one institution in accessible list, client auto-selects and hides institution selector
 
 ### GET /capability-status
 Returns:

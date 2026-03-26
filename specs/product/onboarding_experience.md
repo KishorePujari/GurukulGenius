@@ -48,7 +48,7 @@ Different users should see:
 
 Must include:
 - username/password / mobile login
-- institution selector (if needed)
+- institution selector (only when user has access to multiple institutions)
 - **“Try Demo” button**
 - “Contact Sales” CTA
 - Help/support option

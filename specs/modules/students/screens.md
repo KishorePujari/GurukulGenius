@@ -26,7 +26,7 @@ Columns:
 - active academic year
 
 Filters:
-- institution
+- institution (hidden when only one institution available)
 - campus
 - academic year
 - program/course
@@ -57,25 +57,28 @@ Views:
 ## Screen 2: Student Create / Admission Intake
 
 Purpose:
-Create student from direct admission or convert enquiry.
+Create student from direct admission or enquiry conversion.
 
 Access:
 - super admin
 - campus admin
-- admission operators (if such role exists)
+- admission operators (if configured)
 
 Sections:
-1. Basic profile
-2. Academic mapping
-3. Parent/guardian details 
-    - When we add parent or guardians we create users with therir mobile number and the default first time login password is need to configured at institute level configuration.
-    - the role would be PARENT
-4. Address
-5. Government IDs / sensitive details
-6. Health
-7. Documents
-8. Transport/hostel options
-9. Billing links
+1. basic profile
+2. academic mapping
+3. parent and guardian details (embedded)
+4. address
+5. government IDs / sensitive details
+6. health
+7. documents
+8. transport / hostel options
+9. billing links
+
+Field behavior:
+- field visibility/required/editability comes from effective policy
+- software default can be overridden by institution
+- institution can be overridden by board mapping
 
 Core fields:
 - admission number
@@ -109,13 +112,10 @@ Actions:
 Purpose:
 View full student record.
 
-Access:
-- role-dependent sections
-
 Sections:
 - profile summary
 - academic mapping
-- parent/guardian mapping
+- parent/guardian details
 - contact/address
 - health summary
 - behavior/discipline
@@ -138,120 +138,32 @@ Actions:
 Purpose:
 Update editable student details.
 
-Fields:
-- all permitted profile fields
-- protected fields gated by permission
-
 Rules:
+- all field editability must follow effective policy
 - sensitive field updates require audit
 - academic remapping requires valid references
 - some fields may be locked after admission confirmation
 
 ---
 
-## Screen 5: Parent / Guardian Mapping
+## Screen 5: Student Health Record
 
 Purpose:
-Manage related parent and guardian profiles.
-
-Access:
-- super admin
-- campus admin
-- principal (view mostly)
-- admission workflow
-
-Fields:
-- parent type (father/mother/guardian/other)
-- existing account link or create new
-- name
-- relationship
-- mobile
-- email
-- occupation
-- billing responsibility
-- emergency contact flag
-- pickup authorization flag
-
-Actions:
-- link existing
-- create new
-- set primary parent
-- set emergency contact
-- deactivate relationship
+Store and review health information.
 
 ---
 
-## Screen 6: Student Health Record
+## Screen 6: Student Behavior / Discipline / Achievement
 
 Purpose:
-Store and review health-related information.
-
-Fields:
-- blood group
-- allergies
-- chronic conditions
-- medication notes
-- immunization summary
-- emergency medical notes
-- physician/contact info if needed
-
-Access:
-- super admin
-- campus admin
-- principal
-- health officer / nurse role if available
-- limited view for teachers if permitted
-
-Rules:
-- sensitive access audited
-- role-limited visibility
+Track behavior notes, incidents, recognitions, and achievements.
 
 ---
 
-## Screen 7: Student Behavior / Discipline / Achievement
-
-Purpose:
-Track behavioral notes, incidents, recognitions, achievements.
-
-Fields:
-- category
-- date
-- note
-- severity
-- entered by
-- action taken
-- follow-up date
-- positive achievement type
-
-Access:
-- principal
-- campus admin
-- class teacher where permitted
-- counselor if applicable
-
----
-
-## Screen 8: Student Documents
+## Screen 7: Student Documents
 
 Purpose:
 Manage uploaded documents and verification status.
-
-Documents examples:
-- Aadhaar copy
-- birth certificate
-- transfer certificate
-- marksheets
-- caste/income certificate
-- passport photo
-- medical documents
-
-Fields:
-- document type
-- file
-- status
-- verified by
-- verified at
-- remarks
 
 Actions:
 - upload
@@ -262,73 +174,53 @@ Actions:
 
 ---
 
-## Screen 9: Promotion / Academic Transition
+## Screen 8: Promotion / Academic Transition
 
 Purpose:
 Promote students into next academic structure.
 
-Access:
-- super admin
-- campus admin
-- principal
-
-Functions:
-- bulk promotion
-- map to next academic year
-- change class/section/program
-- hold back / detain
-- generate promotion summary
-
 ---
 
-## Screen 10: Transfer / TC / Migration
+## Screen 9: Transfer / TC / Migration
 
 Purpose:
 Handle student movement out of current academic setup.
 
+---
+
+## Screen 10: Student Import / Bulk Upload
+
+Purpose:
+High-volume student creation via controlled import.
+
+---
+
+## Screen 11: Student Field Policy (Software Level)
+
+Purpose:
+Define global default visibility/required/editability/validation for student form fields across product.
+
 Access:
-- super admin
-- campus admin
-- principal
+- company roles only
 
-Functions:
-- transfer to another campus
-- internal movement
-- generate TC
-- capture leaving date
-- capture reason
-- OTP validation if enabled
-- record document handover
+Rules:
+- applies as baseline for all institutions
+- supports board-aware policy templates
+- audited changes
 
 ---
 
-## Screen 11: Student Import / Bulk Upload
+## Screen 12: Student Field Policy (Institution Level Override)
 
 Purpose:
-Bulk onboard students.
+Override software-level student field policy for one institution.
 
-Functions:
-- upload file
-- map columns
-- validate duplicates
-- preview errors
-- import valid rows
-- create/update parent mappings if allowed
+Access:
+- company roles
+- institution high-admin roles (as configured)
 
----
-
-## Screen 12: Student Dashboard / Summary
-
-Purpose:
-Quick metrics and counts.
-
-Widgets:
-- total active students
-- by campus
-- by class/program
-- admission trend
-- transfer out count
-- TC pending
-- documents pending verification
-- health alerts
-- low attendance / fee due linked indicators
+Rules:
+- selector behavior: if user has one institution, auto-select and hide institution picker
+- effective policy precedence remains software -> institution -> board
+- only override-enabled fields can be changed
+- audited changes

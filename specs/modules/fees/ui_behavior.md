@@ -24,3 +24,7 @@
 - failed payment states must be explicit
 - reminder status must be visible
 - read-only states must still allow history and receipt viewing where permitted
+
+## Institution Selector Rule
+- if accessible institution count = 1, auto-select institution and hide selector
+- if accessible institution count > 1, show selector

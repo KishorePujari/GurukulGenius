@@ -43,6 +43,9 @@
         align-items: center;
       }
       .controls { margin-top: 14px; }
+      .controls.scenario-row {
+        grid-template-columns: 1.2fr 1.2fr auto auto;
+      }
       input, select, button {
         height: 42px;
         border-radius: 12px;
@@ -99,9 +102,11 @@
       }
       @media (max-width: 900px) {
         .row { grid-template-columns: 1fr 1fr; }
+        .controls.scenario-row { grid-template-columns: 1fr 1fr; }
       }
       @media (max-width: 620px) {
         .row { grid-template-columns: 1fr; }
+        .controls.scenario-row { grid-template-columns: 1fr; }
       }
     </style>
   </head>
@@ -111,7 +116,13 @@
         <h1>Development Login Helper</h1>
         <p>Role-wise test users for local QA. This page is for development only.</p>
         <div class="hint">
-          Use alias (example: <code>teacher</code>) or pick role from list, then click <strong>Auto Fill</strong> or <strong>Login Now</strong>.
+          Use scenario quick-fill, alias (example: <code>teacher</code>), or role list; then click <strong>Auto Fill</strong> or <strong>Login Now</strong>.
+        </div>
+        <div class="controls row scenario-row">
+          <select id="scenarioSelect"></select>
+          <button id="applyScenarioBtn" type="button">Apply Scenario</button>
+          <button id="reseedBtn" type="button">How to Reset Data</button>
+          <span id="dataVersionPill" class="pill">-</span>
         </div>
         <div class="controls row">
           <input id="aliasInput" placeholder="Alias (teacher, parent, company_ceo...)" />
@@ -139,6 +150,7 @@
                 <th>Display Name</th>
                 <th>Mobile</th>
                 <th>Password</th>
+                <th>Scenarios</th>
               </tr>
             </thead>
             <tbody id="usersBody"></tbody>
@@ -149,4 +161,3 @@
     <script src="./dev_login.js"></script>
   </body>
 </html>
-

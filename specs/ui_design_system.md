@@ -258,6 +258,18 @@ Motion must communicate state and hierarchy.
 
 ## 8.3 Rules
 - motion must be subtle
+
+---
+
+# 9. Input Normalization Guardrails
+
+Global input normalization must never damage user-authored content.
+
+- `textarea` fields are formatting-sensitive by default.
+- Do not collapse multiline content into single-line text.
+- Preserve line breaks exactly (except safe newline normalization like CRLF -> LF).
+- Auto-title-case / whitespace compaction rules are allowed for targeted single-line inputs only.
+- Token helper tools (phonetic/transliteration) must perform token-scoped replacement, not full-field rewrite.
 - avoid long or flashy animations
 - prioritize responsiveness and clarity
 - important state changes may animate

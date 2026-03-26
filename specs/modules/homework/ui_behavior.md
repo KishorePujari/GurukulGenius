@@ -6,33 +6,108 @@
   - pending
   - submitted
   - evaluated
+- language badge is shown on manage/teacher feed where needed
+
+Institution selector behavior:
+- if accessible institution count = 1, auto-select and hide selector
+- if accessible institution count > 1, show selector
 
 ## Parent Feed
 - dedicated parent/student page (`/homework_parent`)
-- grouped by due date (day-wise)
-- latest due date groups first
-- each date group shows day priority tag:
-  - overdue -> Needs Attention
-  - today -> Today Priority
-  - tomorrow -> Tomorrow
-  - future -> Upcoming
-- no local ward dropdown; consumes top global ward/profile context
+- ward selection is handled globally in top header via shared ward switcher
+- on page, show only active ward summary (name/admission/class/section)
+- no page-level filters for parent/student
+- grouped by due date (day-wise) in immediate priority order:
+  - today
+  - tomorrow
+  - upcoming (nearest first)
+  - overdue
+- parent-friendly concise cards; no create/edit controls
 - open detail action on each card
+- does not show internal authoring controls/metadata not needed by parents
+- feed is not restricted to submitted-only; assigned published homework is shown
+
+## Role-aware Filtering on `/homework_parent`
+- For `COMPANY_CEO`, `COMPANY_ASSOCIATE`, `CHAIRMAN_FOUNDER`, `SUPER_ADMIN`:
+  - show campus, class, section, subject filters
+- For all other non-parent/student roles:
+  - hide campus selector and force active profile campus in background
+  - show class, section, subject filters
+
+---
+
+## Create/Edit Modal (`/manage_homework`)
+
+- primary editing experience is a modal from Manage Homework page
+- top core block: campus/course/section/subject/due datetime
+- `Due Date & Time` defaults to tomorrow for new homework
+- `Advanced Options` is collapsible with inline summary
+- `Language & Typing` is collapsible and sits above description
+- when script language is `en-IN`:
+  - hide `Secondary Language`
+  - hide `Input Mode`
+  - hide `Suggestion Helper`
+- action buttons:
+  - `Save Draft` (stores draft)
+  - `Publish` (stores published)
+  - `Close`
+- no separate status field in modal form
 
 ---
 
 ## Submission
 - simple upload UI
 - preview before submit
+- multilingual input support:
+  - native script mode (default)
+  - phonetic transliteration mode (optional helper)
+- transliteration suggestions:
+  - top suggestions below active input
+  - `Space` accepts primary suggestion
+  - arrow keys + Enter select alternatives
+  - click/selection must preserve all existing newlines in description textarea
+  - only current token is replaced; surrounding text must remain unchanged
+- submission mode segmented control:
+  - `File`
+  - `Text`
+  - `Both`
+- show late indicator before final submit when due time is crossed
+- show previous attempts with timestamp and status
+- disable submit controls when homework status is `CLOSED`/`ARCHIVED`
 
 ---
 
 ## Evaluation
 - quick grading UI
 - bulk grading support
+- sticky table header for large submission list
+- inline field-level validation for marks
+- unsaved changes warning before leaving page
+- optimistic row update with rollback on API failure
+- evaluator sees latest submission attempt first
 
 ---
 
 ## Mobile
 - swipe actions
 - quick submit
+- rely on device native keyboard for language typing by default
+- camera capture button for attachments
+- transliteration helper available as explicit toggle (default on for non-English script language)
+- submission form actions pinned at bottom for one-thumb usage
+- evaluation on mobile uses card stack instead of wide table
+
+---
+
+## Homework Editor Language UX
+
+- Show toolbar above title/description:
+  - `Script Language` dropdown
+  - `Secondary Language` dropdown
+  - `Typing Mode` toggle (`Native` / `Phonetic`)
+- Do not auto-convert existing native-script text when mode changes
+- Show non-blocking warning if selected language and script do not match expected script ratio
+- Preserve raw unicode exactly as typed
+- preserve multiline formatting in description (line breaks must survive suggestion selection and blur)
+- after suggestion selection, focus should return to same editor field and caret flow should continue naturally
+- suggestion selection must only update when user explicitly picks a suggestion

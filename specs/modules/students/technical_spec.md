@@ -1,13 +1,36 @@
 # Students Module — Technical Spec
 
 ## Backend surface
-- Route: `students.ts`
-- Related: attendance routes for student-linked attendance data
+
+Current routes:
+- `students.ts`
+  - list/lookups/upsert/archive/restore/sensitive
+
+Planned extensions:
+- field policy APIs (`software`, `institution`, `board`, `effective`)
+- promotion / transfer / TC APIs
+- import job APIs
+- behavior / documents / health scoped APIs
 
 ## Schema
-- Student normalized schema from `038` onwards.
-- Demo student seed support (`041`, `052`).
+
+Current schema baseline:
+- `038_student_management_schema.sql`
+- demo seed support (`041`, `052`)
+
+Planned schema:
+- field policy tables (software/institution/board/audit)
+- lifecycle/import job tables if not already present
 
 ## Security
-- Sensitive fields protected by masking + access logging conventions.
-- Tenant scope strict for all student list/detail requests.
+
+- sensitive fields masked + encrypted at rest
+- reason-based sensitive reads
+- sensitive access audit logging
+- strict tenant scope on every student query
+
+## UI behavior contracts
+
+- if only one institution is available, auto-select and hide institution selector
+- field rendering in create/edit must come from effective field policy
+- policy precedence: software -> institution -> board

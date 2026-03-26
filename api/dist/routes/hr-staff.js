@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { sendBadRequest, sendZodValidationError } from '../utils/http-errors.js';
 import { requireModuleAccess } from './_authz.js';
-import { resolveFeatureFlag, resolveTenantAccessFromToken } from '../services/tenant-access-service.js';
+import { resolveFeatureFlag, resolveScopedInstitution, resolveTenantAccessFromToken } from '../services/tenant-access-service.js';
 import { applyStaffLeaveRequest, getOwnLeaveSummary, getOwnStaffWorkflow, archiveStaffProfile, deactivateStaffExperience, deactivateStaffQualification, getStaffWorkflow, getStaffSensitiveDetails, getOwnStaffProfile, hr_staffServiceHealth, listInstitutionLeavePolicies, listMyActionTasks, listStaffLeaveRequests, listStaffWorkflowRequests, lookupIfscDetails, loadStaffValidationRules, reviewStaffLeaveRequest, reviewStaffWorkflowRequest, listStaffLookups, listStaffProfiles, restoreStaffProfile, saveStaffValidationRules, setStaffActive, upsertStaffAttendanceSettings, upsertStaffExperience, upsertInstitutionLeavePolicy, upsertStaffLeaveBalance, updateOwnStaffProfile, uploadOwnStaffWorkflowDocument, uploadOwnStaffPhoto, uploadStaffPhoto, upsertStaffQualification, upsertStaffProfile, updateMyTaskState } from '../services/hr-staff-service.js';
 export const hr_staffRouter = Router();
 hr_staffRouter.get('/', async (req, res) => {
@@ -310,13 +310,18 @@ function statusFromError(error) {
     return 400;
 }
 async function enforceCapability(input) {
-    const resolved = await resolveTenantAccessFromToken({
-        token: input.token,
-        targetInstitutionId: input.targetInstitutionId
-    });
+    const resolved = await resolveTenantAccessFromToken({ token: input.token });
     if (!resolved.ok)
         return resolved;
-    const institutionId = String(input.targetInstitutionId || resolved.access.tenantId || '').trim();
+    const scoped = await resolveScopedInstitution({
+        access: resolved.access,
+        requestedInstitutionId: input.targetInstitutionId,
+        allowCompanyOverride: true,
+        auditEventCode: 'HR_CAPABILITY_TENANT_SCOPE'
+    });
+    if (!scoped.ok)
+        return scoped;
+    const institutionId = String(scoped.institutionId || '').trim();
     if (!institutionId)
         return { ok: false, error: 'Institution context is required' };
     const flag = await resolveFeatureFlag({

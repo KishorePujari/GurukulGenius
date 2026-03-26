@@ -149,10 +149,7 @@ export async function academicsServiceHealth() {
     return { ok: true, module: 'academics-service' };
 }
 export async function listClassSections(input) {
-    const resolved = await resolveTenantAccessFromToken({
-        token: cleanText(input.token),
-        targetInstitutionId: cleanText(input.institutionId) || undefined
-    });
+    const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
     if (!resolved.ok)
         return { ok: false, error: resolved.error };
     if (!canView(resolved.access))
@@ -292,10 +289,7 @@ export async function listClassSections(input) {
     };
 }
 export async function upsertClassSection(input) {
-    const resolved = await resolveTenantAccessFromToken({
-        token: cleanText(input.token),
-        targetInstitutionId: cleanText(input.institutionId) || undefined
-    });
+    const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
     if (!resolved.ok)
         return { ok: false, error: resolved.error };
     if (!canManage(resolved.access))
@@ -362,10 +356,7 @@ export async function upsertClassSection(input) {
     return { ok: true, sectionId: String(inserted.rows[0].id || '') };
 }
 export async function listTeacherCandidates(input) {
-    const resolved = await resolveTenantAccessFromToken({
-        token: cleanText(input.token),
-        targetInstitutionId: cleanText(input.institutionId) || undefined
-    });
+    const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
     if (!resolved.ok)
         return { ok: false, error: resolved.error };
     if (!canView(resolved.access))
@@ -449,10 +440,7 @@ export async function listTeacherCandidates(input) {
     };
 }
 export async function getSectionAssignments(input) {
-    const resolved = await resolveTenantAccessFromToken({
-        token: cleanText(input.token),
-        targetInstitutionId: cleanText(input.institutionId) || undefined
-    });
+    const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
     if (!resolved.ok)
         return { ok: false, error: resolved.error };
     if (!canView(resolved.access))
@@ -576,10 +564,7 @@ export async function getSectionAssignments(input) {
     };
 }
 export async function upsertSectionAssignments(input) {
-    const resolved = await resolveTenantAccessFromToken({
-        token: cleanText(input.token),
-        targetInstitutionId: cleanText(input.institutionId) || undefined
-    });
+    const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
     if (!resolved.ok)
         return { ok: false, error: resolved.error };
     if (!canManage(resolved.access))
@@ -736,10 +721,7 @@ function canManageSoftwareRoles(access) {
     return access.isCompanyRole && canManage(access);
 }
 export async function getCourseSubjectMappings(input) {
-    const resolved = await resolveTenantAccessFromToken({
-        token: cleanText(input.token),
-        targetInstitutionId: cleanText(input.institutionId) || undefined
-    });
+    const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
     if (!resolved.ok)
         return { ok: false, error: resolved.error };
     if (!canView(resolved.access))
@@ -790,10 +772,7 @@ export async function getCourseSubjectMappings(input) {
     };
 }
 export async function upsertCourseSubjectMappings(input) {
-    const resolved = await resolveTenantAccessFromToken({
-        token: cleanText(input.token),
-        targetInstitutionId: cleanText(input.institutionId) || undefined
-    });
+    const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
     if (!resolved.ok)
         return { ok: false, error: resolved.error };
     if (!canManage(resolved.access))
@@ -868,10 +847,7 @@ function toPolicyMode(value) {
     return 'EVENT_BASED';
 }
 export async function getCourseAttendancePolicyMappings(input) {
-    const resolved = await resolveTenantAccessFromToken({
-        token: cleanText(input.token),
-        targetInstitutionId: cleanText(input.institutionId) || undefined
-    });
+    const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
     if (!resolved.ok)
         return { ok: false, error: resolved.error };
     if (!canView(resolved.access))
@@ -916,10 +892,7 @@ export async function getCourseAttendancePolicyMappings(input) {
     };
 }
 export async function upsertCourseAttendancePolicyMapping(input) {
-    const resolved = await resolveTenantAccessFromToken({
-        token: cleanText(input.token),
-        targetInstitutionId: cleanText(input.institutionId) || undefined
-    });
+    const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
     if (!resolved.ok)
         return { ok: false, error: resolved.error };
     if (!canManage(resolved.access))
@@ -972,10 +945,7 @@ export async function upsertCourseAttendancePolicyMapping(input) {
     return { ok: true, courseId, policyId: policyId || null };
 }
 export async function getSectionAttendancePolicyMappings(input) {
-    const resolved = await resolveTenantAccessFromToken({
-        token: cleanText(input.token),
-        targetInstitutionId: cleanText(input.institutionId) || undefined
-    });
+    const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
     if (!resolved.ok)
         return { ok: false, error: resolved.error };
     if (!canView(resolved.access))
@@ -1051,10 +1021,7 @@ export async function getSectionAttendancePolicyMappings(input) {
     };
 }
 export async function upsertSectionAttendancePolicyMapping(input) {
-    const resolved = await resolveTenantAccessFromToken({
-        token: cleanText(input.token),
-        targetInstitutionId: cleanText(input.institutionId) || undefined
-    });
+    const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
     if (!resolved.ok)
         return { ok: false, error: resolved.error };
     if (!canManage(resolved.access))
@@ -1203,10 +1170,7 @@ export async function upsertSoftwareSectionAssignmentRoles(input) {
     }
 }
 export async function listInstitutionSectionAssignmentRoles(input) {
-    const resolved = await resolveTenantAccessFromToken({
-        token: cleanText(input.token),
-        targetInstitutionId: cleanText(input.institutionId) || undefined
-    });
+    const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
     if (!resolved.ok)
         return { ok: false, error: resolved.error };
     if (!canView(resolved.access))
@@ -1225,10 +1189,7 @@ export async function listInstitutionSectionAssignmentRoles(input) {
     };
 }
 export async function upsertInstitutionSectionAssignmentRoles(input) {
-    const resolved = await resolveTenantAccessFromToken({
-        token: cleanText(input.token),
-        targetInstitutionId: cleanText(input.institutionId) || undefined
-    });
+    const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
     if (!resolved.ok)
         return { ok: false, error: resolved.error };
     if (!canManage(resolved.access))
@@ -1280,10 +1241,7 @@ export async function upsertInstitutionSectionAssignmentRoles(input) {
     }
 }
 export async function getSectionAssignmentComposer(input) {
-    const resolved = await resolveTenantAccessFromToken({
-        token: cleanText(input.token),
-        targetInstitutionId: cleanText(input.institutionId) || undefined
-    });
+    const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
     if (!resolved.ok)
         return { ok: false, error: resolved.error };
     if (!canView(resolved.access))
@@ -1395,10 +1353,7 @@ export async function getSectionAssignmentComposer(input) {
     };
 }
 export async function upsertSectionRoleAssignments(input) {
-    const resolved = await resolveTenantAccessFromToken({
-        token: cleanText(input.token),
-        targetInstitutionId: cleanText(input.institutionId) || undefined
-    });
+    const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
     if (!resolved.ok)
         return { ok: false, error: resolved.error };
     if (!canManage(resolved.access))

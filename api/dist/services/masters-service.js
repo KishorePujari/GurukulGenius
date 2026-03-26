@@ -60,10 +60,7 @@ function errorStatus(error) {
     return { ok: false, error };
 }
 export async function listMasterCatalog(input) {
-    const resolved = await resolveTenantAccessFromToken({
-        token: cleanText(input.token),
-        targetInstitutionId: isGlobalMasterType(input.type) ? undefined : cleanText(input.institutionId) || undefined
-    });
+    const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
     if (!resolved.ok)
         return errorStatus(resolved.error);
     if (!canView(resolved.access))
@@ -469,10 +466,7 @@ export async function listMasterCatalog(input) {
     };
 }
 export async function upsertMasterCatalog(input) {
-    const resolved = await resolveTenantAccessFromToken({
-        token: cleanText(input.token),
-        targetInstitutionId: isGlobalMasterType(input.type) ? undefined : cleanText(input.institutionId) || undefined
-    });
+    const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
     if (!resolved.ok)
         return errorStatus(resolved.error);
     if (!canManage(resolved.access))

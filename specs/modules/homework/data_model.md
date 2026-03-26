@@ -10,6 +10,8 @@
 - subject_id
 - title
 - description
+- content_language_code
+- secondary_language_code nullable
 - homework_type
 - difficulty_level
 - estimated_time_minutes
@@ -78,7 +80,7 @@
 
 - id
 - homework_id
-- user_id
+- account_id
 - read_at
 
 ---

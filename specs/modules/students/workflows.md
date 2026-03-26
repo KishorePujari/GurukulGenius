@@ -2,81 +2,93 @@
 
 ## Workflow 1: Direct Student Admission
 
-1. Authorized user opens student create screen
-2. Enters student profile
-3. Selects institution/campus/academic mapping
-4. Adds parent or guardian details
-5. Uploads required documents
-6. Saves record
-7. Parent account(s) auto-created or linked
-8. Student becomes active in system
-9. Audit log recorded
+1. authorized user opens student create screen
+2. system resolves effective field policy (software -> institution -> board)
+3. user enters student profile
+4. user selects institution/campus/academic mapping
+5. user adds parent/guardian details in the same flow
+6. user uploads required documents
+7. user saves/submits record
+8. parent account(s) auto-created or linked
+9. student becomes active
+10. audit log recorded
 
 ---
 
 ## Workflow 2: Enquiry to Admission Conversion
 
-1. User opens enquiry record from front office
-2. Converts enquiry to student admission
-3. Enquiry details prefill student admission form
-4. Parent details are created/linked
-5. Student profile generated
-6. Lifecycle history records source as enquiry conversion
+1. user opens enquiry record
+2. converts enquiry to student admission
+3. enquiry values prefill admission form
+4. parent details created/linked in same flow
+5. student profile generated
+6. lifecycle history records enquiry conversion source
 
 ---
 
-## Workflow 3: Parent/Guardian Linking
+## Workflow 3: Student Profile Update
 
-1. User opens parent/guardian mapping screen
-2. Selects existing account or creates new
-3. Marks relationship type
-4. Sets billing/emergency/pickup permissions
-5. Saves mapping
-6. Audit log recorded
-
----
-
-## Workflow 4: Student Profile Update
-
-1. Authorized user opens edit screen
-2. Updates permitted fields
-3. Protected field changes require audit
-4. Save applied
-5. Profile updated
-6. Change logged
+1. authorized user opens edit screen
+2. system resolves effective field policy
+3. updates permitted fields only
+4. protected field changes require audit
+5. save applied
+6. profile updated
+7. change logged
 
 ---
 
-## Workflow 5: Promotion
+## Workflow 4: Promotion
 
-1. User opens promotion screen
-2. Selects academic year transition
-3. Selects students or class
-4. Maps next class/section/program
-5. Reviews validation
-6. Executes promotion
-7. Student academic profile updated
-8. Promotion history recorded
-
----
-
-## Workflow 6: Transfer / TC
-
-1. Authorized user opens transfer/TC workflow
-2. Selects transfer type
-3. Captures reason and effective date
-4. Validates pending obligations if required
-5. Generates TC/migration output
-6. Updates student lifecycle status
-7. Records history and audit
+1. user opens promotion screen
+2. selects academic year transition
+3. selects students/class
+4. maps next class/section/program
+5. validates and executes
+6. student academic profile updated
+7. promotion history recorded
 
 ---
 
-## Workflow 7: Bulk Import
+## Workflow 5: Transfer / TC
 
-1. User uploads import file
-2. System validates columns and tenant scope
-3. Duplicate and invalid rows flagged
-4. User confirms valid rows
-5. Student records created
-6. Import log stored
+1. authorized user opens transfer/TC workflow
+2. selects transfer type
+3. captures reason and effective date
+4. validates pending obligations if required
+5. generates TC/migration output
+6. updates lifecycle status
+7. records history and audit
+
+---
+
+## Workflow 6: Bulk Import
+
+1. user uploads import file
+2. system validates columns + tenant scope + policy constraints
+3. duplicate/invalid rows flagged
+4. user confirms valid rows
+5. records created
+6. import job log stored
+
+---
+
+## Workflow 7: Configure Student Field Policy (Software Baseline)
+
+1. company role opens student field policy (software)
+2. updates field rules for one or more fields
+3. optionally updates board-aware baseline profile
+4. saves baseline policy
+5. changes are versioned and audited
+6. effective policy recalculation reflects in student create/edit screens
+
+---
+
+## Workflow 8: Configure Student Field Policy (Institution Override)
+
+1. authorized user opens institution override screen
+2. system auto-selects institution if only one institution is available
+3. user updates allowed override fields
+4. saves institution-level policy override
+5. changes are audited
+6. effective policy recalculation reflects in student create/edit screens for that institution

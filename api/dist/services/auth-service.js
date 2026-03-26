@@ -3,8 +3,22 @@ import { db } from '../db.js';
 import { env } from '../config.js';
 const COMPANY_ROLE_CODES = new Set(['COMPANY_CEO', 'COMPANY_ASSOCIATE']);
 const INSTITUTION_USER_ADMIN_ROLE_CODES = new Set(['CHAIRMAN_FOUNDER', 'SUPER_ADMIN', 'CAMPUS_ADMIN', 'PRINCIPAL']);
+const DEMO_EXCLUDED_ROLE_CODES = new Set(['COMPANY_CEO', 'COMPANY_ASSOCIATE']);
 function hashToken(token) {
     return crypto.createHash('sha256').update(token).digest('hex');
+}
+function parseDurationToIntervalLiteral(value, fallbackMinutes) {
+    const text = String(value || '').trim().toLowerCase();
+    const match = text.match(/^(\d+)\s*([mhd])$/);
+    if (!match)
+        return { count: fallbackMinutes, unit: 'minutes' };
+    const count = Math.max(1, Number(match[1] || 0));
+    const code = String(match[2] || 'm');
+    if (code === 'h')
+        return { count, unit: 'hours' };
+    if (code === 'd')
+        return { count, unit: 'days' };
+    return { count, unit: 'minutes' };
 }
 async function fetchProfiles(accountId) {
     const result = await db.query(`SELECT
@@ -75,6 +89,22 @@ async function resolveSession(token) {
         activeProfileId: result.rows[0].active_profile_id ? String(result.rows[0].active_profile_id) : null
     };
 }
+async function resolveSessionByRefreshToken(refreshToken) {
+    const result = await db.query(`SELECT id, account_id, active_profile_id
+     FROM auth_sessions
+     WHERE refresh_token_hash = $1
+       AND revoked_at IS NULL
+       AND COALESCE(refresh_expires_at, expires_at) > NOW()
+     ORDER BY created_at DESC
+     LIMIT 1`, [hashToken(refreshToken)]);
+    if (!result.rowCount)
+        return null;
+    return {
+        sessionId: String(result.rows[0].id),
+        accountId: String(result.rows[0].account_id),
+        activeProfileId: result.rows[0].active_profile_id ? String(result.rows[0].active_profile_id) : null
+    };
+}
 async function writeAudit(input) {
     await db.query(`INSERT INTO audit_logs
       (tenant_institution_id, actor_account_id, actor_profile_id, event_code, event_status, module_code, payload_json, created_at)
@@ -93,10 +123,150 @@ async function createSession(accountId, activeProfileId) {
     const refreshToken = crypto.randomBytes(24).toString('hex');
     const accessHash = hashToken(token);
     const refreshHash = hashToken(refreshToken);
-    await db.query(`INSERT INTO auth_sessions
-      (account_id, active_profile_id, access_token_hash, refresh_token_hash, expires_at, created_at)
-     VALUES ($1, $2, $3, $4, NOW() + INTERVAL '12 hours', NOW())`, [accountId, activeProfileId, accessHash, refreshHash]);
-    return { token, refreshToken };
+    const accessTtl = parseDurationToIntervalLiteral(env.ACCESS_TOKEN_TTL, 15);
+    const refreshDays = Math.max(1, Number(env.REFRESH_TOKEN_TTL_DAYS || 30));
+    const inserted = await db.query(`INSERT INTO auth_sessions
+      (account_id, active_profile_id, access_token_hash, refresh_token_hash, expires_at, refresh_expires_at, created_at)
+     VALUES ($1, $2, $3, $4, NOW() + ($5::INT * (CASE WHEN $6 = 'minutes' THEN INTERVAL '1 minute' WHEN $6 = 'hours' THEN INTERVAL '1 hour' ELSE INTERVAL '1 day' END)), NOW() + ($7::INT * INTERVAL '1 day'), NOW())
+     RETURNING id::text AS session_id`, [accountId, activeProfileId, accessHash, refreshHash, accessTtl.count, accessTtl.unit, refreshDays]);
+    return {
+        sessionId: String(inserted.rows[0]?.session_id || ''),
+        token,
+        refreshToken
+    };
+}
+async function issuePasswordResetToken(accountId) {
+    const resetToken = crypto.randomBytes(24).toString('hex');
+    const tokenHash = hashToken(resetToken);
+    await db.query(`INSERT INTO auth_password_reset_tokens
+      (account_id, token_hash, expires_at, created_at)
+     VALUES ($1::uuid, $2, NOW() + ($3::INT * INTERVAL '1 minute'), NOW())`, [accountId, tokenHash, env.OTP_TTL_MINUTES]);
+    return resetToken;
+}
+async function getAccountPasswordPolicy(accountId) {
+    const result = await db.query(`SELECT COALESCE(force_password_change, FALSE) AS force_password_change
+     FROM auth_accounts
+     WHERE id = $1::uuid
+     LIMIT 1`, [accountId]);
+    return {
+        requiresPasswordChange: Boolean(result.rows[0]?.force_password_change)
+    };
+}
+async function resolveDemoInstitutionId() {
+    if (!env.DEMO_MODE_ENABLED)
+        return null;
+    const result = await db.query(`SELECT id::text AS id
+     FROM institutions
+     WHERE UPPER(COALESCE(code, '')) = $1
+       AND is_active = TRUE
+     LIMIT 1`, [env.DEMO_INSTITUTION_CODE]);
+    if (!result.rowCount)
+        return null;
+    return String(result.rows[0]?.id || '');
+}
+export async function listDemoRoles() {
+    if (!env.DEMO_MODE_ENABLED)
+        return { ok: false, error: 'Demo mode is disabled' };
+    const institutionId = await resolveDemoInstitutionId();
+    if (!institutionId)
+        return { ok: false, error: 'Demo institution is not configured' };
+    const result = await db.query(`SELECT
+       r.role_code::text AS role_code,
+       COALESCE(NULLIF(r.role_name, ''), r.role_code)::text AS role_name,
+       COUNT(DISTINCT a.id)::int AS users_count
+     FROM roles r
+     JOIN auth_profile_roles apr
+       ON apr.role_id = r.id
+      AND apr.is_active = TRUE
+     JOIN auth_profiles p
+       ON p.id = apr.profile_id
+      AND p.is_active = TRUE
+      AND p.institution_id = $1::uuid
+     JOIN auth_accounts a
+       ON a.id = p.account_id
+      AND a.is_active = TRUE
+      AND a.is_locked = FALSE
+     WHERE r.is_active = TRUE
+       AND UPPER(r.role_code) <> ALL($2::text[])
+     GROUP BY r.role_code, r.role_name
+     ORDER BY r.role_code`, [institutionId, Array.from(DEMO_EXCLUDED_ROLE_CODES)]);
+    return {
+        ok: true,
+        institutionCode: env.DEMO_INSTITUTION_CODE,
+        roles: result.rows.map((row) => ({
+            roleCode: String(row.role_code || ''),
+            roleName: String(row.role_name || row.role_code || ''),
+            usersCount: Number(row.users_count || 0)
+        })).filter((row) => row.roleCode && row.usersCount > 0)
+    };
+}
+export async function startDemoSession(input) {
+    if (!env.DEMO_MODE_ENABLED)
+        return { ok: false, error: 'Demo mode is disabled' };
+    const roleCode = normalizeRoleCode(input.roleCode);
+    if (!roleCode)
+        return { ok: false, error: 'roleCode is required' };
+    if (DEMO_EXCLUDED_ROLE_CODES.has(roleCode)) {
+        return { ok: false, error: 'Selected role is not allowed in demo mode' };
+    }
+    const institutionId = await resolveDemoInstitutionId();
+    if (!institutionId)
+        return { ok: false, error: 'Demo institution is not configured' };
+    const result = await db.query(`SELECT
+       a.id::text AS account_id,
+       p.id::text AS profile_id,
+       p.display_name::text AS display_name,
+       r.role_code::text AS role_code,
+       COALESCE(NULLIF(r.role_name, ''), r.role_code)::text AS role_name
+     FROM roles r
+     JOIN auth_profile_roles apr
+       ON apr.role_id = r.id
+      AND apr.is_active = TRUE
+     JOIN auth_profiles p
+       ON p.id = apr.profile_id
+      AND p.is_active = TRUE
+      AND p.institution_id = $1::uuid
+     JOIN auth_accounts a
+       ON a.id = p.account_id
+      AND a.is_active = TRUE
+      AND a.is_locked = FALSE
+     WHERE r.is_active = TRUE
+       AND UPPER(r.role_code) = $2
+     ORDER BY apr.is_primary DESC, p.created_at ASC
+     LIMIT 1`, [institutionId, roleCode]);
+    if (!result.rowCount)
+        return { ok: false, error: `Demo account not available for role ${roleCode}` };
+    const accountId = String(result.rows[0]?.account_id || '');
+    const profileId = String(result.rows[0]?.profile_id || '');
+    const roleName = String(result.rows[0]?.role_name || roleCode);
+    const session = await createSession(accountId, profileId);
+    const profiles = await fetchProfiles(accountId);
+    const activeProfile = profiles.find((profile) => profile.profileId === profileId) || profiles[0];
+    if (!activeProfile)
+        return { ok: false, error: 'Demo account has no active profile' };
+    await writeAudit({
+        institutionId,
+        accountId,
+        profileId,
+        eventCode: 'AUTH_DEMO_LOGIN',
+        moduleCode: 'AUTH',
+        payload: {
+            roleCode,
+            roleName
+        }
+    });
+    return {
+        ok: true,
+        token: session.token,
+        refreshToken: session.refreshToken,
+        profiles,
+        activeProfile,
+        requiresPasswordChange: false,
+        isDemo: true,
+        demoRoleCode: roleCode,
+        demoRoleName: roleName,
+        demoInstitutionCode: env.DEMO_INSTITUTION_CODE
+    };
 }
 export async function loginWithPassword(input) {
     const mobile = String(input.mobile || '').trim();
@@ -108,6 +278,7 @@ export async function loginWithPassword(input) {
        is_active,
        is_locked,
        failed_attempts,
+       COALESCE(force_password_change, FALSE) AS force_password_change,
        COALESCE((password_hash = crypt($2, password_hash)), FALSE) AS pass_ok
      FROM auth_accounts
      WHERE mobile = $1`, [mobile, password]);
@@ -137,12 +308,25 @@ export async function loginWithPassword(input) {
         return { ok: false, error: 'No active profile mapped' };
     const activeProfile = profiles[0];
     const session = await createSession(accountId, activeProfile.profileId);
-    return { ok: true, otpRequired: false, ...session, profiles, activeProfile };
+    return {
+        ok: true,
+        otpRequired: false,
+        ...session,
+        profiles,
+        activeProfile,
+        requiresPasswordChange: Boolean(account.force_password_change)
+    };
 }
 export async function requestLoginOtp(input) {
     const mobile = String(input.mobile || '').trim();
     if (!mobile)
         return { ok: false, error: 'Mobile is required' };
+    const loginOptions = await getLoginOptions({ mobile });
+    if (!loginOptions.ok)
+        return { ok: false, error: loginOptions.error };
+    if (!loginOptions.otpEnabled) {
+        return { ok: false, error: String(loginOptions.reason || 'OTP Option is not enabled by your institution') };
+    }
     const accountResult = await db.query(`SELECT id, is_active, is_locked
      FROM auth_accounts
      WHERE mobile = $1`, [mobile]);
@@ -158,12 +342,142 @@ export async function requestLoginOtp(input) {
      VALUES ($1, 'LOGIN', crypt($2, gen_salt('bf')), NOW() + ($3::INT * INTERVAL '1 minute'), NOW())`, [accountId, '123456', env.OTP_TTL_MINUTES]);
     return { ok: true, hint: 'OTP sent. Use 123456 for demo.' };
 }
+export async function getLoginOptions(input) {
+    const mobile = String(input.mobile || '').trim();
+    if (!mobile)
+        return { ok: false, error: 'Mobile is required' };
+    const accountResult = await db.query(`SELECT id, is_active, is_locked
+     FROM auth_accounts
+     WHERE mobile = $1`, [mobile]);
+    if (!accountResult.rowCount)
+        return { ok: false, error: 'Account not found' };
+    const account = accountResult.rows[0];
+    const accountId = String(account.id);
+    if (!account.is_active)
+        return { ok: true, otpEnabled: false, reason: 'Account inactive.' };
+    if (account.is_locked)
+        return { ok: true, otpEnabled: false, reason: 'Account locked.' };
+    const profileRows = await db.query(`SELECT DISTINCT p.institution_id::text AS institution_id,
+            COALESCE(i.otp_login_enabled, TRUE) AS otp_login_enabled
+     FROM auth_profiles p
+     JOIN institutions i
+       ON i.id = p.institution_id
+      AND i.is_active = TRUE
+     WHERE p.account_id = $1::uuid
+       AND p.is_active = TRUE`, [accountId]);
+    if (!profileRows.rowCount) {
+        return { ok: true, otpEnabled: false, reason: 'No active institution profile mapped.' };
+    }
+    const institutions = profileRows.rows.map((row) => ({
+        institutionId: String(row.institution_id || '').trim(),
+        institutionOtpEnabled: Boolean(row.otp_login_enabled)
+    }));
+    const institutionIds = institutions.map((x) => x.institutionId).filter(Boolean);
+    const otpCapabilityCodes = ['AUTH_LOGIN_OTP', 'OTP_LOGIN', 'AUTH_OTP_LOGIN', 'LOGIN_OTP'];
+    const smsCapabilityCodes = ['SMS_INTEGRATION'];
+    const capabilityCodes = Array.from(new Set([...otpCapabilityCodes, ...smsCapabilityCodes]));
+    let hasCapabilityRows = false;
+    const productCapability = new Map();
+    const institutionCapability = new Map();
+    if (institutionIds.length) {
+        const capabilityResult = await db.query(`SELECT feature_code, scope_type, scope_ref_id::text AS scope_ref_id, is_enabled
+       FROM feature_flags
+       WHERE feature_code = ANY($1::text[])
+         AND (
+           (scope_type = 'PRODUCT' AND scope_ref_id IS NULL)
+           OR (scope_type = 'INSTITUTION' AND scope_ref_id = ANY($2::uuid[]))
+         )`, [capabilityCodes, institutionIds]);
+        hasCapabilityRows = capabilityResult.rowCount > 0;
+        capabilityResult.rows.forEach((row) => {
+            const featureCode = String(row.feature_code || '').trim().toUpperCase();
+            const scopeType = String(row.scope_type || '').trim().toUpperCase();
+            const enabled = Boolean(row.is_enabled);
+            if (!featureCode)
+                return;
+            if (scopeType === 'PRODUCT') {
+                productCapability.set(featureCode, enabled);
+                return;
+            }
+            if (scopeType === 'INSTITUTION') {
+                const institutionId = String(row.scope_ref_id || '').trim();
+                if (!institutionId)
+                    return;
+                const bucket = institutionCapability.get(institutionId) || new Map();
+                bucket.set(featureCode, enabled);
+                institutionCapability.set(institutionId, bucket);
+            }
+        });
+    }
+    const resolveFeatureForInstitution = (institutionId, featureCodes) => {
+        const candidates = featureCodes
+            .map((x) => String(x || '').trim().toUpperCase())
+            .filter(Boolean);
+        if (!candidates.length)
+            return true;
+        const institutionRows = institutionCapability.get(institutionId);
+        if (institutionRows && institutionRows.size) {
+            let seen = false;
+            for (const code of candidates) {
+                if (institutionRows.has(code)) {
+                    seen = true;
+                    if (Boolean(institutionRows.get(code)))
+                        return true;
+                }
+            }
+            if (seen)
+                return false;
+        }
+        if (productCapability.size) {
+            let seen = false;
+            for (const code of candidates) {
+                if (productCapability.has(code)) {
+                    seen = true;
+                    if (Boolean(productCapability.get(code)))
+                        return true;
+                }
+            }
+            if (seen)
+                return false;
+        }
+        return true;
+    };
+    const otpCapabilityEnabledForInstitution = (institutionId) => {
+        if (!hasCapabilityRows)
+            return true;
+        return resolveFeatureForInstitution(institutionId, otpCapabilityCodes);
+    };
+    const smsCapabilityEnabledForInstitution = (institutionId) => {
+        if (!hasCapabilityRows)
+            return true;
+        return resolveFeatureForInstitution(institutionId, smsCapabilityCodes);
+    };
+    const featureEnabledForInstitution = (institutionId) => otpCapabilityEnabledForInstitution(institutionId) && smsCapabilityEnabledForInstitution(institutionId);
+    const otpEnabled = institutions.some((row) => row.institutionOtpEnabled && featureEnabledForInstitution(row.institutionId));
+    if (otpEnabled)
+        return { ok: true, otpEnabled: true, reason: '' };
+    const institutionDisabled = institutions.every((row) => !row.institutionOtpEnabled);
+    if (institutionDisabled) {
+        return { ok: true, otpEnabled: false, reason: 'OTP Option is not enabled by your institution' };
+    }
+    if (hasCapabilityRows) {
+        const anyOtpCapabilityEnabled = institutions.some((row) => otpCapabilityEnabledForInstitution(row.institutionId));
+        const anySmsCapabilityEnabled = institutions.some((row) => smsCapabilityEnabledForInstitution(row.institutionId));
+        if (!anySmsCapabilityEnabled) {
+            return { ok: true, otpEnabled: false, reason: 'OTP via SMS is disabled by your institution' };
+        }
+        if (!anyOtpCapabilityEnabled) {
+            return { ok: true, otpEnabled: false, reason: 'OTP Option is not enabled by your institution' };
+        }
+        return { ok: true, otpEnabled: false, reason: 'OTP Option is not enabled by your institution' };
+    }
+    return { ok: true, otpEnabled: false, reason: 'OTP Option is not enabled by your institution' };
+}
 export async function verifyLoginOtp(input) {
     const mobile = String(input.mobile || '').trim();
     const otp = String(input.otp || '').trim();
     if (!mobile || !otp)
         return { ok: false, error: 'Mobile and OTP are required' };
-    const accountResult = await db.query(`SELECT id, is_active, is_locked
+    const accountResult = await db.query(`SELECT id, is_active, is_locked, COALESCE(force_password_change, FALSE) AS force_password_change
      FROM auth_accounts
      WHERE mobile = $1`, [mobile]);
     if (!accountResult.rowCount)
@@ -190,7 +504,465 @@ export async function verifyLoginOtp(input) {
         return { ok: false, error: 'No active profile mapped' };
     const activeProfile = profiles[0];
     const session = await createSession(accountId, activeProfile.profileId);
-    return { ok: true, ...session, profiles, activeProfile };
+    return {
+        ok: true,
+        ...session,
+        profiles,
+        activeProfile,
+        requiresPasswordChange: Boolean(account.force_password_change)
+    };
+}
+export async function refreshSession(input) {
+    const refreshToken = String(input.refreshToken || '').trim();
+    if (!refreshToken)
+        return { ok: false, error: 'Refresh token is required' };
+    const existing = await resolveSessionByRefreshToken(refreshToken);
+    if (!existing)
+        return { ok: false, error: 'Refresh session expired' };
+    const profiles = await fetchProfiles(existing.accountId);
+    if (!profiles.length)
+        return { ok: false, error: 'No active profile mapped' };
+    const activeProfile = profiles.find((p) => p.profileId === existing.activeProfileId) || profiles[0];
+    const nextSession = await createSession(existing.accountId, activeProfile.profileId);
+    const accountPolicy = await getAccountPasswordPolicy(existing.accountId);
+    await db.query(`UPDATE auth_sessions
+     SET revoked_at = NOW()
+     WHERE id = $1::uuid
+       AND revoked_at IS NULL`, [existing.sessionId]);
+    await writeAudit({
+        institutionId: activeProfile.tenantId,
+        accountId: existing.accountId,
+        profileId: activeProfile.profileId,
+        eventCode: 'AUTH_SESSION_REFRESH',
+        payload: {
+            previousSessionId: existing.sessionId,
+            sessionId: nextSession.sessionId
+        }
+    });
+    return {
+        ok: true,
+        token: nextSession.token,
+        refreshToken: nextSession.refreshToken,
+        profiles,
+        activeProfile,
+        accountId: existing.accountId,
+        requiresPasswordChange: accountPolicy.requiresPasswordChange
+    };
+}
+export async function logoutSession(input) {
+    const token = String(input.token || '').trim();
+    if (!token)
+        return { ok: false, error: 'Token is required' };
+    const session = await resolveSession(token);
+    if (!session)
+        return { ok: false, error: 'Session expired' };
+    await db.query(`UPDATE auth_sessions
+     SET revoked_at = NOW()
+     WHERE access_token_hash = $1
+       AND revoked_at IS NULL`, [hashToken(token)]);
+    const profiles = await fetchProfiles(session.accountId);
+    const active = profiles.find((p) => p.profileId === session.activeProfileId) || profiles[0] || null;
+    await writeAudit({
+        institutionId: active?.tenantId || null,
+        accountId: session.accountId,
+        profileId: active?.profileId || null,
+        eventCode: 'AUTH_LOGOUT',
+        payload: {
+            sessionId: session.sessionId
+        }
+    });
+    return { ok: true };
+}
+export async function requestPasswordReset(input) {
+    const mobile = String(input.mobile || '').trim();
+    if (!mobile)
+        return { ok: false, error: 'Mobile is required' };
+    const accountResult = await db.query(`SELECT id, is_active, is_locked
+     FROM auth_accounts
+     WHERE mobile = $1`, [mobile]);
+    if (!accountResult.rowCount)
+        return { ok: false, error: 'Account not found' };
+    const account = accountResult.rows[0];
+    if (!account.is_active)
+        return { ok: false, error: 'Account inactive' };
+    if (account.is_locked)
+        return { ok: false, error: 'Account locked' };
+    const resetToken = await issuePasswordResetToken(String(account.id));
+    if (env.AUTH_DEBUG_HINTS) {
+        return { ok: true, hint: `Password reset token generated. Use ${resetToken} for demo.` };
+    }
+    return { ok: true, hint: 'If account exists, reset instructions were sent.' };
+}
+export async function requestPasswordResetWithRecovery(input) {
+    const mobile = String(input.mobile || '').trim();
+    const institutionCode = String(input.institutionCode || '').trim().toUpperCase();
+    const identityType = String(input.identityType || '').trim().toUpperCase();
+    const identityValue = String(input.identityValue || '').trim();
+    const dateOfBirth = String(input.dateOfBirth || '').trim();
+    if (!mobile || !identityType || !identityValue || !dateOfBirth) {
+        return { ok: false, error: 'Mobile, identity and date of birth are required' };
+    }
+    if (!/^\d{10,15}$/.test(mobile))
+        return { ok: false, error: 'Valid mobile is required' };
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dateOfBirth))
+        return { ok: false, error: 'Valid dateOfBirth (YYYY-MM-DD) is required' };
+    if (identityType !== 'STUDENT_ADMISSION' && identityType !== 'STAFF_EMPLOYEE') {
+        return { ok: false, error: 'Invalid identityType' };
+    }
+    const accountResult = await db.query(`SELECT id, is_active, is_locked
+     FROM auth_accounts
+     WHERE mobile = $1`, [mobile]);
+    if (!accountResult.rowCount)
+        return { ok: false, error: 'Recovery verification failed' };
+    const account = accountResult.rows[0];
+    const accountId = String(account.id || '');
+    if (!account.is_active)
+        return { ok: false, error: 'Account inactive' };
+    if (account.is_locked)
+        return { ok: false, error: 'Account locked' };
+    const institutionRows = institutionCode
+        ? await db.query(`SELECT p.institution_id::text AS institution_id
+       FROM auth_profiles p
+       JOIN institutions i ON i.id = p.institution_id
+       WHERE p.account_id = $1::uuid
+         AND p.is_active = TRUE
+         AND i.is_active = TRUE
+         AND UPPER(COALESCE(i.code, '')) = $2
+       GROUP BY p.institution_id`, [accountId, institutionCode])
+        : await db.query(`SELECT p.institution_id::text AS institution_id
+       FROM auth_profiles p
+       JOIN institutions i ON i.id = p.institution_id
+       WHERE p.account_id = $1::uuid
+         AND p.is_active = TRUE
+         AND i.is_active = TRUE
+       GROUP BY p.institution_id`, [accountId]);
+    if (!institutionRows.rowCount)
+        return { ok: false, error: 'Recovery verification failed' };
+    const verifiedInstitutions = [];
+    for (const row of institutionRows.rows) {
+        const institutionId = String(row.institution_id || '');
+        if (!institutionId)
+            continue;
+        if (identityType === 'STUDENT_ADMISSION') {
+            const check = await db.query(`SELECT 1
+         FROM students s
+         LEFT JOIN student_parents sp
+           ON sp.student_id = s.id
+         WHERE s.institution_id = $1::uuid
+           AND UPPER(COALESCE(s.admission_number, '')) = UPPER($2)
+           AND s.date_of_birth = $3::date
+           AND (
+             COALESCE(s.student_mobile, '') = $4
+             OR COALESCE(sp.mobile_number, '') = $4
+           )
+         LIMIT 1`, [institutionId, identityValue, dateOfBirth, mobile]);
+            if (check.rowCount > 0)
+                verifiedInstitutions.push(institutionId);
+            continue;
+        }
+        const check = await db.query(`SELECT 1
+       FROM staff st
+       LEFT JOIN staff_contacts sc
+         ON sc.staff_id = st.id
+       WHERE st.institution_id = $1::uuid
+         AND UPPER(COALESCE(st.employee_code, '')) = UPPER($2)
+         AND st.date_of_birth = $3::date
+         AND (
+           COALESCE(sc.mobile_primary, '') = $4
+           OR COALESCE(sc.mobile_alternate, '') = $4
+         )
+       LIMIT 1`, [institutionId, identityValue, dateOfBirth, mobile]);
+        if (check.rowCount > 0)
+            verifiedInstitutions.push(institutionId);
+    }
+    if (!verifiedInstitutions.length)
+        return { ok: false, error: 'Recovery verification failed' };
+    if (verifiedInstitutions.length > 1) {
+        return { ok: false, error: 'Multiple institutions matched this account. Contact your institution admin.' };
+    }
+    const resetToken = await issuePasswordResetToken(accountId);
+    return {
+        ok: true,
+        hint: 'Recovery verified. You can now set a new password.',
+        resetToken
+    };
+}
+async function resolveInstitutionByCode(institutionCode) {
+    const result = await db.query(`SELECT id::text AS id
+     FROM institutions
+     WHERE UPPER(COALESCE(code, '')) = $1
+       AND is_active = TRUE
+     LIMIT 1`, [String(institutionCode || '').trim().toUpperCase()]);
+    if (!result.rowCount)
+        return null;
+    return String(result.rows[0]?.id || '');
+}
+async function resolveAccountByMobileInInstitution(input) {
+    const result = await db.query(`SELECT a.id::text AS account_id
+     FROM auth_accounts a
+     JOIN auth_profiles p
+       ON p.account_id = a.id
+      AND p.institution_id = $2::uuid
+      AND p.is_active = TRUE
+     WHERE a.mobile = $1
+       AND a.is_active = TRUE
+     LIMIT 1`, [String(input.mobile || '').trim(), String(input.institutionId || '').trim()]);
+    if (!result.rowCount)
+        return null;
+    return String(result.rows[0]?.account_id || '');
+}
+export async function requestPasswordResetAdminApproval(input) {
+    const mobile = String(input.mobile || '').trim();
+    const institutionCode = String(input.institutionCode || '').trim().toUpperCase();
+    const identityType = String(input.identityType || '').trim().toUpperCase();
+    const identityValue = String(input.identityValue || '').trim();
+    const dateOfBirth = String(input.dateOfBirth || '').trim();
+    const reason = String(input.reason || '').trim();
+    if (!mobile)
+        return { ok: false, error: 'Mobile is required' };
+    if (!/^\d{10,15}$/.test(mobile))
+        return { ok: false, error: 'Valid mobile is required' };
+    if (identityType && identityType !== 'STUDENT_ADMISSION' && identityType !== 'STAFF_EMPLOYEE') {
+        return { ok: false, error: 'Invalid identityType' };
+    }
+    if (dateOfBirth && !/^\d{4}-\d{2}-\d{2}$/.test(dateOfBirth)) {
+        return { ok: false, error: 'Valid dateOfBirth (YYYY-MM-DD) is required' };
+    }
+    let institutionId = '';
+    if (institutionCode) {
+        const resolved = await resolveInstitutionByCode(institutionCode);
+        if (!resolved)
+            return { ok: false, error: 'Invalid institution code' };
+        institutionId = resolved;
+    }
+    else {
+        const scope = await db.query(`SELECT p.institution_id::text AS institution_id
+       FROM auth_accounts a
+       JOIN auth_profiles p
+         ON p.account_id = a.id
+        AND p.is_active = TRUE
+       JOIN institutions i
+         ON i.id = p.institution_id
+        AND i.is_active = TRUE
+       WHERE a.mobile = $1
+         AND a.is_active = TRUE
+       GROUP BY p.institution_id`, [mobile]);
+        if (!scope.rowCount)
+            return { ok: false, error: 'No active institution mapping found for this mobile' };
+        if (scope.rowCount > 1)
+            return { ok: false, error: 'Multiple institutions found. Contact your institution admin.' };
+        institutionId = String(scope.rows[0]?.institution_id || '');
+    }
+    const accountId = await resolveAccountByMobileInInstitution({ mobile, institutionId });
+    const inserted = await db.query(`INSERT INTO auth_password_reset_approval_requests
+      (institution_id, account_id, mobile, identity_type, identity_value, date_of_birth, request_reason, status, requested_payload_json, requested_at, created_at, updated_at)
+     VALUES
+      ($1::uuid, NULLIF($2, '')::uuid, $3, NULLIF($4, ''), NULLIF($5, ''), NULLIF($6, '')::date, NULLIF($7, ''), 'PENDING', $8::jsonb, NOW(), NOW(), NOW())
+     RETURNING id::text AS request_id`, [
+        institutionId,
+        accountId || '',
+        mobile,
+        identityType,
+        identityValue,
+        dateOfBirth,
+        reason,
+        JSON.stringify({
+            institutionCode,
+            identityType: identityType || null,
+            identityValue: identityValue || null,
+            dateOfBirth: dateOfBirth || null
+        })
+    ]);
+    const requestId = String(inserted.rows[0]?.request_id || '');
+    return {
+        ok: true,
+        requestId,
+        hint: `Approval request submitted. Request ID: ${requestId}`
+    };
+}
+export async function listPasswordResetApprovalRequests(input) {
+    const resolved = await resolveUserManagementInstitution({
+        token: input.token,
+        institutionId: input.institutionId,
+        requireManage: true
+    });
+    if (!resolved.ok)
+        return resolved;
+    const page = Math.max(1, Number(input.page || 1));
+    const pageSize = Math.min(100, Math.max(1, Number(input.pageSize || 20)));
+    const offset = (page - 1) * pageSize;
+    const status = String(input.status || '').trim().toUpperCase();
+    const validStatus = status === 'PENDING' || status === 'APPROVED' || status === 'REJECTED' ? status : '';
+    const where = validStatus
+        ? `WHERE institution_id = $1::uuid AND status = $2`
+        : `WHERE institution_id = $1::uuid`;
+    const params = validStatus
+        ? [resolved.institutionId, validStatus]
+        : [resolved.institutionId];
+    const countSql = `SELECT COUNT(*)::int AS total FROM auth_password_reset_approval_requests ${where}`;
+    const totalResult = await db.query(countSql, params);
+    const total = Number(totalResult.rows[0]?.total || 0);
+    const dataParams = [...params, pageSize, offset];
+    const result = await db.query(`SELECT
+       id::text AS request_id,
+       mobile,
+       status,
+       identity_type,
+       identity_value,
+       date_of_birth::text AS date_of_birth,
+       request_reason,
+       requested_at::text AS requested_at,
+       reviewed_at::text AS reviewed_at,
+       reviewed_by_account_id::text AS reviewed_by_account_id
+     FROM auth_password_reset_approval_requests
+     ${where}
+     ORDER BY requested_at DESC
+     LIMIT $${dataParams.length - 1}
+     OFFSET $${dataParams.length}`, dataParams);
+    return {
+        ok: true,
+        institutionId: resolved.institutionId,
+        page,
+        pageSize,
+        total,
+        requests: result.rows.map((row) => {
+            const identityValue = String(row.identity_value || '').trim();
+            const masked = identityValue
+                ? `${'*'.repeat(Math.max(0, identityValue.length - 4))}${identityValue.slice(-4)}`
+                : null;
+            return {
+                requestId: String(row.request_id || ''),
+                mobile: String(row.mobile || ''),
+                status: String(row.status || ''),
+                identityType: row.identity_type ? String(row.identity_type) : null,
+                identityValueMasked: masked,
+                dateOfBirth: row.date_of_birth ? String(row.date_of_birth) : null,
+                requestReason: row.request_reason ? String(row.request_reason) : null,
+                requestedAt: String(row.requested_at || ''),
+                reviewedAt: row.reviewed_at ? String(row.reviewed_at) : null,
+                reviewedByAccountId: row.reviewed_by_account_id ? String(row.reviewed_by_account_id) : null
+            };
+        })
+    };
+}
+export async function reviewPasswordResetApprovalRequest(input) {
+    const requestId = String(input.requestId || '').trim();
+    const decision = String(input.decision || '').trim().toUpperCase();
+    const reviewNotes = String(input.reviewNotes || '').trim();
+    if (!requestId)
+        return { ok: false, error: 'requestId is required' };
+    if (decision !== 'APPROVE' && decision !== 'REJECT')
+        return { ok: false, error: 'Invalid decision' };
+    const requestResult = await db.query(`SELECT
+       id::text AS request_id,
+       institution_id::text AS institution_id,
+       account_id::text AS account_id,
+       mobile,
+       status
+     FROM auth_password_reset_approval_requests
+     WHERE id = $1::uuid
+     LIMIT 1`, [requestId]);
+    if (!requestResult.rowCount)
+        return { ok: false, error: 'Request not found' };
+    const requestRow = requestResult.rows[0];
+    if (String(requestRow.status || '') !== 'PENDING')
+        return { ok: false, error: 'Request already reviewed' };
+    const resolved = await resolveUserManagementInstitution({
+        token: input.token,
+        institutionId: String(requestRow.institution_id || ''),
+        requireManage: true
+    });
+    if (!resolved.ok)
+        return resolved;
+    if (decision === 'REJECT') {
+        await db.query(`UPDATE auth_password_reset_approval_requests
+       SET status = 'REJECTED',
+           review_notes = NULLIF($2, ''),
+           reviewed_at = NOW(),
+           reviewed_by_account_id = $3::uuid,
+           updated_at = NOW()
+       WHERE id = $1::uuid`, [requestId, reviewNotes, resolved.access.accountId]);
+        return { ok: true, hint: 'Password reset request rejected.' };
+    }
+    let accountId = String(requestRow.account_id || '').trim();
+    if (!accountId) {
+        const resolvedAccount = await resolveAccountByMobileInInstitution({
+            mobile: String(requestRow.mobile || ''),
+            institutionId: String(requestRow.institution_id || '')
+        });
+        if (!resolvedAccount)
+            return { ok: false, error: 'Unable to resolve account for this request' };
+        accountId = resolvedAccount;
+    }
+    const resetToken = await issuePasswordResetToken(accountId);
+    await db.query(`UPDATE auth_password_reset_approval_requests
+     SET status = 'APPROVED',
+         account_id = $2::uuid,
+         review_notes = NULLIF($3, ''),
+         reviewed_at = NOW(),
+         reviewed_by_account_id = $4::uuid,
+         updated_at = NOW()
+     WHERE id = $1::uuid`, [requestId, accountId, reviewNotes, resolved.access.accountId]);
+    await writeAudit({
+        institutionId: String(requestRow.institution_id || ''),
+        accountId: resolved.access.accountId,
+        profileId: resolved.access.profileId,
+        eventCode: 'AUTH_PASSWORD_RESET_APPROVAL_APPROVED',
+        moduleCode: 'AUTH',
+        payload: {
+            requestId,
+            targetAccountId: accountId
+        }
+    });
+    if (env.AUTH_DEBUG_HINTS) {
+        return { ok: true, hint: `Approved. Reset token: ${resetToken}` };
+    }
+    return { ok: true, hint: 'Approved. Reset instructions sent to user.' };
+}
+export async function confirmPasswordReset(input) {
+    const mobile = String(input.mobile || '').trim();
+    const resetToken = String(input.resetToken || '').trim();
+    const newPassword = String(input.newPassword || '').trim();
+    if (!mobile || !resetToken || !newPassword)
+        return { ok: false, error: 'Mobile, resetToken and newPassword are required' };
+    if (newPassword.length < 6)
+        return { ok: false, error: 'New password must be at least 6 characters' };
+    const tokenHash = hashToken(resetToken);
+    const row = await db.query(`SELECT pr.id::text AS reset_id, a.id::text AS account_id
+     FROM auth_password_reset_tokens pr
+     JOIN auth_accounts a
+       ON a.id = pr.account_id
+      AND a.mobile = $1
+      AND a.is_active = TRUE
+     WHERE pr.token_hash = $2
+       AND pr.used_at IS NULL
+       AND pr.expires_at > NOW()
+     ORDER BY pr.created_at DESC
+     LIMIT 1`, [mobile, tokenHash]);
+    if (!row.rowCount)
+        return { ok: false, error: 'Invalid or expired reset token' };
+    const resetId = String(row.rows[0].reset_id || '');
+    const accountId = String(row.rows[0].account_id || '');
+    await db.query(`UPDATE auth_accounts
+     SET password_hash = crypt($2, gen_salt('bf')),
+         force_password_change = TRUE,
+         force_password_change_set_at = NOW(),
+         force_password_change_reason = 'FORGOT_PASSWORD_RESET',
+         password_state = 'RESET_REQUIRED',
+         password_changed_at = NULL,
+         failed_attempts = 0,
+         is_locked = FALSE,
+         updated_at = NOW()
+     WHERE id = $1::uuid`, [accountId, newPassword]);
+    await db.query(`UPDATE auth_password_reset_tokens SET used_at = NOW() WHERE id = $1::uuid`, [resetId]);
+    await writeAudit({
+        institutionId: null,
+        accountId,
+        profileId: null,
+        eventCode: 'AUTH_PASSWORD_RESET',
+        payload: { resetId }
+    });
+    return { ok: true };
 }
 export async function selectActiveProfile(input) {
     const token = String(input.token || '').trim();
@@ -232,11 +1004,13 @@ export async function getAuthContext(input) {
         return { ok: false, error: 'Session expired' };
     const profiles = await fetchProfiles(session.accountId);
     const activeProfile = profiles.find((p) => p.profileId === session.activeProfileId) || profiles[0] || null;
+    const accountPolicy = await getAccountPasswordPolicy(session.accountId);
     return {
         ok: true,
         accountId: session.accountId,
         activeProfile,
-        profiles
+        profiles,
+        requiresPasswordChange: accountPolicy.requiresPasswordChange
     };
 }
 export async function changePassword(input) {
@@ -262,6 +1036,11 @@ export async function changePassword(input) {
     }
     await db.query(`UPDATE auth_accounts
      SET password_hash = crypt($2, gen_salt('bf')),
+         force_password_change = FALSE,
+         force_password_change_set_at = NULL,
+         force_password_change_reason = NULL,
+         password_state = 'USER_SET',
+         password_changed_at = NOW(),
          updated_at = NOW()
      WHERE id = $1`, [session.accountId, newPassword]);
     const ctx = await getAuthContext({ token });
@@ -603,6 +1382,11 @@ export async function upsertUserForManagement(input) {
                 await client.query(`UPDATE auth_accounts
            SET mobile = $2,
                password_hash = crypt($3, gen_salt('bf')),
+               force_password_change = TRUE,
+               force_password_change_set_at = NOW(),
+               force_password_change_reason = 'INSTITUTION_SETUP_DEFAULT_PASSWORD',
+               password_state = 'DEFAULT_ASSIGNED',
+               password_changed_at = NULL,
                is_active = COALESCE($4, is_active),
                updated_at = NOW()
            WHERE id = $1::uuid`, [accountId, mobile, defaultPassword, typeof input.isActive === 'boolean' ? input.isActive : null]);
@@ -625,6 +1409,11 @@ export async function upsertUserForManagement(input) {
                 if (defaultPassword) {
                     await client.query(`UPDATE auth_accounts
              SET password_hash = crypt($2, gen_salt('bf')),
+                 force_password_change = TRUE,
+                 force_password_change_set_at = NOW(),
+                 force_password_change_reason = 'INSTITUTION_SETUP_DEFAULT_PASSWORD',
+                 password_state = 'DEFAULT_ASSIGNED',
+                 password_changed_at = NULL,
                  is_active = COALESCE($3, is_active),
                  updated_at = NOW()
              WHERE id = $1::uuid`, [accountId, defaultPassword, typeof input.isActive === 'boolean' ? input.isActive : null]);
@@ -638,8 +1427,10 @@ export async function upsertUserForManagement(input) {
             }
             else {
                 const starterPassword = defaultPassword || mobile.slice(-6);
-                const inserted = await client.query(`INSERT INTO auth_accounts (mobile, password_hash, is_mobile_verified, is_active, created_at, updated_at)
-           VALUES ($1, crypt($2, gen_salt('bf')), TRUE, COALESCE($3, TRUE), NOW(), NOW())
+                const inserted = await client.query(`INSERT INTO auth_accounts
+            (mobile, password_hash, is_mobile_verified, is_active, force_password_change, force_password_change_set_at, force_password_change_reason, password_state, password_changed_at, created_at, updated_at)
+           VALUES
+            ($1, crypt($2, gen_salt('bf')), TRUE, COALESCE($3, TRUE), TRUE, NOW(), 'INSTITUTION_SETUP_DEFAULT_PASSWORD', 'DEFAULT_ASSIGNED', NULL, NOW(), NOW())
            RETURNING id::text AS id`, [mobile, starterPassword, typeof input.isActive === 'boolean' ? input.isActive : null]);
                 accountId = String(inserted.rows[0].id || '');
             }

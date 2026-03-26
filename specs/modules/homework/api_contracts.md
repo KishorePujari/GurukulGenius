@@ -5,15 +5,28 @@ Base:
 
 ## Homework
 - GET /homework
-- POST /homework
+- POST /homework/upsert
 - GET /homework/{id}
-- PUT /homework/{id}
-- DELETE /homework/{id}
+
+UI rule:
+- if one institution is accessible, client auto-selects and hides institution selector for institution-scoped filters
+- manage UI route: `/manage_homework`
+- parent feed UI route: `/homework_parent`
+- calendar UI route: `/homework_calendar`
+- analytics UI route: `/homework_analytics`
 
 Role-scope behavior:
 - parent/student calls are ward-scoped automatically
 - parent/student receives only `PUBLISHED` / `CLOSED` homework
 - optional query `studentId` allowed only for linked ward IDs
+
+Create/Update payload highlights:
+- `contentLanguageCode` (required logically; backend default `en-IN`)
+- `secondaryLanguageCode` (optional)
+- `title`, `description` (unicode text)
+- `status` is set by UI action in modal:
+  - Save Draft => `DRAFT`
+  - Publish => `PUBLISHED` (new) / publish transition on existing editable records
 
 ---
 
@@ -21,11 +34,47 @@ Role-scope behavior:
 - POST /homework/{id}/submit
 - GET /homework/{id}/submissions
 
+`POST /homework/{id}/submit` payload (proposed):
+- `token`
+- `institutionId` (optional for company scope)
+- `studentId` (optional; must be linked ward for parent/student users)
+- `submissionType` (`FILE` | `TEXT` | `BOTH`)
+- `textAnswer` (required for TEXT/BOTH)
+- `submissionFile*` metadata or `fileDataUrl` for inline upload
+
+Response highlights:
+- `submissionId`
+- `attemptNumber`
+- `isLate`
+- `status`
+
 ---
 
 ## Evaluation
 - POST /submission/{id}/evaluate
 - GET /submission/{id}
+
+`POST /submission/{id}/evaluate` payload (proposed):
+- `token`
+- `institutionId` (optional for company scope)
+- `marksObtained`
+- `feedbackText`
+- `feedbackAudioUrl` (optional)
+- `statusOverride` (optional: `EVALUATED` / `REJECTED`)
+
+Response highlights:
+- `evaluationId`
+- `evaluatedAt`
+- `evaluatedBy`
+- `submissionStatus`
+
+---
+
+## Attachments
+- POST /homework/{id}/attachments
+  - supports URL/file-key metadata and base64 `fileDataUrl` upload flow
+- GET /homework/{id}
+  - returns attachment list
 
 ---
 
@@ -36,3 +85,21 @@ Role-scope behavior:
 
 ## Analytics
 - GET /homework/analytics
+
+---
+
+## Read Tracking
+- GET /homework/{id}
+  - includes `readSummary` and recent `readLog`
+- GET /homework/{id}/read-log
+
+---
+
+## Error Contract (all homework endpoints)
+- `{ ok:false, error:string }` mandatory
+- optional validation payload:
+  - `errors: [{ field, message }]`
+- auth/permission error mapping:
+  - 401 token/session
+  - 403 role/tenant restriction
+  - 400 validation/business rule

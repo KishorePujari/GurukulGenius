@@ -1,7 +1,16 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { sendBadRequest, sendZodValidationError } from '../utils/http-errors.js';
-import { addHomeworkAttachment, getHomeworkDetail, listHomework, listHomeworkLookups, upsertHomework } from '../services/homework-service.js';
+import {
+  addHomeworkAttachment,
+  getHomeworkAnalytics,
+  getHomeworkCalendar,
+  getHomeworkDetail,
+  listHomework,
+  listHomeworkLookups,
+  listHomeworkReadLog,
+  upsertHomework
+} from '../services/homework-service.js';
 
 export const homeworkRouter = Router();
 
@@ -96,6 +105,8 @@ const upsertSchema = z.object({
   academicYearId: z.string().uuid().optional(),
   title: z.string().min(2).max(200),
   description: z.string().max(2000).optional(),
+  contentLanguageCode: z.string().max(16).optional(),
+  secondaryLanguageCode: z.string().max(16).nullable().optional(),
   assignmentType: z.enum(['WRITTEN', 'WORKSHEET', 'PROJECT', 'QUIZ', 'PRACTICAL', 'READING', 'CUSTOM']).optional(),
   difficultyLevel: z.enum(['LOW', 'MEDIUM', 'HIGH']).optional(),
   estimatedTimeMinutes: z.coerce.number().int().min(0).max(1440).optional(),
@@ -110,6 +121,62 @@ homeworkRouter.post('/upsert', async (req, res) => {
   if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
 
   const out = await upsertHomework(parsed.data);
+  if (!out.ok) return res.status(statusFromError(out.error)).json(out);
+  return res.json(out);
+});
+
+const homeworkCalendarQuerySchema = z.object({
+  institutionId: z.string().uuid().optional(),
+  campusId: z.string().uuid().optional(),
+  courseId: z.string().uuid().optional(),
+  sectionId: z.string().uuid().optional(),
+  subjectId: z.string().uuid().optional(),
+  month: z.string().regex(/^\d{4}-\d{2}$/).optional()
+});
+
+homeworkRouter.get('/calendar', async (req, res) => {
+  const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
+  if (!token) return sendBadRequest(res, 'Token is required', 'token');
+  const parsed = homeworkCalendarQuerySchema.safeParse(req.query);
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'query');
+  const out = await getHomeworkCalendar({
+    token,
+    institutionId: parsed.data.institutionId,
+    campusId: parsed.data.campusId,
+    courseId: parsed.data.courseId,
+    sectionId: parsed.data.sectionId,
+    subjectId: parsed.data.subjectId,
+    month: parsed.data.month
+  });
+  if (!out.ok) return res.status(statusFromError(out.error)).json(out);
+  return res.json(out);
+});
+
+const homeworkAnalyticsQuerySchema = z.object({
+  institutionId: z.string().uuid().optional(),
+  campusId: z.string().uuid().optional(),
+  courseId: z.string().uuid().optional(),
+  sectionId: z.string().uuid().optional(),
+  subjectId: z.string().uuid().optional(),
+  fromDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  toDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional()
+});
+
+homeworkRouter.get('/analytics', async (req, res) => {
+  const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
+  if (!token) return sendBadRequest(res, 'Token is required', 'token');
+  const parsed = homeworkAnalyticsQuerySchema.safeParse(req.query);
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'query');
+  const out = await getHomeworkAnalytics({
+    token,
+    institutionId: parsed.data.institutionId,
+    campusId: parsed.data.campusId,
+    courseId: parsed.data.courseId,
+    sectionId: parsed.data.sectionId,
+    subjectId: parsed.data.subjectId,
+    fromDate: parsed.data.fromDate,
+    toDate: parsed.data.toDate
+  });
   if (!out.ok) return res.status(statusFromError(out.error)).json(out);
   return res.json(out);
 });
@@ -132,6 +199,30 @@ homeworkRouter.get('/:id', async (req, res) => {
     token,
     institutionId: parsed.data.institutionId,
     homeworkId
+  });
+  if (!out.ok) return res.status(statusFromError(out.error)).json(out);
+  return res.json(out);
+});
+
+const homeworkReadLogQuerySchema = z.object({
+  institutionId: z.string().uuid().optional(),
+  page: z.coerce.number().int().min(1).optional(),
+  pageSize: z.coerce.number().int().min(5).max(100).optional()
+});
+
+homeworkRouter.get('/:id/read-log', async (req, res) => {
+  const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
+  if (!token) return sendBadRequest(res, 'Token is required', 'token');
+  const parsed = homeworkReadLogQuerySchema.safeParse(req.query);
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'query');
+  const homeworkId = String(req.params.id || '').trim();
+  if (!homeworkId) return sendBadRequest(res, 'Homework id is required', 'id');
+  const out = await listHomeworkReadLog({
+    token,
+    institutionId: parsed.data.institutionId,
+    homeworkId,
+    page: parsed.data.page,
+    pageSize: parsed.data.pageSize
   });
   if (!out.ok) return res.status(statusFromError(out.error)).json(out);
   return res.json(out);

@@ -31,6 +31,8 @@ The Homework module manages assignment lifecycle:
 - analytics
 - AI assistance
 - dedicated parent/student homework feed (`/homework_parent`) with day-wise grouping and latest-first ordering
+- multilingual homework authoring (native + optional phonetic helper)
+- draft + publish authoring flow in `/manage_homework`
 
 ---
 

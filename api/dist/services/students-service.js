@@ -122,6 +122,150 @@ function canViewSensitiveStudentFields(access) {
     const roles = new Set((access.roleCodes || []).map((x) => cleanText(x).toUpperCase()));
     return roles.has('SUPER_ADMIN') || roles.has('CHAIRMAN_FOUNDER');
 }
+const STUDENT_FIELD_KEYS = [
+    'identity.studentUniqueId',
+    'identity.admissionNumber',
+    'identity.firstName',
+    'identity.middleName',
+    'identity.lastName',
+    'identity.fullName',
+    'identity.gender',
+    'identity.dateOfBirth',
+    'identity.bloodGroup',
+    'identity.photoUrl',
+    'identity.studentMobile',
+    'identity.studentEmail',
+    'identity.whatsappNumber',
+    'governmentIds.aadhaarNumber',
+    'governmentIds.aadhaarName',
+    'governmentIds.aadhaarVerified',
+    'governmentIds.aadhaarLinkedMobile',
+    'governmentIds.pan',
+    'governmentIds.passportNumber',
+    'governmentIds.voterId',
+    'social.nationality',
+    'social.religion',
+    'social.caste',
+    'social.category',
+    'social.subCaste',
+    'social.minorityStatus',
+    'social.economicallyWeakerSection',
+    'social.disabilityStatus',
+    'social.disabilityType',
+    'social.rteBeneficiary',
+    'social.incomeCertificateNumber',
+    'social.casteCertificateNumber',
+    'contact.currentAddressLine1',
+    'contact.currentAddressLine2',
+    'contact.currentCity',
+    'contact.currentDistrict',
+    'contact.currentState',
+    'contact.currentPincode',
+    'contact.currentCountry',
+    'contact.permanentAddressLine1',
+    'contact.permanentAddressLine2',
+    'contact.permanentCity',
+    'contact.permanentDistrict',
+    'contact.permanentState',
+    'contact.permanentPincode',
+    'contact.permanentCountry',
+    'parents.father.firstName',
+    'parents.father.lastName',
+    'parents.father.mobileNumber',
+    'parents.father.email',
+    'parents.father.occupation',
+    'parents.father.employerName',
+    'parents.father.qualification',
+    'parents.father.annualIncome',
+    'parents.father.aadhaarNumber',
+    'parents.father.pan',
+    'parents.mother.firstName',
+    'parents.mother.lastName',
+    'parents.mother.mobileNumber',
+    'parents.mother.email',
+    'parents.mother.occupation',
+    'parents.mother.employerName',
+    'parents.mother.qualification',
+    'parents.mother.annualIncome',
+    'parents.mother.aadhaarNumber',
+    'parents.mother.pan',
+    'academic.institutionId',
+    'academic.campusId',
+    'academic.academicYearId',
+    'academic.boardId',
+    'academic.courseId',
+    'academic.sectionId',
+    'academic.rollNumber',
+    'academic.admissionDate',
+    'academic.admissionType',
+    'academic.admissionCategory',
+    'academic.previousSchoolName',
+    'academic.previousSchoolBoard',
+    'academic.tcNumber',
+    'academic.tcDate',
+    'academic.previousYearMarksPercent',
+    'academic.stream',
+    'academic.electives',
+    'academic.mediumOfInstruction',
+    'transport.transportRequired',
+    'transport.routeId',
+    'transport.pickupPoint',
+    'transport.dropPoint',
+    'transport.busId',
+    'transport.rfidCardNumber',
+    'transport.commuteType',
+    'health.bloodGroup',
+    'health.allergies',
+    'health.chronicIllness',
+    'health.specialNeeds',
+    'health.disabilityType',
+    'health.regularMedication',
+    'health.doctorName',
+    'health.emergencyContact',
+    'hostel.hostelRequired',
+    'hostel.roomNumber',
+    'hostel.wardenStaffId',
+    'hostel.messType',
+    'hostel.guardianLocalContact',
+    'consent.sensitiveDataConsent',
+    'consent.consentText'
+];
+const STUDENT_FIELD_DEFAULTS = new Map(STUDENT_FIELD_KEYS.map((fieldKey) => [
+    fieldKey,
+    {
+        fieldKey,
+        visible: true,
+        required: false,
+        editable: true,
+        defaultValueJson: null,
+        validationRuleJson: null
+    }
+]));
+function asObjectOrNull(value) {
+    if (!value || typeof value !== 'object' || Array.isArray(value))
+        return null;
+    return value;
+}
+function rowToSoftwarePolicy(row) {
+    return {
+        fieldKey: cleanText(row.field_key),
+        visible: Boolean(row.visible),
+        required: Boolean(row.required),
+        editable: Boolean(row.editable),
+        defaultValueJson: asObjectOrNull(row.default_value_json),
+        validationRuleJson: asObjectOrNull(row.validation_rule_json)
+    };
+}
+function rowToOverridePolicy(row) {
+    return {
+        fieldKey: cleanText(row.field_key),
+        visibleOverride: row.visible_override === null || row.visible_override === undefined ? null : Boolean(row.visible_override),
+        requiredOverride: row.required_override === null || row.required_override === undefined ? null : Boolean(row.required_override),
+        editableOverride: row.editable_override === null || row.editable_override === undefined ? null : Boolean(row.editable_override),
+        defaultValueOverrideJson: asObjectOrNull(row.default_value_override_json),
+        validationRuleOverrideJson: asObjectOrNull(row.validation_rule_override_json)
+    };
+}
 export async function studentsServiceHealth() {
     return { ok: true, module: 'students-service' };
 }
@@ -836,10 +980,7 @@ export async function upsertStudent(input) {
     }
 }
 export async function getStudentSensitiveDetails(input) {
-    const resolved = await resolveTenantAccessFromToken({
-        token: input.token,
-        targetInstitutionId: input.institutionId
-    });
+    const resolved = await resolveTenantAccessFromToken({ token: input.token });
     if (!resolved.ok)
         return resolved;
     if (!hasAnyPermission(resolved.access.permissions, ['students.view', 'students.manage', 'access_control.manage'])) {
@@ -976,4 +1117,476 @@ export async function restoreStudent(input) {
     if (!out.rowCount)
         return { ok: false, error: 'Student not found for restore' };
     return { ok: true };
+}
+export async function getStudentFieldPolicySoftware(input) {
+    const auth = await assertTenantPermission({
+        token: input.token,
+        anyOf: ['students.manage', 'access_control.manage'],
+        errorMessage: 'Not allowed to view student field policy'
+    });
+    if (!auth.ok)
+        return auth;
+    if (!auth.access.isCompanyRole)
+        return { ok: false, error: 'Only company roles can view software policy' };
+    try {
+        const out = await db.query(`SELECT field_key, visible, required, editable, default_value_json, validation_rule_json
+       FROM student_field_policy_software
+       WHERE is_active = TRUE
+       ORDER BY field_key ASC`);
+        const fromDb = new Map(out.rows
+            .map((row) => rowToSoftwarePolicy(row))
+            .filter((row) => row.fieldKey)
+            .map((row) => [row.fieldKey, row]));
+        const keys = new Set([...STUDENT_FIELD_KEYS, ...fromDb.keys()]);
+        const rules = Array.from(keys)
+            .sort((a, b) => a.localeCompare(b))
+            .map((key) => fromDb.get(key) || STUDENT_FIELD_DEFAULTS.get(key) || {
+            fieldKey: key,
+            visible: true,
+            required: false,
+            editable: true,
+            defaultValueJson: null,
+            validationRuleJson: null
+        });
+        return { ok: true, rules };
+    }
+    catch (err) {
+        const msg = cleanText(err?.message || 'Failed to load software field policy');
+        if (msg.toLowerCase().includes('does not exist')) {
+            return { ok: false, error: 'Student field policy tables not found. Please run latest migrations.' };
+        }
+        return { ok: false, error: msg };
+    }
+}
+export async function upsertStudentFieldPolicySoftware(input) {
+    if (!Array.isArray(input.rules) || !input.rules.length)
+        return { ok: false, error: 'rules are required' };
+    const auth = await assertTenantPermission({
+        token: input.token,
+        anyOf: ['students.manage', 'access_control.manage'],
+        errorMessage: 'Not allowed to manage student field policy'
+    });
+    if (!auth.ok)
+        return auth;
+    if (!auth.access.isCompanyRole)
+        return { ok: false, error: 'Only company roles can manage software policy' };
+    const actorId = cleanText(auth.access.accountId) || null;
+    const client = await db.connect();
+    try {
+        await client.query('BEGIN');
+        for (const item of input.rules) {
+            const fieldKey = cleanText(item.fieldKey);
+            if (!fieldKey)
+                continue;
+            const prev = await client.query(`SELECT visible, required, editable, default_value_json, validation_rule_json
+         FROM student_field_policy_software
+         WHERE field_key = $1
+         LIMIT 1`, [fieldKey]);
+            const oldValue = prev.rowCount
+                ? prev.rows[0]
+                : {
+                    visible: true,
+                    required: false,
+                    editable: true,
+                    default_value_json: null,
+                    validation_rule_json: null
+                };
+            await client.query(`INSERT INTO student_field_policy_software (
+          field_key, visible, required, editable, default_value_json, validation_rule_json, is_active, created_by, updated_by, created_at, updated_at
+        ) VALUES (
+          $1, COALESCE($2, TRUE), COALESCE($3, FALSE), COALESCE($4, TRUE), $5::jsonb, $6::jsonb, TRUE, NULLIF($7, '')::uuid, NULLIF($7, '')::uuid, NOW(), NOW()
+        )
+        ON CONFLICT (field_key) DO UPDATE
+          SET visible = COALESCE(EXCLUDED.visible, student_field_policy_software.visible),
+              required = COALESCE(EXCLUDED.required, student_field_policy_software.required),
+              editable = COALESCE(EXCLUDED.editable, student_field_policy_software.editable),
+              default_value_json = EXCLUDED.default_value_json,
+              validation_rule_json = EXCLUDED.validation_rule_json,
+              is_active = TRUE,
+              updated_by = EXCLUDED.updated_by,
+              updated_at = NOW()`, [
+                fieldKey,
+                item.visible ?? true,
+                item.required ?? false,
+                item.editable ?? true,
+                item.defaultValueJson ? JSON.stringify(item.defaultValueJson) : null,
+                item.validationRuleJson ? JSON.stringify(item.validationRuleJson) : null,
+                actorId
+            ]);
+            const newValue = {
+                visible: item.visible ?? true,
+                required: item.required ?? false,
+                editable: item.editable ?? true,
+                default_value_json: item.defaultValueJson || null,
+                validation_rule_json: item.validationRuleJson || null
+            };
+            await client.query(`INSERT INTO student_field_policy_audit (
+          scope_type, scope_ref_id, field_key, old_value_json, new_value_json, changed_by, changed_at
+        ) VALUES (
+          'SOFTWARE', NULL, $1, $2::jsonb, $3::jsonb, NULLIF($4, '')::uuid, NOW()
+        )`, [fieldKey, JSON.stringify(oldValue), JSON.stringify(newValue), actorId]);
+        }
+        await client.query('COMMIT');
+        return { ok: true };
+    }
+    catch (err) {
+        await client.query('ROLLBACK');
+        const msg = cleanText(err?.message || 'Failed to save software field policy');
+        if (msg.toLowerCase().includes('does not exist')) {
+            return { ok: false, error: 'Student field policy tables not found. Please run latest migrations.' };
+        }
+        return { ok: false, error: msg };
+    }
+    finally {
+        client.release();
+    }
+}
+export async function getStudentFieldPolicyInstitution(input) {
+    const auth = await assertTenantPermission({
+        token: input.token,
+        targetInstitutionId: input.institutionId,
+        anyOf: ['students.manage', 'access_control.manage'],
+        errorMessage: 'Not allowed to view institution student field policy'
+    });
+    if (!auth.ok)
+        return auth;
+    const institutionId = resolveInstitutionId(auth.access, input.institutionId);
+    if (!institutionId)
+        return { ok: false, error: 'Institution context is required' };
+    try {
+        const out = await db.query(`SELECT field_key, visible_override, required_override, editable_override, default_value_override_json, validation_rule_override_json
+       FROM student_field_policy_institution
+       WHERE institution_id = $1::uuid
+         AND is_active = TRUE
+       ORDER BY field_key ASC`, [institutionId]);
+        return {
+            ok: true,
+            institutionId,
+            rules: out.rows.map((row) => rowToOverridePolicy(row))
+        };
+    }
+    catch (err) {
+        const msg = cleanText(err?.message || 'Failed to load institution field policy');
+        if (msg.toLowerCase().includes('does not exist')) {
+            return { ok: false, error: 'Student field policy tables not found. Please run latest migrations.' };
+        }
+        return { ok: false, error: msg };
+    }
+}
+export async function upsertStudentFieldPolicyInstitution(input) {
+    if (!Array.isArray(input.rules) || !input.rules.length)
+        return { ok: false, error: 'rules are required' };
+    const auth = await assertTenantPermission({
+        token: input.token,
+        targetInstitutionId: input.institutionId,
+        anyOf: ['students.manage', 'access_control.manage'],
+        errorMessage: 'Not allowed to manage institution student field policy'
+    });
+    if (!auth.ok)
+        return auth;
+    const institutionId = resolveInstitutionId(auth.access, input.institutionId);
+    if (!institutionId)
+        return { ok: false, error: 'Institution context is required' };
+    const actorId = cleanText(auth.access.accountId) || null;
+    const client = await db.connect();
+    try {
+        await client.query('BEGIN');
+        for (const item of input.rules) {
+            const fieldKey = cleanText(item.fieldKey);
+            if (!fieldKey)
+                continue;
+            const prev = await client.query(`SELECT visible_override, required_override, editable_override, default_value_override_json, validation_rule_override_json
+         FROM student_field_policy_institution
+         WHERE institution_id = $1::uuid
+           AND field_key = $2
+         LIMIT 1`, [institutionId, fieldKey]);
+            const oldValue = prev.rowCount
+                ? prev.rows[0]
+                : {
+                    visible_override: null,
+                    required_override: null,
+                    editable_override: null,
+                    default_value_override_json: null,
+                    validation_rule_override_json: null
+                };
+            await client.query(`INSERT INTO student_field_policy_institution (
+          institution_id, field_key, visible_override, required_override, editable_override,
+          default_value_override_json, validation_rule_override_json, is_active, created_by, updated_by, created_at, updated_at
+        ) VALUES (
+          $1::uuid, $2, $3, $4, $5, $6::jsonb, $7::jsonb, TRUE, NULLIF($8, '')::uuid, NULLIF($8, '')::uuid, NOW(), NOW()
+        )
+        ON CONFLICT (institution_id, field_key) DO UPDATE
+          SET visible_override = EXCLUDED.visible_override,
+              required_override = EXCLUDED.required_override,
+              editable_override = EXCLUDED.editable_override,
+              default_value_override_json = EXCLUDED.default_value_override_json,
+              validation_rule_override_json = EXCLUDED.validation_rule_override_json,
+              is_active = TRUE,
+              updated_by = EXCLUDED.updated_by,
+              updated_at = NOW()`, [
+                institutionId,
+                fieldKey,
+                item.visibleOverride === undefined ? null : item.visibleOverride,
+                item.requiredOverride === undefined ? null : item.requiredOverride,
+                item.editableOverride === undefined ? null : item.editableOverride,
+                item.defaultValueOverrideJson ? JSON.stringify(item.defaultValueOverrideJson) : null,
+                item.validationRuleOverrideJson ? JSON.stringify(item.validationRuleOverrideJson) : null,
+                actorId
+            ]);
+            const newValue = {
+                visible_override: item.visibleOverride === undefined ? null : item.visibleOverride,
+                required_override: item.requiredOverride === undefined ? null : item.requiredOverride,
+                editable_override: item.editableOverride === undefined ? null : item.editableOverride,
+                default_value_override_json: item.defaultValueOverrideJson || null,
+                validation_rule_override_json: item.validationRuleOverrideJson || null
+            };
+            await client.query(`INSERT INTO student_field_policy_audit (
+          scope_type, scope_ref_id, field_key, old_value_json, new_value_json, changed_by, changed_at
+        ) VALUES (
+          'INSTITUTION', $1::uuid, $2, $3::jsonb, $4::jsonb, NULLIF($5, '')::uuid, NOW()
+        )`, [institutionId, fieldKey, JSON.stringify(oldValue), JSON.stringify(newValue), actorId]);
+        }
+        await client.query('COMMIT');
+        return { ok: true, institutionId };
+    }
+    catch (err) {
+        await client.query('ROLLBACK');
+        const msg = cleanText(err?.message || 'Failed to save institution field policy');
+        if (msg.toLowerCase().includes('does not exist')) {
+            return { ok: false, error: 'Student field policy tables not found. Please run latest migrations.' };
+        }
+        return { ok: false, error: msg };
+    }
+    finally {
+        client.release();
+    }
+}
+export async function getStudentFieldPolicyBoard(input) {
+    const auth = await assertTenantPermission({
+        token: input.token,
+        targetInstitutionId: input.institutionId,
+        anyOf: ['students.manage', 'access_control.manage'],
+        errorMessage: 'Not allowed to view board student field policy'
+    });
+    if (!auth.ok)
+        return auth;
+    const institutionId = resolveInstitutionId(auth.access, input.institutionId);
+    if (!institutionId)
+        return { ok: false, error: 'Institution context is required' };
+    const boardId = cleanText(input.boardId);
+    try {
+        const params = [institutionId];
+        let where = `WHERE institution_id = $1::uuid AND is_active = TRUE`;
+        if (boardId) {
+            params.push(boardId);
+            where += ` AND board_id = $2::uuid`;
+        }
+        const out = await db.query(`SELECT field_key, visible_override, required_override, editable_override, default_value_override_json, validation_rule_override_json
+       FROM student_field_policy_board
+       ${where}
+       ORDER BY field_key ASC`, params);
+        return {
+            ok: true,
+            institutionId,
+            boardId: boardId || null,
+            rules: out.rows.map((row) => rowToOverridePolicy(row))
+        };
+    }
+    catch (err) {
+        const msg = cleanText(err?.message || 'Failed to load board field policy');
+        if (msg.toLowerCase().includes('does not exist')) {
+            return { ok: false, error: 'Student field policy tables not found. Please run latest migrations.' };
+        }
+        return { ok: false, error: msg };
+    }
+}
+export async function upsertStudentFieldPolicyBoard(input) {
+    if (!Array.isArray(input.rules) || !input.rules.length)
+        return { ok: false, error: 'rules are required' };
+    const boardId = cleanText(input.boardId);
+    if (!boardId)
+        return { ok: false, error: 'boardId is required' };
+    const auth = await assertTenantPermission({
+        token: input.token,
+        targetInstitutionId: input.institutionId,
+        anyOf: ['students.manage', 'access_control.manage'],
+        errorMessage: 'Not allowed to manage board student field policy'
+    });
+    if (!auth.ok)
+        return auth;
+    const institutionId = resolveInstitutionId(auth.access, input.institutionId);
+    if (!institutionId)
+        return { ok: false, error: 'Institution context is required' };
+    const actorId = cleanText(auth.access.accountId) || null;
+    const client = await db.connect();
+    try {
+        await client.query('BEGIN');
+        for (const item of input.rules) {
+            const fieldKey = cleanText(item.fieldKey);
+            if (!fieldKey)
+                continue;
+            const prev = await client.query(`SELECT visible_override, required_override, editable_override, default_value_override_json, validation_rule_override_json
+         FROM student_field_policy_board
+         WHERE institution_id = $1::uuid
+           AND board_id = $2::uuid
+           AND field_key = $3
+         LIMIT 1`, [institutionId, boardId, fieldKey]);
+            const oldValue = prev.rowCount
+                ? prev.rows[0]
+                : {
+                    visible_override: null,
+                    required_override: null,
+                    editable_override: null,
+                    default_value_override_json: null,
+                    validation_rule_override_json: null
+                };
+            await client.query(`INSERT INTO student_field_policy_board (
+          institution_id, board_id, field_key, visible_override, required_override, editable_override,
+          default_value_override_json, validation_rule_override_json, is_active, created_by, updated_by, created_at, updated_at
+        ) VALUES (
+          $1::uuid, $2::uuid, $3, $4, $5, $6, $7::jsonb, $8::jsonb, TRUE, NULLIF($9, '')::uuid, NULLIF($9, '')::uuid, NOW(), NOW()
+        )
+        ON CONFLICT (institution_id, board_id, field_key) DO UPDATE
+          SET visible_override = EXCLUDED.visible_override,
+              required_override = EXCLUDED.required_override,
+              editable_override = EXCLUDED.editable_override,
+              default_value_override_json = EXCLUDED.default_value_override_json,
+              validation_rule_override_json = EXCLUDED.validation_rule_override_json,
+              is_active = TRUE,
+              updated_by = EXCLUDED.updated_by,
+              updated_at = NOW()`, [
+                institutionId,
+                boardId,
+                fieldKey,
+                item.visibleOverride === undefined ? null : item.visibleOverride,
+                item.requiredOverride === undefined ? null : item.requiredOverride,
+                item.editableOverride === undefined ? null : item.editableOverride,
+                item.defaultValueOverrideJson ? JSON.stringify(item.defaultValueOverrideJson) : null,
+                item.validationRuleOverrideJson ? JSON.stringify(item.validationRuleOverrideJson) : null,
+                actorId
+            ]);
+            const newValue = {
+                visible_override: item.visibleOverride === undefined ? null : item.visibleOverride,
+                required_override: item.requiredOverride === undefined ? null : item.requiredOverride,
+                editable_override: item.editableOverride === undefined ? null : item.editableOverride,
+                default_value_override_json: item.defaultValueOverrideJson || null,
+                validation_rule_override_json: item.validationRuleOverrideJson || null
+            };
+            await client.query(`INSERT INTO student_field_policy_audit (
+          scope_type, scope_ref_id, field_key, old_value_json, new_value_json, changed_by, changed_at
+        ) VALUES (
+          'BOARD', $1::uuid, $2, $3::jsonb, $4::jsonb, NULLIF($5, '')::uuid, NOW()
+        )`, [boardId, fieldKey, JSON.stringify(oldValue), JSON.stringify(newValue), actorId]);
+        }
+        await client.query('COMMIT');
+        return { ok: true, institutionId, boardId };
+    }
+    catch (err) {
+        await client.query('ROLLBACK');
+        const msg = cleanText(err?.message || 'Failed to save board field policy');
+        if (msg.toLowerCase().includes('does not exist')) {
+            return { ok: false, error: 'Student field policy tables not found. Please run latest migrations.' };
+        }
+        return { ok: false, error: msg };
+    }
+    finally {
+        client.release();
+    }
+}
+export async function getStudentFieldPolicyEffective(input) {
+    const auth = await assertTenantPermission({
+        token: input.token,
+        targetInstitutionId: input.institutionId,
+        anyOf: ['students.view', 'students.manage', 'access_control.manage'],
+        errorMessage: 'Not allowed to view student field policy'
+    });
+    if (!auth.ok)
+        return auth;
+    const institutionId = resolveInstitutionId(auth.access, input.institutionId);
+    if (!institutionId)
+        return { ok: false, error: 'Institution context is required' };
+    const boardId = cleanText(input.boardId);
+    try {
+        const [softwareRows, instRows, boardRows] = await Promise.all([
+            db.query(`SELECT field_key, visible, required, editable, default_value_json, validation_rule_json
+         FROM student_field_policy_software
+         WHERE is_active = TRUE`),
+            db.query(`SELECT field_key, visible_override, required_override, editable_override, default_value_override_json, validation_rule_override_json
+         FROM student_field_policy_institution
+         WHERE institution_id = $1::uuid
+           AND is_active = TRUE`, [institutionId]),
+            boardId
+                ? db.query(`SELECT field_key, visible_override, required_override, editable_override, default_value_override_json, validation_rule_override_json
+             FROM student_field_policy_board
+             WHERE institution_id = $1::uuid
+               AND board_id = $2::uuid
+               AND is_active = TRUE`, [institutionId, boardId])
+                : Promise.resolve({ rows: [] })
+        ]);
+        const softwareMap = new Map();
+        for (const row of softwareRows.rows) {
+            const normalized = rowToSoftwarePolicy(row);
+            if (normalized.fieldKey)
+                softwareMap.set(normalized.fieldKey, normalized);
+        }
+        const instMap = new Map();
+        for (const row of instRows.rows) {
+            const normalized = rowToOverridePolicy(row);
+            if (normalized.fieldKey)
+                instMap.set(normalized.fieldKey, normalized);
+        }
+        const boardMap = new Map();
+        for (const row of boardRows.rows) {
+            const normalized = rowToOverridePolicy(row);
+            if (normalized.fieldKey)
+                boardMap.set(normalized.fieldKey, normalized);
+        }
+        const keys = new Set([
+            ...STUDENT_FIELD_KEYS,
+            ...softwareMap.keys(),
+            ...instMap.keys(),
+            ...boardMap.keys()
+        ]);
+        const rules = Array.from(keys)
+            .sort((a, b) => a.localeCompare(b))
+            .map((fieldKey) => {
+            const software = softwareMap.get(fieldKey) || STUDENT_FIELD_DEFAULTS.get(fieldKey) || {
+                fieldKey,
+                visible: true,
+                required: false,
+                editable: true,
+                defaultValueJson: null,
+                validationRuleJson: null
+            };
+            const inst = instMap.get(fieldKey);
+            const board = boardMap.get(fieldKey);
+            const visible = board?.visibleOverride ?? inst?.visibleOverride ?? software.visible;
+            const required = board?.requiredOverride ?? inst?.requiredOverride ?? software.required;
+            const editable = board?.editableOverride ?? inst?.editableOverride ?? software.editable;
+            const defaultValueJson = board?.defaultValueOverrideJson ??
+                inst?.defaultValueOverrideJson ??
+                software.defaultValueJson ??
+                null;
+            const validationRuleJson = board?.validationRuleOverrideJson ??
+                inst?.validationRuleOverrideJson ??
+                software.validationRuleJson ??
+                null;
+            return {
+                fieldKey,
+                visible,
+                required,
+                editable,
+                defaultValueJson,
+                validationRuleJson
+            };
+        });
+        return { ok: true, institutionId, boardId: boardId || null, rules };
+    }
+    catch (err) {
+        const msg = cleanText(err?.message || 'Failed to resolve effective field policy');
+        if (msg.toLowerCase().includes('does not exist')) {
+            return { ok: false, error: 'Student field policy tables not found. Please run latest migrations.' };
+        }
+        return { ok: false, error: msg };
+    }
 }

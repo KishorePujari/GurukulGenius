@@ -1,21 +1,21 @@
 # Students Module Overview
 
-The Students module manages the complete student lifecycle across schools, colleges, universities, and training institutes.
+The Students module manages the complete learner lifecycle across schools, colleges, universities, and training institutes.
 
 This module is responsible for:
 
 - admission intake
 - student master profile
-- parent/guardian mapping
+- parent and guardian capture inside student create/edit workflow
 - academic mapping
 - health records
-- behavior/discipline records
+- behavior and discipline records
 - documents
 - promotion
 - transfer
 - TC / migration
 - alumni conversion
-- termination / inactive lifecycle states
+- inactive lifecycle states
 
 This module is a prerequisite for:
 
@@ -45,17 +45,17 @@ Supported lifecycle stages:
 - promoted
 - completed
 - alumni
-- inactive / terminated
+- inactive
 
 ---
 
 # Core Concepts
 
 ## Student
-A learner enrolled under an institution and mapped to an academic program / class / batch.
+A learner enrolled under an institution and mapped to an academic structure.
 
 ## Parent / Guardian
-One or more related adult profiles responsible for the student.
+Parent/guardian data is captured and maintained inside student create/edit screens. No separate parent-mapping screen is required.
 
 ## Academic Profile
 The current academic mapping of the student for a given academic year.
@@ -68,13 +68,30 @@ Some student data is sensitive and must be protected:
 - address
 - health notes
 
+## Effective Student Form Policy
+Fields shown while creating/editing a student are policy-driven.
+
+Policy precedence:
+1. software default policy
+2. institution override policy
+3. board-specific override policy
+
+Each field supports policy attributes:
+- `visible`
+- `required`
+- `editable`
+- `default_value`
+- `validation_rule`
+
 ---
 
 # Key Rules
 
 - every student must belong to an institution
-- campus is required when the institution has multiple campuses
-- academic mapping must point to valid academic year + program + class
+- campus is required when institution has multiple campuses
+- academic mapping must point to valid academic year + course + section
 - student records must be auditable
 - sensitive fields must be masked and permission protected
 - historical academic movement must be preserved
+- form fields must honor effective policy (software -> institution -> board)
+- if user has only one institution in access scope, UI auto-selects and hides institution selector

@@ -3,6 +3,10 @@
 Base:
 `/v1/hr-staff`
 
+Common UI rule for institution-scoped list screens:
+- if only one institution is available to current user, client auto-selects and hides institution selector
+- for multiple institutions, selector is shown
+
 ## Staff Master
 
 ### GET /staff

@@ -7,3 +7,24 @@
 - analytics available
 - AI features integrated
 - parent/student land on dedicated homework feed page with day-wise latest-first homework cards
+- teacher can create homework with selected language (`content_language_code`)
+- unicode text input works for Kannada/Hindi and other configured Indian languages
+- attachments support PDF upload, image upload, and camera capture (mobile)
+- create/edit modal supports `Save Draft` and `Publish` actions
+- create/edit modal has no editable status field; action controls persistence status
+- users without `homework.create` cannot add/modify/save/publish homework from UI
+- evaluator-only users (`homework.evaluate` without `homework.create`) can access evaluation flows but cannot create/modify homework
+- new homework due datetime defaults to tomorrow
+- language & typing block is collapsible and placed above description
+- submission screen enforces mode-wise validation (`FILE`/`TEXT`/`BOTH`)
+- late submissions are flagged correctly based on due datetime
+- resubmission behavior respects `allow_resubmission` policy
+- evaluation rejects marks above configured `max_marks`
+- evaluation updates are auditable with evaluator and timestamp
+- mobile submission workflow is usable with camera capture and pinned actions
+- transliteration selection preserves multiline formatting in description:
+  - type word + Enter
+  - type second word + Enter
+  - type third roman token and select suggestion
+  - expected: first two line breaks remain intact; only third token is replaced
+- suggestion selection must not rewrite full description text or collapse whitespace/newlines

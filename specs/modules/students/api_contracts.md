@@ -1,13 +1,13 @@
 # Students Module API Contracts
 
 Base path:
-`/v1`
+`/v1/students`
 
 ---
 
 ## Student List / Detail
 
-### GET /v1/students
+### GET /v1/students/list
 List students visible to current user.
 
 Supports:
@@ -15,106 +15,97 @@ Supports:
 - search
 - campus filter
 - academic_year filter
-- program filter
-- class filter
 - status filter
 
-### POST /v1/students
-Create a student.
+### POST /v1/students/upsert
+Create/update student with embedded parent/guardian sections.
 
-### GET /v1/students/{id}
-Get student profile summary/detail.
+### PATCH /v1/students/archive
+Archive student.
 
-### PUT /v1/students/{id}
-Update student profile.
+### PATCH /v1/students/restore
+Restore archived student.
 
 ---
 
 ## Sensitive Detail
 
-### GET /v1/students/{id}/sensitive
-Get sensitive student fields.
+### GET /v1/students/sensitive
+Get sensitive fields for student and parents.
+
 Permission:
 `students.sensitive.view`
 
-### PUT /v1/students/{id}/sensitive
-Update sensitive fields.
-Audit required.
+Rules:
+- reason required
+- audited read
+- masked + unmasked handled by policy
 
 ---
 
-## Parent / Guardian Mapping
+## Lookups
 
-### GET /v1/students/{id}/parents
-List parent/guardian mappings.
+### GET /v1/students/lookups
+Returns lookup data used by student screens:
+- institutions
+- campuses
+- academic years
+- courses
+- boards
+- sections
 
-### POST /v1/students/{id}/parents
-Create/link parent or guardian.
-
-### PUT /v1/students/{id}/parents/{mapping_id}
-Update mapping.
-
-### PATCH /v1/students/{id}/parents/{mapping_id}/status
-Activate/deactivate mapping.
-
----
-
-## Health
-
-### GET /v1/students/{id}/health
-Get health record.
-
-### PUT /v1/students/{id}/health
-Create/update health record.
+UI rule:
+- if one institution in list, client auto-selects and hides selector.
 
 ---
 
-## Behavior
+## Field Policy APIs
 
-### GET /v1/students/{id}/behavior
-List behavior/discipline/achievement entries.
+### GET /v1/students/field-policy/effective
+Resolve effective field policy for target context.
 
-### POST /v1/students/{id}/behavior
-Create behavior/achievement entry.
+Query:
+- institutionId
+- boardId (optional)
 
-### PUT /v1/students/{id}/behavior/{record_id}
-Update entry.
+Response:
+- field policy matrix with `visible`, `required`, `editable`, `defaultValue`, `validationRule`
 
----
+### GET /v1/students/field-policy/software
+Get software-level default student field policy.
 
-## Documents
+### PUT /v1/students/field-policy/software
+Update software-level default student field policy.
+Permission: platform/company roles only.
 
-### GET /v1/students/{id}/documents
-List documents.
+### GET /v1/students/field-policy/institution
+Get institution-level overrides.
 
-### POST /v1/students/{id}/documents
-Upload document metadata/file reference.
+### PUT /v1/students/field-policy/institution
+Update institution-level overrides.
+Permission: institution admins/company as per access rules.
 
-### PUT /v1/students/{id}/documents/{document_id}
-Update verification or remarks.
+### GET /v1/students/field-policy/boards
+Get board-aware policy mappings for selected institution/board context.
 
----
-
-## Academic Mapping / Promotion
-
-### GET /v1/students/{id}/academic-profiles
-List student academic history.
-
-### POST /v1/students/promote
-Bulk or individual promotion.
-
-### POST /v1/students/transfer
-Transfer student.
-
-### POST /v1/students/generate-tc
-Generate TC / migration output.
+### PUT /v1/students/field-policy/boards
+Update board-aware policy mappings.
+Permission: company roles and allowed institution admins.
 
 ---
 
-## Import
+## Planned APIs (next phases)
 
-### POST /v1/students/import
-Create import job.
+### Promotion
+- POST /v1/students/promote
 
-### GET /v1/students/import/{job_id}
-Get import job result.
+### Transfer / TC
+- POST /v1/students/transfer
+- POST /v1/students/generate-tc
+
+### Import
+- POST /v1/students/import
+- GET /v1/students/import/{job_id}
+
+### Behavior / Documents / Health
+- GET/POST/PUT scoped APIs for behavior, documents, and health records

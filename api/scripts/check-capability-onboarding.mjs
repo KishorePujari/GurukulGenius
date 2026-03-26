@@ -61,10 +61,29 @@ async function main() {
       WHERE m.is_active = TRUE
         AND pc.is_active = TRUE
     `);
+    const unmappedPermissionRows = await client.query(`
+      WITH active_permissions AS (
+        SELECT rp.id, rp.permission_code
+        FROM rbac_permissions rp
+        WHERE rp.is_active = TRUE
+      ),
+      mapped_permissions AS (
+        SELECT DISTINCT m.permission_id
+        FROM capability_permission_map m
+        WHERE m.is_active = TRUE
+      )
+      SELECT ap.permission_code
+      FROM active_permissions ap
+      LEFT JOIN mapped_permissions mp
+        ON mp.permission_id = ap.id
+      WHERE mp.permission_id IS NULL
+      ORDER BY ap.permission_code
+    `);
 
     const catalogCodes = toCodeSet(catalogRows.rows, 'feature_code');
     const featureFlagCodes = toCodeSet(featureFlagRows.rows, 'feature_code');
     const mappingCodes = toCodeSet(mappingRows.rows, 'feature_code');
+    const unmappedPermissions = toCodeSet(unmappedPermissionRows.rows, 'permission_code');
 
     const issues = [];
     if (!catalogCodes.size) {
@@ -84,6 +103,10 @@ async function main() {
     const orphanFeatureFlags = diff(featureFlagCodes, catalogCodes);
     if (orphanFeatureFlags.size) {
       issues.push(`feature_flags has PRODUCT entries not in product_capabilities: ${formatCodes(orphanFeatureFlags)}`);
+    }
+
+    if (unmappedPermissions.size) {
+      issues.push(`Permissions missing capability_permission_map row: ${formatCodes(unmappedPermissions)}`);
     }
 
     if (issues.length) {

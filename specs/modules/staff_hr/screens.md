@@ -35,6 +35,7 @@ Columns:
 - status
 
 Filters:
+- institution (hidden when only one institution available)
 - campus
 - department
 - designation
@@ -43,6 +44,10 @@ Filters:
 - active/inactive
 - payroll enabled
 - contract/permanent
+
+Institution selector behavior:
+- if user has access to one institution only, auto-select and hide institution selector
+- if user has access to multiple institutions, show selector
 
 Actions:
 - create staff
@@ -71,6 +76,7 @@ Sections:
 7. Documents
 8. Payroll settings summary
 9. Tax setup summary
+10. By default the staff is available full day, but we need an option to capture available time so that we can use this during time table creattion.
 
 Fields include:
 - employee code

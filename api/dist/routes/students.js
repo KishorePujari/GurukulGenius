@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { sendBadRequest, sendZodValidationError } from '../utils/http-errors.js';
 import { requireModuleAccess } from './_authz.js';
-import { archiveStudent, getStudentSensitiveDetails, listStudentLookups, listStudents, restoreStudent, studentsServiceHealth, upsertStudent } from '../services/students-service.js';
+import { archiveStudent, getStudentFieldPolicyBoard, getStudentFieldPolicyEffective, getStudentFieldPolicyInstitution, getStudentFieldPolicySoftware, getStudentSensitiveDetails, listStudentLookups, listStudents, restoreStudent, studentsServiceHealth, upsertStudentFieldPolicyBoard, upsertStudentFieldPolicyInstitution, upsertStudentFieldPolicySoftware, upsertStudent } from '../services/students-service.js';
 export const studentsRouter = Router();
 const lookupsQuerySchema = z.object({
     institutionId: z.string().uuid().optional()
@@ -30,6 +30,46 @@ const lifecycleSchema = z.object({
     token: z.string().min(10),
     institutionId: z.string().uuid().optional(),
     studentId: z.string().uuid()
+});
+const fieldPolicyGetSchema = z.object({
+    institutionId: z.string().uuid().optional(),
+    boardId: z.string().uuid().optional()
+});
+const softwareFieldPolicyUpsertSchema = z.object({
+    token: z.string().min(10),
+    rules: z.array(z.object({
+        fieldKey: z.string().min(1),
+        visible: z.boolean().optional(),
+        required: z.boolean().optional(),
+        editable: z.boolean().optional(),
+        defaultValueJson: z.record(z.any()).nullable().optional(),
+        validationRuleJson: z.record(z.any()).nullable().optional()
+    })).min(1)
+});
+const institutionFieldPolicyUpsertSchema = z.object({
+    token: z.string().min(10),
+    institutionId: z.string().uuid().optional(),
+    rules: z.array(z.object({
+        fieldKey: z.string().min(1),
+        visibleOverride: z.boolean().nullable().optional(),
+        requiredOverride: z.boolean().nullable().optional(),
+        editableOverride: z.boolean().nullable().optional(),
+        defaultValueOverrideJson: z.record(z.any()).nullable().optional(),
+        validationRuleOverrideJson: z.record(z.any()).nullable().optional()
+    })).min(1)
+});
+const boardFieldPolicyUpsertSchema = z.object({
+    token: z.string().min(10),
+    institutionId: z.string().uuid().optional(),
+    boardId: z.string().uuid(),
+    rules: z.array(z.object({
+        fieldKey: z.string().min(1),
+        visibleOverride: z.boolean().nullable().optional(),
+        requiredOverride: z.boolean().nullable().optional(),
+        editableOverride: z.boolean().nullable().optional(),
+        defaultValueOverrideJson: z.record(z.any()).nullable().optional(),
+        validationRuleOverrideJson: z.record(z.any()).nullable().optional()
+    })).min(1)
 });
 function resolveToken(req) {
     const authHeader = String(req.headers.authorization || '').trim();
@@ -94,6 +134,89 @@ studentsRouter.get('/list', async (req, res) => {
         academicYearId: parsed.data.academicYearId,
         isActive: parsed.data.isActive === undefined ? undefined : parsed.data.isActive === 'true',
         archived: parsed.data.archived === undefined ? undefined : parsed.data.archived === 'true'
+    });
+    if (!out.ok)
+        return res.status(statusFromError(out.error)).json(out);
+    return res.json(out);
+});
+studentsRouter.get('/field-policy/software', async (req, res) => {
+    const token = resolveToken(req);
+    if (!token)
+        return sendBadRequest(res, 'Token is required', 'token');
+    const out = await getStudentFieldPolicySoftware({ token });
+    if (!out.ok)
+        return res.status(statusFromError(out.error)).json(out);
+    return res.json(out);
+});
+studentsRouter.put('/field-policy/software', async (req, res) => {
+    const parsed = softwareFieldPolicyUpsertSchema.safeParse(req.body);
+    if (!parsed.success)
+        return sendZodValidationError(res, parsed.error, 'body');
+    const out = await upsertStudentFieldPolicySoftware(parsed.data);
+    if (!out.ok)
+        return res.status(statusFromError(out.error)).json(out);
+    return res.json(out);
+});
+studentsRouter.get('/field-policy/institution', async (req, res) => {
+    const token = resolveToken(req);
+    if (!token)
+        return sendBadRequest(res, 'Token is required', 'token');
+    const parsed = fieldPolicyGetSchema.safeParse(req.query);
+    if (!parsed.success)
+        return sendZodValidationError(res, parsed.error, 'query');
+    const out = await getStudentFieldPolicyInstitution({
+        token,
+        institutionId: parsed.data.institutionId
+    });
+    if (!out.ok)
+        return res.status(statusFromError(out.error)).json(out);
+    return res.json(out);
+});
+studentsRouter.put('/field-policy/institution', async (req, res) => {
+    const parsed = institutionFieldPolicyUpsertSchema.safeParse(req.body);
+    if (!parsed.success)
+        return sendZodValidationError(res, parsed.error, 'body');
+    const out = await upsertStudentFieldPolicyInstitution(parsed.data);
+    if (!out.ok)
+        return res.status(statusFromError(out.error)).json(out);
+    return res.json(out);
+});
+studentsRouter.get('/field-policy/boards', async (req, res) => {
+    const token = resolveToken(req);
+    if (!token)
+        return sendBadRequest(res, 'Token is required', 'token');
+    const parsed = fieldPolicyGetSchema.safeParse(req.query);
+    if (!parsed.success)
+        return sendZodValidationError(res, parsed.error, 'query');
+    const out = await getStudentFieldPolicyBoard({
+        token,
+        institutionId: parsed.data.institutionId,
+        boardId: parsed.data.boardId
+    });
+    if (!out.ok)
+        return res.status(statusFromError(out.error)).json(out);
+    return res.json(out);
+});
+studentsRouter.put('/field-policy/boards', async (req, res) => {
+    const parsed = boardFieldPolicyUpsertSchema.safeParse(req.body);
+    if (!parsed.success)
+        return sendZodValidationError(res, parsed.error, 'body');
+    const out = await upsertStudentFieldPolicyBoard(parsed.data);
+    if (!out.ok)
+        return res.status(statusFromError(out.error)).json(out);
+    return res.json(out);
+});
+studentsRouter.get('/field-policy/effective', async (req, res) => {
+    const token = resolveToken(req);
+    if (!token)
+        return sendBadRequest(res, 'Token is required', 'token');
+    const parsed = fieldPolicyGetSchema.safeParse(req.query);
+    if (!parsed.success)
+        return sendZodValidationError(res, parsed.error, 'query');
+    const out = await getStudentFieldPolicyEffective({
+        token,
+        institutionId: parsed.data.institutionId,
+        boardId: parsed.data.boardId
     });
     if (!out.ok)
         return res.status(statusFromError(out.error)).json(out);

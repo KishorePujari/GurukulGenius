@@ -1,8 +1,8 @@
-# Students — API Contracts
+# Students — API Contracts Implemented
 
 Base: `/v1/students`
 
-## Endpoints
+## Implemented endpoints
 - `GET /`
 - `GET /lookups`
 - `GET /list`
@@ -11,9 +11,14 @@ Base: `/v1/students`
 - `PATCH /restore`
 - `GET /sensitive`
 
-## Request examples
-- `POST /upsert`: `{ token, institutionId, ...studentTabsPayload }`
-- `GET /list`: supports institution/campus/search/page/pageSize filters
+## Current request examples
+- `POST /upsert`: `{ token, payload: { ...studentTabsPayload } }`
+- `GET /list`: supports institution/campus/search/page/pageSize/isActive/archived
 
 ## Security
-- `GET /sensitive` must remain restricted and audited.
+- `GET /sensitive` requires reason and is audited.
+
+## Not implemented yet
+- field policy APIs (`software`, `institution`, `board`, `effective`)
+- promotion/transfer/TC/import APIs
+- dedicated behavior/documents/health CRUD APIs

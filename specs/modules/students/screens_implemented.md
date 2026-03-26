@@ -1,13 +1,15 @@
-# Students Module — Screens
+# Students Module — Screens Implemented
 
 ## Implemented screens
 - `students.html`
-- `attendance_parent.html` (student attendance visibility slice for parent perspective)
+- `attendance_parent.html` (parent attendance visibility slice)
 
 ## Current behavior
-- Student add/edit with multi-tab modal.
-- Sensitive data access modal and audit logging integration.
+- Student add/edit multi-tab modal.
+- Parent and guardian fields captured inside student flow (no separate parent mapping screen).
+- Sensitive access modal with reason capture and audit.
 - Student photo/media support.
 
 ## Gaps / next
-- Additional profile-depth tabs can be expanded over time (hostel/behavior/doc verification workflows).
+- Dedicated profile, behavior, documents verification, promotion, transfer/TC and import screens.
+- Effective field-policy driven rendering (software/institution/board) pending.

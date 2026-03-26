@@ -1061,10 +1061,7 @@ export async function getCampusCourseStructure(input) {
 }
 export async function setCampusActive(input) {
     const targetInstitutionId = cleanText(input.institutionId);
-    const auth = await resolveTenantAccessFromToken({
-        token: input.token,
-        targetInstitutionId: targetInstitutionId || undefined
-    });
+    const auth = await resolveTenantAccessFromToken({ token: input.token });
     if (!auth.ok)
         return auth;
     if (!canUseCampusProfile(auth.access))

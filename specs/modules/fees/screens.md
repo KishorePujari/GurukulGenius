@@ -1,5 +1,9 @@
 # Fees Module Screens
 
+Institution selector behavior (all institution-scoped fee screens):
+- if user has one accessible institution, auto-select and hide institution selector
+- if user has multiple accessible institutions, show institution selector
+
 ## Screen 1: fees_dashboard.html
 
 Purpose:

@@ -509,6 +509,27 @@
     wizardNav.remove();
   }
 
+  function syncInstitutionSelectorVisibility() {
+    const institutions = Array.isArray(lookups.institutions) ? lookups.institutions : [];
+    const hideInstitutionSelector = institutions.length <= 1;
+    const soleInstitutionId = hideInstitutionSelector && institutions.length === 1
+      ? cleanText(institutions[0].id)
+      : '';
+
+    if (hideInstitutionSelector && soleInstitutionId) {
+      institutionSelect.value = soleInstitutionId;
+      stuInstitutionInput.value = soleInstitutionId;
+    }
+
+    institutionSelect.classList.toggle('hidden', hideInstitutionSelector);
+    const modalInstitutionWrap = stuInstitutionInput.closest('label');
+    if (modalInstitutionWrap) {
+      modalInstitutionWrap.classList.toggle('hidden', hideInstitutionSelector);
+    } else {
+      stuInstitutionInput.classList.toggle('hidden', hideInstitutionSelector);
+    }
+  }
+
   function renderLookupOptions() {
     const selectedInstitution = cleanText(institutionSelect.value);
     const selectedCampusFilter = cleanText(campusFilter.value);
@@ -519,10 +540,13 @@
     institutionSelect.innerHTML = lookups.institutions.map((x) => `<option value="${escapeHtml(x.id)}">${escapeHtml(x.name)}</option>`).join('');
     if (selectedInstitution && lookups.institutions.some((x) => String(x.id) === selectedInstitution)) {
       institutionSelect.value = selectedInstitution;
+    } else if (lookups.institutions.length === 1) {
+      institutionSelect.value = String(lookups.institutions[0].id || '');
     }
 
     stuInstitutionInput.innerHTML = institutionSelect.innerHTML;
     if (cleanText(institutionSelect.value)) stuInstitutionInput.value = cleanText(institutionSelect.value);
+    syncInstitutionSelectorVisibility();
 
     campusFilter.innerHTML = `<option value="">All Campuses</option>${lookups.campuses.map((x) => `<option value="${escapeHtml(x.id)}">${escapeHtml(x.name)}</option>`).join('')}`;
     if (selectedCampusFilter && lookups.campuses.some((x) => String(x.id) === selectedCampusFilter)) {
@@ -696,7 +720,7 @@
   }
 
   async function loadRows() {
-    const institutionId = cleanText(institutionSelect.value);
+    const institutionId = cleanText(institutionSelect.value || (lookups.institutions[0] && lookups.institutions.length === 1 ? lookups.institutions[0].id : ''));
     if (!institutionId) {
       tableBody.innerHTML = '<tr><td colspan="11">Select institution.</td></tr>';
       if (studentsCardList) studentsCardList.innerHTML = '<p class="msg">Select institution.</p>';

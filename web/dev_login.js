@@ -5,6 +5,10 @@
   var apiRoot = (window.GG_CONFIG && window.GG_CONFIG.API_V1_ROOT) || 'http://localhost:3000/v1';
 
   var aliasInput = document.getElementById('aliasInput');
+  var scenarioSelect = document.getElementById('scenarioSelect');
+  var applyScenarioBtn = document.getElementById('applyScenarioBtn');
+  var reseedBtn = document.getElementById('reseedBtn');
+  var dataVersionPill = document.getElementById('dataVersionPill');
   var roleSelect = document.getElementById('roleSelect');
   var mobileInput = document.getElementById('mobileInput');
   var passwordInput = document.getElementById('passwordInput');
@@ -53,6 +57,15 @@
     }) || null;
   }
 
+  function findScenarioByCode(code) {
+    if (!data || !Array.isArray(data.scenarios)) return null;
+    var key = String(code || '').trim().toUpperCase();
+    if (!key) return null;
+    return data.scenarios.find(function (x) {
+      return String(x.code || '').trim().toUpperCase() === key;
+    }) || null;
+  }
+
   function fillFromUser(user) {
     if (!user) return;
     aliasInput.value = user.alias || '';
@@ -60,6 +73,21 @@
     mobileInput.value = user.mobile || '';
     passwordInput.value = user.password || '';
     setMessage('Credentials filled for ' + (user.roleCode || 'role') + '.', false);
+  }
+
+  function fillFromScenario(code) {
+    var scenario = findScenarioByCode(code);
+    if (!scenario || !Array.isArray(scenario.aliases) || !scenario.aliases.length) {
+      setMessage('Scenario not configured.', true);
+      return;
+    }
+    var user = findUserByAlias(scenario.aliases[0]);
+    if (!user) {
+      setMessage('Scenario user is missing in test data.', true);
+      return;
+    }
+    fillFromUser(user);
+    setMessage('Scenario loaded: ' + (scenario.title || scenario.code) + '.', false);
   }
 
   function persistAuth(payload) {
@@ -123,13 +151,30 @@
     }
 
     if (!data || !Array.isArray(data.users) || !data.users.length) {
-      setMessage('No dev test users found. Run: cd api && npm run seed:dev-role-users', true);
+      setMessage('No dev test users found. Run: cd api && npm run seed:dev:reset', true);
       return;
     }
 
     var institutionText = (data.institution && data.institution.name) || '-';
     if (data.institution && data.institution.code) institutionText += ' (' + data.institution.code + ')';
     institutionPill.textContent = institutionText;
+    dataVersionPill.textContent = String((data.generatedAt || '-')).replace('T', ' ').replace('Z', ' UTC');
+
+    scenarioSelect.innerHTML =
+      '<option value=\"\">Select scenario</option>' +
+      (Array.isArray(data.scenarios)
+        ? data.scenarios
+            .map(function (s) {
+              return (
+                '<option value=\"' +
+                sanitize(s.code) +
+                '\">' +
+                sanitize((s.title || s.code) + (s.description ? ' \u2022 ' + s.description : '')) +
+                '</option>'
+              );
+            })
+            .join('')
+        : '');
 
     roleSelect.innerHTML =
       '<option value="">Select role</option>' +
@@ -148,6 +193,7 @@
           '<td>' + sanitize(u.displayName) + '</td>' +
           '<td><code>' + sanitize(u.mobile) + '</code></td>' +
           '<td><code>' + sanitize(u.password) + '</code></td>' +
+          '<td>' + sanitize((Array.isArray(u.scenarios) ? u.scenarios.join(', ') : '-')) + '</td>' +
           '</tr>'
         );
       })
@@ -169,6 +215,17 @@
     var user = findUserByAlias(roleSelect.value);
     if (user) fillFromUser(user);
   });
+  scenarioSelect.addEventListener('change', function () {
+    if (!scenarioSelect.value) return;
+    fillFromScenario(scenarioSelect.value);
+  });
+  applyScenarioBtn.addEventListener('click', function () {
+    if (!scenarioSelect.value) return setMessage('Please select a scenario first.', true);
+    fillFromScenario(scenarioSelect.value);
+  });
+  reseedBtn.addEventListener('click', function () {
+    setMessage('Run in terminal: cd /Users/kp020987/Documents/Gurukul\\ Genius/api && npm run seed:dev:reset', false);
+  });
 
   copyBtn.addEventListener('click', copyCredentials);
   loginBtn.addEventListener('click', loginNow);
@@ -178,4 +235,3 @@
 
   render();
 })();
-
