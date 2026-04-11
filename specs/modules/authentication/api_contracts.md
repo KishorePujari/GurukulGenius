@@ -14,6 +14,8 @@ Base: `/v1/auth`
 - `GET /me/effective-access`
 - `POST /password/change`
 - `POST /password/reset/request`
+- `POST /password/reset/recovery`
+- `POST /password/reset/approval/request`
 - `POST /password/reset/confirm`
 - `POST /refresh`
 - `POST /logout`
@@ -32,7 +34,8 @@ Base: `/v1/auth`
 - `POST /profile/select`: `{ token, profileId }`
 - `POST /password/change`: `{ token, currentPassword, newPassword }`
 - `POST /password/reset/request`: `{ mobile }`
-- `POST /password/reset/recovery`: `{ mobile, institutionCode, identityType, identityValue, dateOfBirth }`
+- `POST /password/reset/recovery`: `{ mobile, identityType, identityValue, dateOfBirth, institutionCode? }`
+- `POST /password/reset/approval/request`: `{ mobile, identityType?, identityValue?, dateOfBirth?, reason? }`
 - `POST /password/reset/confirm`: `{ mobile, resetToken, newPassword }`
 - `POST /refresh`: `{ refreshToken }`
 - `POST /logout`: `{ token }`
@@ -60,10 +63,17 @@ When true:
 `POST /password/reset/recovery` behavior:
 
 - used when OTP option is not available for the account institution
-- verifies mobile + institution + identity + DOB before issuing reset token
+- verifies mobile + identity + DOB against resolved institution context before issuing reset token
+- `institutionCode` may be accepted as optional compatibility input but is not required by current UI
 
 ## RBAC notes
 - User-management endpoints require elevated access (company/high admin roles).
+- `GET /users` should return campus scope data for modify dialog:
+  - `primaryCampusId`, `primaryCampusName`
+  - `campusIds[]`, `campusNames[]`
+- `POST /users/upsert` accepts:
+  - `campusIds[]` (multi-campus access set)
+  - `primaryCampusId` (default campus within assigned set)
 
 ## Error contract additions
 

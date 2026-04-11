@@ -7,6 +7,7 @@ Base:
 - GET /homework
 - POST /homework/upsert
 - GET /homework/{id}
+- GET /homework/lookups
 
 UI rule:
 - if one institution is accessible, client auto-selects and hides institution selector for institution-scoped filters
@@ -19,6 +20,9 @@ Role-scope behavior:
 - parent/student calls are ward-scoped automatically
 - parent/student receives only `PUBLISHED` / `CLOSED` homework
 - optional query `studentId` allowed only for linked ward IDs
+- for non-parent roles:
+  - campus filter allowed only when role/campus scope permits
+  - class/course and section filtering must be scoped to selected campus/institution
 
 Create/Update payload highlights:
 - `contentLanguageCode` (required logically; backend default `en-IN`)
@@ -27,6 +31,7 @@ Create/Update payload highlights:
 - `status` is set by UI action in modal:
   - Save Draft => `DRAFT`
   - Publish => `PUBLISHED` (new) / publish transition on existing editable records
+- no direct status dropdown in modal UI
 
 ---
 

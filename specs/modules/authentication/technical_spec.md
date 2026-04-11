@@ -11,7 +11,8 @@
 - First-login/admin-reset accounts must carry `force_password_change` and cannot access business APIs until password update succeeds.
 - Login/OTP/refresh responses must include `requiresPasswordChange`.
 - Middleware must enforce `PASSWORD_CHANGE_REQUIRED` for protected endpoints while force flag is true.
-- Forgot-password must support OTP-disabled recovery verification (institution code + identity + DOB) before reset token issue.
+- Forgot-password must support OTP-disabled recovery verification (identity + DOB) before reset token issue.
+- Admin approval request path must be supported for OTP-disabled recovery fallback.
 
 ## Security
 - Secrets from environment variables.

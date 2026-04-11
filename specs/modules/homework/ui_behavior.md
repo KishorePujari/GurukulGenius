@@ -15,7 +15,7 @@ Institution selector behavior:
 ## Parent Feed
 - dedicated parent/student page (`/homework_parent`)
 - ward selection is handled globally in top header via shared ward switcher
-- on page, show only active ward summary (name/admission/class/section)
+- on page, show active ward summary (name/admission/class/section) as heading card
 - no page-level filters for parent/student
 - grouped by due date (day-wise) in immediate priority order:
   - today
@@ -26,6 +26,13 @@ Institution selector behavior:
 - open detail action on each card
 - does not show internal authoring controls/metadata not needed by parents
 - feed is not restricted to submitted-only; assigned published homework is shown
+- do not show language code badge in parent cards
+- remove technical counters/text not useful for parents (for example, raw item count status lines)
+- dark + classic visual treatment:
+  - use subtle tinted day-group backgrounds (today/tomorrow/overdue) instead of bright glow blocks
+  - keep `Open Details` as dark-surface action button (avoid white pill contrast breaks)
+  - ward detail secondary chip must follow dark surface tokens (not white)
+  - preserve stronger premium glow only for dark + wow mode
 
 ## Role-aware Filtering on `/homework_parent`
 - For `COMPANY_CEO`, `COMPANY_ASSOCIATE`, `CHAIRMAN_FOUNDER`, `SUPER_ADMIN`:
@@ -34,15 +41,21 @@ Institution selector behavior:
   - hide campus selector and force active profile campus in background
   - show class, section, subject filters
 
+Filter dependency behavior:
+- campus change -> refresh class options for selected campus scope
+- class/course change -> refresh section options for selected class within campus scope
+- section options must not include unrelated sections from other classes
+
 ---
 
 ## Create/Edit Modal (`/manage_homework`)
 
 - primary editing experience is a modal from Manage Homework page
 - top core block: campus/course/section/subject/due datetime
+- `Advanced Options` accordion appears above title/description block
 - `Due Date & Time` defaults to tomorrow for new homework
 - `Advanced Options` is collapsible with inline summary
-- `Language & Typing` is collapsible and sits above description
+- `Language & Typing` is a separate collapsible group under Advanced and above description
 - when script language is `en-IN`:
   - hide `Secondary Language`
   - hide `Input Mode`

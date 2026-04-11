@@ -54,6 +54,7 @@
 
   const COMPANY_ROLES = new Set(['COMPANY_CEO', 'COMPANY_ASSOCIATE']);
   const HIGH_ADMIN_ROLES = new Set(['CHAIRMAN_FOUNDER', 'SUPER_ADMIN', 'CAMPUS_ADMIN', 'PRINCIPAL']);
+  const CAMPUS_ADMIN_BLOCKED_TARGET_ROLES = new Set(['COMPANY_CEO', 'COMPANY_ASSOCIATE', 'CHAIRMAN_FOUNDER', 'SUPER_ADMIN', 'CAMPUS_ADMIN']);
   const NO_ACCESS_REDIRECT = './dashboard.html';
 
   const tableBody = document.getElementById('usersTableBody');
@@ -155,6 +156,17 @@
     return (codes || []).map((x) => window.GGShell.toRoleDisplayName(x)).join(', ') || '-';
   }
 
+  function normalizedCodes(codes) {
+    return (codes || []).map((x) => String(x || '').trim().toUpperCase()).filter(Boolean);
+  }
+
+  function canManageTargetRow(row) {
+    if (!canManage) return false;
+    if (roleCode() !== 'CAMPUS_ADMIN') return true;
+    const targetCodes = new Set(normalizedCodes(row && row.roleCodes));
+    return !Array.from(targetCodes).some((code) => CAMPUS_ADMIN_BLOCKED_TARGET_ROLES.has(code));
+  }
+
   function renderRoleOptions(selected) {
     const selectedSet = new Set((selected || []).map((x) => String(x || '').toUpperCase()));
     roleOptionsWrap.innerHTML = roles.map((row) => {
@@ -215,7 +227,8 @@
       const campusText = Array.isArray(row.campusNames) && row.campusNames.length
         ? row.campusNames.join(', ')
         : (row.campusName || '-');
-      const actions = canManage
+      const canManageTarget = canManageTargetRow(row);
+      const actions = canManageTarget
         ? `<button type="button" class="pill" data-action="edit" data-account-id="${aid}">Edit</button><button type="button" class="pill" data-action="toggle" data-account-id="${aid}">${row.isActive ? 'Deactivate' : 'Activate'}</button>`
         : '<span class="context-meta">View only</span>';
       return (
@@ -435,12 +448,13 @@
       if (action === 'edit') {
         const row = usersByAccount.get(accountId);
         if (!row) return;
-        if (!canManage) return setStatus('View-only access.', true);
+        if (!canManageTargetRow(row)) return setStatus('Not allowed to modify this user.', true);
         openModalForEdit(row);
         return;
       }
       if (action === 'toggle') {
-        if (!canManage) return setStatus('View-only access.', true);
+        const row = usersByAccount.get(accountId);
+        if (!row || !canManageTargetRow(row)) return setStatus('Not allowed to modify this user.', true);
         toggleUser(accountId).catch((error) => setStatus(error.message || 'Failed to update status', true));
       }
     });

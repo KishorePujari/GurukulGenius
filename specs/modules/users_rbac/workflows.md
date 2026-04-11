@@ -24,6 +24,7 @@
 3. Save
 4. Audit change
 5. Effective access recalculated
+6. If target role is peer/higher, mutation is blocked and shown as read-only in UI
 
 ---
 
@@ -41,6 +42,7 @@
 2. Add permission override
 3. Save
 4. Effective permissions preview updated
+5. If target account is peer/higher, override is blocked at API and hidden/disabled in picker
 
 ---
 

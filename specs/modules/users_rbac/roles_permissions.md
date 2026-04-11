@@ -24,6 +24,13 @@ Can manage:
 - selected role mapping
 - limited overrides as allowed
 
+Hierarchy guardrails:
+- No one (except higher role) can modify peer/higher role access.
+- `CAMPUS_ADMIN` cannot modify `COMPANY_*`, `CHAIRMAN_FOUNDER`, `SUPER_ADMIN`, or other `CAMPUS_ADMIN` users/role rows.
+- `SUPER_ADMIN` can manage institution roles below `SUPER_ADMIN` only.
+- `COMPANY_ASSOCIATE` can manage institution roles, but not `COMPANY_ASSOCIATE`/`COMPANY_CEO` rows.
+- `COMPANY_CEO` can manage all rows.
+
 ---
 
 ## Principal / Vice Principal
@@ -63,6 +70,9 @@ Usually:
 ## Overrides
 - overrides.view
 - overrides.manage
+
+Scoped to target account hierarchy:
+- user override APIs and UI must block peer/higher target accounts.
 
 ## Audit
 - access_audit.view

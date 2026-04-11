@@ -2,6 +2,20 @@ import { db } from '../db.js';
 import { resolveScopedInstitution, resolveTenantAccessFromToken } from './tenant-access-service.js';
 const COMPANY_ROLES = new Set(['COMPANY_CEO', 'COMPANY_ASSOCIATE']);
 const INSTITUTION_ACCESS_ROLES = new Set(['CHAIRMAN_FOUNDER', 'SUPER_ADMIN', 'CAMPUS_ADMIN']);
+const ROLE_MANAGEMENT_RANK = {
+    COMPANY_CEO: 1000,
+    COMPANY_ASSOCIATE: 900,
+    CHAIRMAN_FOUNDER: 800,
+    SUPER_ADMIN: 700,
+    CAMPUS_ADMIN: 600,
+    PRINCIPAL: 500,
+    VICE_PRINCIPAL: 450,
+    HR_ADMIN: 420,
+    TEACHER: 400,
+    PARENT: 300,
+    STUDENT: 200,
+    USER: 100
+};
 const schema = {
     checked: false,
     hasProductCapabilities: false,
@@ -23,6 +37,67 @@ function uniqueSorted(values) {
 }
 function normalizeModuleCode(value) {
     return String(value || '').trim().toUpperCase() || 'GENERAL';
+}
+function roleManagementRank(roleCode) {
+    const code = normalizeRoleCode(roleCode);
+    if (!code)
+        return 10;
+    return Number(ROLE_MANAGEMENT_RANK[code] || 10);
+}
+function maxRoleManagementRank(roleCodes) {
+    const codes = Array.isArray(roleCodes) ? roleCodes : [];
+    return codes.reduce((max, code) => Math.max(max, roleManagementRank(code)), 0);
+}
+function canActorManageTargetRole(access, targetRoleCode) {
+    const actorMaxRank = maxRoleManagementRank(access.roleCodes || []);
+    const targetRank = roleManagementRank(targetRoleCode);
+    if (access.isCompanyRole) {
+        // Company roles can manage institution-level roles. COMPANY_ASSOCIATE cannot manage peer/higher company roles.
+        if ((access.roleCodes || []).some((x) => normalizeRoleCode(x) === 'COMPANY_ASSOCIATE')) {
+            return targetRank < roleManagementRank('COMPANY_ASSOCIATE');
+        }
+        return true;
+    }
+    return targetRank < actorMaxRank;
+}
+async function getAccountRoleCodesInInstitution(input) {
+    const accountId = String(input.accountId || '').trim();
+    const institutionId = String(input.institutionId || '').trim();
+    if (!accountId || !institutionId)
+        return [];
+    const result = await db.query(`SELECT DISTINCT r.role_code
+     FROM auth_profiles p
+     JOIN auth_profile_roles pr
+       ON pr.profile_id = p.id
+      AND pr.is_active = TRUE
+     JOIN roles r
+       ON r.id = pr.role_id
+      AND r.is_active = TRUE
+     WHERE p.account_id = $1::uuid
+       AND p.institution_id = $2::uuid
+       AND p.is_active = TRUE
+     ORDER BY r.role_code ASC`, [accountId, institutionId]);
+    return uniqueSorted(result.rows.map((r) => normalizeRoleCode(r.role_code)));
+}
+async function ensureTargetAccountManageable(input) {
+    const targetRoles = await getAccountRoleCodesInInstitution({
+        accountId: input.accountId,
+        institutionId: input.institutionId
+    });
+    if (!targetRoles.length)
+        return { ok: false, error: 'Target account is not active in selected institution' };
+    const targetMaxRank = maxRoleManagementRank(targetRoles);
+    const actorMaxRank = maxRoleManagementRank(input.access.roleCodes || []);
+    if (input.access.isCompanyRole) {
+        if ((input.access.roleCodes || []).some((x) => normalizeRoleCode(x) === 'COMPANY_ASSOCIATE') && targetMaxRank >= roleManagementRank('COMPANY_ASSOCIATE')) {
+            return { ok: false, error: 'Not allowed to modify users with peer or higher roles' };
+        }
+        return { ok: true };
+    }
+    if (targetMaxRank >= actorMaxRank) {
+        return { ok: false, error: 'Not allowed to modify users with peer or higher roles' };
+    }
+    return { ok: true };
 }
 async function writeAccessAudit(input) {
     const accountId = String(input.access.accountId || '').trim();
@@ -781,6 +856,9 @@ export async function upsertSoftwareRolePermission(input) {
     const permissionCode = normalizePermissionCode(input.permissionCode);
     if (!roleCode || !permissionCode)
         return { ok: false, error: 'roleCode and permissionCode are required' };
+    if (!canActorManageTargetRole(resolved.access, roleCode)) {
+        return { ok: false, error: 'Not allowed to modify peer or higher roles' };
+    }
     const roleResult = await db.query(`SELECT id FROM roles WHERE role_code = $1 AND is_active = TRUE LIMIT 1`, [roleCode]);
     if (!roleResult.rowCount)
         return { ok: false, error: 'Unknown roleCode' };
@@ -826,6 +904,9 @@ export async function resetSoftwareRolePermissions(input) {
     const moduleCode = String(input.moduleCode || '').trim().toUpperCase();
     if (!roleCode)
         return { ok: false, error: 'roleCode is required' };
+    if (!canActorManageTargetRole(resolved.access, roleCode)) {
+        return { ok: false, error: 'Not allowed to modify peer or higher roles' };
+    }
     const roleResult = await db.query(`SELECT id FROM roles WHERE role_code = $1 AND is_active = TRUE LIMIT 1`, [roleCode]);
     if (!roleResult.rowCount)
         return { ok: false, error: 'Unknown roleCode' };
@@ -885,6 +966,9 @@ export async function upsertInstitutionRolePermission(input) {
     const permissionCode = normalizePermissionCode(input.permissionCode);
     if (!roleCode || !permissionCode)
         return { ok: false, error: 'roleCode and permissionCode are required' };
+    if (!canActorManageTargetRole(resolved.access, roleCode)) {
+        return { ok: false, error: 'Not allowed to modify peer or higher roles' };
+    }
     const roleResult = await db.query(`SELECT id FROM roles WHERE role_code = $1 AND is_active = TRUE LIMIT 1`, [roleCode]);
     if (!roleResult.rowCount)
         return { ok: false, error: 'Unknown roleCode' };
@@ -946,6 +1030,9 @@ export async function resetInstitutionRolePermissions(input) {
     const moduleCode = String(input.moduleCode || '').trim().toUpperCase();
     if (!roleCode)
         return { ok: false, error: 'roleCode is required' };
+    if (!canActorManageTargetRole(resolved.access, roleCode)) {
+        return { ok: false, error: 'Not allowed to modify peer or higher roles' };
+    }
     const roleResult = await db.query(`SELECT id FROM roles WHERE role_code = $1 AND is_active = TRUE LIMIT 1`, [roleCode]);
     if (!roleResult.rowCount)
         return { ok: false, error: 'Unknown roleCode' };
@@ -1021,15 +1108,28 @@ export async function searchInstitutionAccounts(input) {
      GROUP BY a.id, a.mobile
      ORDER BY display_name ASC
      LIMIT 30`, [institutionId, `%${query}%`]);
+    const filteredAccounts = result.rows
+        .map((row) => ({
+        accountId: String(row.account_id || ''),
+        displayName: String(row.display_name || row.mobile || ''),
+        mobile: String(row.mobile || ''),
+        roles: uniqueSorted((Array.isArray(row.roles) ? row.roles : []).map((x) => normalizeRoleCode(x)))
+    }))
+        .filter((row) => {
+        const targetMaxRank = maxRoleManagementRank(row.roles);
+        const actorMaxRank = maxRoleManagementRank(resolved.access.roleCodes || []);
+        if (resolved.access.isCompanyRole) {
+            if ((resolved.access.roleCodes || []).some((x) => normalizeRoleCode(x) === 'COMPANY_ASSOCIATE')) {
+                return targetMaxRank < roleManagementRank('COMPANY_ASSOCIATE');
+            }
+            return true;
+        }
+        return targetMaxRank < actorMaxRank;
+    });
     return {
         ok: true,
         institutionId,
-        accounts: result.rows.map((row) => ({
-            accountId: String(row.account_id || ''),
-            displayName: String(row.display_name || row.mobile || ''),
-            mobile: String(row.mobile || ''),
-            roles: uniqueSorted((Array.isArray(row.roles) ? row.roles : []).map((x) => normalizeRoleCode(x)))
-        }))
+        accounts: filteredAccounts
     };
 }
 export async function getAccountPermissionOverrides(input) {
@@ -1055,6 +1155,13 @@ export async function getAccountPermissionOverrides(input) {
     if (!scoped.ok)
         return scoped;
     const institutionId = scoped.institutionId;
+    const targetGuard = await ensureTargetAccountManageable({
+        access: resolved.access,
+        accountId,
+        institutionId
+    });
+    if (!targetGuard.ok)
+        return targetGuard;
     const query = schema.hasOverrideInstitutionColumn
         ? `SELECT
          p.permission_code,
@@ -1116,6 +1223,13 @@ export async function getAccountAccessPreview(input) {
     if (!scoped.ok)
         return scoped;
     const institutionId = scoped.institutionId;
+    const targetGuard = await ensureTargetAccountManageable({
+        access: resolved.access,
+        accountId,
+        institutionId
+    });
+    if (!targetGuard.ok)
+        return targetGuard;
     const rolesResult = await db.query(`SELECT DISTINCT r.role_code
      FROM auth_profiles ap
      JOIN auth_profile_roles pr
@@ -1241,6 +1355,13 @@ export async function upsertAccountPermissionOverride(input) {
     if (!scoped.ok)
         return scoped;
     const institutionId = scoped.institutionId;
+    const targetGuard = await ensureTargetAccountManageable({
+        access: resolved.access,
+        accountId,
+        institutionId
+    });
+    if (!targetGuard.ok)
+        return targetGuard;
     const effect = String(input.effect || 'ALLOW').toUpperCase() === 'REVOKE' ? 'REVOKE' : 'ALLOW';
     const permissionResult = await db.query(`SELECT id FROM rbac_permissions WHERE permission_code = $1 AND is_active = TRUE LIMIT 1`, [permissionCode]);
     if (!permissionResult.rowCount)

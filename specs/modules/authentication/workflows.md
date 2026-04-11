@@ -71,13 +71,21 @@
 1. User opens forgot-password page
 2. System checks `/auth/login/options` for OTP availability
 3. If OTP is disabled, user must provide:
-   - institution code
    - identity type + value
    - date of birth
-4. System verifies identity against institution student/staff records linked to mobile
+4. System verifies identity against student/staff records linked to the mobile and institution context
 5. On successful verification, reset token is issued
 6. User completes reset using token and new password
 7. Account remains `requiresPasswordChange = true` until in-app password change is completed after login
+
+## OTP-Disabled Admin Approval Workflow
+
+1. User opens forgot-password page
+2. User enters mobile and (optional) identity details/reason
+3. User clicks `Request Admin Approval`
+4. System raises approval request for institution admin roles
+5. Admin processes request and resets account via user-management flow
+6. Account is forced to change password on next successful login
 
 ---
 

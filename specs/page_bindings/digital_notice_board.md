@@ -12,7 +12,7 @@ route: /notice-board
 view_feature: notice.view
 
 navigation:
-- group: Communication
+- group: Home
 - label: Notice Board
 
 actions:
@@ -36,8 +36,8 @@ route: /notice-board/create
 view_feature: notice.create
 
 navigation:
-- group: Communication
-- label: Create Notice
+- group: Operations
+- label: Manage Notices
 
 actions:
 - create_notice → notice.create → hide

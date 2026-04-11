@@ -100,6 +100,8 @@ Pages must:
 - use shared CSS variables
 - avoid independent per-page theme logic
 - avoid bypassing institution branding application
+- avoid browser-native date/month popup visual dependence in critical header controls where popup is not themeable; prefer themed shell controls
+- keep semantic status components (Present/Absent/Late/Leave/Marked chips, attendance legend cells) visually distinct and readable in all 4 mode/theme combinations; generic utility styles (for example shared pill styles) must not override semantic status colors
 
 Pages must not:
 - hardcode colors

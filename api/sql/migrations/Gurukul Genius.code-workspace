@@ -1,0 +1,17 @@
+{
+	"folders": [
+		{
+			"path": "../../.."
+		},
+		{
+			"path": "../../../../DivineConnect"
+		},
+		{
+			"path": "../../../../EasyBiz"
+		},
+		{
+			"path": "../../../../XML"
+		}
+	],
+	"settings": {}
+}

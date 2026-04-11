@@ -36,6 +36,17 @@ navigation:
 roles:
 - PARENT
 - STUDENT
+- PRINCIPAL
+- CAMPUS_ADMIN
+- SUPER_ADMIN
+- CHAIRMAN_FOUNDER
+- COMPANY_CEO
+- COMPANY_ASSOCIATE
+- TEACHER
+
+behavior:
+- Parent/Student: ward-scoped cards, no page filters
+- Admin/Teacher/Company: role-aware filters shown on same page
 
 ---
 

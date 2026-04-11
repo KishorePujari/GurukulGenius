@@ -65,12 +65,19 @@ Fields:
 
 Actions:
 
-- request reset token
-- if OTP login is disabled for user institution, show recovery verification fields:
-  - institution code
-  - identity type (student admission / staff employee code)
-  - identity value
-  - date of birth
+- verify identity
+- request admin approval
+- when identity verification succeeds, enable new password + confirm password fields and final reset submit
+
+OTP-disabled recovery verification fields:
+- identity type (student admission / staff employee code)
+- identity value
+- date of birth
+- optional reason (for admin approval request)
+
+Notes:
+- institution code is not a required user input on forgot-password screen
+- UI can still include hidden institution context resolved from account/profile when available
 ---
 
 ## Password Reset Screen

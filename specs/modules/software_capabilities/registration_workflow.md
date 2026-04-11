@@ -24,7 +24,7 @@ Ensure no capability is partially implemented.
 
 4. Generate feature set
 - minimum: `.view`, `.create`, `.update`, `.delete`, `.manage`
-- add module-specific actions as required
+- add module-specific actions as required (examples: `circular.publish`, `circular.response`, `notice.publish`, `notice.acknowledge`, `communication.sos.send`)
 
 5. Bind capability to permissions
 - create `capability_permission_map` rows

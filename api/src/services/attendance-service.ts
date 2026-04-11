@@ -1746,7 +1746,7 @@ export async function requestStudentLeave(input: {
   const scoped = resolveInstitutionScope(resolved.access, input.institutionId);
   if (!scoped.ok) return scoped;
 
-  if (!hasAnyPermission(resolved.access.permissions, ['attendance.view', 'attendance.manage', 'students.view', 'students.manage', 'access_control.manage'])) {
+  if (!hasAnyPermission(resolved.access.permissions, ['attendance.view', 'attendance.manage', 'access_control.manage'])) {
     return { ok: false, error: 'Not allowed to request leave' };
   }
 
@@ -1907,7 +1907,7 @@ export async function listStudentLeaveRequests(input: {
   const resolved = await resolveTenantAccessFromToken({ token: input.token });
   if (!resolved.ok) return resolved;
 
-  if (!hasAnyPermission(resolved.access.permissions, ['attendance.view', 'attendance.manage', 'students.view', 'students.manage', 'access_control.manage'])) {
+  if (!hasAnyPermission(resolved.access.permissions, ['attendance.view', 'attendance.manage', 'access_control.manage'])) {
     return { ok: false, error: 'Not allowed to view leave requests' };
   }
 
@@ -2963,7 +2963,7 @@ export async function getWardAttendanceSummary(input: {
   const resolved = await resolveTenantAccessFromToken({ token: input.token });
   if (!resolved.ok) return resolved;
 
-  if (!hasAnyPermission(resolved.access.permissions, ['attendance.view', 'attendance.manage', 'students.view', 'students.manage', 'access_control.manage'])) {
+  if (!hasAnyPermission(resolved.access.permissions, ['attendance.view', 'attendance.manage', 'access_control.manage'])) {
     return { ok: false, error: 'Not allowed to view ward attendance' };
   }
 

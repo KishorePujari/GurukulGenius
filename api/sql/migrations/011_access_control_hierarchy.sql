@@ -82,7 +82,4 @@ VALUES
   ('PUSH_INTEGRATION', 'PRODUCT', NULL, TRUE, '{}'::jsonb, NOW(), NOW()),
   ('ROLE_ACCESS_CONTROL', 'PRODUCT', NULL, TRUE, '{}'::jsonb, NOW(), NOW()),
   ('USER_ACCESS_OVERRIDES', 'PRODUCT', NULL, TRUE, '{}'::jsonb, NOW(), NOW())
-ON CONFLICT (feature_code, scope_type, scope_ref_id) DO UPDATE
-  SET is_enabled = EXCLUDED.is_enabled,
-      config_json = EXCLUDED.config_json,
-      updated_at = NOW();
+ON CONFLICT DO NOTHING;

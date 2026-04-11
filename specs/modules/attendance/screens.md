@@ -156,12 +156,31 @@ Exports:
 Purpose:
 Parent/ward attendance summary.
 
+Primary users:
+- PARENT
+- STUDENT
+
+Navigation placement:
+- Root Operations item as `Attendance` (not inside attendance suite submenu)
+- Uses top ward switcher for parent users with multi-ward access
+
 Functions:
-- ward selection
-- attendance percentage
-- monthly calendar
-- attendance trend
-- subject/period breakdown where applicable
-- class average comparison
-- leave history
-- low attendance alerts
+- ward summary header (ward details + class/section + campus context)
+- attendance percentage + class average + percentile summary chips
+- monthly status calendar (present/absent/late/leave/not marked) with legend
+- last 4 weeks progress chart for selected month (date-range labels like `01-07`, `08-14`, etc.)
+- academic year trend chart (stacked present/late/leave/absent + attendance % line)
+- month switch + refresh actions
+  - month switch must use themed selector controls (year/month) so UI remains consistent in all modes
+  - no dependency on browser-native popup styling for dark mode
+
+Behavior:
+- if no active ward context is available, page renders empty-state guidance
+- page auto-reloads on `gg:ward-changed`
+- no teacher/admin-only marking controls on this screen
+- Desktop layout:
+  - `Last 4 Weeks Progress` and `Calendar` render side-by-side
+  - `Academic Year` trend renders as a full-width card below
+- Trend interaction:
+  - clicking an academic-year month bar/hit zone shows month stats in status line
+  - status text format must include month + year (example: `Mar 2026`) and marked breakdown

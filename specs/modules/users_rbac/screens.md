@@ -39,6 +39,7 @@
 - filter by capability
 - source badge per cell (Global / Institution / User effective impact)
 - implemented page: `rbac_matrix.html` (software baseline defaults)
+- hierarchy guard: peer/higher role columns become read-only for actor
 
 ---
 
@@ -47,6 +48,7 @@
 - compare base role vs override
 - bulk module-level allow/reset actions
 - implemented page: `rbac_matrix_institution.html` (selected institution)
+- hierarchy guard: peer/higher role columns become read-only for actor
 
 ---
 
@@ -54,6 +56,7 @@
 - per-user allow/revoke
 - effective permissions preview
 - optional validity window + reason capture
+- account picker excludes peer/higher targets for current actor
 
 ---
 

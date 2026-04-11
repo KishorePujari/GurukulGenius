@@ -46,6 +46,10 @@ Effective permissions may be cached briefly per active profile/session, but must
 - all RBAC admin actions require audit
 - permission mutation routes require strong authorization
 - sensitive actions should capture reason where applicable
+- hierarchy guardrails are enforced in service layer (not UI-only):
+  - role mutation endpoints reject peer/higher target roles
+  - user override endpoints reject peer/higher target accounts
+  - search/list endpoints filter out unmanageable targets
 
 ---
 

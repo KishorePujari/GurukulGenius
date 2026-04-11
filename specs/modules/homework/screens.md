@@ -22,15 +22,14 @@
 
 ## 1A. Parent Homework Feed
 /homework_parent
-- For parents just show the ward name in the header and no filters.
-- Filters
-  - Show instiution selection if the logged user has access to more than on institution like Company roles otherwise hide it.
-    by default access to institution they belongs to.
-  - Show campuses selection if they have access to more than one campus, some times we get it by role like Company roles, Chairman, 
-    Super admin, or if we select more than one institution access to a user in users table.
-  - Class filter to almost all admin roles like company roles, institute admins, teachers etc. As soon as user changes class we need to update only those sections in section filter.
-  - Section filter to almost all the users who has access to class filter.
-  - Subject filter to almost all the users who has access to section filter.
+- Parent/Student:
+  - show ward summary in header
+  - no page-level filters
+- Non-parent roles opening same page:
+  - role-aware filters (institution/campus/class/section/subject as per scope)
+  - if single institution access, institution selector hidden and auto-selected
+  - campus selector visible only for company + chairman_founder + super_admin
+  - class change must refresh section options
 - shared page with role-aware behavior
 - parent/student specific experience includes:
   - ward selector in top header (global context switcher used across modules like homework/fees)

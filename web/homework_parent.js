@@ -485,6 +485,12 @@
   }
 
   async function boot() {
+    state.activeProfile = window.GGShell.getActiveProfile?.() || null;
+    state.roleCode = normalizeRoleCode(
+      window.GGShell.getRoleCode?.()
+      || state.activeProfile?.roleCode
+      || state.activeProfile?.role_code
+    );
     bind();
     const ok = await loadInstitutionScope();
     if (!ok) return;

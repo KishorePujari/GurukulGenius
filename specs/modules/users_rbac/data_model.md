@@ -32,6 +32,21 @@ One account may have multiple profiles.
 
 ---
 
+## auth_profile_campuses
+
+- profile_id
+- campus_id
+- is_active
+- created_at
+- updated_at
+
+Purpose:
+- Stores effective campus scope per profile (multi-campus access).
+- `auth_profiles.campus_id` remains primary/default campus.
+- Users page modify flow updates this mapping set atomically.
+
+---
+
 ## rbac_roles
 
 - id

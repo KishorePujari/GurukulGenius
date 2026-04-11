@@ -7,14 +7,10 @@ type HomeworkStatus = 'DRAFT' | 'PUBLISHED' | 'CLOSED' | 'ARCHIVED';
 
 const VIEW_ANY = [
   'homework.view',
-  'homework.create',
-  'homework.submit',
-  'homework.evaluate',
-  'homework.analytics',
+  'homework.manage',
   'access_control.manage'
 ];
-const CREATE_ANY = ['homework.create', 'access_control.manage'];
-const EVALUATE_ANY = ['homework.evaluate', 'access_control.manage'];
+const MANAGE_ANY = ['homework.manage', 'access_control.manage'];
 
 type ViewerType = 'GENERAL' | 'PARENT' | 'STUDENT';
 type LinkedWard = {
@@ -90,11 +86,11 @@ function canView(access: TenantAccessProfile): boolean {
 }
 
 function canCreate(access: TenantAccessProfile): boolean {
-  return hasAnyPermission(access.permissions, CREATE_ANY);
+  return hasAnyPermission(access.permissions, MANAGE_ANY);
 }
 
 function canEvaluate(access: TenantAccessProfile): boolean {
-  return hasAnyPermission(access.permissions, EVALUATE_ANY);
+  return hasAnyPermission(access.permissions, MANAGE_ANY);
 }
 
 function canManage(access: TenantAccessProfile): boolean {
@@ -106,9 +102,12 @@ function normalizeRoleSet(access: TenantAccessProfile): Set<string> {
 }
 
 function resolveViewerType(access: TenantAccessProfile): ViewerType {
+  const activeRole = cleanText(access.roleCode).toUpperCase();
+  if (activeRole === 'PARENT') return 'PARENT';
+  if (activeRole === 'STUDENT') return 'STUDENT';
   const roleSet = normalizeRoleSet(access);
-  if (roleSet.has('PARENT')) return 'PARENT';
-  if (roleSet.has('STUDENT')) return 'STUDENT';
+  if (roleSet.size <= 1 && roleSet.has('PARENT')) return 'PARENT';
+  if (roleSet.size <= 1 && roleSet.has('STUDENT')) return 'STUDENT';
   return 'GENERAL';
 }
 

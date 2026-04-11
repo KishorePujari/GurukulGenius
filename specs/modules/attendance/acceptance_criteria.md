@@ -16,3 +16,6 @@ The module is complete when:
 12. Edit/review actions obey policy lock rules.
 13. Attendance UI works across desktop, tablet, and mobile.
 14. All sensitive and correction-related actions are auditable.
+15. Parent attendance summary chips show distinct status colors in all four combinations: Classic+Light, Classic+Dark, Wow+Light, Wow+Dark.
+16. Parent attendance desktop layout renders `Last 4 Weeks Progress` and `Calendar` side-by-side, with `Academic Year` chart below.
+17. Clicking a month on Academic Year chart shows status line details including month+year and marked/status breakdown.

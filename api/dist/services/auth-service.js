@@ -4,6 +4,20 @@ import { env } from '../config.js';
 const COMPANY_ROLE_CODES = new Set(['COMPANY_CEO', 'COMPANY_ASSOCIATE']);
 const INSTITUTION_USER_ADMIN_ROLE_CODES = new Set(['CHAIRMAN_FOUNDER', 'SUPER_ADMIN', 'CAMPUS_ADMIN', 'PRINCIPAL']);
 const DEMO_EXCLUDED_ROLE_CODES = new Set(['COMPANY_CEO', 'COMPANY_ASSOCIATE']);
+const ROLE_MANAGEMENT_RANK = {
+    COMPANY_CEO: 1000,
+    COMPANY_ASSOCIATE: 900,
+    CHAIRMAN_FOUNDER: 800,
+    SUPER_ADMIN: 700,
+    CAMPUS_ADMIN: 600,
+    PRINCIPAL: 500,
+    VICE_PRINCIPAL: 450,
+    HR_ADMIN: 420,
+    TEACHER: 400,
+    PARENT: 300,
+    STUDENT: 200,
+    USER: 100
+};
 function hashToken(token) {
     return crypto.createHash('sha256').update(token).digest('hex');
 }
@@ -1096,6 +1110,20 @@ function canManageUsersByRole(roleCodes) {
     const set = new Set((roleCodes || []).map((x) => normalizeRoleCode(x)));
     return Array.from(set).some((code) => COMPANY_ROLE_CODES.has(code) || INSTITUTION_USER_ADMIN_ROLE_CODES.has(code));
 }
+function roleManagementRank(roleCode) {
+    const code = normalizeRoleCode(roleCode);
+    if (!code)
+        return 10;
+    return Number(ROLE_MANAGEMENT_RANK[code] || 10);
+}
+function maxRoleManagementRank(roleCodes) {
+    const codes = Array.isArray(roleCodes) ? roleCodes : [];
+    return codes.reduce((max, code) => Math.max(max, roleManagementRank(code)), 0);
+}
+function hasRoleCode(roleCodes, roleCode) {
+    const target = normalizeRoleCode(roleCode);
+    return (roleCodes || []).some((code) => normalizeRoleCode(code) === target);
+}
 async function resolveUserManagementAccess(input) {
     const token = String(input.token || '').trim();
     if (!token)
@@ -1273,7 +1301,13 @@ export async function listUsersForManagement(input) {
     }
     if (campusId) {
         params.push(campusId);
-        where.push(`p.campus_id = $${params.length}::uuid`);
+        where.push(`EXISTS (
+      SELECT 1
+      FROM auth_profile_campuses apc2
+      WHERE apc2.profile_id = p.id
+        AND apc2.is_active = TRUE
+        AND apc2.campus_id = $${params.length}::uuid
+    )`);
     }
     if (typeof input.isActive === 'boolean') {
         params.push(Boolean(input.isActive));
@@ -1294,13 +1328,22 @@ export async function listUsersForManagement(input) {
        a.is_active,
        p.id::text AS profile_id,
        p.display_name,
+       p.campus_id::text AS primary_campus_id,
+       c.name AS primary_campus_name,
        p.campus_id::text AS campus_id,
        c.name AS campus_name,
+       COALESCE(array_remove(array_agg(DISTINCT apc.campus_id::text ORDER BY apc.campus_id::text), NULL), ARRAY[]::TEXT[]) AS campus_ids,
+       COALESCE(array_remove(array_agg(DISTINCT cscope.name ORDER BY cscope.name), NULL), ARRAY[]::TEXT[]) AS campus_names,
        COALESCE(array_remove(array_agg(DISTINCT r.role_code ORDER BY r.role_code), NULL), ARRAY[]::TEXT[]) AS role_codes,
        COALESCE(array_remove(array_agg(DISTINCT r.role_name ORDER BY r.role_name), NULL), ARRAY[]::TEXT[]) AS role_names
      FROM auth_profiles p
      JOIN auth_accounts a ON a.id = p.account_id
      LEFT JOIN campuses c ON c.id = p.campus_id
+     LEFT JOIN auth_profile_campuses apc
+       ON apc.profile_id = p.id
+      AND apc.is_active = TRUE
+     LEFT JOIN campuses cscope
+       ON cscope.id = apc.campus_id
      LEFT JOIN auth_profile_roles pr
        ON pr.profile_id = p.id
       AND pr.is_active = TRUE
@@ -1323,8 +1366,12 @@ export async function listUsersForManagement(input) {
             mobile: String(row.mobile || ''),
             displayName: String(row.display_name || ''),
             isActive: Boolean(row.is_active),
+            primaryCampusId: row.primary_campus_id ? String(row.primary_campus_id) : null,
+            primaryCampusName: row.primary_campus_name ? String(row.primary_campus_name) : null,
             campusId: row.campus_id ? String(row.campus_id) : null,
             campusName: row.campus_name ? String(row.campus_name) : null,
+            campusIds: Array.isArray(row.campus_ids) ? row.campus_ids.map((x) => String(x || '')).filter(Boolean) : [],
+            campusNames: Array.isArray(row.campus_names) ? row.campus_names.map((x) => String(x || '')).filter(Boolean) : [],
             roleCodes: Array.isArray(row.role_codes) ? row.role_codes.map((x) => String(x || '')) : [],
             roleNames: Array.isArray(row.role_names) ? row.role_names.map((x) => String(x || '')) : [],
             profileId: String(row.profile_id || '')
@@ -1355,6 +1402,12 @@ export async function upsertUserForManagement(input) {
     if (hasCompanyScopedRole && !resolved.access.isCompanyRole) {
         return { ok: false, error: 'Only company roles can assign company-scoped roles' };
     }
+    const actorRoleCodes = uniqueSorted((resolved.access.roleCodes || []).map((x) => normalizeRoleCode(String(x || ''))).filter(Boolean));
+    const actorMaxRank = maxRoleManagementRank(actorRoleCodes);
+    const requestedMaxRank = maxRoleManagementRank(roleCodes);
+    if (!resolved.access.isCompanyRole && requestedMaxRank >= actorMaxRank) {
+        return { ok: false, error: 'Not allowed to assign peer or higher roles' };
+    }
     const allowedCampusesResult = await db.query(`SELECT id::text AS id
      FROM campuses
      WHERE institution_id = $1::uuid
@@ -1368,6 +1421,7 @@ export async function upsertUserForManagement(input) {
     const primaryCampusId = preferredPrimary && allowedCampusSet.has(preferredPrimary)
         ? preferredPrimary
         : (requestedCampusIds[0] || '');
+    const effectiveCampusIds = Array.from(new Set((requestedCampusIds.length ? requestedCampusIds : (primaryCampusId ? [primaryCampusId] : []))));
     const displayName = String(input.displayName || '').trim() || mobile;
     const defaultPassword = String(input.defaultPassword || '').trim();
     const client = await db.connect();
@@ -1444,8 +1498,23 @@ export async function upsertUserForManagement(input) {
        ORDER BY created_at ASC
        LIMIT 1`, [accountId, resolved.institutionId]);
         let profileId = '';
+        const isExistingProfile = existingProfile.rowCount > 0;
         if (existingProfile.rowCount) {
             profileId = String(existingProfile.rows[0].id || '');
+            if (!resolved.access.isCompanyRole && profileId !== resolved.access.profileId) {
+                const currentRolesResult = await client.query(`SELECT DISTINCT r.role_code
+           FROM auth_profile_roles pr
+           JOIN roles r
+             ON r.id = pr.role_id
+            AND r.is_active = TRUE
+           WHERE pr.profile_id = $1::uuid
+             AND pr.is_active = TRUE`, [profileId]);
+                const currentRoleCodes = uniqueSorted(currentRolesResult.rows.map((row) => normalizeRoleCode(String(row.role_code || ''))).filter(Boolean));
+                const targetMaxRank = maxRoleManagementRank(currentRoleCodes);
+                if (targetMaxRank >= actorMaxRank) {
+                    return { ok: false, error: 'Not allowed to modify users with peer or higher roles' };
+                }
+            }
             await client.query(`UPDATE auth_profiles
          SET display_name = $2,
              campus_id = NULLIF($3, '')::uuid,
@@ -1459,6 +1528,55 @@ export async function upsertUserForManagement(input) {
          VALUES ($1::uuid, $2::uuid, NULLIF($3, '')::uuid, $4, 'SYSTEM', FALSE, TRUE, NOW(), NOW())
          RETURNING id::text AS id`, [accountId, resolved.institutionId, primaryCampusId, displayName]);
             profileId = String(insertedProfile.rows[0].id || '');
+        }
+        const actorIsPureCampusAdmin = !resolved.access.isCompanyRole
+            && hasRoleCode(actorRoleCodes, 'CAMPUS_ADMIN')
+            && actorMaxRank === roleManagementRank('CAMPUS_ADMIN');
+        if (actorIsPureCampusAdmin) {
+            const actorCampusResult = await client.query(`SELECT DISTINCT apc.campus_id::text AS campus_id
+         FROM auth_profile_campuses apc
+         WHERE apc.profile_id = $1::uuid
+           AND apc.is_active = TRUE`, [resolved.access.profileId]);
+            const actorCampusIds = new Set(actorCampusResult.rows.map((row) => String(row.campus_id || '')).filter(Boolean));
+            if (!actorCampusIds.size) {
+                const fallbackCampus = await client.query(`SELECT campus_id::text AS campus_id
+           FROM auth_profiles
+           WHERE id = $1::uuid
+           LIMIT 1`, [resolved.access.profileId]);
+                const fallbackId = String(fallbackCampus.rows[0]?.campus_id || '').trim();
+                if (fallbackId)
+                    actorCampusIds.add(fallbackId);
+            }
+            if (!actorCampusIds.size) {
+                return { ok: false, error: 'Campus admin campus scope is not configured' };
+            }
+            if (effectiveCampusIds.some((campusId) => !actorCampusIds.has(campusId))) {
+                return { ok: false, error: 'Not allowed to manage users outside your campus scope' };
+            }
+            if (isExistingProfile && profileId !== resolved.access.profileId) {
+                const targetCampusResult = await client.query(`SELECT DISTINCT apc.campus_id::text AS campus_id
+           FROM auth_profile_campuses apc
+           WHERE apc.profile_id = $1::uuid
+             AND apc.is_active = TRUE`, [profileId]);
+                const targetCampusIds = targetCampusResult.rows.map((row) => String(row.campus_id || '')).filter(Boolean);
+                const hasOverlap = targetCampusIds.some((id) => actorCampusIds.has(id));
+                if (targetCampusIds.length && !hasOverlap) {
+                    return { ok: false, error: 'Not allowed to modify users from another campus' };
+                }
+            }
+        }
+        await client.query(`UPDATE auth_profile_campuses
+       SET is_active = FALSE,
+           updated_at = NOW()
+       WHERE profile_id = $1::uuid`, [profileId]);
+        for (const campusId of effectiveCampusIds) {
+            await client.query(`INSERT INTO auth_profile_campuses
+          (profile_id, campus_id, is_active, created_at, updated_at)
+         VALUES ($1::uuid, $2::uuid, TRUE, NOW(), NOW())
+         ON CONFLICT (profile_id, campus_id)
+         DO UPDATE SET
+           is_active = TRUE,
+           updated_at = NOW()`, [profileId, campusId]);
         }
         await client.query(`UPDATE auth_profile_roles
        SET is_active = FALSE,
@@ -1487,7 +1605,7 @@ export async function upsertUserForManagement(input) {
                 targetProfileId: profileId,
                 roleCodes,
                 primaryCampusId: primaryCampusId || null,
-                campusIds: requestedCampusIds
+                campusIds: effectiveCampusIds
             }
         });
         await client.query('COMMIT');

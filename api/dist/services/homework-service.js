@@ -10,7 +10,8 @@ const VIEW_ANY = [
     'homework.analytics',
     'access_control.manage'
 ];
-const MANAGE_ANY = ['homework.create', 'homework.evaluate', 'access_control.manage'];
+const CREATE_ANY = ['homework.create', 'access_control.manage'];
+const EVALUATE_ANY = ['homework.evaluate', 'access_control.manage'];
 function safeFileExtFromMime(mimeType) {
     const mime = String(mimeType || '').toLowerCase();
     if (mime.includes('png'))
@@ -84,17 +85,28 @@ function normalizeDifficulty(value) {
 function canView(access) {
     return hasAnyPermission(access.permissions, VIEW_ANY);
 }
+function canCreate(access) {
+    return hasAnyPermission(access.permissions, CREATE_ANY);
+}
+function canEvaluate(access) {
+    return hasAnyPermission(access.permissions, EVALUATE_ANY);
+}
 function canManage(access) {
-    return hasAnyPermission(access.permissions, MANAGE_ANY);
+    return canCreate(access) || canEvaluate(access);
 }
 function normalizeRoleSet(access) {
     return new Set((Array.isArray(access.roleCodes) ? access.roleCodes : []).map((x) => cleanText(x).toUpperCase()).filter(Boolean));
 }
 function resolveViewerType(access) {
-    const roleSet = normalizeRoleSet(access);
-    if (roleSet.has('PARENT'))
+    const activeRole = cleanText(access.roleCode).toUpperCase();
+    if (activeRole === 'PARENT')
         return 'PARENT';
-    if (roleSet.has('STUDENT'))
+    if (activeRole === 'STUDENT')
+        return 'STUDENT';
+    const roleSet = normalizeRoleSet(access);
+    if (roleSet.size <= 1 && roleSet.has('PARENT'))
+        return 'PARENT';
+    if (roleSet.size <= 1 && roleSet.has('STUDENT'))
         return 'STUDENT';
     return 'GENERAL';
 }
@@ -140,6 +152,31 @@ function resolveInstitutionScope(access, requestedInstitutionId) {
         return { ok: false, error: 'Not authorized for institution' };
     return { ok: true, institutionId: own };
 }
+function resolveScopedCampusId(access, requestedCampusId) {
+    const allowed = Array.isArray(access.allowedCampusIds)
+        ? access.allowedCampusIds.map((x) => cleanText(x)).filter(Boolean)
+        : [];
+    const allowedSet = new Set(allowed);
+    const scopedCampusId = cleanText(access.campusId);
+    const requested = cleanText(requestedCampusId);
+    if (requested) {
+        if (allowedSet.size && !allowedSet.has(requested)) {
+            return { ok: false, error: 'Not authorized for campus' };
+        }
+        if (!allowedSet.size && scopedCampusId && !access.isCompanyRole && requested !== scopedCampusId) {
+            return { ok: false, error: 'Not authorized for campus' };
+        }
+        return { ok: true, campusId: requested };
+    }
+    if (allowed.length === 1)
+        return { ok: true, campusId: allowed[0] };
+    if (!allowed.length && scopedCampusId)
+        return { ok: true, campusId: scopedCampusId };
+    if (!access.isCompanyRole && !access.isInstitutionAdminRole && !allowed.length) {
+        return { ok: false, error: 'Not authorized for campus' };
+    }
+    return { ok: true, campusId: '' };
+}
 export async function listHomeworkLookups(input) {
     const resolved = await resolveTenantAccessFromToken({ token: input.token });
     if (!resolved.ok)
@@ -149,7 +186,11 @@ export async function listHomeworkLookups(input) {
     const scoped = resolveInstitutionScope(resolved.access, input.institutionId);
     if (!scoped.ok)
         return scoped;
-    const campusId = cleanText(input.campusId);
+    const campusScoped = resolveScopedCampusId(resolved.access, input.campusId);
+    if (!campusScoped.ok)
+        return campusScoped;
+    const campusId = campusScoped.campusId;
+    const allowedCampusIds = (resolved.access.allowedCampusIds || []).map((x) => cleanText(x)).filter(Boolean);
     const courseId = cleanText(input.courseId);
     const academicYearId = cleanText(input.academicYearId);
     const viewerType = resolveViewerType(resolved.access);
@@ -170,12 +211,24 @@ export async function listHomeworkLookups(input) {
        FROM campuses
        WHERE institution_id = $1::uuid
          AND is_active = TRUE
-       ORDER BY name ASC`, [scoped.institutionId]),
-        db.query(`SELECT id::text AS id, course_name
-       FROM institution_courses
-       WHERE institution_id = $1::uuid
-         AND is_active = TRUE
-       ORDER BY sort_order ASC, LOWER(course_name) ASC`, [scoped.institutionId]),
+         AND ($2::uuid[] IS NULL OR id = ANY($2::uuid[]))
+       ORDER BY name ASC`, [scoped.institutionId, allowedCampusIds.length ? allowedCampusIds : null]),
+        db.query(`SELECT ic.id::text AS id, ic.course_name
+       FROM institution_courses ic
+       WHERE ic.institution_id = $1::uuid
+         AND ic.is_active = TRUE
+         AND (
+           $2::uuid IS NULL
+           OR EXISTS (
+             SELECT 1
+             FROM campus_course_offerings cco
+             WHERE cco.institution_id = ic.institution_id
+               AND cco.course_id = ic.id
+               AND cco.is_active = TRUE
+               AND cco.campus_id = $2::uuid
+           )
+         )
+       ORDER BY ic.course_name ASC`, [scoped.institutionId, campusId || null]),
         db.query(`SELECT id::text AS id, display_name, is_current
        FROM institution_academic_years
        WHERE institution_id = $1::uuid
@@ -204,6 +257,8 @@ export async function listHomeworkLookups(input) {
     ]);
     return {
         ok: true,
+        canCreate: canCreate(resolved.access),
+        canEvaluate: canEvaluate(resolved.access),
         canManage: canManage(resolved.access),
         viewerType,
         institutionId: scoped.institutionId,
@@ -277,6 +332,8 @@ export async function listHomework(input) {
         if (!scopedStudentIds.length) {
             return {
                 ok: true,
+                canCreate: false,
+                canEvaluate: false,
                 canManage: false,
                 viewerType,
                 scopedToWards: true,
@@ -301,7 +358,15 @@ export async function listHomework(input) {
            AND sad.campus_course_section_id = h.section_id
        )`);
     }
-    const campusId = cleanText(input.campusId);
+    const campusScoped = resolveScopedCampusId(resolved.access, input.campusId);
+    if (!campusScoped.ok)
+        return campusScoped;
+    const campusId = campusScoped.campusId;
+    const allowedCampusIds = (resolved.access.allowedCampusIds || []).map((x) => cleanText(x)).filter(Boolean);
+    if (allowedCampusIds.length) {
+        params.push(allowedCampusIds);
+        where.push(`h.campus_id = ANY($${params.length}::uuid[])`);
+    }
     if (campusId) {
         params.push(campusId);
         where.push(`h.campus_id = $${params.length}::uuid`);
@@ -391,7 +456,7 @@ export async function listHomework(input) {
        h.allow_resubmission,
        h.estimated_time_minutes,
        h.max_marks,
-       COALESCE(a.mobile, '') AS assigned_by,
+       COALESCE(ap.display_name, a.mobile, '') AS assigned_by,
        h.assigned_at::text AS assigned_at,
        COALESCE(sub.submission_count, 0)::int AS submission_count,
        COALESCE(sub.evaluated_count, 0)::int AS evaluated_count,
@@ -407,6 +472,8 @@ export async function listHomework(input) {
        ON s.id = h.subject_id
      LEFT JOIN auth_accounts a
        ON a.id = h.assigned_by_account_id
+     LEFT JOIN auth_profiles ap
+       ON ap.id = h.assigned_by_profile_id
      LEFT JOIN (
        SELECT
          hs.homework_id,
@@ -452,6 +519,8 @@ export async function listHomework(input) {
     }));
     return {
         ok: true,
+        canCreate: canCreate(resolved.access),
+        canEvaluate: canEvaluate(resolved.access),
         canManage: canManage(resolved.access),
         viewerType,
         scopedToWards,
@@ -466,8 +535,8 @@ export async function upsertHomework(input) {
     const resolved = await resolveTenantAccessFromToken({ token: input.token });
     if (!resolved.ok)
         return resolved;
-    if (!canManage(resolved.access))
-        return { ok: false, error: 'Not allowed to manage homework' };
+    if (!canCreate(resolved.access))
+        return { ok: false, error: 'Not allowed to create/modify homework' };
     const scoped = resolveInstitutionScope(resolved.access, input.institutionId);
     if (!scoped.ok)
         return scoped;
@@ -634,7 +703,7 @@ export async function getHomeworkDetail(input) {
        h.assigned_at::text AS assigned_at,
        h.status,
        h.allow_resubmission,
-       COALESCE(a.mobile, '') AS assigned_by
+       COALESCE(ap.display_name, a.mobile, '') AS assigned_by
      FROM homework h
      LEFT JOIN campuses ca ON ca.id = h.campus_id
      LEFT JOIN institution_courses ic ON ic.id = h.course_id
@@ -642,6 +711,7 @@ export async function getHomeworkDetail(input) {
      LEFT JOIN institution_subjects subj ON subj.id = h.subject_id
      LEFT JOIN institution_academic_years ay ON ay.id = h.academic_year_id
      LEFT JOIN auth_accounts a ON a.id = h.assigned_by_account_id
+     LEFT JOIN auth_profiles ap ON ap.id = h.assigned_by_profile_id
      WHERE h.id = $1::uuid
        AND h.institution_id = $2::uuid
        AND h.is_active = TRUE
@@ -771,6 +841,8 @@ export async function getHomeworkDetail(input) {
     };
     return {
         ok: true,
+        canCreate: canCreate(resolved.access),
+        canEvaluate: canEvaluate(resolved.access),
         canManage: canManage(resolved.access),
         viewerType,
         scopedToWards,
@@ -1088,8 +1160,8 @@ export async function addHomeworkAttachment(input) {
     const resolved = await resolveTenantAccessFromToken({ token: input.token });
     if (!resolved.ok)
         return resolved;
-    if (!canManage(resolved.access))
-        return { ok: false, error: 'Not allowed to manage homework' };
+    if (!canCreate(resolved.access))
+        return { ok: false, error: 'Not allowed to create/modify homework' };
     const scoped = resolveInstitutionScope(resolved.access, input.institutionId);
     if (!scoped.ok)
         return scoped;

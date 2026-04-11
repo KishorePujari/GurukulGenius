@@ -41,6 +41,20 @@
   let snapshot = null;
   let busy = false;
   const readOnlyReason = 'Read-only access. You can view RBAC matrix but cannot change role permissions.';
+  const ROLE_MANAGEMENT_RANK = {
+    COMPANY_CEO: 1000,
+    COMPANY_ASSOCIATE: 900,
+    CHAIRMAN_FOUNDER: 800,
+    SUPER_ADMIN: 700,
+    CAMPUS_ADMIN: 600,
+    PRINCIPAL: 500,
+    VICE_PRINCIPAL: 450,
+    HR_ADMIN: 420,
+    TEACHER: 400,
+    PARENT: 300,
+    STUDENT: 200,
+    USER: 100
+  };
 
   function setStatus(text, isError) {
     statusEl.textContent = String(text || '');
@@ -102,6 +116,34 @@
     if (role === 'SUPER_ADMIN') return 4;
     if (role === 'CAMPUS_ADMIN') return 5;
     return 100;
+  }
+
+  function roleRank(roleCode) {
+    return Number(ROLE_MANAGEMENT_RANK[String(roleCode || '').trim().toUpperCase()] || 10);
+  }
+
+  function actorRoleCodes() {
+    const profile = window.GGShell.getActiveProfile ? window.GGShell.getActiveProfile() : null;
+    const fromProfile = Array.isArray(profile && profile.roleCodes) ? profile.roleCodes : [];
+    const primary = String(window.GGShell.getRoleCode ? window.GGShell.getRoleCode() : '').trim();
+    return Array.from(
+      new Set(
+        fromProfile
+          .concat(primary ? [primary] : [])
+          .map((x) => String(x || '').trim().toUpperCase())
+          .filter(Boolean)
+      )
+    );
+  }
+
+  function canManageTargetRole(roleCode) {
+    if (!(snapshot && snapshot.canManage)) return false;
+    const actorCodes = actorRoleCodes();
+    const targetRank = roleRank(roleCode);
+    if (actorCodes.includes('COMPANY_CEO')) return true;
+    if (actorCodes.includes('COMPANY_ASSOCIATE')) return targetRank < roleRank('COMPANY_ASSOCIATE');
+    const actorMax = actorCodes.reduce((max, code) => Math.max(max, roleRank(code)), 0);
+    return targetRank < actorMax;
   }
 
   function roleList() {
@@ -226,7 +268,11 @@
         const label = current.isAllowed ? 'ALLOWED' : 'BLOCKED';
         const nextAllowed = !current.isAllowed;
         const style = current.isAllowed ? 'background:#eaf6ed;border-color:#c8e7d1;color:#1d5f35;' : 'background:#fff3f3;border-color:#efcaca;color:#7d2e2e;';
-        html += `<td><button type="button" class="pill rbac-cell-btn ${canManage ? '' : 'readonly-dither'}" ${canManage ? '' : 'disabled aria-disabled="true" title="Read-only access. You cannot change RBAC."'} style="${style}" data-role-code="${escapeHtml(role.roleCode)}" data-permission-code="${escapeHtml(permission.permissionCode)}" data-next-allowed="${nextAllowed ? 'true' : 'false'}">${label}</button></td>`;
+        const canManageRole = canManageTargetRole(role.roleCode);
+        const disabledReason = !canManage
+          ? 'Read-only access. You cannot change RBAC.'
+          : 'You cannot modify peer or higher roles.';
+        html += `<td><button type="button" class="pill rbac-cell-btn ${(canManageRole ? '' : 'readonly-dither')}" ${canManageRole ? '' : `disabled aria-disabled="true" title="${escapeHtml(disabledReason)}"`} style="${style}" data-role-code="${escapeHtml(role.roleCode)}" data-permission-code="${escapeHtml(permission.permissionCode)}" data-next-allowed="${nextAllowed ? 'true' : 'false'}">${label}</button></td>`;
       });
       html += '</tr>';
     });
@@ -272,6 +318,7 @@
     const roleCode = String(bulkRoleSelect.value || '').trim();
     const moduleCode = String(moduleSelect.value || '').trim().toUpperCase();
     if (!roleCode) return setStatus('Select a role for bulk action.', true);
+    if (!canManageTargetRole(roleCode)) return setStatus('Not allowed to modify peer or higher roles.', true);
     if (!moduleCode) return setStatus('Select a module to allow all permissions.', true);
 
     const rows = permissionList().filter((row) => String(row.moduleCode || '').trim().toUpperCase() === moduleCode);
@@ -303,6 +350,7 @@
     const roleCode = String(bulkRoleSelect.value || '').trim();
     const moduleCode = String(moduleSelect.value || '').trim().toUpperCase();
     if (!roleCode) return setStatus('Select a role for bulk action.', true);
+    if (!canManageTargetRole(roleCode)) return setStatus('Not allowed to modify peer or higher roles.', true);
     if (!moduleCode) return setStatus('Select a module to reset to defaults.', true);
 
     busy = true;

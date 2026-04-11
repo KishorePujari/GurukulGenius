@@ -1,5 +1,7 @@
 # Communication Module Overview
 
+See also: `specs/modules/communication/circulars_notice_boundary.md`
+
 The Communication module provides unified messaging, alerts, reminders, broadcasts, and acknowledgement flows for the Gurukul Genius platform.
 
 This module is responsible for:
@@ -9,7 +11,6 @@ This module is responsible for:
 - broadcast messaging
 - template-driven notifications
 - recipient preferences
-- circular acknowledgements
 - reminder rules
 - SOS / urgent communication
 - delivery tracking
@@ -54,7 +55,7 @@ A scheduled communication trigger tied to a business workflow.
 Per-user notification opt-in, channel order, and DND controls.
 
 ## Circular Acknowledgement
-A message that requires read acknowledgement or explicit action by recipients.
+Handled by the dedicated **Circulars** domain module. Communication module provides shared delivery channels, inbox surfaces, and reminder plumbing used by Circulars.
 
 ---
 

@@ -444,3 +444,10 @@ Whenever a capability is deprecated:
 - primary roles: TEACHER, STUDENT, PARENT
 - priority: HIGH
 - status: COMPLETE
+
+### Circulars
+- file: specs/page_bindings/circulars.md
+- capability: CIRCULARS
+- primary roles: ADMIN, TEACHER, PARENT, STUDENT
+- priority: HIGH
+- status: COMPLETE

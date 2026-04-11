@@ -23,6 +23,7 @@ import { sync_telemetryRouter } from './routes/sync-telemetry.js';
 import { transportRouter } from './routes/transport.js';
 import { templatesRouter } from './routes/templates.js';
 import { recipientPreferencesRouter } from './routes/recipient-preferences.js';
+import { circularsRouter } from './routes/circulars.js';
 const app = express();
 app.use(helmet({
     // Allow images/static assets to be used by web pages served from another origin (or file:// during local dev).
@@ -52,6 +53,7 @@ app.use('/v1/hr-staff', hr_staffRouter);
 app.use('/v1/homework', homeworkRouter);
 app.use('/v1/sync-telemetry', sync_telemetryRouter);
 app.use('/v1/transport', transportRouter);
+app.use('/v1/circulars', circularsRouter);
 app.use('/api/templates', templatesRouter);
 app.use('/api/recipient_preferences', recipientPreferencesRouter);
 app.use('/v1/api/templates', templatesRouter);
