@@ -379,23 +379,6 @@ async function fetchFeatureDisabledPermissions(input: {
   });
   if (!disabledCapabilityCodes.size) return new Set<string>();
 
-  const modulePermissions = new Map<string, string[]>();
-  const permissions = (
-    await db.query(
-      `SELECT permission_code, COALESCE(module_code, 'GENERAL') AS module_code
-       FROM rbac_permissions
-       WHERE is_active = TRUE`
-    )
-  ).rows as Array<{ permission_code?: string; module_code?: string }>;
-  permissions.forEach((row) => {
-    const moduleCode = String(row.module_code || '').trim().toUpperCase();
-    const permissionCode = normalizePermissionCode(row.permission_code);
-    if (!moduleCode || !permissionCode) return;
-    const bucket = modulePermissions.get(moduleCode) || [];
-    bucket.push(permissionCode);
-    modulePermissions.set(moduleCode, bucket);
-  });
-
   const explicitMap = new Map<string, Set<string>>();
   if (schemaFlags.hasCapabilityPermissionMap) {
     const rows = (
@@ -422,15 +405,7 @@ async function fetchFeatureDisabledPermissions(input: {
     const explicit = explicitMap.get(featureCode);
     if (explicit?.size) {
       explicit.forEach((permissionCode) => out.add(permissionCode));
-      return;
     }
-    const moduleCode = String(
-      capabilityRows.find((row) => String(row.feature_code || '').trim().toUpperCase() === featureCode)?.module_code || 'GENERAL'
-    )
-      .trim()
-      .toUpperCase();
-    const fallback = modulePermissions.get(moduleCode) || [];
-    fallback.forEach((permissionCode) => out.add(permissionCode));
   });
   return out;
 }

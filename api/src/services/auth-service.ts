@@ -34,6 +34,8 @@ type DemoRoleRow = {
   roleCode: string;
   roleName: string;
   usersCount: number;
+  displayName?: string;
+  description?: string;
 };
 
 type UserMgmtAccess = {
@@ -50,6 +52,30 @@ type UserMgmtAccess = {
 const COMPANY_ROLE_CODES = new Set(['COMPANY_CEO', 'COMPANY_ASSOCIATE']);
 const INSTITUTION_USER_ADMIN_ROLE_CODES = new Set(['CHAIRMAN_FOUNDER', 'SUPER_ADMIN', 'CAMPUS_ADMIN', 'PRINCIPAL']);
 const DEMO_EXCLUDED_ROLE_CODES = new Set(['COMPANY_CEO', 'COMPANY_ASSOCIATE']);
+const DEMO_PUBLIC_ROLE_META: Record<string, { displayName: string; description: string }> = {
+  PARENT: {
+    displayName: 'Parent Demo',
+    description: 'View attendance, homework, circulars, leaves, and parent-facing journeys.'
+  },
+  TEACHER: {
+    displayName: 'Teacher Demo',
+    description: 'Explore attendance marking, homework publishing, circular responses, and class workflows.'
+  },
+  PRINCIPAL: {
+    displayName: 'Principal Demo',
+    description: 'Review operations, academics, dashboards, circular compliance, and approvals.'
+  },
+  SUPER_ADMIN: {
+    displayName: 'Admin Demo',
+    description: 'Access institution setup, operations, user management, and reporting flows.'
+  }
+};
+const DEMO_PUBLIC_ROLE_PREFERRED_PROFILE: Record<string, string> = {
+  PARENT: 'Parent Multi Ward',
+  TEACHER: 'Teacher Parent User',
+  PRINCIPAL: 'Principal Test',
+  SUPER_ADMIN: 'Super Admin Test'
+};
 const ROLE_MANAGEMENT_RANK: Record<string, number> = {
   COMPANY_CEO: 1000,
   COMPANY_ASSOCIATE: 900,
@@ -296,14 +322,40 @@ export async function listDemoRoles(): Promise<{
     [institutionId, Array.from(DEMO_EXCLUDED_ROLE_CODES)]
   );
 
+  const allowedRoleCodes = new Set(
+    (Array.isArray(env.DEMO_PUBLIC_ROLE_CODES) ? env.DEMO_PUBLIC_ROLE_CODES : [])
+      .map((code) => String(code || '').trim().toUpperCase())
+      .filter(Boolean)
+  );
+
+  const roles = result.rows.map((row: any) => {
+    const roleCode = String(row.role_code || '').trim().toUpperCase();
+    const roleName = String(row.role_name || row.role_code || '').trim();
+    const meta = DEMO_PUBLIC_ROLE_META[roleCode];
+    return {
+      roleCode,
+      roleName,
+      usersCount: Number(row.users_count || 0),
+      displayName: meta ? meta.displayName : roleName,
+      description: meta ? meta.description : `Explore ${roleName || roleCode} workflows in the demo environment.`
+    } satisfies DemoRoleRow;
+  }).filter((row: DemoRoleRow) => row.roleCode && row.usersCount > 0);
+
+  const filteredRoles = roles
+    .filter((row: DemoRoleRow) => !allowedRoleCodes.size || allowedRoleCodes.has(String(row.roleCode || '').toUpperCase()))
+    .sort((a: DemoRoleRow, b: DemoRoleRow) => {
+      const ai = env.DEMO_PUBLIC_ROLE_CODES.indexOf(String(a.roleCode || '').toUpperCase());
+      const bi = env.DEMO_PUBLIC_ROLE_CODES.indexOf(String(b.roleCode || '').toUpperCase());
+      const aRank = ai >= 0 ? ai : Number.MAX_SAFE_INTEGER;
+      const bRank = bi >= 0 ? bi : Number.MAX_SAFE_INTEGER;
+      if (aRank !== bRank) return aRank - bRank;
+      return String(a.displayName || a.roleName || a.roleCode).localeCompare(String(b.displayName || b.roleName || b.roleCode));
+    });
+
   return {
     ok: true,
     institutionCode: env.DEMO_INSTITUTION_CODE,
-    roles: result.rows.map((row: any) => ({
-      roleCode: String(row.role_code || ''),
-      roleName: String(row.role_name || row.role_code || ''),
-      usersCount: Number(row.users_count || 0)
-    })).filter((row: DemoRoleRow) => row.roleCode && row.usersCount > 0)
+    roles: filteredRoles
   };
 }
 
@@ -333,6 +385,7 @@ export async function startDemoSession(input: {
 
   const institutionId = await resolveDemoInstitutionId();
   if (!institutionId) return { ok: false, error: 'Demo institution is not configured' };
+  const preferredProfileName = String(DEMO_PUBLIC_ROLE_PREFERRED_PROFILE[roleCode] || '').trim();
 
   const result = await db.query(
     `SELECT
@@ -355,9 +408,12 @@ export async function startDemoSession(input: {
       AND a.is_locked = FALSE
      WHERE r.is_active = TRUE
        AND UPPER(r.role_code) = $2
-     ORDER BY apr.is_primary DESC, p.created_at ASC
+     ORDER BY
+       CASE WHEN NULLIF($3, '') IS NOT NULL AND p.display_name = $3 THEN 0 ELSE 1 END,
+       apr.is_primary DESC,
+       p.created_at ASC
      LIMIT 1`,
-    [institutionId, roleCode]
+    [institutionId, roleCode, preferredProfileName]
   );
   if (!result.rowCount) return { ok: false, error: `Demo account not available for role ${roleCode}` };
 

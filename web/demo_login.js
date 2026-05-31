@@ -1,10 +1,12 @@
 const form = document.getElementById('demoStartForm');
 const roleSelect = document.getElementById('demoRole');
 const messageEl = document.getElementById('demoMessage');
+const roleHintEl = document.getElementById('demoRoleHint');
 const waitOverlay = document.getElementById('waitOverlay');
 const waitTitle = document.getElementById('waitTitle');
 const waitText = document.getElementById('waitText');
 const apiRoot = (window.GG_CONFIG && window.GG_CONFIG.API_V1_ROOT) || '/v1';
+let demoRoles = [];
 
 function api(path) {
   return `${apiRoot}${path}`;
@@ -21,6 +23,24 @@ function setMessage(msg, isError = false) {
   if (!messageEl) return;
   messageEl.textContent = String(msg || '');
   messageEl.style.color = isError ? '#b42318' : '#0f2f93';
+}
+
+function escapeHtml(value) {
+  return String(value || '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+}
+
+function updateRoleHint() {
+  if (!roleHintEl) return;
+  const selectedRoleCode = String(roleSelect?.value || '').trim().toUpperCase();
+  const activeRole = demoRoles.find((role) => String(role.roleCode || '').trim().toUpperCase() === selectedRoleCode);
+  roleHintEl.textContent = activeRole?.description
+    ? String(activeRole.description)
+    : 'Choose a role to explore a guided public demo environment.';
 }
 
 async function getJson(url) {
@@ -68,15 +88,23 @@ async function loadRoles() {
       setMessage('No demo roles configured.', true);
       return;
     }
+    demoRoles = roles;
     roleSelect.innerHTML = roles
-      .map((role) => `<option value="${String(role.roleCode || '')}">${String(role.roleName || role.roleCode || '')}</option>`)
+      .map((role) => {
+        const roleCode = escapeHtml(String(role.roleCode || ''));
+        const roleLabel = escapeHtml(String(role.displayName || role.roleName || role.roleCode || ''));
+        return `<option value="${roleCode}">${roleLabel}</option>`;
+      })
       .join('');
-    setMessage(`Demo school ready (${String(out.data.institutionCode || '')}).`);
+    updateRoleHint();
+    setMessage(`Demo school ready (${String(out.data.institutionCode || '')}) • sample data is refreshed regularly.`);
   } catch (_err) {
     roleSelect.innerHTML = '<option value="">No roles available</option>';
     setMessage('Unable to load demo roles. Check API connectivity.', true);
   }
 }
+
+roleSelect?.addEventListener('change', updateRoleHint);
 
 form?.addEventListener('submit', async (event) => {
   event.preventDefault();

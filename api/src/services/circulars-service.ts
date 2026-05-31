@@ -62,7 +62,7 @@ function canAcknowledge(access: TenantAccessProfile): boolean {
 }
 
 function canResponse(access: TenantAccessProfile): boolean {
-  return hasAnyPermission(access.permissions, RESPONSE_ANY);
+  return hasAnyPermission(access.permissions, RESPONSE_ANY) || canView(access);
 }
 
 function canRemind(access: TenantAccessProfile): boolean {
@@ -225,6 +225,7 @@ export async function listCirculars(input: {
   token: string;
   institutionId?: string;
   campusId?: string;
+  studentId?: string;
   status?: string;
   circularType?: string;
   search?: string;
@@ -266,11 +267,19 @@ export async function listCirculars(input: {
   const circularType = cleanText(input.circularType).toUpperCase();
   const search = cleanText(input.search);
   let wardStudentIds: string[] = [];
+  let selectedStudentId = '';
   if (isParentOrStudent) {
     wardStudentIds = await resolveLinkedStudentIds({
       accountId: resolved.access.accountId,
       institutionId: scoped.institutionId
     });
+    const requestedStudentId = cleanText(input.studentId);
+    if (requestedStudentId) {
+      if (!wardStudentIds.includes(requestedStudentId)) return { ok: false, error: 'Not authorized for selected ward' };
+      selectedStudentId = requestedStudentId;
+    } else if (wardStudentIds.length === 1) {
+      selectedStudentId = wardStudentIds[0];
+    }
   }
 
   const where: string[] = [
@@ -371,6 +380,7 @@ export async function listCirculars(input: {
          SELECT 1 FROM circular_responses cr
          WHERE cr.circular_id = c.id
            AND cr.profile_id = $${idx}::uuid
+           AND cr.student_id IS NOT DISTINCT FROM $${idx + 1}::uuid
        ) AS responded_by_me,
        (
          SELECT
@@ -392,6 +402,7 @@ export async function listCirculars(input: {
          LEFT JOIN circular_response_options cro ON cro.id = cr.selected_option_id
          WHERE cr.circular_id = c.id
            AND cr.profile_id = $${idx}::uuid
+           AND cr.student_id IS NOT DISTINCT FROM $${idx + 1}::uuid
          LIMIT 1
        ) AS my_response_display,
        (
@@ -411,6 +422,65 @@ export async function listCirculars(input: {
          WHERE crox.circular_id = c.id
            AND crox.is_active = TRUE
        ) AS response_options,
+       (SELECT COUNT(*)::int FROM circular_responses crx WHERE crx.circular_id = c.id) AS response_count,
+       CASE
+         WHEN c.response_mode = 'YES_NO' THEN (
+           SELECT CONCAT(
+             'Yes ',
+             COUNT(*) FILTER (WHERE cry.yes_no_value IS TRUE)::int,
+             ' • No ',
+             COUNT(*) FILTER (WHERE cry.yes_no_value IS FALSE)::int
+           )
+           FROM circular_responses cry
+           WHERE cry.circular_id = c.id
+         )
+         WHEN c.response_mode = 'CONSENT' THEN (
+           SELECT CONCAT(
+             'Consent ',
+             COUNT(*) FILTER (WHERE crc.consent_value IS TRUE)::int,
+             ' • Declined ',
+             COUNT(*) FILTER (WHERE crc.consent_value IS FALSE)::int
+           )
+           FROM circular_responses crc
+           WHERE crc.circular_id = c.id
+         )
+         WHEN c.response_mode = 'SINGLE_SELECT' THEN (
+           SELECT STRING_AGG(CONCAT(s.option_label, ' ', s.cnt), ' • ' ORDER BY s.cnt DESC, s.option_label)
+           FROM (
+             SELECT
+               COALESCE(cro.option_label, cro.option_code, 'Submitted') AS option_label,
+               COUNT(*)::int AS cnt
+             FROM circular_responses crs
+             LEFT JOIN circular_response_options cro ON cro.id = crs.selected_option_id
+             WHERE crs.circular_id = c.id
+             GROUP BY COALESCE(cro.option_label, cro.option_code, 'Submitted')
+           ) s
+         )
+         WHEN c.response_mode = 'MULTI_SELECT' THEN (
+           SELECT STRING_AGG(CONCAT(s.option_label, ' ', s.cnt), ' • ' ORDER BY s.cnt DESC, s.option_label)
+           FROM (
+             SELECT
+               COALESCE(cro.option_label, cro.option_code, 'Submitted') AS option_label,
+               COUNT(*)::int AS cnt
+             FROM circular_multi_select_responses cmsr
+             JOIN circular_responses crm ON crm.id = cmsr.circular_response_id
+             LEFT JOIN circular_response_options cro ON cro.id = cmsr.option_id
+             WHERE crm.circular_id = c.id
+             GROUP BY COALESCE(cro.option_label, cro.option_code, 'Submitted')
+           ) s
+         )
+         WHEN c.response_mode = 'FREE_TEXT' THEN (
+           SELECT CONCAT(COUNT(*)::int, ' text response(s)')
+           FROM circular_responses crf
+           WHERE crf.circular_id = c.id
+         )
+         WHEN c.response_mode = 'QUANTITY' THEN (
+           SELECT CONCAT(COUNT(*)::int, ' quantity response(s)')
+           FROM circular_responses crq
+           WHERE crq.circular_id = c.id
+         )
+         ELSE NULL
+       END AS response_summary,
        CASE
          WHEN c.due_at IS NULL THEN 'NOT_DUE'
          WHEN c.due_at > NOW() THEN 'PENDING'
@@ -422,9 +492,9 @@ export async function listCirculars(input: {
      LEFT JOIN auth_profiles up ON up.id = c.created_by
      WHERE ${where.join(' AND ')}
      ORDER BY COALESCE(c.due_at, c.created_at) DESC, c.created_at DESC
-     LIMIT $${idx + 1}
-     OFFSET $${idx + 2}`,
-    params.concat([cleanText(resolved.access.profileId), pageSize, offset])
+     LIMIT $${idx + 2}
+     OFFSET $${idx + 3}`,
+    params.concat([cleanText(resolved.access.profileId), selectedStudentId || null, pageSize, offset])
   );
 
   return {
@@ -460,6 +530,8 @@ export async function listCirculars(input: {
       respondedByMe: Boolean(row.responded_by_me),
       myResponseDisplay: cleanText(row.my_response_display),
       responseOptions: Array.isArray(row.response_options) ? row.response_options : [],
+      responseCount: Number(row.response_count || 0),
+      responseSummary: cleanText(row.response_summary),
       dueStatus: cleanText(row.due_status),
       audienceCount: Number(row.audience_count || 0)
     }))
@@ -738,6 +810,7 @@ export async function publishCircular(input: {
 export async function getCircularDetail(input: {
   token: string;
   institutionId?: string;
+  studentId?: string;
   circularId: string;
 }): Promise<{ ok: true; row: Record<string, unknown> } | { ok: false; error: string }> {
   const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
@@ -747,6 +820,22 @@ export async function getCircularDetail(input: {
   const scoped = resolveInstitutionScope(resolved.access, input.institutionId);
   if (!scoped.ok) return scoped;
   const circularId = cleanText(input.circularId);
+  const activeRoleCode = normalizeRoleCode(resolved.access.roleCode);
+  const isParentOrStudent = activeRoleCode === 'PARENT' || activeRoleCode === 'STUDENT';
+  let selectedStudentId = '';
+  if (isParentOrStudent) {
+    const wardStudentIds = await resolveLinkedStudentIds({
+      accountId: resolved.access.accountId,
+      institutionId: scoped.institutionId
+    });
+    const requestedStudentId = cleanText(input.studentId);
+    if (requestedStudentId) {
+      if (!wardStudentIds.includes(requestedStudentId)) return { ok: false, error: 'Not authorized for selected ward' };
+      selectedStudentId = requestedStudentId;
+    } else if (wardStudentIds.length === 1) {
+      selectedStudentId = wardStudentIds[0];
+    }
+  }
 
   const detailRes = await db.query(
     `SELECT
@@ -813,16 +902,18 @@ export async function getCircularDetail(input: {
               free_text_value, quantity_value, consent_value, submitted_at
        FROM circular_responses
        WHERE circular_id = $1::uuid
-         AND profile_id = $2::uuid`,
-      [circularId, cleanText(resolved.access.profileId)]
+         AND profile_id = $2::uuid
+         AND student_id IS NOT DISTINCT FROM $3::uuid`,
+      [circularId, cleanText(resolved.access.profileId), selectedStudentId || null]
     ),
     db.query(
       `SELECT msr.option_id::text AS option_id
        FROM circular_multi_select_responses msr
        JOIN circular_responses cr ON cr.id = msr.circular_response_id
        WHERE cr.circular_id = $1::uuid
-         AND cr.profile_id = $2::uuid`,
-      [circularId, cleanText(resolved.access.profileId)]
+         AND cr.profile_id = $2::uuid
+         AND cr.student_id IS NOT DISTINCT FROM $3::uuid`,
+      [circularId, cleanText(resolved.access.profileId), selectedStudentId || null]
     )
   ]);
 
@@ -909,6 +1000,7 @@ export async function acknowledgeCircular(input: {
 export async function submitCircularResponse(input: {
   token: string;
   institutionId?: string;
+  studentId?: string;
   circularId: string;
   responseMode: string;
   yesNoValue?: boolean;
@@ -920,12 +1012,32 @@ export async function submitCircularResponse(input: {
 }): Promise<{ ok: true; responseId: string; submittedAt: string } | { ok: false; error: string }> {
   const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
   if (!resolved.ok) return resolved;
-  if (!canResponse(resolved.access)) return { ok: false, error: 'Not allowed to submit circular responses' };
+  const activeRoleCode = normalizeRoleCode(resolved.access.roleCode);
+  const allowScopedResponse = activeRoleCode === 'PARENT' || activeRoleCode === 'STUDENT';
+  if (!canResponse(resolved.access) && !allowScopedResponse) {
+    return { ok: false, error: 'Not allowed to submit circular responses' };
+  }
 
   const scoped = resolveInstitutionScope(resolved.access, input.institutionId);
   if (!scoped.ok) return scoped;
   const circularId = cleanText(input.circularId);
   const responseMode = cleanText(input.responseMode).toUpperCase();
+  let selectedStudentId = '';
+  if (allowScopedResponse) {
+    const wardStudentIds = await resolveLinkedStudentIds({
+      accountId: resolved.access.accountId,
+      institutionId: scoped.institutionId
+    });
+    const requestedStudentId = cleanText(input.studentId);
+    if (requestedStudentId) {
+      if (!wardStudentIds.includes(requestedStudentId)) return { ok: false, error: 'Not authorized for selected ward' };
+      selectedStudentId = requestedStudentId;
+    } else if (wardStudentIds.length === 1) {
+      selectedStudentId = wardStudentIds[0];
+    } else if (wardStudentIds.length > 1) {
+      return { ok: false, error: 'studentId is required for multi-ward responses' };
+    }
+  }
 
   // Validate circular exists and response mode matches
   const circularRes = await db.query(
@@ -948,10 +1060,11 @@ export async function submitCircularResponse(input: {
   // Insert/update response
   const upsertRes = await db.query(
     `INSERT INTO circular_responses
-      (circular_id, profile_id, response_mode, yes_no_value, selected_option_id, free_text_value, quantity_value, consent_value, submitted_at, updated_at)
-     VALUES ($1::uuid, $2::uuid, $3, $4, $5::uuid, $6, $7, $8, NOW(), NOW())
-     ON CONFLICT (circular_id, profile_id)
+      (circular_id, profile_id, student_id, response_mode, yes_no_value, selected_option_id, free_text_value, quantity_value, consent_value, submitted_at, updated_at)
+     VALUES ($1::uuid, $2::uuid, NULLIF($3, '')::uuid, $4, $5, $6::uuid, $7, $8, $9, NOW(), NOW())
+     ON CONFLICT (circular_id, profile_id, (COALESCE(student_id, '00000000-0000-0000-0000-000000000000'::uuid)))
      DO UPDATE SET
+       response_mode = EXCLUDED.response_mode,
        yes_no_value = EXCLUDED.yes_no_value,
        selected_option_id = EXCLUDED.selected_option_id,
        free_text_value = EXCLUDED.free_text_value,
@@ -962,6 +1075,7 @@ export async function submitCircularResponse(input: {
     [
       circularId,
       cleanText(resolved.access.profileId),
+      selectedStudentId,
       responseMode,
       input.yesNoValue,
       input.selectedOptionId ? cleanText(input.selectedOptionId) : null,
@@ -1246,10 +1360,22 @@ export async function getCircularResponses(input: {
        cr.submitted_at,
        cro_single.option_label AS selected_option_label,
        COALESCE(up.display_name, ac.mobile, '-') AS responder_name,
-       COALESCE(up.role_code, '-') AS responder_role,
-       CASE WHEN msr.option_id IS NOT NULL THEN
-         array_agg(cro.option_label ORDER BY cro.sort_order)
-       ELSE NULL END AS multi_select_labels
+       COALESCE((
+         SELECT
+           COALESCE(
+             MAX(CASE WHEN apr.is_primary THEN r.role_code END),
+             MIN(r.role_code)
+           )
+         FROM auth_profile_roles apr
+         JOIN roles r ON r.id = apr.role_id
+         WHERE apr.profile_id = cr.profile_id
+           AND apr.is_active = TRUE
+           AND r.is_active = TRUE
+       ), '-') AS responder_role,
+       NULLIF(
+         ARRAY_REMOVE(array_agg(cro.option_label ORDER BY cro.sort_order), NULL),
+         ARRAY[]::text[]
+       ) AS multi_select_labels
      FROM circular_responses cr
      LEFT JOIN auth_profiles up ON up.id = cr.profile_id
      LEFT JOIN auth_accounts ac ON ac.id = up.account_id
@@ -1257,7 +1383,7 @@ export async function getCircularResponses(input: {
      LEFT JOIN circular_multi_select_responses msr ON msr.circular_response_id = cr.id
      LEFT JOIN circular_response_options cro ON cro.id = msr.option_id
      WHERE cr.circular_id = $1::uuid
-     GROUP BY cr.id, up.display_name, ac.mobile, up.role_code, cro_single.option_label
+     GROUP BY cr.id, up.display_name, ac.mobile, cro_single.option_label
      ORDER BY cr.submitted_at DESC
      LIMIT $2 OFFSET $3`,
     [circularId, pageSize, offset]

@@ -1788,6 +1788,38 @@ export async function requestStudentLeave(input: {
   const start = new Date(`${fromDate}T00:00:00Z`);
   const end = new Date(`${toDate}T00:00:00Z`);
   const totalDays = Math.max(1, Math.floor((end.getTime() - start.getTime()) / 86400000) + 1);
+
+  const duplicateOut = await db.query(
+    `SELECT
+       id::text AS leave_request_id,
+       status,
+       from_date::text AS from_date,
+       to_date::text AS to_date
+     FROM student_leave_requests
+     WHERE institution_id = $1::uuid
+       AND student_id = $2::uuid
+       AND is_active = TRUE
+       AND status IN ('PENDING', 'APPROVED')
+       AND from_date <= $4::date
+       AND to_date >= $3::date
+     LIMIT 1`,
+    [scoped.institutionId, studentId, fromDate, toDate]
+  );
+  if (duplicateOut.rowCount) {
+    const duplicate = (duplicateOut.rows[0] as { status?: string; from_date?: string; to_date?: string } | undefined) || {};
+    const duplicateStatus = cleanText(duplicate.status).toUpperCase();
+    if (duplicateStatus === 'APPROVED') {
+      return {
+        ok: false,
+        error: `Leave already approved between ${cleanText(duplicate.from_date) || fromDate} and ${cleanText(duplicate.to_date) || toDate}`
+      };
+    }
+    return {
+      ok: false,
+      error: `Leave request already exists between ${cleanText(duplicate.from_date) || fromDate} and ${cleanText(duplicate.to_date) || toDate}`
+    };
+  }
+
   const attachment = await persistLeaveAttachment({
     institutionId: scoped.institutionId,
     studentId,
@@ -1895,6 +1927,8 @@ export async function listStudentLeaveRequests(input: {
 }): Promise<
   | {
       ok: true;
+      canRequest: boolean;
+      canCancel: boolean;
       canReview: boolean;
       page: number;
       pageSize: number;
@@ -1913,6 +1947,13 @@ export async function listStudentLeaveRequests(input: {
 
   const scoped = resolveInstitutionScope(resolved.access, input.institutionId);
   if (!scoped.ok) return scoped;
+  const canRequest = hasAnyPermission(resolved.access.permissions, ['attendance.view', 'attendance.manage', 'access_control.manage']);
+  const roleCodes = (resolved.access.roleCodes || []).map((code) => cleanText(code).toUpperCase());
+  const teacherReviewerAccess = !resolved.access.isCompanyRole
+    && !resolved.access.isInstitutionAdminRole
+    && !canManage(resolved.access)
+    && roleCodes.some((code) => code === 'TEACHER' || TEACHER_ROLE_CODES.has(code));
+  const requesterScoped = !teacherReviewerAccess && !resolved.access.isCompanyRole && !resolved.access.isInstitutionAdminRole && !canManage(resolved.access);
 
   const campusId = cleanText(input.campusId);
   const studentId = cleanText(input.studentId);
@@ -1946,9 +1987,29 @@ export async function listStudentLeaveRequests(input: {
     where.push(`r.to_date <= $${params.length}::date`);
   }
 
-  if (!resolved.access.isCompanyRole && !resolved.access.isInstitutionAdminRole && !canManage(resolved.access)) {
+  if (teacherReviewerAccess) {
+    const ownStaffId = await resolveOwnStaffId({
+      accountId: resolved.access.accountId,
+      institutionId: scoped.institutionId
+    });
+    if (!ownStaffId) return { ok: true, canRequest, canCancel: false, canReview: false, page: 1, pageSize, total: 0, totalPages: 1, rows: [] };
+    params.push(ownStaffId);
+    where.push(`EXISTS (
+      SELECT 1
+      FROM class_section_staff_assignments a
+      JOIN software_class_assignment_roles role_map ON role_map.id = a.software_role_id
+      WHERE a.institution_id = r.institution_id
+        AND a.campus_course_section_id = r.campus_course_section_id
+        AND a.staff_id = $${params.length}::uuid
+        AND a.is_active = TRUE
+        AND role_map.is_active = TRUE
+        AND role_map.role_code IN ('PRIMARY_CLASS_TEACHER', 'SECONDARY_CLASS_TEACHER', 'CLASS_COORDINATOR')
+    )`);
+  }
+
+  if (requesterScoped) {
     const linkedStudentIds = await resolveStudentIdsForAccount({ accountId: resolved.access.accountId, institutionId: scoped.institutionId });
-    if (!linkedStudentIds.length) return { ok: true, canReview: false, page: 1, pageSize, total: 0, totalPages: 1, rows: [] };
+    if (!linkedStudentIds.length) return { ok: true, canRequest, canCancel: false, canReview: false, page: 1, pageSize, total: 0, totalPages: 1, rows: [] };
     params.push(linkedStudentIds);
     where.push(`r.student_id = ANY($${params.length}::uuid[])`);
   }
@@ -1997,7 +2058,9 @@ export async function listStudentLeaveRequests(input: {
 
   return {
     ok: true,
-    canReview: canManage(resolved.access) || resolved.access.isInstitutionAdminRole,
+    canRequest,
+    canCancel: canRequest,
+    canReview: canManage(resolved.access) || resolved.access.isInstitutionAdminRole || teacherReviewerAccess,
     page: safePage,
     pageSize,
     total,
@@ -2342,7 +2405,22 @@ export async function reviewStudentLeaveRequest(input: {
     institutionId: scoped.institutionId,
     sectionId: cleanText(row.section_id)
   });
-  if (!(canManage(resolved.access) || resolved.access.isInstitutionAdminRole || teacherCanReview)) {
+  const reviewerAllowed = canManage(resolved.access) || resolved.access.isInstitutionAdminRole || teacherCanReview;
+  const requesterAllowed = hasAnyPermission(resolved.access.permissions, ['attendance.view', 'attendance.manage', 'access_control.manage']);
+
+  if (input.decision === 'CANCEL') {
+    if (currentStatus !== 'PENDING') return { ok: false, error: 'Only pending requests can be cancelled' };
+    if (!reviewerAllowed) {
+      if (!requesterAllowed) return { ok: false, error: 'Not allowed to cancel leave requests' };
+      const linkedIds = await resolveStudentIdsForAccount({
+        accountId: resolved.access.accountId,
+        institutionId: scoped.institutionId
+      });
+      if (!linkedIds.includes(cleanText(row.student_id))) {
+        return { ok: false, error: 'Not allowed to cancel leave requests for this student' };
+      }
+    }
+  } else if (!reviewerAllowed) {
     return { ok: false, error: 'Not allowed to review leave requests' };
   }
 
@@ -2351,19 +2429,32 @@ export async function reviewStudentLeaveRequest(input: {
   if (input.decision === 'REJECT') targetStatus = 'REJECTED';
   if (input.decision === 'CANCEL') targetStatus = 'CANCELLED';
 
-  await db.query(
-    `UPDATE student_leave_requests
-     SET
-       status = $1,
-       reviewed_by_account_id = $2::uuid,
-       reviewed_at = NOW(),
-       review_notes = NULLIF($3, ''),
-       updated_by = $2::uuid,
-       updated_at = NOW()
-     WHERE id = $4::uuid
-       AND institution_id = $5::uuid`,
-    [targetStatus, resolved.access.accountId, cleanText(input.note), leaveRequestId, scoped.institutionId]
-  );
+  if (input.decision === 'CANCEL') {
+    await db.query(
+      `UPDATE student_leave_requests
+       SET
+         status = 'CANCELLED',
+         updated_by = $1::uuid,
+         updated_at = NOW()
+       WHERE id = $2::uuid
+         AND institution_id = $3::uuid`,
+      [resolved.access.accountId, leaveRequestId, scoped.institutionId]
+    );
+  } else {
+    await db.query(
+      `UPDATE student_leave_requests
+       SET
+         status = $1,
+         reviewed_by_account_id = $2::uuid,
+         reviewed_at = NOW(),
+         review_notes = NULLIF($3, ''),
+         updated_by = $2::uuid,
+         updated_at = NOW()
+       WHERE id = $4::uuid
+         AND institution_id = $5::uuid`,
+      [targetStatus, resolved.access.accountId, cleanText(input.note), leaveRequestId, scoped.institutionId]
+    );
+  }
 
   if (targetStatus === 'APPROVED') {
     const sessionsOut = await db.query(
@@ -2401,7 +2492,7 @@ export async function reviewStudentLeaveRequest(input: {
     campusId: cleanText(row.campus_id) || null,
     actorAccountId: resolved.access.accountId,
     actorProfileId: resolved.access.profileId,
-    actionCode: 'STUDENT_LEAVE_REQUEST_REVIEW',
+    actionCode: input.decision === 'CANCEL' ? 'STUDENT_LEAVE_REQUEST_CANCEL' : 'STUDENT_LEAVE_REQUEST_REVIEW',
     entityType: 'STUDENT_LEAVE_REQUEST',
     entityId: leaveRequestId,
     payload: {

@@ -27,6 +27,7 @@
   const q = new URLSearchParams(window.location.search);
   const circularId = String(q.get('id') || '').trim();
   const from = String(q.get('from') || '').trim().toLowerCase();
+  const openResponsesOnLoad = String(q.get('showResponses') || '').trim() === '1';
 
   const state = {
     institutionId: '',
@@ -76,7 +77,7 @@
   function mount() {
     window.GGShell.mountPage({
       title: 'Circular Detail',
-      activeNav: 'circulars_feed',
+      activeNav: from === 'manage' ? 'manage_circulars' : 'circulars_feed',
       includeContextPanel: false,
       contentHtml:
         '<article class="dash-card">' +
@@ -558,6 +559,11 @@
       bind();
       await loadLookupsPermissions();
       await loadDetail();
+      if (openResponsesOnLoad && state.canAnalytics && el.responsesWrap instanceof HTMLElement) {
+        el.responsesWrap.classList.remove('hidden');
+        state.responsesPage = 1;
+        await loadResponses();
+      }
     } catch (err) {
       setMsg(err instanceof Error ? err.message : 'Unable to load circular detail', true);
     } finally {

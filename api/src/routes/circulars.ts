@@ -34,6 +34,7 @@ function statusFromError(error: string): number {
 const listQuerySchema = z.object({
   institutionId: z.string().uuid().optional(),
   campusId: z.string().uuid().optional(),
+  studentId: z.string().uuid().optional(),
   status: z.enum(['DRAFT', 'PUBLISHED', 'ARCHIVED']).optional(),
   circularType: z.string().max(40).optional(),
   search: z.string().max(200).optional(),
@@ -122,7 +123,8 @@ circularsRouter.post('/publish', async (req, res) => {
 });
 
 const detailQuerySchema = z.object({
-  institutionId: z.string().uuid().optional()
+  institutionId: z.string().uuid().optional(),
+  studentId: z.string().uuid().optional()
 });
 
 circularsRouter.get('/:id', async (req, res) => {
@@ -137,6 +139,7 @@ circularsRouter.get('/:id', async (req, res) => {
   const out = await getCircularDetail({
     token,
     institutionId: parsed.data.institutionId,
+    studentId: parsed.data.studentId,
     circularId
   });
   if (!out.ok) return res.status(statusFromError(out.error)).json(out);
@@ -180,6 +183,7 @@ circularsRouter.get('/compliance/list', async (req, res) => {
 const responseSchema = z.object({
   token: z.string().min(10),
   institutionId: z.string().uuid().optional(),
+  studentId: z.string().uuid().optional(),
   circularId: z.string().uuid(),
   responseMode: z.enum(['YES_NO', 'SINGLE_SELECT', 'MULTI_SELECT', 'FREE_TEXT', 'QUANTITY', 'CONSENT']),
   yesNoValue: z.boolean().optional(),

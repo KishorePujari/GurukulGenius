@@ -94,6 +94,25 @@ function titleCase(value: string): string {
     .join(' ');
 }
 
+function isoDateOffset(days: number): string {
+  const now = new Date();
+  now.setUTCDate(now.getUTCDate() + days);
+  return now.toISOString().slice(0, 10);
+}
+
+function isoTimestampOffset(days: number, hour = 9, minute = 0): string {
+  const now = new Date();
+  now.setUTCDate(now.getUTCDate() + days);
+  now.setUTCHours(hour, minute, 0, 0);
+  return now.toISOString();
+}
+
+function daySpan(fromDate: string, toDate: string): number {
+  const fromMs = Date.parse(`${fromDate}T00:00:00Z`);
+  const toMs = Date.parse(`${toDate}T00:00:00Z`);
+  return Math.max(1, Math.round((toMs - fromMs) / 86400000) + 1);
+}
+
 function profileTypeForRole(roleCode: string): 'STAFF' | 'PARENT' | 'STUDENT' | 'SYSTEM' {
   const code = String(roleCode || '').toUpperCase();
   if (code === 'PARENT') return 'PARENT';
@@ -199,6 +218,26 @@ async function setProfileRoles(input: {
 }
 
 async function resetManagedInstitution(client: PoolClient, institutionCode: string): Promise<void> {
+  await client.query(
+    `DELETE FROM circular_audit_logs
+     WHERE institution_id IN (
+       SELECT id
+       FROM institutions
+       WHERE code = $1
+     )`,
+    [institutionCode]
+  );
+
+  await client.query(
+    `DELETE FROM circulars
+     WHERE institution_id IN (
+       SELECT id
+       FROM institutions
+       WHERE code = $1
+     )`,
+    [institutionCode]
+  );
+
   await client.query(
     `DELETE FROM institutions
      WHERE code = $1`,
@@ -338,6 +377,55 @@ async function mapSubjectsToCourses(input: {
       );
     }
   }
+}
+
+type ScenarioStudentRow = {
+  studentId: string;
+  campusId: string;
+  sectionId: string;
+  courseId: string;
+  studentName: string;
+  studentUniqueId: string;
+  admissionNumber: string;
+  rollNumber: string;
+};
+
+async function loadScenarioStudents(input: {
+  client: PoolClient;
+  studentIds: string[];
+  institutionId: string;
+}): Promise<ScenarioStudentRow[]> {
+  if (!input.studentIds.length) return [];
+  const out = await input.client.query<ScenarioStudentRow>(
+    `SELECT
+       s.id::text AS student_id,
+       sad.campus_id::text AS campus_id,
+       sad.campus_course_section_id::text AS section_id,
+       sad.course_id::text AS course_id,
+       s.full_name AS student_name,
+       s.student_unique_id,
+       s.admission_number,
+       sad.roll_number
+     FROM students s
+     JOIN student_academic_details sad
+       ON sad.student_id = s.id
+      AND sad.institution_id = $2::uuid
+      AND sad.is_current = TRUE
+      AND sad.is_active = TRUE
+     WHERE s.id = ANY($1::uuid[])
+     ORDER BY array_position($1::uuid[], s.id)`,
+    [input.studentIds, input.institutionId]
+  );
+  return out.rows.map((row) => ({
+    studentId: String((row as any).student_id || ''),
+    campusId: String((row as any).campus_id || ''),
+    sectionId: String((row as any).section_id || ''),
+    courseId: String((row as any).course_id || ''),
+    studentName: String((row as any).student_name || ''),
+    studentUniqueId: String((row as any).student_unique_id || ''),
+    admissionNumber: String((row as any).admission_number || ''),
+    rollNumber: String((row as any).roll_number || '')
+  }));
 }
 
 async function seedStudents(input: {
@@ -652,11 +740,12 @@ async function seedAttendance(input: {
   client: PoolClient;
   institutionId: string;
   academicYearId: string;
+  specialStudentIds?: string[];
 }): Promise<void> {
   await input.client.query(
     `WITH days AS (
        SELECT gs::date AS dt
-       FROM generate_series(CURRENT_DATE - INTERVAL '60 days', CURRENT_DATE - INTERVAL '1 day', INTERVAL '1 day') gs
+       FROM generate_series(CURRENT_DATE - INTERVAL '21 days', CURRENT_DATE, INTERVAL '1 day') gs
        WHERE EXTRACT(ISODOW FROM gs) BETWEEN 1 AND 6
      ),
      sec AS (
@@ -700,9 +789,10 @@ async function seedAttendance(input: {
        s.institution_id,
        sad.student_id,
        CASE
-         WHEN r < 0.83 THEN 'PRESENT'
-         WHEN r < 0.91 THEN 'ABSENT'
-         WHEN r < 0.96 THEN 'LATE'
+         WHEN r < 0.82 THEN 'PRESENT'
+         WHEN r < 0.90 THEN 'ABSENT'
+         WHEN r < 0.95 THEN 'LATE'
+         WHEN r < 0.98 THEN 'HALF_DAY'
          ELSE 'LEAVE'
        END,
        NULL,
@@ -731,6 +821,28 @@ async function seedAttendance(input: {
   );
 
   await input.client.query(
+    `UPDATE attendance_entries e
+     SET
+       status = overrides.status,
+       remarks = overrides.remarks,
+       updated_at = NOW()
+     FROM (
+       VALUES
+         ($2::text, CURRENT_DATE - 1, 'LATE', 'Reached after school bus delay'),
+         ($3::text, CURRENT_DATE - 2, 'HALF_DAY', 'Picked up early for appointment'),
+         ($4::text, CURRENT_DATE, 'PRESENT', 'Class demo showcase participant')
+     ) AS overrides(student_id, attendance_date, status, remarks)
+     , attendance_sessions s
+     WHERE e.institution_id = $1::uuid
+       AND s.id = e.session_id
+       AND s.institution_id = $1::uuid
+       AND s.attendance_date = overrides.attendance_date
+       AND e.student_id::text = overrides.student_id
+       AND e.is_active = TRUE`,
+    [input.institutionId, input.specialStudentIds?.[1] || '', input.specialStudentIds?.[2] || '', input.specialStudentIds?.[3] || '']
+  );
+
+  await input.client.query(
     `UPDATE attendance_sessions s
      SET marked_count = agg.marked_count,
          present_count = agg.present_count,
@@ -756,6 +868,524 @@ async function seedAttendance(input: {
      WHERE agg.session_id = s.id`,
     [input.institutionId]
   );
+}
+
+async function seedStudentLeaveRequests(input: {
+  client: PoolClient;
+  institutionId: string;
+  academicYearId: string;
+  students: ScenarioStudentRow[];
+  parentSingle: { accountId: string; profileId: string };
+  parentMulti: { accountId: string; profileId: string };
+  teacherParent: { accountId: string; profileId: string };
+  reviewerAccountId: string;
+}): Promise<number> {
+  const [wardOne, wardTwo, wardThree, wardFour] = input.students;
+  if (!wardOne || !wardTwo || !wardThree || !wardFour) return 0;
+
+  const leaveScenarios = [
+    {
+      student: wardOne,
+      requester: input.parentSingle,
+      fromDate: isoDateOffset(0),
+      toDate: isoDateOffset(0),
+      reason: 'Fever and doctor-advised rest.',
+      status: 'APPROVED',
+      reviewNotes: 'Approved. Please submit fitness note if leave extends.',
+      attachmentPath: '/demo/leaves/doctor-note-ward-one.pdf',
+      attachmentFileName: 'doctor-note-ward-one.pdf',
+      createdAt: isoTimestampOffset(-1, 8, 40),
+      reviewedAt: isoTimestampOffset(-1, 10, 20)
+    },
+    {
+      student: wardTwo,
+      requester: input.parentMulti,
+      fromDate: isoDateOffset(1),
+      toDate: isoDateOffset(2),
+      reason: 'Family function travel.',
+      status: 'PENDING',
+      reviewNotes: '',
+      attachmentPath: null,
+      attachmentFileName: null,
+      createdAt: isoTimestampOffset(0, 7, 55),
+      reviewedAt: null
+    },
+    {
+      student: wardThree,
+      requester: input.parentMulti,
+      fromDate: isoDateOffset(-3),
+      toDate: isoDateOffset(-2),
+      reason: 'Viral recovery and rest.',
+      status: 'APPROVED',
+      reviewNotes: 'Approved for both days.',
+      attachmentPath: null,
+      attachmentFileName: null,
+      createdAt: isoTimestampOffset(-4, 9, 5),
+      reviewedAt: isoTimestampOffset(-4, 11, 0)
+    },
+    {
+      student: wardFour,
+      requester: input.teacherParent,
+      fromDate: isoDateOffset(-6),
+      toDate: isoDateOffset(-6),
+      reason: 'Personal errand.',
+      status: 'REJECTED',
+      reviewNotes: 'Please use after-school appointment slot instead.',
+      attachmentPath: null,
+      attachmentFileName: null,
+      createdAt: isoTimestampOffset(-7, 8, 30),
+      reviewedAt: isoTimestampOffset(-7, 12, 15)
+    },
+    {
+      student: wardTwo,
+      requester: input.parentMulti,
+      fromDate: isoDateOffset(5),
+      toDate: isoDateOffset(5),
+      reason: 'Outstation visit.',
+      status: 'CANCELLED',
+      reviewNotes: '',
+      attachmentPath: null,
+      attachmentFileName: null,
+      createdAt: isoTimestampOffset(-2, 18, 0),
+      reviewedAt: null
+    },
+    {
+      student: wardOne,
+      requester: input.parentSingle,
+      fromDate: isoDateOffset(7),
+      toDate: isoDateOffset(7),
+      reason: 'Temple visit with grandparents.',
+      status: 'PENDING',
+      reviewNotes: '',
+      attachmentPath: null,
+      attachmentFileName: null,
+      createdAt: isoTimestampOffset(0, 18, 30),
+      reviewedAt: null
+    }
+  ];
+
+  for (const item of leaveScenarios) {
+    await input.client.query(
+      `INSERT INTO student_leave_requests
+        (institution_id, campus_id, academic_year_id, student_id, campus_course_section_id,
+         from_date, to_date, total_days, reason, attachment_path, attachment_file_name, status,
+         requested_by_account_id, requested_by_profile_id, reviewed_by_account_id, reviewed_at, review_notes,
+         is_active, created_by, updated_by, created_at, updated_at)
+       VALUES
+        ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid,
+         $6::date, $7::date, $8::numeric, $9, $10, $11, $12,
+         $13::uuid, $14::uuid, CASE WHEN $12 IN ('APPROVED', 'REJECTED') THEN $15::uuid ELSE NULL END,
+         CASE WHEN $12 IN ('APPROVED', 'REJECTED') THEN $16::timestamptz ELSE NULL END, NULLIF($17, ''),
+         TRUE, $13::uuid, COALESCE(CASE WHEN $12 IN ('APPROVED', 'REJECTED') THEN $15::uuid END, $13::uuid), $18::timestamptz, COALESCE($16::timestamptz, $18::timestamptz))`,
+      [
+        input.institutionId,
+        item.student.campusId,
+        input.academicYearId,
+        item.student.studentId,
+        item.student.sectionId,
+        item.fromDate,
+        item.toDate,
+        daySpan(item.fromDate, item.toDate),
+        item.reason,
+        item.attachmentPath,
+        item.attachmentFileName,
+        item.status,
+        item.requester.accountId,
+        item.requester.profileId,
+        input.reviewerAccountId,
+        item.reviewedAt,
+        item.reviewNotes,
+        item.createdAt
+      ]
+    );
+  }
+
+  await input.client.query(
+    `UPDATE attendance_entries e
+     SET status = 'LEAVE',
+         remarks = COALESCE(NULLIF(e.remarks, ''), 'Approved leave request'),
+         updated_at = NOW()
+     FROM attendance_sessions s
+     JOIN student_leave_requests r
+       ON r.institution_id = s.institution_id
+      AND r.campus_course_section_id = s.campus_course_section_id
+      AND s.attendance_date BETWEEN r.from_date AND r.to_date
+      AND r.status = 'APPROVED'
+      AND r.is_active = TRUE
+     WHERE e.session_id = s.id
+       AND e.student_id = r.student_id
+       AND e.institution_id = $1::uuid
+       AND e.is_active = TRUE`,
+    [input.institutionId]
+  );
+
+  await input.client.query(
+    `UPDATE attendance_sessions s
+     SET marked_count = agg.marked_count,
+         present_count = agg.present_count,
+         absent_count = agg.absent_count,
+         leave_count = agg.leave_count,
+         late_count = agg.late_count,
+         half_day_count = agg.half_day_count,
+         updated_at = NOW()
+     FROM (
+       SELECT
+         session_id,
+         COUNT(*)::int AS marked_count,
+         COUNT(*) FILTER (WHERE status = 'PRESENT')::int AS present_count,
+         COUNT(*) FILTER (WHERE status = 'ABSENT')::int AS absent_count,
+         COUNT(*) FILTER (WHERE status = 'LEAVE')::int AS leave_count,
+         COUNT(*) FILTER (WHERE status = 'LATE')::int AS late_count,
+         COUNT(*) FILTER (WHERE status = 'HALF_DAY')::int AS half_day_count
+       FROM attendance_entries
+       WHERE institution_id = $1::uuid
+         AND is_active = TRUE
+       GROUP BY session_id
+     ) agg
+     WHERE agg.session_id = s.id`,
+    [input.institutionId]
+  );
+
+  return leaveScenarios.length;
+}
+
+async function seedCirculars(input: {
+  client: PoolClient;
+  institutionId: string;
+  campusId: string;
+  parentWardStudentIds: string[];
+  parentProfiles: Array<{ profileId: string; studentId: string }>;
+  teacherProfileId: string;
+  creatorAccountId: string;
+  creatorProfileId: string;
+}): Promise<number> {
+  const findStudentForProfile = (profileId: string): string | null =>
+    input.parentProfiles.find((row) => row.profileId === profileId)?.studentId || null;
+  const uniqueParentProfileAudiences = Array.from(
+    new Map(
+      input.parentProfiles
+        .filter((row) => row.profileId)
+        .map((row) => [row.profileId, { audienceType: 'PROFILE', roleCode: null, profileId: row.profileId, wardId: null }])
+    ).values()
+  );
+
+  const scenarios = [
+    {
+      code: 'CIR-001',
+      title: 'Weekly Learning Snapshot',
+      contentText: 'This week includes reading practice, maths revision, and science observation tasks for parents to review at home.',
+      circularType: 'INFORMATION',
+      priority: 'NORMAL',
+      responseMode: 'NONE',
+      requiresAcknowledgement: false,
+      requiresResponse: false,
+      dueAt: null,
+      issueDate: isoDateOffset(-6),
+      createdAt: isoTimestampOffset(-6, 9, 15),
+      audiences: [
+        { audienceType: 'ROLE', roleCode: 'PARENT', profileId: null, wardId: null }
+      ],
+      attachments: [
+        { fileName: 'weekly-learning-plan.pdf', fileType: 'PDF', mimeType: 'application/pdf', fileUrl: '/demo/circulars/weekly-learning-plan.pdf' }
+      ],
+      acknowledgedProfiles: [],
+      reads: input.parentProfiles.map((row) => row.profileId),
+      responses: []
+    },
+    {
+      code: 'CIR-002',
+      title: 'Exam Hall Discipline Guidelines',
+      contentText: 'Parents are requested to review the examination discipline and reporting instructions with their wards.',
+      circularType: 'ACKNOWLEDGEMENT',
+      priority: 'HIGH',
+      responseMode: 'ACKNOWLEDGE',
+      requiresAcknowledgement: true,
+      requiresResponse: false,
+      dueAt: isoTimestampOffset(1, 18, 0),
+      issueDate: isoDateOffset(-4),
+      createdAt: isoTimestampOffset(-4, 8, 45),
+      audiences: uniqueParentProfileAudiences,
+      attachments: [],
+      acknowledgedProfiles: [input.parentProfiles[0]?.profileId, input.parentProfiles[1]?.profileId].filter(Boolean),
+      reads: input.parentProfiles.map((row) => row.profileId),
+      responses: []
+    },
+    {
+      code: 'CIR-003',
+      title: 'Science Museum Trip Consent',
+      contentText: 'Please confirm if your ward can join the science museum trip scheduled this week.',
+      circularType: 'CONSENT',
+      priority: 'HIGH',
+      responseMode: 'CONSENT',
+      requiresAcknowledgement: false,
+      requiresResponse: true,
+      dueAt: isoTimestampOffset(2, 17, 30),
+      issueDate: isoDateOffset(-3),
+      createdAt: isoTimestampOffset(-3, 10, 0),
+      audiences: uniqueParentProfileAudiences,
+      attachments: [
+        { fileName: 'trip-itinerary.pdf', fileType: 'PDF', mimeType: 'application/pdf', fileUrl: '/demo/circulars/trip-itinerary.pdf' }
+      ],
+      acknowledgedProfiles: [],
+      reads: input.parentProfiles.map((row) => row.profileId),
+      responses: [
+        { profileId: input.parentProfiles[0]?.profileId, studentId: findStudentForProfile(input.parentProfiles[0]?.profileId || ''), responseMode: 'CONSENT', consentValue: true, submittedAt: isoTimestampOffset(-2, 11, 20) },
+        { profileId: input.parentProfiles[1]?.profileId, studentId: findStudentForProfile(input.parentProfiles[1]?.profileId || ''), responseMode: 'CONSENT', consentValue: true, submittedAt: isoTimestampOffset(-2, 12, 5) },
+        { profileId: input.parentProfiles[2]?.profileId, studentId: findStudentForProfile(input.parentProfiles[2]?.profileId || ''), responseMode: 'CONSENT', consentValue: false, submittedAt: isoTimestampOffset(-2, 16, 0) }
+      ]
+    },
+    {
+      code: 'CIR-004',
+      title: 'Preferred Workshop Theme Poll',
+      contentText: 'Vote for the workshop theme your ward is most excited about this month.',
+      circularType: 'POLL',
+      priority: 'NORMAL',
+      responseMode: 'SINGLE_SELECT',
+      requiresAcknowledgement: false,
+      requiresResponse: true,
+      dueAt: isoTimestampOffset(3, 20, 0),
+      issueDate: isoDateOffset(-2),
+      createdAt: isoTimestampOffset(-2, 9, 40),
+      audiences: uniqueParentProfileAudiences,
+      attachments: [],
+      responseOptions: [
+        { optionCode: 'ROBOTICS', optionLabel: 'Robotics Lab', sortOrder: 1 },
+        { optionCode: 'ART', optionLabel: 'Creative Art Studio', sortOrder: 2 },
+        { optionCode: 'AERO', optionLabel: 'Aero Modelling', sortOrder: 3 }
+      ],
+      acknowledgedProfiles: [],
+      reads: input.parentProfiles.map((row) => row.profileId),
+      responses: [
+        { profileId: input.parentProfiles[0]?.profileId, studentId: findStudentForProfile(input.parentProfiles[0]?.profileId || ''), responseMode: 'SINGLE_SELECT', selectedOptionCode: 'ROBOTICS', submittedAt: isoTimestampOffset(-1, 14, 30) },
+        { profileId: input.parentProfiles[1]?.profileId, studentId: findStudentForProfile(input.parentProfiles[1]?.profileId || ''), responseMode: 'SINGLE_SELECT', selectedOptionCode: 'ART', submittedAt: isoTimestampOffset(-1, 15, 0) },
+        { profileId: input.parentProfiles[2]?.profileId, studentId: findStudentForProfile(input.parentProfiles[2]?.profileId || ''), responseMode: 'SINGLE_SELECT', selectedOptionCode: 'ROBOTICS', submittedAt: isoTimestampOffset(-1, 16, 10) }
+      ]
+    },
+    {
+      code: 'CIR-005',
+      title: 'Class Photo Registration',
+      contentText: 'Confirm whether your ward would like to join the annual class photo order.',
+      circularType: 'REGISTRATION',
+      priority: 'NORMAL',
+      responseMode: 'YES_NO',
+      requiresAcknowledgement: false,
+      requiresResponse: true,
+      dueAt: isoTimestampOffset(0, 18, 45),
+      issueDate: isoDateOffset(-1),
+      createdAt: isoTimestampOffset(-1, 8, 15),
+      audiences: uniqueParentProfileAudiences,
+      attachments: [],
+      acknowledgedProfiles: [],
+      reads: [input.parentProfiles[0]?.profileId, input.parentProfiles[1]?.profileId].filter(Boolean),
+      responses: [
+        { profileId: input.parentProfiles[0]?.profileId, studentId: findStudentForProfile(input.parentProfiles[0]?.profileId || ''), responseMode: 'YES_NO', yesNoValue: true, submittedAt: isoTimestampOffset(-1, 18, 0) },
+        { profileId: input.parentProfiles[1]?.profileId, studentId: findStudentForProfile(input.parentProfiles[1]?.profileId || ''), responseMode: 'YES_NO', yesNoValue: false, submittedAt: isoTimestampOffset(-1, 19, 5) }
+      ]
+    },
+    {
+      code: 'CIR-006',
+      title: 'Updated School Safety Undertaking',
+      contentText: 'Please acknowledge the revised arrival, pickup, and visitor safety guidance.',
+      circularType: 'ACKNOWLEDGEMENT',
+      priority: 'HIGH',
+      responseMode: 'ACKNOWLEDGE',
+      requiresAcknowledgement: true,
+      requiresResponse: false,
+      dueAt: isoTimestampOffset(-1, 17, 30),
+      issueDate: isoDateOffset(-8),
+      createdAt: isoTimestampOffset(-8, 9, 20),
+      audiences: [
+        { audienceType: 'ROLE', roleCode: 'PARENT', profileId: null, wardId: null }
+      ],
+      attachments: [],
+      acknowledgedProfiles: [input.parentProfiles[0]?.profileId].filter(Boolean),
+      reads: [input.parentProfiles[0]?.profileId, input.parentProfiles[1]?.profileId].filter(Boolean),
+      responses: []
+    }
+  ];
+
+  let createdCount = 0;
+  for (const scenario of scenarios) {
+    const circularOut = await input.client.query<{ id: string }>(
+      `INSERT INTO circulars
+        (institution_id, campus_id, circular_code, title, content_text, circular_type, priority_level, response_mode,
+         due_at, issue_date, requires_acknowledgement, requires_response, status, created_by, updated_by,
+         is_active, soft_deleted, created_at, updated_at)
+       VALUES
+        ($1::uuid, $2::uuid, $3, $4, $5, $6, $7, $8,
+         NULLIF($9, '')::timestamptz, $10::date, $11, $12, 'PUBLISHED', $13::uuid, $13::uuid,
+         TRUE, FALSE, $14::timestamptz, $14::timestamptz)
+       RETURNING id::text AS id`,
+      [
+        input.institutionId,
+        input.campusId,
+        scenario.code,
+        scenario.title,
+        scenario.contentText,
+        scenario.circularType,
+        scenario.priority,
+        scenario.responseMode,
+        scenario.dueAt || '',
+        scenario.issueDate,
+        scenario.requiresAcknowledgement,
+        scenario.requiresResponse,
+        input.creatorProfileId,
+        scenario.createdAt
+      ]
+    );
+    const circularId = String(circularOut.rows[0]?.id || '');
+    if (!circularId) continue;
+    createdCount += 1;
+
+    for (const audience of scenario.audiences) {
+      await input.client.query(
+        `INSERT INTO circular_audience
+          (circular_id, audience_type, role_code, campus_id, profile_id, is_active, created_at)
+         VALUES
+          ($1::uuid, $2, NULLIF($3, ''), $4::uuid, NULLIF($5, '')::uuid, TRUE, $6::timestamptz)`,
+        [
+          circularId,
+          audience.audienceType,
+          audience.roleCode || '',
+          input.campusId,
+          audience.audienceType === 'WARD' ? audience.wardId || '' : audience.profileId || '',
+          scenario.createdAt
+        ]
+      );
+    }
+
+    for (const attachment of scenario.attachments || []) {
+      await input.client.query(
+        `INSERT INTO circular_attachments
+          (circular_id, file_name, file_type, mime_type, file_url, storage_provider, created_by, created_at)
+         VALUES
+          ($1::uuid, $2, $3, $4, $5, 'DEMO', $6::uuid, $7::timestamptz)`,
+        [circularId, attachment.fileName, attachment.fileType, attachment.mimeType, attachment.fileUrl, input.creatorProfileId, scenario.createdAt]
+      );
+    }
+
+    const optionIdByCode = new Map<string, string>();
+    for (const option of scenario.responseOptions || []) {
+      const optionOut = await input.client.query<{ id: string }>(
+        `INSERT INTO circular_response_options
+          (circular_id, option_code, option_label, sort_order, is_active, created_at)
+         VALUES
+          ($1::uuid, $2, $3, $4, TRUE, $5::timestamptz)
+         RETURNING id::text AS id`,
+        [circularId, option.optionCode, option.optionLabel, option.sortOrder, scenario.createdAt]
+      );
+      optionIdByCode.set(option.optionCode, String(optionOut.rows[0]?.id || ''));
+    }
+
+    for (const profileId of scenario.reads || []) {
+      if (!profileId) continue;
+      await input.client.query(
+        `INSERT INTO circular_delivery_log
+          (circular_id, profile_id, channel, delivery_status, delivered_at, created_at)
+         VALUES
+          ($1::uuid, $2::uuid, 'IN_APP', 'DELIVERED', $3::timestamptz, $3::timestamptz)
+         ON CONFLICT (circular_id, profile_id, channel)
+         DO UPDATE SET delivery_status = EXCLUDED.delivery_status, delivered_at = EXCLUDED.delivered_at`,
+        [circularId, profileId, scenario.createdAt]
+      );
+      await input.client.query(
+        `INSERT INTO circular_read_log
+          (circular_id, profile_id, read_at, created_at)
+         VALUES
+          ($1::uuid, $2::uuid, $3::timestamptz, $3::timestamptz)
+         ON CONFLICT (circular_id, profile_id)
+         DO UPDATE SET read_at = EXCLUDED.read_at`,
+        [circularId, profileId, scenario.createdAt]
+      );
+    }
+
+    for (const profileId of scenario.acknowledgedProfiles || []) {
+      if (!profileId) continue;
+      await input.client.query(
+        `INSERT INTO circular_acknowledgements
+          (circular_id, profile_id, acked_at, created_at)
+         VALUES
+          ($1::uuid, $2::uuid, $3::timestamptz, $3::timestamptz)
+         ON CONFLICT (circular_id, profile_id)
+         DO UPDATE SET acked_at = EXCLUDED.acked_at`,
+        [circularId, profileId, scenario.createdAt]
+      );
+    }
+
+    for (const response of scenario.responses || []) {
+      if (!response.profileId) continue;
+      const responseOut = await input.client.query<{ id: string }>(
+        `INSERT INTO circular_responses
+          (circular_id, profile_id, student_id, response_mode, yes_no_value, selected_option_id, free_text_value, quantity_value, consent_value, submitted_at, updated_at)
+         VALUES
+          ($1::uuid, $2::uuid, NULLIF($3, '')::uuid, $4, $5, NULLIF($6, '')::uuid, NULLIF($7, ''), $8, $9, $10::timestamptz, $10::timestamptz)
+         ON CONFLICT (circular_id, profile_id, COALESCE(student_id, '00000000-0000-0000-0000-000000000000'::uuid))
+         DO UPDATE SET
+           response_mode = EXCLUDED.response_mode,
+           yes_no_value = EXCLUDED.yes_no_value,
+           selected_option_id = EXCLUDED.selected_option_id,
+           free_text_value = EXCLUDED.free_text_value,
+           quantity_value = EXCLUDED.quantity_value,
+           consent_value = EXCLUDED.consent_value,
+           submitted_at = EXCLUDED.submitted_at,
+           updated_at = EXCLUDED.updated_at
+         RETURNING id::text AS id`,
+        [
+          circularId,
+          response.profileId,
+          response.studentId || '',
+          response.responseMode,
+          typeof response.yesNoValue === 'boolean' ? response.yesNoValue : null,
+          response.selectedOptionCode ? optionIdByCode.get(response.selectedOptionCode) || '' : '',
+          response.freeTextValue || '',
+          typeof response.quantityValue === 'number' ? response.quantityValue : null,
+          typeof response.consentValue === 'boolean' ? response.consentValue : null,
+          response.submittedAt
+        ]
+      );
+      const circularResponseId = String(responseOut.rows[0]?.id || '');
+      for (const optionCode of response.multiOptionCodes || []) {
+        const optionId = optionIdByCode.get(optionCode);
+        if (!optionId || !circularResponseId) continue;
+        await input.client.query(
+          `INSERT INTO circular_multi_select_responses
+            (circular_response_id, option_id, created_at)
+           VALUES
+            ($1::uuid, $2::uuid, $3::timestamptz)`,
+          [circularResponseId, optionId, response.submittedAt]
+        );
+      }
+    }
+
+    for (const profile of input.parentProfiles) {
+      await input.client.query(
+        `INSERT INTO circular_compliance_status
+          (circular_id, profile_id, delivery_status, read_status, acknowledgement_status, response_status, due_status, updated_at)
+         VALUES
+          ($1::uuid, $2::uuid,
+           $3, $4, $5, $6, $7, NOW())
+         ON CONFLICT (circular_id, profile_id)
+         DO UPDATE SET
+           delivery_status = EXCLUDED.delivery_status,
+           read_status = EXCLUDED.read_status,
+           acknowledgement_status = EXCLUDED.acknowledgement_status,
+           response_status = EXCLUDED.response_status,
+           due_status = EXCLUDED.due_status,
+           updated_at = NOW()`,
+        [
+          circularId,
+          profile.profileId,
+          (scenario.reads || []).includes(profile.profileId) ? 'DELIVERED' : 'PENDING',
+          (scenario.reads || []).includes(profile.profileId) ? 'READ' : 'UNREAD',
+          (scenario.acknowledgedProfiles || []).includes(profile.profileId) ? 'ACKNOWLEDGED' : (scenario.requiresAcknowledgement ? 'PENDING' : 'NOT_REQUIRED'),
+          (scenario.responses || []).some((row) => row.profileId === profile.profileId) ? 'SUBMITTED' : (scenario.requiresResponse ? 'PENDING' : 'NOT_REQUIRED'),
+          !scenario.dueAt ? 'NOT_DUE' : (Date.parse(scenario.dueAt) > Date.now() ? 'PENDING' : 'OVERDUE')
+        ]
+      );
+    }
+  }
+
+  return createdCount;
 }
 
 async function seedHomework(input: {
@@ -865,6 +1495,7 @@ async function run(): Promise<void> {
     const rolesByCode = new Map(roleOut.rows.map((r) => [r.role_code, r] as const));
 
     const users: DevUser[] = [];
+    const baselineRoleSeed = new Map<string, { accountId: string; profileId: string }>();
     for (let idx = 0; idx < roleOut.rows.length; idx += 1) {
       const role = roleOut.rows[idx];
       const mobile = String(ROLE_MOBILE_BASE + idx);
@@ -883,6 +1514,7 @@ async function run(): Promise<void> {
         roleIds: [role.id],
         primaryRoleId: role.id
       });
+      baselineRoleSeed.set(role.role_code, seeded);
 
       users.push({
         alias: normalizeAlias(role.role_code),
@@ -992,7 +1624,43 @@ async function run(): Promise<void> {
       teacherParentProfileId: teacherParent.profileId
     });
 
-    await seedAttendance({ client, institutionId: institution.id, academicYearId: academicYear.id });
+    const scenarioStudents = await loadScenarioStudents({
+      client,
+      studentIds: studentSeed.specialStudentIds,
+      institutionId: institution.id
+    });
+
+    await seedAttendance({
+      client,
+      institutionId: institution.id,
+      academicYearId: academicYear.id,
+      specialStudentIds: studentSeed.specialStudentIds
+    });
+    const leaveCount = await seedStudentLeaveRequests({
+      client,
+      institutionId: institution.id,
+      academicYearId: academicYear.id,
+      students: scenarioStudents,
+      parentSingle,
+      parentMulti,
+      teacherParent,
+      reviewerAccountId: baselineRoleSeed.get('PRINCIPAL')?.accountId || teacherParent.accountId
+    });
+    const circularCount = await seedCirculars({
+      client,
+      institutionId: institution.id,
+      campusId: campuses[0].id,
+      parentWardStudentIds: studentSeed.specialStudentIds,
+      parentProfiles: [
+        { profileId: parentSingle.profileId, studentId: wardOne || '' },
+        { profileId: parentMulti.profileId, studentId: wardTwo || '' },
+        { profileId: parentMulti.profileId, studentId: wardThree || '' },
+        { profileId: teacherParent.profileId, studentId: wardFour || '' }
+      ].filter((row) => row.profileId && row.studentId),
+      teacherProfileId: teacherParent.profileId,
+      creatorAccountId: baselineRoleSeed.get('SUPER_ADMIN')?.accountId || teacherParent.accountId,
+      creatorProfileId: baselineRoleSeed.get('SUPER_ADMIN')?.profileId || teacherParent.profileId
+    });
     const homeworkCount = await seedHomework({
       client,
       institutionId: institution.id,
@@ -1091,7 +1759,7 @@ async function run(): Promise<void> {
     await writeFile(outPath, outContent, 'utf8');
 
     console.log(`Seed reset complete for ${institution.code} (${institution.name})`);
-    console.log(`Campuses=${campuses.length}, Courses=${courses.length}, Sections=${sections.length}, Students=${studentSeed.total}, Staff=${staffSeed.totalStaff}, Homework=${homeworkCount}`);
+    console.log(`Campuses=${campuses.length}, Courses=${courses.length}, Sections=${sections.length}, Students=${studentSeed.total}, Staff=${staffSeed.totalStaff}, Homework=${homeworkCount}, Leaves=${leaveCount}, Circulars=${circularCount}`);
     console.table(
       users.map((u) => ({
         alias: u.alias,

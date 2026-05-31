@@ -85,6 +85,11 @@
     return m === 'SINGLE_SELECT' || m === 'MULTI_SELECT';
   }
 
+  function isStructuredResponseMode(mode) {
+    const m = String(mode || '').toUpperCase();
+    return m === 'YES_NO' || m === 'SINGLE_SELECT' || m === 'MULTI_SELECT' || m === 'FREE_TEXT' || m === 'QUANTITY' || m === 'CONSENT';
+  }
+
   function parseResponseOptionsText(raw) {
     return String(raw || '')
       .split('\n')
@@ -119,7 +124,14 @@
     if (type === 'POLL' && el.responseMode instanceof HTMLSelectElement && String(el.responseMode.value || '').toUpperCase() === 'NONE') {
       el.responseMode.value = 'SINGLE_SELECT';
     }
-    if (show && el.reqResponse instanceof HTMLSelectElement) el.reqResponse.value = 'true';
+    const effectiveMode = el.responseMode instanceof HTMLSelectElement ? String(el.responseMode.value || '').toUpperCase() : String(mode || '').toUpperCase();
+    if (el.reqResponse instanceof HTMLSelectElement) {
+      if (show || isStructuredResponseMode(effectiveMode)) {
+        el.reqResponse.value = 'true';
+      } else if (effectiveMode === 'NONE' || effectiveMode === 'ACKNOWLEDGE') {
+        el.reqResponse.value = 'false';
+      }
+    }
   }
 
   const state = {
@@ -177,6 +189,32 @@
       .filter(Boolean);
   }
 
+  function isResponseDriven(row) {
+    const mode = String(pick(row || {}, 'responseMode', 'response_mode') || '').toUpperCase();
+    return Boolean(pick(row || {}, 'requiresResponse', 'requires_response')) || (
+      mode && mode !== 'NONE' && mode !== 'ACKNOWLEDGE'
+    );
+  }
+
+  function responseSummaryHtml(row) {
+    const audienceCount = Number(pick(row || {}, 'audienceCount', 'audience_count') || 0);
+    const responseCount = Number(pick(row || {}, 'responseCount', 'response_count') || 0);
+    const ackCount = Number(pick(row || {}, 'ackCount', 'ack_count') || 0);
+    const summary = String(pick(row || {}, 'responseSummary', 'response_summary') || '').trim();
+    if (isResponseDriven(row)) {
+      const pending = Math.max(audienceCount - responseCount, 0);
+      const headline = `Responses ${responseCount}${audienceCount ? ` / ${audienceCount}` : ''}`;
+      const pendingText = audienceCount ? `Pending ${pending}` : '';
+      return `${esc(headline)}${pendingText ? `<br/><small>${esc(pendingText)}</small>` : ''}${summary ? `<br/><small>${esc(summary)}</small>` : ''}`;
+    }
+    const requiresAck = Boolean(pick(row || {}, 'requiresAcknowledgement', 'requires_acknowledgement'));
+    if (requiresAck) {
+      const pending = Math.max(audienceCount - ackCount, 0);
+      return `${esc(`Acknowledged ${ackCount}${audienceCount ? ` / ${audienceCount}` : ''}`)}${audienceCount ? `<br/><small>${esc(`Pending ${pending}`)}</small>` : ''}`;
+    }
+    return '-';
+  }
+
   function deriveTargetRoles(row) {
     const direct = pick(row || {}, 'targetRoles', 'target_roles');
     if (Array.isArray(direct) && direct.length) {
@@ -232,11 +270,13 @@
     } else {
       el.body.innerHTML = state.rows.map((r) => {
         const id = String(r.circularId || '');
-        const openHref = `./circular_detail.html?id=${encodeURIComponent(id)}`;
+        const openHref = `./circular_detail.html?id=${encodeURIComponent(id)}&from=manage`;
+        const responsesHref = `./circular_detail.html?id=${encodeURIComponent(id)}&from=manage&showResponses=1`;
         const editBtn = state.canManage ? `<button type="button" class="pill" data-action="edit" data-id="${esc(id)}">Modify</button>` : '';
         const publishBtn = state.canManage && String(r.status || '') !== 'PUBLISHED'
           ? `<button type="button" class="pill" data-action="publish" data-id="${esc(id)}">Publish</button>`
           : '';
+        const responsesBtn = `<a class="pill" href="${responsesHref}">View Responses</a>`;
         return '<tr>' +
           `<td>${esc(fmtDate(r.dueAt))}</td>` +
           `<td><strong>${esc(r.title)}</strong><br/><small>${esc(r.campusName || '')}</small></td>` +
@@ -244,8 +284,9 @@
           `<td>${esc(r.priorityLevel)}</td>` +
           `<td>${esc(r.status)}</td>` +
           `<td>${Number(r.audienceCount || 0)}</td>` +
+          `<td>${responseSummaryHtml(r)}</td>` +
           `<td>${esc(r.createdByName || '-')}</td>` +
-          `<td><a class="pill" href="${openHref}">Open</a> ${editBtn} ${publishBtn}</td>` +
+          `<td><a class="pill" href="${openHref}">Open</a> ${responsesBtn} ${editBtn} ${publishBtn}</td>` +
           '</tr>';
       }).join('');
     }
@@ -311,6 +352,11 @@
     };
     if (String(payload.circularType || '').toUpperCase() === 'POLL' && String(payload.responseMode || '').toUpperCase() === 'NONE') {
       payload.responseMode = 'SINGLE_SELECT';
+    }
+    if (isStructuredResponseMode(payload.responseMode)) {
+      payload.requiresResponse = true;
+    } else if (String(payload.responseMode || '').toUpperCase() === 'NONE' || String(payload.responseMode || '').toUpperCase() === 'ACKNOWLEDGE') {
+      payload.requiresResponse = false;
     }
     if (modeNeedsOptions(payload.responseMode)) {
       const options = parseResponseOptionsText(el.responseOptions instanceof HTMLTextAreaElement ? el.responseOptions.value : '');
@@ -511,7 +557,7 @@
             '<button id="mcNextBtn" type="button" class="pill">Next</button>',
           pageMetaId: 'mcPageMeta',
           tableHeadHtml:
-            '<tr><th>Due</th><th>Title</th><th>Type</th><th>Priority</th><th>Status</th><th>Audience</th><th>Created By</th><th>Actions</th></tr>',
+            '<tr><th>Due</th><th>Title</th><th>Type</th><th>Priority</th><th>Status</th><th>Audience</th><th>Responses</th><th>Created By</th><th>Actions</th></tr>',
           tableBodyId: 'mcBody',
           statusId: 'mcMsg'
         }) +

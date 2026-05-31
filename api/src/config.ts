@@ -16,6 +16,10 @@ export const env = {
   AUTH_DEBUG_HINTS: String(process.env.AUTH_DEBUG_HINTS || (process.env.NODE_ENV === 'production' ? 'false' : 'true')).toLowerCase() === 'true',
   DEMO_MODE_ENABLED: String(process.env.DEMO_MODE_ENABLED || 'true').toLowerCase() === 'true',
   DEMO_INSTITUTION_CODE: String(process.env.DEMO_INSTITUTION_CODE || 'GURU').trim().toUpperCase(),
+  DEMO_PUBLIC_ROLE_CODES: String(process.env.DEMO_PUBLIC_ROLE_CODES || 'PARENT,TEACHER,PRINCIPAL,SUPER_ADMIN')
+    .split(',')
+    .map((code) => String(code || '').trim().toUpperCase())
+    .filter(Boolean),
   CORS_ORIGIN: process.env.CORS_ORIGIN || '*',
   NOTIF_PROVIDER_MODE: process.env.NOTIF_PROVIDER_MODE || 'mock',
   SMS_PROVIDER_URL: process.env.SMS_PROVIDER_URL || '',

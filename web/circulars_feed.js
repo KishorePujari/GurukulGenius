@@ -28,6 +28,7 @@
     search: null,
     loadBtn: null,
     refreshBtn: null,
+    pageSize: null,
     prevBtn: null,
     nextBtn: null,
     pageMeta: null,
@@ -46,8 +47,41 @@
     canResponse: false,
     institutions: [],
     campuses: [],
-    rowsById: {}
+    rowsById: {},
+    multiDraftById: {}
   };
+
+  function isStructuredResponseMode(mode) {
+    const m = String(mode || '').toUpperCase();
+    return m === 'YES_NO' || m === 'SINGLE_SELECT' || m === 'MULTI_SELECT' || m === 'FREE_TEXT' || m === 'QUANTITY' || m === 'CONSENT';
+  }
+
+  function fallbackResponseDisplay(row, responseMode) {
+    const mode = String(responseMode || '').toUpperCase();
+    if (mode === 'YES_NO') {
+      const yesNo = row && (row.myResponseYesNo ?? row.my_response_yes_no);
+      if (yesNo === true) return 'Yes';
+      if (yesNo === false) return 'No';
+      return 'Submitted';
+    }
+    if (mode === 'SINGLE_SELECT') return 'Option selected';
+    if (mode === 'MULTI_SELECT') return 'Options selected';
+    if (mode === 'FREE_TEXT') return 'Text submitted';
+    if (mode === 'QUANTITY') return 'Quantity submitted';
+    if (mode === 'CONSENT') return 'Consent submitted';
+    return 'Submitted';
+  }
+
+  function responsePromptLabel(responseMode) {
+    const mode = String(responseMode || '').toUpperCase();
+    if (mode === 'MULTI_SELECT') return 'Select one or more options';
+    if (mode === 'SINGLE_SELECT') return 'Select one option';
+    if (mode === 'YES_NO') return 'Choose Yes or No';
+    if (mode === 'FREE_TEXT') return 'Enter your response';
+    if (mode === 'QUANTITY') return 'Enter quantity';
+    if (mode === 'CONSENT') return 'Submit your consent';
+    return 'Response required';
+  }
 
   function resolveInstitutionId(fallback) {
     const fromState = String(state.institutionId || '').trim();
@@ -100,23 +134,19 @@
         const rowInstitutionId = String(r.institutionId || r.institution_id || state.institutionId || '').trim();
         const responseMode = String(r.responseMode || r.response_mode || '').toUpperCase();
         const isAckOnlyMode = responseMode === 'NONE' || responseMode === 'ACKNOWLEDGE' || !responseMode;
-        const hasStructuredResponse = Boolean(r.requiresResponse) && !isAckOnlyMode;
+        const hasStructuredResponse = (Boolean(r.requiresResponse) || isStructuredResponseMode(responseMode)) && !isAckOnlyMode;
         const ackBtn = Boolean(r.requiresAcknowledgement) && !Boolean(r.ackedByMe) && state.canAcknowledge && !hasStructuredResponse
           ? `<button type="button" class="pill" data-action="ack" data-id="${esc(String(r.circularId || ''))}" data-institution-id="${esc(rowInstitutionId)}">Acknowledge</button>`
           : '';
+        const canRespondNow = hasStructuredResponse && !Boolean(r.respondedByMe);
         const yesNoBtns =
-          Boolean(r.requiresResponse) &&
-          !Boolean(r.respondedByMe) &&
-          state.canResponse &&
-          responseMode === 'YES_NO'
-            ? `<button type="button" class="pill" data-action="yes" data-id="${esc(String(r.circularId || ''))}" data-institution-id="${esc(rowInstitutionId)}">Yes</button>
-               <button type="button" class="pill" data-action="no" data-id="${esc(String(r.circularId || ''))}" data-institution-id="${esc(rowInstitutionId)}">No</button>`
+          hasStructuredResponse && responseMode === 'YES_NO'
+            ? `<button type="button" class="pill" ${canRespondNow ? '' : 'disabled'} data-action="yes" data-id="${esc(String(r.circularId || ''))}" data-institution-id="${esc(rowInstitutionId)}">Yes</button>
+               <button type="button" class="pill" ${canRespondNow ? '' : 'disabled'} data-action="no" data-id="${esc(String(r.circularId || ''))}" data-institution-id="${esc(rowInstitutionId)}">No</button>`
             : '';
         const singleSelectOpts = Array.isArray(r.responseOptions) ? r.responseOptions : [];
         const singleSelectBtns =
-          Boolean(r.requiresResponse) &&
-          !Boolean(r.respondedByMe) &&
-          state.canResponse &&
+          hasStructuredResponse &&
           responseMode === 'SINGLE_SELECT' &&
           singleSelectOpts.length
             ? `<div style="display:flex;gap:8px;flex-wrap:wrap;">${
@@ -125,24 +155,46 @@
                     const optionId = String(opt.optionId || opt.option_id || '').trim();
                     const optionLabel = String(opt.optionLabel || opt.option_label || opt.optionCode || opt.option_code || '').trim();
                     if (!optionId || !optionLabel) return '';
-                    return `<button type="button" class="pill" data-action="single-select" data-option-id="${esc(optionId)}" data-id="${esc(String(r.circularId || ''))}" data-institution-id="${esc(rowInstitutionId)}">${esc(optionLabel)}</button>`;
+                    return `<button type="button" class="pill" ${canRespondNow ? '' : 'disabled'} data-action="single-select" data-option-id="${esc(optionId)}" data-id="${esc(String(r.circularId || ''))}" data-institution-id="${esc(rowInstitutionId)}">${esc(optionLabel)}</button>`;
                   })
                   .join('')
               }</div>`
             : '';
+        const multiSelectOpts = Array.isArray(r.responseOptions) ? r.responseOptions : [];
+        const draftSet = new Set(Array.isArray(state.multiDraftById[String(r.circularId || '')]) ? state.multiDraftById[String(r.circularId || '')] : []);
+        const multiSelectUi =
+          hasStructuredResponse &&
+          responseMode === 'MULTI_SELECT' &&
+          multiSelectOpts.length &&
+          canRespondNow
+            ? `<div style="display:flex;flex-direction:column;gap:8px;align-items:flex-start;">
+                <span class="hint" style="margin:0;">Select one or more options, then click Submit.</span>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">${
+                multiSelectOpts
+                  .map((opt) => {
+                    const optionId = String(opt.optionId || opt.option_id || '').trim();
+                    const optionLabel = String(opt.optionLabel || opt.option_label || opt.optionCode || opt.option_code || '').trim();
+                    if (!optionId || !optionLabel) return '';
+                    const active = draftSet.has(optionId) ? ' style="background:#e7f0ff;border-color:#2f6fed;"' : '';
+                    return `<button type="button" class="pill" ${canRespondNow ? '' : 'disabled'} data-action="multi-toggle" data-option-id="${esc(optionId)}" data-id="${esc(String(r.circularId || ''))}" data-institution-id="${esc(rowInstitutionId)}"${active}>${esc(optionLabel)}</button>`;
+                  })
+                  .join('')
+              }<button type="button" class="pill" data-action="multi-submit" data-id="${esc(String(r.circularId || ''))}" data-institution-id="${esc(rowInstitutionId)}">Submit Response</button></div>
+              </div>`
+            : '';
         const respondBtn =
-          Boolean(r.requiresResponse) &&
-          !Boolean(r.respondedByMe) &&
-          state.canResponse &&
+          hasStructuredResponse &&
           responseMode !== 'YES_NO' &&
-          responseMode !== 'SINGLE_SELECT'
-            ? `<span class="pill">Response required (${esc(responseMode || 'MODE')})</span>`
+          responseMode !== 'SINGLE_SELECT' &&
+          responseMode !== 'MULTI_SELECT'
+            ? `<span class="pill">${esc(responsePromptLabel(responseMode))}</span>`
             : '';
         const responseText = String(r.myResponseDisplay || '').trim();
+        const responseDisplay = responseText || fallbackResponseDisplay(r, responseMode);
         const done =
           (Boolean(r.ackedByMe) ? '<span class="pill">Acknowledged</span> ' : '') +
           (Boolean(r.respondedByMe)
-            ? `<span class="pill">${esc(responseText ? `Responded: ${responseText}` : 'Responded')}</span>`
+            ? `<span class="pill">${esc(`Responded: ${responseDisplay}`)}</span>`
             : '');
         const postedAt = fmtDate(r.createdAt);
         const dueAt = r.dueAt ? fmtDate(r.dueAt) : '';
@@ -163,6 +215,7 @@
                 ${ackBtn}
                 ${yesNoBtns}
                 ${singleSelectBtns}
+                ${multiSelectUi}
                 ${respondBtn}
                 ${done}
               </div>
@@ -202,6 +255,13 @@
     }
     if (el.refreshBtn instanceof HTMLButtonElement) {
       el.refreshBtn.addEventListener('click', () => {
+        loadRows().catch((e) => setMsg(e.message || 'Unable to load circulars', true));
+      });
+    }
+    if (el.pageSize instanceof HTMLSelectElement) {
+      el.pageSize.addEventListener('change', () => {
+        state.pageSize = Number(el.pageSize.value || 10);
+        state.page = 1;
         loadRows().catch((e) => setMsg(e.message || 'Unable to load circulars', true));
       });
     }
@@ -263,6 +323,29 @@
               selectedOptionId: optionId
             });
             if (!out.ok) throw new Error(out.error || 'Unable to submit response');
+          } else if (action === 'multi-toggle') {
+            const optionId = String(btnAny.getAttribute('data-option-id') || '').trim();
+            if (!optionId) return;
+            const key = String(circularId);
+            const cur = new Set(Array.isArray(state.multiDraftById[key]) ? state.multiDraftById[key] : []);
+            if (cur.has(optionId)) cur.delete(optionId);
+            else cur.add(optionId);
+            state.multiDraftById[key] = Array.from(cur);
+            await loadRows();
+          } else if (action === 'multi-submit') {
+            const key = String(circularId);
+            const selected = Array.isArray(state.multiDraftById[key]) ? state.multiDraftById[key] : [];
+            if (!selected.length) throw new Error('Select at least one option');
+            const resolvedInstitutionId = resolveInstitutionId(institutionId);
+            if (!resolvedInstitutionId) throw new Error('Unable to resolve institution context');
+            const out = await window.GGShell.postJson(window.GGShell.api('/circulars/response'), {
+              token: window.GGShell.getSessionToken(),
+              institutionId: resolvedInstitutionId,
+              circularId,
+              responseMode: 'MULTI_SELECT',
+              multiSelectOptionIds: selected
+            });
+            if (!out.ok) throw new Error(out.error || 'Unable to submit response');
           }
           await loadRows();
         } catch (err) {
@@ -283,11 +366,16 @@
         window.GGShell.templates.adminTableCard({
           heading: 'Circular Feed',
           filtersHtml:
-            '<label><span>Search</span><input id="cfSearch" placeholder="Search title/content" /></label>' +
-            '<button id="cfLoadBtn" type="button" class="pill">Load</button>' +
-            '<button id="cfRefreshBtn" type="button" class="pill">Refresh</button>' +
-            '<button id="cfPrevBtn" type="button" class="pill">Prev</button>' +
-            '<button id="cfNextBtn" type="button" class="pill">Next</button>',
+            '<div class="feed-toolbar">' +
+              '<label class="masters-field feed-toolbar-field feed-toolbar-search"><span>Search</span><input id="cfSearch" placeholder="Search title/content" /></label>' +
+              '<div class="feed-toolbar-actions">' +
+                '<button id="cfLoadBtn" type="button" class="pill">Load</button>' +
+                '<button id="cfRefreshBtn" type="button" class="pill">Refresh</button>' +
+                '<label class="masters-field feed-toolbar-page-size"><span>No. of records</span><select id="cfPageSize" class="table-page-size-select" aria-label="Page Size"><option value="10" selected>10</option><option value="20">20</option><option value="50">50</option></select></label>' +
+                '<button id="cfPrevBtn" type="button" class="pill">Prev</button>' +
+                '<button id="cfNextBtn" type="button" class="pill">Next</button>' +
+              '</div>' +
+            '</div>',
           pageMetaId: 'cfPageMeta',
           tableHeadHtml: '<tr><th style="display:none"></th></tr>',
           tableBodyId: 'cfBody',
@@ -304,9 +392,11 @@
       el.search = document.getElementById('cfSearch');
       el.loadBtn = document.getElementById('cfLoadBtn');
       el.refreshBtn = document.getElementById('cfRefreshBtn');
+      el.pageSize = document.getElementById('cfPageSize');
       el.prevBtn = document.getElementById('cfPrevBtn');
       el.nextBtn = document.getElementById('cfNextBtn');
       el.pageMeta = document.getElementById('cfPageMeta');
+      state.pageSize = Number((el.pageSize && el.pageSize.value) || 10);
       const tableWrap = document.getElementById('cfBody');
       if (tableWrap instanceof HTMLElement) {
         const parentTable = tableWrap.closest('table');

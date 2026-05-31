@@ -1,0 +1,165 @@
+import { Router } from 'express';
+import { z } from 'zod';
+import { sendBadRequest, sendZodValidationError } from '../utils/http-errors.js';
+import {
+  addNoticeAttachment,
+  archiveNotice,
+  getNoticeDetail,
+  listNotices,
+  listNoticeLookups,
+  publishNotice,
+  upsertNotice
+} from '../services/notices-service.js';
+
+export const noticesRouter = Router();
+
+function resolveToken(req: { headers: Record<string, unknown>; query: Record<string, unknown> }): string {
+  const authHeader = String(req.headers.authorization || '').trim();
+  const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  return bearer || String(req.query.token || '').trim();
+}
+
+function statusFromError(error: string): number {
+  const text = String(error || '').toLowerCase();
+  if (text.includes('not allowed') || text.includes('not authorized') || text.includes('permission')) return 403;
+  if (text.includes('token') || text.includes('expired') || text.includes('unauthorized')) return 401;
+  if (text.includes('required') || text.includes('invalid')) return 400;
+  if (text.includes('not found')) return 404;
+  return 400;
+}
+
+const listQuerySchema = z.object({
+  institutionId: z.string().uuid().optional(),
+  campusId: z.string().uuid().optional(),
+  status: z.enum(['DRAFT', 'PUBLISHED', 'ARCHIVED']).optional(),
+  search: z.string().max(200).optional(),
+  page: z.coerce.number().int().min(1).optional(),
+  pageSize: z.coerce.number().int().min(5).max(200).optional()
+});
+
+const lookupsQuerySchema = z.object({
+  institutionId: z.string().uuid().optional(),
+  campusId: z.string().uuid().optional()
+});
+
+const detailQuerySchema = z.object({
+  institutionId: z.string().uuid().optional()
+});
+
+const upsertSchema = z.object({
+  token: z.string().min(10),
+  noticeId: z.string().uuid().optional(),
+  institutionId: z.string().uuid().optional(),
+  campusId: z.string().uuid().optional(),
+  title: z.string().min(3).max(200),
+  contentText: z.string().max(10000).optional(),
+  priorityLevel: z.string().max(20).optional(),
+  visibleUntil: z.string().max(64).optional(),
+  targetRoles: z.array(z.string().max(64)).optional(),
+  status: z.enum(['DRAFT', 'PUBLISHED', 'ARCHIVED']).optional()
+});
+
+const statusBodySchema = z.object({
+  token: z.string().min(10),
+  institutionId: z.string().uuid().optional(),
+  noticeId: z.string().uuid()
+});
+
+const attachmentUpsertSchema = z.object({
+  token: z.string().min(10),
+  institutionId: z.string().uuid().optional(),
+  fileName: z.string().min(1).max(240),
+  fileType: z.string().max(80).optional(),
+  mimeType: z.string().max(160).optional(),
+  fileUrl: z.string().max(1000).optional(),
+  fileDataUrl: z.string().max(20_000_000).optional(),
+  storageProvider: z.string().max(80).optional()
+});
+
+noticesRouter.get('/lookups', async (req, res) => {
+  const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
+  if (!token) return sendBadRequest(res, 'Token is required', 'token');
+  const parsed = lookupsQuerySchema.safeParse(req.query);
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'query');
+
+  const out = await listNoticeLookups({ token, ...parsed.data });
+  if (!out.ok) return res.status(statusFromError(out.error)).json(out);
+  return res.json(out);
+});
+
+noticesRouter.get('/', async (req, res) => {
+  const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
+  if (!token) return sendBadRequest(res, 'Token is required', 'token');
+  const parsed = listQuerySchema.safeParse(req.query);
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'query');
+
+  const out = await listNotices({ token, ...parsed.data });
+  if (!out.ok) return res.status(statusFromError(out.error)).json(out);
+  return res.json(out);
+});
+
+noticesRouter.get('/:id', async (req, res) => {
+  const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
+  if (!token) return sendBadRequest(res, 'Token is required', 'token');
+  const parsed = detailQuerySchema.safeParse(req.query);
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'query');
+  const noticeId = String(req.params.id || '').trim();
+  if (!noticeId) return sendBadRequest(res, 'Notice id is required', 'id');
+
+  const out = await getNoticeDetail({
+    token,
+    institutionId: parsed.data.institutionId,
+    noticeId
+  });
+  if (!out.ok) return res.status(statusFromError(out.error)).json(out);
+  return res.json(out);
+});
+
+noticesRouter.post('/upsert', async (req, res) => {
+  const parsed = upsertSchema.safeParse(req.body);
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
+
+  const out = await upsertNotice(parsed.data);
+  if (!out.ok) return res.status(statusFromError(out.error)).json(out);
+  return res.json(out);
+});
+
+noticesRouter.post('/publish', async (req, res) => {
+  const parsed = statusBodySchema.safeParse(req.body);
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
+
+  const out = await publishNotice(parsed.data);
+  if (!out.ok) return res.status(statusFromError(out.error)).json(out);
+  return res.json(out);
+});
+
+noticesRouter.post('/archive', async (req, res) => {
+  const parsed = statusBodySchema.safeParse(req.body);
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
+
+  const out = await archiveNotice(parsed.data);
+  if (!out.ok) return res.status(statusFromError(out.error)).json(out);
+  return res.json(out);
+});
+
+noticesRouter.post('/:id/attachments', async (req, res) => {
+  const noticeId = String(req.params.id || '').trim();
+  if (!noticeId) return sendBadRequest(res, 'Notice id is required', 'id');
+
+  const parsed = attachmentUpsertSchema.safeParse(req.body);
+  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
+
+  const out = await addNoticeAttachment({
+    token: parsed.data.token,
+    institutionId: parsed.data.institutionId,
+    noticeId,
+    fileName: parsed.data.fileName,
+    fileType: parsed.data.fileType,
+    mimeType: parsed.data.mimeType,
+    fileUrl: parsed.data.fileUrl,
+    fileDataUrl: parsed.data.fileDataUrl,
+    storageProvider: parsed.data.storageProvider
+  });
+  if (!out.ok) return res.status(statusFromError(out.error)).json(out);
+  return res.json(out);
+});

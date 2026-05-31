@@ -9,6 +9,10 @@
   const INSTITUTION_ADMIN_ROLES = new Set(['CHAIRMAN_FOUNDER', 'SUPER_ADMIN', 'CAMPUS_ADMIN', 'PRINCIPAL']);
   const HIGH_INSTITUTION_PROFILE_ROLES = new Set(['CHAIRMAN_FOUNDER', 'SUPER_ADMIN']);
   const POLICY_MODES = ['INHERIT', 'MANDATORY_ON', 'MANDATORY_OFF', 'USER_CONTROLLED'];
+  const ATTENDANCE_VIEW_PERMS = ['attendance.view', 'attendance.manage'];
+  const ATTENDANCE_MANAGE_PERMS = ['attendance.manage'];
+  const NOTICEBOARD_VIEW_PERMS = ['noticeboard.view', 'noticeboard.manage'];
+  const NOTICEBOARD_MANAGE_PERMS = ['noticeboard.manage'];
 
   const ROLE_DISPLAY_MAP = {
     PARENT: 'Parent',
@@ -62,12 +66,13 @@
         }
       ]
     },
-    { group: 'Operations', items: [{ key: 'dashboard', href: './dashboard.html', label: 'Home', icon: '<path d="M4 11.5 12 5l8 6.5V20a1 1 0 0 1-1 1h-4.8v-5.3a2.2 2.2 0 0 0-4.4 0V21H5a1 1 0 0 1-1-1z"/>' }, { key: 'homework_parent', href: './homework_parent.html', label: 'Homework', icon: '<path d="M6 3h9l5 5v13H6zm8 1.5V9h4.5M9 13h8v2H9zm0 4h6v2H9z"/>' }, { key: 'circulars_feed', href: './circulars_feed.html', label: 'Circulars', icon: '<path d="M3 5h18v2H3zm0 5h18v2H3zm0 5h12v2H3z"/>' }, { key: 'attendance_parent', href: './attendance_parent.html', label: 'Attendance', icon: '<path d="M12 12a5 5 0 1 0-5-5 5 5 0 0 0 5 5zm0 2c-4.3 0-8 2.1-8 4.5V21h16v-2.5c0-2.4-3.7-4.5-8-4.5z"/>' }] },
+    { group: 'Operations', items: [{ key: 'dashboard', href: './dashboard.html', label: 'Home', icon: '<path d="M4 11.5 12 5l8 6.5V20a1 1 0 0 1-1 1h-4.8v-5.3a2.2 2.2 0 0 0-4.4 0V21H5a1 1 0 0 1-1-1z"/>' }, { key: 'homework_parent', href: './homework_parent.html', label: 'Homework', icon: '<path d="M6 3h9l5 5v13H6zm8 1.5V9h4.5M9 13h8v2H9zm0 4h6v2H9z"/>' }, { key: 'circulars_feed', href: './circulars_feed.html', label: 'Circulars', icon: '<path d="M3 5h18v2H3zm0 5h18v2H3zm0 5h12v2H3z"/>' }, { key: 'notice_board', href: './notice_board.html', label: 'Notice Board', icon: '<path d="M5 4h14v16H5zm3 3h8v2H8zm0 4h8v2H8zm0 4h5v2H8z"/>' }, { key: 'attendance_parent', href: './attendance_parent.html', label: 'Attendance', icon: '<path d="M12 12a5 5 0 1 0-5-5 5 5 0 0 0 5 5zm0 2c-4.3 0-8 2.1-8 4.5V21h16v-2.5c0-2.4-3.7-4.5-8-4.5z"/>' }, { key: 'leaves_root', href: './attendance_leaves.html?mode=requester', label: 'Leaves', icon: '<path d="M6 3h12a2 2 0 0 1 2 2v14l-4-2-4 2-4-2-4 2V5a2 2 0 0 1 2-2zm2 4v2h8V7zm0 4v2h6v-2z"/>' }] },
     {
       group: 'Operations',
       items: [
         { key: 'manage_homework', href: './manage_homework.html', label: 'Manage Homework', icon: '<path d="M6 3h9l5 5v13H6zm8 1.5V9h4.5M9 13h8v2H9zm0 4h6v2H9z"/>' },
         { key: 'manage_circulars', href: './manage_circulars.html', label: 'Manage Circulars', icon: '<path d="M3 5h18v2H3zm0 5h18v2H3zm0 5h12v2H3z"/>' },
+        { key: 'manage_notice_board', href: './manage_notice_board.html', label: 'Manage Notice Board', icon: '<path d="M5 4h14v16H5zm3 3h8v2H8zm0 4h8v2H8zm0 4h5v2H8z"/>' },
         {
           key: 'attendance_suite',
           label: 'Attendance',
@@ -171,7 +176,7 @@
   const GROUP_ORDER = ['Operations', 'Insights', 'Settings', 'My Space', 'Platform Settings'];
 
   const GROUP_ITEM_ORDER = {
-    Operations: ['dashboard', 'homework_parent', 'circulars_feed', 'attendance_parent', 'manage_homework', 'manage_circulars', 'attendance_suite', 'timetable_exams', 'fees_collections', 'transport', 'notifications_communication'],
+    Operations: ['dashboard', 'homework_parent', 'circulars_feed', 'notice_board', 'attendance_parent', 'manage_homework', 'manage_circulars', 'manage_notice_board', 'attendance_suite', 'timetable_exams', 'fees_collections', 'transport', 'notifications_communication'],
     Insights: ['attendance_compliance', 'circular_compliance', 'attendance_review', 'attendance_reports', 'attendance_corrections', 'access_audit'],
     Settings: ['students', 'staff_settings', 'hr_settings', 'class_assignment_roles_institution', 'access_control', 'courses_master', 'subjects_master', 'attendance_policy', 'leave_policy', 'finance_payroll', 'workflow_approvals'],
     'My Space': ['personal_settings'],
@@ -186,23 +191,23 @@
   };
 
   const ROLE_NAV_KEYS = {
-    COMPANY_CEO: ['dashboard', 'homework_parent', 'circulars_feed', 'manage_circulars', 'company_config', 'institution_config', 'capability_registry', 'capability_features', 'capability_dependencies', 'institution_management', 'campus_management', 'class_assignment_roles_software', 'rbac_matrix', 'masters_data_platform', 'boards_master', 'countries_master', 'states_master', 'academic_years_master', 'qualifications_master', 'departments_master', 'designations_master', 'roles_master', 'manage_homework', 'access_control', 'class_assignment_roles_institution', 'rbac_matrix_institution', 'users', 'user_access_overrides', 'access_audit', 'access_debug', 'attendance_compliance', 'circular_compliance', 'attendance_reports', 'attendance_corrections', 'personal_settings'],
-    COMPANY_ASSOCIATE: ['dashboard', 'homework_parent', 'circulars_feed', 'manage_circulars', 'company_config', 'institution_config', 'capability_registry', 'capability_features', 'capability_dependencies', 'institution_management', 'campus_management', 'class_assignment_roles_software', 'rbac_matrix', 'masters_data_platform', 'boards_master', 'countries_master', 'states_master', 'academic_years_master', 'qualifications_master', 'departments_master', 'designations_master', 'roles_master', 'manage_homework', 'access_control', 'class_assignment_roles_institution', 'rbac_matrix_institution', 'users', 'user_access_overrides', 'access_audit', 'access_debug', 'attendance_compliance', 'circular_compliance', 'attendance_reports', 'attendance_corrections', 'personal_settings'],
-    CHAIRMAN_FOUNDER: ['dashboard', 'homework_parent', 'circulars_feed', 'manage_circulars', 'students', 'manage_homework', 'attendance_suite', 'attendance_take', 'attendance_review', 'attendance_leaves', 'timetable_exams', 'fees_collections', 'transport', 'notifications_communication', 'staff_settings', 'workflow_approvals', 'leave_policy', 'finance_payroll', 'salary_settings', 'payroll_processing', 'access_control', 'class_assignment_roles_institution', 'rbac_matrix_institution', 'users', 'user_access_overrides', 'access_audit', 'courses_master', 'subjects_master', 'attendance_policy', 'attendance_compliance', 'circular_compliance', 'attendance_reports', 'attendance_corrections', 'personal_settings'],
-    SUPER_ADMIN: ['dashboard', 'homework_parent', 'circulars_feed', 'manage_circulars', 'students', 'manage_homework', 'attendance_suite', 'attendance_take', 'attendance_review', 'attendance_leaves', 'timetable_exams', 'fees_collections', 'transport', 'notifications_communication', 'hr_settings', 'staff_settings', 'workflow_approvals', 'leave_policy', 'finance_payroll', 'salary_settings', 'payroll_processing', 'access_control', 'class_assignment_roles_institution', 'rbac_matrix_institution', 'users', 'user_access_overrides', 'access_audit', 'courses_master', 'subjects_master', 'attendance_policy', 'attendance_compliance', 'circular_compliance', 'attendance_reports', 'attendance_corrections', 'personal_settings'],
-    CAMPUS_ADMIN: ['dashboard', 'homework_parent', 'circulars_feed', 'manage_circulars', 'students', 'manage_homework', 'attendance_suite', 'attendance_take', 'attendance_review', 'attendance_leaves', 'timetable_exams', 'fees_collections', 'transport', 'notifications_communication', 'hr_settings', 'staff_settings', 'workflow_approvals', 'leave_policy', 'finance_payroll', 'salary_settings', 'payroll_processing', 'access_control', 'class_assignment_roles_institution', 'rbac_matrix_institution', 'users', 'user_access_overrides', 'courses_master', 'subjects_master', 'attendance_policy', 'attendance_compliance', 'circular_compliance', 'attendance_reports', 'attendance_corrections', 'personal_settings'],
-    PRINCIPAL: ['dashboard', 'homework_parent', 'circulars_feed', 'manage_circulars', 'students', 'manage_homework', 'attendance_suite', 'attendance_take', 'attendance_review', 'attendance_leaves', 'timetable_exams', 'fees_collections', 'transport', 'notifications_communication', 'staff_settings', 'workflow_approvals', 'leave_policy', 'access_control', 'class_assignment_roles_institution', 'rbac_matrix_institution', 'users', 'user_access_overrides', 'courses_master', 'subjects_master', 'attendance_policy', 'attendance_compliance', 'circular_compliance', 'attendance_reports', 'attendance_corrections', 'personal_settings'],
-    TEACHER: ['dashboard', 'homework_parent', 'circulars_feed', 'manage_circulars', 'students', 'manage_homework', 'attendance_suite', 'attendance_take', 'attendance_review', 'attendance_leaves', 'timetable_exams', 'notifications_communication', 'personal_settings'],
-    PARENT: ['dashboard', 'homework_parent', 'circulars_feed', 'attendance_parent', 'fees_collections', 'timetable_exams', 'transport', 'notifications_communication', 'personal_settings'],
-    STUDENT: ['dashboard', 'homework_parent', 'attendance_parent', 'timetable_exams', 'transport', 'notifications_communication', 'personal_settings'],
+    COMPANY_CEO: ['dashboard', 'homework_parent', 'circulars_feed', 'notice_board', 'manage_circulars', 'manage_notice_board', 'company_config', 'institution_config', 'capability_registry', 'capability_features', 'capability_dependencies', 'institution_management', 'campus_management', 'class_assignment_roles_software', 'rbac_matrix', 'masters_data_platform', 'boards_master', 'countries_master', 'states_master', 'academic_years_master', 'qualifications_master', 'departments_master', 'designations_master', 'roles_master', 'manage_homework', 'access_control', 'class_assignment_roles_institution', 'rbac_matrix_institution', 'users', 'user_access_overrides', 'access_audit', 'access_debug', 'attendance_compliance', 'circular_compliance', 'attendance_reports', 'attendance_corrections', 'leaves_root', 'personal_settings'],
+    COMPANY_ASSOCIATE: ['dashboard', 'homework_parent', 'circulars_feed', 'notice_board', 'manage_circulars', 'manage_notice_board', 'company_config', 'institution_config', 'capability_registry', 'capability_features', 'capability_dependencies', 'institution_management', 'campus_management', 'class_assignment_roles_software', 'rbac_matrix', 'masters_data_platform', 'boards_master', 'countries_master', 'states_master', 'academic_years_master', 'qualifications_master', 'departments_master', 'designations_master', 'roles_master', 'manage_homework', 'access_control', 'class_assignment_roles_institution', 'rbac_matrix_institution', 'users', 'user_access_overrides', 'access_audit', 'access_debug', 'attendance_compliance', 'circular_compliance', 'attendance_reports', 'attendance_corrections', 'leaves_root', 'personal_settings'],
+    CHAIRMAN_FOUNDER: ['dashboard', 'homework_parent', 'circulars_feed', 'notice_board', 'manage_circulars', 'manage_notice_board', 'students', 'manage_homework', 'attendance_suite', 'attendance_take', 'attendance_review', 'attendance_leaves', 'timetable_exams', 'fees_collections', 'transport', 'notifications_communication', 'staff_settings', 'workflow_approvals', 'leave_policy', 'finance_payroll', 'salary_settings', 'payroll_processing', 'access_control', 'class_assignment_roles_institution', 'rbac_matrix_institution', 'users', 'user_access_overrides', 'access_audit', 'courses_master', 'subjects_master', 'attendance_policy', 'attendance_compliance', 'circular_compliance', 'attendance_reports', 'attendance_corrections', 'leaves_root', 'personal_settings'],
+    SUPER_ADMIN: ['dashboard', 'homework_parent', 'circulars_feed', 'notice_board', 'manage_circulars', 'manage_notice_board', 'students', 'manage_homework', 'attendance_suite', 'attendance_take', 'attendance_review', 'attendance_leaves', 'timetable_exams', 'fees_collections', 'transport', 'notifications_communication', 'hr_settings', 'staff_settings', 'workflow_approvals', 'leave_policy', 'finance_payroll', 'salary_settings', 'payroll_processing', 'access_control', 'class_assignment_roles_institution', 'rbac_matrix_institution', 'users', 'user_access_overrides', 'access_audit', 'courses_master', 'subjects_master', 'attendance_policy', 'attendance_compliance', 'circular_compliance', 'attendance_reports', 'attendance_corrections', 'leaves_root', 'personal_settings'],
+    CAMPUS_ADMIN: ['dashboard', 'homework_parent', 'circulars_feed', 'notice_board', 'manage_circulars', 'manage_notice_board', 'students', 'manage_homework', 'attendance_suite', 'attendance_take', 'attendance_review', 'attendance_leaves', 'timetable_exams', 'fees_collections', 'transport', 'notifications_communication', 'hr_settings', 'staff_settings', 'workflow_approvals', 'leave_policy', 'finance_payroll', 'salary_settings', 'payroll_processing', 'access_control', 'class_assignment_roles_institution', 'rbac_matrix_institution', 'users', 'user_access_overrides', 'courses_master', 'subjects_master', 'attendance_policy', 'attendance_compliance', 'circular_compliance', 'attendance_reports', 'attendance_corrections', 'leaves_root', 'personal_settings'],
+    PRINCIPAL: ['dashboard', 'homework_parent', 'circulars_feed', 'notice_board', 'manage_circulars', 'manage_notice_board', 'students', 'manage_homework', 'attendance_suite', 'attendance_take', 'attendance_review', 'attendance_leaves', 'timetable_exams', 'fees_collections', 'transport', 'notifications_communication', 'staff_settings', 'workflow_approvals', 'leave_policy', 'access_control', 'class_assignment_roles_institution', 'rbac_matrix_institution', 'users', 'user_access_overrides', 'courses_master', 'subjects_master', 'attendance_policy', 'attendance_compliance', 'circular_compliance', 'attendance_reports', 'attendance_corrections', 'leaves_root', 'personal_settings'],
+    TEACHER: ['dashboard', 'homework_parent', 'circulars_feed', 'notice_board', 'manage_circulars', 'manage_notice_board', 'students', 'manage_homework', 'attendance_suite', 'attendance_take', 'attendance_review', 'attendance_leaves', 'timetable_exams', 'notifications_communication', 'leaves_root', 'personal_settings'],
+    PARENT: ['dashboard', 'homework_parent', 'circulars_feed', 'notice_board', 'attendance_parent', 'leaves_root', 'fees_collections', 'timetable_exams', 'transport', 'notifications_communication', 'personal_settings'],
+    STUDENT: ['dashboard', 'homework_parent', 'attendance_parent', 'leaves_root', 'timetable_exams', 'transport', 'notifications_communication', 'personal_settings'],
     HR_ADMIN: ['dashboard', 'homework_parent', 'staff_settings', 'hr_settings', 'workflow_approvals', 'leave_policy', 'finance_payroll', 'salary_settings', 'payroll_processing', 'personal_settings'],
     FEE_COLLECTOR: ['dashboard', 'homework_parent', 'fees_collections', 'notifications_communication', 'personal_settings'],
     LIBRARIAN: ['dashboard', 'homework_parent', 'students', 'notifications_communication', 'personal_settings'],
     SECURITY: ['dashboard', 'homework_parent', 'transport', 'notifications_communication', 'personal_settings'],
     DRIVER: ['dashboard', 'homework_parent', 'transport', 'notifications_communication', 'personal_settings'],
     FRONT_DESK: ['dashboard', 'homework_parent', 'students', 'notifications_communication', 'personal_settings'],
-    ATTENDANT: ['dashboard', 'homework_parent', 'students', 'attendance_suite', 'attendance_take', 'attendance_review', 'notifications_communication', 'personal_settings'],
-    HOSTEL_WARDEN: ['dashboard', 'homework_parent', 'students', 'attendance_suite', 'attendance_take', 'attendance_review', 'notifications_communication', 'personal_settings'],
+    ATTENDANT: ['dashboard', 'homework_parent', 'students', 'attendance_suite', 'attendance_take', 'attendance_review', 'leaves_root', 'notifications_communication', 'personal_settings'],
+    HOSTEL_WARDEN: ['dashboard', 'homework_parent', 'students', 'attendance_suite', 'attendance_take', 'attendance_review', 'leaves_root', 'notifications_communication', 'personal_settings'],
     USER: ['dashboard', 'homework_parent', 'personal_settings']
   };
 
@@ -210,22 +215,25 @@
     dashboard: { anyOf: ['dashboard.view', 'dashboard.manage'] },
     personal_settings: { anyOf: ['profile.view', 'profile.manage', 'users.self.manage'] },
 
-    homework_parent: { anyOf: ['homework.view', 'homework.manage', 'homework.create', 'homework.evaluate', 'homework.submit'] },
-    manage_homework: { anyOf: ['homework.manage', 'homework.create', 'homework.evaluate', 'homework.analytics'] },
+    homework_parent: { anyOf: ['homework.view', 'homework.manage'] },
+    manage_homework: { anyOf: ['homework.manage', 'access_control.manage'] },
 
-    circulars_feed: { anyOf: ['circular.view', 'circular.manage', 'circular.create', 'circular.publish', 'circular.analytics', 'circular.acknowledge', 'communication.view'] },
-    circular_detail: { anyOf: ['circular.view', 'circular.manage', 'circular.create', 'circular.publish', 'circular.analytics', 'circular.acknowledge', 'communication.view'] },
-    manage_circulars: { anyOf: ['circular.manage', 'circular.create', 'circular.publish', 'communication.send'] },
-    circular_compliance: { anyOf: ['circular.manage', 'circular.analytics', 'circular.publish'] },
+    circulars_feed: { anyOf: ['circular.view', 'circular.manage'] },
+    circular_detail: { anyOf: ['circular.view', 'circular.manage'] },
+    manage_circulars: { anyOf: ['circular.manage'] },
+    circular_compliance: { anyOf: ['circular.manage'] },
+    notice_board: { anyOf: NOTICEBOARD_VIEW_PERMS },
+    manage_notice_board: { anyOf: NOTICEBOARD_MANAGE_PERMS },
 
-    attendance_parent: { anyOf: ['attendance.view', 'attendance.manage'] },
-    attendance_take: { anyOf: ['attendance.manage'] },
-    attendance_review: { anyOf: ['attendance.view', 'attendance.manage'] },
-    attendance_leaves: { anyOf: ['attendance.view', 'attendance.manage'] },
-    attendance_compliance: { anyOf: ['attendance.view', 'attendance.manage'] },
-    attendance_reports: { anyOf: ['attendance.view', 'attendance.manage'] },
-    attendance_corrections: { anyOf: ['attendance.manage'] },
-    attendance_policy: { anyOf: ['attendance.manage'] },
+    attendance_parent: { anyOf: ATTENDANCE_VIEW_PERMS },
+    leaves_root: { anyOf: ATTENDANCE_VIEW_PERMS },
+    attendance_take: { anyOf: ATTENDANCE_MANAGE_PERMS },
+    attendance_review: { anyOf: ATTENDANCE_VIEW_PERMS },
+    attendance_leaves: { anyOf: ATTENDANCE_VIEW_PERMS },
+    attendance_compliance: { anyOf: ATTENDANCE_VIEW_PERMS },
+    attendance_reports: { anyOf: ATTENDANCE_VIEW_PERMS },
+    attendance_corrections: { anyOf: ATTENDANCE_MANAGE_PERMS },
+    attendance_policy: { anyOf: ATTENDANCE_MANAGE_PERMS },
 
     students: { anyOf: ['students.view', 'students.manage'] },
     staff_settings: { anyOf: ['staff.view', 'staff.manage', 'hr.view', 'hr.manage'] },
@@ -272,18 +280,21 @@
   const NAV_FEATURE_RULES = {
     homework_parent: ['HOMEWORK_MANAGEMENT', 'HOMEWORK', 'COMMUNICATION_HOMEWORK'],
     manage_homework: ['HOMEWORK_MANAGEMENT', 'HOMEWORK', 'COMMUNICATION_HOMEWORK'],
-    circulars_feed: ['CIRCULARS'],
-    circular_detail: ['CIRCULARS'],
-    manage_circulars: ['CIRCULARS'],
-    circular_compliance: ['CIRCULARS'],
-    attendance_parent: ['ATTENDANCE_MANAGEMENT'],
-    attendance_take: ['ATTENDANCE_MANAGEMENT'],
-    attendance_review: ['ATTENDANCE_MANAGEMENT'],
-    attendance_leaves: ['ATTENDANCE_MANAGEMENT'],
-    attendance_compliance: ['ATTENDANCE_MANAGEMENT'],
+    circulars_feed: ['CIRCULARS', 'COMMUNICATION_CIRCULAR'],
+    circular_detail: ['CIRCULARS', 'COMMUNICATION_CIRCULAR'],
+    manage_circulars: ['CIRCULARS', 'COMMUNICATION_CIRCULAR'],
+    circular_compliance: ['CIRCULARS', 'COMMUNICATION_CIRCULAR'],
+    notice_board: ['DIGITAL_NOTICE_BOARD'],
+    manage_notice_board: ['DIGITAL_NOTICE_BOARD'],
+    attendance_parent: ['ATTENDANCE_PARENT_VIEW', 'ATTENDANCE_MANAGEMENT'],
+    leaves_root: ['ATTENDANCE_LEAVES', 'ATTENDANCE_PARENT_VIEW', 'ATTENDANCE_MANAGEMENT'],
+    attendance_take: ['ATTENDANCE_TAKE', 'ATTENDANCE_MANAGEMENT'],
+    attendance_review: ['ATTENDANCE_REVIEW', 'ATTENDANCE_MANAGEMENT'],
+    attendance_leaves: ['ATTENDANCE_LEAVES', 'ATTENDANCE_MANAGEMENT'],
+    attendance_compliance: ['ATTENDANCE_COMPLIANCE', 'ATTENDANCE_MANAGEMENT'],
     attendance_reports: ['ATTENDANCE_MANAGEMENT'],
     attendance_corrections: ['ATTENDANCE_MANAGEMENT'],
-    attendance_policy: ['ATTENDANCE_MANAGEMENT']
+    attendance_policy: ['ATTENDANCE_POLICY', 'ATTENDANCE_MANAGEMENT']
   };
 
   const MOBILE_PROFILE_TABS = {
@@ -331,6 +342,11 @@
       botMessages: document.getElementById('botMessages'),
       botForm: document.getElementById('botForm'),
       botInput: document.getElementById('botInput'),
+      appErrorOverlay: document.getElementById('appErrorOverlay'),
+      appErrorTitle: document.getElementById('appErrorTitle'),
+      appErrorText: document.getElementById('appErrorText'),
+      appErrorCloseBtn: document.getElementById('appErrorCloseBtn'),
+      appErrorOkBtn: document.getElementById('appErrorOkBtn'),
       demoSessionBanner: document.getElementById('demoSessionBanner'),
       demoBannerRole: document.getElementById('demoBannerRole'),
       demoSwitchRoleBtn: document.getElementById('demoSwitchRoleBtn'),
@@ -557,9 +573,16 @@
         if (!row || typeof row !== 'object') return;
         const code = normalizeFeatureCode(row.featureCode || row.feature_code || row.code);
         if (!code) return;
+        const enabled =
+          Boolean(row.effectiveEnabled) ||
+          Boolean(row.isEnabled) ||
+          Boolean(row.is_enabled) ||
+          Boolean(row.enabled) ||
+          String(row.status || '').toUpperCase() === 'ENABLED' ||
+          String(row.effectiveStatus || '').toUpperCase() === 'ENABLED';
         out[code] = {
-          enabled: Boolean(row.enabled),
-          effectiveEnabled: Boolean(row.effectiveEnabled)
+          enabled,
+          effectiveEnabled: enabled
         };
       });
       return out;
@@ -570,13 +593,16 @@
         if (!code) return;
         const value = raw[key];
         if (value && typeof value === 'object') {
+          const enabled =
+            Boolean(value.effectiveEnabled) ||
+            Boolean(value.isEnabled) ||
+            Boolean(value.is_enabled) ||
+            Boolean(value.enabled) ||
+            String(value.status || '').toUpperCase() === 'ENABLED' ||
+            String(value.effectiveStatus || '').toUpperCase() === 'ENABLED';
           out[code] = {
-            enabled: Boolean(value.enabled) || String(value.status || '').toUpperCase() === 'ENABLED',
-            effectiveEnabled:
-              Boolean(value.effectiveEnabled) ||
-              Boolean(value.enabled) ||
-              String(value.status || '').toUpperCase() === 'ENABLED' ||
-              String(value.effectiveStatus || '').toUpperCase() === 'ENABLED'
+            enabled,
+            effectiveEnabled: enabled
           };
         } else {
           const isEnabled =
@@ -619,6 +645,8 @@
     if (!state.permissionsLoaded) return true;
     const key = String(item.key || '').trim();
     if (!key) return true;
+    const role = currentRoleCode();
+    if (key === 'manage_circulars' && (role === 'PARENT' || role === 'STUDENT')) return false;
     const navDebug = String(localStorage.getItem('gg_nav_debug') || '').toLowerCase() === '1';
     const shouldDebug = navDebug && (key === 'circulars_feed' || key === 'manage_circulars' || key === 'attendance_suite');
     const featureRule = NAV_FEATURE_RULES[key];
@@ -702,6 +730,7 @@
     const href = String(fallbackHref || (typeof navItemOrKey === 'object' && navItemOrKey ? navItemOrKey.href : '') || './dashboard.html');
     const role = normalizeRoleCode(roleCode || currentRoleCode());
     if (key === 'homework_parent') return './homework_parent.html';
+    if (key === 'leaves_root') return './attendance_leaves.html?mode=requester';
     return href;
   }
 
@@ -853,7 +882,7 @@
     };
     mergedGroups.sort((a, b) => groupRank(a.heading) - groupRank(b.heading));
 
-    const ROOT_NAV_KEYS = new Set(['dashboard', 'homework_parent', 'circulars_feed', 'attendance_parent']);
+    const ROOT_NAV_KEYS = new Set(['dashboard', 'homework_parent', 'circulars_feed', 'notice_board', 'attendance_parent', 'leaves_root']);
     const rootItems = [];
     mergedGroups.forEach((group) => {
       if (!Array.isArray(group.items)) return;
@@ -1108,11 +1137,27 @@
           <button type="submit">Send</button>
         </form>
       </section>
+      <div id="appErrorOverlay" class="gg-error-overlay hidden" aria-hidden="true">
+        <section class="gg-error-card" role="alertdialog" aria-modal="true" aria-labelledby="appErrorTitle" aria-describedby="appErrorText">
+          <header class="gg-error-head">
+            <div>
+              <p class="gg-error-eyebrow">Action Needed</p>
+              <h3 id="appErrorTitle">Something went wrong</h3>
+            </div>
+            <button id="appErrorCloseBtn" type="button" class="icon-action" aria-label="Close error dialog">×</button>
+          </header>
+          <p id="appErrorText" class="gg-error-text">Please try again.</p>
+          <div class="gg-error-actions">
+            <button id="appErrorOkBtn" type="button" class="pill active">OK</button>
+          </div>
+        </section>
+      </div>
       <div id="navBackdrop" class="nav-backdrop hidden"></div>
       <div id="waitOverlay" class="wait-overlay hidden" aria-live="polite" aria-busy="true"><div class="wait-card"><div class="orbit"><span></span><span></span><span></span></div><h3 id="waitTitle">Please wait</h3><p id="waitText">Processing your request...</p></div></div>
     `;
 
     collectElements();
+    bindErrorDialog();
     applyPageTitleInFirstCard(title, activeNav);
   }
 
@@ -1145,6 +1190,38 @@
     if (!el.message) return;
     el.message.textContent = String(msg || '');
     el.message.style.color = isError ? '#b42318' : '#0f2f93';
+  }
+
+  function closeErrorDialog() {
+    if (!(el.appErrorOverlay instanceof HTMLElement)) return;
+    el.appErrorOverlay.classList.add('hidden');
+    el.appErrorOverlay.setAttribute('aria-hidden', 'true');
+  }
+
+  function showErrorDialog(message, options) {
+    const text = String(message || '').trim() || 'Something went wrong.';
+    const title = String(options?.title || 'Something went wrong').trim() || 'Something went wrong';
+    setMessage(text, true);
+    if (!(el.appErrorOverlay instanceof HTMLElement) || !(el.appErrorTitle instanceof HTMLElement) || !(el.appErrorText instanceof HTMLElement)) return;
+    el.appErrorTitle.textContent = title;
+    el.appErrorText.textContent = text;
+    el.appErrorOverlay.classList.remove('hidden');
+    el.appErrorOverlay.setAttribute('aria-hidden', 'false');
+    if (el.appErrorOkBtn instanceof HTMLElement) el.appErrorOkBtn.focus();
+  }
+
+  function bindErrorDialog() {
+    if (el.appErrorCloseBtn instanceof HTMLElement) {
+      el.appErrorCloseBtn.onclick = closeErrorDialog;
+    }
+    if (el.appErrorOkBtn instanceof HTMLElement) {
+      el.appErrorOkBtn.onclick = closeErrorDialog;
+    }
+    if (el.appErrorOverlay instanceof HTMLElement) {
+      el.appErrorOverlay.onclick = (event) => {
+        if (event.target === el.appErrorOverlay) closeErrorDialog();
+      };
+    }
   }
 
   function applyReadOnlyState(element, isReadOnly, reason) {
@@ -2279,6 +2356,8 @@
     getRoleCode: currentRoleCode,
     loadContext,
     setMessage,
+    showErrorDialog,
+    closeErrorDialog,
     setBusy,
     boot,
     mountPage,

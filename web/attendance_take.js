@@ -68,7 +68,10 @@
           '<button id="atSaveBtn" type="button" class="pill">Save Attendance</button>' +
         '</div>' +
         '<div class="at-leave-notice" id="atLeaveNoticeWrap">' +
-          '<h4>Leave Notice (Today)</h4>' +
+          '<div class="dash-card-head table-actions-head">' +
+            '<h4>Leave Notice (Today)</h4>' +
+            '<a id="atLeavesLink" class="pill" href="./attendance_leaves.html">Open Leaves</a>' +
+          '</div>' +
           '<div id="atLeaveNotice" class="at-leave-list">No approved leaves for selected day.</div>' +
         '</div>' +
         '<p id="atMeta" class="msg"></p>' +
@@ -153,6 +156,7 @@
     summaryUnmarked: document.getElementById('atCountUnmarked'),
     progress: document.getElementById('atProgress'),
     leaveNotice: document.getElementById('atLeaveNotice'),
+    leavesLink: document.getElementById('atLeavesLink'),
     viewSwitch: document.getElementById('atViewSwitch'),
     viewButtons: {
       table: document.getElementById('atViewTable'),
@@ -233,6 +237,10 @@
     return `gg_attendance_seating::${inst}::${sec}`;
   }
 
+  function leaveRoute(canReviewLeaves) {
+    return canReviewLeaves ? './attendance_leaves.html' : './attendance_leaves.html?mode=requester';
+  }
+
   function loadSeatingPreference() {
     const key = seatingPrefKey();
     try {
@@ -298,6 +306,21 @@
       if (ar !== br) return ar - br;
       return String(a.fullName || '').localeCompare(String(b.fullName || ''));
     });
+  }
+
+  function uniqueStudents(rows) {
+    const out = [];
+    const seen = new Set();
+    (rows || []).forEach((row) => {
+      const studentId = String(row.studentId || '').trim();
+      const admissionNumber = String(row.admissionNumber || row.studentUniqueId || '').trim();
+      const fullName = String(row.fullName || '').trim().toUpperCase();
+      const key = studentId || `${admissionNumber}::${fullName}`;
+      if (!key || seen.has(key)) return;
+      seen.add(key);
+      out.push(row);
+    });
+    return out;
   }
 
   function makeMockStudents() {
@@ -555,9 +578,12 @@
     );
 
     if (!out || out.ok === false) {
+      if (el.leavesLink) el.leavesLink.href = leaveRoute(false);
       el.leaveNotice.textContent = 'Unable to load leave notices for selected day.';
       return;
     }
+
+    if (el.leavesLink) el.leavesLink.href = leaveRoute(Boolean(out.canReview));
 
     const rows = Array.isArray(out.rows) ? out.rows : [];
     rows.forEach((row) => {
@@ -959,11 +985,31 @@
 
   function bulkApply(status) {
     if (!state.students.length) return;
-    state.students.forEach((student, idx) => {
-      window.setTimeout(() => {
-        setEntry(student.studentId, { status: status || '' });
-      }, Math.min(idx * 14, 700));
+    const nextStatusValue = String(status || '').toUpperCase();
+    state.students.forEach((student) => {
+      const sid = String(student.studentId || '');
+      const current = getEntry(sid);
+      state.entryMap.set(sid, {
+        status: nextStatusValue,
+        inTime: current.inTime || '',
+        outTime: current.outTime || '',
+        remarks: current.remarks || ''
+      });
     });
+
+    renderTable();
+    renderGallery(true);
+    renderSeating();
+    renderCarousel();
+    renderSummary();
+
+    if (nextStatusValue === 'PRESENT') {
+      C.setStatus(el.status, `Marked all ${state.students.length} students as Present.`);
+    } else if (nextStatusValue === 'ABSENT') {
+      C.setStatus(el.status, `Marked all ${state.students.length} students as Absent.`);
+    } else {
+      C.setStatus(el.status, `Cleared attendance for ${state.students.length} students.`);
+    }
   }
 
   function onTableKeydown(event) {
@@ -1029,7 +1075,7 @@
       page += 1;
     } while (page <= totalPages && page <= 30);
 
-    const rawRows = allRows.filter((row) => String(row.sectionId || '') === sectionId());
+    const rawRows = uniqueStudents(allRows.filter((row) => String(row.sectionId || '') === sectionId()));
     const rows = rawRows.length ? rawRows : makeMockStudents();
 
     state.students = sortedStudents(rows);

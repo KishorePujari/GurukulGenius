@@ -24,6 +24,7 @@ import { transportRouter } from './routes/transport.js';
 import { templatesRouter } from './routes/templates.js';
 import { recipientPreferencesRouter } from './routes/recipient-preferences.js';
 import { circularsRouter } from './routes/circulars.js';
+import { noticesRouter } from './routes/notices.js';
 
 const app = express();
 app.use(
@@ -59,6 +60,7 @@ app.use('/v1/homework', homeworkRouter);
 app.use('/v1/sync-telemetry', sync_telemetryRouter);
 app.use('/v1/transport', transportRouter);
 app.use('/v1/circulars', circularsRouter);
+app.use('/v1/notices', noticesRouter);
 app.use('/api/templates', templatesRouter);
 app.use('/api/recipient_preferences', recipientPreferencesRouter);
 app.use('/v1/api/templates', templatesRouter);

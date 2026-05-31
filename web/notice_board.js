@@ -1,0 +1,278 @@
+(function () {
+  'use strict';
+
+  function esc(v) {
+    return String(v || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function fmtDate(v) {
+    const raw = String(v || '').trim();
+    if (!raw) return '-';
+    const d = new Date(raw);
+    if (Number.isNaN(d.getTime())) return raw;
+    return d.toLocaleString(undefined, {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit'
+    });
+  }
+
+  const el = {
+    institutionWrap: null,
+    institution: null,
+    campusWrap: null,
+    campus: null,
+    search: null,
+    loadBtn: null,
+    refreshBtn: null,
+    pageSize: null,
+    prevBtn: null,
+    nextBtn: null,
+    pageMeta: null,
+    body: null,
+    msg: null
+  };
+
+  const state = {
+    institutionId: '',
+    campusId: '',
+    page: 1,
+    pageSize: 10,
+    total: 0,
+    totalPages: 1,
+    institutions: [],
+    campuses: [],
+    rows: []
+  };
+
+  function setMsg(t, err) {
+    if (!(el.msg instanceof HTMLElement)) return;
+    el.msg.textContent = String(t || '');
+    el.msg.style.color = err ? '#b42318' : '';
+  }
+
+  function fillSelect(selectEl, rows, allLabel, value) {
+    if (!(selectEl instanceof HTMLSelectElement)) return;
+    const opts = [];
+    if (allLabel) opts.push(`<option value="">${esc(allLabel)}</option>`);
+    for (const r of rows) opts.push(`<option value="${esc(r.id)}">${esc(r.name)}</option>`);
+    selectEl.innerHTML = opts.join('');
+    selectEl.value = value || '';
+  }
+
+  function applyScopeUi() {
+    const hasMultipleInstitutions = state.institutions.length > 1;
+    const hasMultipleCampuses = state.campuses.length > 1;
+    if (el.institution instanceof HTMLSelectElement) el.institution.disabled = !hasMultipleInstitutions;
+    if (el.campus instanceof HTMLSelectElement) el.campus.disabled = !hasMultipleCampuses;
+    if (el.institutionWrap instanceof HTMLElement) el.institutionWrap.classList.toggle('hidden', !hasMultipleInstitutions);
+    if (el.campusWrap instanceof HTMLElement) el.campusWrap.classList.toggle('hidden', !hasMultipleCampuses);
+  }
+
+  async function loadLookups() {
+    const params = new URLSearchParams({ token: window.GGShell.getSessionToken() });
+    if (state.institutionId) params.set('institutionId', state.institutionId);
+    const out = await window.GGShell.getJson(window.GGShell.api('/notices/lookups?' + params.toString()));
+    if (!out.ok) throw new Error(out.error || 'Unable to load notice board');
+    state.institutions = Array.isArray(out.institutions) ? out.institutions : [];
+    state.campuses = Array.isArray(out.campuses) ? out.campuses : [];
+    if (!state.institutionId) state.institutionId = String(out.institutionId || state.institutions[0]?.id || '');
+    if (!state.campusId && state.campuses.length === 1) state.campusId = String(state.campuses[0]?.id || '');
+    fillSelect(el.institution, state.institutions, state.institutions.length > 1 ? 'All Institutions' : '', state.institutionId);
+    fillSelect(el.campus, state.campuses, state.campuses.length > 1 ? 'All Campuses' : '', state.campusId);
+    applyScopeUi();
+  }
+
+  function priorityPill(priority) {
+    const p = String(priority || 'NORMAL').toUpperCase();
+    const klass = p === 'URGENT' ? 'danger' : (p === 'HIGH' ? 'warn' : '');
+    return `<span class="pill ${klass}">${esc(p)}</span>`;
+  }
+
+  function renderAttachments(attachments) {
+    const rows = Array.isArray(attachments) ? attachments : [];
+    if (!rows.length) return '';
+    return `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;">${
+      rows.map((a) => {
+        const label = String(a.fileName || a.file_name || 'Attachment');
+        const href = String(a.fileUrl || a.file_url || '#');
+        const type = String(a.fileType || a.file_type || a.mimeType || a.mime_type || '').toUpperCase() || 'FILE';
+        return `<a class="pill" href="${esc(href)}" target="_blank" rel="noopener noreferrer">${esc(type)}: ${esc(label)}</a>`;
+      }).join('')
+    }</div>`;
+  }
+
+  function renderRows() {
+    if (!(el.body instanceof HTMLElement)) return;
+    if (!state.rows.length) {
+      el.body.innerHTML = `
+        <article class="dash-card">
+          <div class="dash-card-head"><h3>No notices yet</h3></div>
+          <div class="context-meta">No published notices matched the selected filters.</div>
+        </article>
+      `;
+      return;
+    }
+    el.body.innerHTML = state.rows.map((row) => `
+      <article class="dash-card">
+        <div class="dash-card-head">
+          <h3>${esc(row.title || '')}</h3>
+          ${priorityPill(row.priorityLevel)}
+        </div>
+        <div class="context-meta">Campus: ${esc(row.campusName || 'All Campuses')} • Updated: ${esc(fmtDate(row.updatedAt || row.createdAt))}</div>
+        ${row.visibleUntil ? `<div class="context-meta">Visible until ${esc(fmtDate(row.visibleUntil))}</div>` : ''}
+        <p class="msg">${esc(row.contentText || '').replace(/\n/g, '<br/>')}</p>
+        ${renderAttachments(row.attachments)}
+      </article>
+    `).join('');
+  }
+
+  async function loadRows() {
+    const params = new URLSearchParams({
+      token: window.GGShell.getSessionToken(),
+      status: 'PUBLISHED',
+      page: String(state.page),
+      pageSize: String(state.pageSize)
+    });
+    if (state.institutionId) params.set('institutionId', state.institutionId);
+    if (state.campusId) params.set('campusId', state.campusId);
+    if (el.search instanceof HTMLInputElement && el.search.value.trim()) params.set('search', el.search.value.trim());
+    const out = await window.GGShell.getJson(window.GGShell.api('/notices?' + params.toString()));
+    if (!out.ok) throw new Error(out.error || 'Unable to load notices');
+    state.rows = Array.isArray(out.rows) ? out.rows : [];
+    state.total = Number(out.total || 0);
+    state.totalPages = Number(out.totalPages || 1);
+    renderRows();
+    if (el.pageMeta instanceof HTMLElement) {
+      el.pageMeta.textContent = `Page ${state.page} of ${state.totalPages} • ${state.total} record(s)`;
+    }
+    if (el.prevBtn instanceof HTMLButtonElement) el.prevBtn.disabled = state.page <= 1;
+    if (el.nextBtn instanceof HTMLButtonElement) el.nextBtn.disabled = state.page >= state.totalPages;
+    setMsg(`${state.rows.length} notice(s) loaded.`);
+  }
+
+  function bind() {
+    if (el.institution instanceof HTMLSelectElement) {
+      el.institution.addEventListener('change', async () => {
+        state.institutionId = el.institution.value;
+        state.campusId = '';
+        state.page = 1;
+        await loadLookups();
+        await loadRows();
+      });
+    }
+    if (el.campus instanceof HTMLSelectElement) {
+      el.campus.addEventListener('change', () => {
+        state.campusId = el.campus.value;
+      });
+    }
+    if (el.loadBtn instanceof HTMLButtonElement) {
+      el.loadBtn.addEventListener('click', () => {
+        state.campusId = el.campus instanceof HTMLSelectElement ? el.campus.value : '';
+        state.page = 1;
+        loadRows().catch((e) => setMsg(e.message || 'Unable to load notices', true));
+      });
+    }
+    if (el.refreshBtn instanceof HTMLButtonElement) {
+      el.refreshBtn.addEventListener('click', () => {
+        loadRows().catch((e) => setMsg(e.message || 'Unable to load notices', true));
+      });
+    }
+    if (el.pageSize instanceof HTMLSelectElement) {
+      el.pageSize.addEventListener('change', () => {
+        state.pageSize = Number(el.pageSize.value || 10);
+        state.page = 1;
+        loadRows().catch((e) => setMsg(e.message || 'Unable to load notices', true));
+      });
+    }
+    if (el.prevBtn instanceof HTMLButtonElement) {
+      el.prevBtn.addEventListener('click', () => {
+        if (state.page <= 1) return;
+        state.page -= 1;
+        loadRows().catch((e) => setMsg(e.message || 'Unable to load notices', true));
+      });
+    }
+    if (el.nextBtn instanceof HTMLButtonElement) {
+      el.nextBtn.addEventListener('click', () => {
+        if (state.page >= state.totalPages) return;
+        state.page += 1;
+        loadRows().catch((e) => setMsg(e.message || 'Unable to load notices', true));
+      });
+    }
+  }
+
+  function mount() {
+    window.GGShell.mountPage({
+      title: 'Notice Board',
+      activeNav: 'notice_board',
+      includeContextPanel: false,
+      contentHtml:
+        window.GGShell.templates.adminTableCard({
+          heading: 'Notice Board',
+          addBtnId: '',
+          addBtnLabel: '',
+          filtersHtml:
+            '<div class="feed-toolbar">' +
+              '<label id="nbInstitutionWrap" class="masters-field feed-toolbar-field"><span>Institution</span><select id="nbInstitution"></select></label>' +
+              '<label id="nbCampusWrap" class="masters-field feed-toolbar-field"><span>Campus</span><select id="nbCampus"></select></label>' +
+              '<label class="masters-field feed-toolbar-field feed-toolbar-search"><span>Search</span><input id="nbSearch" placeholder="Search notices" /></label>' +
+              '<div class="feed-toolbar-actions">' +
+                '<button id="nbLoadBtn" type="button" class="pill">Load</button>' +
+                '<button id="nbRefreshBtn" type="button" class="pill">Refresh</button>' +
+                '<label class="masters-field feed-toolbar-page-size"><span>No. of records</span><select id="nbPageSize" class="table-page-size-select" aria-label="Page Size"><option value="10" selected>10</option><option value="20">20</option><option value="50">50</option></select></label>' +
+                '<button id="nbPrevBtn" type="button" class="pill">Prev</button>' +
+                '<button id="nbNextBtn" type="button" class="pill">Next</button>' +
+              '</div>' +
+            '</div>',
+          pageMetaId: 'nbPageMeta',
+          tableHeadHtml: '',
+          tableBodyId: '',
+          statusId: 'nbMsg'
+        }).replace('<div class="table-wrap"><table class="entity-table"><thead></thead><tbody id=""></tbody></table></div>', '<div id="nbBody" class="stack"></div>')
+    });
+  }
+
+  function bindEls() {
+    el.institutionWrap = document.getElementById('nbInstitutionWrap');
+    el.institution = document.getElementById('nbInstitution');
+    el.campusWrap = document.getElementById('nbCampusWrap');
+    el.campus = document.getElementById('nbCampus');
+    el.search = document.getElementById('nbSearch');
+    el.loadBtn = document.getElementById('nbLoadBtn');
+    el.refreshBtn = document.getElementById('nbRefreshBtn');
+    el.pageSize = document.getElementById('nbPageSize');
+    el.prevBtn = document.getElementById('nbPrevBtn');
+    el.nextBtn = document.getElementById('nbNextBtn');
+    el.pageMeta = document.getElementById('nbPageMeta');
+    el.body = document.getElementById('nbBody');
+    el.msg = document.getElementById('nbMsg');
+  }
+
+  async function boot() {
+    mount();
+    bindEls();
+    try {
+      await window.GGShell.boot();
+      window.GGShell.setBusy(true, 'Notice Board', 'Loading notices...');
+      document.body.classList.add('notice-board-page');
+      state.institutionId = String((window.GGShell.getActiveProfile?.() || {}).institutionId || '');
+      state.pageSize = Number((el.pageSize && el.pageSize.value) || 10);
+      bind();
+      await loadLookups();
+      await loadRows();
+    } catch (err) {
+      setMsg(err instanceof Error ? err.message : 'Unable to load notice board', true);
+    } finally {
+      window.GGShell.setBusy(false);
+    }
+  }
+
+  boot();
+})();
