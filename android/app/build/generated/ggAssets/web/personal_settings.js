@@ -1,12 +1,13 @@
 (function () {
   'use strict';
   window.GGShell.mountPage({
-    title: 'Personal Settings',
+    title: 'My Profile',
     activeNav: 'personal_settings',
     contentHtml:
+      '<article class="dash-card"><p id="personalIdentity"></p></article>' +
       window.GGShell.templates.personalPreferencesCard() +
       '<p id="personalTaskContextHint" class="hint hidden"></p>' +
-      '<article id="personalStaffCard" class="dash-card">' +
+      '<article id="personalStaffCard" class="dash-card hidden">' +
         '<div class="dash-card-head"><h3>Staff Profile</h3><div><button id="personalStaffLoadBtn" type="button" class="pill">Load</button><button id="personalStaffSaveBtn" type="button" class="pill">Save</button></div></div>' +
         '<div class="staff-photo-panel">' +
           '<img id="personalStaffPhotoPreview" class="staff-photo-preview" src="./assets/brand/logo-mark-64.png" alt="Staff photo" />' +
@@ -44,7 +45,7 @@
           '<label>Auto Detect<button id="personalStaffDetectLocationBtn" type="button" class="pill">Use Current Location</button></label>' +
         '</div>' +
       '</article>' +
-      '<article id="personalWorkflowCard" class="dash-card">' +
+      '<article id="personalWorkflowCard" class="dash-card hidden">' +
         '<div class="dash-card-head"><h3>My Qualification & Experience</h3><div><button id="personalWorkflowLoadBtn" type="button" class="pill">Load</button></div></div>' +
         '<div class="staff-workflow-form-grid">' +
           '<label>Qualification<input id="personalQualificationNameInput" /></label>' +
@@ -67,7 +68,7 @@
         '<div id="personalWorkflowList" class="table-wrap"></div>' +
         '<p id="personalWorkflowStatus" class="msg"></p>' +
       '</article>' +
-      '<article id="personalLeaveCard" class="dash-card">' +
+      '<article id="personalLeaveCard" class="dash-card hidden">' +
         '<div class="dash-card-head"><h3>My Leave</h3><div><button id="personalLeaveLoadBtn" type="button" class="pill">Refresh</button></div></div>' +
         '<div class="staff-workflow-form-grid">' +
           '<label>Leave Type<input id="personalLeaveTypeInput" placeholder="CL / SL / EL" /></label>' +
@@ -296,7 +297,7 @@
     const out = await window.GGShell.getJson(window.GGShell.api('/hr-staff/self/profile?' + q.toString()));
     if (!out.ok) return setStatus(out.error || 'Unable to load staff profile', true);
     const profile = out.profile || null;
-    if (!profile) return setStatus('No staff profile linked to this account.');
+    if (!profile?.id) return;
     selfStaffId = String(profile.id || '');
     staffPhotoUrlInput.value = String(profile.profilePhotoUrl || '');
     staffPhotoPreview.src = mediaUrl(staffPhotoUrlInput.value);
@@ -609,8 +610,18 @@
 
   (async () => {
     await window.GGShell.boot();
+    const active=window.GGShell.getActiveProfile();
+    if (!active || !window.GGShell.canOpen('personal_settings')) return;
+    document.getElementById('personalIdentity').textContent=[
+      active.name,window.GGShell.roleLabel(active),active.tenantName,active.campusName
+    ].filter(Boolean).join(' | ');
     await loadPage();
+    if (['PARENT','STUDENT'].includes(active.roleCode)) return;
     await loadStaffProfile();
+    if (!selfStaffId) return;
+    document.getElementById('personalStaffCard').classList.remove('hidden');
+    personalWorkflowCard.classList.remove('hidden');
+    personalLeaveCard.classList.remove('hidden');
     await loadMyWorkflow();
     await loadMyLeave();
     applyTaskFocusFromQuery();

@@ -4,6 +4,8 @@
 .registry .identity small {line-height:1.5}
 .registry .record .line {margin:0}
 .registry .pill {min-height:44px}
+#feeCheckout {display:inline-flex;align-items:center;justify-content:center;text-decoration:none}
+#feeRoot .history {overflow-wrap:anywhere}
 .registry .summary {font-variant-numeric:tabular-nums}
 .registry dialog {max-width:min(42rem,95vw);max-height:88dvh;overflow:auto;background:var(--surface);color:var(--text)}
 .registry .history {padding:1rem 0;border-top:1px solid var(--line)}

@@ -1,6 +1,7 @@
 import type {Client} from './people-import.js';
 import type {Scope} from './timetable.js';
 import {SetupConflict} from './onboarding.js';
+import type {Rules} from '../services/fee-schedule.js';
 
 const keys=(s:Scope)=>[s.institutionId,s.campusId,s.yearId];
 export async function students(c:Client,s:Scope,query:string,id?:string) {
@@ -14,25 +15,30 @@ export async function students(c:Client,s:Scope,query:string,id?:string) {
     ORDER BY st.full_name,st.id LIMIT 25`,[...keys(s),query,id])).rows;
 }
 export async function plans(c:Client,s:Scope) {
-  return (await c.query(`SELECT id,name,components,total,due::text FROM fee_plans
-    WHERE institution_id=$1 AND campus_id=$2 AND year_id=$3 ORDER BY name`,keys(s))).rows;
+  return (await c.query(`SELECT id,name,components,total,due::text,schedule FROM fee_plans
+    WHERE institution_id=$1 AND campus_id=$2 AND year_id=$3 AND parent_id IS NULL ORDER BY name`,keys(s))).rows;
 }
-export async function create(c:Client,s:Scope,actor:string,name:string,due:string,components:{name:string;amount:number}[]) {
+export async function create(c:Client,s:Scope,actor:string,name:string,due:string,components:{name:string;amount:number}[],rules?:Rules,parent?:string) {
   const total=components.reduce((sum,x)=>sum+x.amount,0);
-  return (await c.query(`INSERT INTO fee_plans(institution_id,campus_id,year_id,name,due,components,total,created_by)
-    VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,[...keys(s),name,due,JSON.stringify(components),total,actor])).rows[0].id as string;
+  return (await c.query(`INSERT INTO fee_plans(institution_id,campus_id,year_id,name,due,components,total,created_by,schedule,late_rule,remind_days,parent_id)
+    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`,
+    [...keys(s),name,due,JSON.stringify(components),total,actor,rules?.cycle||'Once',rules?.late,rules?.remind,parent])).rows[0].id as string;
 }
 export async function issue(c:Client,s:Scope,actor:string,plan:string,student:string) {
-  const row=await c.query(`INSERT INTO fee_invoices(institution_id,campus_id,year_id,created_by,plan_id,student_id)
-    SELECT institution_id,campus_id,year_id,$4,id,$6 FROM fee_plans
-    WHERE institution_id=$1 AND campus_id=$2 AND year_id=$3 AND id=$5 RETURNING id`,
+  const row=await c.query(`INSERT INTO fee_invoices(institution_id,campus_id,year_id,created_by,plan_id,student_id,next_fee_check)
+    SELECT institution_id,campus_id,year_id,$4,id,$6,
+      CASE WHEN remind_days IS NOT NULL OR late_rule IS NOT NULL THEN due-coalesce(remind_days,0) END FROM fee_plans
+    WHERE institution_id=$1 AND campus_id=$2 AND year_id=$3 AND (parent_id=$5 OR
+      (id=$5 AND parent_id IS NULL AND schedule='Once')) ORDER BY due RETURNING id`,
     [...keys(s),actor,plan,student]);
   if (!row.rowCount) throw new SetupConflict('Plan unavailable for this campus and year.');
   return row.rows[0].id as string;
 }
 export async function invoices(c:Client,s:Scope,student:string|undefined,q:string,page:number,id?:string) {
   return (await c.query(`SELECT i.id,st.full_name AS name,st.admission_number AS admission,p.name AS plan,
-      p.due::text,p.total,p.components,b.paid,b.balance,b.refunded,b.discount,b.pending,
+      p.due::text,p.total+b.late AS total,p.components,b.paid,b.balance,b.refunded,b.discount,b.pending,b.late,
+      (SELECT t.status FROM fee_payment_intents t WHERE t.institution_id=i.institution_id
+        AND t.campus_id=i.campus_id AND t.invoice_id=i.id AND t.status IN ('Pending','Review')) AS checkout,
       (st.is_active AND NOT st.soft_deleted AND st.campus_id=i.campus_id) AS enrolled,
       p.due<(now() AT TIME ZONE 'Asia/Kolkata')::date AS overdue
     FROM fee_invoices i JOIN fee_plans p ON p.id=i.plan_id AND p.institution_id=i.institution_id AND p.campus_id=i.campus_id
@@ -40,7 +46,7 @@ export async function invoices(c:Client,s:Scope,student:string|undefined,q:strin
     JOIN fee_balances b ON b.institution_id=i.institution_id AND b.campus_id=i.campus_id AND b.invoice_id=i.id
     WHERE i.institution_id=$1 AND i.campus_id=$2 AND i.year_id=$3 AND ($4::uuid IS NULL OR i.student_id=$4)
     AND strpos(lower(st.full_name||' '||coalesce(st.admission_number,'')||' '||p.name),lower($5))>0
-    AND ($7::uuid IS NULL OR i.id=$7) ORDER BY i.created_at DESC,i.id LIMIT 26 OFFSET $6`,
+    AND ($7::uuid IS NULL OR i.id=$7) ORDER BY (b.balance>0) DESC,p.due,i.id LIMIT 26 OFFSET $6`,
     [...keys(s),student,q,(page-1)*25,id])).rows;
 }
 export async function receipts(c:Client,s:Scope,id:string) {
@@ -72,6 +78,10 @@ export async function decide(c:Client,s:Scope,id:string,actor:string,requestId:s
 }
 export async function record(c:Client,s:Scope,id:string,actor:string,kind:string,
   data:{receipt:string;amount:number;reference:string;note:string}) {
+  if (kind==='Refund') await c.query(`UPDATE fee_invoices i SET next_fee_check=(now() AT TIME ZONE 'Asia/Kolkata')::date+1
+    FROM fee_plans p WHERE i.institution_id=$1 AND i.campus_id=$2 AND i.id=$3 AND i.next_fee_check IS NULL
+      AND p.id=i.plan_id AND p.institution_id=$1 AND p.campus_id=$2 AND (p.late_rule IS NOT NULL OR p.remind_days IS NOT NULL)`,
+    invoiceKeys(s,id));
   return (await c.query(`INSERT INTO fee_receipt_events(institution_id,campus_id,invoice_id,created_by,kind,receipt_id,amount,reference,note)
     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
     [...invoiceKeys(s,id),actor,kind,data.receipt,data.amount,data.reference,data.note])).rows[0].id as string;

@@ -48,7 +48,7 @@
     const session=window.GGSession?auth?.session:auth?.token;
     if (!session || auth.isDemo || auth.requiresPasswordChange || !p?.profileId || !p.tenantId) return null;
     const ward=['PARENT','STUDENT'].includes(p.roleCode)
-      ? localStorage.getItem('gg_active_ward_'+p.tenantId)||'' : '';
+      ? localStorage.getItem('gg_active_ward_'+p.tenantId+'_'+p.profileId)||'' : '';
     return JSON.stringify([window.GG_CONFIG?.API_V1_ROOT,session,p.tenantId,p.profileId,p.roleCode,p.campusId,ward]);
   }
 

@@ -14,4 +14,6 @@ test('mobile push never copies private content or external navigation',()=>{
   assert.ok(!JSON.stringify(message).includes('private'));
   input.payloadJson.deep_link='transport.html';
   assert.equal(mobileMessage(input,[]).data?.deep_link,'transport.html');
+  input.payloadJson.deep_link='fees_collections.html';
+  assert.equal(mobileMessage(input,[]).data?.deep_link,'fees_collections.html');
 });

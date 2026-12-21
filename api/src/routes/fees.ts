@@ -2,6 +2,8 @@ import { Router } from 'express';
 import { requireModuleAccess } from './_authz.js';
 import { ZodError } from 'zod';
 import { fees } from '../services/manual-fees.js';
+import {feeWebhook} from '../services/fees-gateway-service.js';
+import {createSimpleRateLimiter} from '../middleware/rate-limit.js';
 import { AccessDenied } from '../services/timetable.js';
 import { SetupConflict } from '../repositories/onboarding.js';
 
@@ -22,6 +24,13 @@ feesRouter.get('/', async (req, res) => {
   });
 });
 
+feesRouter.post('/payment-callback/:school',async(req,res)=>{
+  try {
+    if (!await feeWebhook(req.params.school,req.body,req.get('x-razorpay-signature')||'')) return res.sendStatus(403);
+    return res.sendStatus(204);
+  } catch { return res.sendStatus(503); }
+});
+feesRouter.post(['/checkout','/check'],createSimpleRateLimiter({bucketKey:'fee-checkout',windowMs:60000,maxHits:30}));
 feesRouter.post('/:action',async(req,res)=>{
   res.set('Cache-Control','no-store');
   try {

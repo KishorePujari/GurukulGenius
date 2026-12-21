@@ -288,7 +288,7 @@
     manage_timetable: { anyOf: ['timetable.manage'] },
     teacher_substitutions: { anyOf: ['timetable.manage'] },
 
-    fees_collections: { anyOf: ['fees.view', 'fees.manage', 'fees.plan.manage', 'fees.collect', 'fees.discount.request', 'fees.discount.review', 'fees.refund', 'fees.reconcile'] },
+    fees_collections: { anyOf: ['fees.view', 'fees.manage', 'fees.plan.manage', 'fees.collect', 'fees.discount.request', 'fees.discount.review', 'fees.refund', 'fees.reconcile', 'fees.report.view'] },
     transport: { anyOf: ['transport.view', 'transport.manage'] },
     notifications_communication: { anyOf: ['communication.view', 'communication.send', 'notifications.view', 'notifications.manage'] },
 

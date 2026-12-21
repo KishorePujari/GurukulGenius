@@ -10,7 +10,8 @@ const path=require('node:path');
       const errors=[],requests=[];
       page.on('pageerror',err=>errors.push(err.message));
       const profile={tenantId:'school',profileId:'self',roleCode:width===390?'PARENT':'TEACHER',name:'Sample User'};
-      let permissions=['dashboard.view','notifications.view'];
+      let permissions=['dashboard.view','notifications.view','circular.view','admissions.approve'];
+      let delivery,responded;
       await page.addInitScript(p=>localStorage.gg_auth=JSON.stringify({token:'mock',activeProfile:p}),profile);
       await page.route('**/*',route=>{
         const file=new URL(route.request().url()).pathname.slice(1);
@@ -18,10 +19,20 @@ const path=require('node:path');
           return route.fulfill({path:path.resolve(__dirname,'../../web',file)});
         if(!file.startsWith('v1/')) return route.abort();
         requests.push(file);
+        if (file.endsWith('/approve')) delivery=route.request().postDataJSON().delivery;
+        if (file.endsWith('/circulars/response')) responded=route.request().postDataJSON().studentId;
+        const studentId=new URL(route.request().url()).searchParams.get('studentId');
+        const feed=file.endsWith('/circulars');
         if(file.endsWith('/events')) return route.abort();
         return route.fulfill({json:{ok:true,profiles:[profile],activeProfile:profile,
           snapshot:{...profile,effectivePermissions:permissions,effectiveFeatureFlags:[]},
-          preferences:[],messageTypes:[],reminderTypes:[],threads:[],rows:[],profile:null}});
+          schools:[{id:'school',name:'School'}],campuses:[{id:'campus',name:'Campus'}],
+          access:{approve:true},sections:[],inviteChannels:['MANUAL','SMS'],
+          items:[{name:'Applicant',id:'application',status:'Verified',version:1}],
+          admission:'ADM',invitation:{status:'Manual',link:{token:'a'.repeat(64),name:'Parent',masked:'******1234'}},
+          wards:['first','second'].map(studentId=>({studentId,fullName:studentId})),
+          preferences:[],messageTypes:[],reminderTypes:[],threads:[],profile:null,
+          rows:feed?[{circularId:'poll',title:'Poll for '+studentId,responseMode:'YES_NO'}]:[]}});
       });
       const check=async id=>{
         await page.locator('#'+id+'TabBtn.active[aria-selected=true]').waitFor();
@@ -45,8 +56,34 @@ const path=require('node:path');
       await check('dashboard');
       await page.click('#userAvatarBtn');
       await check('profile');
+      if (width===390) {
+        await page.goto('https://localhost/circulars_feed.html');
+        await page.getByText('Poll for first').waitFor();
+        await page.selectOption('#wardSelect','second');
+        await page.getByText('Poll for second').waitFor();
+        await page.click('[data-action=yes]');
+        await page.getByText('Circular feed loaded.').waitFor();
+        assert.equal(responded,'second');
+        await page.reload();
+        await page.getByText('Poll for second').waitFor();
+      } else {
+        await page.goto('https://localhost/admissions.html');
+        await page.click('[data-op=approve]');
+        await page.fill('[name=roll]','A1');
+        await page.fill('[name=plan]','Standard');
+        await page.click('#regCommit');
+        await page.locator('#parentInvite').waitFor();
+        assert.equal(delivery,'MANUAL');
+        await page.goto('https://localhost/activate_user.html#'+'a'.repeat(64));
+        await page.fill('[name=mobile]','9000000000');
+        await page.check('[name=existing]');
+        await page.fill('[name=password]','mock-password');
+        await page.click('#activation button');
+        await page.getByText(/Access activated/).waitFor();
+        assert.ok(requests.includes('v1/invitations/activate'));
+      }
       permissions=[];
-      await page.reload();
+      await page.goto('https://localhost/personal_settings.html');
       await page.locator('#personalPasswordForm').waitFor();
       assert.equal(await page.locator('#notificationsTabBtn').isVisible(),false);
       assert.equal(await page.locator('#dashboardTabBtn').isVisible(),false);

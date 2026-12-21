@@ -187,6 +187,13 @@ final class PushDelegate: NSObject, UIApplicationDelegate, ObservableObject,
 
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        if navigationAction.navigationType == .linkActivated, navigationAction.sourceFrame.isMainFrame,
+           let url = navigationAction.request.url, url.scheme == "https", url.port == nil, url.user == nil,
+           ["rzp.io", "rzp.ly", "razorpay.com"].contains(url.host ?? "") {
+            decisionHandler(.cancel)
+            UIApplication.shared.open(url)
+            return
+        }
         guard navigationAction.targetFrame?.isMainFrame == true, let url = navigationAction.request.url else {
             decisionHandler(.allow)
             return
@@ -249,7 +256,7 @@ final class PushDelegate: NSObject, UIApplicationDelegate, ObservableObject,
         let link = info["deep_link"] as? String ?? ""
         let thread = info["threadId"] as? String
         DispatchQueue.main.async {
-            let valid = ["transport.html","notice_board.html","circulars_feed.html","homework_parent.html"].contains(link)
+            let valid = ["transport.html","notice_board.html","circulars_feed.html","homework_parent.html","fees_collections.html"].contains(link)
                 || link.range(of: #"^homework_detail\.html\?id=[0-9a-fA-F-]{36}$"#, options: .regularExpression) != nil
             self.pendingPage = valid ? link : "notifications_communication.html"
             self.pendingThread = thread

@@ -143,7 +143,7 @@ export async function execute(c:Client,a:Actor,s:Scope,action:Action,body:unknow
     if (!preview.jobId||rows[0].section!==t.id) fail(preview.preview?.[0].errors.join(' ')||'Check section assignment.');
     await processRows(c,ctx,rows,preview.jobId);
     student=await repo.admitted(c,s,admission);
-    if (delivery!=='NONE') invitation=await inviteAdmittedParent(c,s,a,student!,delivery);
+    if (delivery!=='NONE') invitation=await inviteAdmittedParent(c,s,a,student,delivery);
     await repo.event(c,s,student,a,status,{application:id,plan,section:t.id,term:t.term,course:t.course,label:t.label});
   }
   await repo.update(c,s,id,status,documents,student,plan);

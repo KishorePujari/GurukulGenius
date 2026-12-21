@@ -44,6 +44,7 @@ app.use(
   })
 );
 app.use(cors({ origin: env.CORS_ORIGIN }));
+app.use('/v1/fees/payment-callback',express.raw({type:'application/json',limit:'256kb'}));
 app.use(express.json({ limit: '12mb' }));
 app.use(createGateway());
 app.use('/v1/people-import',peopleImport);

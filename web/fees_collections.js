@@ -29,6 +29,7 @@
         </form>
         <div role="status" id="feeStatus" class="status"></div>
       </article>
+      <article class="dash-card fields" id="feeSummary" hidden></article>
       <article class="dash-card records" id="feeList"></article>
       <dialog id="enrollDialog" aria-labelledby="feeTitle"><form id="feeForm">
         <h3 id="feeTitle"></h3><div id="feeFields"></div>
@@ -88,6 +89,73 @@
       request:'Concession requested',review:'Decision saved'}[action])+': '+result.id;
   }
   const component=()=>'<div class="fields">'+input('component','Component')+value+button('remove','Remove')+'</div>';
+  function planEditor() {
+    const schedule=`<div class="fields">
+      <label>Schedule<select name="cycle"><option>Once</option><option>Monthly</option><option>Quarterly</option><option>Term</option><option>Custom</option></select></label>
+      <label hidden>Instalments<input name="count" type="number" min="2" max="12" value="3"></label>
+      <label>Late charge<select name="penalty"><option>None</option><option>Fixed</option><option>Daily</option></select></label>
+      ${data.access.remind?'<label>Reminder days before and after<input name="remind" type="number" min="1" max="30" placeholder="Blank for none"></label>':''}
+      </div>
+      <section id="feeDates" hidden><p>Enter remaining dates in order. To split unevenly, enter amounts for every date including the first.</p>
+      <label>First instalment (INR)<input name="split" type="number" min="0.01" step="0.01"></label>
+      <div id="feeLater"></div>${button('date','Add date')}</section>
+      <section id="feeLate" hidden><p>Per instalment, after the grace period. The cap includes all late charges.</p>
+      <div class="fields"><label>Rate (INR)<input type="number" name="rate" min="0.01" step="0.01"></label>
+      <label>Grace days<input type="number" name="grace" min="0" max="365" value="0"></label>
+      <label>Cap (INR)<input type="number" name="cap" min="0.01" step="0.01"></label></div></section>
+      ${data.access.remind?'<p>Setting reminder days also enables a reminder on the due date.</p>':''}`;
+    modal('New fee plan','<p>'+esc(text(campus))+' / '+esc(text(year))+'</p><div class="fields">'+input('name','Plan reference')+
+      input('due','First due date','type="date"')+'</div><div class="line">'+button('add','Add component')+
+      '</div><div id="feeComponents">'+component()+'</div><h3>Payment terms</h3>'+schedule,'Create plan',v=>{
+        const components=[...$('feeComponents').children].map(x=>({name:x.querySelector('[name=component]').value,
+          amount:amount(x.querySelector('[name=amount]').value)}));
+        if (!components.length) throw new Error('Add a component.');
+        const values=new FormData(form);
+        const splits=values.getAll('split');
+        const late=v.penalty==='None'?undefined:{kind:v.penalty,rate:amount(v.rate),cap:amount(v.cap),grace:Number(v.grace)};
+        return save('plan',{name:v.name,due:v.due,components,cycle:v.cycle,count:Number(v.count||1),
+          dates:values.getAll('later'),amounts:splits.some(Boolean)?splits.map(amount):[],late,remind:Number(v.remind)||undefined});
+      });
+    const f=form.elements;
+    const toggle=(id,on)=>{
+      $(id).hidden=!on;
+      $(id).querySelectorAll('input').forEach(node=>node.disabled=!on);
+    };
+    f.cycle.onchange=()=>{
+      f.count.parentElement.hidden=f.count.disabled=!['Monthly','Quarterly'].includes(f.cycle.value);
+      const custom=['Custom','Term'].includes(f.cycle.value);
+      if (custom&&!$('feeLater').children.length) addDate();
+      toggle('feeDates',custom);
+    };
+    f.penalty.onchange=()=>{
+      toggle('feeLate',f.penalty.value!=='None');
+      for (const name of ['rate','grace','cap']) f[name].required=!f[name].disabled;
+    };
+    f.cycle.onchange();f.penalty.onchange();
+  }
+  function addDate() {
+    if ($('feeLater').children.length>=11) throw new Error('Maximum 12 instalments.');
+    $('feeLater').insertAdjacentHTML('beforeend','<div class="fields">'+input('later','Next due date','type="date"')+
+      '<label>Amount (INR)<input name="split" type="number" min="0.01" step="0.01"></label>'+button('remove','Remove')+'</div>');
+  }
+  async function financialReport(download) {
+    const filters=Object.fromEntries([...new FormData(form)].filter(([,v])=>v));
+    const out=await api(download?'export':'report',filters);
+    if (download) {
+      const bytes=Uint8Array.from(atob(out.file),c=>c.charCodeAt(0));
+      const link=document.createElement('a');
+      link.href=URL.createObjectURL(new Blob([bytes],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));
+      link.download='Fees-'+filters.kind+'.xlsx';
+      link.click();
+      setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+      return;
+    }
+    const cell=v=>typeof v==='number'?money(v*100):esc(v);
+    $('feePreview').innerHTML='<p>'+out.count+' rows'+(out.count>100?' (first 100 shown)':'')+'</p>'+
+      out.groups.map(([k,v])=>'<div class="line"><span>'+esc(k)+'</span><strong>'+cell(v)+'</strong></div>').join('')+
+      (out.count?'<div class="fee-table" tabindex="0"><table><thead><tr>'+out.headers.map(h=>'<th>'+esc(h)+'</th>').join('')+
+        '</tr></thead><tbody>'+out.entries.map(row=>'<tr>'+row.map(v=>'<td>'+cell(v)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>':'');
+  }
   async function lookup(){
     const query=form.elements.query.value;
     students=(await api('students',{q:query})).students;
@@ -101,6 +169,32 @@
     };
   }
   const who=r=>esc(r.name)+' / '+esc(r.admission)+' / '+esc(r.plan);
+  async function payment(r,create) {
+    if (!navigator.onLine) throw new Error('Connect to the internet to check or pay fees.');
+    const out=await api(create?'checkout':'check',{invoice:r.id,balance:Number(r.balance),mode:data.mode});
+    if (pending) return;
+    if (create && out.url) {
+      modal('Complete payment','<p>'+who(r)+'</p><strong>'+money(r.balance)+'</strong>'+
+        '<p>'+(data.mode==='test'?'Test checkout only. No dues will be cleared. ':'')+
+        'Complete payment on Razorpay, then return here to check the result. Do not pay again if money was debited.</p>'+
+        '<a class="pill primary" id="feeCheckout" target="_blank" rel="noopener noreferrer">Open Razorpay</a>',
+        'Check payment status',()=>payment(r,false));
+      $('feeCheckout').href=out.url;
+      return;
+    }
+    const message={
+      Paid:'Payment verified. Open Invoice & receipts for your receipt.',
+      'Test paid':'Test completed. No real payment or receipt was recorded.',
+      Pending:'Awaiting verification. If already debited, do not pay again. Check status later.',
+      Review:'Payment needs review. Contact the fee office before paying again.',
+      Cancelled:'The payment link was cancelled. No payment recorded.',
+      Expired:'The payment link expired. No payment recorded.'
+    }[out.status]||'Status refreshed. Check Invoice & receipts for payment history.';
+    dialog.close();
+    await load();
+    status.textContent=message;
+    status.scrollIntoView({block:'nearest'});
+  }
   function adjustments(r,out) {
     const access=data.access;
     const reason=input('note','Reason (no sensitive details)','minlength="3" maxlength="200"');
@@ -151,20 +245,35 @@
     if (op==='remove') return b.parentElement.remove();
     if (op==='add') return $('feeComponents').insertAdjacentHTML('beforeend',component());
     if (op==='find') return lookup();
-    if (op==='plan') {
-      modal('New fee plan','<p>'+esc(text(campus))+' / '+esc(text(year))+'</p><div class="fields">'+input('name','Plan reference')+
-        input('due','Due date','type="date"')+'</div><div class="line">'+button('add','Add component')+
-        '</div><div id="feeComponents">'+component()+'</div>','Create plan',v=>{
-          const components=[...$('feeComponents').children].map(x=>({name:x.querySelector('[name=component]').value,
-            amount:amount(x.querySelector('[name=amount]').value)}));
-          if (!components.length) throw new Error('Add a component.');
-          return save('plan',{name:v.name,due:v.due,components});
-        });
+    if (op==='date') return addDate();
+    if (op==='xlsx') return financialReport(true);
+    if (op==='reports') {
+      modal('Financial reports','<p>'+esc([text(school),text(campus),text(year)].join(' / '))+'</p>'+
+        '<div class="fields"><label>Report<select name="kind"><option>Collections</option><option>Outstanding</option><option>Concessions</option><option>Reconciliation</option></select></label>'+
+        '<label>Class or section<input name="className" maxlength="80"></label><label>Student or admission<input name="student" maxlength="80"></label>'+
+        '<label>From<input type="date" name="from"></label><label>To<input type="date" name="to"></label></div>'+
+        '<p>Dates filter dues by due date and all other entries by transaction or request date. Collections include negative refunds.</p>'+
+        (data.access.export?button('xlsx','Download Excel'):'')+'<div id="feePreview" aria-live="polite"></div>',
+        'Run report',()=>financialReport(false));
+      fields.querySelectorAll('input,select').forEach(el=>el.oninput=()=>$('feePreview').replaceChildren());
+      return;
+    }
+    if (op==='check') return payment(r,false);
+    if (op==='pay') {
+      modal(data.mode==='test'?'Test payment':'Pay school fees',
+        '<p>'+esc(text(school))+' / '+esc(text(campus))+'</p><p>'+who(r)+'</p>'+
+        '<p>Outstanding balance: <strong>'+money(r.balance)+'</strong></p>'+
+        (data.mode==='test'?'<p>Test only. This will not settle the invoice.</p>':'')+
+        '<p>One payment covers the full remaining balance. The link is valid for up to 30 minutes.</p>',
+        r.checkout?'Resume checkout':'Create payment link',()=>payment(r,true));
+    } else if (op==='plan') {
+      planEditor();
     } else if (op==='issue') {
       modal('Issue invoice','<div class="fields"><label>Student search<input name="query" maxlength="80"></label>'+button('find','Find')+
         '</div><label>Student<select name="student" required></select></label><p id="feeHint"></p>'+
         '<label>Plan<select required name="plan"><option value="">Choose plan</option>'+
-        opts(data.plans.map(p=>({...p,name:p.name+' / '+money(p.total)+' / '+p.due})))+'</select></label>'+
+        opts(data.plans.map(p=>({...p,name:p.name+' / '+money(p.total)+' / '+p.schedule+' from '+p.due})))+'</select></label>'+
+        '<p>Scheduled plans issue all instalments together.</p>'+
         '<label class="tick"><input type="checkbox" required> I checked the student and plan.</label>',
         'Issue invoice',v=>save('issue',{student:v.student,plan:v.plan}));
       await lookup();
@@ -181,9 +290,13 @@
       r=out.item||r;
       modal('Invoice details','<p>'+who(r)+'</p><small>'+esc(r.id)+'</small>'+
         r.components.map(x=>'<div class="line"><span>'+esc(x.name)+'</span>'+money(x.amount)+'</div>').join('')+
+        (Number(r.late)?'<p>Included late charges: '+money(r.late)+'</p>':'')+
         '<p>Total '+money(r.total)+' / Concession '+money(r.discount||0)+' / Refunded '+money(r.refunded||0)+'</p>'+
         '<p>Net paid '+money(r.paid)+' / Due '+money(r.balance)+'</p><h3>Receipts</h3>'+
         (out.receipts.map((x,i)=>'<div class="line"><span>'+money(x.amount)+' / '+esc(x.method)+'</span>'+button('receipt'+i,'Open receipt')+'</div>').join('')||'No payments recorded.'));
+      if (out.attempts?.length) fields.insertAdjacentHTML('beforeend','<h3>Online payment history</h3>'+
+        out.attempts.map(x=>'<div class="history"><strong>'+esc(x.status)+' / '+money(x.amount)+'</strong>'+
+          '<small>'+esc(new Date(x.date).toLocaleString('en-IN'))+' / '+esc(x.mode)+' / '+esc(x.provider||'Awaiting gateway')+'</small></div>').join(''));
       adjustments(r,out);
       fields.querySelectorAll('[data-fee^=receipt]').forEach(btn=>btn.onclick=()=>{
         const x=out.receipts[Number(btn.dataset.fee.slice(7))];
@@ -201,23 +314,38 @@
     run(()=>act(b.dataset.fee,data?.items[b.closest('[data-row]')?.dataset.row],b));
   };
   async function load(){
+    $('feeSummary').hidden=true;
     list.replaceChildren();tools.replaceChildren();$('feePage').textContent='';
     if (!campus.value||!year.value) throw new Error('Select an accessible campus and year.');
     data=await api('list',{page,q});
     if (pending) return;
     if (data.access.manage) tools.innerHTML=button('plan','New plan')+(data.plans.length?button('issue','Issue invoice',true):'');
+    if (data.access.report) tools.insertAdjacentHTML('beforeend',button('reports','Reports'));
+    if (data.summary) {
+      const s=data.summary;
+      $('feeSummary').innerHTML=[['Net fees',money(s.total)],['Paid',money(s.paid)],['Outstanding',money(s.outstanding)],
+        ['Overdue',money(s.overdue)],['Next instalment',s.upcoming?(s.upcoming_amount?money(s.upcoming_amount)+' / ':'')+s.upcoming:'None']].map(([label,v])=>
+          '<div class="day"><small>'+label+'</small><strong>'+esc(v)+'</strong></div>').join('');
+      $('feeSummary').hidden=false;
+    }
     $('feePage').textContent='Page '+page+' | '+data.items.length+' invoices';
     document.querySelector('[data-fee=prev]').disabled=page===1;
     document.querySelector('[data-fee=next]').disabled=!data.more;
     list.innerHTML=data.items.map((r,i)=>{
       const due=Number(r.balance)>0;
+      const pay=due&&r.enrolled&&Number(r.balance)>=100&&data.access.pay&&data.mode&&r.checkout!=='Review';
       return `<section class="record" data-row="${i}"><div class="identity"><strong>${who(r)}</strong>
         <small>Due ${esc(r.due)} / Net paid ${money(r.paid)} of ${money(Number(r.total)-Number(r.discount||0))}${r.pending?' / Concession pending':''}</small></div>
         <strong>${due?(r.overdue?'Overdue ':'Due ')+money(r.balance):'Settled'}</strong>
-        <div class="line">${button('details','Invoice & receipts')}${due&&data.access.collect?button('collect','Record payment',true):''}</div></section>`;
+        <div class="line">${r.checkout?'<span class="badge">Online: '+esc(r.checkout)+'</span>':''}
+          ${button('details','Invoice & receipts')}
+          ${r.checkout&&(data.access.pay||data.access.reconcile)?button('check','Check status'):''}
+          ${pay?button('pay',(data.mode==='test'?'Test: ':'')+(r.checkout?'Resume payment':'Pay now'),true):''}
+          ${due&&data.access.collect&&!r.checkout?button('collect','Record payment',true):''}</div></section>`;
     }).join('')||'No invoices for this selection.';
   }
   async function options() {
+    $('feeSummary').hidden=true;
     list.replaceChildren();tools.replaceChildren();fill(campus,[]);fill(year,[]);
     const out=await api('options');
     fill(campus,out.campuses,shell.getActiveProfile()?.campusId);
@@ -229,6 +357,7 @@
   $('feeFilters').onsubmit=e=>{e.preventDefault();page=1;q=$('feeSearch').value;run(load);};
   await shell.boot();
   window.addEventListener('gg:ward-changed',()=>{
+    $('feeSummary').hidden=true;
     dialog.close();list.replaceChildren();tools.replaceChildren();q=$('feeSearch').value='';
     if (busy) pending=true;else run(options);
   });

@@ -10,7 +10,7 @@ export function mobileMessage(input:ProviderSendInput,tokens:string[]):Multicast
   const data:Record<string,string>={
     title:'Gurukul Genius',body:'You have a new school update.',
     threadType:['HOMEWORK','CIRCULAR','ANNOUNCEMENT','SYSTEM','DIRECT'].includes(kind)?kind:'SYSTEM',
-    deep_link:/^(transport|circulars_feed|notice_board|homework_parent)\.html$/.test(link) ||
+    deep_link:/^(transport|circulars_feed|notice_board|homework_parent|fees_collections)\.html$/.test(link) ||
       /^homework_detail\.html\?id=[a-f0-9-]{36}$/i.test(link)?link:'notifications_communication.html'
   };
   if (/^[A-Z_]{1,60}$/.test(code)) data.notificationCode=code;

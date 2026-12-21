@@ -232,7 +232,8 @@
     class_sections: { anyOf: ['academics.view', 'academics.manage'] },
     attendance: { anyOf: ATTENDANCE_VIEW_PERMS },
     dashboard: { anyOf: ['dashboard.view', 'dashboard.manage'] },
-    personal_settings: { anyOf: ['profile.view', 'profile.manage', 'users.self.manage'] },
+    // Account self-service uses the verified session, not staff administration permissions.
+    personal_settings: { anyOf: [] },
 
     homework_parent: { anyOf: ['homework.view', 'homework.manage'] },
     manage_homework: { anyOf: ['homework.manage'] },
@@ -540,7 +541,6 @@
       emitWardChanged();
       return;
     }
-    const params = new URLSearchParams({institutionId,wardsOnly:'1'});
     const wardModule = {fees_collections:'fees',exams_dashboard:'exams',timetable:'timetable',
       academic_calendar:'timetable',library:'library',transport:'transport'}[state.activeNavKey];
     const out = wardModule
@@ -548,13 +548,14 @@
         method:'POST', headers:{Authorization:'Bearer '+state.sessionToken,'Content-Type':'application/json'},
         body:JSON.stringify({institutionId,manage:false})
       }).then(response=>response.json()).catch(()=>null)
-      : await fetch(api('/homework/lookups?'+params),{
-        headers:{Authorization:'Bearer '+state.sessionToken},cache:'no-store'
+      : await fetch(api('/enrollment/wards'),{
+        method:'POST',headers:{Authorization:'Bearer '+state.sessionToken,'Content-Type':'application/json'},
+        body:JSON.stringify({institutionId}),cache:'no-store'
       }).then(response=>response.json()).catch(()=>null);
     if (out && out.ok !== false && Array.isArray(out.wards)) {
       state.wards = out.wards;
     }
-    const persistedKey = `gg_active_ward_${institutionId}`;
+    const persistedKey = `gg_active_ward_${institutionId}_${activeProfile.profileId}`;
     let persistedWardId = '';
     try {
       persistedWardId = String(localStorage.getItem(persistedKey) || '').trim();
@@ -844,6 +845,79 @@
       route: './dashboard.html',
       icon: '<path d="M4 11.5 12 5l8 6.5V20a1 1 0 0 1-1 1h-4.8v-5.3a2.2 2.2 0 0 0-4.4 0V21H5a1 1 0 0 1-1-1z"/>'
     };
+  }
+
+  function topTabs(key) {
+    if (!['dashboard','personal_settings','notifications_communication'].includes(key)) return '';
+    return `
+      <section class="dashboard-top-tabs-shell" aria-label="Dashboard navigation">
+        <div class="dashboard-tabbar dashboard-tabbar-browser" role="tablist" aria-label="Dashboard tabs">
+          <button id="dashboardTabBtn" class="dashboard-tab-btn active" type="button" role="tab" aria-selected="true">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11.5 12 5l8 6.5V20a1 1 0 0 1-1 1h-4.8v-5.3a2.2 2.2 0 0 0-4.4 0V21H5a1 1 0 0 1-1-1z"/></svg>
+            <span>Dashboard</span>
+          </button>
+          <button id="tasksTabBtn" class="dashboard-tab-btn" type="button" role="tab" aria-selected="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v2h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h3zm0 4H4v12h16V7h-3v2H7zm2 4h6v2H9zm0 4h6v2H9z"/></svg>
+            <span>Tasks</span>
+          </button>
+          <button id="notificationsTabBtn" class="dashboard-tab-btn" type="button" role="tab" aria-selected="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22a2.5 2.5 0 0 0 2.4-2h-4.8A2.5 2.5 0 0 0 12 22zm7-6V11a7 7 0 1 0-14 0v5L3 18v1h18v-1z"/></svg>
+            <span>Notifications</span>
+          </button>
+          <button id="profileTabBtn" class="dashboard-tab-btn" type="button" role="tab" aria-selected="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12a5 5 0 1 0-5-5 5 5 0 0 0 5 5zm0 2c-4.3 0-8 2.1-8 4.5V21h16v-2.5c0-2.4-3.7-4.5-8-4.5z"/></svg>
+            <span>Profile</span>
+          </button>
+          <button id="guruTabBtn" class="dashboard-tab-btn" type="button" role="tab" aria-selected="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3C7 3 3 6.8 3 11.4c0 2.6 1.3 4.9 3.4 6.5V22l3.6-2c.6.1 1.3.2 2 .2 5 0 9-3.8 9-8.6S17 3 12 3zm-3.2 9.1a1.2 1.2 0 1 1 0-2.4 1.2 1.2 0 0 1 0 2.4zm3.2 0a1.2 1.2 0 1 1 0-2.4 1.2 1.2 0 0 1 0 2.4zm3.2 0a1.2 1.2 0 1 1 0-2.4 1.2 1.2 0 0 1 0 2.4z"/></svg>
+            <span>GURU</span>
+          </button>
+        </div>
+      </section>
+    `;
+  }
+
+  function selectTopTab(mode) {
+    const bar=document.querySelector('.dashboard-top-tabs-shell .dashboard-tabbar');
+    if (!bar) return;
+    for (const tab of bar.querySelectorAll('.dashboard-tab-btn')) {
+      const selected=tab.id===mode+'TabBtn';
+      tab.classList.toggle('active',selected);
+      tab.setAttribute('aria-selected',String(selected));
+      if (selected && bar.clientWidth) bar.scrollLeft=tab.offsetLeft-bar.offsetLeft-(bar.clientWidth-tab.offsetWidth)/2;
+    }
+  }
+
+  function setupTopTabs(key) {
+    const bar=document.querySelector('.dashboard-top-tabs-shell');
+    if (!bar) return;
+    document.body.classList.add('dashboard-with-top-tabs');
+    const dashboard=document.getElementById('dashboardTabBtn');
+    const tasks=document.getElementById('tasksTabBtn');
+    const notifications=document.getElementById('notificationsTabBtn');
+    const profile=document.getElementById('profileTabBtn');
+    if (key!=='dashboard') {
+      dashboard.onclick=()=>location.assign('./dashboard.html');
+      tasks.onclick=()=>location.assign('./dashboard.html#tasks');
+    }
+    notifications.onclick=()=>{
+      if (key!=='notifications_communication') location.assign('./notifications_communication.html');
+    };
+    profile.onclick=()=>{
+      if (key!=='personal_settings') location.assign('./personal_settings.html');
+    };
+    document.getElementById('guruTabBtn').onclick=()=>document.getElementById('botLauncher')?.click();
+  }
+
+  function refreshTopTabs(key) {
+    const bar=document.querySelector('.dashboard-top-tabs-shell');
+    if (!bar) return;
+    const dashboardAllowed=isItemAllowedByPermission({key:'dashboard'});
+    document.getElementById('dashboardTabBtn').hidden=!dashboardAllowed;
+    document.getElementById('tasksTabBtn').hidden=!dashboardAllowed;
+    document.getElementById('notificationsTabBtn').hidden=!isItemAllowedByPermission({key:'notifications_communication'});
+    selectTopTab(key==='personal_settings'?'profile':key==='notifications_communication'?'notifications':
+      location.hash==='#tasks'?'tasks':'dashboard');
   }
 
   function renderMobileBottomNav(activeNavKey) {
@@ -1174,6 +1248,7 @@
           <div class="dash-topbar"><h1 class="dash-top-title">${safeTitle}</h1></div>
           <p id="pageAccessStatus" role="status">Checking access...</p>
           <section class="dash-grid" style="grid-template-columns:1fr;display:none;">
+            ${topTabs(activeNav)}
             ${contentHtml}
             ${includeContextPanel ? '<section id="contextPanel" class="dash-card context-panel"><div class="dash-card-head"><h3>Active Context</h3><span class="pill">Live</span></div><div id="activeContextCard" class="context-card"></div></section>' : '<div id="activeContextCard" class="hidden"></div>'}
             <p id="message" class="msg"></p>
@@ -1223,6 +1298,7 @@
 
     collectElements();
     const strip = document.querySelector('.dash-top-strip');
+    setupTopTabs(activeNav);
     const syncHeader = () => {
       el.dashShell.style.setProperty('--header-height', strip.offsetHeight + 'px');
     };
@@ -1904,6 +1980,7 @@
       status.textContent = allowed ? '' : state.permissionsLoaded
         ? 'You do not have access to this page.' : 'Unable to verify access. Please refresh.';
       status.nextElementSibling.style.display = allowed ? '' : 'none';
+      if (allowed) refreshTopTabs(state.activeNavKey);
     }
     await hydrateWards(out.activeProfile || null);
     if (!state.isDemo && !window.GG_CONFIG?.nativeApp && state.permissionsLoaded) {
@@ -2553,7 +2630,7 @@
         const institutionId = String(state.activeProfile?.tenantId || '').trim();
         if (institutionId) {
           try {
-            localStorage.setItem(`gg_active_ward_${institutionId}`, wardId);
+            localStorage.setItem(`gg_active_ward_${institutionId}_${state.activeProfile.profileId}`, wardId);
           } catch (_err) {
             // ignore
           }
@@ -2749,6 +2826,8 @@
   }
 
   window.GGShell = {
+    selectTopTab,
+    canOpen:key=>isItemAllowedByPermission({key}),
     canSync,
     refreshNotificationInboxSummary,
     api,

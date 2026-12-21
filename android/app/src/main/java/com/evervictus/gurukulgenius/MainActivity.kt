@@ -100,6 +100,11 @@ class MainActivity : AppCompatActivity() {
 
     webView.webViewClient = object : WebViewClient() {
       override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+        if (request != null && request.isForMainFrame && request.hasGesture() && trusted(view?.url) &&
+            request.url.scheme == "https" && request.url.authority in setOf("rzp.io", "rzp.ly", "razorpay.com")) {
+          runCatching { startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, request.url)) }
+          return true
+        }
         return request?.isForMainFrame == true && !trusted(request.url.toString())
       }
 

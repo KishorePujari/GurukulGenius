@@ -451,7 +451,7 @@
     window.addEventListener('pageshow',event=>{if(event.persisted) window.location.reload();});
     window.addEventListener('storage',event=>{
       const tenant=shell.getActiveProfile()?.tenantId;
-      if (event.key==='gg_active_ward_'+tenant || (offlineStartup && event.key?.startsWith('gg_active_ward_'))) {
+      if (event.key==='gg_active_ward_'+tenant+'_'+shell.getActiveProfile()?.profileId || (offlineStartup && event.key?.startsWith('gg_active_ward_'))) {
         el('ttContent').hidden=true;
         window.location.reload();
       }

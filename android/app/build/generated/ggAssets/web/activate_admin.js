@@ -34,7 +34,7 @@
       if (!result.ok) throw new Error(result.error || 'Please try again later.');
       form.reset();
       form.hidden = true;
-      message.textContent = form.dataset.user ? 'Access activated. Sign in when your school goes live.' : 'Access activated. Sign in and select your institution.';
+      message.textContent = form.dataset.user ? 'Access activated. Sign in once your school is live. Use the profile menu to switch schools and the child selector to switch between children.' : 'Access activated. Sign in and select your institution.';
     } catch (error) {
       message.textContent = error.message;
     } finally {

@@ -21,6 +21,7 @@ export function createGateway(config = { mode, secret, workerCode, targets, plac
     if (health) return next();
     const central = /^\/v1\/(auth|security|software-capabilities|routing|licenses|onboarding)(\/|$)/i.test(req.path)
       || /^\/v1\/invitations\/activate\/?$/i.test(req.path)
+      || /^\/v1\/fees\/payment-callback\/[a-f0-9-]+\/?$/i.test(req.path)
       || /^\/(v1\/api|api|v1)\/notifications\/callbacks\/delivery\/?$/i.test(req.path)
       || /^\/uploads\//i.test(req.path);
     if (central) return worker ? fail(404,'Central endpoint only') : next();

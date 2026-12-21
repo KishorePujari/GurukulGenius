@@ -7323,6 +7323,7 @@ a.pill[aria-disabled='true'] {
 }
 
 .dashboard-top-tabs-shell {
+  min-width: 0;
   position: sticky;
   top: 0;
   z-index: 22;
@@ -7353,6 +7354,8 @@ a.pill[aria-disabled='true'] {
   background: #c3d5ef;
   border-radius: 999px;
 }
+
+.dashboard-top-tabs-shell .dashboard-tab-btn[hidden] { display:none !important; }
 
 .dashboard-top-tabs-shell .dashboard-tab-btn {
   min-height: 52px;

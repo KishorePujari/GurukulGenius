@@ -101,6 +101,32 @@
     };
   }
   const who=r=>esc(r.name)+' / '+esc(r.admission)+' / '+esc(r.plan);
+  async function payment(r,create) {
+    if (!navigator.onLine) throw new Error('Connect to the internet to check or pay fees.');
+    const out=await api(create?'checkout':'check',{invoice:r.id,balance:Number(r.balance),mode:data.mode});
+    if (pending) return;
+    if (create && out.url) {
+      modal('Complete payment','<p>'+who(r)+'</p><strong>'+money(r.balance)+'</strong>'+
+        '<p>'+(data.mode==='test'?'Test checkout only. No dues will be cleared. ':'')+
+        'Complete payment on Razorpay, then return here to check the result. Do not pay again if money was debited.</p>'+
+        '<a class="pill primary" id="feeCheckout" target="_blank" rel="noopener noreferrer">Open Razorpay</a>',
+        'Check payment status',()=>payment(r,false));
+      $('feeCheckout').href=out.url;
+      return;
+    }
+    const message={
+      Paid:'Payment verified. Open Invoice & receipts for your receipt.',
+      'Test paid':'Test completed. No real payment or receipt was recorded.',
+      Pending:'Awaiting verification. If already debited, do not pay again. Check status later.',
+      Review:'Payment needs review. Contact the fee office before paying again.',
+      Cancelled:'The payment link was cancelled. No payment recorded.',
+      Expired:'The payment link expired. No payment recorded.'
+    }[out.status]||'Status refreshed. Check Invoice & receipts for payment history.';
+    dialog.close();
+    await load();
+    status.textContent=message;
+    status.scrollIntoView({block:'nearest'});
+  }
   function adjustments(r,out) {
     const access=data.access;
     const reason=input('note','Reason (no sensitive details)','minlength="3" maxlength="200"');
@@ -151,7 +177,15 @@
     if (op==='remove') return b.parentElement.remove();
     if (op==='add') return $('feeComponents').insertAdjacentHTML('beforeend',component());
     if (op==='find') return lookup();
-    if (op==='plan') {
+    if (op==='check') return payment(r,false);
+    if (op==='pay') {
+      modal(data.mode==='test'?'Test payment':'Pay school fees',
+        '<p>'+esc(text(school))+' / '+esc(text(campus))+'</p><p>'+who(r)+'</p>'+
+        '<p>Outstanding balance: <strong>'+money(r.balance)+'</strong></p>'+
+        (data.mode==='test'?'<p>Test only. This will not settle the invoice.</p>':'')+
+        '<p>One payment covers the full remaining balance. The link is valid for up to 30 minutes.</p>',
+        r.checkout?'Resume checkout':'Create payment link',()=>payment(r,true));
+    } else if (op==='plan') {
       modal('New fee plan','<p>'+esc(text(campus))+' / '+esc(text(year))+'</p><div class="fields">'+input('name','Plan reference')+
         input('due','Due date','type="date"')+'</div><div class="line">'+button('add','Add component')+
         '</div><div id="feeComponents">'+component()+'</div>','Create plan',v=>{
@@ -184,6 +218,9 @@
         '<p>Total '+money(r.total)+' / Concession '+money(r.discount||0)+' / Refunded '+money(r.refunded||0)+'</p>'+
         '<p>Net paid '+money(r.paid)+' / Due '+money(r.balance)+'</p><h3>Receipts</h3>'+
         (out.receipts.map((x,i)=>'<div class="line"><span>'+money(x.amount)+' / '+esc(x.method)+'</span>'+button('receipt'+i,'Open receipt')+'</div>').join('')||'No payments recorded.'));
+      if (out.attempts?.length) fields.insertAdjacentHTML('beforeend','<h3>Online payment history</h3>'+
+        out.attempts.map(x=>'<div class="history"><strong>'+esc(x.status)+' / '+money(x.amount)+'</strong>'+
+          '<small>'+esc(new Date(x.date).toLocaleString('en-IN'))+' / '+esc(x.mode)+' / '+esc(x.provider||'Awaiting gateway')+'</small></div>').join(''));
       adjustments(r,out);
       fields.querySelectorAll('[data-fee^=receipt]').forEach(btn=>btn.onclick=()=>{
         const x=out.receipts[Number(btn.dataset.fee.slice(7))];
@@ -211,10 +248,15 @@
     document.querySelector('[data-fee=next]').disabled=!data.more;
     list.innerHTML=data.items.map((r,i)=>{
       const due=Number(r.balance)>0;
+      const pay=due&&r.enrolled&&Number(r.balance)>=100&&data.access.pay&&data.mode&&r.checkout!=='Review';
       return `<section class="record" data-row="${i}"><div class="identity"><strong>${who(r)}</strong>
         <small>Due ${esc(r.due)} / Net paid ${money(r.paid)} of ${money(Number(r.total)-Number(r.discount||0))}${r.pending?' / Concession pending':''}</small></div>
         <strong>${due?(r.overdue?'Overdue ':'Due ')+money(r.balance):'Settled'}</strong>
-        <div class="line">${button('details','Invoice & receipts')}${due&&data.access.collect?button('collect','Record payment',true):''}</div></section>`;
+        <div class="line">${r.checkout?'<span class="badge">Online: '+esc(r.checkout)+'</span>':''}
+          ${button('details','Invoice & receipts')}
+          ${r.checkout&&(data.access.pay||data.access.reconcile)?button('check','Check status'):''}
+          ${pay?button('pay',(data.mode==='test'?'Test: ':'')+(r.checkout?'Resume payment':'Pay now'),true):''}
+          ${due&&data.access.collect&&!r.checkout?button('collect','Record payment',true):''}</div></section>`;
     }).join('')||'No invoices for this selection.';
   }
   async function options() {

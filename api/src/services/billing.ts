@@ -29,8 +29,14 @@ export function verifyLink(p:Payment,value:unknown) {
 }
 
 async function resolvePayment(p:Payment) {
+  return resolveLink(p,process.env.RAZORPAY_KEY_ID!,process.env.RAZORPAY_KEY_SECRET!,'Gurukul Genius subscription');
+}
+
+export async function resolveLink(p:Payment,key:string,secret:string,description:string,expires?:number,create?:true):Promise<ReturnType<typeof verifyLink>>;
+export async function resolveLink(p:Payment,key:string,secret:string,description:string,expires:number,create:boolean):Promise<ReturnType<typeof verifyLink>|null>;
+export async function resolveLink(p:Payment,key:string,secret:string,description:string,expires?:number,create=true) {
   if (!Number.isSafeInteger(p.amount) || p.amount<100) throw new SetupConflict('Check the payment amount.');
-  const authorization = 'Basic '+Buffer.from(process.env.RAZORPAY_KEY_ID+':'+process.env.RAZORPAY_KEY_SECRET).toString('base64');
+  const authorization = 'Basic '+Buffer.from(key+':'+secret).toString('base64');
   async function request(path:string,body?:object) {
     const response = await fetch('https://api.razorpay.com/v1/payment_links'+path,{
       headers:{Authorization:authorization,'Content-Type':'application/json'},method:body?'POST':'GET',
@@ -43,8 +49,9 @@ async function resolvePayment(p:Payment) {
   // Recover the provider result if the previous request completed but the API lost its response.
   const result = await request('?reference_id='+encodeURIComponent(p.reference));
   if (!Array.isArray(result.payment_links) || result.payment_links.length>1) throw new SetupConflict('Check the provider reference.');
+  if (!result.payment_links.length && !create) return null;
   return verifyLink(p,result.payment_links[0] || await request('',{
-    amount:p.amount,currency:'INR',reference_id:p.reference,description:'Gurukul Genius subscription',
+    amount:p.amount,currency:'INR',reference_id:p.reference,description,expire_by:expires,
     accept_partial:false,notify:{email:false,sms:false}
   }));
 }

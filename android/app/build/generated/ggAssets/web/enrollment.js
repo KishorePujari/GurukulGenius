@@ -26,6 +26,17 @@
         <div class="status" role="status" id="regStatus"></div>
       </article>
       <article class="dash-card records" id="regRows"></article>
+      <dialog id="parentInvite" aria-labelledby="parentInviteTitle">
+        <h3 id="parentInviteTitle">Parent activation</h3>
+        <p id="parentRecipient"></p>
+        <p>Share privately. This link expires in 48 hours and cannot be retrieved after closing.</p>
+        <p id="localLink" hidden>Local preview only. Use the hosted HTTPS site to share a link.</p>
+        <form method="dialog" class="line">
+          <button type="button" class="pill primary" id="copyParentInvite">Copy link</button>
+          <input readonly hidden id="parentLink" aria-label="Private activation link">
+          <button class="pill">Close</button>
+        </form>
+      </dialog>
       <dialog id="enrollDialog" aria-labelledby="regTitle">
         <form id="regForm">
           <h3 id="regTitle"></h3><div id="regFields"></div>
@@ -86,11 +97,48 @@
     e.preventDefault();
     if (commit) run(()=>commit(Object.fromEntries(new FormData(form))));
   };
+  function showInvite(link) {
+    const box=$('parentInvite'),copy=$('copyParentInvite'),field=$('parentLink');
+    const url=new URL('./activate_user.html',location.href);
+    url.hash=link.token;
+    $('parentRecipient').textContent=link.name+' / '+link.masked;
+    $('localLink').hidden=location.protocol==='https:';
+    copy.textContent='Copy link';
+    copy.onclick=async()=>{
+      try { await navigator.clipboard.writeText(url.href); copy.textContent='Copied'; }
+      catch {
+        if (!box.open) return;
+        field.value=url.href;
+        field.hidden=false;
+        field.select();
+      }
+    };
+    box.onclose=()=>{
+      copy.onclick=null;
+      field.value=$('parentRecipient').textContent='';
+      field.hidden=true;
+    };
+    box.showModal();
+  }
   async function send(action,values) {
     const out=await api(action,values);
     dialog.close();
-    await load();
-    status.textContent=out.admission?'Admitted as '+out.admission+'. Existing parent accounts link by verified mobile. For new accounts, use User Invitations.':
+    if (out.invitation?.link) showInvite(out.invitation.link);
+    const outcome={
+      Manual:'Private parent link created.',Queued:'Parent invitation queued for SMS.',
+      Linked:'Parent account already linked.',Activated:'Parent access already activated.',
+      Pending:'Parent invitation already pending. The original link is still valid.',
+      Unavailable:'No invitation issued. Ask the school administrator to check User Invitations.',
+      Expired:'Previous link expired. Resend from User Invitations.',
+      Revoked:'Previous link revoked. Review access in User Invitations.'
+    };
+    try { await load(); }
+    catch (error) {
+      if (!out.admission) throw error;
+      status.textContent='Admitted as '+out.admission+'. Refresh to update the list.';
+      return;
+    }
+    status.textContent=out.admission?'Admitted as '+out.admission+'. '+(outcome[out.invitation?.status]||'For new parent accounts, use User Invitations.'):
       out.status||'Saved.';
     status.scrollIntoView({block:'nearest'});
   }
@@ -122,7 +170,11 @@
           input('mobile','Re-enter verified parent mobile','required type="tel" pattern="[0-9]{10}" maxlength="10"')+
           '<label class="tick"><input name="confirmed" type="checkbox" required> I verified the parent relationship and mobile ownership.</label>',
         approve:'<p>Verified: '+esc(r.documents)+'</p><div class="fields">'+roll+input('plan','Fee plan reference','required maxlength="80"')+
-          '</div><p>Creates the enrolment and records the plan. No invoice will be generated.</p>'};
+          '</div><p>Creates the enrolment and records the plan. No invoice will be generated.</p>'+
+          (data.inviteChannels?.length?select('delivery','New parent access',[
+            ...data.inviteChannels.map(id=>({id,name:id==='SMS'?'Send SMS':'Create private link'})),
+            {id:'NONE',name:'Invite later'}
+          ])+'<p>Existing accounts and pending links will be kept.</p>':'')};
       modal(labels[op],'<p>'+esc([r.name,r.parent,r.masked].filter(Boolean).join(' / '))+'</p>'+extra[op],'Confirm',
         v=>send(op,{...v,confirmed:v.confirmed==='on',id:r.id,version:r.version}));
     }

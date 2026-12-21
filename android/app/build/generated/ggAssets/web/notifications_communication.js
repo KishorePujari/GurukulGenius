@@ -809,6 +809,7 @@
 
   (async function boot() {
     await window.GGShell.boot();
+    if (!window.GGShell.canOpen('notifications_communication')) return;
     renderRoleChecks(commRolesWrap, 'comm_role', ['PARENT', 'TEACHER', 'PRINCIPAL']);
     renderRoleChecks(sosRolesWrap, 'sos_role', ['PARENT', 'PRINCIPAL', 'FRONT_DESK', 'SECURITY']);
     renderRoleChecks(reminderRolesWrap, 'reminder_role', ['TEACHER']);

@@ -34,5 +34,14 @@ Fresh backend scaffold (reference-aligned with previous project structure).
 ## Run (after install)
 ```bash
 npm install
-npm run dev
+npm run dev:all
 ```
+
+Run from `api/` after configuring `.env` and applying migrations. This starts the
+API, notifications and invitations worker, and fee payment worker. Use a local
+development database: workers process queued jobs immediately. Stop any existing
+copies first. Press Ctrl+C once to stop all three. An unexpected service exit
+stops the group and returns a nonzero exit code.
+
+For API only, use `npm run dev`. Subscription billing remains a separate
+`npm run billing:worker` process.
