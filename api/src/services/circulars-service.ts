@@ -1,3 +1,4 @@
+import { linkedStudentIdsForProfile } from '../repositories/timetable.js';
 import { requestedScope } from './tenant-access-service.js';
 import { db } from '../db.js';
 import { hasAnyPermission, resolveTenantAccessFromToken, type TenantAccessProfile } from './tenant-access-service.js';
@@ -114,23 +115,6 @@ function resolveCampusScope(
   return { ok: true, campusId: '' };
 }
 
-async function resolveLinkedStudentIds(input: { accountId: string; institutionId: string }): Promise<string[]> {
-  const out = await db.query(
-    `SELECT DISTINCT s.id::text AS student_id
-     FROM auth_accounts a
-     JOIN students s
-       ON s.institution_id = $2::uuid
-      AND s.is_active = TRUE
-      AND s.soft_deleted = FALSE
-     LEFT JOIN student_parents sp
-       ON sp.student_id = s.id
-      AND (sp.mobile_number = a.mobile OR sp.mobile_lookup = contact_index(a.mobile))
-     WHERE a.id = $1::uuid
-       AND (s.student_mobile = a.mobile OR sp.id IS NOT NULL)`,
-    [cleanText(input.accountId), cleanText(input.institutionId)]
-  );
-  return (out.rows as Array<{ student_id?: string }>).map((row) => cleanText(row.student_id)).filter(Boolean);
-}
 
 async function addAuditLog(input: {
   institutionId: string;
@@ -270,10 +254,7 @@ export async function listCirculars(input: {
   let wardStudentIds: string[] = [];
   let selectedStudentId = '';
   if (isParentOrStudent) {
-    wardStudentIds = await resolveLinkedStudentIds({
-      accountId: resolved.access.accountId,
-      institutionId: scoped.institutionId
-    });
+    wardStudentIds = await linkedStudentIdsForProfile(scoped.institutionId, resolved.access);
     const requestedStudentId = cleanText(input.studentId);
     if (requestedStudentId) {
       if (!wardStudentIds.includes(requestedStudentId)) return { ok: false, error: 'Not authorized for selected ward' };
@@ -825,10 +806,7 @@ export async function getCircularDetail(input: {
   const isParentOrStudent = activeRoleCode === 'PARENT' || activeRoleCode === 'STUDENT';
   let selectedStudentId = '';
   if (isParentOrStudent) {
-    const wardStudentIds = await resolveLinkedStudentIds({
-      accountId: resolved.access.accountId,
-      institutionId: scoped.institutionId
-    });
+    const wardStudentIds = await linkedStudentIdsForProfile(scoped.institutionId, resolved.access);
     const requestedStudentId = cleanText(input.studentId);
     if (requestedStudentId) {
       if (!wardStudentIds.includes(requestedStudentId)) return { ok: false, error: 'Not authorized for selected ward' };
@@ -1025,10 +1003,7 @@ export async function submitCircularResponse(input: {
   const responseMode = cleanText(input.responseMode).toUpperCase();
   let selectedStudentId = '';
   if (allowScopedResponse) {
-    const wardStudentIds = await resolveLinkedStudentIds({
-      accountId: resolved.access.accountId,
-      institutionId: scoped.institutionId
-    });
+    const wardStudentIds = await linkedStudentIdsForProfile(scoped.institutionId, resolved.access);
     const requestedStudentId = cleanText(input.studentId);
     if (requestedStudentId) {
       if (!wardStudentIds.includes(requestedStudentId)) return { ok: false, error: 'Not authorized for selected ward' };

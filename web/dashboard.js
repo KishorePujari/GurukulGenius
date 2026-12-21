@@ -118,6 +118,22 @@
     const dashboardTabBtn = document.getElementById('dashboardTabBtn');
     const tasksTabBtn = document.getElementById('tasksTabBtn');
     const dashboardPane = document.getElementById('dashboardTabPane');
+    const profile=window.GGShell.getActiveProfile();
+    if (profile?.roleCode==='PARENT' && profile.profileId) {
+      const key='gg_parent_welcome_'+profile.tenantId+'_'+profile.profileId;
+      let dismissed=false;
+      try { dismissed=localStorage.getItem(key)==='1'; } catch {}
+      if (!dismissed) {
+        const welcome=document.createElement('article');
+        welcome.className='dash-card';
+        welcome.innerHTML='<h3>Welcome to Gurukul Genius</h3><p>Choose your school from the profile menu and your child from the selector at the top. If a child is missing, ask the school to check your registered mobile number.</p><button class="pill" type="button">Got it</button>';
+        welcome.querySelector('button').onclick=()=>{
+          welcome.remove();
+          try { localStorage.setItem(key,'1'); } catch {}
+        };
+        dashboardPane.prepend(welcome);
+      }
+    }
     const tasksPane = document.getElementById('tasksTabPane');
     const tasksLoadBtn = document.getElementById('tasksLoadBtn');
     const tasksListWrap = document.getElementById('tasksListWrap');

@@ -10,6 +10,10 @@
           <label hidden>Institution<select id="school"></select></label>
           <label hidden>Campus<select id="campus"></select></label>
           <label>Find a contact<input id="search" type="search" placeholder="Name or role" maxlength="100"></label>
+          <label>Invitation status<select id="inviteStatus">
+            <option value="">All statuses</option><option>Not invited</option><option>Pending</option>
+            <option>Activated</option><option>Linked</option><option>Expired</option><option>Revoked</option>
+          </select></label>
         </div>
         <div class="row">
           <button class="pill" id="load">Load</button><button class="pill" id="refresh">Refresh</button>
@@ -67,6 +71,8 @@
     el('all').checked=selected.length>0 && selected.length===choices.size;
     el('all').indeterminate=selected.length>0 && selected.length<choices.size;
     el('issue').disabled=!selected.length;
+    el('issue').textContent=selected.length && rows.filter(r=>choices.get(r.id)?.checked).every(r=>['Pending','Expired'].includes(r.status))
+      ? 'Resend with new link' : 'Invite or replace';
     el('revoke').disabled=!selected.length || rows.some(r=>choices.get(r.id)?.checked && r.status!=='Pending');
   }
   el('all').onchange=()=>{
@@ -86,7 +92,7 @@
   }
   async function load(target) {
     if (!campus.value) throw new Error('No eligible campuses.');
-    const result = await api('list',{...scope(),page:target,search:query});
+    const result = await api('list',{...scope(),page:target,search:query,status:el('inviteStatus').value});
     rows=result.rows;
     choices.clear();
     page=target;
@@ -176,6 +182,7 @@
   school.onchange=()=>run(campuses);
   campus.onchange=()=>run(()=>load(1));
   el('load').onclick=()=>{query=el('search').value.trim();run(()=>load(1));};
+  el('inviteStatus').onchange=()=>el('load').click();
   el('search').onkeydown=e=>{if(e.key==='Enter') el('load').click();};
   el('refresh').onclick=()=>run(()=>load(page));
   el('prev').onclick=()=>run(()=>load(page-1));

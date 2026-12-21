@@ -18,6 +18,10 @@ export async function wards(id:string,actor:TenantAccessProfile,client:Client=db
   return (await familyWards(id,actor,client)).map(({studentId,fullName,campusId})=>({studentId,fullName,campusId}));
 }
 
+export async function linkedStudentIdsForProfile(id:string,actor:TenantAccessProfile) {
+  return (await familyWards(id,actor)).map(w=>w.studentId);
+}
+
 export async function familyWards(id:string,actor:TenantAccessProfile,client:Client=db):Promise<Array<{
   studentId:string;fullName:string;campusId:string;admissionNumber:string;
 }>> {

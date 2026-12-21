@@ -1,3 +1,4 @@
+import { familyWards } from '../repositories/timetable.js';
 import { requestedScope } from './tenant-access-service.js';
 import { db } from '../db.js';
 import fs from 'node:fs/promises';
@@ -122,39 +123,6 @@ function resolveViewerType(access: TenantAccessProfile): ViewerType {
   return 'GENERAL';
 }
 
-async function resolveLinkedWardsForAccount(input: {
-  accountId: string;
-  institutionId: string;
-}): Promise<LinkedWard[]> {
-  const out = await db.query(
-    `SELECT DISTINCT
-       s.id::text AS student_id,
-       COALESCE(s.full_name, '-') AS full_name,
-       COALESCE(s.admission_number, '-') AS admission_number
-     FROM auth_accounts a
-     JOIN students s
-       ON s.institution_id = $2::uuid
-      AND s.is_active = TRUE
-      AND s.soft_deleted = FALSE
-     LEFT JOIN student_parents sp
-       ON sp.student_id = s.id
-      AND (sp.mobile_number = a.mobile OR sp.mobile_lookup = contact_index(a.mobile))
-     WHERE a.id = $1::uuid
-       AND (
-         s.student_mobile = a.mobile
-         OR sp.id IS NOT NULL
-       )
-     ORDER BY COALESCE(s.full_name, '-') ASC`,
-    [cleanText(input.accountId), cleanText(input.institutionId)]
-  );
-  return (out.rows as Array<{ student_id?: string; full_name?: string; admission_number?: string }>)
-    .map((row) => ({
-      studentId: cleanText(row.student_id),
-      fullName: cleanText(row.full_name) || '-',
-      admissionNumber: cleanText(row.admission_number) || '-'
-    }))
-    .filter((row) => row.studentId);
-}
 
 async function resolveHomeworkNotificationAudience(input: {
   institutionId: string;
@@ -417,10 +385,7 @@ export async function listHomeworkLookups(input: {
   const scopedToWards = !resolved.access.isCompanyRole && !resolved.access.isInstitutionAdminRole && !canManage(resolved.access)
     && (viewerType === 'PARENT' || viewerType === 'STUDENT');
   const wards = scopedToWards
-    ? await resolveLinkedWardsForAccount({
-      accountId: resolved.access.accountId,
-      institutionId: scoped.institutionId
-    })
+    ? await familyWards(scoped.institutionId, resolved.access)
     : [];
 
   if (input.wardsOnly) return {
@@ -619,10 +584,7 @@ export async function listHomework(input: {
   const scopedToWards = !resolved.access.isCompanyRole && !resolved.access.isInstitutionAdminRole && !canManage(resolved.access)
     && (viewerType === 'PARENT' || viewerType === 'STUDENT');
   const linkedWards = scopedToWards
-    ? await resolveLinkedWardsForAccount({
-      accountId: resolved.access.accountId,
-      institutionId: scoped.institutionId
-    })
+    ? await familyWards(scoped.institutionId, resolved.access)
     : [];
   const linkedStudentIds = linkedWards.map((x) => x.studentId);
   const requestedStudentId = cleanText(input.studentId);
@@ -1064,10 +1026,7 @@ export async function getHomeworkDetail(input: {
   const scopedToWards = !resolved.access.isCompanyRole && !resolved.access.isInstitutionAdminRole && !canManage(resolved.access)
     && (viewerType === 'PARENT' || viewerType === 'STUDENT');
   const linkedWards = scopedToWards
-    ? await resolveLinkedWardsForAccount({
-      accountId: resolved.access.accountId,
-      institutionId: scoped.institutionId
-    })
+    ? await familyWards(scoped.institutionId, resolved.access)
     : [];
   const linkedStudentIds = linkedWards.map((x) => x.studentId);
   if (scopedToWards && !linkedStudentIds.length) return { ok: false, error: 'No linked ward found for this account' };
@@ -1390,7 +1349,7 @@ export async function getHomeworkCalendar(input: {
   const scopedToWards = !resolved.access.isCompanyRole && !resolved.access.isInstitutionAdminRole && !canManage(resolved.access)
     && (viewerType === 'PARENT' || viewerType === 'STUDENT');
   const linkedWards = scopedToWards
-    ? await resolveLinkedWardsForAccount({ accountId: resolved.access.accountId, institutionId: scoped.institutionId })
+    ? await familyWards(scoped.institutionId, resolved.access)
     : [];
   const linkedStudentIds = linkedWards.map((x) => x.studentId);
   if (scopedToWards && !linkedStudentIds.length) {
@@ -1503,7 +1462,7 @@ export async function getHomeworkAnalytics(input: {
   const scopedToWards = !resolved.access.isCompanyRole && !resolved.access.isInstitutionAdminRole && !canManage(resolved.access)
     && (viewerType === 'PARENT' || viewerType === 'STUDENT');
   const linkedWards = scopedToWards
-    ? await resolveLinkedWardsForAccount({ accountId: resolved.access.accountId, institutionId: scoped.institutionId })
+    ? await familyWards(scoped.institutionId, resolved.access)
     : [];
   const linkedStudentIds = linkedWards.map((x) => x.studentId);
   if (scopedToWards && !linkedStudentIds.length) {

@@ -1,3 +1,4 @@
+import { linkedStudentIdsForProfile } from '../repositories/timetable.js';
 import { load as loadSchedule } from '../repositories/timetable.js';
 import { effective, working, type Schedule } from './schedule-rules.js';
 import { resolveFeatureFlag } from './tenant-access-service.js';
@@ -433,29 +434,6 @@ async function recalcSessionSummary(sessionId: string): Promise<void> {
   );
 }
 
-async function resolveStudentIdsForAccount(input: {
-  accountId: string;
-  institutionId: string;
-}): Promise<string[]> {
-  const out = await db.query(
-    `SELECT DISTINCT s.id::text AS student_id
-     FROM auth_accounts a
-     JOIN students s
-       ON s.institution_id = $2::uuid
-      AND s.is_active = TRUE
-      AND s.soft_deleted = FALSE
-     LEFT JOIN student_parents sp
-       ON sp.student_id = s.id
-      AND (sp.mobile_number = a.mobile OR sp.mobile_lookup = contact_index(a.mobile))
-     WHERE a.id = $1::uuid
-       AND (
-         s.student_mobile = a.mobile
-         OR sp.id IS NOT NULL
-       )`,
-    [cleanText(input.accountId), cleanText(input.institutionId)]
-  );
-  return (out.rows as Array<{ student_id?: string }>).map((x) => cleanText(x.student_id)).filter(Boolean);
-}
 
 async function resolveManageMarkPermission(input: {
   access: TenantAccessProfile;
@@ -1689,10 +1667,7 @@ export async function requestStudentLeave(input: {
   const row = studentOut.rows[0] as Record<string, unknown>;
 
   if (!resolved.access.isCompanyRole && !resolved.access.isInstitutionAdminRole && !canManage(resolved.access)) {
-    const linkedIds = await resolveStudentIdsForAccount({
-      accountId: resolved.access.accountId,
-      institutionId: scoped.institutionId
-    });
+    const linkedIds = await linkedStudentIdsForProfile(scoped.institutionId, resolved.access);
     if (!linkedIds.includes(studentId)) return { ok: false, error: 'Not allowed to request leave for this student' };
   }
 
@@ -1919,7 +1894,7 @@ export async function listStudentLeaveRequests(input: {
   }
 
   if (requesterScoped) {
-    const linkedStudentIds = await resolveStudentIdsForAccount({ accountId: resolved.access.accountId, institutionId: scoped.institutionId });
+    const linkedStudentIds = await linkedStudentIdsForProfile(scoped.institutionId, resolved.access);
     if (!linkedStudentIds.length) return { ok: true, canRequest, canCancel: false, canReview: false, page: 1, pageSize, total: 0, totalPages: 1, rows: [] };
     params.push(linkedStudentIds);
     where.push(`r.student_id = ANY($${params.length}::uuid[])`);
@@ -2323,10 +2298,7 @@ export async function reviewStudentLeaveRequest(input: {
     if (currentStatus !== 'PENDING') return { ok: false, error: 'Only pending requests can be cancelled' };
     if (!reviewerAllowed) {
       if (!requesterAllowed) return { ok: false, error: 'Not allowed to cancel leave requests' };
-      const linkedIds = await resolveStudentIdsForAccount({
-        accountId: resolved.access.accountId,
-        institutionId: scoped.institutionId
-      });
+      const linkedIds = await linkedStudentIdsForProfile(scoped.institutionId, resolved.access);
       if (!linkedIds.includes(cleanText(row.student_id))) {
         return { ok: false, error: 'Not allowed to cancel leave requests for this student' };
       }
@@ -2972,10 +2944,7 @@ export async function getWardAttendanceSummary(input: {
   const scoped = resolveInstitutionScope(resolved.access, input.institutionId);
   if (!scoped.ok) return scoped;
 
-  const linkedStudentIds = await resolveStudentIdsForAccount({
-    accountId: resolved.access.accountId,
-    institutionId: scoped.institutionId
-  });
+  const linkedStudentIds = await linkedStudentIdsForProfile(scoped.institutionId, resolved.access);
 
   const requestedStudentId = cleanText(input.studentId);
   let studentId = requestedStudentId;
@@ -3169,10 +3138,7 @@ export async function listWardOptions(input: {
   const scoped = resolveInstitutionScope(resolved.access, input.institutionId);
   if (!scoped.ok) return scoped;
 
-  const linkedStudentIds = await resolveStudentIdsForAccount({
-    accountId: resolved.access.accountId,
-    institutionId: scoped.institutionId
-  });
+  const linkedStudentIds = await linkedStudentIdsForProfile(scoped.institutionId, resolved.access);
   if (!linkedStudentIds.length) return { ok: true, institutionId: scoped.institutionId, rows: [] };
 
   const out = await db.query(
