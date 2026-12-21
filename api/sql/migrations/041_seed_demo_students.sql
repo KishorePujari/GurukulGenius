@@ -1,6 +1,6 @@
 -- 041_seed_demo_students.sql
 -- Seeds demo students for testing across active institutions/campuses/courses/sections.
--- Idempotent via ON CONFLICT on (institution_id, student_unique_id).
+-- Never overwrite an existing student or attach demo details to a reused identifier.
 
 WITH first_board AS (
   SELECT pb.id AS board_id
@@ -111,7 +111,7 @@ seed_payload AS (
     ('ROLL' || LPAD(ls.rn::text, 3, '0')) AS roll_number
   FROM limited_slots ls
 ),
-upsert_students AS (
+inserted_students AS (
   INSERT INTO students (
     institution_id, campus_id, student_unique_id, admission_number,
     first_name, middle_name, last_name, full_name,
@@ -141,28 +141,13 @@ upsert_students AS (
     NOW(),
     NOW()
   FROM seed_payload sp
-  ON CONFLICT (institution_id, student_unique_id) DO UPDATE
-    SET campus_id = EXCLUDED.campus_id,
-        admission_number = EXCLUDED.admission_number,
-        first_name = EXCLUDED.first_name,
-        middle_name = EXCLUDED.middle_name,
-        last_name = EXCLUDED.last_name,
-        full_name = EXCLUDED.full_name,
-        gender = EXCLUDED.gender,
-        date_of_birth = EXCLUDED.date_of_birth,
-        blood_group = EXCLUDED.blood_group,
-        nationality = EXCLUDED.nationality,
-        student_mobile = EXCLUDED.student_mobile,
-        student_email = EXCLUDED.student_email,
-        whatsapp_number = EXCLUDED.whatsapp_number,
-        is_active = TRUE,
-        soft_deleted = FALSE,
-        updated_at = NOW()
+  -- Both admission_number and student_unique_id are unique per institution.
+  ON CONFLICT DO NOTHING
   RETURNING id, institution_id, student_unique_id
 ),
 resolved_students AS (
   SELECT us.id AS student_id, us.institution_id, us.student_unique_id
-  FROM upsert_students us
+  FROM inserted_students us
 ),
 upsert_govt AS (
   INSERT INTO student_government_ids (
@@ -322,6 +307,6 @@ upsert_academic AS (
   RETURNING 1
 )
 SELECT
-  (SELECT COUNT(*) FROM upsert_students) AS seeded_students,
+  (SELECT COUNT(*) FROM inserted_students) AS seeded_students,
   (SELECT COUNT(*) FROM upsert_academic) AS seeded_academics,
   (SELECT COUNT(*) FROM upsert_parents) AS seeded_parents;

@@ -11,6 +11,7 @@ Native Android shell app (Kotlin + WebView) for Gurukul Genius web UI.
 - Environment-based web URL via Gradle property
 - Biometric unlock gate (`BiometricPrompt`)
 - Push notification plumbing (FCM service + channel + token bridge)
+- Push tap context handoff back into the web shell (deep-link + thread context)
 - Bundled offline web assets (`android_asset/web`) synced automatically from `/web` at build time
 
 ## App package
@@ -53,6 +54,18 @@ In Android Studio:
 - `GGNative.getPushToken()`
 - `GGNative.setSessionToken(token)`
 - `GGNative.getSessionToken()`
+- `GGNative.getPendingNotificationOpen()`
+- `GGNative.clearPendingNotificationOpen()`
 - `GGNative.setBiometricEnabled(true|false)`
 - `GGNative.isBiometricEnabled()`
 - `GGNative.promptBiometric()`
+
+## Notification behavior
+- Push payloads can include:
+  - `deep_link`
+  - `threadId`
+  - `messageId`
+  - `notificationCode`
+  - `threadType`
+- Android routes Homework, Circular, and Notice Board pushes into dedicated notification channels.
+- When a user taps a push notification, the native layer stores the open-context and passes it into the web shell so unread counts can be refreshed and the related communication thread can be marked read.

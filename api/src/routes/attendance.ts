@@ -43,8 +43,8 @@ function statusFromError(error: string): number {
 attendanceRouter.get('/', async (req, res) => {
   const gate = await requireModuleAccess(req, res, {
     moduleName: 'attendance',
-    viewAnyOf: ['attendance.view', 'attendance.manage', 'access_control.manage'],
-    manageAnyOf: ['attendance.manage', 'access_control.manage']
+    viewAnyOf: ['attendance.view', 'attendance.manage'],
+    manageAnyOf: ['attendance.manage']
   });
   if (!gate) return;
 
@@ -191,6 +191,10 @@ attendanceRouter.post('/policies/upsert', async (req, res) => {
 });
 
 const sessionUpsertSchema = z.object({
+  expectedVersion:z.string().regex(/^[0-9]{1,20}$/).optional(),
+  requestId:z.string().uuid().optional(),
+  profileId:z.string().uuid().optional(),
+  campusId:z.string().uuid().optional(),
   token: z.string().min(10),
   institutionId: z.string().uuid().optional(),
   campusCourseSectionId: z.string().uuid(),
@@ -214,9 +218,14 @@ attendanceRouter.post('/sessions/upsert', async (req, res) => {
   const parsed = sessionUpsertSchema.safeParse(req.body);
   if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
 
-  const out = await upsertAttendanceSession(parsed.data);
-  if (!out.ok) return res.status(statusFromError(out.error)).json(out);
-  return res.json(out);
+  try {
+    const out = await upsertAttendanceSession(parsed.data);
+    if (!out.ok) return res.status(out.error.startsWith('Conflict:')?409:statusFromError(out.error)).json(out);
+    return res.json(out);
+  } catch {
+    console.error('attendance_save_failed');
+    return res.status(503).json({ok:false,error:'Could not confirm save. Retry after reconnecting.'});
+  }
 });
 
 const sectionSessionsQuerySchema = z.object({

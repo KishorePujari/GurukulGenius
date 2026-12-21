@@ -237,6 +237,7 @@
   const prevBtn = document.getElementById('studentPrevBtn');
   const nextBtn = document.getElementById('studentNextBtn');
   const addBtn = document.getElementById('openStudentCreateBtn');
+  const showImport = window.attachPeopleImport('students',addBtn,institutionSelect,campusFilter,loadBtn);
   const tableBody = document.getElementById('studentsTableBody');
   const tableWrap = tableBody ? tableBody.closest('.table-wrap') : null;
   const studentsTableViewBtn = document.getElementById('studentsTableViewBtn');
@@ -509,6 +510,27 @@
     wizardNav.remove();
   }
 
+  function syncInstitutionSelectorVisibility() {
+    const institutions = Array.isArray(lookups.institutions) ? lookups.institutions : [];
+    const hideInstitutionSelector = institutions.length <= 1;
+    const soleInstitutionId = hideInstitutionSelector && institutions.length === 1
+      ? cleanText(institutions[0].id)
+      : '';
+
+    if (hideInstitutionSelector && soleInstitutionId) {
+      institutionSelect.value = soleInstitutionId;
+      stuInstitutionInput.value = soleInstitutionId;
+    }
+
+    institutionSelect.classList.toggle('hidden', hideInstitutionSelector);
+    const modalInstitutionWrap = stuInstitutionInput.closest('label');
+    if (modalInstitutionWrap) {
+      modalInstitutionWrap.classList.toggle('hidden', hideInstitutionSelector);
+    } else {
+      stuInstitutionInput.classList.toggle('hidden', hideInstitutionSelector);
+    }
+  }
+
   function renderLookupOptions() {
     const selectedInstitution = cleanText(institutionSelect.value);
     const selectedCampusFilter = cleanText(campusFilter.value);
@@ -519,10 +541,13 @@
     institutionSelect.innerHTML = lookups.institutions.map((x) => `<option value="${escapeHtml(x.id)}">${escapeHtml(x.name)}</option>`).join('');
     if (selectedInstitution && lookups.institutions.some((x) => String(x.id) === selectedInstitution)) {
       institutionSelect.value = selectedInstitution;
+    } else if (lookups.institutions.length === 1) {
+      institutionSelect.value = String(lookups.institutions[0].id || '');
     }
 
     stuInstitutionInput.innerHTML = institutionSelect.innerHTML;
     if (cleanText(institutionSelect.value)) stuInstitutionInput.value = cleanText(institutionSelect.value);
+    syncInstitutionSelectorVisibility();
 
     campusFilter.innerHTML = `<option value="">All Campuses</option>${lookups.campuses.map((x) => `<option value="${escapeHtml(x.id)}">${escapeHtml(x.name)}</option>`).join('')}`;
     if (selectedCampusFilter && lookups.campuses.some((x) => String(x.id) === selectedCampusFilter)) {
@@ -569,6 +594,7 @@
     const out = await window.GGShell.getJson(window.GGShell.api('/students/lookups?' + query.toString()));
     if (!out.ok) throw new Error(out.error || 'Unable to load student lookups');
     canManage = Boolean(out.canManage);
+    showImport(canManage);
     lookups = {
       institutions: Array.isArray(out.institutions) ? out.institutions : [],
       campuses: Array.isArray(out.campuses) ? out.campuses : [],
@@ -696,7 +722,7 @@
   }
 
   async function loadRows() {
-    const institutionId = cleanText(institutionSelect.value);
+    const institutionId = cleanText(institutionSelect.value || (lookups.institutions[0] && lookups.institutions.length === 1 ? lookups.institutions[0].id : ''));
     if (!institutionId) {
       tableBody.innerHTML = '<tr><td colspan="11">Select institution.</td></tr>';
       if (studentsCardList) studentsCardList.innerHTML = '<p class="msg">Select institution.</p>';
@@ -726,8 +752,13 @@
       return;
     }
     rows = Array.isArray(out.rows) ? out.rows : [];
+    if (institutionId===window.GGShell.getActiveProfile()?.tenantId) {
+      const recent=rows.map(r=>[r.fullName,r.rollNumber,r.campusName,r.courseName,r.sectionName].filter(Boolean).join(' | '));
+      window.GGSync.write('recent-students',{recent}).catch(()=>{});
+    }
     totalPages = Number(out.totalPages || 1);
     canManage = Boolean(out.canManage);
+    showImport(canManage);
     renderTable();
     renderCards();
     updatePager(Number(out.total || rows.length));
@@ -1200,8 +1231,38 @@
   [stuFirstNameInput, stuMiddleNameInput, stuLastNameInput].forEach((el) => el.addEventListener('input', autoFillFullName));
   window.addEventListener('resize', applyResponsiveViewMode);
 
+  async function recentStudents(){
+    const grid=document.getElementById('pageAccessStatus').nextElementSibling;
+    grid.style.display='none';
+    const panel=document.createElement('article');
+    panel.className='dash-card';
+    panel.textContent='Offline: last student page only (30 minutes). Read only.';
+    grid.before(panel);
+    window.addEventListener('online',()=>location.reload(),{once:true});
+    const cached=await window.GGSync.read('recent-students');
+    if (!cached) {panel.textContent='Offline. No recent student page available.';return;}
+    const input=document.createElement('input');
+    input.placeholder='Search name, roll or class';
+    input.setAttribute('aria-label',input.placeholder);
+    const list=document.createElement('ul');
+    panel.append(input,list);
+    input.oninput=()=>{
+      list.replaceChildren();
+      for (const row of cached.recent) if (row.toLowerCase().includes(input.value.toLowerCase())) {
+        const li=document.createElement('li');
+        li.textContent=row;
+        list.append(li);
+      }
+    };
+    input.oninput();
+    setTimeout(()=>panel.textContent='Offline list expired.',Math.max(0,cached.syncedAt+window.GGSync.ttl-Date.now()));
+  }
+
   (async function boot() {
     await window.GGShell.boot();
+    if (window.GGShell.networkUnavailable()) return recentStudents();
+    if (!document.getElementById('pageAccessStatus').hidden) return;
+    window.addEventListener('offline',recentStudents,{once:true});
     applyResponsiveViewMode();
     moveWizardNavToFooter();
     pageSize = Number(pageSizeInput.value || 10);

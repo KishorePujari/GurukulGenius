@@ -155,9 +155,11 @@ function setAuthMode(mode) {
   syncOtpFlowUi();
 }
 
-function persistAuth(payload) {
+async function persistAuth(payload) {
+  if (window.GGSync?.mobile) await window.GGSync.clear();
   const auth = {
     token: payload.token,
+    expiresAt: payload.expiresAt,
     refreshToken: payload.refreshToken,
     profiles: payload.profiles || [],
     activeProfile: payload.activeProfile || null,
@@ -168,6 +170,7 @@ function persistAuth(payload) {
     requiresPasswordChange: Boolean(payload.requiresPasswordChange),
     loggedInAt: new Date().toISOString()
   };
+  if (window.GGSession) return window.GGSession.start(auth);
   localStorage.setItem('gg_auth', JSON.stringify(auth));
 }
 
@@ -264,7 +267,7 @@ async function handlePasswordLogin() {
       const fallback = out.status === 401 ? 'Invalid mobile or password.' : 'Login failed.';
       return setMessage(friendlyAuthError(out.data.error, fallback), true);
     }
-    persistAuth(out.data);
+    await persistAuth(out.data);
     if (Boolean(out.data.requiresPasswordChange)) {
       setMessage('Password update required. Redirecting...');
       setTimeout(goToFirstLoginPasswordChange, 250);
@@ -295,7 +298,7 @@ async function handleOtpLogin() {
       const fallback = out.status === 401 ? 'Invalid or expired OTP.' : 'OTP verification failed.';
       return setMessage(friendlyAuthError(out.data.error, fallback), true);
     }
-    persistAuth(out.data);
+    await persistAuth(out.data);
     if (Boolean(out.data.requiresPasswordChange)) {
       setMessage('Password update required. Redirecting...');
       setTimeout(goToFirstLoginPasswordChange, 250);
@@ -379,3 +382,23 @@ applyOtpSwitchState();
 resetOtpFlow();
 refreshOtpAvailability({ silent: true });
 applyLoginNoticeFromQuery();
+
+const resumeSession=document.getElementById('resumeSessionBtn');
+if (resumeSession && window.GGSync?.mobile) {
+  try {
+    resumeSession.hidden=!window.GGSync.identity();
+    document.getElementById('resumeHint').hidden=resumeSession.hidden;
+    resumeSession.addEventListener('click',async()=>{
+      if (window.GGSession && !navigator.onLine) return window.GGSession.offline();
+      if (!navigator.onLine) return setMessage('Reconnect to verify your session. Saved work stays on this device.',true);
+      if (window.GGSync.identity()) goToDashboard();
+    });
+  } catch (_) { resumeSession.hidden=true; }
+  if (window.GGSession && !resumeSession.hidden && !location.search) {
+    window.GGSession.read().then(auth=>{
+      if (auth && !navigator.onLine) return window.GGSession.offline();
+      if (auth) location.replace('./dashboard.html');
+      else resumeSession.hidden=true;
+    }).catch(()=>setMessage('Unlock the device or sign in again.',true));
+  }
+}

@@ -137,6 +137,7 @@
   }
 
   function canManageTargetRole(roleCode) {
+    if (roleCode === 'COMPANY_CEO') return false;
     if (!(snapshot && snapshot.canManage)) return false;
     const actorCodes = actorRoleCodes();
     const targetRank = roleRank(roleCode);
@@ -185,6 +186,7 @@
     roles.forEach((role) => {
       const opt = document.createElement('option');
       opt.value = role.roleCode;
+      opt.disabled = role.roleCode === 'COMPANY_CEO';
       opt.textContent = roleLabel(role);
       bulkRoleSelect.appendChild(opt);
     });
@@ -269,7 +271,9 @@
         const nextAllowed = !current.isAllowed;
         const style = current.isAllowed ? 'background:#eaf6ed;border-color:#c8e7d1;color:#1d5f35;' : 'background:#fff3f3;border-color:#efcaca;color:#7d2e2e;';
         const canManageRole = canManageTargetRole(role.roleCode);
-        const disabledReason = !canManage
+        const disabledReason = role.roleCode === 'COMPANY_CEO'
+          ? 'Company CEO automatically receives all active software permissions.'
+          : !canManage
           ? 'Read-only access. You cannot change RBAC.'
           : 'You cannot modify peer or higher roles.';
         html += `<td><button type="button" class="pill rbac-cell-btn ${(canManageRole ? '' : 'readonly-dither')}" ${canManageRole ? '' : `disabled aria-disabled="true" title="${escapeHtml(disabledReason)}"`} style="${style}" data-role-code="${escapeHtml(role.roleCode)}" data-permission-code="${escapeHtml(permission.permissionCode)}" data-next-allowed="${nextAllowed ? 'true' : 'false'}">${label}</button></td>`;

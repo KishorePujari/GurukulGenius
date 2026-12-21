@@ -2,14 +2,15 @@
   'use strict';
 
   window.GGShell.mountPage({
-    title: 'Role Access (RBAC)',
+    title: 'Software Role Access (RBAC)',
     activeNav: 'rbac_matrix',
     contentHtml: `
       <article class="dash-card access-full">
         <div class="dash-card-head">
-          <h3>Role vs Functionality Matrix</h3>
+          <h3>Role Access (Software Defaults)</h3>
           <button id="rbacRefreshBtn" type="button" class="pill">Refresh</button>
         </div>
+        <p class="msg">Platform Settings: global baseline permissions for all institutions. Changes here affect product defaults.</p>
         <div class="admin-filters">
           <input id="rbacSearchInput" type="text" placeholder="Search permission / module..." />
           <input id="rbacCapabilitySearchInput" type="text" placeholder="Filter by capability code..." />
@@ -40,6 +41,20 @@
   let snapshot = null;
   let busy = false;
   const readOnlyReason = 'Read-only access. You can view RBAC matrix but cannot change role permissions.';
+  const ROLE_MANAGEMENT_RANK = {
+    COMPANY_CEO: 1000,
+    COMPANY_ASSOCIATE: 900,
+    CHAIRMAN_FOUNDER: 800,
+    SUPER_ADMIN: 700,
+    CAMPUS_ADMIN: 600,
+    PRINCIPAL: 500,
+    VICE_PRINCIPAL: 450,
+    HR_ADMIN: 420,
+    TEACHER: 400,
+    PARENT: 300,
+    STUDENT: 200,
+    USER: 100
+  };
 
   function setStatus(text, isError) {
     statusEl.textContent = String(text || '');
@@ -101,6 +116,34 @@
     if (role === 'SUPER_ADMIN') return 4;
     if (role === 'CAMPUS_ADMIN') return 5;
     return 100;
+  }
+
+  function roleRank(roleCode) {
+    return Number(ROLE_MANAGEMENT_RANK[String(roleCode || '').trim().toUpperCase()] || 10);
+  }
+
+  function actorRoleCodes() {
+    const profile = window.GGShell.getActiveProfile ? window.GGShell.getActiveProfile() : null;
+    const fromProfile = Array.isArray(profile && profile.roleCodes) ? profile.roleCodes : [];
+    const primary = String(window.GGShell.getRoleCode ? window.GGShell.getRoleCode() : '').trim();
+    return Array.from(
+      new Set(
+        fromProfile
+          .concat(primary ? [primary] : [])
+          .map((x) => String(x || '').trim().toUpperCase())
+          .filter(Boolean)
+      )
+    );
+  }
+
+  function canManageTargetRole(roleCode) {
+    if (!(snapshot && snapshot.canManage)) return false;
+    const actorCodes = actorRoleCodes();
+    const targetRank = roleRank(roleCode);
+    if (actorCodes.includes('COMPANY_CEO')) return true;
+    if (actorCodes.includes('COMPANY_ASSOCIATE')) return targetRank < roleRank('COMPANY_ASSOCIATE');
+    const actorMax = actorCodes.reduce((max, code) => Math.max(max, roleRank(code)), 0);
+    return targetRank < actorMax;
   }
 
   function roleList() {
@@ -187,7 +230,7 @@
     if (window.GGShell.denyIfReadOnly(!(snapshot && snapshot.canManage), (msg) => setStatus(msg, true), readOnlyReason)) return;
     busy = true;
     setStatus('Saving RBAC override...');
-    const out = await window.GGShell.putJson(window.GGShell.api('/security/rbac/role-permission'), {
+    const out = await window.GGShell.putJson(window.GGShell.api('/security/rbac/software/role-permission'), {
       token: window.GGShell.getSessionToken(),
       roleCode,
       permissionCode,
@@ -225,7 +268,11 @@
         const label = current.isAllowed ? 'ALLOWED' : 'BLOCKED';
         const nextAllowed = !current.isAllowed;
         const style = current.isAllowed ? 'background:#eaf6ed;border-color:#c8e7d1;color:#1d5f35;' : 'background:#fff3f3;border-color:#efcaca;color:#7d2e2e;';
-        html += `<td><button type="button" class="pill rbac-cell-btn ${canManage ? '' : 'readonly-dither'}" ${canManage ? '' : 'disabled aria-disabled="true" title="Read-only access. You cannot change RBAC."'} style="${style}" data-role-code="${escapeHtml(role.roleCode)}" data-permission-code="${escapeHtml(permission.permissionCode)}" data-next-allowed="${nextAllowed ? 'true' : 'false'}">${label}</button></td>`;
+        const canManageRole = canManageTargetRole(role.roleCode);
+        const disabledReason = !canManage
+          ? 'Read-only access. You cannot change RBAC.'
+          : 'You cannot modify peer or higher roles.';
+        html += `<td><button type="button" class="pill rbac-cell-btn ${(canManageRole ? '' : 'readonly-dither')}" ${canManageRole ? '' : `disabled aria-disabled="true" title="${escapeHtml(disabledReason)}"`} style="${style}" data-role-code="${escapeHtml(role.roleCode)}" data-permission-code="${escapeHtml(permission.permissionCode)}" data-next-allowed="${nextAllowed ? 'true' : 'false'}">${label}</button></td>`;
       });
       html += '</tr>';
     });
@@ -241,7 +288,7 @@
   async function loadMatrix() {
     setStatus('Loading role matrix...');
     const token = window.GGShell.getSessionToken();
-    const out = await window.GGShell.getJson(window.GGShell.api('/security/rbac/matrix?token=' + encodeURIComponent(token)));
+    const out = await window.GGShell.getJson(window.GGShell.api('/security/rbac/software/matrix?token=' + encodeURIComponent(token)));
     if (!out.ok) {
       wrap.innerHTML = '';
       snapshot = null;
@@ -271,6 +318,7 @@
     const roleCode = String(bulkRoleSelect.value || '').trim();
     const moduleCode = String(moduleSelect.value || '').trim().toUpperCase();
     if (!roleCode) return setStatus('Select a role for bulk action.', true);
+    if (!canManageTargetRole(roleCode)) return setStatus('Not allowed to modify peer or higher roles.', true);
     if (!moduleCode) return setStatus('Select a module to allow all permissions.', true);
 
     const rows = permissionList().filter((row) => String(row.moduleCode || '').trim().toUpperCase() === moduleCode);
@@ -279,7 +327,7 @@
     busy = true;
     setStatus(`Allowing ${rows.length} permissions for ${roleCode} in ${moduleCode}...`);
     for (const row of rows) {
-      const out = await window.GGShell.putJson(window.GGShell.api('/security/rbac/role-permission'), {
+      const out = await window.GGShell.putJson(window.GGShell.api('/security/rbac/software/role-permission'), {
         token: window.GGShell.getSessionToken(),
         roleCode,
         permissionCode: row.permissionCode,
@@ -302,11 +350,12 @@
     const roleCode = String(bulkRoleSelect.value || '').trim();
     const moduleCode = String(moduleSelect.value || '').trim().toUpperCase();
     if (!roleCode) return setStatus('Select a role for bulk action.', true);
+    if (!canManageTargetRole(roleCode)) return setStatus('Not allowed to modify peer or higher roles.', true);
     if (!moduleCode) return setStatus('Select a module to reset to defaults.', true);
 
     busy = true;
     setStatus(`Resetting overrides for ${roleCode} in ${moduleCode}...`);
-    const out = await window.GGShell.putJson(window.GGShell.api('/security/rbac/role-permission/reset'), {
+    const out = await window.GGShell.putJson(window.GGShell.api('/security/rbac/software/role-permission/reset'), {
       token: window.GGShell.getSessionToken(),
       roleCode,
       moduleCode
@@ -322,6 +371,11 @@
 
   (async () => {
     await window.GGShell.boot();
+    const role = String(window.GGShell.getRoleCode() || '').trim().toUpperCase();
+    if (role && role !== 'COMPANY_CEO' && role !== 'COMPANY_ASSOCIATE') {
+      window.location.href = './rbac_matrix_institution.html';
+      return;
+    }
     await loadMatrix();
   })();
 })();

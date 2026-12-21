@@ -1,4 +1,6 @@
 import { db } from '../db.js';
+import { canCreateInitialSetup, type InitialSetup } from './institution-setup.js';
+import { createInitialSetup, readSetupChecks, type SetupChecks } from '../repositories/institution-setup.js';
 import { assertTenantPermission, hasAnyPermission, resolveTenantAccessFromToken } from './tenant-access-service.js';
 import path from 'node:path';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -390,7 +392,9 @@ export async function listInstitutions(input: {
   | {
     ok: true;
     canManage: boolean;
+    canCreateInitialSetup: boolean;
     institutions: Array<{
+      setupChecks?: SetupChecks;
       institutionId: string;
       code: string;
       name: string;
@@ -502,12 +506,16 @@ export async function listInstitutions(input: {
     params
   );
 
+  const canSetup = canCreateInitialSetup(auth.access);
+  const checks = canSetup ? await readSetupChecks(db, rows.rows.map((row: {institution_id: string}) => row.institution_id)) : null;
   return {
     ok: true,
+    canCreateInitialSetup: canSetup,
     canManage:
       auth.access.isCompanyRole &&
       hasAnyPermission(auth.access.permissions, ['institution.manage', 'access_control.manage']),
     institutions: rows.rows.map((row: any) => ({
+      setupChecks: checks?.get(row.institution_id),
       institutionId: String(row.institution_id),
       code: String(row.code || ''),
       name: String(row.name || ''),
@@ -538,6 +546,7 @@ export async function listInstitutions(input: {
 }
 
 export async function upsertInstitution(input: {
+  initialSetup?: InitialSetup;
   token: string;
   institutionId?: string;
   code: string;
@@ -569,6 +578,9 @@ export async function upsertInstitution(input: {
   if (!auth.ok) return auth;
   if (!canUseInstitutionProfile(auth.access)) return { ok: false, error: 'Not allowed to manage institution profile' };
   const access = auth.access;
+  if (input.initialSetup && (input.institutionId || !canCreateInitialSetup(access))) {
+    return { ok: false, error: 'Not allowed to provision a campus and year for this institution' };
+  }
 
   const code = cleanCode(input.code);
   const name = cleanText(input.name);
@@ -695,8 +707,8 @@ export async function upsertInstitution(input: {
     await client.query('BEGIN');
     const insertResult = await client.query(
       `INSERT INTO institutions
-        (code, name, title, short_title, legal_name, tagline, logo_url, favicon_url, primary_color, secondary_color, accent_color, theme_json, pdf_watermark_text, default_language, timezone, currency_code, otp_login_enabled, is_active, created_at, updated_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb, $13, $14, $15, $16, $17, $18, NOW(), NOW())
+        (code, name, title, short_title, legal_name, tagline, logo_url, favicon_url, primary_color, secondary_color, accent_color, theme_json, pdf_watermark_text, default_language, timezone, currency_code, otp_login_enabled, is_active, created_at, updated_at, launch_state)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb, $13, $14, $15, $16, $17, $18, NOW(), NOW(), 'DRAFT')
        RETURNING id::text AS institution_id`,
       [
         code,
@@ -721,11 +733,16 @@ export async function upsertInstitution(input: {
     );
     const institutionId = String((insertResult.rows[0] as any).institution_id);
     await syncEnabledBoards(client, institutionId);
+    if (input.initialSetup) await createInitialSetup(client, institutionId, access, input.initialSetup);
     await client.query('COMMIT');
     return { ok: true, institutionId };
   } catch (error) {
     await client.query('ROLLBACK');
-    return { ok: false, error: error instanceof Error ? error.message : 'Failed to save institution' };
+    if ((error as {code?: string}).code === '23505') {
+      return { ok: false, error: 'This code already exists. Check the institution list before retrying.' };
+    }
+    console.error('institution_create_failed', {code: (error as {code?: string}).code});
+    return { ok: false, error: 'Institution setup failed. No changes were saved.' };
   } finally {
     client.release();
   }
@@ -1396,13 +1413,18 @@ export async function setCampusActive(input: {
     : auth.access.tenantId;
   if (!institutionId) return { ok: false, error: 'institutionId is required' };
 
-  const result = await db.query(
-    `UPDATE campuses
+  try {
+    const result = await db.query(
+      `UPDATE campuses
      SET is_active = $3, updated_at = NOW()
      WHERE id = $1::uuid
        AND institution_id = $2::uuid`,
     [input.campusId, institutionId, Boolean(input.isActive)]
   );
-  if (!result.rowCount) return { ok: false, error: 'Campus not found' };
-  return { ok: true };
+    if (!result.rowCount) return { ok: false, error: 'Campus not found' };
+    return { ok: true };
+  } catch (error) {
+    if ((error as {code?:string}).code==='GG001') return {ok:false,error:'Renew or increase campus capacity before activation.'};
+    throw error;
+  }
 }

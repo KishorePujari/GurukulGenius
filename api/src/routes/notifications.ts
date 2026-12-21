@@ -1,8 +1,11 @@
 import { Router } from 'express';
+import {inboxSignals,startInboxSignals} from '../services/inbox-events.js';
 import { z } from 'zod';
 import { sendBadRequest, sendZodValidationError } from '../utils/http-errors.js';
 import { statusFromAccessError } from './_status.js';
 import {
+  getCommunicationInboxSummary,
+  inboxSubscription,
   getCommunicationThreadMessages,
   getNotificationCatalog,
   listCommunicationInbox,
@@ -12,6 +15,7 @@ import {
   listSoftwareNotificationPolicies,
   markCommunicationThreadRead,
   registerNotificationDeviceToken,
+  unregisterDevice,
   runReminderRulesNow,
   sendCommunicationMessage,
   sendSosAlert,
@@ -39,8 +43,37 @@ import { runCommunicationScenarios } from '../services/notification-scenarios-se
 import { verifyWebhookSignature } from '../utils/webhook-signature.js';
 import { env } from '../config.js';
 import { requireModuleAccess } from './_authz.js';
+import { communicationActions } from '../services/feature-policy.js';
 
 export const notificationsRouter = Router();
+
+notificationsRouter.get('/inbox/events',async(req,res)=>{
+  const token=req.get('authorization')?.match(/^Bearer (.+)$/i)?.[1];
+  if (!token) return res.sendStatus(401);
+  try {
+    const scope=await inboxSubscription(token);
+    if (!scope) return res.sendStatus(403);
+    if (res.destroyed) return;
+    startInboxSignals();
+    res.set({'Content-Type':'text/event-stream','Cache-Control':'no-store, no-transform','X-Accel-Buffering':'no'});
+    const send=(data:string)=>{
+      if (!res.destroyed && !res.writableEnded && !res.write(data)) res.end();
+    };
+    const unsubscribe=inboxSignals.subscribe(scope.institutionId,scope.profileId,()=>send('data: changed\n\n'));
+    const heartbeat=setInterval(()=>send(': heartbeat\n\n'),15000);
+    // Bound stale authorizations and re-resolve regional placement on reconnect.
+    const expiry=setTimeout(()=>res.end(),240000);
+    res.once('close',()=>{
+      clearInterval(heartbeat);
+      clearTimeout(expiry);
+      unsubscribe();
+    });
+    send('data: ready\n\n');
+  } catch {
+    if (!res.headersSent) res.sendStatus(503);
+    else res.end();
+  }
+});
 
 notificationsRouter.get('/', (_req, res) => {
   res.json({ ok: true, module: 'notifications', message: 'ready' });
@@ -49,15 +82,22 @@ notificationsRouter.get('/', (_req, res) => {
 notificationsRouter.get('/status', async (req, res) => {
   const gate = await requireModuleAccess(req, res, {
     moduleName: 'notifications',
-    viewAnyOf: ['notifications.view', 'notifications.manage', 'access_control.manage'],
-    manageAnyOf: ['notifications.manage', 'access_control.manage']
+    viewAnyOf: ['communication.view', 'communication.send', 'notifications.view', 'notifications.manage'],
+    manageAnyOf: ['notifications.manage']
   });
   if (!gate) return;
+  const actions = communicationActions(gate.access.permissions, gate.access.disabledFeatures);
+  if (!actions.inbox) return res.status(403).json({ ok: false, error: 'Not allowed to view communication inbox' });
   return res.json({
     ok: true,
     module: 'notifications',
     message: 'ready',
-    canManage: gate.canManage
+    canManage: gate.canManage,
+    canSend: actions.compose,
+    canSendSos: actions.sos,
+    canManageReminders: actions.reminders,
+    messageTypes: ['ANNOUNCEMENT','HOMEWORK','CIRCULAR','DIRECT','SYSTEM','TEXT'].filter(actions.message),
+    reminderTypes: ['ATTENDANCE_REMINDER','ATTENDANCE_OVERDUE','PICKUP_REMINDER','CUSTOM'].filter(actions.reminder)
   });
 });
 
@@ -181,6 +221,15 @@ notificationsRouter.get('/inbox', async (req, res) => {
   return res.json(out);
 });
 
+notificationsRouter.get('/inbox/summary', async (req, res) => {
+  const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
+  if (!token) return sendBadRequest(res, 'Token is required', 'token');
+
+  const out = await getCommunicationInboxSummary({ token });
+  if (!out.ok) return res.status(statusFromAccessError(out.error, 401)).json(out);
+  return res.json(out);
+});
+
 const threadMessagesQuerySchema = z.object({
   threadId: z.string().uuid(),
   page: z.coerce.number().int().min(1).optional(),
@@ -246,6 +295,15 @@ const deviceTokenSchema = z.object({
   deviceToken: z.string().min(20).max(4000),
   appVersion: z.string().max(80).optional(),
   deviceMetaJson: z.record(z.any()).optional()
+});
+
+notificationsRouter.post('/device-token/remove',async(req,res)=>{
+  const input=deviceTokenSchema.pick({token:true,deviceToken:true}).safeParse(req.body);
+  if (!input.success) return sendZodValidationError(res,input.error,'body');
+  try {
+    const out=await unregisterDevice(input.data.token,input.data.deviceToken);
+    return res.status(out.ok?200:401).json(out);
+  } catch {return res.status(503).json({ok:false,error:'Device removal unavailable'});}
 });
 
 notificationsRouter.put('/device-token', async (req, res) => {
@@ -341,7 +399,7 @@ const sendSchema = z.object({
   variablesJson: z.record(z.any()).optional(),
   deepLink: z.string().max(500).optional(),
   priority: z.enum(['LOW', 'NORMAL', 'HIGH', 'URGENT']).optional(),
-  channels: z.array(z.enum(['IN_APP', 'PUSH', 'SMS', 'EMAIL', 'WHATSAPP', 'IVR'])).max(10).optional(),
+  channels: z.array(z.enum(['IN_APP', 'PUSH', 'SMS', 'EMAIL', 'IVR'])).max(10).optional(),
   recipientProfileIds: z.array(z.string().uuid()).max(5000).optional(),
   recipientRoleCodes: z.array(z.string().min(2).max(80)).max(100).optional(),
   scheduledAt: z.string().optional(),
@@ -372,7 +430,7 @@ const broadcastSchema = z.object({
   variablesJson: z.record(z.any()).optional(),
   deepLink: z.string().max(500).optional(),
   priority: z.enum(['LOW', 'NORMAL', 'HIGH', 'URGENT']).optional(),
-  channels: z.array(z.enum(['IN_APP', 'PUSH', 'SMS', 'EMAIL', 'WHATSAPP', 'IVR'])).max(10).optional(),
+  channels: z.array(z.enum(['IN_APP', 'PUSH', 'SMS', 'EMAIL', 'IVR'])).max(10).optional(),
   scheduleAt: z.string().optional(),
   recurrenceRule: z.string().max(200).optional(),
   requiresAck: z.boolean().optional(),
@@ -417,7 +475,7 @@ const templateUpsertSchema = z.object({
   moduleCode: z.string().max(80).optional(),
   eventCode: z.string().max(80).optional(),
   languageCode: z.string().max(12).optional(),
-  channelType: z.enum(['IN_APP', 'PUSH', 'SMS', 'EMAIL', 'WHATSAPP', 'IVR']),
+  channelType: z.enum(['IN_APP', 'PUSH', 'SMS', 'EMAIL', 'IVR']),
   subjectTemplate: z.string().max(500).optional(),
   bodyTemplate: z.string().min(1).max(10000),
   variablesJson: z.array(z.any()).max(300).optional(),
@@ -461,7 +519,7 @@ const templatePreviewSchema = z.object({
   templateId: z.string().uuid().optional(),
   templateCode: z.string().min(2).max(100).optional(),
   languageCode: z.string().max(12).optional(),
-  channelType: z.enum(['IN_APP', 'PUSH', 'SMS', 'EMAIL', 'WHATSAPP', 'IVR']),
+  channelType: z.enum(['IN_APP', 'PUSH', 'SMS', 'EMAIL', 'IVR']),
   variablesJson: z.record(z.any()).optional()
 });
 
@@ -478,7 +536,7 @@ const recipientPreferencesSchema = z.object({
   institutionId: z.string().uuid().optional(),
   profileId: z.string().uuid(),
   preferences: z.array(z.object({
-    channelType: z.enum(['IN_APP', 'PUSH', 'SMS', 'EMAIL', 'WHATSAPP', 'IVR']),
+    channelType: z.enum(['IN_APP', 'PUSH', 'SMS', 'EMAIL', 'IVR']),
     notificationCode: z.string().max(80).optional(),
     isOptedIn: z.boolean(),
     preferredOrder: z.coerce.number().int().min(1).max(200).optional(),

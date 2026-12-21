@@ -72,6 +72,30 @@
           '<p id="sectionAssignStatus" class="msg"></p>',
         saveBtnId: 'saveSectionAssignBtn',
         closeBtnId: 'closeSectionAssignBtn'
+      }) +
+      window.GGShell.templates.adminModal({
+        id: 'sectionPolicyModal',
+        titleId: 'sectionPolicyTitle',
+        title: 'Section Attendance Policy',
+        bodyHtml:
+          '<input id="sectionPolicySectionIdInput" type="hidden" />' +
+          '<div class="form-section"><div class="form-section-title">Policy Mapping</div>' +
+            '<p id="sectionPolicySummary" class="context-meta"></p>' +
+            '<div class="admin-form-grid">' +
+              '<label>Attendance Policy<select id="sectionPolicyPolicyInput"></select></label>' +
+              '<label>Effective From<input id="sectionPolicyEffectiveFromInput" type="date" /></label>' +
+              '<label>Active<select id="sectionPolicyActiveInput"><option value="true">true</option><option value="false">false</option></select></label>' +
+            '</div>' +
+            '<div class="table-wrap" style="margin-top:12px;">' +
+              '<table class="entity-table">' +
+                '<thead><tr><th>Effective From</th><th>Policy</th><th>Mode</th><th>Active</th></tr></thead>' +
+                '<tbody id="sectionPolicyHistoryBody"><tr><td colspan="4">No history.</td></tr></tbody>' +
+              '</table>' +
+            '</div>' +
+          '</div>' +
+          '<p id="sectionPolicyStatus" class="msg"></p>',
+        saveBtnId: 'saveSectionPolicyBtn',
+        closeBtnId: 'closeSectionPolicyBtn'
       })
   });
 
@@ -129,6 +153,16 @@
   const sectionAssignValidFromInput = document.getElementById('sectionAssignValidFromInput');
   const sectionAssignValidToInput = document.getElementById('sectionAssignValidToInput');
   const sectionAssignRemarksInput = document.getElementById('sectionAssignRemarksInput');
+  const policyModal = document.getElementById('sectionPolicyModal');
+  const policyModalStatus = document.getElementById('sectionPolicyStatus');
+  const policyModalSaveBtn = document.getElementById('saveSectionPolicyBtn');
+  const policyModalCloseBtn = document.getElementById('closeSectionPolicyBtn');
+  const sectionPolicySectionIdInput = document.getElementById('sectionPolicySectionIdInput');
+  const sectionPolicySummary = document.getElementById('sectionPolicySummary');
+  const sectionPolicyPolicyInput = document.getElementById('sectionPolicyPolicyInput');
+  const sectionPolicyEffectiveFromInput = document.getElementById('sectionPolicyEffectiveFromInput');
+  const sectionPolicyActiveInput = document.getElementById('sectionPolicyActiveInput');
+  const sectionPolicyHistoryBody = document.getElementById('sectionPolicyHistoryBody');
 
   let page = 1;
   let pageSize = 10;
@@ -139,6 +173,7 @@
   let courses = [];
   let rows = [];
   let teacherRows = [];
+  let policyRows = [];
   let canManage = false;
   let viewMode = 'table';
   let preferredResponsiveMode = '';
@@ -171,6 +206,12 @@
     if (!assignModalStatus) return;
     assignModalStatus.textContent = String(text || '');
     assignModalStatus.style.color = isError ? '#b42318' : '';
+  }
+
+  function setPolicyModalStatus(text, isError) {
+    if (!policyModalStatus) return;
+    policyModalStatus.textContent = String(text || '');
+    policyModalStatus.style.color = isError ? '#b42318' : '';
   }
 
   function selectedInstitutionId() {
@@ -322,6 +363,9 @@
       const assignBtn = canManage
         ? `<button type="button" class="pill responsive-card-btn section-assign-btn" data-section-id="${escapeHtml(row.sectionId)}">Assign Staff</button>`
         : '<button type="button" class="pill responsive-card-btn readonly-dither" disabled aria-disabled="true">Assign Staff</button>';
+      const policyBtn = canManage
+        ? `<button type="button" class="pill responsive-card-btn section-policy-btn" data-section-id="${escapeHtml(row.sectionId)}">Map Policy</button>`
+        : '<button type="button" class="pill responsive-card-btn readonly-dither" disabled aria-disabled="true">Map Policy</button>';
       return (
         '<article class="responsive-card-item">' +
           `<div class="responsive-card-head"><h4>${escapeHtml(courseLabel || '-')}</h4><span class="pill">${row.isActive ? 'Active' : 'Inactive'}</span></div>` +
@@ -330,7 +374,7 @@
             `<span>Class Teacher: ${escapeHtml(classTeacher)}</span>` +
             `<span>Coordinator: ${escapeHtml(coordinator)}</span>` +
           '</div>' +
-          `<div class="responsive-card-actions">${editBtn}${assignBtn}</div>` +
+          `<div class="responsive-card-actions">${editBtn}${assignBtn}${policyBtn}</div>` +
         '</article>'
       );
     }).join('');
@@ -352,13 +396,16 @@
       const assignAction = canManage
         ? `<button type="button" class="pill section-assign-btn" data-section-id="${escapeHtml(row.sectionId)}">Assign</button>`
         : '<button type="button" class="pill readonly-dither" disabled aria-disabled="true">Assign</button>';
+      const policyAction = canManage
+        ? `<button type="button" class="pill section-policy-btn" data-section-id="${escapeHtml(row.sectionId)}">Policy</button>`
+        : '<button type="button" class="pill readonly-dither" disabled aria-disabled="true">Policy</button>';
       tr.innerHTML =
         `<td>${escapeHtml(courseLabel || '-')}</td>` +
         `<td>${escapeHtml(row.sectionName || '-')}</td>` +
         `<td>${escapeHtml(row.classTeacherName || '-')}</td>` +
         `<td>${escapeHtml(row.classCoordinatorName || '-')}</td>` +
         `<td>${row.isActive ? 'true' : 'false'}</td>` +
-        `<td>${editAction} ${assignAction}</td>`;
+        `<td>${editAction} ${assignAction} ${policyAction}</td>`;
       tableBody.appendChild(tr);
     });
   }
@@ -474,6 +521,92 @@
     assignModal.classList.add('hidden');
     sectionAssignIdInput.value = '';
     setAssignModalStatus('', false);
+  }
+
+  function closePolicyModal() {
+    policyModal.classList.add('hidden');
+    sectionPolicySectionIdInput.value = '';
+    setPolicyModalStatus('', false);
+  }
+
+  function renderPolicySelect(selectedPolicyId) {
+    const options = ['<option value="">No override (use course/default)</option>'];
+    policyRows.forEach((row) => {
+      options.push(`<option value="${escapeHtml(row.policyId)}">${escapeHtml(row.policyName)}</option>`);
+    });
+    sectionPolicyPolicyInput.innerHTML = options.join('');
+    if (selectedPolicyId) sectionPolicyPolicyInput.value = String(selectedPolicyId);
+  }
+
+  function renderPolicyHistory(historyRows) {
+    const rowsLocal = Array.isArray(historyRows) ? historyRows : [];
+    if (!rowsLocal.length) {
+      sectionPolicyHistoryBody.innerHTML = '<tr><td colspan="4">No history.</td></tr>';
+      return;
+    }
+    sectionPolicyHistoryBody.innerHTML = rowsLocal.map((row) =>
+      '<tr>' +
+      `<td>${escapeHtml(row.effectiveFrom || '-')}</td>` +
+      `<td>${escapeHtml(row.policyName || '-')}</td>` +
+      `<td>${escapeHtml(row.attendanceMode || '-')}</td>` +
+      `<td>${row.isActive ? 'true' : 'false'}</td>` +
+      '</tr>'
+    ).join('');
+  }
+
+  async function openPolicyModal(sectionId) {
+    const row = findRowBySectionId(sectionId);
+    if (!row) return;
+    sectionPolicySectionIdInput.value = String(row.sectionId || '');
+    sectionPolicySummary.textContent = `${row.courseCode || ''} ${row.courseName || ''} • Section ${row.sectionName || ''} • ${row.academicYearName || ''}`.trim();
+    sectionPolicyEffectiveFromInput.value = new Date().toISOString().slice(0, 10);
+    sectionPolicyActiveInput.value = 'true';
+    setPolicyModalStatus('Loading policy mappings...');
+    policyModal.classList.remove('hidden');
+
+    const tk = token();
+    const institutionId = selectedInstitutionId();
+    const out = await window.GGShell.getJson(window.GGShell.api('/academics/section-attendance-policy-mappings?' + buildQuery({
+      token: tk,
+      institutionId,
+      sectionId
+    })));
+    if (!out || out.ok === false) {
+      setPolicyModalStatus((out && out.error) || 'Failed to load mappings', true);
+      return;
+    }
+    policyRows = Array.isArray(out.policyRows) ? out.policyRows : [];
+    renderPolicySelect(out.selectedPolicyId || '');
+    renderPolicyHistory(out.historyRows || []);
+    if (out.effectiveFrom) sectionPolicyEffectiveFromInput.value = String(out.effectiveFrom);
+    setPolicyModalStatus('Loaded.');
+  }
+
+  async function saveSectionPolicyMapping() {
+    const tk = token();
+    const institutionId = selectedInstitutionId();
+    const sectionId = String(sectionPolicySectionIdInput.value || '').trim();
+    const policyId = String(sectionPolicyPolicyInput.value || '').trim();
+    const effectiveFrom = String(sectionPolicyEffectiveFromInput.value || '').trim();
+    const isActive = String(sectionPolicyActiveInput.value || '').trim() !== 'false';
+
+    if (!sectionId) return setPolicyModalStatus('Section context is missing', true);
+    if (!effectiveFrom) return setPolicyModalStatus('Effective From is required', true);
+    if (!canManage) return setPolicyModalStatus('You do not have permission to modify policy mappings', true);
+
+    setPolicyModalStatus('Saving policy mapping...');
+    const out = await window.GGShell.postJson(window.GGShell.api('/academics/section-attendance-policy-mappings/upsert'), {
+      token: tk,
+      institutionId,
+      sectionId,
+      policyId: policyId || null,
+      effectiveFrom,
+      isActive
+    });
+    if (!out || out.ok === false) return setPolicyModalStatus((out && out.error) || 'Failed to save mapping', true);
+
+    setPolicyModalStatus('Saved successfully.');
+    await openPolicyModal(sectionId);
   }
 
   async function saveAssignments() {
@@ -633,6 +766,12 @@
       if (assignBtn) {
         const sectionId = String(assignBtn.getAttribute('data-section-id') || '').trim();
         if (sectionId) openAssignModal(sectionId);
+        return;
+      }
+      const policyBtn = target.closest('.section-policy-btn');
+      if (policyBtn) {
+        const sectionId = String(policyBtn.getAttribute('data-section-id') || '').trim();
+        if (sectionId) openPolicyModal(sectionId);
       }
     });
 
@@ -650,6 +789,12 @@
       if (assignBtn) {
         const sectionId = String(assignBtn.getAttribute('data-section-id') || '').trim();
         if (sectionId) openAssignModal(sectionId);
+        return;
+      }
+      const policyBtn = target.closest('.section-policy-btn');
+      if (policyBtn) {
+        const sectionId = String(policyBtn.getAttribute('data-section-id') || '').trim();
+        if (sectionId) openPolicyModal(sectionId);
       }
     });
   }
@@ -743,6 +888,12 @@
     assignModalCloseBtn.addEventListener('click', closeAssignModal);
     assignModal.addEventListener('click', (event) => {
       if (event.target === assignModal) closeAssignModal();
+    });
+
+    policyModalSaveBtn.addEventListener('click', saveSectionPolicyMapping);
+    policyModalCloseBtn.addEventListener('click', closePolicyModal);
+    policyModal.addEventListener('click', (event) => {
+      if (event.target === policyModal) closePolicyModal();
     });
 
     window.addEventListener('resize', applyResponsiveViewMode);

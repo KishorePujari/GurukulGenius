@@ -1,3 +1,4 @@
+import { requestedScope } from './tenant-access-service.js';
 import { db } from '../db.js';
 import { hasAnyPermission, resolveTenantAccessFromToken, type TenantAccessProfile } from './tenant-access-service.js';
 import { sendCommunicationMessage } from './notifications-service.js';
@@ -7,12 +8,12 @@ type CircularType = 'INFORMATION' | 'ACKNOWLEDGEMENT' | 'CONSENT' | 'POLL' | 'RE
 type PriorityLevel = 'LOW' | 'NORMAL' | 'HIGH' | 'URGENT';
 type ResponseMode = 'NONE' | 'ACKNOWLEDGE' | 'YES_NO' | 'SINGLE_SELECT' | 'MULTI_SELECT' | 'FREE_TEXT' | 'QUANTITY' | 'CONSENT';
 
-const VIEW_ANY = ['circular.view', 'circular.manage', 'access_control.manage'];
-const MANAGE_ANY = ['circular.manage', 'access_control.manage'];
-const ANALYTICS_ANY = ['circular.manage', 'access_control.manage'];
-const ACK_ANY = ['circular.view', 'circular.manage', 'access_control.manage'];
-const RESPONSE_ANY = ['circular.view', 'circular.manage', 'access_control.manage'];
-const REMIND_ANY = ['circular.manage', 'access_control.manage'];
+const VIEW_ANY = ['circular.view', 'circular.manage'];
+const MANAGE_ANY = ['circular.manage'];
+const ANALYTICS_ANY = ['circular.manage'];
+const ACK_ANY = ['circular.view', 'circular.manage'];
+const RESPONSE_ANY = ['circular.view', 'circular.manage'];
+const REMIND_ANY = ['circular.manage'];
 
 function cleanText(value: unknown): string {
   return String(value || '').trim();
@@ -123,7 +124,7 @@ async function resolveLinkedStudentIds(input: { accountId: string; institutionId
       AND s.soft_deleted = FALSE
      LEFT JOIN student_parents sp
        ON sp.student_id = s.id
-      AND sp.mobile_number = a.mobile
+      AND (sp.mobile_number = a.mobile OR sp.mobile_lookup = contact_index(a.mobile))
      WHERE a.id = $1::uuid
        AND (s.student_mobile = a.mobile OR sp.id IS NOT NULL)`,
     [cleanText(input.accountId), cleanText(input.institutionId)]
@@ -173,7 +174,7 @@ export async function listCircularLookups(input: {
     }
   | { ok: false; error: string }
 > {
-  const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
+  const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token), ...requestedScope(input) });
   if (!resolved.ok) return resolved;
   if (!canView(resolved.access)) return { ok: false, error: 'Not allowed to view circulars' };
 
@@ -248,7 +249,7 @@ export async function listCirculars(input: {
     }
   | { ok: false; error: string }
 > {
-  const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
+  const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token), ...requestedScope(input) });
   if (!resolved.ok) return resolved;
   const activeRoleCode = normalizeRoleCode(resolved.access.roleCode);
   const isParentOrStudent = activeRoleCode === 'PARENT' || activeRoleCode === 'STUDENT';
@@ -338,7 +339,7 @@ export async function listCirculars(input: {
     params.push(
       activeRoleCode,
       cleanText(resolved.access.profileId),
-      wardStudentIds.length ? wardStudentIds : [''],
+      selectedStudentId ? [selectedStudentId] : wardStudentIds.length ? wardStudentIds : [''],
       cleanText(resolved.access.accountId)
     );
     idx += 4;
@@ -561,7 +562,7 @@ export async function upsertCircular(input: {
   targetProfileIds?: string[];
   status?: string;
 }): Promise<{ ok: true; circularId: string; status: CircularStatus } | { ok: false; error: string }> {
-  const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
+  const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token), ...requestedScope(input) });
   if (!resolved.ok) return resolved;
   if (!canManage(resolved.access)) return { ok: false, error: 'Not allowed to manage circulars' };
 
@@ -748,7 +749,7 @@ export async function publishCircular(input: {
   institutionId?: string;
   circularId: string;
 }): Promise<{ ok: true; circularId: string; status: string; notification?: string } | { ok: false; error: string }> {
-  const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
+  const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token), ...requestedScope(input) });
   if (!resolved.ok) return resolved;
   if (!canManage(resolved.access)) return { ok: false, error: 'Not allowed to publish circulars' };
 
@@ -797,7 +798,7 @@ export async function publishCircular(input: {
     messageType: 'CIRCULAR',
     priority: 'NORMAL',
     notificationCode: 'CIRCULAR_PUBLISHED'
-  });
+  }, 'publication');
 
   return {
     ok: true,
@@ -813,7 +814,7 @@ export async function getCircularDetail(input: {
   studentId?: string;
   circularId: string;
 }): Promise<{ ok: true; row: Record<string, unknown> } | { ok: false; error: string }> {
-  const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
+  const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token), ...requestedScope(input) });
   if (!resolved.ok) return resolved;
   if (!canView(resolved.access)) return { ok: false, error: 'Not allowed to view circulars' };
 
@@ -945,7 +946,7 @@ export async function acknowledgeCircular(input: {
   circularId: string;
   remarks?: string;
 }): Promise<{ ok: true; ackId: string; ackedAt: string } | { ok: false; error: string }> {
-  const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
+  const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token), ...requestedScope(input) });
   if (!resolved.ok) return resolved;
   if (!canAcknowledge(resolved.access)) return { ok: false, error: 'Not allowed to acknowledge circulars' };
 
@@ -1010,7 +1011,7 @@ export async function submitCircularResponse(input: {
   consentValue?: boolean;
   multiSelectOptionIds?: string[];
 }): Promise<{ ok: true; responseId: string; submittedAt: string } | { ok: false; error: string }> {
-  const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
+  const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token), ...requestedScope(input) });
   if (!resolved.ok) return resolved;
   const activeRoleCode = normalizeRoleCode(resolved.access.roleCode);
   const allowScopedResponse = activeRoleCode === 'PARENT' || activeRoleCode === 'STUDENT';
@@ -1117,7 +1118,7 @@ export async function remindCircular(input: {
   circularId: string;
   targetProfileIds?: string[];
 }): Promise<{ ok: true; remindedCount: number } | { ok: false; error: string }> {
-  const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
+  const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token), ...requestedScope(input) });
   if (!resolved.ok) return resolved;
   if (!canRemind(resolved.access)) return { ok: false, error: 'Not allowed to send circular reminders' };
 
@@ -1166,7 +1167,7 @@ export async function remindCircular(input: {
     priority: 'HIGH',
     notificationCode: 'CIRCULAR_REMINDER',
     targetProfileIds: targetProfiles
-  });
+  }, 'publication');
 
   // Update last_reminder_at for compliance status
   for (const profileId of targetProfiles) {
@@ -1217,7 +1218,7 @@ export async function getCircularCompliance(input: {
     }
   | { ok: false; error: string }
 > {
-  const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
+  const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token), ...requestedScope(input) });
   if (!resolved.ok) return resolved;
   if (!canAnalytics(resolved.access)) return { ok: false, error: 'Not allowed to view circular compliance' };
 
@@ -1325,7 +1326,7 @@ export async function getCircularResponses(input: {
     }
   | { ok: false; error: string }
 > {
-  const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
+  const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token), ...requestedScope(input) });
   if (!resolved.ok) return resolved;
   if (!canAnalytics(resolved.access)) return { ok: false, error: 'Not allowed to view circular responses' };
 

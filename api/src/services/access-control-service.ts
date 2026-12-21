@@ -1,3 +1,4 @@
+import { featureEnabled } from './feature-policy.js';
 import { db } from '../db.js';
 import { resolveScopedInstitution, resolveTenantAccessFromToken } from './tenant-access-service.js';
 
@@ -187,7 +188,9 @@ function canManageInstitutionCapabilities(access: { roleCodes: string[]; isCompa
   return access.roleCodes.some((code) => COMPANY_ROLES.has(normalizeRoleCode(code)));
 }
 
-function canManageRbac(access: { roleCodes: string[]; isCompanyRole: boolean }): boolean {
+function canManageRbac(access: { roleCodes: string[]; isCompanyRole: boolean; permissions: string[] },
+  permission: 'rbac.manage' | 'functionality.override' = 'rbac.manage'): boolean {
+  if (!access.permissions.includes(permission)) return false;
   if (access.isCompanyRole) return true;
   return access.roleCodes.some((code) => INSTITUTION_ACCESS_ROLES.has(normalizeRoleCode(code)));
 }
@@ -196,7 +199,7 @@ async function resolveAccess(input: { token: string; targetInstitutionId?: strin
   const token = String(input.token || '').trim();
   if (!token) return { ok: false as const, error: 'Token is required' };
 
-  const out = await resolveTenantAccessFromToken({ token });
+  const out = await resolveTenantAccessFromToken({ token, targetInstitutionId: input.targetInstitutionId });
   if (!out.ok) return out;
   return out;
 }
@@ -342,7 +345,7 @@ async function fetchEffectiveCapabilityStates(institutionId: string): Promise<Ma
     const allowInstitutionOverride = row.allow_institution_override == null ? true : Boolean(row.allow_institution_override);
     const productEnabled = row.product_enabled == null ? true : Boolean(row.product_enabled);
     const institutionEnabled = row.institution_enabled == null ? null : Boolean(row.institution_enabled);
-    const effectiveEnabled = allowInstitutionOverride && institutionEnabled != null ? institutionEnabled : productEnabled;
+    const effectiveEnabled = featureEnabled(productEnabled, institutionEnabled, null, allowInstitutionOverride);
     out.set(featureCode, {
       capabilityId: String(row.capability_id || '').trim(),
       featureCode,
@@ -353,7 +356,7 @@ async function fetchEffectiveCapabilityStates(institutionId: string): Promise<Ma
       productEnabled,
       institutionEnabled,
       effectiveEnabled,
-      source: allowInstitutionOverride && institutionEnabled != null ? 'INSTITUTION' : 'PRODUCT'
+      source: productEnabled && allowInstitutionOverride && institutionEnabled != null ? 'INSTITUTION' : 'PRODUCT'
     });
   });
   return out;
@@ -542,9 +545,9 @@ export async function listCapabilities(input: {
 
   const capabilities: CapabilityView[] = (rowsResult.rows as CapabilityRow[]).map((row) => {
     const allowInstitutionOverride = row.allow_institution_override == null ? true : Boolean(row.allow_institution_override);
-    const productEnabled = Boolean(row.product_enabled);
+    const productEnabled = row.product_enabled ?? true;
     const institutionEnabled = row.institution_enabled == null ? null : Boolean(row.institution_enabled);
-    const effectiveEnabled = allowInstitutionOverride && institutionEnabled != null ? institutionEnabled : productEnabled;
+    const effectiveEnabled = featureEnabled(productEnabled, institutionEnabled, null, allowInstitutionOverride);
     return {
       featureCode: String(row.feature_code || '').trim(),
       featureName: String(row.feature_name || row.feature_code || '').trim(),
@@ -555,7 +558,7 @@ export async function listCapabilities(input: {
       productEnabled,
       institutionEnabled,
       effectiveEnabled,
-      source: allowInstitutionOverride && institutionEnabled != null ? ('INSTITUTION' as const) : ('PRODUCT' as const),
+      source: productEnabled && allowInstitutionOverride && institutionEnabled != null ? ('INSTITUTION' as const) : ('PRODUCT' as const),
       productConfig: (row.product_config || {}) as Record<string, unknown>,
       institutionConfig: (row.institution_config || {}) as Record<string, unknown>,
       relatedPermissionCodes: [] as string[]
@@ -865,6 +868,7 @@ export async function getRolePermissionMatrix(input: {
   if (!resolved.ok) return resolved;
 
   const access = resolved.access;
+  if (!canManageRbac(access)) return { ok: false, error: 'Not allowed to view RBAC' };
   const scoped = await resolveScopedInstitution({
     access,
     requestedInstitutionId: input.targetInstitutionId,
@@ -1045,7 +1049,7 @@ export async function getSoftwareRolePermissionMatrix(input: {
   const resolved = await resolveAccess({ token: input.token });
   if (!resolved.ok) return resolved;
   const access = resolved.access;
-  if (!access.isCompanyRole) return { ok: false, error: 'Not allowed to view software RBAC' };
+  if (!access.isCompanyRole || !canManageRbac(access)) return { ok: false, error: 'Not allowed to view software RBAC' };
 
   const [rolesResult, permissionsResult, globalResult] = await Promise.all([
     db.query(
@@ -1181,9 +1185,12 @@ export async function upsertSoftwareRolePermission(input: {
   await ensureSchema();
   const resolved = await resolveAccess({ token: input.token });
   if (!resolved.ok) return resolved;
-  if (!canManageSoftware(resolved.access)) return { ok: false, error: 'Not allowed to manage software RBAC' };
+  if (!resolved.access.isCompanyRole || !canManageRbac(resolved.access)) return { ok: false, error: 'Not allowed to manage software RBAC' };
 
   const roleCode = normalizeRoleCode(input.roleCode);
+  if (roleCode === 'COMPANY_CEO' && !input.isAllowed) {
+    return { ok: false, error: 'Company CEO always has all active software permissions.' };
+  }
   const permissionCode = normalizePermissionCode(input.permissionCode);
   if (!roleCode || !permissionCode) return { ok: false, error: 'roleCode and permissionCode are required' };
   if (!canActorManageTargetRole(resolved.access, roleCode)) {
@@ -1241,10 +1248,13 @@ export async function resetSoftwareRolePermissions(input: {
   await ensureSchema();
   const resolved = await resolveAccess({ token: input.token });
   if (!resolved.ok) return resolved;
-  if (!canManageSoftware(resolved.access)) return { ok: false, error: 'Not allowed to manage software RBAC' };
+  if (!resolved.access.isCompanyRole || !canManageRbac(resolved.access)) return { ok: false, error: 'Not allowed to manage software RBAC' };
 
   const roleCode = normalizeRoleCode(input.roleCode);
   const moduleCode = String(input.moduleCode || '').trim().toUpperCase();
+  if (roleCode === 'COMPANY_CEO') {
+    return { ok: false, error: 'Company CEO software permissions cannot be reset.' };
+  }
   if (!roleCode) return { ok: false, error: 'roleCode is required' };
   if (!canActorManageTargetRole(resolved.access, roleCode)) {
     return { ok: false, error: 'Not allowed to modify peer or higher roles' };
@@ -1459,7 +1469,7 @@ export async function searchInstitutionAccounts(input: {
     targetInstitutionId: input.targetInstitutionId
   });
   if (!resolved.ok) return resolved;
-  if (!canManageRbac(resolved.access)) return { ok: false, error: 'Not allowed to view account access' };
+  if (!canManageRbac(resolved.access, 'functionality.override')) return { ok: false, error: 'Not allowed to view account access' };
 
   const scoped = await resolveScopedInstitution({
     access: resolved.access,
@@ -1561,7 +1571,7 @@ export async function getAccountPermissionOverrides(input: {
     targetInstitutionId: input.targetInstitutionId
   });
   if (!resolved.ok) return resolved;
-  if (!canManageRbac(resolved.access)) return { ok: false, error: 'Not allowed to view account overrides' };
+  if (!canManageRbac(resolved.access, 'functionality.override')) return { ok: false, error: 'Not allowed to view account overrides' };
 
   const scoped = await resolveScopedInstitution({
     access: resolved.access,
@@ -1654,7 +1664,7 @@ export async function getAccountAccessPreview(input: {
     targetInstitutionId: input.targetInstitutionId
   });
   if (!resolved.ok) return resolved;
-  if (!canManageRbac(resolved.access)) return { ok: false, error: 'Not allowed to view account access preview' };
+  if (!canManageRbac(resolved.access, 'functionality.override')) return { ok: false, error: 'Not allowed to view account access preview' };
 
   const scoped = await resolveScopedInstitution({
     access: resolved.access,
@@ -1813,7 +1823,7 @@ export async function upsertAccountPermissionOverride(input: {
     targetInstitutionId: input.targetInstitutionId
   });
   if (!resolved.ok) return resolved;
-  if (!canManageRbac(resolved.access)) return { ok: false, error: 'Not allowed to manage account overrides' };
+  if (!canManageRbac(resolved.access, 'functionality.override')) return { ok: false, error: 'Not allowed to manage account overrides' };
 
   const scoped = await resolveScopedInstitution({
     access: resolved.access,

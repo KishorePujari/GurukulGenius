@@ -1,0 +1,92 @@
+import { timingSafeEqual } from 'node:crypto';
+import {pipeline} from 'node:stream/promises';
+import type { RequestHandler } from 'express';
+import { z } from 'zod';
+import { getAuthContext } from '../services/auth-service.js';
+import { placement } from '../repositories/routing.js';
+import { mode, profileScope, schoolFor, secret, targets, workerCode } from '../services/routing.js';
+
+function single(values: unknown[]) {
+  const present = values.filter(v => v !== undefined && v !== null && v !== '');
+  if (present.some(v => typeof v !== 'string') || new Set(present).size > 1) return null;
+  return String(present[0] || '');
+}
+
+export function createGateway(config = { mode, secret, workerCode, targets, placement, getAuthContext }): RequestHandler {
+  return async (req,res,next) => {
+    if (config.mode === 'local') return next();
+    const worker = config.mode === 'worker';
+    const fail = (status: number, error: string) => res.status(status).json({ok:false,error});
+    const health = /^\/v1\/(health|ready)\/?$/i.test(req.path);
+    if (health) return next();
+    const central = /^\/v1\/(auth|security|software-capabilities|routing|licenses|onboarding)(\/|$)/i.test(req.path)
+      || /^\/v1\/invitations\/activate\/?$/i.test(req.path)
+      || /^\/(v1\/api|api|v1)\/notifications\/callbacks\/delivery\/?$/i.test(req.path)
+      || /^\/uploads\//i.test(req.path);
+    if (central) return worker ? fail(404,'Central endpoint only') : next();
+    if (worker) {
+      const supplied = Buffer.from(req.get('x-gg-gateway') || '');
+      const expected = Buffer.from(config.secret);
+      if (!expected.length || supplied.length !== expected.length || !timingSafeEqual(supplied,expected)) {
+        return fail(403,'Gateway required');
+      }
+    } else if (req.get('x-gg-gateway')) return fail(503,'Gateway loop prevented');
+
+    const bearer = req.get('authorization')?.replace(/^Bearer\s+/i,'');
+    const token = single([bearer,req.query.token,req.body?.token]);
+    if (!token) return fail(401,'A single session token is required');
+    const school = single([req.query.institutionId,req.body?.institutionId,req.query.tenantId,req.body?.tenantId]);
+    if (school === null || (school && !z.string().uuid().safeParse(school).success)) return fail(400,'Invalid school context');
+    try {
+      const context = await config.getAuthContext({token});
+      if (!context.ok || !context.activeProfile) return fail(401,'Session expired');
+      if (context.requiresPasswordChange) return fail(403,'PASSWORD_CHANGE_REQUIRED');
+      const profile = context.activeProfile;
+      const institution = schoolFor(profile,school);
+      if (!institution) return fail(403,'Not authorized for institution');
+      if (worker && (req.get('x-gg-profile') !== profile.profileId || req.get('x-gg-school') !== institution)) {
+        return fail(409,'School context changed');
+      }
+      const route = await config.placement(institution);
+      if (!route?.enabled) return fail(503,'School unavailable');
+      if (worker && route.code !== config.workerCode) return fail(409,'School assignment changed');
+      if (worker || route.code === 'LOCAL') return profileScope.run(profile.profileId, next);
+      const origin = config.targets.get(route.code);
+      if (!origin) return fail(503,'School server unavailable');
+      const url = new URL(origin + req.originalUrl);
+      if (url.origin !== origin || url.pathname !== req.path || url.hash) return fail(400,'Invalid request path');
+      const headers: Record<string,string> = {
+        'x-gg-gateway': config.secret, 'x-gg-profile': profile.profileId, 'x-gg-school': institution,
+        'content-type': 'application/json', authorization: 'Bearer ' + token
+      };
+      const stream=req.method==='GET' && req.path==='/v1/notifications/inbox/events';
+      const disconnect=new AbortController();
+      if (stream) res.once('close',()=>disconnect.abort());
+      const response = await fetch(url, {
+        method:req.method, headers, redirect:'error', signal:stream
+          ? AbortSignal.any([disconnect.signal,AbortSignal.timeout(270000)]) : AbortSignal.timeout(30000),
+        body: ['GET','HEAD'].includes(req.method) ? undefined : JSON.stringify(req.body)
+      });
+      res.set('Cache-Control','no-store');
+      if (stream && response.ok && response.body && response.headers.get('content-type')?.startsWith('text/event-stream')) {
+        res.set({'Content-Type':'text/event-stream','X-Accel-Buffering':'no','Cache-Control':'no-store, no-transform'});
+        const reader=response.body.getReader();
+        await pipeline(async function*(){
+          while (true) {
+            const chunk=await reader.read();
+            if (chunk.done) return;
+            yield chunk.value;
+          }
+        },res);
+        return;
+      }
+      if (req.method === 'HEAD' || response.status === 204) return res.status(response.status).end();
+      if (!response.headers.get('content-type')?.includes('application/json')) return fail(502,'Invalid school server response');
+      return res.status(response.status).json(await response.json());
+    } catch (error) {
+      if (res.destroyed || res.headersSent) return res.end();
+      console.error('tenant_route_failed', {mode: config.mode, reason: error instanceof Error ? error.name : 'unknown'});
+      return fail(503,'School server unavailable');
+    }
+  };
+}

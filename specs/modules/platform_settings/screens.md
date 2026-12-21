@@ -23,3 +23,8 @@
 - UI integrated into shared navigation.
 - Access policy: `institution_config.html` is platform-only (company roles only).
 - Access policy: `rbac_matrix.html` is platform-only (company roles only).
+### Server Registry and Institution Routing
+
+Platform Settings > Server Routing. Register a deployment-approved server, edit its region
+or availability, select a school, inspect its current destination and confirm reassignment.
+Do not show infrastructure addresses. Reject stale changes and disabled destinations.

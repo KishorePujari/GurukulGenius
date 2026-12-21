@@ -1,0 +1,240 @@
+(async function(){
+  'use strict';
+  const shell=window.GGShell;
+  const $=id=>document.getElementById(id);
+  const esc=v=>String(v??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+  const money=v=>new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR'}).format(Number(v)/100);
+  const amount=v=>{
+    if (!/^\d+(\.\d{1,2})?$/.test(v)) throw new Error('Enter a positive amount with at most two decimal places.');
+    const [whole,frac='']=v.split('.');
+    return Number(whole)*100+Number(frac.padEnd(2,'0'));
+  };
+  const button=(op,label,primary=false)=>`<button type="button" class="pill${primary?' primary':''}" data-fee="${op}">${label}</button>`;
+  const opts=items=>items.map(x=>`<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('');
+  const input=(name,label,attrs='maxlength="80"')=>`<label>${label}<input name="${name}" required ${attrs}></label>`;
+  const value=input('amount','Amount (INR)','type="number" min="0.01" step="0.01"');
+  shell.mountPage({title:'Fees',activeNav:'fees_collections',contentHtml:`
+    <section class="schedule registry" id="feeRoot">
+      <article class="dash-card">
+        <div class="line"><h2>Fees</h2><div class="line" id="feeTools"></div></div>
+        <form id="feeFilters">
+          <div class="fields">
+            <label hidden>Institution<select id="feeSchool"></select></label>
+            <label hidden>Campus<select id="feeCampus"></select></label>
+            <label hidden>Year<select id="feeYear"></select></label>
+            <label>Search<input id="feeSearch" type="search" maxlength="80" placeholder="Student, admission or plan"></label>
+          </div>
+          <div class="line"><button class="pill">Load</button><span id="feePage"></span>
+            ${button('prev','Prev')}${button('next','Next')}</div>
+        </form>
+        <div role="status" id="feeStatus" class="status"></div>
+      </article>
+      <article class="dash-card records" id="feeList"></article>
+      <dialog id="enrollDialog" aria-labelledby="feeTitle"><form id="feeForm">
+        <h3 id="feeTitle"></h3><div id="feeFields"></div>
+        <div role="alert" class="status error" id="feeError"></div>
+        <div class="line">${button('close','Close')}<button class="pill primary" id="feeSave"></button></div>
+      </form></dialog>
+    </section>`});
+  const school=$('feeSchool'),campus=$('feeCampus'),year=$('feeYear'),dialog=$('enrollDialog'),form=$('feeForm');
+  const list=$('feeList'),tools=$('feeTools'),status=$('feeStatus'),fields=$('feeFields');
+  let page=1,q='',data,submit,busy=false,pending=false,students=[];
+  const text=field=>field.selectedOptions[0]?.text||'';
+  function fill(field,items,preferred) {
+    field.innerHTML=opts(items);
+    if (items.some(x=>x.id===preferred)) field.value=preferred;
+    field.parentElement.hidden=items.length<2;
+  }
+  async function api(action,extra={}) {
+    const res=await fetch(shell.api('/fees/'+action),{method:'POST',headers:{
+      Authorization:'Bearer '+shell.getSessionToken(),'Content-Type':'application/json'
+    },body:JSON.stringify({institutionId:school.value||undefined,campusId:campus.value||undefined,
+      yearId:year.value||undefined,studentId:shell.getActiveWard()?.studentId||undefined,...extra})});
+    const out=await res.json();
+    if (!out.ok) throw new Error(out.error||'Could not complete the request.');
+    return out;
+  }
+  async function run(fn) {
+    if (busy) return;
+    busy=true;
+    $('feeError').textContent=status.textContent='';
+    const controls=[form,list,tools,$('feeFilters')];
+    controls.forEach(el=>el.inert=true);
+    try {await fn();}
+    catch(e){(dialog.open?$('feeError'):status).textContent=e.message;}
+    finally {
+      busy=false;
+      controls.forEach(el=>el.inert=false);
+      if (pending) {pending=false;await run(options);}
+    }
+  }
+  function modal(title,html,label,fn) {
+    $('feeTitle').textContent=title;fields.innerHTML=html;
+    $('feeSave').hidden=!label;$('feeSave').textContent=label||'';
+    submit=fn;
+    if (!dialog.open) dialog.showModal();
+  }
+  dialog.oncancel=e=>{if(busy)e.preventDefault();};
+  dialog.onclose=()=>{fields.replaceChildren();submit=null;};
+  form.onsubmit=e=>{
+    e.preventDefault();
+    if (submit) run(()=>submit(Object.fromEntries(new FormData(form))));
+  };
+  async function save(action,values) {
+    const result=await api(action,values);
+    dialog.close();page=1;
+    await load();
+    status.textContent=(result.outcome||{plan:'Plan saved',issue:'Invoice issued',collect:'Payment recorded. Receipt',
+      request:'Concession requested',review:'Decision saved'}[action])+': '+result.id;
+  }
+  const component=()=>'<div class="fields">'+input('component','Component')+value+button('remove','Remove')+'</div>';
+  async function lookup(){
+    const query=form.elements.query.value;
+    students=(await api('students',{q:query})).students;
+    const f=form.elements;
+    f.student.innerHTML='<option value="">Choose student</option>'+opts(students.map(x=>({...x,name:x.name+' / '+x.admission})));
+    $('feeHint').textContent=students.length?'Showing up to 25 matches.':'No current enrolment found.';
+    f.student.onchange=()=>{
+      const ref=students.find(x=>x.id===f.student.value)?.plan;
+      $('feeHint').textContent=ref?'Admission plan reference: '+ref:'';
+      f.plan.value=data.plans.find(p=>p.name.toLowerCase()===ref?.toLowerCase())?.id||'';
+    };
+  }
+  const who=r=>esc(r.name)+' / '+esc(r.admission)+' / '+esc(r.plan);
+  function adjustments(r,out) {
+    const access=data.access;
+    const reason=input('note','Reason (no sensitive details)','minlength="3" maxlength="200"');
+    const ref=input('reference','Transaction reference','minlength="3" maxlength="64"');
+    const control=(label,callback)=>{
+      const b=document.createElement('button');
+      b.type='button';b.className='pill';b.textContent=label;b.onclick=callback;
+      fields.append(b);
+    };
+    const line=text=>{
+      const p=document.createElement('p');
+      p.className='history';p.textContent=text;fields.append(p);
+    };
+    if (access.request&&Number(r.balance)>0&&!r.pending) control('Request concession',()=>{
+      modal('Request concession','<p>'+who(r)+' / Due '+money(r.balance)+'</p>'+value+reason,
+        'Submit request',v=>save('request',{invoice:r.id,amount:amount(v.amount),note:v.note}));
+      form.elements.amount.max=Number(r.balance)/100;
+    });
+    for (const d of out.concessions||[]) {
+      line(['Concession',money(d.amount),d.status,d.reason,d.note].filter(Boolean).join(' / '));
+      if (access.review&&d.actionable) control('Review concession',()=>modal('Review concession',
+        '<p>'+who(r)+' / '+money(d.amount)+'</p><p>'+esc(d.reason)+'</p>'+
+        '<label>Decision<select name="decision" required><option value="">Choose</option><option>Approved</option><option>Rejected</option></select></label>'+reason,
+        'Confirm decision',v=>save('review',{...v,invoice:r.id,request:d.id})));
+    }
+    for (const x of out.receipts) {
+      const events=(out.events||[]).filter(e=>e.receipt===x.id);
+      if (!events.length&&!access.reconcile&&!access.refund) continue;
+      const remaining=Number(x.amount)-events.reduce((sum,e)=>sum+(e.kind==='Refund'?Number(e.amount):0),0);
+      const heading=money(x.amount)+' / '+x.method+' / '+x.reference;
+      line('Receipt: '+heading);
+      for (const e of events) line([e.kind,money(e.amount),new Date(e.date).toLocaleDateString('en-IN'),e.reference,e.note].filter(Boolean).join(' / '));
+      if (access.refund&&r.enrolled&&remaining>0) control('Record refund',()=>{
+        modal('Record refund','<p>'+esc(heading)+'</p><p>Up to '+money(remaining)+'. This reopens dues and does not send money.</p>'+
+          value+ref+reason+'<label class="tick"><input type="checkbox" required> Refund already paid and verified.</label>',
+          'Record refund',v=>save('refund',{...v,invoice:r.id,receipt:x.id,amount:amount(v.amount)}));
+        form.elements.amount.max=remaining/100;
+      });
+      if (access.reconcile&&!events.some(e=>e.kind==='Matched')) control('Check statement',()=>modal('Check statement entry',
+        '<p>'+esc(heading)+'</p><p>Enter the original payment amount and reference from the statement, before refunds.</p>'+
+        value+ref+input('note','Statement note','minlength="3" maxlength="200"'),
+        'Compare and log',v=>save('reconcile',{...v,invoice:r.id,receipt:x.id,amount:amount(v.amount)})));
+    }
+  }
+  async function act(op,r,b) {
+    if (op==='close') return dialog.close();
+    if (op==='prev'||op==='next') {page+=op==='prev'?-1:1;return load();}
+    if (op==='remove') return b.parentElement.remove();
+    if (op==='add') return $('feeComponents').insertAdjacentHTML('beforeend',component());
+    if (op==='find') return lookup();
+    if (op==='plan') {
+      modal('New fee plan','<p>'+esc(text(campus))+' / '+esc(text(year))+'</p><div class="fields">'+input('name','Plan reference')+
+        input('due','Due date','type="date"')+'</div><div class="line">'+button('add','Add component')+
+        '</div><div id="feeComponents">'+component()+'</div>','Create plan',v=>{
+          const components=[...$('feeComponents').children].map(x=>({name:x.querySelector('[name=component]').value,
+            amount:amount(x.querySelector('[name=amount]').value)}));
+          if (!components.length) throw new Error('Add a component.');
+          return save('plan',{name:v.name,due:v.due,components});
+        });
+    } else if (op==='issue') {
+      modal('Issue invoice','<div class="fields"><label>Student search<input name="query" maxlength="80"></label>'+button('find','Find')+
+        '</div><label>Student<select name="student" required></select></label><p id="feeHint"></p>'+
+        '<label>Plan<select required name="plan"><option value="">Choose plan</option>'+
+        opts(data.plans.map(p=>({...p,name:p.name+' / '+money(p.total)+' / '+p.due})))+'</select></label>'+
+        '<label class="tick"><input type="checkbox" required> I checked the student and plan.</label>',
+        'Issue invoice',v=>save('issue',{student:v.student,plan:v.plan}));
+      await lookup();
+    } else if (op==='collect') {
+      modal('Record payment','<p>'+who(r)+'</p><p>Outstanding: '+money(r.balance)+'</p><div class="fields">'+value+
+        '<label>Method<select name="method"><option>Cash</option><option>Bank</option><option>UPI</option></select></label>'+
+        input('reference','Unique payment reference','minlength="3" maxlength="64"')+'</div>'+
+        '<label class="tick"><input required type="checkbox"> Payment already received and verified.</label>',
+        'Record payment',v=>save('collect',{...v,invoice:r.id,balance:Number(r.balance),amount:amount(v.amount)}));
+      form.elements.amount.max=Number(r.balance)/100;
+    } else if (op==='details') {
+      const out=await api('receipts',{invoice:r.id});
+      if (pending) return;
+      r=out.item||r;
+      modal('Invoice details','<p>'+who(r)+'</p><small>'+esc(r.id)+'</small>'+
+        r.components.map(x=>'<div class="line"><span>'+esc(x.name)+'</span>'+money(x.amount)+'</div>').join('')+
+        '<p>Total '+money(r.total)+' / Concession '+money(r.discount||0)+' / Refunded '+money(r.refunded||0)+'</p>'+
+        '<p>Net paid '+money(r.paid)+' / Due '+money(r.balance)+'</p><h3>Receipts</h3>'+
+        (out.receipts.map((x,i)=>'<div class="line"><span>'+money(x.amount)+' / '+esc(x.method)+'</span>'+button('receipt'+i,'Open receipt')+'</div>').join('')||'No payments recorded.'));
+      adjustments(r,out);
+      fields.querySelectorAll('[data-fee^=receipt]').forEach(btn=>btn.onclick=()=>{
+        const x=out.receipts[Number(btn.dataset.fee.slice(7))];
+        modal('Receipt preview',`<section class="certificate"><h2>${esc(text(school))}</h2>
+          <p>${esc(text(campus))} / ${esc(text(year))}</p><h3>Fee receipt</h3><p>${who(r)}</p>
+          <strong>${money(x.amount)}</strong><p>${esc(x.method)} / ${esc(x.reference)}</p>
+          <p>${new Date(x.date).toLocaleString('en-IN')}</p><p>Receipt: ${esc(x.id)}</p><p>Invoice: ${esc(r.id)}</p></section>`,
+          'Print / Save PDF',()=>window.print());
+      });
+    }
+  }
+  $('feeRoot').onclick=e=>{
+    const b=e.target.closest('[data-fee]');
+    if (!b||busy||b.dataset.fee.startsWith('receipt')) return;
+    run(()=>act(b.dataset.fee,data?.items[b.closest('[data-row]')?.dataset.row],b));
+  };
+  async function load(){
+    list.replaceChildren();tools.replaceChildren();$('feePage').textContent='';
+    if (!campus.value||!year.value) throw new Error('Select an accessible campus and year.');
+    data=await api('list',{page,q});
+    if (pending) return;
+    if (data.access.manage) tools.innerHTML=button('plan','New plan')+(data.plans.length?button('issue','Issue invoice',true):'');
+    $('feePage').textContent='Page '+page+' | '+data.items.length+' invoices';
+    document.querySelector('[data-fee=prev]').disabled=page===1;
+    document.querySelector('[data-fee=next]').disabled=!data.more;
+    list.innerHTML=data.items.map((r,i)=>{
+      const due=Number(r.balance)>0;
+      return `<section class="record" data-row="${i}"><div class="identity"><strong>${who(r)}</strong>
+        <small>Due ${esc(r.due)} / Net paid ${money(r.paid)} of ${money(Number(r.total)-Number(r.discount||0))}${r.pending?' / Concession pending':''}</small></div>
+        <strong>${due?(r.overdue?'Overdue ':'Due ')+money(r.balance):'Settled'}</strong>
+        <div class="line">${button('details','Invoice & receipts')}${due&&data.access.collect?button('collect','Record payment',true):''}</div></section>`;
+    }).join('')||'No invoices for this selection.';
+  }
+  async function options() {
+    list.replaceChildren();tools.replaceChildren();fill(campus,[]);fill(year,[]);
+    const out=await api('options');
+    fill(campus,out.campuses,shell.getActiveProfile()?.campusId);
+    fill(year,out.years,out.years.find(y=>y.current)?.id);
+    page=1;await load();
+  }
+  school.onchange=()=>run(options);
+  campus.onchange=year.onchange=()=>{page=1;run(load);};
+  $('feeFilters').onsubmit=e=>{e.preventDefault();page=1;q=$('feeSearch').value;run(load);};
+  await shell.boot();
+  window.addEventListener('gg:ward-changed',()=>{
+    dialog.close();list.replaceChildren();tools.replaceChildren();q=$('feeSearch').value='';
+    if (busy) pending=true;else run(options);
+  });
+  await run(async()=>{
+    fill(school,(await api('schools')).schools,shell.getActiveProfile()?.tenantId);
+    if (!school.value) throw new Error('No accessible institution.');
+    await options();
+  });
+})();

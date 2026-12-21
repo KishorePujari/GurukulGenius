@@ -3,7 +3,49 @@
 Base:
 `/v1/onboarding`
 
+## Existing institution wizard integration
+
+POST /v1/institution/institutions/upsert accepts optional initialSetup on creation only:
+campusName, campusCode, yearCode, startDate and endDate (ISO dates). Requires a company
+profile with both institution.manage and campus.manage. The school, board selections,
+campus, current year and setup audit commit together. GET /v1/institution/institutions
+returns canCreateInitialSetup and, for authorized operators, per-school setupChecks
+(campus, academicYear, admin). These are prerequisites, not final readiness certification.
+## Deployment and verification
+
+Apply migrations 083, 084 and 085 in sequence to the shared database before deploying the API
+after the earlier schema prerequisites. Restart the API and sign in again. Company
+operators use Platform Settings > Onboard Institution. Use HTTPS for sharing links.
+Run node --import tsx scripts/check-onboarding.ts from api against a development
+database with at least one profile for a rollback-only integration test.
+
+## Institution lifecycle (implemented)
+
+GET /schools?search=&page=1 returns 20 institutions per page. GET /schools/{institutionId}/readiness
+returns computed checks, score, allowed actions and version. Both require company onboarding access.
+POST to the same readiness URL accepts {action, version} with onboarding.lifecycle.manage
+(CEO by default). The API locks the school and refreshes checks before transition.
+The older wizard creates DRAFT (START to ONBOARDING), one-click creates ONBOARDING.
+REVIEW records manual confirmation of feature configuration. READY is derived, not persisted.
+LAUNCH requires an active institution, campus, current year, administrator (including activation
+for invited schools), class/section, subject, feature review and configured routing. The score
+also counts optional branding, teacher and student/parent checks. It is not a server health probe.
+LIVE may SUSPEND, then RESUME (restore previous live access) or ARCHIVE (terminal).
+Company-linked schools are protected. Existing institutions default to LIVE. Inactive schools
+are not sign-in eligible. Suspension revokes sessions scoped to that institution.
+GET /jobs?job={jobId} filters invitation history.
+
 ## Templates
+
+One-click school onboarding uses the central gateway and Bearer authentication.
+GET /templates returns starter templates, selectable boards and setup permissions.
+POST /jobs/create accepts a requestId UUID, school identity, address, template,
+optional board and logo, year dates and administrator name/mobile. The bounded
+starter pack runs in one transaction. Replaying the same request returns the
+existing result without repeating provisioning or exposing the invitation.
+GET /jobs?page=1 lists ten recent results per page. POST /jobs/:id/invitation
+rotates an unclaimed link. POST /activate consumes the link, matching mobile and
+existing password or new password. Never log activation credentials.
 
 ### GET /templates
 List available onboarding templates.

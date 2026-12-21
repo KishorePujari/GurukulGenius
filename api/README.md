@@ -1,5 +1,22 @@
 # Gurukul Genius Backend
 
+## Staff and student Excel imports
+
+Install locked dependencies with npm ci. Apply sql/migrations/086_people_import.sql after
+083-085 on the shared database **before** starting this API or regional workers. Existing
+roster and contact queries also need the new columns and contact_index function. The runtime
+role needs SELECT on contact_lookup_key; restrict it to the API role and back up the table.
+Set STUDENT_PII_SECRET to a stable, privately generated secret of at least 32 characters
+on all API instances. If already in use do not replace it: existing encrypted data depends
+on it. If previously relying on JWT_ACCESS_SECRET as the student encryption fallback,
+preserve the effective key or migrate existing encrypted values before changing it.
+Do not log request bodies, SQL bind parameters or workbook contents.
+
+Use Import Excel on Students or Staff Management, choose a campus and download the .xlsx
+template. Limits: one sheet, 500 rows, 1 MiB, no formulas. Correct all errors before confirming.
+Confirmation is create-only and atomic. In development run node --import tsx scripts/check-people-import.ts
+against a database with a profile for a synthetic rollback-only check.
+
 Fresh backend scaffold (reference-aligned with previous project structure).
 
 ## Structure

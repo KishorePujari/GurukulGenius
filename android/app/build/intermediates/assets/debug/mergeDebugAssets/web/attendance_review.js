@@ -6,12 +6,13 @@
   const NO_ACCESS_REDIRECT = './dashboard.html';
   const READ_ONLY_REASON = 'Read-only access. You can review attendance but cannot save changes.';
 
-  const STATUS_ORDER = ['PRESENT', 'ABSENT', 'LATE', 'LEAVE', 'NOT_MARKED'];
+  const STATUS_ORDER = ['PRESENT', 'ABSENT', 'LATE', 'LEAVE', 'HALF_DAY', 'NOT_MARKED'];
   const STATUS_SHORT = {
     PRESENT: 'P',
     ABSENT: 'A',
     LATE: 'L',
     LEAVE: 'LV',
+    HALF_DAY: 'HD',
     NOT_MARKED: '-'
   };
 
@@ -34,6 +35,8 @@
           '<button id="arPrevMonthBtn" type="button" class="pill">Prev Month</button>' +
           '<button id="arNextMonthBtn" type="button" class="pill">Next Month</button>' +
           '<button id="arLoadBtn" type="button" class="pill">Load Matrix</button>' +
+          '<button id="arExportBtn" type="button" class="pill">Export CSV</button>' +
+          '<button id="arCorrectionsBtn" type="button" class="pill">Corrections</button>' +
           '<button id="arSaveBtn" type="button" class="pill">Save Changes</button>' +
         '</div>' +
         '<div class="ar-summary">' +
@@ -41,6 +44,7 @@
           '<span id="arChipAbsent" class="pill ar-chip ar-absent">Absent 0</span>' +
           '<span id="arChipLate" class="pill ar-chip ar-late">Late 0</span>' +
           '<span id="arChipLeave" class="pill ar-chip ar-leave">Leave 0</span>' +
+          '<span id="arChipHalfDay" class="pill ar-chip ar-half">Half Day 0</span>' +
           '<span id="arChipMarked" class="pill ar-chip">Marked 0 / 0</span>' +
           '<span id="arChipPending" class="pill ar-chip">Pending Days 0</span>' +
         '</div>' +
@@ -50,6 +54,7 @@
           '<span><i class="ar-dot ar-absent"></i> Absent</span>' +
           '<span><i class="ar-dot ar-late"></i> Late</span>' +
           '<span><i class="ar-dot ar-leave"></i> Leave</span>' +
+          '<span><i class="ar-dot ar-half"></i> Half Day</span>' +
           '<span><i class="ar-dot ar-unmarked"></i> Not Marked</span>' +
         '</div>' +
         '<div class="ar-matrix-shell">' +
@@ -80,6 +85,8 @@
     prevMonthBtn: document.getElementById('arPrevMonthBtn'),
     nextMonthBtn: document.getElementById('arNextMonthBtn'),
     loadBtn: document.getElementById('arLoadBtn'),
+    exportBtn: document.getElementById('arExportBtn'),
+    correctionsBtn: document.getElementById('arCorrectionsBtn'),
     saveBtn: document.getElementById('arSaveBtn'),
     leftWrap: document.getElementById('arLeftWrap'),
     rightWrap: document.getElementById('arRightWrap'),
@@ -93,6 +100,7 @@
     chipAbsent: document.getElementById('arChipAbsent'),
     chipLate: document.getElementById('arChipLate'),
     chipLeave: document.getElementById('arChipLeave'),
+    chipHalfDay: document.getElementById('arChipHalfDay'),
     chipMarked: document.getElementById('arChipMarked'),
     chipPending: document.getElementById('arChipPending')
   };
@@ -194,6 +202,7 @@
     if (s === 'ABSENT') return 'ar-cell-absent';
     if (s === 'LATE') return 'ar-cell-late';
     if (s === 'LEAVE') return 'ar-cell-leave';
+    if (s === 'HALF_DAY') return 'ar-cell-half-day';
     return 'ar-cell-unmarked';
   }
 
@@ -205,11 +214,49 @@
     else state.changedKeys.add(key);
   }
 
+  function csvEscape(value) {
+    const raw = String(value == null ? '' : value);
+    if (!/[",\n]/.test(raw)) return raw;
+    return `"${raw.replace(/"/g, '""')}"`;
+  }
+
+  function exportCsv() {
+    if (!state.students.length || !state.days.length) {
+      setStatus('No attendance matrix loaded to export.', true);
+      return;
+    }
+    const head = ['Student Name', 'Roll Number'].concat(state.days.map((d) => d.iso)).concat(['Total Marked']);
+    const rows = state.students.map((stu) => {
+      const sid = String(stu.studentId || '');
+      let marked = 0;
+      const dayCols = state.days.map((day) => {
+        const s = getMapStatus(state.matrix, sid, day.iso);
+        if (s !== 'NOT_MARKED') marked += 1;
+        return STATUS_SHORT[s] || '-';
+      });
+      return [String(stu.fullName || '-'), String(stu.rollNumber || stu.admissionNumber || '-')].concat(dayCols).concat([`${marked}/${state.days.length}`]);
+    });
+    const csv = [head].concat(rows).map((line) => line.map(csvEscape).join(',')).join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    const month = String(el.month.value || C.getMonthIso());
+    const sectionLabel = String(el.section.selectedOptions?.[0]?.textContent || 'section').trim().replace(/\s+/g, '_');
+    a.href = url;
+    a.download = `attendance_matrix_${sectionLabel}_${month}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    setStatus('CSV exported.');
+  }
+
   function recomputeSummary() {
     let present = 0;
     let absent = 0;
     let late = 0;
     let leave = 0;
+    let halfDay = 0;
     let marked = 0;
     const total = state.students.length * state.days.length;
 
@@ -221,6 +268,7 @@
         else if (s === 'ABSENT') { absent += 1; marked += 1; }
         else if (s === 'LATE') { late += 1; marked += 1; }
         else if (s === 'LEAVE') { leave += 1; marked += 1; }
+        else if (s === 'HALF_DAY') { halfDay += 1; marked += 1; }
       });
     });
 
@@ -228,6 +276,7 @@
     el.chipAbsent.textContent = `Absent ${absent}`;
     el.chipLate.textContent = `Late ${late}`;
     el.chipLeave.textContent = `Leave ${leave}`;
+    el.chipHalfDay.textContent = `Half Day ${halfDay}`;
     el.chipMarked.textContent = `Marked ${marked} / ${total}`;
 
     const pendingDays = new Set(Array.from(state.changedKeys).map((k) => k.split('|')[1]));
@@ -540,6 +589,15 @@
     el.prevMonthBtn.addEventListener('click', () => monthShift(-1));
     el.nextMonthBtn.addEventListener('click', () => monthShift(1));
     el.loadBtn.addEventListener('click', () => { void loadMatrix(); });
+    el.exportBtn.addEventListener('click', exportCsv);
+    el.correctionsBtn.addEventListener('click', () => {
+      const query = C.buildQuery({
+        institutionId: institutionId() || undefined,
+        campusId: campusId() || undefined,
+        sectionId: sectionId() || undefined
+      });
+      window.location.href = `./attendance_corrections.html${query ? `?${query}` : ''}`;
+    });
     el.saveBtn.addEventListener('click', () => { void saveChanges(); });
 
     el.rightWrap.addEventListener('scroll', () => {

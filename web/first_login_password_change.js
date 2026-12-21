@@ -44,7 +44,8 @@ async function getJson(url) {
   return { status: res.status, data: await res.json() };
 }
 
-function readAuth() {
+async function readAuth() {
+  if (window.GGSession) return window.GGSession.read();
   try {
     const raw = localStorage.getItem('gg_auth');
     if (!raw) return null;
@@ -55,11 +56,12 @@ function readAuth() {
 }
 
 function writeAuth(next) {
+  if (window.GGSession) return window.GGSession.update(next);
   localStorage.setItem('gg_auth', JSON.stringify(next));
 }
 
 async function ensureForcedPasswordFlow() {
-  const auth = readAuth();
+  const auth = await readAuth();
   const token = String(auth?.token || '').trim();
   if (!token) {
     goToLogin('unauthorized');
@@ -77,7 +79,7 @@ async function ensureForcedPasswordFlow() {
       goToDashboard();
       return;
     }
-    writeAuth({
+    await writeAuth({
       ...auth,
       profiles: out.data.profiles || auth.profiles || [],
       activeProfile: out.data.activeProfile || auth.activeProfile || null,
@@ -94,7 +96,7 @@ async function ensureForcedPasswordFlow() {
 form.addEventListener('submit', async (event) => {
   event.preventDefault();
 
-  const auth = readAuth();
+  const auth = await readAuth();
   const token = String(auth?.token || '').trim();
   if (!token) {
     goToLogin('unauthorized');
@@ -138,7 +140,7 @@ form.addEventListener('submit', async (event) => {
       return;
     }
 
-    writeAuth({
+    await writeAuth({
       ...auth,
       requiresPasswordChange: false
     });

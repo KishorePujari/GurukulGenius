@@ -18,6 +18,7 @@
 5. user override
 
 Override rule:
+- Migration 092 grants COMPANY_CEO every active software permission, including new and reactivated permissions. Software defaults for this role cannot be revoked or reset. Capability gates, tenant scoping and explicit overrides still apply.
 - user `REVOKE` beats role/institution `ALLOW`
 - user `ALLOW` cannot bypass capability-disabled state
 

@@ -1,0 +1,98 @@
+import { z } from 'zod';
+import { SetupConflict } from '../repositories/onboarding.js';
+
+const id=z.string().uuid();
+const label=z.string().trim().min(1).max(80);
+const time=z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
+const day=z.number().int().min(0).max(6);
+const range={from:z.string().date(),to:z.string().date()};
+const slot={id,day,start:time,end:time};
+export const scheduleSchema=z.object({
+  days:z.array(day).min(1).max(7),
+  events:z.array(z.object({id,...range,title:label,kind:z.enum(['Holiday','Vacation','Working','Event'])}).strict()).max(500),
+  slots:z.array(z.discriminatedUnion('kind',[
+    z.object({...slot,kind:z.literal('Lesson'),section:id,subject:id,teacher:id,room:label,period:z.number().int().min(1).max(20)}).strict(),
+    z.object({...slot,kind:z.enum(['Break','Assembly']),title:label}).strict()
+  ])).max(4000),
+  cover:z.array(z.object({date:z.string().date(),slot:id,teacher:id}).strict()).max(1500),
+  unavailable:z.array(z.object({id,...range,teacher:id,start:time,end:time}).strict()).max(500)
+}).strict();
+export type Schedule=z.infer<typeof scheduleSchema>;
+export type Slot=Schedule['slots'][number];
+export type Lesson=Extract<Slot,{kind:'Lesson'}>;
+export type Year={start:string;end:string};
+export type Absence={teacher:string;from:string;to:string;start:string;end:string};
+export const emptySchedule=():Schedule=>({days:[1,2,3,4,5],events:[],slots:[],cover:[],unavailable:[]});
+export const weekday=(date:string)=>new Date(date+'T00:00:00Z').getUTCDay();
+export const plusDays=(date:string,n:number)=>new Date(Date.parse(date+'T00:00:00Z')+n*86400000).toISOString().slice(0,10);
+const contains=(e:{from:string;to:string},d:string)=>e.from<=d && e.to>=d;
+const overlaps=(a:{start:string;end:string},b:{start:string;end:string})=>a.start<b.end && b.start<a.end;
+export function working(plan:Schedule,date:string) {
+  const special=plan.events.find(e=>e.kind!=='Event' && contains(e,date));
+  return special?special.kind==='Working':plan.days.includes(weekday(date));
+}
+export function effective(plan:Schedule,date:string) {
+  if (!working(plan,date)) return [];
+  const cover=new Map(plan.cover.filter(c=>c.date===date).map(c=>[c.slot,c.teacher]));
+  return plan.slots.filter(s=>s.day===weekday(date)).map(s=>s.kind==='Lesson'?
+    {...s,teacher:cover.get(s.id)??s.teacher,substitute:cover.has(s.id)}:s).sort((a,b)=>a.start.localeCompare(b.start));
+}
+export function absent(absences:Absence[],s:Lesson,date:string) {
+  return absences.some(a=>a.teacher===s.teacher && contains(a,date) && overlaps(a,s));
+}
+export function checkPlan(plan:Schedule,year:Year) {
+  const ids=new Set<string>();
+  for (const entry of [...plan.slots,...plan.events,...plan.unavailable]) {
+    if (ids.has(entry.id)) throw new SetupConflict('Duplicate schedule entry.');
+    ids.add(entry.id);
+    if ('start' in entry && entry.start>=entry.end) throw new SetupConflict('End time must follow start time.');
+    if ('from' in entry && (entry.from>entry.to || entry.from<year.start || entry.to>year.end)) {
+      throw new SetupConflict('Dates must be ordered and inside the selected academic year.');
+    }
+  }
+  const exceptions=plan.events.filter(e=>e.kind!=='Event').sort((a,b)=>a.from.localeCompare(b.from));
+  if (exceptions.some((e,i)=>i && e.from<=exceptions[i-1].to)) throw new SetupConflict('Working day and closure dates overlap.');
+  const coverKeys=new Set<string>();
+  for (const c of plan.cover) {
+    const lesson=plan.slots.find(s=>s.id===c.slot);
+    const key=c.date+c.slot;
+    if (coverKeys.has(key) || c.date<year.start || c.date>year.end || !working(plan,c.date) ||
+        lesson?.kind!=='Lesson' || lesson.day!==weekday(c.date) || lesson.teacher===c.teacher) {
+      throw new SetupConflict('Choose one different substitute per lesson on a working date.');
+    }
+    coverKeys.add(key);
+  }
+  for (const [index,a] of plan.slots.entries()) {
+    for (let j=0;j<index;j++) {
+      const b=plan.slots[j];
+      if (a.day!==b.day) continue;
+      if (a.kind==='Lesson' && b.kind==='Lesson' && a.section===b.section && a.period===b.period)
+        throw new SetupConflict('This section already has period '+a.period+' on that day.');
+      if (!overlaps(a,b)) continue;
+      const reason=a.kind!=='Lesson'||b.kind!=='Lesson'?'Campus break or assembly':a.section===b.section?'Section':
+        a.teacher===b.teacher?'Teacher':a.room.toLowerCase()===b.room.toLowerCase()?'Room '+a.room:null;
+      if (reason) throw new SetupConflict(reason+' conflict at '+a.start+'.');
+    }
+  }
+}
+export function publicationIssues(plan:Schedule,year:Year,leave:Absence[],others:{published:Schedule;start:string;end:string}[]) {
+  const issues:string[]=[];
+  const unavailable=[...leave,...plan.unavailable];
+  if (Date.parse(year.end)-Date.parse(year.start)>550*86400000) throw new SetupConflict('Check the academic year length.');
+  for (let date=year.start;date<=year.end && issues.length<12;date=plusDays(date,1)) {
+    const occupied=new Map<string,Lesson[]>();
+    for (const schedule of [...others.filter(o=>o.start<=date && date<=o.end).map(o=>o.published),plan]) {
+      for (const slot of effective(schedule,date)) {
+        if (slot.kind!=='Lesson') continue;
+        const prior=occupied.get(slot.teacher)||[];
+        if (schedule===plan) {
+          if (absent(unavailable,slot,date)) issues.push(date+' '+slot.start+' | Period '+slot.period+': teacher unavailable. Assign cover.');
+          if (prior.some(p=>overlaps(p,slot))) issues.push(date+' '+slot.start+': teacher already scheduled.');
+        }
+        prior.push(slot);
+        occupied.set(slot.teacher,prior);
+      }
+    }
+  }
+  return issues;
+}

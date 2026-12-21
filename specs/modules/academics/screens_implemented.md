@@ -2,7 +2,8 @@
 
 ## Implemented screens
 - `class_sections.html`
-- `timetable_exams.html`
+- `timetable.html` and `academic_calendar.html` (published schedule)
+- `manage_academic_calendar.html`, `manage_timetable.html` and `teacher_substitutions.html` (shared draft)
 - `courses_master.html` (course setup and mappings)
 - `subjects_master.html`
 - `class_assignment_roles_software.html`
@@ -14,4 +15,4 @@
 - Assignment role catalog management (software + institution).
 
 ## Gaps / next
-- Timetable/exam module depth is currently lighter compared to attendance.
+- See [calendar and timetable](timetable.md). The legacy timetable/exams page redirects to the timetable; exams remain separate.

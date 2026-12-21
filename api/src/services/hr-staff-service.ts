@@ -1,3 +1,4 @@
+import { hrFeatures } from './feature-policy.js';
 import { db } from '../db.js';
 import { hasAnyPermission, resolveTenantAccessFromToken } from './tenant-access-service.js';
 import type { TenantAccessProfile } from './tenant-access-service.js';
@@ -5,8 +6,8 @@ import { env } from '../config.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
-const VIEW_ANY = ['hr.view', 'hr.manage', 'payroll.view', 'payroll.manage', 'access_control.manage'];
-const MANAGE_ANY = ['hr.manage', 'payroll.manage', 'access_control.manage'];
+const VIEW_ANY = ['hr.view', 'hr.manage'];
+const MANAGE_ANY = ['hr.manage'];
 const STAFF_CODE_REGEX = /^STF([0-9]+)$/i;
 
 type StaffType = 'TEACHING' | 'NON_TEACHING';
@@ -272,8 +273,7 @@ function canManage(access: TenantAccessProfile): boolean {
 }
 
 function canViewSensitiveStaffFields(access: TenantAccessProfile): boolean {
-  if (access.isCompanyRole || access.isInstitutionAdminRole) return true;
-  return hasAnyPermission(access.permissions, ['hr.manage', 'payroll.manage', 'access_control.manage']);
+  return canManage(access);
 }
 
 async function ensureStaffInInstitution(input: {
@@ -309,7 +309,7 @@ async function isSelfStaffForRecord(input: {
       AND s.soft_deleted = FALSE
      JOIN staff_contacts sc ON sc.staff_id = s.id
      WHERE a.id = $1::uuid
-       AND sc.mobile_primary = a.mobile
+       AND (sc.mobile_primary = a.mobile OR sc.mobile_lookup = contact_index(a.mobile))
      LIMIT 1`,
     [accountId, cleanText(input.staffId), cleanText(input.institutionId)]
   );
@@ -325,7 +325,7 @@ async function resolveOwnStaffId(input: {
   const out = await db.query(
     `SELECT s.id::text AS id
      FROM auth_accounts a
-     JOIN staff_contacts sc ON sc.mobile_primary = a.mobile
+     JOIN staff_contacts sc ON (sc.mobile_primary = a.mobile OR sc.mobile_lookup = contact_index(a.mobile))
      JOIN staff s ON s.id = sc.staff_id
      WHERE a.id = $1::uuid
        AND s.institution_id = $2::uuid
@@ -380,7 +380,9 @@ export async function listStaffLookups(input: {
   token: string;
   institutionId?: string;
 }): Promise<StaffLookupResult> {
-  const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
+  const resolved = await resolveTenantAccessFromToken({
+    token: cleanText(input.token), targetInstitutionId: input.institutionId, hrScope: hrFeatures
+  });
   if (!resolved.ok) return { ok: false, error: resolved.error };
   if (!canView(resolved.access)) return { ok: false, error: 'Not allowed to view HR staff' };
 
@@ -510,7 +512,10 @@ export async function listStaffProfiles(input: {
   sortBy?: string;
   sortDir?: string;
 }): Promise<StaffListResult> {
-  const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
+  const resolved = await resolveTenantAccessFromToken({
+    targetCampusId: input.campusId,
+    token: cleanText(input.token), targetInstitutionId: input.institutionId, hrScope: ['STAFF_MANAGEMENT']
+  });
   if (!resolved.ok) return { ok: false, error: resolved.error };
   if (!canView(resolved.access)) return { ok: false, error: 'Not allowed to view HR staff' };
 
@@ -777,7 +782,10 @@ export async function upsertStaffProfile(input: {
   salaryDeductionOther?: number;
   isActive?: boolean;
 }): Promise<StaffUpsertResult> {
-  const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
+  const resolved = await resolveTenantAccessFromToken({
+    targetCampusId: input.campusId,
+    token: cleanText(input.token), targetInstitutionId: input.institutionId, hrScope: ['STAFF_MANAGEMENT']
+  });
   if (!resolved.ok) return { ok: false, error: resolved.error };
   if (!canManage(resolved.access)) return { ok: false, error: 'Not authorized to manage staff' };
 
@@ -791,7 +799,8 @@ export async function upsertStaffProfile(input: {
   const middleName = cleanText(input.middleName);
   const lastName = cleanText(input.lastName);
   const fullName = [firstName, middleName, lastName].filter(Boolean).join(' ');
-  if (!/^\d{10}$/.test(mobileNumber)) return { ok: false, error: 'Valid 10-digit mobileNumber is required' };
+  const keepContact = Boolean(staffId && /^\*{6}\d{4}$/.test(mobileNumber));
+  if (!keepContact && !/^\d{10}$/.test(mobileNumber)) return { ok: false, error: 'Valid 10-digit mobileNumber is required' };
   if (!firstName) return { ok: false, error: 'firstName is required' };
 
   if (cleanText(input.campusId)) {
@@ -979,7 +988,9 @@ export async function upsertStaffProfile(input: {
         $1::uuid, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, NULLIF($12, '')::uuid
       )
       ON CONFLICT (staff_id) DO UPDATE
-      SET mobile_primary = EXCLUDED.mobile_primary,
+      SET mobile_primary = CASE WHEN $13 THEN staff_contacts.mobile_primary ELSE EXCLUDED.mobile_primary END,
+          imported_mobile = CASE WHEN $13 THEN staff_contacts.imported_mobile END,
+          mobile_lookup = CASE WHEN $13 THEN staff_contacts.mobile_lookup END,
           email_official = EXCLUDED.email_official,
           current_address_line1 = EXCLUDED.current_address_line1,
           current_address_line2 = EXCLUDED.current_address_line2,
@@ -1003,7 +1014,8 @@ export async function upsertStaffProfile(input: {
         payload.country,
         payload.emergencyContactName,
         payload.emergencyContactMobile,
-        payload.updatedBy
+        payload.updatedBy,
+        keepContact
       ]
     );
 
@@ -1178,7 +1190,9 @@ export async function setStaffActive(input: {
   staffId: string;
   isActive: boolean;
 }): Promise<StaffStatusResult> {
-  const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
+  const resolved = await resolveTenantAccessFromToken({
+    token: cleanText(input.token), targetInstitutionId: input.institutionId, hrScope: ['STAFF_MANAGEMENT']
+  });
   if (!resolved.ok) return { ok: false, error: resolved.error };
   if (!canManage(resolved.access)) return { ok: false, error: 'Not authorized to manage staff' };
 
@@ -1214,7 +1228,9 @@ export async function archiveStaffProfile(input: {
   institutionId?: string;
   staffId: string;
 }): Promise<StaffStatusResult> {
-  const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
+  const resolved = await resolveTenantAccessFromToken({
+    token: cleanText(input.token), targetInstitutionId: input.institutionId, hrScope: ['STAFF_MANAGEMENT']
+  });
   if (!resolved.ok) return { ok: false, error: resolved.error };
   if (!canManage(resolved.access)) return { ok: false, error: 'Not authorized to manage staff' };
   const scoped = scopeForInstitution(resolved.access, input.institutionId);
@@ -1249,7 +1265,9 @@ export async function restoreStaffProfile(input: {
   institutionId?: string;
   staffId: string;
 }): Promise<StaffStatusResult> {
-  const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
+  const resolved = await resolveTenantAccessFromToken({
+    token: cleanText(input.token), targetInstitutionId: input.institutionId, hrScope: ['STAFF_MANAGEMENT']
+  });
   if (!resolved.ok) return { ok: false, error: resolved.error };
   if (!canManage(resolved.access)) return { ok: false, error: 'Not authorized to manage staff' };
   const scoped = scopeForInstitution(resolved.access, input.institutionId);
@@ -1283,7 +1301,9 @@ export async function getStaffWorkflow(input: {
   institutionId?: string;
   staffId: string;
 }): Promise<StaffWorkflowResult> {
-  const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
+  const resolved = await resolveTenantAccessFromToken({
+    token: cleanText(input.token), targetInstitutionId: input.institutionId, hrScope: ['STAFF_MANAGEMENT']
+  });
   if (!resolved.ok) return { ok: false, error: resolved.error };
   if (!canView(resolved.access)) return { ok: false, error: 'Not allowed to view HR staff' };
   const scoped = scopeForInstitution(resolved.access, input.institutionId);
@@ -1400,7 +1420,9 @@ export async function upsertStaffQualification(input: {
   isHighest?: boolean;
   documentUrl?: string;
 }): Promise<{ ok: true } | { ok: false; error: string }> {
-  const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
+  const resolved = await resolveTenantAccessFromToken({
+    token: cleanText(input.token), targetInstitutionId: input.institutionId, hrScope: ['STAFF_MANAGEMENT']
+  });
   if (!resolved.ok) return { ok: false, error: resolved.error };
   const scoped = scopeForInstitution(resolved.access, input.institutionId);
   if (!scoped.ok) return scoped;
@@ -1543,7 +1565,9 @@ export async function deactivateStaffQualification(input: {
   staffId: string;
   id: string;
 }): Promise<{ ok: true } | { ok: false; error: string }> {
-  const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
+  const resolved = await resolveTenantAccessFromToken({
+    token: cleanText(input.token), targetInstitutionId: input.institutionId, hrScope: ['STAFF_MANAGEMENT']
+  });
   if (!resolved.ok) return { ok: false, error: resolved.error };
   const scoped = scopeForInstitution(resolved.access, input.institutionId);
   if (!scoped.ok) return scoped;
@@ -1589,7 +1613,9 @@ export async function upsertStaffExperience(input: {
   endDate?: string;
   notes?: string;
 }): Promise<{ ok: true } | { ok: false; error: string }> {
-  const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
+  const resolved = await resolveTenantAccessFromToken({
+    token: cleanText(input.token), targetInstitutionId: input.institutionId, hrScope: ['STAFF_MANAGEMENT']
+  });
   if (!resolved.ok) return { ok: false, error: resolved.error };
   const scoped = scopeForInstitution(resolved.access, input.institutionId);
   if (!scoped.ok) return scoped;
@@ -1698,7 +1724,9 @@ export async function deactivateStaffExperience(input: {
   staffId: string;
   id: string;
 }): Promise<{ ok: true } | { ok: false; error: string }> {
-  const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
+  const resolved = await resolveTenantAccessFromToken({
+    token: cleanText(input.token), targetInstitutionId: input.institutionId, hrScope: ['STAFF_MANAGEMENT']
+  });
   if (!resolved.ok) return { ok: false, error: resolved.error };
   const scoped = scopeForInstitution(resolved.access, input.institutionId);
   if (!scoped.ok) return scoped;
@@ -1744,7 +1772,9 @@ export async function upsertStaffAttendanceSettings(input: {
   lateMarkRules?: string;
   overtimeAllowed?: boolean;
 }): Promise<{ ok: true } | { ok: false; error: string }> {
-  const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
+  const resolved = await resolveTenantAccessFromToken({
+    token: cleanText(input.token), targetInstitutionId: input.institutionId, hrScope: ['STAFF_MANAGEMENT']
+  });
   if (!resolved.ok) return { ok: false, error: resolved.error };
   if (!canManage(resolved.access)) return { ok: false, error: 'Not authorized to manage staff' };
   const scoped = scopeForInstitution(resolved.access, input.institutionId);
@@ -1793,7 +1823,9 @@ export async function upsertStaffLeaveBalance(input: {
   carryForwardDays?: number;
   asOfDate?: string;
 }): Promise<{ ok: true } | { ok: false; error: string }> {
-  const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
+  const resolved = await resolveTenantAccessFromToken({
+    token: cleanText(input.token), targetInstitutionId: input.institutionId, hrScope: ['STAFF_MANAGEMENT']
+  });
   if (!resolved.ok) return { ok: false, error: resolved.error };
   if (!canManage(resolved.access)) return { ok: false, error: 'Not authorized to manage staff' };
   const scoped = scopeForInstitution(resolved.access, input.institutionId);
@@ -1833,7 +1865,9 @@ export async function listStaffWorkflowRequests(input: {
   staffId?: string;
   status?: string;
 }): Promise<{ ok: true; rows: Array<Record<string, unknown>> } | { ok: false; error: string }> {
-  const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
+  const resolved = await resolveTenantAccessFromToken({
+    token: cleanText(input.token), targetInstitutionId: input.institutionId, hrScope: ['WORKFLOW_APPROVALS']
+  });
   if (!resolved.ok) return { ok: false, error: resolved.error };
   if (!canManage(resolved.access)) return { ok: false, error: 'Not authorized to review staff workflow requests' };
   const scoped = scopeForInstitution(resolved.access, input.institutionId);
@@ -1896,7 +1930,9 @@ export async function reviewStaffWorkflowRequest(input: {
   reviewNotes?: string;
   lockAfterApprove?: boolean;
 }): Promise<{ ok: true } | { ok: false; error: string }> {
-  const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
+  const resolved = await resolveTenantAccessFromToken({
+    token: cleanText(input.token), targetInstitutionId: input.institutionId, hrScope: ['WORKFLOW_APPROVALS']
+  });
   if (!resolved.ok) return { ok: false, error: resolved.error };
   if (!canManage(resolved.access)) return { ok: false, error: 'Not authorized to review staff workflow requests' };
   const scoped = scopeForInstitution(resolved.access, input.institutionId);
@@ -2170,7 +2206,9 @@ export async function listInstitutionLeavePolicies(input: {
   token: string;
   institutionId?: string;
 }): Promise<{ ok: true; canManage: boolean; rows: Array<Record<string, unknown>> } | { ok: false; error: string }> {
-  const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
+  const resolved = await resolveTenantAccessFromToken({
+    token: cleanText(input.token), targetInstitutionId: input.institutionId, hrScope: ['LEAVE_POLICY_MANAGEMENT']
+  });
   if (!resolved.ok) return { ok: false, error: resolved.error };
   if (!canView(resolved.access)) return { ok: false, error: 'Not allowed to view leave policies' };
   const scoped = scopeForInstitution(resolved.access, input.institutionId);
@@ -2194,7 +2232,9 @@ export async function upsertInstitutionLeavePolicy(input: {
   requiresManagerApproval?: boolean;
   isActive?: boolean;
 }): Promise<{ ok: true } | { ok: false; error: string }> {
-  const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
+  const resolved = await resolveTenantAccessFromToken({
+    token: cleanText(input.token), targetInstitutionId: input.institutionId, hrScope: ['LEAVE_POLICY_MANAGEMENT']
+  });
   if (!resolved.ok) return { ok: false, error: resolved.error };
   if (!canManage(resolved.access)) return { ok: false, error: 'Not authorized to manage leave policies' };
   const scoped = scopeForInstitution(resolved.access, input.institutionId);
@@ -2237,7 +2277,9 @@ export async function applyStaffLeaveRequest(input: {
   totalDays: number;
   reason?: string;
 }): Promise<{ ok: true } | { ok: false; error: string }> {
-  const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
+  const resolved = await resolveTenantAccessFromToken({
+    token: cleanText(input.token), targetInstitutionId: input.institutionId, hrScope: ['STAFF_MANAGEMENT']
+  });
   if (!resolved.ok) return { ok: false, error: resolved.error };
   if (!canView(resolved.access)) return { ok: false, error: 'Not authorized to apply leave' };
   const scoped = scopeForInstitution(resolved.access, input.institutionId);
@@ -2298,7 +2340,9 @@ export async function reviewStaffLeaveRequest(input: {
   decision: 'APPROVE' | 'REJECT' | 'CANCEL';
   note?: string;
 }): Promise<{ ok: true } | { ok: false; error: string }> {
-  const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
+  const resolved = await resolveTenantAccessFromToken({
+    token: cleanText(input.token), targetInstitutionId: input.institutionId, hrScope: ['WORKFLOW_APPROVALS']
+  });
   if (!resolved.ok) return { ok: false, error: resolved.error };
   if (!canManage(resolved.access)) return { ok: false, error: 'Not authorized to review leave requests' };
   const scoped = scopeForInstitution(resolved.access, input.institutionId);
@@ -2370,7 +2414,9 @@ export async function listStaffLeaveRequests(input: {
   staffId?: string;
   status?: string;
 }): Promise<{ ok: true; canManage: boolean; rows: Array<Record<string, unknown>> } | { ok: false; error: string }> {
-  const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
+  const resolved = await resolveTenantAccessFromToken({
+    token: cleanText(input.token), targetInstitutionId: input.institutionId, hrScope: ['STAFF_MANAGEMENT']
+  });
   if (!resolved.ok) return { ok: false, error: resolved.error };
   if (!canView(resolved.access)) return { ok: false, error: 'Not allowed to view leave requests' };
   const scoped = scopeForInstitution(resolved.access, input.institutionId);
@@ -2411,7 +2457,9 @@ export async function getStaffSensitiveDetails(input: {
   staffId: string;
   reason: string;
 }): Promise<StaffSensitiveResult> {
-  const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
+  const resolved = await resolveTenantAccessFromToken({
+    token: cleanText(input.token), targetInstitutionId: input.institutionId, hrScope: ['STAFF_MANAGEMENT']
+  });
   if (!resolved.ok) return { ok: false, error: resolved.error };
   if (!canView(resolved.access)) return { ok: false, error: 'Not allowed to view HR staff' };
   if (!canViewSensitiveStaffFields(resolved.access)) {
@@ -2487,7 +2535,9 @@ export async function loadStaffValidationRules(input: {
   token: string;
   institutionId?: string;
 }): Promise<StaffValidationResult> {
-  const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
+  const resolved = await resolveTenantAccessFromToken({
+    token: cleanText(input.token), targetInstitutionId: input.institutionId, hrScope: ['STAFF_MANAGEMENT', 'HR_SETTINGS']
+  });
   if (!resolved.ok) return { ok: false, error: resolved.error };
   if (!canView(resolved.access)) return { ok: false, error: 'Not allowed to view HR settings' };
 
@@ -2585,7 +2635,9 @@ export async function saveStaffValidationRules(input: {
   maskAadhaarInUi?: boolean;
   mandatoryDocs?: Record<string, unknown>;
 }): Promise<StaffValidationSaveResult> {
-  const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
+  const resolved = await resolveTenantAccessFromToken({
+    token: cleanText(input.token), targetInstitutionId: input.institutionId, hrScope: ['HR_SETTINGS']
+  });
   if (!resolved.ok) return { ok: false, error: resolved.error };
   if (!canManage(resolved.access)) return { ok: false, error: 'Not authorized to manage HR settings' };
 
@@ -2696,7 +2748,9 @@ export async function uploadStaffPhoto(input: {
   mimeType: string;
   dataBase64: string;
 }): Promise<{ ok: true; photoPath: string; photoUrl: string } | { ok: false; error: string }> {
-  const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
+  const resolved = await resolveTenantAccessFromToken({
+    token: cleanText(input.token), targetInstitutionId: input.institutionId, hrScope: ['STAFF_MANAGEMENT']
+  });
   if (!resolved.ok) return { ok: false, error: resolved.error };
   if (!canManage(resolved.access)) return { ok: false, error: 'Not authorized to upload staff photo' };
   const scoped = scopeForInstitution(resolved.access, input.institutionId);
@@ -2793,7 +2847,7 @@ export async function uploadOwnStaffPhoto(input: {
      JOIN staff_contacts sc ON sc.staff_id = s.id
      WHERE s.institution_id = $1::uuid
        AND s.soft_deleted = FALSE
-       AND sc.mobile_primary = $2
+       AND (sc.mobile_primary = $2 OR sc.mobile_lookup = contact_index($2))
      ORDER BY s.updated_at DESC
      LIMIT 1`,
     [own.institutionId, own.mobileNumber]
@@ -2866,7 +2920,7 @@ export async function lookupIfscDetails(input: {
   ifsc: string;
 }): Promise<{ ok: true; details: { ifsc: string; bankName: string; branch: string; city: string; state: string } } | { ok: false; error: string }> {
   const resolved = await resolveTenantAccessFromToken({
-    token: cleanText(input.token)
+    token: cleanText(input.token), hrScope: ['STAFF_MANAGEMENT']
   });
   if (!resolved.ok) return { ok: false, error: resolved.error };
   if (!canView(resolved.access)) return { ok: false, error: 'Not authorized to view IFSC details' };
@@ -2896,7 +2950,9 @@ async function resolveOwnStaffIdentity(input: {
   token: string;
   institutionId?: string;
 }): Promise<{ ok: true; access: TenantAccessProfile; institutionId: string; mobileNumber: string } | { ok: false; error: string }> {
-  const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
+  const resolved = await resolveTenantAccessFromToken({
+    token: cleanText(input.token), targetInstitutionId: input.institutionId, hrScope: ['STAFF_MANAGEMENT']
+  });
   if (!resolved.ok) return { ok: false, error: resolved.error };
   const scoped = scopeForInstitution(resolved.access, input.institutionId);
   if (!scoped.ok) return scoped;
@@ -2951,7 +3007,7 @@ export async function getOwnStaffProfile(input: {
      JOIN staff_contacts sc ON sc.staff_id = s.id
      WHERE s.institution_id = $1::uuid
        AND s.soft_deleted = FALSE
-       AND sc.mobile_primary = $2
+       AND (sc.mobile_primary = $2 OR sc.mobile_lookup = contact_index($2))
      ORDER BY s.updated_at DESC
      LIMIT 1`,
     [own.institutionId, own.mobileNumber]
@@ -3051,7 +3107,7 @@ export async function updateOwnStaffProfile(input: {
          JOIN staff_contacts sc ON sc.staff_id = s.id
          WHERE s.institution_id = $8::uuid
            AND s.soft_deleted = FALSE
-           AND sc.mobile_primary = $9
+           AND (sc.mobile_primary = $9 OR sc.mobile_lookup = contact_index($9))
        )
      RETURNING id::text AS id`,
     [
@@ -3144,7 +3200,9 @@ export async function listMyActionTasks(input: {
   token: string;
   institutionId?: string;
 }): Promise<{ ok: true; rows: Array<Record<string, unknown>> } | { ok: false; error: string }> {
-  const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
+  const resolved = await resolveTenantAccessFromToken({
+    token: cleanText(input.token), targetInstitutionId: input.institutionId, hrScope: ['WORKFLOW_APPROVALS']
+  });
   if (!resolved.ok) return { ok: false, error: resolved.error };
   const scoped = scopeForInstitution(resolved.access, input.institutionId);
   if (!scoped.ok) return scoped;
@@ -3354,7 +3412,9 @@ export async function updateMyTaskState(input: {
   action: 'DONE' | 'SNOOZE' | 'RESET';
   snoozeUntil?: string;
 }): Promise<{ ok: true } | { ok: false; error: string }> {
-  const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
+  const resolved = await resolveTenantAccessFromToken({
+    token: cleanText(input.token), targetInstitutionId: input.institutionId, hrScope: ['STAFF_MANAGEMENT']
+  });
   if (!resolved.ok) return { ok: false, error: resolved.error };
   const scoped = scopeForInstitution(resolved.access, input.institutionId);
   if (!scoped.ok) return scoped;

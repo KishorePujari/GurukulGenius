@@ -1,5 +1,10 @@
 # Platform Settings — API Contracts
 
+## Subscriptions
+POST /v1/licenses/list takes search and page. POST /v1/licenses/save takes institutionId,
+plan, trial, expiry, studentLimit, campusLimit and version. Company-only licenses.manage.
+See docs/invitations-and-licensing.md for scope, rollout and capacity policy.
+
 ## Institution/Campus base
 Base: `/v1/institution`
 
@@ -35,3 +40,10 @@ Base: `/v1/security` (current) and `/v1/software-capabilities` (target)
 
 ## RBAC notes
 - Company roles are primary operators for platform-level setup.
+### Routing
+
+GET /v1/routing/context returns active profile and institution, never internal addresses.
+GET /v1/routing/registry lists approved codes, registered destinations and school assignments.
+PUT /v1/routing/servers accepts code, region, enabled. PUT /v1/routing/assignments accepts
+institutionId, code and expected version (zero if unassigned). Use Bearer authentication.
+Registry operations require company role and capability.software.manage.

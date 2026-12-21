@@ -1,5 +1,12 @@
 # Staff HR API Contracts
 
+## Staff Excel import
+
+Staff Management > Import Excel uses the shared /v1/people-import endpoints documented in
+../students/api_contracts.md. Use kind "staff". Requires hr.manage and STAFF_MANAGEMENT.
+Imports create staff, contact, employment and campus records, not payroll or login grants.
+Use Add Staff when school policy requires additional fields or documents.
+
 Base:
 `/v1/hr-staff`
 

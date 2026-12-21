@@ -1,11 +1,19 @@
+import { load as loadSchedule } from '../repositories/timetable.js';
+import { effective, working, type Schedule } from './schedule-rules.js';
+import { resolveFeatureFlag } from './tenant-access-service.js';
+import { featureEnabled } from './feature-policy.js';
+import { requestedScope } from './tenant-access-service.js';
 import { db } from '../db.js';
+import {transaction} from '../repositories/onboarding.js';
+import type {Client} from '../repositories/people-import.js';
+import {saveRegister} from '../repositories/attendance-register.js';
 import { getAuthContext } from './auth-service.js';
 import { hasAnyPermission, resolveTenantAccessFromToken, type TenantAccessProfile } from './tenant-access-service.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
-const VIEW_ANY = ['attendance.view', 'attendance.manage', 'access_control.manage'];
-const MANAGE_ANY = ['attendance.manage', 'access_control.manage'];
+const VIEW_ANY = ['attendance.view', 'attendance.manage'];
+const MANAGE_ANY = ['attendance.manage'];
 const TEACHER_ROLE_CODES = new Set(['PRIMARY_CLASS_TEACHER', 'SECONDARY_CLASS_TEACHER', 'CLASS_COORDINATOR', 'SUBJECT_TEACHER']);
 type AttendancePolicyMode = 'ONCE_DAILY' | 'EVERY_PERIOD' | 'EVENT_BASED' | 'MIXED';
 
@@ -142,7 +150,7 @@ async function resolveOwnStaffId(input: {
   const out = await db.query(
     `SELECT s.id::text AS id
      FROM auth_accounts a
-     JOIN staff_contacts sc ON sc.mobile_primary = a.mobile
+     JOIN staff_contacts sc ON (sc.mobile_primary = a.mobile OR sc.mobile_lookup = contact_index(a.mobile))
      JOIN staff s ON s.id = sc.staff_id
      WHERE a.id = $1::uuid
        AND s.institution_id = $2::uuid
@@ -362,9 +370,9 @@ async function writeAudit(input: {
   entityType: string;
   entityId?: string | null;
   payload?: Record<string, unknown>;
-}): Promise<void> {
+},client:Client=db): Promise<void> {
   await Promise.all([
-    db.query(
+    client.query(
       `INSERT INTO attendance_action_audit
          (institution_id, campus_id, actor_account_id, actor_profile_id, action_code, entity_type, entity_id, request_payload, created_at)
        VALUES
@@ -380,7 +388,7 @@ async function writeAudit(input: {
         JSON.stringify(input.payload || {})
       ]
     ),
-    db.query(
+    client.query(
       `INSERT INTO audit_logs
          (tenant_institution_id, actor_account_id, actor_profile_id, event_code, event_status, module_code, payload_json, created_at)
        VALUES
@@ -438,7 +446,7 @@ async function resolveStudentIdsForAccount(input: {
       AND s.soft_deleted = FALSE
      LEFT JOIN student_parents sp
        ON sp.student_id = s.id
-      AND sp.mobile_number = a.mobile
+      AND (sp.mobile_number = a.mobile OR sp.mobile_lookup = contact_index(a.mobile))
      WHERE a.id = $1::uuid
        AND (
          s.student_mobile = a.mobile
@@ -522,7 +530,7 @@ export async function getAttendanceCapabilityStatus(input: {
   institutionId?: string;
   featureCode: string;
 }): Promise<{ ok: true; isEnabled: boolean; canManage: boolean; featureCode: string } | { ok: false; error: string }> {
-  const resolved = await resolveTenantAccessFromToken({ token: input.token });
+  const resolved = await resolveTenantAccessFromToken({ token: input.token, ...requestedScope(input) });
   if (!resolved.ok) return resolved;
   if (!canView(resolved.access)) return { ok: false, error: 'Not allowed to view attendance' };
 
@@ -563,7 +571,7 @@ export async function getAttendanceCapabilityStatus(input: {
   };
   const productEnabled = row.product_enabled == null ? true : Boolean(row.product_enabled);
   const institutionEnabled = row.institution_enabled == null ? null : Boolean(row.institution_enabled);
-  const isEnabled = Boolean(row.is_active) && (institutionEnabled == null ? productEnabled : institutionEnabled);
+  const isEnabled = Boolean(row.is_active) && featureEnabled(productEnabled, institutionEnabled);
   return { ok: true, isEnabled, canManage: canManage(resolved.access), featureCode };
 }
 
@@ -587,7 +595,7 @@ export async function listAttendanceLookups(input: {
     }
   | { ok: false; error: string }
 > {
-  const resolved = await resolveTenantAccessFromToken({ token: input.token });
+  const resolved = await resolveTenantAccessFromToken({ token: input.token, ...requestedScope(input) });
   if (!resolved.ok) return resolved;
   if (!canView(resolved.access)) return { ok: false, error: 'Not allowed to view attendance' };
 
@@ -717,7 +725,7 @@ export async function listAttendancePolicies(input: {
     }
   | { ok: false; error: string }
 > {
-  const resolved = await resolveTenantAccessFromToken({ token: input.token });
+  const resolved = await resolveTenantAccessFromToken({ token: input.token, ...requestedScope(input), attendanceScope: ['ATTENDANCE_POLICY'] });
   if (!resolved.ok) return resolved;
   if (!canView(resolved.access)) return { ok: false, error: 'Not allowed to view attendance policies' };
 
@@ -817,7 +825,7 @@ export async function getEffectiveAttendancePolicy(input: {
     }
   | { ok: false; error: string }
 > {
-  const resolved = await resolveTenantAccessFromToken({ token: input.token });
+  const resolved = await resolveTenantAccessFromToken({ token: input.token, ...requestedScope(input), attendanceScope: ['ATTENDANCE_POLICY', 'ATTENDANCE_TAKE', 'ATTENDANCE_REVIEW'] });
   if (!resolved.ok) return resolved;
   if (!canView(resolved.access)) return { ok: false, error: 'Not allowed to view attendance policy' };
 
@@ -888,7 +896,7 @@ export async function upsertAttendancePolicy(input: {
   sortOrder?: number;
   isActive?: boolean;
 }): Promise<{ ok: true; policyId: string } | { ok: false; error: string }> {
-  const resolved = await resolveTenantAccessFromToken({ token: input.token });
+  const resolved = await resolveTenantAccessFromToken({ token: input.token, ...requestedScope(input), attendanceScope: ['ATTENDANCE_POLICY'] });
   if (!resolved.ok) return resolved;
   if (!canManage(resolved.access)) return { ok: false, error: 'Not allowed to manage attendance policies' };
 
@@ -1074,6 +1082,10 @@ async function resolveApprovedLeaveDaysByStudent(input: {
 
 export async function upsertAttendanceSession(input: {
   token: string;
+  expectedVersion?:string;
+  requestId?:string;
+  profileId?:string;
+  campusId?:string;
   institutionId?: string;
   campusCourseSectionId: string;
   attendanceDate: string;
@@ -1090,6 +1102,7 @@ export async function upsertAttendanceSession(input: {
   | {
       ok: true;
       sessionId: string;
+      version:string;
       sectionId: string;
       attendanceDate: string;
       periodNo: number;
@@ -1104,7 +1117,7 @@ export async function upsertAttendanceSession(input: {
     }
   | { ok: false; error: string }
 > {
-  const resolved = await resolveTenantAccessFromToken({ token: input.token });
+  const resolved = await resolveTenantAccessFromToken({ token: input.token, ...requestedScope(input), attendanceScope: ['ATTENDANCE_TAKE'] });
   if (!resolved.ok) return resolved;
   if (!canView(resolved.access)) return { ok: false, error: 'Not allowed to mark attendance' };
 
@@ -1117,6 +1130,10 @@ export async function upsertAttendanceSession(input: {
   });
   if (!sectionScope.ok) return sectionScope;
 
+  if ((input.profileId && input.profileId!==resolved.access.profileId) ||
+      (input.campusId && input.campusId!==sectionScope.row.campusId) ||
+      !resolved.access.allowedCampusIds.includes(sectionScope.row.campusId))
+    return {ok:false,error:'Not authorized for this profile or campus.'};
   const date = normalizeDate(input.attendanceDate);
   if (!date) return { ok: false, error: 'Valid attendanceDate is required' };
   let periodNo = normalizePeriodNo(input.periodNo);
@@ -1136,11 +1153,27 @@ export async function upsertAttendanceSession(input: {
     sectionId: sectionScope.row.sectionId
   });
   if (!manageCheck.ok) return manageCheck;
+  const scheduleScope={institutionId:scoped.institutionId,campusId:sectionScope.row.campusId,yearId:sectionScope.row.academicYearId};
+  if ((await resolveFeatureFlag({...scheduleScope,featureCode:'TIMETABLE'})).isEnabled) {
+    const timetable=await loadSchedule(db,scheduleScope,false,true);
+    const plan:Schedule|null=timetable?.published;
+    if (plan && date>=timetable.start && date<=timetable.end) {
+      if (!working(plan,date)) return {ok:false,error:'Attendance is closed for this non-working day.'};
+      if (effectivePolicy.attendanceMode==='EVERY_PERIOD' &&
+          plan.slots.some(s=>s.kind==='Lesson' && s.section===sectionScope.row.sectionId)) {
+        const lesson=effective(plan,date).find(s=>s.kind==='Lesson' && s.section===sectionScope.row.sectionId && s.period===periodNo);
+        if (!lesson || lesson.kind!=='Lesson') return {ok:false,error:'No published lesson for this period.'};
+        if (resolved.access.roleCode==='TEACHER' && lesson.teacher!==manageCheck.staffId) {
+          return {ok:false,error:'This period is assigned to another teacher.'};
+        }
+      }
+    }
+  }
 
   const studentsOut = await db.query(
     `SELECT DISTINCT s.id::text AS student_id
      FROM student_academic_details sad
-     JOIN students s ON s.id = sad.student_id
+     JOIN students s ON s.id = sad.student_id AND s.institution_id=sad.institution_id
      WHERE sad.institution_id = $1::uuid
        AND sad.campus_course_section_id = $2::uuid
        AND sad.is_active = TRUE
@@ -1174,177 +1207,54 @@ export async function upsertAttendanceSession(input: {
     });
   }
 
-  const sessionOut = await db.query(
-    `INSERT INTO attendance_sessions
-      (
-        institution_id,
-        campus_id,
-        academic_year_id,
-        campus_course_section_id,
-        attendance_date,
-        period_no,
-        taken_by_staff_id,
-        taken_by_account_id,
-        status,
-        notes,
-        is_active,
-        created_by,
-        updated_by,
-        created_at,
-        updated_at
-      )
-     VALUES
-      (
-        $1::uuid,
-        $2::uuid,
-        NULLIF($3, '')::uuid,
-        $4::uuid,
-        $5::date,
-        $6,
-        NULLIF($7, '')::uuid,
-        $8::uuid,
-        'SUBMITTED',
-        NULLIF($9, ''),
-        TRUE,
-        $8::uuid,
-        $8::uuid,
-        NOW(),
-        NOW()
-      )
-     ON CONFLICT (campus_course_section_id, attendance_date, period_no)
-     DO UPDATE SET
-       taken_by_staff_id = EXCLUDED.taken_by_staff_id,
-       taken_by_account_id = EXCLUDED.taken_by_account_id,
-       status = 'SUBMITTED',
-       notes = EXCLUDED.notes,
-       updated_by = EXCLUDED.updated_by,
-       updated_at = NOW(),
-       is_active = TRUE
-     RETURNING id::text AS session_id`,
-    [
-      scoped.institutionId,
-      sectionScope.row.campusId,
-      sectionScope.row.academicYearId,
-      sectionScope.row.sectionId,
-      date,
-      periodNo,
-      manageCheck.staffId || '',
-      resolved.access.accountId,
-      cleanText(input.notes)
-    ]
-  );
-  const sessionId = cleanText(((sessionOut.rows[0] as { session_id?: string } | undefined) || {}).session_id);
-  if (!sessionId) return { ok: false, error: 'Unable to create attendance session' };
+  if (input.expectedVersion!==undefined && (inputMap.size!==sectionStudentIds.length ||
+      input.entries.length!==sectionStudentIds.length || sectionStudentIds.some(id=>!inputMap.has(id)) ||
+      periodNo!==input.periodNo)) return {ok:false,error:'Conflict: roster or attendance policy changed. Reload the class.'};
+  const entries=sectionStudentIds.map(studentId=>{
+    const entry=inputMap.get(studentId);
+    return {studentId,status:approvedLeaveSet.has(studentId)?'LEAVE':entry?.status??'ABSENT',
+      inTime:entry?.inTime??'',outTime:entry?.outTime??'',remarks:entry?.remarks??''};
+  });
+  return transaction(async client=>{
+    const saved=await saveRegister(client,{...scheduleScope,sectionId:sectionScope.row.sectionId,date,period:periodNo,
+      accountId:resolved.access.accountId,staffId:manageCheck.staffId,notes:cleanText(input.notes),
+      requestId:input.requestId,expectedVersion:input.expectedVersion,entries});
+    if (!saved) return {ok:false as const,error:'Conflict: attendance changed or was locked. Reload and review before saving.'};
+    const countRow=saved.row;
+    const sessionId=String(countRow.id);
+    if (!saved.replay) await writeAudit({
+      institutionId: scoped.institutionId,
+      campusId: sectionScope.row.campusId,
+      actorAccountId: resolved.access.accountId,
+      actorProfileId: resolved.access.profileId,
+      actionCode: 'ATTENDANCE_SESSION_UPSERT',
+      entityType: 'ATTENDANCE_SESSION',
+      entityId: sessionId,
+      payload: {
+        sectionId: sectionScope.row.sectionId,
+        attendanceDate: date,
+        periodNo,
+        markedCount: Number(countRow.marked_count || 0)
+      }
+    },client);
 
-  for (const studentId of sectionStudentIds) {
-    const override = inputMap.get(studentId);
-    let status: 'PRESENT' | 'ABSENT' | 'LEAVE' | 'LATE' | 'HALF_DAY' = 'ABSENT';
-    if (approvedLeaveSet.has(studentId)) status = 'LEAVE';
-    else if (override) status = override.status;
-
-    const remarks = override?.remarks || '';
-    const inTime = /^\d{2}:\d{2}(:\d{2})?$/.test(override?.inTime || '') ? (override?.inTime || '') : '';
-    const outTime = /^\d{2}:\d{2}(:\d{2})?$/.test(override?.outTime || '') ? (override?.outTime || '') : '';
-
-    await db.query(
-      `INSERT INTO attendance_entries
-        (
-          session_id,
-          institution_id,
-          student_id,
-          status,
-          in_time,
-          out_time,
-          remarks,
-          marked_by_account_id,
-          marked_at,
-          is_active,
-          created_by,
-          updated_by,
-          created_at,
-          updated_at
-        )
-       VALUES
-        (
-          $1::uuid,
-          $2::uuid,
-          $3::uuid,
-          $4,
-          NULLIF($5, '')::time,
-          NULLIF($6, '')::time,
-          NULLIF($7, ''),
-          $8::uuid,
-          NOW(),
-          TRUE,
-          $8::uuid,
-          $8::uuid,
-          NOW(),
-          NOW()
-        )
-       ON CONFLICT (session_id, student_id)
-       DO UPDATE SET
-         status = EXCLUDED.status,
-         in_time = EXCLUDED.in_time,
-         out_time = EXCLUDED.out_time,
-         remarks = EXCLUDED.remarks,
-         marked_by_account_id = EXCLUDED.marked_by_account_id,
-         marked_at = NOW(),
-         is_active = TRUE,
-         updated_by = EXCLUDED.updated_by,
-         updated_at = NOW()`,
-      [sessionId, scoped.institutionId, studentId, status, inTime, outTime, remarks, resolved.access.accountId]
-    );
-  }
-
-  await recalcSessionSummary(sessionId);
-
-  const countsOut = await db.query(
-    `SELECT
-       marked_count,
-       present_count,
-       absent_count,
-       leave_count,
-       late_count,
-       half_day_count
-     FROM attendance_sessions
-     WHERE id = $1::uuid
-     LIMIT 1`,
-    [sessionId]
-  );
-
-  const countRow = ((countsOut.rows[0] as Record<string, unknown> | undefined) || {}) as Record<string, unknown>;
-
-  await writeAudit({
-    institutionId: scoped.institutionId,
-    campusId: sectionScope.row.campusId,
-    actorAccountId: resolved.access.accountId,
-    actorProfileId: resolved.access.profileId,
-    actionCode: 'ATTENDANCE_SESSION_UPSERT',
-    entityType: 'ATTENDANCE_SESSION',
-    entityId: sessionId,
-    payload: {
+    return {
+      ok: true as const,
+      version:String(countRow.version),
+      sessionId,
       sectionId: sectionScope.row.sectionId,
       attendanceDate: date,
       periodNo,
-      markedCount: Number(countRow.marked_count || 0)
-    }
+      counts: {
+        markedCount: Number(countRow.marked_count || 0),
+        presentCount: Number(countRow.present_count || 0),
+        absentCount: Number(countRow.absent_count || 0),
+        leaveCount: Number(countRow.leave_count || 0),
+        lateCount: Number(countRow.late_count || 0),
+        halfDayCount: Number(countRow.half_day_count || 0)
+      }
+    };
   });
-
-  return {
-    ok: true,
-    sessionId,
-    sectionId: sectionScope.row.sectionId,
-    attendanceDate: date,
-    periodNo,
-    counts: {
-      markedCount: Number(countRow.marked_count || 0),
-      presentCount: Number(countRow.present_count || 0),
-      absentCount: Number(countRow.absent_count || 0),
-      leaveCount: Number(countRow.leave_count || 0),
-      lateCount: Number(countRow.late_count || 0),
-      halfDayCount: Number(countRow.half_day_count || 0)
-    }
-  };
 }
 
 export async function listSectionAttendance(input: {
@@ -1367,7 +1277,7 @@ export async function listSectionAttendance(input: {
     }
   | { ok: false; error: string }
 > {
-  const resolved = await resolveTenantAccessFromToken({ token: input.token });
+  const resolved = await resolveTenantAccessFromToken({ token: input.token, ...requestedScope(input), attendanceScope: ['ATTENDANCE_TAKE', 'ATTENDANCE_REVIEW'] });
   if (!resolved.ok) return resolved;
   if (!canView(resolved.access)) return { ok: false, error: 'Not allowed to view attendance' };
 
@@ -1404,6 +1314,7 @@ export async function listSectionAttendance(input: {
   const rowsOut = await db.query(
     `SELECT
        s.id::text AS session_id,
+       (extract(epoch from s.updated_at)*1000000)::bigint::text AS version,
        s.attendance_date::text AS attendance_date,
        s.period_no,
        s.marked_count,
@@ -1449,7 +1360,7 @@ export async function listAttendanceEntries(input: {
     }
   | { ok: false; error: string }
 > {
-  const resolved = await resolveTenantAccessFromToken({ token: input.token });
+  const resolved = await resolveTenantAccessFromToken({ token: input.token, ...requestedScope(input), attendanceScope: ['ATTENDANCE_TAKE', 'ATTENDANCE_REVIEW'] });
   if (!resolved.ok) return resolved;
   if (!canView(resolved.access)) return { ok: false, error: 'Not allowed to view attendance entries' };
 
@@ -1516,7 +1427,7 @@ export async function getAttendanceCompliance(input: {
     }
   | { ok: false; error: string }
 > {
-  const resolved = await resolveTenantAccessFromToken({ token: input.token });
+  const resolved = await resolveTenantAccessFromToken({ token: input.token, ...requestedScope(input), attendanceScope: ['ATTENDANCE_COMPLIANCE'] });
   if (!resolved.ok) return resolved;
   if (!canView(resolved.access)) return { ok: false, error: 'Not allowed to view attendance compliance' };
 
@@ -1626,7 +1537,7 @@ export async function getAttendanceCompliance(input: {
          LIMIT 1
        ) ap ON TRUE
        LEFT JOIN staff_contacts sc
-         ON sc.mobile_primary = aa.mobile
+         ON (sc.mobile_primary = aa.mobile OR sc.mobile_lookup = contact_index(aa.mobile))
        LEFT JOIN staff sm
          ON sm.id = sc.staff_id
         AND sm.institution_id = s.institution_id
@@ -1696,7 +1607,7 @@ export async function getAttendanceCompliance(input: {
        LEFT JOIN auth_accounts aa
          ON aa.id = COALESCE(s.taken_by_account_id, s.created_by, s.updated_by)
        LEFT JOIN staff_contacts sc
-         ON sc.mobile_primary = aa.mobile
+         ON (sc.mobile_primary = aa.mobile OR sc.mobile_lookup = contact_index(aa.mobile))
        LEFT JOIN staff sm
          ON sm.id = sc.staff_id
         AND sm.institution_id = s.institution_id
@@ -1740,13 +1651,13 @@ export async function requestStudentLeave(input: {
   attachmentMimeType?: string;
   attachmentUrl?: string;
 }): Promise<{ ok: true; leaveRequestId: string } | { ok: false; error: string }> {
-  const resolved = await resolveTenantAccessFromToken({ token: input.token });
+  const resolved = await resolveTenantAccessFromToken({ token: input.token, ...requestedScope(input), attendanceScope: ['ATTENDANCE_LEAVES'] });
   if (!resolved.ok) return resolved;
 
   const scoped = resolveInstitutionScope(resolved.access, input.institutionId);
   if (!scoped.ok) return scoped;
 
-  if (!hasAnyPermission(resolved.access.permissions, ['attendance.view', 'attendance.manage', 'access_control.manage'])) {
+  if (!hasAnyPermission(resolved.access.permissions, ['attendance.view', 'attendance.manage'])) {
     return { ok: false, error: 'Not allowed to request leave' };
   }
 
@@ -1938,16 +1849,16 @@ export async function listStudentLeaveRequests(input: {
     }
   | { ok: false; error: string }
 > {
-  const resolved = await resolveTenantAccessFromToken({ token: input.token });
+  const resolved = await resolveTenantAccessFromToken({ token: input.token, ...requestedScope(input), attendanceScope: ['ATTENDANCE_LEAVES'] });
   if (!resolved.ok) return resolved;
 
-  if (!hasAnyPermission(resolved.access.permissions, ['attendance.view', 'attendance.manage', 'access_control.manage'])) {
+  if (!hasAnyPermission(resolved.access.permissions, ['attendance.view', 'attendance.manage'])) {
     return { ok: false, error: 'Not allowed to view leave requests' };
   }
 
   const scoped = resolveInstitutionScope(resolved.access, input.institutionId);
   if (!scoped.ok) return scoped;
-  const canRequest = hasAnyPermission(resolved.access.permissions, ['attendance.view', 'attendance.manage', 'access_control.manage']);
+  const canRequest = hasAnyPermission(resolved.access.permissions, ['attendance.view', 'attendance.manage']);
   const roleCodes = (resolved.access.roleCodes || []).map((code) => cleanText(code).toUpperCase());
   const teacherReviewerAccess = !resolved.access.isCompanyRole
     && !resolved.access.isInstitutionAdminRole
@@ -2124,7 +2035,7 @@ export async function listAttendanceReports(input: {
     }
   | { ok: false; error: string }
 > {
-  const resolved = await resolveTenantAccessFromToken({ token: input.token });
+  const resolved = await resolveTenantAccessFromToken({ token: input.token, ...requestedScope(input), attendanceScope: ['ATTENDANCE_REVIEW'] });
   if (!resolved.ok) return resolved;
   if (!canView(resolved.access)) return { ok: false, error: 'Not authorized to view attendance reports' };
 
@@ -2367,7 +2278,7 @@ export async function reviewStudentLeaveRequest(input: {
   decision: 'APPROVE' | 'REJECT' | 'CANCEL';
   note?: string;
 }): Promise<{ ok: true; leaveRequestId: string; status: string } | { ok: false; error: string }> {
-  const resolved = await resolveTenantAccessFromToken({ token: input.token });
+  const resolved = await resolveTenantAccessFromToken({ token: input.token, ...requestedScope(input), attendanceScope: ['ATTENDANCE_LEAVES'] });
   if (!resolved.ok) return resolved;
 
   const scoped = resolveInstitutionScope(resolved.access, input.institutionId);
@@ -2406,7 +2317,7 @@ export async function reviewStudentLeaveRequest(input: {
     sectionId: cleanText(row.section_id)
   });
   const reviewerAllowed = canManage(resolved.access) || resolved.access.isInstitutionAdminRole || teacherCanReview;
-  const requesterAllowed = hasAnyPermission(resolved.access.permissions, ['attendance.view', 'attendance.manage', 'access_control.manage']);
+  const requesterAllowed = hasAnyPermission(resolved.access.permissions, ['attendance.view', 'attendance.manage']);
 
   if (input.decision === 'CANCEL') {
     if (currentStatus !== 'PENDING') return { ok: false, error: 'Only pending requests can be cancelled' };
@@ -2530,7 +2441,7 @@ export async function listAttendanceCorrectionRequests(input: {
     }
   | { ok: false; error: string }
 > {
-  const resolved = await resolveTenantAccessFromToken({ token: input.token });
+  const resolved = await resolveTenantAccessFromToken({ token: input.token, ...requestedScope(input), attendanceScope: ['ATTENDANCE_REVIEW'] });
   if (!resolved.ok) return resolved;
   if (!canView(resolved.access)) return { ok: false, error: 'Not allowed to view attendance corrections' };
 
@@ -2664,7 +2575,7 @@ export async function requestAttendanceCorrection(input: {
   requestedStatus: 'PRESENT' | 'ABSENT' | 'LATE' | 'LEAVE' | 'HALF_DAY';
   reason: string;
 }): Promise<{ ok: true; correctionRequestId: string } | { ok: false; error: string }> {
-  const resolved = await resolveTenantAccessFromToken({ token: input.token });
+  const resolved = await resolveTenantAccessFromToken({ token: input.token, ...requestedScope(input), attendanceScope: ['ATTENDANCE_REVIEW'] });
   if (!resolved.ok) return resolved;
   if (!canView(resolved.access)) return { ok: false, error: 'Not allowed to request attendance correction' };
 
@@ -2826,7 +2737,7 @@ export async function reviewAttendanceCorrection(input: {
   decision: 'APPROVE' | 'REJECT' | 'CANCEL';
   note?: string;
 }): Promise<{ ok: true; correctionRequestId: string; status: string } | { ok: false; error: string }> {
-  const resolved = await resolveTenantAccessFromToken({ token: input.token });
+  const resolved = await resolveTenantAccessFromToken({ token: input.token, ...requestedScope(input), attendanceScope: ['ATTENDANCE_REVIEW'] });
   if (!resolved.ok) return resolved;
 
   const scoped = resolveInstitutionScope(resolved.access, input.institutionId);
@@ -3051,10 +2962,10 @@ export async function getWardAttendanceSummary(input: {
     }
   | { ok: false; error: string }
 > {
-  const resolved = await resolveTenantAccessFromToken({ token: input.token });
+  const resolved = await resolveTenantAccessFromToken({ token: input.token, ...requestedScope(input), attendanceScope: ['ATTENDANCE_PARENT_VIEW'] });
   if (!resolved.ok) return resolved;
 
-  if (!hasAnyPermission(resolved.access.permissions, ['attendance.view', 'attendance.manage', 'access_control.manage'])) {
+  if (!hasAnyPermission(resolved.access.permissions, ['attendance.view', 'attendance.manage'])) {
     return { ok: false, error: 'Not allowed to view ward attendance' };
   }
 
@@ -3252,7 +3163,7 @@ export async function listWardOptions(input: {
     }
   | { ok: false; error: string }
 > {
-  const resolved = await resolveTenantAccessFromToken({ token: input.token });
+  const resolved = await resolveTenantAccessFromToken({ token: input.token, ...requestedScope(input), attendanceScope: ['ATTENDANCE_PARENT_VIEW', 'ATTENDANCE_LEAVES'] });
   if (!resolved.ok) return resolved;
 
   const scoped = resolveInstitutionScope(resolved.access, input.institutionId);

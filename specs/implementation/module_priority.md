@@ -1,5 +1,7 @@
 # Module Priority & Execution Plan
 
+Use the [School OS master tracker](school_os_tracker.md) for screen coverage, pilot journeys and test evidence.
+
 This document defines the build order for Gurukul Genius.
 
 It ensures:

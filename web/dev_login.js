@@ -90,14 +90,16 @@
     setMessage('Scenario loaded: ' + (scenario.title || scenario.code) + '.', false);
   }
 
-  function persistAuth(payload) {
+  async function persistAuth(payload) {
     var auth = {
       token: payload.token,
+      expiresAt: payload.expiresAt,
       refreshToken: payload.refreshToken,
       profiles: payload.profiles || [],
       activeProfile: payload.activeProfile || null,
       loggedInAt: new Date().toISOString()
     };
+    if (window.GGSession) return window.GGSession.start(auth);
     localStorage.setItem('gg_auth', JSON.stringify(auth));
   }
 
@@ -117,7 +119,7 @@
       if (!out || !out.ok) {
         return setMessage((out && out.error) || 'Login failed', true);
       }
-      persistAuth(out);
+      await persistAuth(out);
       setMessage('Login successful. Redirecting...', false);
       window.setTimeout(function () {
         window.location.href = './dashboard.html';

@@ -2,11 +2,16 @@ import SwiftUI
 import WebKit
 
 struct WebViewContainer: UIViewRepresentable {
+    let delegate: PushDelegate
     func makeUIView(context: Context) -> WKWebView {
-        let webView = WKWebView(frame: .zero)
-        if let url = URL(string: "http://localhost:8080") {
-            webView.load(URLRequest(url: url))
-        }
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .default()
+        configuration.userContentController.addScriptMessageHandler(delegate, contentWorld: .page, name: "ggSession")
+        configuration.userContentController.addScriptMessageHandler(OfflineJobs.shared, contentWorld: .page, name: "ggOffline")
+        configuration.applicationNameForUserAgent = "GurukulGeniusMobile"
+        let webView = WKWebView(frame: .zero, configuration: configuration)
+        webView.allowsBackForwardNavigationGestures = true
+        delegate.attach(webView)
         return webView
     }
 

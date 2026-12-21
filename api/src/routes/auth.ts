@@ -27,10 +27,11 @@ import {
   upsertUserForManagement,
   verifyLoginOtp
 } from '../services/auth-service.js';
-import { getEffectiveAccessSnapshot } from '../services/tenant-access-service.js';
+import { getEffectiveAccessSnapshot,shellBootstrap } from '../services/tenant-access-service.js';
 import { createSimpleRateLimiter } from '../middleware/rate-limit.js';
 
 export const authRouter = Router();
+authRouter.use((_req,res,next)=>{res.set('Cache-Control','no-store');next();});
 
 const loginRateLimit = createSimpleRateLimiter({
   bucketKey: 'auth:login',
@@ -147,6 +148,18 @@ authRouter.post('/profile/select', async (req, res) => {
   return res.json(out);
 });
 
+authRouter.get('/me/bootstrap',async(req,res)=>{
+  res.set('Cache-Control','no-store');
+  const token=req.get('authorization')?.match(/^Bearer (.+)$/i)?.[1];
+  if (!token) return res.status(401).json({ok:false,error:'Sign in required'});
+  try {
+    const out=await shellBootstrap(token);
+    return res.status(out.ok?200:401).json(out);
+  } catch {
+    return res.status(503).json({ok:false,error:'Unable to verify session. Please retry.'});
+  }
+});
+
 authRouter.get('/me/context', async (req, res) => {
   const authHeader = String(req.headers.authorization || '').trim();
   const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
@@ -200,11 +213,16 @@ const refreshSchema = z.object({
 });
 
 authRouter.post('/refresh', async (req, res) => {
+  res.set('Cache-Control','no-store');
   const parsed = refreshSchema.safeParse(req.body);
   if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
-  const out = await refreshSession(parsed.data);
-  if (!out.ok) return res.status(401).json(out);
-  return res.json(out);
+  try {
+    const out = await refreshSession(parsed.data);
+    if (!out.ok) return res.status(401).json(out);
+    return res.json(out);
+  } catch {
+    return res.status(503).json({ok:false,error:'Session renewal temporarily unavailable'});
+  }
 });
 
 const logoutSchema = z.object({

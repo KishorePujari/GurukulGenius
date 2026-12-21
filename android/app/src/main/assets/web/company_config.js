@@ -8,7 +8,12 @@
       <article class="dash-card">
         <div class="dash-card-head">
           <h3>Software-Level Feature Flags</h3>
-          <button id="softwareCapabilitiesRefreshBtn" type="button" class="pill">Refresh</button>
+          <div class="table-actions-right">
+            <a href="./capability_registry.html" class="pill">Capability Registry</a>
+            <a href="./capability_features.html" class="pill">Capability Features</a>
+            <a href="./capability_dependencies.html" class="pill">Capability Dependencies</a>
+            <button id="softwareCapabilitiesRefreshBtn" type="button" class="pill">Refresh</button>
+          </div>
         </div>
         <p class="msg">Define platform capabilities like SMS, WhatsApp, Email, Push and Bot. This is managed only by company roles.</p>
 
@@ -40,6 +45,7 @@
 
   let capabilities = [];
   let canManage = false;
+  const effectiveByCode = new Map();
   const readOnlyReason = 'Read-only access. You can view capabilities but cannot update software flags.';
   const selectedModules = new Set();
   let moduleFilterMode = 'all';
@@ -71,6 +77,7 @@
       moduleCode,
       description,
       allowInstitutionOverride: raw.allowInstitutionOverride == null ? true : Boolean(raw.allowInstitutionOverride),
+      isCoreCapability: raw.isCoreCapability == null ? false : Boolean(raw.isCoreCapability),
       productEnabled: Boolean(raw.productEnabled),
       institutionEnabled: raw.institutionEnabled == null ? null : Boolean(raw.institutionEnabled),
       effectiveEnabled: Boolean(raw.effectiveEnabled),
@@ -79,6 +86,22 @@
       institutionConfig: raw.institutionConfig || raw.institution_config || {},
       relatedPermissionCodes
     };
+  }
+
+  async function loadEffectiveCapabilities() {
+    effectiveByCode.clear();
+    const out = await window.GGShell.getJson(
+      window.GGShell.api('/software-capabilities/me/effective-capabilities?token=' + encodeURIComponent(window.GGShell.getSessionToken()))
+    );
+    if (!out || !out.ok || !Array.isArray(out.capabilities)) return;
+    out.capabilities.forEach((row) => {
+      const code = String(row.featureCode || '').trim().toUpperCase();
+      if (!code) return;
+      effectiveByCode.set(code, {
+        hardDependencies: asStringArray(row.hardDependencies),
+        unmetHardDependencies: asStringArray(row.unmetHardDependencies)
+      });
+    });
   }
 
   function roleText() {
@@ -226,7 +249,7 @@
   }
 
   async function saveCapability(featureCode, isEnabled, toggleEl) {
-    const out = await window.GGShell.putJson(window.GGShell.api('/security/capabilities/software'), {
+    const out = await window.GGShell.putJson(window.GGShell.api('/software-capabilities/software'), {
       token: window.GGShell.getSessionToken(),
       featureCode,
       isEnabled
@@ -249,23 +272,34 @@
 
   function renderFeatureRow(item) {
     const permissionList = asStringArray(item.relatedPermissionCodes);
+    const dependencyMeta = effectiveByCode.get(String(item.featureCode || '').trim().toUpperCase()) || null;
+    const hardDeps = dependencyMeta ? asStringArray(dependencyMeta.hardDependencies) : [];
+    const unmetDeps = dependencyMeta ? asStringArray(dependencyMeta.unmetHardDependencies) : [];
+    const dependencyHint = unmetDeps.length
+      ? `<div class="capability-dependency-note capability-dependency-warn">Hard deps unmet: ${escapeHtml(unmetDeps.join(', '))}</div>`
+      : hardDeps.length
+        ? `<div class="capability-dependency-note capability-dependency-ok">Hard deps: ${escapeHtml(hardDeps.join(', '))}</div>`
+        : '<div class="capability-dependency-note">No hard dependencies</div>';
     const row = document.createElement('div');
     row.className = 'capability-feature-row';
     const mappingHint = permissionList.length
       ? `Mapped Permissions (${permissionList.length}): ${escapeHtml(permissionList.join(', '))}`
       : `Mapped Permissions (0): None mapped yet. <a href="./rbac_matrix.html">Open RBAC Matrix</a>`;
+    const coreBadge = item.isCoreCapability ? '<span class="capability-core-badge">Core</span>' : '';
     row.innerHTML = `
       <div class="capability-feature-meta">
-        <div class="capability-feature-name">${escapeHtml(item.featureName || item.featureCode)}</div>
+        <div class="capability-feature-name">${escapeHtml(item.featureName || item.featureCode)} ${coreBadge}</div>
         <div class="capability-feature-code">${escapeHtml(item.featureCode)}</div>
         <div class="capability-feature-desc">${escapeHtml(item.description || '')}</div>
         <div class="capability-feature-links ${permissionList.length ? '' : 'capability-feature-links-warning'}">${mappingHint}</div>
+        ${dependencyHint}
       </div>
       <div class="capability-feature-actions">
         <span class="capability-saving hidden">Saving...</span>
         <label class="capability-toggle-wrap" title="${canManage ? 'Toggle to save instantly' : 'Read only'}">
           <input type="checkbox" class="notif-toggle capability-toggle" ${item.productEnabled ? 'checked' : ''} ${canManage ? '' : 'disabled'} />
         </label>
+        ${item.isCoreCapability ? '<span class="context-meta">Core capability: disable blocked.</span>' : ''}
       </div>
     `;
 
@@ -275,6 +309,11 @@
     toggle.addEventListener('change', async () => {
       if (window.GGShell.denyIfReadOnly(!canManage, (msg) => setStatus(msg, true), readOnlyReason)) return;
       const next = toggle.checked;
+      if (!next && item.isCoreCapability) {
+        toggle.checked = true;
+        setStatus(`${item.featureCode} is a core capability and cannot be disabled.`, true);
+        return;
+      }
       toggle.disabled = true;
       row.classList.add('is-saving');
       saving.classList.remove('hidden');
@@ -288,7 +327,8 @@
         return setStatus(out.error || `Failed to update ${item.featureCode}`, true);
       }
       setStatus(`${item.featureCode} ${next ? 'enabled' : 'disabled'}.`);
-      if (changedOnlyInput.checked) renderCapabilities();
+      await loadEffectiveCapabilities();
+      renderCapabilities();
     });
 
     return row;
@@ -322,7 +362,7 @@
   async function loadPage() {
     setStatus('Loading software capabilities...');
     const token = window.GGShell.getSessionToken();
-    const out = await window.GGShell.getJson(window.GGShell.api('/security/capabilities?token=' + encodeURIComponent(token)));
+    const out = await window.GGShell.getJson(window.GGShell.api('/software-capabilities?token=' + encodeURIComponent(token)));
     if (!out.ok) {
       pane.innerHTML = '';
       if (String(out.error || '').toLowerCase().includes('not allowed') || String(out.error || '').toLowerCase().includes('not authorized')) {
@@ -333,6 +373,7 @@
     }
 
     capabilities = Array.isArray(out.capabilities) ? out.capabilities.map(normalizeCapability).filter((item) => item.featureCode) : [];
+    await loadEffectiveCapabilities();
     canManage = Boolean(out.canManageSoftware);
     if (!canManage) {
       window.location.href = NO_ACCESS_REDIRECT;

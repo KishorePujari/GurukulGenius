@@ -1,5 +1,63 @@
 # Offline Sync Strategy
 
+## Current implementation (migration 100)
+
+Load the class online before marking attendance. One pending register per tab
+can retry on reconnect or when Take Attendance reopens. A stale version,
+locked session, changed roster or period requires review, not automatic merge.
+The most recent student directory page is searchable for 30 minutes without
+contact details, photos, or government IDs.
+
+New homework and communication forms support one private draft per profile,
+institution and kind. Save explicitly. Files are not included. Reconnecting
+on the relevant screen backs up the draft, never publishes or dispatches it.
+POST /v1/sync-telemetry/draft rechecks profile and permissions. Revision
+conflicts preserve the local copy. Server storage requires pgcrypto and a
+stable STUDENT_PII_SECRET of at least 32 characters. Do not rotate this key
+without migrating existing encrypted data.
+
+Local writes require WebCrypto and IndexedDB outside demo mode. Browsers
+keep the key in the current tab. Android and iOS WebViews instead retain
+a non-exportable AES-GCM CryptoKey in IndexedDB for the same authenticated
+session, API origin, school, profile, campus and ward. This is WebView
+storage, not a hardware keystore. Device storage eviction can erase it.
+
+After an app restart, reconnect, choose Resume session and reopen the
+relevant screen. The normal gateway bootstrap verifies the session.
+Take Attendance retries its pending register. Open Add Homework or
+Compose Communication to sync and restore private drafts. Pending work expires after eight
+hours; student and calendar snapshots expire after 30 minutes. Expiry
+is checked on read and stale records are pruned during writes.
+Logout, profile changes, access revocation and a new login invalidate
+local work. Never log out before syncing pending work.
+
+Installed shells mirror current-school queued requests into encrypted
+native storage (Android EncryptedSharedPreferences or iOS device-only
+Keychain). Only attendance upserts and private draft saves/clears are
+eligible. There is one slot per kind. Data includes the current session
+token, not a refresh token. The configured gateway must match the app
+origin for uploads. The APIs resolve tenant access again on each retry.
+Android JobScheduler requires a network and persists across reboots.
+iOS BGProcessing is registered in the shared Xcode target (ios/README.md).
+No polling runs. The OS decides execution time; force-stop, expired
+sessions or device restrictions can prevent delivery. Transient errors
+reschedule. Terminal results replace the native payload with a receipt.
+Sync Center and the originating screens reconcile receipts on next use.
+Expiry is enforced before upload, not an exact-time disk deletion.
+Logout cancels queued work, not writes already accepted by the server.
+
+Device verification: load a class online, disable connectivity, save a
+register and private draft, then background the app without force-stop.
+Restore connectivity and verify server audit entries before reopening.
+Check that Sync Center reconciles once, that the draft is not published,
+and that a competing register edit produces a conflict. Repeat with
+logout before reconnecting and verify no upload.
+
+Regression check: with Chrome and playwright-core available, run
+`node api/scripts/check-mobile-storage.cjs` from the project root.
+This simulates both shell markers across process restarts; also test
+force-close and recovery on actual devices before shipping.
+
 This document defines the offline and sync architecture for Gurukul Genius.
 
 It applies to:
@@ -454,7 +512,29 @@ Rules:
 
 # 20. Sync Center UI
 
-Recommended future or advanced screen:
+The installed Android and iOS apps expose sync_center.html in the root
+sidebar for verified non-demo profiles
+with access to at least one supported workflow. The center reads encrypted
+records for the active profile and institution, not a school-wide report.
+An online bootstrap is required on first entry. The loaded screen can
+show offline state without polling. Retry and Retry all reuse the original
+attendance request or private draft revision. They never publish or send.
+Conflicts stay blocked until reviewed in the original screen. Discarding
+a conflicted draft removes the local copy only. Last sync times reflect
+local confirmations, not a live comparison with the server. Calendar and
+student copies refresh from the original screens only.
+
+Browsers, including phone browsers, redirect direct Sync Center links to
+the dashboard. Unsynced drafts and attendance trigger a contextual notice
+and a browser beforeunload warning only while there is pending work.
+Encrypted tab-scoped records can retry on reconnect. Conflicts require
+review on the original page. Closing the tab loses access to the local
+copy; browser-controlled exit prompts are not guaranteed on every device.
+
+Run `node api/scripts/check-sync-center.cjs` with Chrome and playwright-core
+to test the responsive layout, permission changes, replay and conflicts.
+
+Screen requirements:
 - pending actions list
 - failed sync items
 - conflicts

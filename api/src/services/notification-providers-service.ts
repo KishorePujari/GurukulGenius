@@ -1,4 +1,5 @@
 import { env } from '../config.js';
+import {sendFirebase} from './firebase-push.js';
 
 export type ChannelType = 'IN_APP' | 'PUSH' | 'SMS' | 'EMAIL' | 'WHATSAPP' | 'IVR';
 
@@ -11,6 +12,7 @@ export type ProviderSendInput = {
     mobile?: string | null;
     email?: string | null;
     displayName?: string;
+    deviceTokens?: string[];
   };
   title: string;
   body: string;
@@ -73,7 +75,6 @@ function makeProviderMessageId(channel: ChannelType): string {
 function providerConfig(channel: ChannelType): { code: string; url: string; apiKey: string } {
   if (channel === 'SMS') return { code: 'SMS_HTTP', url: env.SMS_PROVIDER_URL, apiKey: env.SMS_PROVIDER_API_KEY };
   if (channel === 'EMAIL') return { code: 'EMAIL_HTTP', url: env.EMAIL_PROVIDER_URL, apiKey: env.EMAIL_PROVIDER_API_KEY };
-  if (channel === 'WHATSAPP') return { code: 'WHATSAPP_HTTP', url: env.WHATSAPP_PROVIDER_URL, apiKey: env.WHATSAPP_PROVIDER_API_KEY };
   if (channel === 'PUSH') return { code: 'PUSH_HTTP', url: env.PUSH_PROVIDER_URL, apiKey: env.PUSH_PROVIDER_API_KEY };
   if (channel === 'IVR') return { code: 'IVR_HTTP', url: env.IVR_PROVIDER_URL, apiKey: env.IVR_PROVIDER_API_KEY };
   return { code: 'INAPP_INTERNAL', url: '', apiKey: '' };
@@ -148,10 +149,15 @@ async function sendViaHttpProvider(input: ProviderSendInput): Promise<ProviderSe
 }
 
 export async function sendViaProvider(input: ProviderSendInput): Promise<ProviderSendResult> {
+  if (input.channel==='WHATSAPP') return {
+    ok:false,providerCode:'DISABLED',finalStatus:'FAILED',errorCode:'CHANNEL_DISABLED'
+  };
   const modeRaw = String(env.NOTIF_PROVIDER_MODE || 'mock').toLowerCase();
   const mode: 'mock' | 'live' | 'hybrid' = modeRaw === 'live' ? 'live' : modeRaw === 'hybrid' ? 'hybrid' : 'mock';
   const providerCode = mode === 'mock' ? mockProviderCode(input.channel) : providerConfig(input.channel).code;
 
+  if (input.channel==='PUSH' && env.FIREBASE_PUSH) return sendFirebase(input);
+  if (input.channel==='IN_APP') return {ok:true,providerCode:'INAPP_INTERNAL',finalStatus:'DELIVERED'};
   if (!canSendNow(input.channel)) {
     return {
       ok: false,
@@ -162,7 +168,7 @@ export async function sendViaProvider(input: ProviderSendInput): Promise<Provide
     };
   }
 
-  if ((input.channel === 'SMS' || input.channel === 'WHATSAPP' || input.channel === 'IVR') && !input.recipient.mobile) {
+  if ((input.channel === 'SMS' || input.channel === 'IVR') && !input.recipient.mobile) {
     return {
       ok: false,
       providerCode,
@@ -184,11 +190,11 @@ export async function sendViaProvider(input: ProviderSendInput): Promise<Provide
 
   if (mode === 'live' || mode === 'hybrid') {
     const live = await sendViaHttpProvider(input);
-    if (live.ok || mode === 'live') return live;
+    if (live.ok || mode === 'live' || input.channel==='PUSH') return live;
   }
 
   const providerMessageId = makeProviderMessageId(input.channel);
-  const finalStatus = input.channel === 'IN_APP' || input.channel === 'PUSH' ? 'DELIVERED' : 'SENT';
+  const finalStatus = input.channel === 'PUSH' ? 'DELIVERED' : 'SENT';
 
   return {
     ok: true,

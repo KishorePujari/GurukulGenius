@@ -29,8 +29,8 @@ export const academicsRouter = Router();
 academicsRouter.get('/', async (req, res) => {
   const gate = await requireModuleAccess(req, res, {
     moduleName: 'academics',
-    viewAnyOf: ['academics.view', 'academics.manage', 'access_control.manage'],
-    manageAnyOf: ['academics.manage', 'access_control.manage']
+    viewAnyOf: ['academics.view', 'academics.manage'],
+    manageAnyOf: ['academics.manage']
   });
   if (!gate) return;
   const health = await academicsServiceHealth();

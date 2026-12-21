@@ -40,13 +40,15 @@ import {
   updateMyTaskState
 } from '../services/hr-staff-service.js';
 
+import { hrFeatures, type HrFeature } from '../services/feature-policy.js';
+
 export const hr_staffRouter = Router();
 
 hr_staffRouter.get('/', async (req, res) => {
   const gate = await requireModuleAccess(req, res, {
     moduleName: 'hr-staff',
-    viewAnyOf: ['hr.view', 'hr.manage', 'payroll.view', 'payroll.manage', 'access_control.manage'],
-    manageAnyOf: ['hr.manage', 'payroll.manage', 'access_control.manage']
+    viewAnyOf: ['hr.view', 'hr.manage'],
+    manageAnyOf: ['hr.manage']
   });
   if (!gate) return;
   const health = await hr_staffServiceHealth();
@@ -84,7 +86,7 @@ const upsertSchema = z.object({
   institutionId: z.string().uuid().optional(),
   staffId: z.string().uuid().optional(),
   staffCode: z.string().max(40).optional(),
-  mobileNumber: z.string().regex(/^\d{10}$/),
+  mobileNumber: z.string().regex(/^(?:\d{10}|\*{6}\d{4})$/),
   firstName: z.string().min(1).max(80),
   middleName: z.string().max(80).optional(),
   lastName: z.string().max(80).optional(),
@@ -373,7 +375,7 @@ function statusFromError(error: string): number {
 
 async function enforceCapability(input: {
   token: string;
-  featureCode: string;
+  featureCode: HrFeature | readonly HrFeature[];
   targetInstitutionId?: string;
 }): Promise<
   | { ok: true; isEnabled: boolean; source: 'CAMPUS' | 'INSTITUTION' | 'PRODUCT' | 'NONE'; institutionId: string }
@@ -390,15 +392,15 @@ async function enforceCapability(input: {
   if (!scoped.ok) return scoped;
   const institutionId = String(scoped.institutionId || '').trim();
   if (!institutionId) return { ok: false, error: 'Institution context is required' };
-  const flag = await resolveFeatureFlag({
-    featureCode: String(input.featureCode || '').trim(),
-    institutionId,
-    campusId: resolved.access.campusId || null
-  });
-  if (!flag.isEnabled) {
-    return { ok: false, error: `Capability ${String(input.featureCode || '')} is disabled` };
+  const owners = typeof input.featureCode === 'string' ? [input.featureCode] : input.featureCode;
+  for (const featureCode of owners) {
+    const flag = await resolveFeatureFlag({
+      featureCode, institutionId,
+      campusId: institutionId === resolved.access.tenantId ? resolved.access.campusId || null : null
+    });
+    if (flag.isEnabled) return { ok: true, isEnabled: true, source: flag.source, institutionId };
   }
-  return { ok: true, isEnabled: flag.isEnabled, source: flag.source, institutionId };
+  return { ok: false, error: `Capability ${owners.join(' or ')} is disabled` };
 }
 
 hr_staffRouter.get('/lookups', async (req, res) => {
@@ -409,7 +411,7 @@ hr_staffRouter.get('/lookups', async (req, res) => {
   if (!parsed.success) return sendZodValidationError(res, parsed.error, 'query');
   const capability = await enforceCapability({
     token,
-    featureCode: 'STAFF_MANAGEMENT',
+    featureCode: hrFeatures,
     targetInstitutionId: parsed.data.institutionId
   });
   if (!capability.ok) return res.status(statusFromError(capability.error)).json(capability);
@@ -585,7 +587,7 @@ hr_staffRouter.get('/staff/workflow/requests', async (req, res) => {
   if (!parsed.success) return sendZodValidationError(res, parsed.error, 'query');
   const capability = await enforceCapability({
     token,
-    featureCode: 'STAFF_MANAGEMENT',
+    featureCode: 'WORKFLOW_APPROVALS',
     targetInstitutionId: parsed.data.institutionId
   });
   if (!capability.ok) return res.status(statusFromError(capability.error)).json(capability);
@@ -604,7 +606,7 @@ hr_staffRouter.post('/staff/workflow/request/review', async (req, res) => {
   if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
   const capability = await enforceCapability({
     token: parsed.data.token,
-    featureCode: 'STAFF_MANAGEMENT',
+    featureCode: 'WORKFLOW_APPROVALS',
     targetInstitutionId: parsed.data.institutionId
   });
   if (!capability.ok) return res.status(statusFromError(capability.error)).json(capability);
@@ -620,7 +622,7 @@ hr_staffRouter.get('/leave/policies', async (req, res) => {
   if (!parsed.success) return sendZodValidationError(res, parsed.error, 'query');
   const capability = await enforceCapability({
     token,
-    featureCode: 'HR_SETTINGS',
+    featureCode: 'LEAVE_POLICY_MANAGEMENT',
     targetInstitutionId: parsed.data.institutionId
   });
   if (!capability.ok) return res.status(statusFromError(capability.error)).json(capability);
@@ -637,7 +639,7 @@ hr_staffRouter.post('/leave/policies/upsert', async (req, res) => {
   if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
   const capability = await enforceCapability({
     token: parsed.data.token,
-    featureCode: 'HR_SETTINGS',
+    featureCode: 'LEAVE_POLICY_MANAGEMENT',
     targetInstitutionId: parsed.data.institutionId
   });
   if (!capability.ok) return res.status(statusFromError(capability.error)).json(capability);
@@ -686,7 +688,7 @@ hr_staffRouter.post('/leave/requests/review', async (req, res) => {
   if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
   const capability = await enforceCapability({
     token: parsed.data.token,
-    featureCode: 'STAFF_MANAGEMENT',
+    featureCode: 'WORKFLOW_APPROVALS',
     targetInstitutionId: parsed.data.institutionId
   });
   if (!capability.ok) return res.status(statusFromError(capability.error)).json(capability);
@@ -792,7 +794,7 @@ hr_staffRouter.get('/validation-rules', async (req, res) => {
   if (!parsed.success) return sendZodValidationError(res, parsed.error, 'query');
   const capability = await enforceCapability({
     token,
-    featureCode: 'HR_SETTINGS',
+    featureCode: ['STAFF_MANAGEMENT', 'HR_SETTINGS'],
     targetInstitutionId: parsed.data.institutionId
   });
   if (!capability.ok) return res.status(statusFromError(capability.error)).json(capability);
@@ -902,7 +904,7 @@ hr_staffRouter.post('/tasks/state', async (req, res) => {
 });
 
 const capabilityStatusQuerySchema = z.object({
-  featureCode: z.enum(['STAFF_MANAGEMENT', 'HR_SETTINGS']),
+  featureCode: z.enum(hrFeatures),
   institutionId: z.string().uuid().optional()
 });
 

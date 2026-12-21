@@ -55,6 +55,7 @@ homeworkRouter.get('/', async (req, res) => {
 });
 
 const lookupsQuerySchema = z.object({
+  wardsOnly: z.literal('1').optional(),
   institutionId: z.string().uuid().optional(),
   campusId: z.string().uuid().optional(),
   courseId: z.string().uuid().optional(),
@@ -70,6 +71,7 @@ homeworkRouter.get('/lookups', async (req, res) => {
 
   const out = await listHomeworkLookups({
     token,
+    wardsOnly: parsed.data.wardsOnly==='1',
     institutionId: parsed.data.institutionId,
     campusId: parsed.data.campusId,
     courseId: parsed.data.courseId,

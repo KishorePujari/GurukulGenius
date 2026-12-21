@@ -107,6 +107,20 @@
   const previewTableBody = document.getElementById('accessPreviewTableBody');
   let previewRows = [];
   let previewRoles = [];
+  const ROLE_MANAGEMENT_RANK = {
+    COMPANY_CEO: 1000,
+    COMPANY_ASSOCIATE: 900,
+    CHAIRMAN_FOUNDER: 800,
+    SUPER_ADMIN: 700,
+    CAMPUS_ADMIN: 600,
+    PRINCIPAL: 500,
+    VICE_PRINCIPAL: 450,
+    HR_ADMIN: 420,
+    TEACHER: 400,
+    PARENT: 300,
+    STUDENT: 200,
+    USER: 100
+  };
 
   function setStatus(text, isError) {
     statusEl.textContent = String(text || '');
@@ -120,6 +134,34 @@
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;')
       .replace(/'/g, '&#39;');
+  }
+
+  function roleRank(roleCode) {
+    return Number(ROLE_MANAGEMENT_RANK[String(roleCode || '').trim().toUpperCase()] || 10);
+  }
+
+  function actorRoleCodes() {
+    const profile = window.GGShell.getActiveProfile ? window.GGShell.getActiveProfile() : null;
+    const fromProfile = Array.isArray(profile && profile.roleCodes) ? profile.roleCodes : [];
+    const primary = String(window.GGShell.getRoleCode ? window.GGShell.getRoleCode() : '').trim();
+    return Array.from(
+      new Set(
+        fromProfile
+          .concat(primary ? [primary] : [])
+          .map((x) => String(x || '').trim().toUpperCase())
+          .filter(Boolean)
+      )
+    );
+  }
+
+  function canManageTargetRoles(targetRoles) {
+    const actorCodes = actorRoleCodes();
+    const targetCodes = Array.isArray(targetRoles) ? targetRoles.map((x) => String(x || '').trim().toUpperCase()).filter(Boolean) : [];
+    const targetMax = targetCodes.reduce((max, code) => Math.max(max, roleRank(code)), 0);
+    if (actorCodes.includes('COMPANY_CEO')) return true;
+    if (actorCodes.includes('COMPANY_ASSOCIATE')) return targetMax < roleRank('COMPANY_ASSOCIATE');
+    const actorMax = actorCodes.reduce((max, code) => Math.max(max, roleRank(code)), 0);
+    return targetMax < actorMax;
   }
 
   function renderOverrides(rows) {
@@ -182,21 +224,24 @@
     }
     accountsPane.innerHTML = '';
     rows.forEach((account) => {
+      const canSelect = canManageTargetRoles(account.roles || []);
       const row = document.createElement('section');
       row.className = 'policy-row';
       row.innerHTML = `
         <div class="policy-head">${escapeHtml(account.displayName)} <span class="context-meta">(${escapeHtml(account.mobile)})</span></div>
         <div class="context-meta">Account: ${escapeHtml(account.accountId)} • Roles: ${escapeHtml((account.roles || []).join(', ') || '-')}</div>
         <div class="policy-form">
-          <button type="button" class="choose-btn">Select</button>
+          <button type="button" class="choose-btn ${canSelect ? '' : 'readonly-dither'}" ${canSelect ? '' : 'disabled aria-disabled="true" title="You cannot modify peer or higher roles."'}>Select</button>
           <span></span>
           <span></span>
         </div>
       `;
-      row.querySelector('.choose-btn').addEventListener('click', async () => {
-        selectedAccountIdInput.value = String(account.accountId || '');
-        await loadSelectedAccountOverrides();
-      });
+      if (canSelect) {
+        row.querySelector('.choose-btn').addEventListener('click', async () => {
+          selectedAccountIdInput.value = String(account.accountId || '');
+          await loadSelectedAccountOverrides();
+        });
+      }
       accountsPane.appendChild(row);
     });
   }

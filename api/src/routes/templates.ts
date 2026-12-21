@@ -16,7 +16,7 @@ const upsertSchema = z.object({
   moduleCode: z.string().max(80).optional(),
   eventCode: z.string().max(80).optional(),
   languageCode: z.string().max(12).optional(),
-  channelType: z.enum(['IN_APP', 'PUSH', 'SMS', 'EMAIL', 'WHATSAPP', 'IVR']),
+  channelType: z.enum(['IN_APP', 'PUSH', 'SMS', 'EMAIL', 'IVR']),
   subjectTemplate: z.string().max(500).optional(),
   bodyTemplate: z.string().min(1).max(10000),
   variablesJson: z.array(z.any()).max(300).optional(),
@@ -60,7 +60,7 @@ const previewSchema = z.object({
   templateId: z.string().uuid().optional(),
   templateCode: z.string().min(2).max(100).optional(),
   languageCode: z.string().max(12).optional(),
-  channelType: z.enum(['IN_APP', 'PUSH', 'SMS', 'EMAIL', 'WHATSAPP', 'IVR']),
+  channelType: z.enum(['IN_APP', 'PUSH', 'SMS', 'EMAIL', 'IVR']),
   variablesJson: z.record(z.any()).optional()
 });
 

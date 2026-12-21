@@ -43,12 +43,19 @@ teacher_payload AS (
     'India'::text AS country,
     TRUE AS is_active
   FROM subject_teachers st
-  LEFT JOIN product_departments pd
-    ON pd.is_active = TRUE
-   AND LOWER(pd.department_name) IN ('academics', 'academic')
-  LEFT JOIN product_designations pdes
-    ON pdes.is_active = TRUE
-   AND pdes.designation_code IN ('SENIOR_TEACHER', 'ASSISTANT_TEACHER')
+  -- These are fallback choices, not separate staff rows for each match.
+  LEFT JOIN (
+    SELECT id FROM product_departments
+    WHERE is_active AND LOWER(department_name) IN ('academics', 'academic')
+    ORDER BY (LOWER(department_name) = 'academics') DESC, id
+    LIMIT 1
+  ) pd ON TRUE
+  LEFT JOIN (
+    SELECT id FROM product_designations
+    WHERE is_active AND designation_code IN ('SENIOR_TEACHER', 'ASSISTANT_TEACHER')
+    ORDER BY (designation_code = 'SENIOR_TEACHER') DESC, id
+    LIMIT 1
+  ) pdes ON TRUE
 ),
 teacher_insert AS (
   INSERT INTO hr_staff_profiles (

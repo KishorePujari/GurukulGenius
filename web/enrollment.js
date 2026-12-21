@@ -1,0 +1,227 @@
+(async function(){
+  'use strict';
+  const shell=window.GGShell;
+  const {page,title}=document.body.dataset;
+  const life=page==='student_lifecycle',mode=life?'lifecycle':'admissions';
+  const $=id=>document.getElementById(id);
+  const esc=v=>String(v??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+  const btn=(id,text,main=false)=>`<button type="button" class="pill${main?' primary':''}" data-op="${id}">${text}</button>`;
+  const input=(name,label,attr='required')=>`<label>${label}<input name="${name}" ${attr}></label>`;
+  const opts=items=>items.map(x=>`<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('');
+  const select=(name,label,items)=>`<label>${label}<select name="${name}" required>${opts(items)}</select></label>`;
+  const choices=arr=>arr.map(name=>({id:name,name}));
+  shell.mountPage({title,activeNav:page,contentHtml:`
+    <section class="schedule registry">
+      <article class="dash-card">
+        <div class="line"><h2>${title}</h2><div class="line" id="regTools"></div></div>
+        <form id="regSearch">
+          <div class="fields">
+            <label hidden>Institution<select id="regSchool"></select></label>
+            <label hidden>Campus<select id="regCampus"></select></label>
+            <label>Search<input id="regQuery" type="search" maxlength="80" placeholder="${life?'Student or admission number':'Applicant name'}"></label>
+          </div>
+          <div class="line"><button class="pill">Load</button><span class="summary" id="regCount"></span>
+            ${btn('prev','Prev')}${btn('next','Next')}</div>
+        </form>
+        <div class="status" role="status" id="regStatus"></div>
+      </article>
+      <article class="dash-card records" id="regRows"></article>
+      <dialog id="enrollDialog" aria-labelledby="regTitle">
+        <form id="regForm">
+          <h3 id="regTitle"></h3><div id="regFields"></div>
+          <div class="status error" id="regError" role="alert"></div>
+          <div class="line">${btn('close','Close')}<button class="pill primary" id="regCommit"></button></div>
+        </form>
+      </dialog>
+    </section>`});
+  const school=$('regSchool'),campus=$('regCampus'),dialog=$('enrollDialog'),form=$('regForm');
+  const search=$('regSearch'),records=$('regRows'),tools=$('regTools'),status=$('regStatus');
+  let number=1,query='',data,campuses=[],commit,busy=false;
+  async function api(action,extra={}) {
+    const response=await fetch(shell.api('/enrollment/'+action),{method:'POST',headers:{
+      Authorization:'Bearer '+shell.getSessionToken(),'Content-Type':'application/json'
+    },body:JSON.stringify({mode,institutionId:school.value||undefined,campusId:campus.value||undefined,...extra})});
+    const out=await response.json();
+    if (!out.ok) throw new Error(out.error||'Unable to complete this action.');
+    return out;
+  }
+  async function run(fn) {
+    if (busy) return;
+    busy=true;
+    status.textContent=$('regError').textContent='';
+    for (const node of [form,search,records,tools]) node.inert=true;
+    try {await fn();}
+    catch(e) {
+      const target=dialog.open?$('regError'):status;
+      target.textContent=e.message;
+      target.scrollIntoView({block:'nearest'});
+    } finally {
+      busy=false;
+      for (const node of [form,search,records,tools]) node.inert=false;
+    }
+  }
+  function fill(el,items,preferred) {
+    el.innerHTML=opts(items);
+    if (items.some(x=>x.id===preferred)) el.value=preferred;
+    el.parentElement.hidden=items.length<2;
+  }
+  const sectionName=t=>[t.term,t.course,t.label].filter(Boolean).join(' / ');
+  const sections=rows=>rows.map(t=>({id:t.id,name:sectionName(t)+(t.seats?' ('+Math.max(0,t.seats-t.used)+' free)':'')}));
+  const clearance='<label class="tick"><input name="cleared" type="checkbox" required> I verified dues and other obligations manually.</label>';
+  const roll=input('roll','Roll number','required maxlength="40"');
+  const reason=input('reason','Reason','required minlength="3" maxlength="200"');
+  function modal(label,html,action,fn) {
+    $('regTitle').textContent=label;
+    $('regFields').innerHTML=html;
+    $('regError').textContent='';
+    $('regCommit').textContent=action||'';
+    $('regCommit').hidden=!action;
+    commit=fn;
+    if (!dialog.open) dialog.showModal();
+    dialog.scrollTop=0;
+  }
+  dialog.oncancel=e=>{if(busy)e.preventDefault();};
+  dialog.onclose=()=>{$('regFields').replaceChildren();commit=null;};
+  form.onsubmit=e=>{
+    e.preventDefault();
+    if (commit) run(()=>commit(Object.fromEntries(new FormData(form))));
+  };
+  async function send(action,values) {
+    const out=await api(action,values);
+    dialog.close();
+    await load();
+    status.textContent=out.admission?'Admitted as '+out.admission+'. Existing parent accounts link by verified mobile. For new accounts, use User Invitations.':
+      out.status||'Saved.';
+    status.scrollIntoView({block:'nearest'});
+  }
+  function admission(op,r) {
+    const available=sections(data.sections);
+    const section=select('section','Section',available);
+    if (op==='enquire') {
+      modal('New enquiry',`<div class="fields">${section}
+        ${input('first','First name','required maxlength="80"')}${input('last','Last name','maxlength="80"')}
+        ${select('relation','Relationship',choices(['Father','Mother']))}
+        ${input('parent','Parent name','required maxlength="80"')}
+        ${input('mobile','Parent mobile','required type="tel" pattern="[0-9]{10}" maxlength="10" inputmode="numeric"')}</div>`,
+        'Submit enquiry',v=>send(op,v));
+    } else if (op==='capacity') {
+      modal('Section capacity','<p>Reserved and verified applications hold a seat. Without a limit, reservations are unrestricted.</p><div class="fields">'+section+
+        input('seats','Total seats','type="number" min="1" max="10000" required')+'</div><p id="seatInfo"></p>',
+        'Set capacity',v=>send(op,{...v,seats:Number(v.seats)}));
+      const f=form.elements;
+      f.section.onchange=()=>{
+        const t=data.sections.find(x=>x.id===f.section.value);
+        f.seats.value=t.seats||'';
+        $('seatInfo').textContent=t.used+' seats in use';
+      };
+      f.section.onchange();
+    } else {
+      const labels={reserve:'Check and reserve seat',cancel:'Cancel application',verify:'Verify documents',approve:'Approve admission'};
+      const extra={reserve:'A full section places this applicant on the waiting list.',cancel:'This releases any reserved seat.',
+        verify:input('documents','Documents inspected (types only, no ID numbers)','required minlength="3" maxlength="200"')+
+          input('mobile','Re-enter verified parent mobile','required type="tel" pattern="[0-9]{10}" maxlength="10"')+
+          '<label class="tick"><input name="confirmed" type="checkbox" required> I verified the parent relationship and mobile ownership.</label>',
+        approve:'<p>Verified: '+esc(r.documents)+'</p><div class="fields">'+roll+input('plan','Fee plan reference','required maxlength="80"')+
+          '</div><p>Creates the enrolment and records the plan. No invoice will be generated.</p>'};
+      modal(labels[op],'<p>'+esc([r.name,r.parent,r.masked].filter(Boolean).join(' / '))+'</p>'+extra[op],'Confirm',
+        v=>send(op,{...v,confirmed:v.confirmed==='on',id:r.id,version:r.version}));
+    }
+  }
+  function certificate(x) {
+    const d=x.details;
+    const line=x.kind==='Transfer'?'has left this institution':x.kind==='Study'?'studied at this institution':'is enrolled at this institution';
+    modal('Certificate preview',`<section class="certificate"><h2>${esc(d.school)}</h2><p>${esc(d.campus)}</p>
+      <h3>${esc(x.kind)} Certificate</h3>
+      <p>This is to certify that <strong>${esc(d.name)}</strong>, admission number ${esc(d.admission)}, ${line}.</p>
+      <p>${esc(sectionName(d))}</p><p>Issued ${new Date(x.date).toLocaleDateString('en-IN')}</p>
+      <p>Reference: ${esc(x.id)}</p><br><br><p>Authorised signatory</p></section>`,'Print / Save PDF',()=>window.print());
+  }
+  async function lifecycle(op,r) {
+    const key={id:r.id,revision:r.revision};
+    if (op==='history') {
+      const {history}=await api('history',key);
+      modal(r.name+' / History',history.map((x,i)=>`<section class="history">
+        <strong>${esc(x.kind)}</strong> &middot; ${new Date(x.date).toLocaleDateString('en-IN')}
+        <small>${esc(sectionName(x.details.snapshot||x.details))} ${x.details.next?' to '+esc(sectionName(x.details.next)):''}</small>
+        <p>${esc(x.details.reason||x.details.plan||'')}</p>
+        ${data.access.issue&&['Transfer','Study','Bonafide'].includes(x.kind)?btn('print'+i,'Open certificate'):''}</section>`).join('')||'No recorded events.');
+      form.querySelectorAll('[data-op^=print]').forEach(b=>b.onclick=()=>certificate(history[Number(b.dataset.op.slice(5))]));
+    } else if (op==='issue') {
+      modal('Issue certificate: '+r.name,select('kind','Certificate',choices(r.status==='Active'?['Bonafide','Study']:['Transfer','Study'])),
+        'Issue',async v=>{
+          const out=await api('issue',{...key,...v});
+          certificate(out.history[0]);
+        });
+    } else if (op==='exit') {
+      modal('Close enrolment: '+r.name,select('kind','Exit type',choices(['Withdrawn','Alumni']))+reason+clearance,
+        'Close enrolment',v=>send(op,{...key,...v,cleared:v.cleared==='on'}));
+    } else {
+      modal('Move student: '+r.name,`<p>This changes the current enrolment immediately.</p><div class="fields">
+        ${select('kind','Movement',choices(['Promoted','Detained','Transferred']))}
+        ${select('destination','Destination campus',campuses)}
+        ${select('section','New class and section',sections(data.sections))}${roll}${reason}</div>`,
+        'Confirm move',v=>send(op,{...key,...v}));
+      const f=form.elements;
+      f.destination.value=campus.value;
+      f.destination.parentElement.hidden=campuses.length===1;
+      f.destination.onchange=()=>run(async()=>{
+        f.section.replaceChildren();
+        const out=await api('list',{campusId:f.destination.value});
+        f.section.innerHTML=opts(sections(out.sections));
+      });
+    }
+  }
+  function actions(r) {
+    const a=data.access,stage=r.status;
+    if (life) return btn('history','History')+
+      (a.promote&&stage==='Active'?btn('move','Move')+btn('exit','Exit'):'')+
+      (a.issue&&stage!=='Inactive'?btn('issue','Certificate'):'');
+    if (['Cancelled','Admitted'].includes(stage)) return '';
+    return (a.manage&&['Enquiry','Waiting'].includes(stage)?btn('reserve',stage==='Waiting'?'Retry seat':'Reserve',true):'')+
+      (a.manage&&stage==='Reserved'?btn('verify','Verify',true):'')+
+      (a.approve&&stage==='Verified'?btn('approve','Approve',true):'')+(a.manage?btn('cancel','Cancel'):'');
+  }
+  async function load() {
+    tools.replaceChildren();records.replaceChildren();$('regCount').textContent='';
+    if (!campus.value) throw new Error('No accessible campus.');
+    data=await api('list',{page:number,search:query});
+    const a=data.access;
+    if (!life&&data.sections.length) tools.innerHTML=(a.manage?btn('capacity','Seat limits'):'')+
+      (a.manage||a.parent?btn('enquire','New enquiry',true):'');
+    $('regCount').textContent='Page '+number+' | '+data.items.length+' shown';
+    search.querySelector('[data-op=prev]').disabled=number===1;
+    search.querySelector('[data-op=next]').disabled=!data.more;
+    records.innerHTML=data.items.map((r,i)=>{
+      const t=data.sections.find(x=>x.id===r.section);
+      return `<section class="record" data-index="${i}"><div class="identity"><strong>${esc(r.name)}</strong>
+        <small>${esc([r.admission,r.source,r.masked,t&&sectionName(t),r.plan].filter(Boolean).join(' | '))}</small></div>
+        <span class="badge">${esc(r.status)}</span><div class="line">${actions(r)}</div></section>`;
+    }).join('')||(!life&&!data.sections.length?'Set up current academic year sections first.':'No matching records.');
+  }
+  document.querySelector('.registry').onclick=event=>{
+    const b=event.target.closest('[data-op]');
+    if (!b||busy) return;
+    const op=b.dataset.op;
+    if (op==='close') return dialog.close();
+    if (op.startsWith('print')) return;
+    if (op==='prev'||op==='next') {number+=op==='next'?1:-1;return run(load);}
+    const r=data.items[b.closest('[data-index]')?.dataset.index];
+    run(()=>life?lifecycle(op,r):admission(op,r));
+  };
+  async function options() {
+    tools.replaceChildren();records.replaceChildren();fill(campus,[]);
+    campuses=(await api('options')).campuses;
+    fill(campus,campuses,shell.getActiveProfile()?.campusId);
+    number=1;
+    await load();
+  }
+  school.onchange=()=>run(options);
+  campus.onchange=()=>{number=1;run(load);};
+  search.onsubmit=e=>{e.preventDefault();query=$('regQuery').value;number=1;run(load);};
+  await shell.boot();
+  await run(async()=>{
+    fill(school,(await api('schools')).schools,shell.getActiveProfile()?.tenantId);
+    if (!school.value) throw new Error('No accessible institution.');
+    await options();
+  });
+})();

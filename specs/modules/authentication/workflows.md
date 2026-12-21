@@ -91,6 +91,27 @@
 
 ## Token Refresh Workflow
 
+Mobile password/OTP login keeps credentials in Android encrypted preferences
+or iOS passcode-protected Keychain. The WebView receives an access token in
+memory; refresh is requested only when needed. Browser storage holds profile
+metadata and a random local session reference. Demo and password-change
+credentials are temporary. With no device lock, no persistent login is saved.
+Previously stored WebView credentials require a fresh login after upgrade.
+
+Returning from the background requires system biometrics or device credentials
+for a saved session. Device authentication is not a replacement for server
+login. At startup the app verifies active profile and permissions through
+bootstrap. Expiring credentials rotate through the central refresh endpoint;
+concurrent requests share one rotation. The local reference survives rotation.
+Sign-out clears native credentials and cancels pending local uploads. Server
+revocation requires connectivity; offline sign-out only clears the device.
+
+Test both physical platforms with and without a screen lock. Verify cancellation
+keeps school content hidden, a successful unlock restores the intended profile,
+and revoked sessions and mandatory password changes cannot reach the dashboard.
+Start in airplane mode to check the read-only pending count and optional recent
+calendar count, then reconnect and retry. No offline access to live modules.
+
 1. Client sends refresh token
 2. System validates refresh token
 3. New access token issued

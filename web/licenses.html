@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Gurukul Genius | Subscriptions</title>
+  <link rel="stylesheet" href="./styles.css">
+  <link rel="stylesheet" href="./onboarding.css">
+  <style>
+    .contracts .contract {display:grid;grid-template-columns:minmax(0,2fr) repeat(3,minmax(0,1fr)) minmax(8rem,1fr);gap:1rem;align-items:center;border-top:1px solid var(--line);padding:1rem 0}
+    .contracts small {display:block;margin-top:.4rem}
+    .contracts progress {display:block;width:100%;accent-color:var(--brand);margin-top:.4rem}
+    .contracts .due {border-left:4px solid #c97b18;padding-left:.6rem}
+    .contracts dialog {border:1px solid var(--line);background:var(--bg-b);color:var(--text);max-height:92dvh;overflow:auto;width:min(94%,42rem);border-radius:1rem;padding:1.5rem}
+    .contracts dialog::backdrop {background:rgba(12,26,48,.55)}
+    .contracts .row {margin-top:1rem}
+    @media(max-width:850px){.contracts .contract{grid-template-columns:1fr 1fr}.contracts .contract strong{grid-column:1/-1}}
+  </style>
+</head>
+<body>
+  <script src="./config.js"></script>
+  <script src="./shell.js"></script>
+  <script src="./licenses.js"></script>
+</body>
+</html>

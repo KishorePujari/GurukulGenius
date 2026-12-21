@@ -57,9 +57,10 @@ async function postJson(url, body) {
   return { status: res.status, data: await res.json() };
 }
 
-function persistAuth(payload) {
+async function persistAuth(payload) {
   const auth = {
     token: payload.token,
+    expiresAt: payload.expiresAt,
     refreshToken: payload.refreshToken,
     profiles: payload.profiles || [],
     activeProfile: payload.activeProfile || null,
@@ -70,6 +71,7 @@ function persistAuth(payload) {
     demoInstitutionCode: String(payload.demoInstitutionCode || ''),
     loggedInAt: new Date().toISOString()
   };
+  if (window.GGSession) return window.GGSession.start(auth);
   localStorage.setItem('gg_auth', JSON.stringify(auth));
 }
 
@@ -115,7 +117,7 @@ form?.addEventListener('submit', async (event) => {
   try {
     const out = await postJson(api('/auth/demo/start'), { roleCode });
     if (!out.data?.ok) return setMessage(out.data?.error || 'Unable to start demo.', true);
-    persistAuth(out.data);
+    await persistAuth(out.data);
     setMessage('Demo ready. Redirecting...');
     setTimeout(() => {
       window.location.href = './dashboard.html';

@@ -31,13 +31,13 @@
           '<h3>Attendance Marking</h3>' +
         '</div>' +
         '<div class="admin-filters at-filters">' +
-          '<select id="atInstitution"></select>' +
-          '<select id="atCampus"></select>' +
-          '<select id="atCourse"></select>' +
-          '<select id="atSection"></select>' +
-          '<input id="atDate" type="date" />' +
-          '<input id="atPeriod" type="number" min="1" max="20" value="1" placeholder="Period" />' +
-          '<select id="atAcademicYear"></select>' +
+          '<label class="masters-field">Institution<select id="atInstitution"></select></label>' +
+          '<label class="masters-field">Campus<select id="atCampus"></select></label>' +
+          '<label class="masters-field">Course<select id="atCourse"></select></label>' +
+          '<label class="masters-field">Section<select id="atSection"></select></label>' +
+          '<label class="masters-field">Date<input id="atDate" type="date" /></label>' +
+          '<label class="masters-field">Period<input id="atPeriod" type="number" min="1" max="20" value="1" /></label>' +
+          '<label class="masters-field">Academic year<select id="atAcademicYear"></select></label>' +
         '</div>' +
         '<div class="at-filters-actions">' +
           '<button id="atLoadBtn" type="button" class="pill">Load Students</button>' +
@@ -683,19 +683,86 @@
     }
     el.date.value = String(selected.attendanceDate || el.date.value || C.getTodayIso());
     el.period.value = String(selected.periodNo || 1);
-    await refreshEffectivePolicy();
-    const ok = await loadSessionEntriesById(selectedSessionId);
-    if (!ok) {
-      C.setStatus(el.status, 'Unable to load selected session entries.', true);
+    await loadStudents();
+  }
+
+  const registerKey=()=>[institutionId(),campusId(),sectionId(),el.date.value,Number(el.period.value||1)].join(':');
+  let loadedKey,version,busy=false;
+  const sync=window.GGSync;
+  let owner;
+  const outbox='attendance-pending';
+  const notice=document.createElement('div');
+  notice.setAttribute('role','status');
+  el.status.after(notice);
+
+  async function submit(item){
+    if (owner!==sync.identity()) throw new Error('Profile changed. Reload attendance.');
+    if (!navigator.onLine) return {offline:true};
+    return window.GGShell.postJson(window.GGShell.api('/attendance/sessions/upsert'),{...item.payload,token:C.token()});
+  }
+
+  function showPending(item,error){
+    const {attendanceDate,periodNo,entries}=item.payload;
+    notice.replaceChildren((error||'Waiting for confirmation.')+' '+attendanceDate+' P'+periodNo+
+      ': '+entries.length+' marks pending. '+(sync.mobile?
+        'Saved on this device for up to 8 hours. Check Sync Center for confirmation. ':
+        'Keep this tab open (up to 8 hours). '));
+    if (!error) notice.append(window.GGWork.button('Retry',retry));
+    const details=document.createElement('details');
+    const summary=document.createElement('summary');
+    summary.textContent='Review pending marks';
+    details.append(summary);
+    entries.forEach((entry,i)=>{
+      const line=document.createElement('div');
+      line.textContent=item.labels[i]+': '+[entry.status,entry.inTime,entry.outTime,entry.remarks].filter(Boolean).join(' ');
+      details.append(line);
+    });
+    const discard=window.GGWork.button('Discard pending marks',async()=>{
+      if(busy||owner!==sync.identity()) return;
+      if(discard.textContent!=='Confirm discard'){discard.textContent='Confirm discard';return;}
+      await window.GGWork.background(null,{item},'cancel');
+      await sync.write(outbox,{},0);
+      notice.replaceChildren('Pending marks discarded. Reload to verify the server register.');
+      loadedKey=null;
+    });
+    details.append(discard);
+    notice.append(details);
+  }
+
+  async function retry(){
+    if(busy||!canManage||!owner||owner!==sync.identity()) return;
+    busy=true;
+    try {
+      const {item,error}=await sync.read(outbox)||{};
+      if(!item) return;
+      if(error) return showPending(item,error);
+      const result=await window.GGWork.retry();
+      if (result?.item) return showPending(result.item,result.error);
+      if (!result?.lastSync) return;
+      notice.textContent='Queued attendance synced. Reload the class before making further changes.';
+      if(loadedKey===item.key) loadedKey=null;
+    } catch {notice.textContent='Cannot confirm attendance sync. Keep this tab open and retry.';}
+    finally {busy=false;}
+  }
+
+  async function deliver(item){
+    const out=await submit(item);
+    if(owner!==sync.identity()) return;
+    if(out?.offline||out?.retryable){
+      const prior=await sync.read(outbox);
+      if(owner!==sync.identity()) return;
+      await sync.write(outbox,{item,failed:!!out.retryable,lastSync:prior?.lastSync},window.GGWork.lifetime);
+      const queued=await window.GGWork.background(null,await sync.read(outbox),'queue');
+      showPending(item);
+      if(queued==='pending') notice.append(' Background sync scheduled.');
+      C.setStatus(el.status,'Not confirmed by server.',true);
       return;
     }
-    state.sessionId = selectedSessionId;
-    renderTable();
-    renderGallery(true);
-    renderSeating();
-    renderCarousel();
-    renderSummary();
-    C.setStatus(el.status, `Loaded session ${selected.attendanceDate} • P${selected.periodNo}. Update and save.`);
+    if(!out?.ok) return C.setStatus(el.status,out?.error||'Unable to save attendance',true);
+    await sync.write(outbox,{lastSync:Date.now()},window.GGWork.lifetime).catch(()=>{});
+    if(item.key!==registerKey()) return;
+    version=out.version;
+    return out;
   }
 
   async function loadExistingEntries() {
@@ -717,12 +784,14 @@
 
     if (!sessionOut || sessionOut.ok === false) return;
     const rows = Array.isArray(sessionOut.rows) ? sessionOut.rows : [];
-    const session = rows.find((r) => String(r.attendance_date || r.attendanceDate || '') === day) || rows[0];
+    const session = rows.find(r=>String(r.attendance_date||r.attendanceDate)===day &&
+      Number(r.period_no||r.periodNo)===Number(el.period.value||1));
     const sessionId = String((session && (session.session_id || session.sessionId)) || '').trim();
-    if (!sessionId) return;
+    if (!sessionId) {version='0';return;}
 
     state.sessionId = sessionId;
-    await loadSessionEntriesById(sessionId);
+    if (!await loadSessionEntriesById(sessionId)) return;
+    version=session.version;
     await refreshSessionOptions();
     if (state.sessionId) el.sessionSelect.value = state.sessionId;
   }
@@ -1040,10 +1109,15 @@
   }
 
   async function loadStudents() {
+    if(busy) return;
+    if(!navigator.onLine) return C.setStatus(el.status,'Reconnect before loading a different class.',true);
+    loadedKey=null;
+    version=null;
     if (!sectionId()) return C.setStatus(el.status, 'Select section first.', true);
 
     await refreshEffectivePolicy();
     C.setStatus(el.status, 'Loading students and leave notices...');
+    const key=registerKey();
     state.students = [];
     state.studentMap = new Map();
     state.entryMap = new Map();
@@ -1060,6 +1134,7 @@
           token: C.token(),
           institutionId: institutionId() || undefined,
           campusId: campusId() || undefined,
+          sectionId: sectionId(),
           page,
           pageSize: 100,
           isActive: true
@@ -1093,6 +1168,7 @@
     });
 
     await loadExistingEntries();
+    if(key===registerKey() && version) loadedKey=key;
     renderTable();
     renderGallery(true);
     renderSeating();
@@ -1180,17 +1256,29 @@
       };
     });
 
-    C.setStatus(el.status, 'Saving attendance...');
-    const out = await window.GGShell.postJson(window.GGShell.api('/attendance/sessions/upsert'), {
-      token: C.token(),
+    if(busy) return;
+    if(!version||loadedKey!==registerKey()) return C.setStatus(el.status,'Reload this class, date and period before saving.',true);
+    const payload={
+      requestId:crypto.randomUUID?.(),expectedVersion:version,
+      profileId:window.GGShell.getActiveProfile().profileId,campusId:campusId()||undefined,
       institutionId: institutionId() || undefined,
       campusCourseSectionId: sectionId(),
       attendanceDate: date,
       periodNo: Number(el.period.value || 1),
       entries
-    });
-
-    if (!out || out.ok === false) return C.setStatus(el.status, (out && out.error) || 'Unable to save attendance', true);
+    };
+    busy=true;
+    let out;
+    try {
+      const item={key:loadedKey,payload,labels:state.students.map(s=>s.fullName||s.rollNumber)};
+      await window.GGWork.reconcile();
+      const pending=await sync.read(outbox);
+      if(pending?.item) return showPending(pending.item,pending.error);
+      C.setStatus(el.status, 'Saving attendance...');
+      out=await deliver(item);
+    } catch {return C.setStatus(el.status,'Save not confirmed. Keep the page open and retry online.',true);}
+    finally {busy=false;}
+    if(!out) return;
     state.sessionId = String(out.sessionId || state.sessionId || '');
     await refreshSessionOptions();
     if (state.sessionId) el.sessionSelect.value = state.sessionId;
@@ -1366,7 +1454,33 @@
     const activeInstitutionId = String((window.GGShell.getActiveProfile() || {}).tenantId || '').trim();
     const capabilityOk = await ensureCapabilityEnabled(activeInstitutionId);
     if (!capabilityOk) return;
+    owner=sync.identity();
     await loadContext();
+    if (sync.mobile) window.addEventListener('online',retry);
+    else window.addEventListener('gg:web-retry',event=>{
+      const {key,result}=event.detail;
+      if (key!==outbox || owner!==sync.identity()) return;
+      if (result.item) return showPending(result.item,result.error);
+      loadedKey=null;
+      notice.textContent='Queued attendance synced. Reload before saving further changes.';
+      C.setStatus(el.status,'Attendance synced.');
+    });
+    document.addEventListener('visibilitychange',()=>{
+      if(!document.hidden && notice.querySelector('details')) void retry();
+    });
+    await retry();
+    const schedule = new URLSearchParams(location.search);
+    const selected = state.lookups.sections?.find(row=>row.id===schedule.get('section'));
+    if (selected && institutionId()===schedule.get('institutionId')) {
+      el.campus.value=selected.campusId;
+      el.academicYear.value=selected.academicYearId;
+      el.course.value=selected.courseId;
+      renderSections();
+      el.section.value=selected.id;
+      if (/^\d{4}-\d{2}-\d{2}$/.test(schedule.get('date'))) el.date.value=schedule.get('date');
+      el.period.value=String(Number(schedule.get('period'))||1);
+      await refreshEffectivePolicy();
+    }
     if (!canManage) {
       C.setStatus(el.status, 'Read-only access. Attendance can be viewed but not saved.', true);
     }

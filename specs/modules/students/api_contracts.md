@@ -1,5 +1,15 @@
 # Students Module API Contracts
 
+## Excel import (implemented)
+
+Use Import Excel on Students. POST JSON to /v1/people-import/{options,template,preview,confirm,history}
+with Bearer authentication, kind "students", institutionId and campusId (except options).
+Requires students.manage and STUDENT_MANAGEMENT. Staff uses kind "staff" and its own gates.
+Preview accepts base64 file. Confirmation resubmits the file and jobId within 15 minutes.
+Valid previews save a fingerprint, not workbook contents. History lists the last five completed imports.
+Use the current academic year, class name and section. Include at least one parent with a mobile.
+Imports do not create authentication accounts. Setup: see api/README.md.
+
 Base path:
 `/v1/students`
 

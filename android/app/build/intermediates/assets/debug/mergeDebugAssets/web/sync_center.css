@@ -1,0 +1,21 @@
+#syncCenter { min-width:0; }
+#syncCenter header, #syncCenter .sync-row, #syncCenter .sync-actions {
+  display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:.75rem;
+}
+#syncCenter .sync-row { padding:1rem 0; border-top:1px solid var(--line); }
+#syncCenter .sync-copy { flex:1 1 16rem; min-width:0; overflow-wrap:anywhere; }
+#syncCenter h2, #syncCenter h3, #syncCenter p { margin:0; }
+#syncCenter h3 { font-size:1.05rem; }
+#syncCenter p, #syncCenter details { line-height:1.5; margin:.4rem 0; }
+#syncCenter summary { cursor:pointer; }
+#syncCenter .sync-group { margin-top:1.4rem; }
+#syncCenter .sync-group h2 { font-size:1.2rem; padding-bottom:.6rem; }
+#syncCenter .sync-tag { display:inline-block; padding:.28rem .65rem; border-radius:1rem; font-size:.88rem; background:#167a801a; }
+#syncCenter .sync-tag[data-state="pending"] { background:#ce920d30; }
+#syncCenter .sync-tag[data-state="review"] { background:#df564325; }
+#syncCenter .sync-actions a { color:inherit; text-underline-offset:.22rem; padding:.7rem .3rem; }
+#syncCenter .pill { min-height:44px; }
+@media(max-width:620px){
+  #syncCenter .sync-actions { width:100%; justify-content:flex-start; }
+  #syncCenter .sync-row { gap:.25rem; }
+}

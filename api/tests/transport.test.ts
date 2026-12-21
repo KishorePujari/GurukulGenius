@@ -1,0 +1,34 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {access,validMark,fits,warnings,route} from '../src/services/transport.js';
+import {randomUUID} from 'node:crypto';
+import type {TenantAccessProfile} from '../src/services/tenant-access-service.js';
+
+function actor(roleCode:string,permissions:string[]):TenantAccessProfile {
+  return {roleCode,permissions,disabledFeatures:new Set(),accountId:'a',profileId:'p',tenantId:'t',campusId:'c',
+    allowedCampusIds:['c'],roleCodes:[roleCode],isCompanyRole:false,isInstitutionAdminRole:false};
+}
+
+test('only crew can share positions and families cannot manage',()=>{
+  const all=['transport.view','transport.manage','transport.operate'];
+  const driver=actor('DRIVER',all);
+  access(driver,'position');
+  assert.throws(()=>access(driver,'route'));
+  assert.throws(()=>access(actor('PARENT',all),'roster'));
+  assert.throws(()=>access(actor('COMPANY_CEO',all),'position'));
+  assert.throws(()=>access({...driver,disabledFeatures:new Set(['TRANSPORT_MANAGEMENT'])},'list'));
+});
+test('seats count by direction; marks cannot skip boarding',()=>{
+  assert.ok(fits([{direction:'Pickup'},{direction:'Drop'}],1));
+  assert.ok(!fits([{direction:'Both'},{direction:'Drop'}],1));
+  assert.ok(validMark('Boarded','Alighted'));
+  assert.ok(!validMark(undefined,'Alighted'));
+  assert.ok(!validMark('Absent','Boarded'));
+});
+test('document warning window and unique stops',()=>{
+  assert.deepEqual(warnings({a:'2026-01-31',b:'2026-02-01',c:'2025-12-31'},'2026-01-01').map(x=>x.days),[-1,30]);
+  const stop={name:'Gate',pickup:'08:00',drop:'16:00'};
+  const r={name:'East',driver:randomUUID(),vehicle:randomUUID(),licence:'2028-01-01',stops:[stop]};
+  route.parse(r);
+  assert.throws(()=>route.parse({...r,stops:[stop,{...stop,name:' gate '}]}));
+});

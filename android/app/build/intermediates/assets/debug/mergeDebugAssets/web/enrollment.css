@@ -1,0 +1,22 @@
+.registry .records {display:grid;gap:.85rem}
+.registry .record {display:flex;flex-wrap:wrap;align-items:center;gap:.65rem;padding:1rem;border:1px solid var(--line);border-radius:1rem;background:var(--panel)}
+.registry .identity {display:grid;gap:.35rem;flex:1 1 17rem;min-width:0}
+.registry .identity small {line-height:1.5}
+.registry .record .line {margin:0}
+.registry .pill {min-height:44px}
+.registry .summary {font-variant-numeric:tabular-nums}
+.registry dialog {max-width:min(42rem,95vw);max-height:88dvh;overflow:auto;background:var(--surface);color:var(--text)}
+.registry .history {padding:1rem 0;border-top:1px solid var(--line)}
+.registry .history small {display:block;margin:.5rem 0}
+.registry .certificate {border:3px double currentColor;padding:1rem;text-align:center;line-height:1.7}
+.registry .certificate h3 {margin:1.2rem 0}
+@media(max-width:600px){
+ .registry .record .line {width:100%}
+ .registry .pill {flex:1 1 7rem}
+}
+@media print {
+ body:has(#enrollDialog[open]) * {visibility:hidden}
+ #enrollDialog[open]:has(.certificate) {position:absolute;inset:0;width:100%;max-width:none;max-height:none;border:none;margin:0;background:white;color:black}
+ #enrollDialog[open] .certificate,#enrollDialog[open] .certificate * {visibility:visible;color:black;background:white}
+ #enrollDialog::backdrop {background:white}
+}

@@ -1,0 +1,192 @@
+import {z} from 'zod';
+import {env} from '../config.js';
+import {SetupConflict,transaction} from '../repositories/onboarding.js';
+import * as repo from '../repositories/enrollment.js';
+import * as school from '../repositories/timetable.js';
+import type {Client,Row} from '../repositories/people-import.js';
+import {processRows} from './people-import.js';
+import {admissionChannels,inviteAdmittedParent} from './invitations.js';
+import {AccessDenied} from './timetable.js';
+import {resolveTenantAccessFromToken,resolveFeatureFlag,type TenantAccessProfile as Actor} from './tenant-access-service.js';
+
+const uuid=z.string().uuid(),name=z.string().trim().min(1).max(80).regex(/\p{L}/u);
+const base=z.object({mode:z.enum(['admissions','lifecycle'])});
+const scope=base.extend({institutionId:uuid,campusId:uuid});
+export const actions=z.enum(['wards','schools','options','list','capacity','enquire','reserve','verify','approve','cancel','history','move','exit','issue']);
+type Action=z.infer<typeof actions>;
+type Scope=z.infer<typeof scope>;
+const identity=z.object({id:uuid,version:z.number().int().positive()});
+const placement=z.object({section:uuid,roll:z.string().trim().toUpperCase().regex(/^[A-Z0-9][A-Z0-9./_-]{0,39}$/)});
+const note=z.string().trim().min(3).max(200);
+const move=placement.extend({destination:uuid,kind:z.enum(['Promoted','Detained','Transferred']),reason:note});
+const fail=(message:string):never=>{throw new SetupConflict(message);};
+function deny():never {throw new AccessDenied('Enrollment unavailable for this profile or campus.');}
+const parent=(a:Actor)=>a.roleCode==='PARENT';
+export function rights(a:Actor,mode:Scope['mode'],action:Action) {
+  const has=(p:string)=>a.permissions.includes(p);
+  const life=mode==='lifecycle';
+  if (a.disabledFeatures.has('STUDENT_MANAGEMENT')||(!life&&a.disabledFeatures.has('ADMISSIONS'))||a.roleCode==='STUDENT') deny();
+  const manage=!parent(a)&&has('admissions.manage'),approve=!parent(a)&&has('admissions.approve');
+  const promote=has('students.promote'),issue=has('certificates.manage');
+  if (life?(parent(a)||!(promote||issue)):!(manage||approve||has('admissions.view'))) deny();
+  if (!['schools','options','list'].includes(action)) {
+    if (life!==['history','move','exit','issue'].includes(action)) deny();
+    if (life?(action==='issue'?!issue:action!=='history'&&!promote):
+      action==='approve'?!approve:!(manage||(parent(a)&&action==='enquire'))) deny();
+  }
+  return life?{promote,issue}:{manage,approve,parent:parent(a)};
+}
+export function transition(status:string,action:Action,full:boolean) {
+  if (action==='cancel'&&['Enquiry','Waiting','Reserved','Verified'].includes(status)) return 'Cancelled';
+  if (action==='reserve'&&['Enquiry','Waiting'].includes(status)) return full?'Waiting':'Reserved';
+  if (action==='verify'&&status==='Reserved') return 'Verified';
+  if (action==='approve'&&status==='Verified') return 'Admitted';
+  return fail('This action is not available at the current application stage.');
+}
+export function movement(kind:string,old:{year:string;start:string;course:string;section:string},target:repo.Section) {
+  if (kind==='Transferred') {
+    if (target.year!==old.year||target.id===old.section||old.course!==target.course) fail('Choose a different section in the same course and year.');
+  } else if (!old.start||target.start<=old.start||(kind==='Detained')!==(target.course===old.course)) {
+    fail('Choose a later year. Retain the course for detention or change it for promotion.');
+  }
+}
+const full=(t:repo.Section)=>t.seats!==null&&t.used>=t.seats;
+const find=(rows:repo.Section[],id:string)=>rows.find(x=>x.id===id)??fail('Choose an active section in this campus.');
+
+export async function execute(c:Client,a:Actor,s:Scope,action:Action,body:unknown) {
+  const access=rights(a,s.mode,action);
+  const life=s.mode==='lifecycle';
+  if (action==='list') {
+    const {search,page}=z.object({search:z.string().trim().max(80).default(''),page:z.number().int().min(1).max(100000).default(1)}).parse(body);
+    const items=await repo.list(c,s,life,parent(a)?a.accountId:null,search,page);
+    const sections=(await repo.sections(c,s)).filter(x=>life||x.current);
+    const inviteChannels=access.approve?await admissionChannels(c,s,a):[];
+    return {items:items.slice(0,25),more:items.length>25,access,inviteChannels,sections:parent(a)?sections.map(({id,course,label,term})=>({id,course,label,term})):sections};
+  }
+  if (action!=='history') await repo.lock(c,s);
+  if (life) {
+    const {id}=z.object({id:uuid}).parse(body);
+    const old=await repo.student(c,s,id);
+    if (!old) deny();
+    const history=await repo.history(c,s,id);
+    if (action==='history') return {history};
+    const {revision}=z.object({revision:z.string()}).parse(body);
+    if (old.revision!==revision) fail('Student record changed. Refresh and try again.');
+    const prior=history.find((x:{kind:string})=>['Withdrawn','Alumni'].includes(x.kind));
+    const snapshot={school:old.school,campus:old.campus,name:old.name,admission:old.admission,
+      course:old.course,label:old.label,term:old.term,section:old.section};
+    if (action==='issue') {
+      const {kind}=z.object({kind:z.enum(['Transfer','Bonafide','Study'])}).parse(body);
+      if (kind==='Transfer'&&!prior||kind==='Bonafide'&&!old.active||!old.active&&!prior) fail('Check student exit status for this certificate.');
+      if (kind==='Transfer'&&history.some((x:{kind:string})=>x.kind==='Transfer')) fail('Transfer certificate already issued. Reprint it from history.');
+      await repo.event(c,s,id,a,kind,old.active?snapshot:prior.details.snapshot);
+    } else {
+      if (!old.active||!old.enrollment) fail('An active enrollment is required.');
+      if (action==='exit') {
+        const {kind,reason}=z.object({kind:z.enum(['Withdrawn','Alumni']),reason:note,cleared:z.literal(true)}).parse(body);
+        await repo.place(c,s,id,a,false);
+        await repo.event(c,s,id,a,kind,{snapshot,reason,cleared:true});
+      } else {
+        const input=move.parse(body);
+        const dest={...s,campusId:input.destination};
+        const t=find(await repo.sections(c,dest),input.section);
+        movement(input.kind,old,t);
+        if (full(t)) fail('No seats remain in this section.');
+        await repo.place(c,s,id,a,input.kind==='Transferred',dest.campusId,t,input.roll);
+        const next={course:t.course,label:t.label,term:t.term,section:t.id};
+        await repo.event(c,s,id,a,input.kind,{snapshot,reason:input.reason,next});
+        if (dest.campusId!==s.campusId) await repo.event(c,dest,id,a,'Received',{next});
+      }
+    }
+    await repo.audit(c,s,a,action,id);
+    return {history:await repo.history(c,s,id)};
+  }
+  const sections=(await repo.sections(c,s)).filter(t=>t.current);
+  if (action==='capacity'||action==='enquire') {
+    const t=find(sections,z.object({section:uuid}).parse(body).section);
+    if (action==='capacity') {
+      const seats=z.object({seats:z.number().int().min(1).max(10000)}).parse(body).seats;
+      if (seats<t.used) fail('Capacity is below enrolled and reserved seats.');
+      await repo.capacity(c,s,t.id,seats);
+      await repo.audit(c,s,a,action,t.id);
+      return {};
+    }
+    if (env.STUDENT_PII_SECRET.trim().length<32) fail('Configure STUDENT_PII_SECRET before accepting applications.');
+    const data=z.object({first:name,last:name.or(z.literal('')),parent:name,relation:z.enum(['Father','Mother']),mobile:z.string().regex(/^\d{10}$/)}).parse(body);
+    const id=await repo.enquire(c,s,t.id,a,data);
+    await repo.audit(c,s,a,action,id);
+    return {id};
+  }
+  const {id,version}=identity.parse(body);
+  const req=await repo.request(c,s,id,action==='approve'||action==='verify');
+  if (!req||req.version!==version) fail('Application changed. Refresh before continuing.');
+  const t=action==='cancel'?undefined:find(sections,req.section);
+  const status=transition(req.status,action,!!t&&full(t));
+  let student:string|undefined,plan:string|undefined,documents:string|undefined,admission:string|undefined;
+  if (action==='verify') {
+    const proof=z.object({documents:note,confirmed:z.literal(true),mobile:z.string().regex(/^\d{10}$/)}).parse(body);
+    if (proof.mobile!==req.data.mobile) fail('Verified parent mobile does not match the application.');
+    documents=proof.documents;
+  }
+  let invitation;
+  if (action==='approve'&&t) {
+    const {delivery}=z.object({delivery:z.enum(['MANUAL','SMS','NONE']).default('NONE')}).parse(body);
+    if (t.seats!==null&&t.used>t.seats) fail('Capacity exceeded. Review reservations.');
+    const input=z.object({roll:placement.shape.roll,plan:z.string().trim().min(1).max(80)}).parse(body);
+    plan=input.plan;
+    admission='ADM-'+id.replaceAll('-','').slice(0,12).toUpperCase();
+    const d:repo.Contact=req.data;
+    const contacts=d.relation==='Father'?[d.parent,d.mobile,'','']:['','',d.parent,d.mobile];
+    const rows:Row[]=[{line:1,values:[admission,d.first,d.last,t.course.trim(),t.label.trim(),input.roll,...contacts]}];
+    const ctx={...s,accountId:a.accountId,profileId:a.profileId,kind:'students' as const};
+    const preview=await processRows(c,ctx,rows);
+    if (!preview.jobId||rows[0].section!==t.id) fail(preview.preview?.[0].errors.join(' ')||'Check section assignment.');
+    await processRows(c,ctx,rows,preview.jobId);
+    student=await repo.admitted(c,s,admission);
+    if (delivery!=='NONE') invitation=await inviteAdmittedParent(c,s,a,student!,delivery);
+    await repo.event(c,s,student,a,status,{application:id,plan,section:t.id,term:t.term,course:t.course,label:t.label});
+  }
+  await repo.update(c,s,id,status,documents,student,plan);
+  await repo.audit(c,s,a,action,id);
+  return {status,admission,invitation};
+}
+
+export async function enrollment(token:string,raw:string,body:unknown) {
+  const action=actions.parse(raw);
+  if (action==='wards') {
+    const {institutionId}=z.object({institutionId:uuid}).strict().parse(body);
+    const auth=await resolveTenantAccessFromToken({token,targetInstitutionId:institutionId});
+    if (!auth.ok || auth.access.tenantId!==institutionId || !['PARENT','STUDENT'].includes(auth.access.roleCode)
+      || auth.access.disabledFeatures.has('STUDENT_MANAGEMENT')) deny();
+    return {wards:await school.familyWards(institutionId,auth.access)};
+  }
+  const {mode}=base.parse(body);
+  const target=action==='schools'?undefined:z.object({institutionId:uuid}).parse(body).institutionId;
+  const s=action==='schools'||action==='options'?undefined:scope.parse(body);
+  const auth=await resolveTenantAccessFromToken({token,targetInstitutionId:target,targetCampusId:s?.campusId,
+    linkedStudentCampus:target&&mode==='admissions'&&['list','enquire'].includes(action)?
+      async(profile,id)=>profile.roleCode==='PARENT'&&(await school.wards(target,profile)).some(w=>w.campusId===id):undefined});
+  if (!auth.ok) deny();
+  const a=auth.access;
+  rights(a,mode,action);
+  if (!target) return {schools:await school.schools(a)};
+  const opts=await school.options(target,a);
+  if (!s) return {campuses:opts.campuses};
+  const ensure=async(id:string)=>{
+    if (!opts.campuses.some((x:{id:string})=>x.id===id)) deny();
+    for (const featureCode of mode==='admissions'?['STUDENT_MANAGEMENT','ADMISSIONS']:['STUDENT_MANAGEMENT']) {
+      if (!(await resolveFeatureFlag({institutionId:target,campusId:id,featureCode})).isEnabled) deny();
+    }
+  };
+  await ensure(s.campusId);
+  if (action==='move') {
+    const {destination}=move.parse(body);
+    if (destination!==s.campusId) {
+      await ensure(destination);
+      const other=await resolveTenantAccessFromToken({token,targetInstitutionId:target,targetCampusId:destination});
+      if (!other.ok) deny();
+      rights(other.access,mode,action);
+    }
+  }
+  return transaction(c=>execute(c,a,s,action,body));
+}

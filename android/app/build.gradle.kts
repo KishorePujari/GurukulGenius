@@ -1,6 +1,17 @@
+buildscript {
+  if (file("google-services.json").isFile) {
+    repositories { google(); mavenCentral() }
+    dependencies { classpath("com.google.gms:google-services:4.4.2") }
+  }
+}
+
 plugins {
   id("com.android.application")
   id("org.jetbrains.kotlin.android")
+}
+
+if (file("google-services.json").isFile) {
+  apply(plugin = "com.google.gms.google-services")
 }
 
 val webBaseUrlFromProp = providers.gradleProperty("WEB_BASE_URL")
@@ -53,12 +64,14 @@ android {
   buildFeatures {
     buildConfig = true
   }
+
+  sourceSets.getByName("main").assets.setSrcDirs(listOf(layout.buildDirectory.dir("generated/ggAssets")))
 }
 
 val syncWebAssets by tasks.registering(Sync::class) {
   val webSourceDir = rootProject.layout.projectDirectory.dir("../web")
   from(webSourceDir)
-  into(layout.projectDirectory.dir("src/main/assets/web"))
+  into(layout.buildDirectory.dir("generated/ggAssets/web"))
   include("**/*")
   exclude("**/.DS_Store", "**/*.map")
 }

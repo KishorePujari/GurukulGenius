@@ -1,8 +1,11 @@
 import crypto from 'crypto';
 import { db } from '../db.js';
+import { transaction } from '../repositories/onboarding.js';
 import { env } from '../config.js';
+import { profileScope } from './routing.js';
 
 type SessionResult = {
+  expiresAt: string;
   sessionId: string;
   token: string;
   refreshToken: string;
@@ -15,6 +18,7 @@ type ProfileView = {
   roleCodes: string[];
   tenantId: string;
   tenantName?: string;
+  tenantLogoUrl?: string;
   campusId: string | null;
   campusName?: string | null;
   name: string;
@@ -49,8 +53,6 @@ type UserMgmtAccess = {
   canManage: boolean;
 };
 
-const COMPANY_ROLE_CODES = new Set(['COMPANY_CEO', 'COMPANY_ASSOCIATE']);
-const INSTITUTION_USER_ADMIN_ROLE_CODES = new Set(['CHAIRMAN_FOUNDER', 'SUPER_ADMIN', 'CAMPUS_ADMIN', 'PRINCIPAL']);
 const DEMO_EXCLUDED_ROLE_CODES = new Set(['COMPANY_CEO', 'COMPANY_ASSOCIATE']);
 const DEMO_PUBLIC_ROLE_META: Record<string, { displayName: string; description: string }> = {
   PARENT: {
@@ -106,13 +108,13 @@ function parseDurationToIntervalLiteral(value: string, fallbackMinutes: number):
   return { count, unit: 'minutes' };
 }
 
-async function fetchProfiles(accountId: string): Promise<ProfileView[]> {
-  const result = await db.query(
+export async function fetchProfiles(accountId: string, client: Pick<typeof db,'query'> = db): Promise<ProfileView[]> {
+  const result = await client.query(
     `SELECT
        p.id AS profile_id,
        p.display_name,
        p.institution_id,
-       i.name AS institution_name,
+       i.name AS institution_name, i.logo_url,
        p.campus_id,
        c.name AS campus_name,
        COALESCE(
@@ -143,7 +145,13 @@ async function fetchProfiles(accountId: string): Promise<ProfileView[]> {
       AND r.is_active = TRUE
      WHERE p.account_id = $1
        AND p.is_active = TRUE
-     GROUP BY p.id, p.display_name, p.institution_id, i.name, p.campus_id, c.name
+       AND i.is_active AND (i.launch_state='LIVE' OR (
+         i.launch_state IN ('DRAFT','ONBOARDING') AND EXISTS (
+           SELECT 1 FROM auth_profile_roles access_role JOIN roles allowed ON allowed.id=access_role.role_id
+           WHERE access_role.profile_id=p.id AND access_role.is_active AND allowed.is_active
+             AND allowed.role_code IN ('SUPER_ADMIN','CAMPUS_ADMIN','COMPANY_CEO','COMPANY_ASSOCIATE')
+         )))
+     GROUP BY p.id, p.display_name, p.institution_id, i.name, i.logo_url, p.campus_id, c.name
      ORDER BY MAX(CASE WHEN pr.is_primary THEN 1 ELSE 0 END) DESC, p.created_at ASC`,
     [accountId]
   );
@@ -157,6 +165,7 @@ async function fetchProfiles(accountId: string): Promise<ProfileView[]> {
       roleCodes,
       tenantId: String(row.institution_id),
       tenantName: String(row.institution_name || ''),
+      tenantLogoUrl: /^\/uploads\/institution-logos\/[a-f0-9-]+\.png$/.test(row.logo_url) ? row.logo_url : undefined,
       campusId: row.campus_id ? String(row.campus_id) : null,
       campusName: row.campus_name ? String(row.campus_name) : null,
       name: String(row.display_name || '')
@@ -176,6 +185,8 @@ async function resolveSession(token: string): Promise<SessionView | null> {
     [hashToken(token)]
   );
   if (!result.rowCount) return null;
+  const pinned = profileScope.getStore();
+  if (pinned && pinned !== result.rows[0].active_profile_id) return null;
   return {
     sessionId: String(result.rows[0].id),
     accountId: String(result.rows[0].account_id),
@@ -227,7 +238,7 @@ async function writeAudit(input: {
   );
 }
 
-async function createSession(accountId: string, activeProfileId: string): Promise<SessionResult> {
+async function createSession(accountId: string, activeProfileId: string, client:Pick<typeof db,'query'>=db): Promise<SessionResult> {
   const token = crypto.randomBytes(24).toString('hex');
   const refreshToken = crypto.randomBytes(24).toString('hex');
   const accessHash = hashToken(token);
@@ -235,16 +246,17 @@ async function createSession(accountId: string, activeProfileId: string): Promis
 
   const accessTtl = parseDurationToIntervalLiteral(env.ACCESS_TOKEN_TTL, 15);
   const refreshDays = Math.max(1, Number(env.REFRESH_TOKEN_TTL_DAYS || 30));
-  const inserted = await db.query(
+  const inserted = await client.query(
     `INSERT INTO auth_sessions
       (account_id, active_profile_id, access_token_hash, refresh_token_hash, expires_at, refresh_expires_at, created_at)
      VALUES ($1, $2, $3, $4, NOW() + ($5::INT * (CASE WHEN $6 = 'minutes' THEN INTERVAL '1 minute' WHEN $6 = 'hours' THEN INTERVAL '1 hour' ELSE INTERVAL '1 day' END)), NOW() + ($7::INT * INTERVAL '1 day'), NOW())
-     RETURNING id::text AS session_id`,
+     RETURNING id::text AS session_id, expires_at`,
     [accountId, activeProfileId, accessHash, refreshHash, accessTtl.count, accessTtl.unit, refreshDays]
   );
 
   return {
     sessionId: String(inserted.rows[0]?.session_id || ''),
+    expiresAt:new Date(inserted.rows[0].expires_at).toISOString(),
     token,
     refreshToken
   };
@@ -421,10 +433,10 @@ export async function startDemoSession(input: {
   const profileId = String(result.rows[0]?.profile_id || '');
   const roleName = String(result.rows[0]?.role_name || roleCode);
 
-  const session = await createSession(accountId, profileId);
   const profiles = await fetchProfiles(accountId);
-  const activeProfile = profiles.find((profile) => profile.profileId === profileId) || profiles[0];
+  const activeProfile = profiles.find((profile) => profile.profileId === profileId);
   if (!activeProfile) return { ok: false, error: 'Demo account has no active profile' };
+  const session = await createSession(accountId, profileId);
 
   await writeAudit({
     institutionId,
@@ -562,6 +574,17 @@ export async function requestLoginOtp(input: {
   return { ok: true, hint: 'OTP sent. Use 123456 for demo.' };
 }
 
+// A session can switch schools. Never let a demo credential unlock an administrator profile.
+async function requiresRealCredential(accountId: string) {
+  const result = await db.query(`SELECT 1 FROM auth_profiles p
+    JOIN auth_profile_roles pr ON pr.profile_id=p.id AND pr.is_active
+    JOIN roles r ON r.id=pr.role_id AND r.is_active
+    WHERE p.account_id=$1 AND p.is_active AND (r.role_code IN ('COMPANY_CEO','COMPANY_ASSOCIATE','SUPER_ADMIN','CAMPUS_ADMIN')
+      OR EXISTS(SELECT FROM user_invitations j WHERE j.profile_id=p.id AND j.institution_id=p.institution_id AND j.activated_at IS NOT NULL))
+    LIMIT 1`,[accountId]);
+  return Boolean(result.rowCount);
+}
+
 export async function getLoginOptions(input: {
   mobile: string;
 }): Promise<
@@ -584,6 +607,9 @@ export async function getLoginOptions(input: {
   if (!account.is_active) return { ok: true, otpEnabled: false, reason: 'Account inactive.' };
   if (account.is_locked) return { ok: true, otpEnabled: false, reason: 'Account locked.' };
 
+  if (await requiresRealCredential(accountId)) {
+    return { ok:true, otpEnabled:false, reason:'Sign in with your administrator password.' };
+  }
   const profileRows = await db.query(
     `SELECT DISTINCT p.institution_id::text AS institution_id,
             COALESCE(i.otp_login_enabled, TRUE) AS otp_login_enabled
@@ -744,6 +770,7 @@ export async function verifyLoginOtp(input: {
   const accountId = String(account.id);
   if (!account.is_active || account.is_locked) return { ok: false, error: 'Account not eligible for login' };
 
+  if (await requiresRealCredential(accountId)) return { ok:false, error:'Sign in with your administrator password.' };
   const otpResult = await db.query(
     `SELECT id
      FROM auth_otps
@@ -780,6 +807,7 @@ export async function refreshSession(input: {
 }): Promise<
   | {
     ok: true;
+    expiresAt:string;
     token: string;
     refreshToken: string;
     profiles: ProfileView[];
@@ -797,17 +825,18 @@ export async function refreshSession(input: {
 
   const profiles = await fetchProfiles(existing.accountId);
   if (!profiles.length) return { ok: false, error: 'No active profile mapped' };
-  const activeProfile = profiles.find((p) => p.profileId === existing.activeProfileId) || profiles[0];
-  const nextSession = await createSession(existing.accountId, activeProfile.profileId);
+  const activeProfile = profiles.find((p) => p.profileId === existing.activeProfileId);
+  if (!activeProfile) return { ok:false, error:'Institution unavailable. Sign in again.' };
   const accountPolicy = await getAccountPasswordPolicy(existing.accountId);
-
-  await db.query(
-    `UPDATE auth_sessions
-     SET revoked_at = NOW()
-     WHERE id = $1::uuid
-       AND revoked_at IS NULL`,
-    [existing.sessionId]
-  );
+  const nextSession=await transaction(async client=>{
+    const claim=await client.query(
+      `UPDATE auth_sessions SET revoked_at=NOW()
+       WHERE id=$1 AND account_id=$2 AND active_profile_id=$3 AND revoked_at IS NULL
+         AND COALESCE(refresh_expires_at,expires_at)>NOW()`,
+      [existing.sessionId,existing.accountId,activeProfile.profileId]);
+    return claim.rowCount ? createSession(existing.accountId,activeProfile.profileId,client) : null;
+  });
+  if (!nextSession) return {ok:false,error:'Refresh session expired'};
 
   await writeAudit({
     institutionId: activeProfile.tenantId,
@@ -823,6 +852,7 @@ export async function refreshSession(input: {
   return {
     ok: true,
     token: nextSession.token,
+    expiresAt:nextSession.expiresAt,
     refreshToken: nextSession.refreshToken,
     profiles,
     activeProfile,
@@ -836,17 +866,15 @@ export async function logoutSession(input: {
 }): Promise<{ ok: true } | { ok: false; error: string }> {
   const token = String(input.token || '').trim();
   if (!token) return { ok: false, error: 'Token is required' };
-  const session = await resolveSession(token);
-  if (!session) return { ok: false, error: 'Session expired' };
-
-  await db.query(
-    `UPDATE auth_sessions
-     SET revoked_at = NOW()
-     WHERE access_token_hash = $1
-       AND revoked_at IS NULL`,
+  // An expired access token can only revoke its own remaining refresh grant.
+  const revoked = await db.query(
+    `UPDATE auth_sessions SET revoked_at = NOW()
+     WHERE access_token_hash = $1 AND revoked_at IS NULL
+     RETURNING id AS "sessionId",account_id AS "accountId",active_profile_id AS "activeProfileId"`,
     [hashToken(token)]
   );
-
+  const session:SessionView|undefined=revoked.rows[0];
+  if (!session) return {ok:false,error:'Session expired'};
   const profiles = await fetchProfiles(session.accountId);
   const active = profiles.find((p) => p.profileId === session.activeProfileId) || profiles[0] || null;
   await writeAudit({
@@ -878,7 +906,7 @@ export async function requestPasswordReset(input: {
   if (account.is_locked) return { ok: false, error: 'Account locked' };
 
   const resetToken = await issuePasswordResetToken(String(account.id));
-  if (env.AUTH_DEBUG_HINTS) {
+  if (env.AUTH_DEBUG_HINTS && !await requiresRealCredential(String(account.id))) {
     return { ok: true, hint: `Password reset token generated. Use ${resetToken} for demo.` };
   }
   return { ok: true, hint: 'If account exists, reset instructions were sent.' };
@@ -958,7 +986,7 @@ export async function requestPasswordResetWithRecovery(input: {
            AND s.date_of_birth = $3::date
            AND (
              COALESCE(s.student_mobile, '') = $4
-             OR COALESCE(sp.mobile_number, '') = $4
+             OR (sp.mobile_number = $4 OR sp.mobile_lookup = contact_index($4))
            )
          LIMIT 1`,
         [institutionId, identityValue, dateOfBirth, mobile]
@@ -976,7 +1004,7 @@ export async function requestPasswordResetWithRecovery(input: {
          AND UPPER(COALESCE(st.employee_code, '')) = UPPER($2)
          AND st.date_of_birth = $3::date
          AND (
-           COALESCE(sc.mobile_primary, '') = $4
+           (sc.mobile_primary = $4 OR sc.mobile_lookup = contact_index($4))
            OR COALESCE(sc.mobile_alternate, '') = $4
          )
        LIMIT 1`,
@@ -1292,7 +1320,7 @@ export async function reviewPasswordResetApprovalRequest(input: {
     }
   });
 
-  if (env.AUTH_DEBUG_HINTS) {
+  if (env.AUTH_DEBUG_HINTS && !await requiresRealCredential(accountId)) {
     return { ok: true, hint: `Approved. Reset token: ${resetToken}` };
   }
   return { ok: true, hint: 'Approved. Reset instructions sent to user.' };
@@ -1414,7 +1442,11 @@ export async function getAuthContext(input: {
   if (!session) return { ok: false, error: 'Session expired' };
 
   const profiles = await fetchProfiles(session.accountId);
-  const activeProfile = profiles.find((p) => p.profileId === session.activeProfileId) || profiles[0] || null;
+  const activeProfile = profiles.find((p) => p.profileId === session.activeProfileId);
+  if (!activeProfile) return { ok:false, error:'Institution unavailable. Sign in again.' };
+  if (profileScope.getStore() && activeProfile?.profileId !== profileScope.getStore()) {
+    return { ok: false, error: 'Active profile changed' };
+  }
   const accountPolicy = await getAccountPasswordPolicy(session.accountId);
 
   return {
@@ -1509,10 +1541,6 @@ export async function listActiveRoles(input: {
   };
 }
 
-function normalizePermissionCode(value: string): string {
-  return String(value || '').trim().toLowerCase();
-}
-
 function normalizeRoleCode(value: string): string {
   return String(value || '')
     .trim()
@@ -1523,16 +1551,6 @@ function normalizeRoleCode(value: string): string {
 
 function uniqueSorted(values: string[]): string[] {
   return Array.from(new Set(values.filter(Boolean))).sort((a, b) => a.localeCompare(b));
-}
-
-function hasAnyPermission(permissionList: string[], required: string[]): boolean {
-  const current = new Set((permissionList || []).map((x) => normalizePermissionCode(x)));
-  return (required || []).some((code) => current.has(normalizePermissionCode(code)));
-}
-
-function canManageUsersByRole(roleCodes: string[]): boolean {
-  const set = new Set((roleCodes || []).map((x) => normalizeRoleCode(x)));
-  return Array.from(set).some((code) => COMPANY_ROLE_CODES.has(code) || INSTITUTION_USER_ADMIN_ROLE_CODES.has(code));
 }
 
 function roleManagementRank(roleCode: string): number {
@@ -1555,66 +1573,17 @@ async function resolveUserManagementAccess(input: {
   token: string;
   targetInstitutionId?: string;
 }): Promise<{ ok: true; access: UserMgmtAccess } | { ok: false; error: string }> {
-  const token = String(input.token || '').trim();
-  if (!token) return { ok: false, error: 'Token is required' };
-
-  const ctx = await getAuthContext({ token });
-  if (!ctx.ok || !ctx.activeProfile) return { ok: false, error: ctx.ok ? 'No active profile found' : ctx.error };
-
-  const roleResult = await db.query(
-    `SELECT DISTINCT r.role_code
-     FROM auth_profile_roles pr
-     JOIN roles r
-       ON r.id = pr.role_id
-      AND r.is_active = TRUE
-     WHERE pr.profile_id = $1::uuid
-       AND pr.is_active = TRUE`,
-    [ctx.activeProfile.profileId]
-  );
-  const roleCodes = uniqueSorted(
-    roleResult.rows.map((row: any) => normalizeRoleCode(String(row.role_code || ''))).filter(Boolean)
-  );
-  const isCompanyRole = roleCodes.some((code) => COMPANY_ROLE_CODES.has(code));
-
-  const permissionResult = await db.query(
-    `SELECT DISTINCT p.permission_code
-     FROM auth_profile_roles pr
-     JOIN rbac_role_permissions rp
-       ON rp.role_id = pr.role_id
-      AND rp.is_active = TRUE
-     JOIN rbac_permissions p
-       ON p.id = rp.permission_id
-      AND p.is_active = TRUE
-     WHERE pr.profile_id = $1::uuid
-       AND pr.is_active = TRUE`,
-    [ctx.activeProfile.profileId]
-  );
-  const permissions = uniqueSorted(
-    permissionResult.rows
-      .map((row: any) => normalizePermissionCode(String(row.permission_code || '')))
-      .filter(Boolean)
-  );
-
-  const canManage = canManageUsersByRole(roleCodes) || hasAnyPermission(permissions, ['users.manage', 'access_control.manage', 'hr.manage', 'masters.manage']);
-  const canView = canManage || hasAnyPermission(permissions, ['users.view', 'access_control.view', 'hr.view', 'masters.view']);
-
-  const targetInstitutionId = String(input.targetInstitutionId || '').trim();
-  const actorInstitutionId = String(ctx.activeProfile.tenantId || '').trim();
-  if (targetInstitutionId && !isCompanyRole && targetInstitutionId !== actorInstitutionId) {
-    return { ok: false, error: 'Not authorized for institution' };
-  }
-
+  // Deferred because the tenant resolver itself uses getAuthContext.
+  const { resolveTenantAccessFromToken } = await import('./tenant-access-service.js');
+  const resolved = await resolveTenantAccessFromToken(input);
+  if (!resolved.ok) return resolved;
+  const { accountId, profileId, tenantId, roleCodes, permissions, isCompanyRole } = resolved.access;
+  const canManage = permissions.includes('users.manage');
   return {
     ok: true,
     access: {
-      accountId: String(ctx.accountId),
-      profileId: String(ctx.activeProfile.profileId),
-      institutionId: actorInstitutionId,
-      roleCodes,
-      permissions,
-      isCompanyRole,
-      canView,
-      canManage
+      accountId, profileId, institutionId: tenantId, roleCodes, permissions, isCompanyRole,
+      canManage, canView: canManage || permissions.includes('users.view')
     }
   };
 }

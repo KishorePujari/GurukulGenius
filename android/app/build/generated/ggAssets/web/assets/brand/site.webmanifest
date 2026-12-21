@@ -1,0 +1,20 @@
+{
+  "name": "Gurukul Genius",
+  "short_name": "Gurukul Genius",
+  "start_url": "/index.html",
+  "display": "standalone",
+  "theme_color": "#103A4A",
+  "background_color": "#FFFFFF",
+  "icons": [
+    {
+      "src": "/assets/brand/android-chrome-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/assets/brand/android-chrome-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

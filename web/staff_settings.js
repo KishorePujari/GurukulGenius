@@ -227,6 +227,7 @@
   const prevBtn = document.getElementById('staffPrevBtn');
   const nextBtn = document.getElementById('staffNextBtn');
   const addBtn = document.getElementById('openStaffCreateBtn');
+  const showImport = window.attachPeopleImport('staff',addBtn,institutionSelect,campusFilter,loadBtn);
   const tableBody = document.getElementById('staffTableBody');
   const pageMetaEl = document.getElementById('staffPageMeta');
   const statusEl = document.getElementById('staffStatus');
@@ -843,6 +844,7 @@
     const out = await window.GGShell.getJson(window.GGShell.api('/hr-staff/lookups?' + q.toString()));
     if (!out.ok) throw new Error(out.error || 'Unable to load staff lookups');
     canManage = Boolean(out.canManage);
+    showImport(canManage);
     lookups = {
       institutions: Array.isArray(out.institutions) ? out.institutions : [],
       campuses: Array.isArray(out.campuses) ? out.campuses : [],
@@ -1569,7 +1571,7 @@
     const email = String(staffEmailInput.value || '').trim();
     const pan = String(staffPanInput.value || '').trim().toUpperCase();
     const aadhaar = String(staffAadhaarInput.value || '').trim();
-    if (!/^\d{10}$/.test(mobile)) add(staffMobileInput, 'Enter valid 10-digit mobile number.');
+    if (!/^\d{10}$/.test(mobile) && !(staffIdInput.value && /^\*{6}\d{4}$/.test(mobile))) add(staffMobileInput, 'Enter valid 10-digit mobile number.');
     if (!firstName) add(staffFirstNameInput, 'First name is required.');
     if (validationRules.requireDob && !dob) add(staffDobInput, 'Date of birth is mandatory as per HR settings.');
     if (validationRules.requireGender && !gender) add(staffGenderInput, 'Gender is mandatory as per HR settings.');

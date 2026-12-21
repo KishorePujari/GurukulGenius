@@ -351,6 +351,7 @@
       setStatus((out && out.error) || 'Unable to load homework detail.', true);
       return;
     }
+    void window.GGShell.refreshNotificationInboxSummary();
     state.canManage = Boolean(out.canManage);
     state.viewerType = String(out.viewerType || 'GENERAL').toUpperCase();
     state.scopedToWards = Boolean(out.scopedToWards);

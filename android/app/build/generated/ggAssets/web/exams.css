@@ -1,0 +1,22 @@
+.exams .paper {border:1px solid var(--line);padding:1rem;border-radius:1rem;margin:.9rem 0;background:var(--panel)}
+.exams .paper .fields {grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr))}
+.exams .mark {display:grid;grid-template-columns:minmax(8rem,1fr) minmax(6rem,9rem) minmax(5rem,8rem);align-items:center;gap:.6rem;padding:.5rem 0;border-bottom:1px solid var(--line)}
+.exams .mark input:invalid {border-color:#cd5b32}
+.exams .mark select,.exams .mark input {max-width:100%}
+.exams .grade {display:flex;align-items:baseline;gap:1rem;flex-wrap:wrap;border-left:5px solid var(--brand);padding:.8rem;background:var(--panel)}
+.exams .grade strong {font-size:1.6rem}
+.exams .results {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr));gap:1rem;margin-top:1rem}
+.exams .results .day {display:flex;flex-direction:column;gap:.5rem}
+.exams .day progress {width:100%;accent-color:var(--brand)}
+.exams .day h3 {margin:0}
+.exams .line select {width:auto;max-width:100%}
+.exams .fields + .fields {margin-top:.85rem}
+.exams .pill {min-height:44px}
+.exams .tick {margin:.65rem 0}
+.exams dialog {color:var(--text);background:var(--surface);max-width:min(30rem,90vw)}
+@media(max-width:600px){
+ .exams .mark {grid-template-columns:1.2fr 1fr}
+ .exams .mark strong {grid-column:1/-1}
+ .exams .line .pill {flex:1 1 8rem}
+ .exams .paper {padding:.7rem}
+}

@@ -1,5 +1,8 @@
 # Timetable Module — Page Bindings
 
+Web: [published views and management screens](../modules/academics/screens_implemented.md).
+Migration 090 and [API contract](../modules/academics/timetable.md) apply to all five screens.
+
 ## Capability
 TIMETABLE
 

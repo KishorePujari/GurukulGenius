@@ -1,10 +1,13 @@
+import { attendanceBlocked, attendanceFeatures, effectiveFlag, featureEnabled, hrBlocked, hrFeatures, type HrFeature, type AttendanceFeature } from './feature-policy.js';
 import { db } from '../db.js';
+import { sharedBinding } from './feature-policy.js';
 import { getAuthContext } from './auth-service.js';
 
 const COMPANY_ROLE_CODES = new Set(['COMPANY_CEO', 'COMPANY_ASSOCIATE']);
 const INSTITUTION_ADMIN_ROLE_CODES = new Set(['CHAIRMAN_FOUNDER', 'SUPER_ADMIN', 'CAMPUS_ADMIN']);
 
 export type TenantAccessProfile = {
+  disabledFeatures: Set<string>;
   accountId: string;
   profileId: string;
   tenantId: string;
@@ -41,10 +44,12 @@ type RawFeatureFlagRow = {
   scope_type: 'PRODUCT' | 'INSTITUTION' | 'CAMPUS';
   scope_ref_id: string | null;
   is_enabled: boolean;
+  allow_override?: boolean;
   config_json: Record<string, unknown> | null;
 };
 
 type RawAccess = {
+  disabledFeatures: Set<string>;
   roleCodes: string[];
   permissions: string[];
 };
@@ -118,23 +123,6 @@ function uniqueSorted(values: string[]): string[] {
   return Array.from(new Set(values.filter(Boolean))).sort((a, b) => a.localeCompare(b));
 }
 
-function fallbackPermissionByRole(roleCode: string): string[] {
-  if (COMPANY_ROLE_CODES.has(roleCode)) {
-    return [
-      'institution.read',
-      'institution.manage',
-      'campus.read',
-      'campus.manage',
-      'access_control.manage',
-      'feature_flags.manage'
-    ];
-  }
-  if (INSTITUTION_ADMIN_ROLE_CODES.has(roleCode)) {
-    return ['institution.read', 'institution.manage', 'campus.read', 'campus.manage'];
-  }
-  return [];
-}
-
 async function ensureSchemaFlags(): Promise<void> {
   if (schemaFlags.checked) return;
 
@@ -188,6 +176,7 @@ async function fetchPermissionsForProfile(profileId: string): Promise<string[]> 
   const result = await db.query(
     `SELECT DISTINCT p.permission_code
      FROM auth_profile_roles pr
+     JOIN roles r ON r.id = pr.role_id AND r.is_active
      JOIN rbac_role_permissions rp
        ON rp.role_id = pr.role_id
       AND rp.is_active = TRUE
@@ -216,6 +205,7 @@ async function fetchInstitutionRolePermissionOverrides(input: {
   const result = await db.query(
     `SELECT DISTINCT p.permission_code, irp.is_allowed
      FROM auth_profile_roles pr
+     JOIN roles r ON r.id = pr.role_id AND r.is_active
      JOIN rbac_institution_role_permissions irp
        ON irp.role_id = pr.role_id
       AND irp.is_active = TRUE
@@ -236,7 +226,7 @@ async function fetchInstitutionRolePermissionOverrides(input: {
     .filter((row: { permissionCode: string }) => row.permissionCode);
 }
 
-function applyInstitutionRoleOverrides(
+export function applyInstitutionRoleOverrides(
   basePermissions: Set<string>,
   deniedPermissions: Set<string>,
   overrides: Array<{ permissionCode: string; isAllowed: boolean }>
@@ -292,7 +282,7 @@ async function fetchPermissionOverrides(input: {
     .filter((row: { permissionCode: string }) => row.permissionCode);
 }
 
-function applyPermissionOverrides(
+export function applyPermissionOverrides(
   basePermissions: Set<string>,
   deniedPermissions: Set<string>,
   overrides: Array<{ permissionCode: string; effect: 'ALLOW' | 'REVOKE' }>
@@ -310,8 +300,11 @@ function applyPermissionOverrides(
 }
 
 async function fetchFeatureDisabledPermissions(input: {
+  disabledFeatures: Set<string>;
+  hrScope?: readonly HrFeature[];
   institutionId: string;
   campusId?: string | null;
+  attendanceScope?: readonly AttendanceFeature[];
 }): Promise<Set<string>> {
   await ensureSchemaFlags();
   if (!schemaFlags.hasProductCapabilities) return new Set<string>();
@@ -366,16 +359,12 @@ async function fetchFeatureDisabledPermissions(input: {
     institution_enabled?: boolean | null;
   }>;
 
-  const disabledCapabilityCodes = new Set<string>();
+  const disabledCapabilityCodes = input.disabledFeatures;
   capabilityRows.forEach((row) => {
     const featureCode = String(row.feature_code || '').trim().toUpperCase();
     if (!featureCode) return;
-    const defaultEnabled = row.product_enabled == null ? true : Boolean(row.product_enabled);
-    const allowInstitutionOverride = row.allow_institution_override == null ? true : Boolean(row.allow_institution_override);
-    let effectiveEnabled = defaultEnabled;
-    if (allowInstitutionOverride && row.institution_enabled != null) effectiveEnabled = Boolean(row.institution_enabled);
-    if (row.campus_enabled != null) effectiveEnabled = Boolean(row.campus_enabled);
-    if (!effectiveEnabled) disabledCapabilityCodes.add(featureCode);
+    if (!featureEnabled(row.product_enabled, row.institution_enabled, row.campus_enabled,
+      row.allow_institution_override ?? true)) disabledCapabilityCodes.add(featureCode);
   });
   if (!disabledCapabilityCodes.size) return new Set<string>();
 
@@ -401,16 +390,32 @@ async function fetchFeatureDisabledPermissions(input: {
   }
 
   const out = new Set<string>();
+  const blockAttendance = attendanceBlocked(disabledCapabilityCodes, input.attendanceScope ?? attendanceFeatures);
+  if (input.hrScope && hrBlocked(disabledCapabilityCodes, input.hrScope)) {
+    out.add('hr.view');
+    out.add('hr.manage');
+  }
+  if (blockAttendance) {
+    out.add('attendance.view');
+    out.add('attendance.manage');
+  }
   disabledCapabilityCodes.forEach((featureCode) => {
     const explicit = explicitMap.get(featureCode);
     if (explicit?.size) {
-      explicit.forEach((permissionCode) => out.add(permissionCode));
+      explicit.forEach((permissionCode) => {
+        if (sharedBinding(featureCode, permissionCode)) return;
+        if (input.hrScope && hrFeatures.some(code => code === featureCode) &&
+            ['hr.view', 'hr.manage'].includes(permissionCode)) return;
+        if (attendanceFeatures.some(code => code === featureCode) &&
+            ['attendance.view', 'attendance.manage'].includes(permissionCode)) return;
+        out.add(permissionCode);
+      });
     }
   });
   return out;
 }
 
-async function fetchRawAccess(input: { accountId: string; profileId: string; institutionId: string; campusId?: string | null }): Promise<RawAccess> {
+async function fetchRawAccess(input: { accountId: string; profileId: string; institutionId: string; campusId?: string | null; attendanceScope?: readonly AttendanceFeature[]; hrScope?: readonly HrFeature[] }): Promise<RawAccess> {
   const [roleCodes, rolePermissions, roleOverrides, overrides] = await Promise.all([
     fetchRoleCodesForProfile(input.profileId),
     fetchPermissionsForProfile(input.profileId),
@@ -424,13 +429,17 @@ async function fetchRawAccess(input: { accountId: string; profileId: string; ins
     })
   ]);
   const deniedPermissions = new Set<string>();
-  let permissionSet = applyPermissionOverrides(
+  const permissionSet = applyPermissionOverrides(
     applyInstitutionRoleOverrides(new Set(rolePermissions), deniedPermissions, roleOverrides),
     deniedPermissions,
     overrides
   );
 
+  const disabledFeatures = new Set<string>();
   const disabledByCapability = await fetchFeatureDisabledPermissions({
+    disabledFeatures,
+    hrScope: input.hrScope,
+    attendanceScope: input.attendanceScope,
     institutionId: input.institutionId,
     campusId: input.campusId || null
   });
@@ -438,19 +447,10 @@ async function fetchRawAccess(input: { accountId: string; profileId: string; ins
     permissionSet.delete(permissionCode);
     deniedPermissions.add(permissionCode);
   });
-  let permissions = uniqueSorted(Array.from(permissionSet));
-
-  // Keep the system operable even before permission seeds are fully loaded.
-  if (!permissions.length) {
-    const fallback = roleCodes.flatMap((code) => fallbackPermissionByRole(code));
-    permissions = uniqueSorted(
-      fallback
-        .map((code) => normalizePermissionCode(code))
-        .filter((code) => code && !deniedPermissions.has(code))
-    );
-  }
+  const permissions = uniqueSorted(Array.from(permissionSet));
 
   return {
+    disabledFeatures,
     roleCodes,
     permissions
   };
@@ -521,14 +521,25 @@ export async function resolveScopedInstitution(input: {
   return { ok: true, institutionId: requestedInstitutionId, usedOverride: true };
 }
 
-export async function resolveTenantAccessFromToken(input: {
+export function requestedScope(input: { token: string; institutionId?: string | null; campusId?: string | null }) {
+  return { targetInstitutionId: input.institutionId || undefined, targetCampusId: input.campusId || undefined };
+}
+
+type AccessRequest = {
+  linkedStudentCampus?: (actor:TenantAccessProfile,campusId:string)=>Promise<boolean>;
+  hrScope?: readonly HrFeature[];
   token: string;
   targetInstitutionId?: string;
-}): Promise<{ ok: true; access: TenantAccessProfile } | { ok: false; error: string }> {
+  targetCampusId?: string;
+  attendanceScope?: readonly AttendanceFeature[];
+};
+export async function resolveTenantAccessFromToken(input: AccessRequest) {
   const token = String(input.token || '').trim();
-  if (!token) return { ok: false, error: 'Token is required' };
+  return resolveContextAccess(input,await getAuthContext({token}));
+}
 
-  const ctx = await getAuthContext({ token });
+async function resolveContextAccess(input:AccessRequest,ctx:Awaited<ReturnType<typeof getAuthContext>>):
+  Promise<{ ok: true; access: TenantAccessProfile } | { ok: false; error: string }> {
   if (!ctx.ok || !ctx.activeProfile) {
     return { ok: false, error: ctx.ok ? 'No active profile found' : ctx.error };
   }
@@ -541,7 +552,9 @@ export async function resolveTenantAccessFromToken(input: {
   const actorTenantId = String(ctx.activeProfile.tenantId || '').trim();
   const profileId = String(ctx.activeProfile.profileId || '').trim();
 
-  const { roleCodes: roleCodesFromDb, permissions } = await fetchRawAccess({
+  const { roleCodes: roleCodesFromDb, permissions, disabledFeatures } = await fetchRawAccess({
+    hrScope: input.hrScope,
+    attendanceScope: input.attendanceScope,
     accountId: ctx.accountId,
     profileId,
     institutionId: actorTenantId,
@@ -562,6 +575,7 @@ export async function resolveTenantAccessFromToken(input: {
   });
 
   const access: TenantAccessProfile = {
+    disabledFeatures,
     accountId: String(ctx.accountId),
     profileId,
     tenantId: actorTenantId,
@@ -578,16 +592,35 @@ export async function resolveTenantAccessFromToken(input: {
     return { ok: false, error: 'Not authorized for institution' };
   }
 
+  const institutionId = targetInstitutionId || actorTenantId;
+  const campusId = input.targetCampusId?.trim() || (institutionId === actorTenantId ? access.campusId : null);
+  if (institutionId !== actorTenantId || campusId !== access.campusId) {
+    if (institutionId !== actorTenantId) {
+      access.allowedCampusIds = await fetchAllowedCampusIdsForAccess({
+        profileId, institutionId, isCompanyRole, isInstitutionAdminRole
+      });
+    }
+    if (campusId && !access.allowedCampusIds.includes(campusId) &&
+        !(institutionId===actorTenantId && ['PARENT','STUDENT'].includes(access.roleCode) &&
+          await input.linkedStudentCampus?.(access,campusId))) {
+      return { ok: false, error: 'Not authorized for campus' };
+    }
+    const scoped = await fetchRawAccess({ accountId: access.accountId, profileId, institutionId, campusId, attendanceScope: input.attendanceScope, hrScope: input.hrScope });
+    access.permissions = scoped.permissions;
+    access.disabledFeatures = scoped.disabledFeatures;
+  }
+
   return { ok: true, access };
 }
 
 export async function assertTenantPermission(input: {
   token: string;
+  targetCampusId?:string;
   anyOf: string[];
   targetInstitutionId?: string;
   errorMessage?: string;
 }): Promise<{ ok: true; access: TenantAccessProfile } | { ok: false; error: string }> {
-  const resolved = await resolveTenantAccessFromToken({ token: input.token });
+  const resolved = await resolveTenantAccessFromToken({ token: input.token, targetInstitutionId: input.targetInstitutionId, targetCampusId:input.targetCampusId });
   if (!resolved.ok) return resolved;
 
   const requestedInstitutionId = String(input.targetInstitutionId || '').trim();
@@ -625,24 +658,35 @@ export async function resolveFeatureFlag(input: {
          (scope_type = 'PRODUCT' AND scope_ref_id IS NULL)
          OR (scope_type = 'INSTITUTION' AND scope_ref_id = NULLIF($2, '')::uuid)
          OR (scope_type = 'CAMPUS' AND scope_ref_id = NULLIF($3, '')::uuid)
-       )`,
+       )
+     ORDER BY updated_at DESC`,
     [featureCode, institutionId, campusId]
   );
 
-  type FeatureFlagLookupRow = { scope_type?: string; is_enabled?: boolean };
-  const rows = result.rows as FeatureFlagLookupRow[];
-  const campus = rows.find((row) => String(row.scope_type || '') === 'CAMPUS');
-  if (campus) return { isEnabled: Boolean(campus.is_enabled), source: 'CAMPUS' };
-  const institution = rows.find((row) => String(row.scope_type || '') === 'INSTITUTION');
-  if (institution) return { isEnabled: Boolean(institution.is_enabled), source: 'INSTITUTION' };
-  const product = rows.find((row) => String(row.scope_type || '') === 'PRODUCT');
-  if (product) return { isEnabled: Boolean(product.is_enabled), source: 'PRODUCT' };
+  const selected = effectiveFlag(result.rows as RawFeatureFlagRow[]);
+  if (selected) return { isEnabled: selected.is_enabled, source: selected.scope_type };
   return { isEnabled: false, source: 'NONE' };
 }
 
-export async function getEffectiveAccessSnapshot(input: {
-  token: string;
-}): Promise<
+export async function shellBootstrap(token:string) {
+  const context=await getAuthContext({token});
+  if (!context.ok || context.requiresPasswordChange) return context;
+  const resolved=await resolveContextAccess({token,hrScope:hrFeatures},context);
+  if (!resolved.ok) return resolved;
+  const out=await accessSnapshot(resolved.access,true);
+  if (!out.ok) return out;
+  const {profileId,tenantId,effectivePermissions,effectiveFeatureFlags}=out.snapshot;
+  return {...context,snapshot:{profileId,tenantId,effectivePermissions,
+    effectiveFeatureFlags:effectiveFeatureFlags.map(({featureCode,isEnabled})=>({featureCode,isEnabled}))}};
+}
+
+export async function getEffectiveAccessSnapshot(input:{token:string}) {
+  const resolved = await resolveTenantAccessFromToken({ token: input.token, hrScope: hrFeatures });
+  if (!resolved.ok) return resolved;
+  return accessSnapshot(resolved.access,false);
+}
+
+async function accessSnapshot(access:TenantAccessProfile,compact:boolean): Promise<
   | {
     ok: true;
     snapshot: {
@@ -680,12 +724,8 @@ export async function getEffectiveAccessSnapshot(input: {
   }
   | { ok: false; error: string }
 > {
-  const resolved = await resolveTenantAccessFromToken({ token: input.token });
-  if (!resolved.ok) return resolved;
-  const access = resolved.access;
-
   const [roleConfigResult, overrideResult, featureResult] = await Promise.all([
-    db.query(
+    compact ? {rows:[]} : db.query(
       `SELECT
          r.role_code,
          r.role_name,
@@ -706,7 +746,7 @@ export async function getEffectiveAccessSnapshot(input: {
        ORDER BY r.role_code ASC, p.permission_code ASC`,
       [access.profileId]
     ),
-    db.query(
+    compact ? {rows:[]} : db.query(
       `SELECT
          p.permission_code,
          UPPER(o.effect) AS effect,
@@ -719,8 +759,9 @@ export async function getEffectiveAccessSnapshot(input: {
          AND p.is_active = TRUE
          AND (o.valid_from IS NULL OR o.valid_from <= NOW())
          AND (o.valid_until IS NULL OR o.valid_until >= NOW())
+         ${schemaFlags.hasOverrideInstitutionColumn ? 'AND (o.institution_id IS NULL OR o.institution_id = $2::uuid)' : ''}
        ORDER BY p.permission_code ASC`,
-      [access.accountId]
+      schemaFlags.hasOverrideInstitutionColumn ? [access.accountId, access.tenantId] : [access.accountId]
     ),
     db.query(
       `SELECT
@@ -728,11 +769,13 @@ export async function getEffectiveAccessSnapshot(input: {
          scope_type,
          scope_ref_id::text AS scope_ref_id,
          is_enabled,
-         config_json
+         ${compact ? 'NULL' : 'config_json'} AS config_json,
+         ${schemaFlags.hasProductCapabilities ? `(SELECT c.allow_institution_override FROM product_capabilities c WHERE c.feature_code = feature_flags.feature_code AND c.is_active LIMIT 1)` : 'TRUE'} AS allow_override
        FROM feature_flags
        WHERE (scope_type = 'PRODUCT' AND scope_ref_id IS NULL)
           OR (scope_type = 'INSTITUTION' AND scope_ref_id = $1::uuid)
-          OR (scope_type = 'CAMPUS' AND scope_ref_id = $2::uuid)`,
+          OR (scope_type = 'CAMPUS' AND scope_ref_id = $2::uuid)
+       ORDER BY updated_at DESC`,
       [access.tenantId, access.campusId]
     )
   ]);
@@ -770,26 +813,18 @@ export async function getEffectiveAccessSnapshot(input: {
 
   const featureRows = featureResult.rows as RawFeatureFlagRow[];
   const effectiveFeatureMap = new Map<string, { featureCode: string; isEnabled: boolean; source: 'CAMPUS' | 'INSTITUTION' | 'PRODUCT'; config: Record<string, unknown> }>();
-  const choose = (featureCode: string, source: 'CAMPUS' | 'INSTITUTION' | 'PRODUCT', isEnabled: boolean, config: Record<string, unknown>) => {
-    const existing = effectiveFeatureMap.get(featureCode);
-    const rank = { PRODUCT: 1, INSTITUTION: 2, CAMPUS: 3 };
-    if (!existing || rank[source] >= rank[existing.source]) {
-      effectiveFeatureMap.set(featureCode, {
-        featureCode,
-        isEnabled,
-        source,
-        config
-      });
-    }
-  };
-
-  featureRows.forEach((row) => {
-    const featureCode = String(row.feature_code || '').trim();
-    if (!featureCode) return;
-    const scope = String(row.scope_type || '') as 'PRODUCT' | 'INSTITUTION' | 'CAMPUS';
-    if (scope !== 'PRODUCT' && scope !== 'INSTITUTION' && scope !== 'CAMPUS') return;
-    choose(featureCode, scope, Boolean(row.is_enabled), row.config_json || {});
-  });
+  const grouped = new Map<string, RawFeatureFlagRow[]>();
+  for (const row of featureRows) {
+    const rows = grouped.get(row.feature_code) || [];
+    rows.push(row);
+    grouped.set(row.feature_code, rows);
+  }
+  for (const [featureCode, rows] of grouped) {
+    const selected = effectiveFlag(rows, rows[0].allow_override ?? true);
+    if (selected) effectiveFeatureMap.set(featureCode, {
+      featureCode, source: selected.scope_type, isEnabled: selected.is_enabled, config: selected.config_json || {}
+    });
+  }
 
   return {
     ok: true,

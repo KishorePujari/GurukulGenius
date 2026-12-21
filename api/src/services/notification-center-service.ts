@@ -6,7 +6,7 @@ import { sendViaProvider } from './notification-providers-service.js';
 type ChannelType = 'IN_APP' | 'PUSH' | 'SMS' | 'EMAIL' | 'WHATSAPP' | 'IVR';
 type Priority = 'LOW' | 'NORMAL' | 'HIGH' | 'URGENT';
 
-const DEFAULT_CHANNELS: ChannelType[] = ['WHATSAPP', 'SMS', 'PUSH', 'IN_APP', 'EMAIL'];
+const DEFAULT_CHANNELS: ChannelType[] = ['PUSH', 'IN_APP'];
 
 function cleanText(value: unknown): string {
   return String(value || '').trim();
@@ -85,7 +85,7 @@ async function resolveActor(input: {
   if (!token) return { ok: false, error: 'Token is required' };
 
   const [access, ctx] = await Promise.all([
-    resolveTenantAccessFromToken({ token }),
+    resolveTenantAccessFromToken({ token, targetInstitutionId: input.institutionId }),
     getAuthContext({ token })
   ]);
 
@@ -433,6 +433,7 @@ async function dispatchNotificationById(notificationId: string): Promise<{ ok: b
   });
 
   const sortedChannels = (channels.length ? channels : DEFAULT_CHANNELS)
+    .filter(channel=>channel!=='WHATSAPP')
     .map((channel, idx) => ({
       channel,
       idx,
@@ -583,7 +584,7 @@ export async function processNotificationQueue(input: {
 } = {}): Promise<{ ok: true; processed: number; delivered: number; failed: number }> {
   const limit = Math.max(1, Math.min(500, Number(input.limit || 100)));
   const out = await db.query(
-    `SELECT id::text
+    `WITH batch AS (SELECT id
      FROM notifications
      WHERE status IN ('QUEUED', 'PENDING')
        AND (scheduled_at IS NULL OR scheduled_at <= NOW())
@@ -595,7 +596,9 @@ export async function processNotificationQueue(input: {
         ELSE 4
       END ASC,
       created_at ASC
-     LIMIT $1`,
+     LIMIT $1 FOR UPDATE SKIP LOCKED)
+     UPDATE notifications n SET next_retry_at=now()+interval '2 minutes'
+     FROM batch WHERE n.id=batch.id RETURNING n.id::text`,
     [limit]
   );
 
@@ -764,7 +767,6 @@ export async function getNotificationHealthAsActor(input: {
       { channel: 'PUSH', configured: cleanText(process.env.PUSH_PROVIDER_URL).length > 0 },
       { channel: 'SMS', configured: cleanText(process.env.SMS_PROVIDER_URL).length > 0 },
       { channel: 'EMAIL', configured: cleanText(process.env.EMAIL_PROVIDER_URL).length > 0 },
-      { channel: 'WHATSAPP', configured: cleanText(process.env.WHATSAPP_PROVIDER_URL).length > 0 },
       { channel: 'IVR', configured: cleanText(process.env.IVR_PROVIDER_URL).length > 0 }
     ],
     generatedAt: new Date().toISOString()
@@ -896,7 +898,7 @@ export async function upsertTemplate(input: {
 }): Promise<{ ok: true; templateId: string } | { ok: false; error: string }> {
   const actor = await resolveActor({ token: input.token, institutionId: input.institutionId });
   if (!actor.ok) return actor;
-  if (!hasAnyPermission(actor.permissions, ['notifications.templates.manage', 'notifications.manage', 'access_control.manage'])) {
+  if (!hasAnyPermission(actor.permissions, ['notifications.templates.manage', 'notifications.manage'])) {
     return { ok: false, error: 'Not allowed to manage templates' };
   }
 
@@ -1061,7 +1063,7 @@ export async function upsertRecipientPreferences(input: {
   if (!actor.ok) return actor;
 
   const selfUpdate = cleanText(input.profileId) === actor.profileId;
-  if (!selfUpdate && !hasAnyPermission(actor.permissions, ['notifications.preferences.manage', 'notifications.manage', 'access_control.manage'])) {
+  if (!selfUpdate && !hasAnyPermission(actor.permissions, ['notifications.preferences.manage', 'notifications.manage'])) {
     return { ok: false, error: 'Not allowed to manage recipient preferences' };
   }
 
@@ -1142,7 +1144,7 @@ export async function getRecipientPreferences(input: {
   const actor = await resolveActor({ token: input.token, institutionId: input.institutionId });
   if (!actor.ok) return actor;
   const selfView = cleanText(input.userId) === actor.profileId;
-  if (!selfView && !hasAnyPermission(actor.permissions, ['notifications.preferences.manage', 'notifications.manage', 'access_control.manage'])) {
+  if (!selfView && !hasAnyPermission(actor.permissions, ['notifications.preferences.manage', 'notifications.manage'])) {
     return { ok: false, error: 'Not allowed to view recipient preferences' };
   }
 
@@ -1160,11 +1162,11 @@ export async function getRecipientPreferences(input: {
 }
 
 function ensureSendPermission(permissions: string[]): boolean {
-  return hasAnyPermission(permissions, ['notifications.send', 'communication.send', 'notifications.manage', 'access_control.manage']);
+  return hasAnyPermission(permissions, ['notifications.send', 'notifications.manage']);
 }
 
 function ensureBroadcastPermission(permissions: string[]): boolean {
-  return hasAnyPermission(permissions, ['notifications.broadcast', 'notifications.send', 'notifications.manage', 'access_control.manage']);
+  return hasAnyPermission(permissions, ['notifications.broadcast', 'notifications.send', 'notifications.manage']);
 }
 
 export async function sendNotification(input: {
@@ -1260,19 +1262,12 @@ export async function sendNotification(input: {
     });
   }
 
-  let processedNow = 0;
-  if (!scheduledAt || new Date(scheduledAt).getTime() <= Date.now()) {
-    for (const id of notificationIds) {
-      const dispatch = await dispatchNotificationById(id);
-      if (dispatch.ok) processedNow += 1;
-    }
-  }
-
+  // Only the queue claimant may send; direct dispatch races the commit listener.
   return {
     ok: true,
     notificationIds,
     queued: notificationIds.length,
-    processedNow
+    processedNow: 0
   };
 }
 
@@ -1421,7 +1416,7 @@ export async function getNotificationStatus(input: {
 > {
   const actor = await resolveActor({ token: input.token });
   if (!actor.ok) return actor;
-  if (!hasAnyPermission(actor.permissions, ['notifications.reports.view', 'notifications.manage', 'notifications.send', 'access_control.manage'])) {
+  if (!hasAnyPermission(actor.permissions, ['notifications.reports.view', 'notifications.manage', 'notifications.send'])) {
     return { ok: false, error: 'Not allowed to view notification status' };
   }
 
@@ -1510,7 +1505,7 @@ export async function getNotificationReports(input: {
 > {
   const actor = await resolveActor({ token: input.token, institutionId: input.institutionId });
   if (!actor.ok) return actor;
-  if (!hasAnyPermission(actor.permissions, ['notifications.reports.view', 'notifications.manage', 'access_control.manage'])) {
+  if (!hasAnyPermission(actor.permissions, ['notifications.reports.view', 'notifications.manage'])) {
     return { ok: false, error: 'Not allowed to view notification reports' };
   }
 

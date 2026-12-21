@@ -22,6 +22,7 @@ import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import com.google.android.material.progressindicator.LinearProgressIndicator
 import com.google.firebase.FirebaseApp
 import com.google.firebase.messaging.FirebaseMessaging
+import org.json.JSONObject
 import java.util.concurrent.Executor
 
 class MainActivity : AppCompatActivity() {
@@ -31,6 +32,17 @@ class MainActivity : AppCompatActivity() {
   private lateinit var mainExecutor: Executor
 
   private var biometricUnlocked = false
+  private var prompting = false
+  private var started = false
+  private var clearBackStack = false
+  private var temporary: JSONObject? = null
+  private var offlineDialog: androidx.appcompat.app.AlertDialog? = null
+  private val secure get() = getSystemService(android.app.KeyguardManager::class.java).isDeviceSecure
+  private val vault by lazy { DeviceStore.prefs(this) }
+  private val sessionKey = "mobile-session-v1"
+  private val authenticators get() = (if (Build.VERSION.SDK_INT >= 30)
+    BiometricManager.Authenticators.BIOMETRIC_STRONG else BiometricManager.Authenticators.BIOMETRIC_WEAK) or
+    BiometricManager.Authenticators.DEVICE_CREDENTIAL
   private var pendingDeepLink: String? = null
 
   private val notificationPermissionLauncher = registerForActivityResult(
@@ -48,7 +60,9 @@ class MainActivity : AppCompatActivity() {
     mainExecutor = ContextCompat.getMainExecutor(this)
 
     PushNotificationHelper.createChannel(this)
-    requestNotificationPermissionIfNeeded()
+    window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+    swipeRefresh.visibility = android.view.View.INVISIBLE
+    vault.edit().remove("session_token").apply()
     setupFirebaseToken()
 
     configureWebView(webView.settings)
@@ -56,6 +70,23 @@ class MainActivity : AppCompatActivity() {
     webView.addJavascriptInterface(NativeBridge(), "GGNative")
 
     webView.webChromeClient = object : WebChromeClient() {
+      override fun onJsPrompt(view: WebView, url: String, message: String, defaultValue: String?,
+                              result: android.webkit.JsPromptResult): Boolean {
+        if (message == "gg:session") {
+          val reply = if (trusted(url) && trusted(view.url) && biometricUnlocked) runCatching {
+            sessionCommand(JSONObject(defaultValue ?: "")).toString()
+          }.getOrNull() else null
+          result.confirm(reply ?: "unavailable")
+          return true
+        }
+        if (message != "gg:offline") return false
+        val reply = if (trusted(url) && trusted(view.url)) runCatching {
+          OfflineJob.command(applicationContext, JSONObject(defaultValue ?: ""))
+        }.getOrNull() else null
+        result.confirm(reply ?: "unavailable")
+        return true
+      }
+
       override fun onProgressChanged(view: WebView?, newProgress: Int) {
         super.onProgressChanged(view, newProgress)
         topProgress.visibility = if (newProgress in 1..99) LinearProgressIndicator.VISIBLE else LinearProgressIndicator.GONE
@@ -69,11 +100,19 @@ class MainActivity : AppCompatActivity() {
 
     webView.webViewClient = object : WebViewClient() {
       override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
-        return false
+        return request?.isForMainFrame == true && !trusted(request.url.toString())
+      }
+
+      override fun onReceivedError(view: WebView, request: WebResourceRequest, error: android.webkit.WebResourceError) {
+        if (request.isForMainFrame && biometricUnlocked) showOffline()
       }
 
       override fun onPageFinished(view: WebView?, url: String?) {
         super.onPageFinished(view, url)
+        if (clearBackStack && trusted(url)) {
+          webView.clearHistory()
+          clearBackStack = false
+        }
         swipeRefresh.isRefreshing = false
         syncNativeContextToWeb()
         consumePendingDeepLink()
@@ -82,74 +121,140 @@ class MainActivity : AppCompatActivity() {
 
     swipeRefresh.setOnRefreshListener { webView.reload() }
 
-    if (savedInstanceState != null) {
-      webView.restoreState(savedInstanceState)
-    } else {
-      webView.loadUrl(BuildConfig.WEB_BASE_URL)
-    }
 
-    pendingDeepLink = intent?.getStringExtra("deep_link")
+
+    captureNotificationOpen(intent)
 
     onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
       override fun handleOnBackPressed() {
-        if (webView.canGoBack()) webView.goBack() else finish()
+        if (biometricUnlocked && webView.canGoBack()) webView.goBack() else finish()
       }
     })
   }
 
   override fun onResume() {
     super.onResume()
-    if (shouldRequireBiometric()) {
-      promptBiometricUnlock()
-    } else {
-      biometricUnlocked = true
-      webView.alpha = 1f
+    if (prompting) return
+    if (!secure && vault.contains(sessionKey)) {
+      clearSession()
+      started = false
     }
+    if (!biometricUnlocked && secure && (vault.contains(sessionKey) || temporary != null)) promptBiometricUnlock()
+    else unlock()
+  }
+
+  override fun onStop() {
+    super.onStop()
+    biometricUnlocked = false
+    swipeRefresh.visibility = android.view.View.INVISIBLE
+    offlineDialog?.dismiss()
+    if (!secure && temporary != null) {
+      clearSession()
+      started = false
+    }
+  }
+
+  private fun unlock() {
+    biometricUnlocked = true
+    if (!started) {
+      started = true
+      webView.loadUrl(BuildConfig.WEB_BASE_URL)
+      requestNotificationPermissionIfNeeded()
+    } else {
+      consumePendingDeepLink()
+      webView.evaluateJavascript("window.dispatchEvent(new Event('gg:unlocked'))",null)
+    }
+    swipeRefresh.visibility = android.view.View.VISIBLE
+  }
+
+  private fun clearSession() {
+    clearBackStack = true
+    temporary = null
+    check(vault.edit().remove(sessionKey).remove("calendar-summary").commit())
+    OfflineJob.command(this,JSONObject().put("op","clear"))
+  }
+
+  private fun sessionCommand(input: JSONObject): JSONObject {
+    val result = JSONObject()
+    when (input.getString("op")) {
+      "save" -> {
+        input.put("root",BuildConfig.API_ROOT)
+        val old = input.remove("previous") as? String
+        if (old != null) {
+          for (kind in listOf("attendance","homework","message")) {
+            val job = vault.getString("offline:$kind",null)?.let { JSONObject(it) } ?: continue
+            val body = job.optJSONObject("body") ?: continue
+            if (body.optString("token") != old) continue
+            body.put("token",input.getString("token"))
+            runCatching { OfflineJob.command(this,job) }
+          }
+        }
+        temporary = if (secure && input.getBoolean("persist")) null else input
+        check(vault.edit().putString(sessionKey,if (temporary == null) input.toString() else null).commit())
+      }
+      "read","renew" -> {
+        val saved = temporary ?: vault.getString(sessionKey,null)?.let { JSONObject(it) }
+        if (saved != null && saved.optString("root") == BuildConfig.API_ROOT &&
+            saved.optString("session") == input.getString("session")) {
+          val field = if (input.getString("op") == "read") "token" else "refreshToken"
+          if (saved.has(field)) result.put(field,saved.getString(field))
+        }
+      }
+      "end" -> clearSession()
+      "offline" -> webView.post { if (biometricUnlocked) showOffline() }
+      "calendar" -> if (vault.contains(sessionKey)) vault.edit()
+        .putString("calendar-summary",input.toString()).apply()
+    }
+    return result
+  }
+
+  private fun showOffline() {
+    if (offlineDialog?.isShowing == true || isFinishing) return
+    val now = System.currentTimeMillis()
+    val lines = mutableListOf("Reconnect to verify access. No changes can be made here.")
+    if (secure && vault.contains(sessionKey)) {
+      val pending = listOf("attendance","homework","message").count { kind ->
+        vault.getString("offline:$kind",null)?.let { JSONObject(it).optLong("expires") > now } == true
+      }
+      lines.add("Waiting for upload: $pending")
+      vault.getString("calendar-summary",null)?.let {
+        val summary = JSONObject(it)
+        if (summary.optLong("expires") > now) lines.add("Cached calendar events: ${summary.optInt("count")}")
+      }
+    }
+    offlineDialog = androidx.appcompat.app.AlertDialog.Builder(this)
+      .setTitle("Gurukul Genius offline").setMessage(lines.joinToString("\n\n")).setCancelable(false)
+      .setPositiveButton("Retry") { _,_ -> webView.loadUrl(BuildConfig.WEB_BASE_URL) }
+      .setNegativeButton("Sign out") { _,_ ->
+        clearSession()
+        webView.clearHistory()
+        webView.loadUrl(BuildConfig.WEB_BASE_URL)
+      }.show()
   }
 
   override fun onNewIntent(intent: android.content.Intent) {
     super.onNewIntent(intent)
     setIntent(intent)
-    pendingDeepLink = intent.getStringExtra("deep_link")
+    captureNotificationOpen(intent)
     consumePendingDeepLink()
   }
 
-  private fun shouldRequireBiometric(): Boolean {
-    if (!DeviceStore.isBiometricEnabled(this)) return false
-    val manager = BiometricManager.from(this)
-    val canAuth = manager.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL)
-    if (canAuth != BiometricManager.BIOMETRIC_SUCCESS) return false
-
-    val last = DeviceStore.getLastUnlockedAt(this)
-    val timeoutMillis = 2 * 60 * 1000L
-    return (System.currentTimeMillis() - last) > timeoutMillis
-  }
-
   private fun promptBiometricUnlock() {
-    webView.alpha = 0.18f
-    val promptInfo = BiometricPrompt.PromptInfo.Builder()
+    prompting = true
+    val info = BiometricPrompt.PromptInfo.Builder()
       .setTitle("Unlock Gurukul Genius")
-      .setSubtitle("Use biometric or device credential")
-      .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL)
-      .build()
-
-    val biometricPrompt = BiometricPrompt(this, mainExecutor, object : BiometricPrompt.AuthenticationCallback() {
+      .setSubtitle("Use biometrics or your device screen lock")
+      .setAllowedAuthenticators(authenticators).build()
+    BiometricPrompt(this, mainExecutor, object : BiometricPrompt.AuthenticationCallback() {
       override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-        super.onAuthenticationSucceeded(result)
-        biometricUnlocked = true
-        DeviceStore.setLastUnlockedAt(this@MainActivity, System.currentTimeMillis())
-        webView.alpha = 1f
+        prompting = false
+        if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) unlock()
       }
-
       override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
-        super.onAuthenticationError(errorCode, errString)
-        if (errorCode == BiometricPrompt.ERROR_NEGATIVE_BUTTON || errorCode == BiometricPrompt.ERROR_USER_CANCELED || errorCode == BiometricPrompt.ERROR_CANCELED) {
-          finish()
-        }
+        prompting = false
+        finish()
       }
-    })
-
-    biometricPrompt.authenticate(promptInfo)
+    }).authenticate(info)
   }
 
   private fun requestNotificationPermissionIfNeeded() {
@@ -179,16 +284,49 @@ class MainActivity : AppCompatActivity() {
     }
   }
 
+  private fun captureNotificationOpen(intent: android.content.Intent?) {
+    pendingDeepLink = intent?.getStringExtra("deep_link")
+    val threadId = intent?.getStringExtra("thread_id")?.trim().orEmpty()
+    val messageId = intent?.getStringExtra("message_id")?.trim().orEmpty()
+    val notificationCode = intent?.getStringExtra("notification_code")?.trim().orEmpty()
+    val notificationType = intent?.getStringExtra("notification_type")?.trim().orEmpty()
+    val deepLink = pendingDeepLink?.trim().orEmpty()
+    if (deepLink.isBlank() && threadId.isBlank() && messageId.isBlank() && notificationCode.isBlank() && notificationType.isBlank()) {
+      return
+    }
+    val payload = JSONObject().apply {
+      put("deepLink", deepLink)
+      put("threadId", threadId)
+      put("messageId", messageId)
+      put("notificationCode", notificationCode)
+      put("notificationType", notificationType)
+      put("openedAt", System.currentTimeMillis())
+      put("source", "android_push_tap")
+    }
+    DeviceStore.savePendingNotificationOpen(this, payload.toString())
+  }
+
   private fun consumePendingDeepLink() {
+    if (!biometricUnlocked) return
     val link = pendingDeepLink?.trim().orEmpty()
     if (link.isBlank()) return
     pendingDeepLink = null
     if (link.startsWith("http://") || link.startsWith("https://")) {
-      webView.loadUrl(link)
+      if (trusted(link)) webView.loadUrl(link)
       return
     }
-    webView.loadUrl(resolveAppUrl(link))
+    val target = resolveAppUrl(link)
+    if (trusted(target)) webView.loadUrl(target)
   }
+
+  private fun trusted(raw: String?): Boolean = runCatching {
+    val url = java.net.URI(raw ?: "").normalize()
+    val base = java.net.URI(BuildConfig.WEB_BASE_URL)
+    if (base.scheme == "file") url.scheme == "file" && url.authority == null &&
+      url.rawPath.matches(Regex("/android_asset/web/[A-Za-z0-9_-]+[.]html"))
+    else url.scheme == base.scheme && url.host != null && url.host == base.host &&
+      url.port == base.port && url.userInfo == null && (url.scheme == "https" || BuildConfig.DEBUG)
+  }.getOrDefault(false)
 
   private fun resolveAppUrl(link: String): String {
     val base = BuildConfig.WEB_BASE_URL.trim()
@@ -202,31 +340,43 @@ class MainActivity : AppCompatActivity() {
   }
 
   private fun syncNativeContextToWeb() {
+    if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) {
+      webView.post { syncNativeContextToWeb() }
+      return
+    }
+    if (!trusted(webView.url)) return
     val token = escapeForJs(DeviceStore.getPushToken(this))
-    val session = escapeForJs(DeviceStore.getSessionToken(this))
+
     val biometricEnabled = if (DeviceStore.isBiometricEnabled(this)) "true" else "false"
     val apiRoot = escapeForJs(BuildConfig.API_ROOT)
+    val pendingNotificationOpen = escapeForJs(DeviceStore.getPendingNotificationOpen(this))
 
     val script = """
       (function(){
         try {
           localStorage.setItem('gg_api_root', '$apiRoot');
           localStorage.setItem('gg_native_push_token', '$token');
-          localStorage.setItem('gg_native_session_token', '$session');
+          localStorage.removeItem('gg_native_session_token');
           localStorage.setItem('gg_native_biometric_enabled', '$biometricEnabled');
+          localStorage.setItem('gg_native_notification_open', '$pendingNotificationOpen');
           window.dispatchEvent(new CustomEvent('gg:nativeContext', { detail: {
             apiRoot: '$apiRoot',
             pushToken: '$token',
-            sessionToken: '$session',
+
             biometricEnabled: $biometricEnabled,
             platform: 'android'
           }}));
+          if ('$pendingNotificationOpen') {
+            try {
+              window.dispatchEvent(new CustomEvent('gg:nativeNotificationOpen', { detail: JSON.parse('$pendingNotificationOpen') }));
+            } catch (_err) {}
+          }
         } catch (e) {}
       })();
     """.trimIndent()
 
     webView.post {
-      webView.evaluateJavascript(script, null)
+      if (trusted(webView.url)) webView.evaluateJavascript(script, null)
     }
   }
 
@@ -254,11 +404,6 @@ class MainActivity : AppCompatActivity() {
     WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
   }
 
-  override fun onSaveInstanceState(outState: Bundle) {
-    webView.saveState(outState)
-    super.onSaveInstanceState(outState)
-  }
-
   override fun onDestroy() {
     webView.removeJavascriptInterface("GGNative")
     webView.destroy()
@@ -275,33 +420,27 @@ class MainActivity : AppCompatActivity() {
 
   inner class NativeBridge {
     @JavascriptInterface
+    fun supportsOfflineJobs(): Boolean = true
+
+    @JavascriptInterface
     fun ping(value: String): String = "android:$value"
 
     @JavascriptInterface
     fun getPushToken(): String = DeviceStore.getPushToken(this@MainActivity)
 
     @JavascriptInterface
-    fun setSessionToken(token: String) {
-      DeviceStore.saveSessionToken(this@MainActivity, token)
+    fun sessionGateway(): String = BuildConfig.API_ROOT.trimEnd('/')
+
+    @JavascriptInterface
+    fun getPendingNotificationOpen(): String = DeviceStore.getPendingNotificationOpen(this@MainActivity)
+
+    @JavascriptInterface
+    fun clearPendingNotificationOpen() {
+      DeviceStore.clearPendingNotificationOpen(this@MainActivity)
       syncNativeContextToWeb()
     }
 
     @JavascriptInterface
-    fun getSessionToken(): String = DeviceStore.getSessionToken(this@MainActivity)
-
-    @JavascriptInterface
-    fun setBiometricEnabled(enabled: Boolean) {
-      DeviceStore.setBiometricEnabled(this@MainActivity, enabled)
-      syncNativeContextToWeb()
-    }
-
-    @JavascriptInterface
-    fun isBiometricEnabled(): Boolean = DeviceStore.isBiometricEnabled(this@MainActivity)
-
-    @JavascriptInterface
-    fun promptBiometric(): Boolean {
-      runOnUiThread { promptBiometricUnlock() }
-      return true
-    }
+    fun hasDeviceLock(): Boolean = secure
   }
 }

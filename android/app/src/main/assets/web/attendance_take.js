@@ -3,13 +3,14 @@
 
   const C = window.GGAttendanceCommon;
 
-  const STATUS_ORDER = ['', 'PRESENT', 'ABSENT', 'LATE', 'LEAVE'];
+  const STATUS_ORDER = ['', 'PRESENT', 'ABSENT', 'LATE', 'LEAVE', 'HALF_DAY'];
   const STATUS_LABEL = {
     '': 'Not Marked',
     PRESENT: 'Present',
     ABSENT: 'Absent',
     LATE: 'Late',
-    LEAVE: 'Leave'
+    LEAVE: 'Leave',
+    HALF_DAY: 'Half Day'
   };
 
   const DEVICE_BREAKPOINT = {
@@ -40,12 +41,15 @@
         '</div>' +
         '<div class="at-filters-actions">' +
           '<button id="atLoadBtn" type="button" class="pill">Load Students</button>' +
+          '<select id="atSessionSelect" title="Previous attendance sessions"></select>' +
+          '<button id="atLoadSessionBtn" type="button" class="pill">View/Edit Previous</button>' +
         '</div>' +
         '<div class="at-switch-row">' +
           '<div id="atViewSwitch" class="at-view-switch" role="tablist" aria-label="Attendance view selector">' +
             '<button id="atViewTable" type="button" class="pill active" data-view="table">Table</button>' +
             '<button id="atViewGallery" type="button" class="pill" data-view="gallery">Gallery</button>' +
             '<button id="atViewCarousel" type="button" class="pill" data-view="carousel">Carousel</button>' +
+            '<button id="atViewSeating" type="button" class="pill" data-view="seating">Seating</button>' +
           '</div>' +
           '<p id="atProgress" class="msg at-progress">Marked 0 / 0 students</p>' +
         '</div>' +
@@ -54,6 +58,7 @@
           '<span class="at-chip at-absent">Absent <strong id="atCountAbsent">0</strong></span>' +
           '<span class="at-chip at-late">Late <strong id="atCountLate">0</strong></span>' +
           '<span class="at-chip at-leave">Leave <strong id="atCountLeave">0</strong></span>' +
+          '<span class="at-chip at-half-day">Half Day <strong id="atCountHalfDay">0</strong></span>' +
           '<span class="at-chip at-unmarked">Not Marked <strong id="atCountUnmarked">0</strong></span>' +
         '</div>' +
         '<div class="at-bulk">' +
@@ -63,7 +68,10 @@
           '<button id="atSaveBtn" type="button" class="pill">Save Attendance</button>' +
         '</div>' +
         '<div class="at-leave-notice" id="atLeaveNoticeWrap">' +
-          '<h4>Leave Notice (Today)</h4>' +
+          '<div class="dash-card-head table-actions-head">' +
+            '<h4>Leave Notice (Today)</h4>' +
+            '<a id="atLeavesLink" class="pill" href="./attendance_leaves.html">Open Leaves</a>' +
+          '</div>' +
           '<div id="atLeaveNotice" class="at-leave-list">No approved leaves for selected day.</div>' +
         '</div>' +
         '<p id="atMeta" class="msg"></p>' +
@@ -92,8 +100,31 @@
             '<button type="button" class="pill at-action-absent" data-status="ABSENT">Absent</button>' +
             '<button type="button" class="pill at-action-late" data-status="LATE">Late</button>' +
             '<button type="button" class="pill at-action-leave" data-status="LEAVE">Leave</button>' +
+            '<button type="button" class="pill at-action-half-day" data-status="HALF_DAY">Half Day</button>' +
           '</div>' +
           '<p class="msg">Swipe: Right=Present, Left=Absent, Up=Late, Down=Leave</p>' +
+        '</div>' +
+
+        '<div id="atViewSeatingPane" class="at-view-pane hidden">' +
+          '<div class="at-seating-tools">' +
+            '<label>Columns' +
+              '<select id="atSeatingCols">' +
+                '<option value="4">4</option>' +
+                '<option value="5">5</option>' +
+                '<option value="6" selected>6</option>' +
+                '<option value="7">7</option>' +
+                '<option value="8">8</option>' +
+                '<option value="9">9</option>' +
+                '<option value="10">10</option>' +
+              '</select>' +
+            '</label>' +
+            '<label>Rows' +
+              '<input id="atSeatingRows" type="number" value="0" readonly />' +
+            '</label>' +
+            '<button id="atSeatingReset" type="button" class="pill">Reset Layout</button>' +
+          '</div>' +
+          '<div id="atSeating" class="at-seating" tabindex="0" aria-label="Attendance seating chart"></div>' +
+          '<p class="msg">Tap a seat to cycle status. Swipe avatar: Right=Present, Left=Absent, Up=Late, Down=Leave.</p>' +
         '</div>' +
 
         '<p id="atStatus" class="msg"></p>' +
@@ -111,6 +142,8 @@
     date: document.getElementById('atDate'),
     period: document.getElementById('atPeriod'),
     loadBtn: document.getElementById('atLoadBtn'),
+    sessionSelect: document.getElementById('atSessionSelect'),
+    loadSessionBtn: document.getElementById('atLoadSessionBtn'),
     saveBtn: document.getElementById('atSaveBtn'),
     body: document.getElementById('atBody'),
     meta: document.getElementById('atMeta'),
@@ -119,24 +152,32 @@
     summaryAbsent: document.getElementById('atCountAbsent'),
     summaryLate: document.getElementById('atCountLate'),
     summaryLeave: document.getElementById('atCountLeave'),
+    summaryHalfDay: document.getElementById('atCountHalfDay'),
     summaryUnmarked: document.getElementById('atCountUnmarked'),
     progress: document.getElementById('atProgress'),
     leaveNotice: document.getElementById('atLeaveNotice'),
+    leavesLink: document.getElementById('atLeavesLink'),
     viewSwitch: document.getElementById('atViewSwitch'),
     viewButtons: {
       table: document.getElementById('atViewTable'),
       gallery: document.getElementById('atViewGallery'),
-      carousel: document.getElementById('atViewCarousel')
+      carousel: document.getElementById('atViewCarousel'),
+      seating: document.getElementById('atViewSeating')
     },
     panes: {
       table: document.getElementById('atViewTablePane'),
       gallery: document.getElementById('atViewGalleryPane'),
-      carousel: document.getElementById('atViewCarouselPane')
+      carousel: document.getElementById('atViewCarouselPane'),
+      seating: document.getElementById('atViewSeatingPane')
     },
     bulkPresent: document.getElementById('atAllPresent'),
     bulkAbsent: document.getElementById('atAllAbsent'),
     bulkClear: document.getElementById('atClearAll'),
     gallery: document.getElementById('atGallery'),
+    seatingCols: document.getElementById('atSeatingCols'),
+    seatingRows: document.getElementById('atSeatingRows'),
+    seatingReset: document.getElementById('atSeatingReset'),
+    seating: document.getElementById('atSeating'),
     carousel: document.getElementById('atCarousel'),
     carouselPrev: document.getElementById('atCarouselPrev'),
     carouselCurrent: document.getElementById('atCarouselCurrent'),
@@ -151,13 +192,18 @@
     leaveSet: new Set(),
     currentView: 'table',
     deviceMode: 'desktop',
-    supportedViews: ['table', 'gallery', 'carousel'],
+    supportedViews: ['table', 'gallery', 'carousel', 'seating'],
     galleryRendered: 0,
     galleryChunk: 60,
     carouselIndex: 0,
     swipeStart: null,
     swipeByPointer: new Map(),
-    sessionId: ''
+    sessionId: '',
+    sessionMap: new Map(),
+    effectivePolicy: null,
+    seating: {
+      cols: 6
+    }
   };
   let canManage = false;
 
@@ -181,7 +227,39 @@
     if (key === 'absent') return 'is-absent';
     if (key === 'late') return 'is-late';
     if (key === 'leave') return 'is-leave';
+    if (key === 'half_day') return 'is-half-day';
     return 'is-unmarked';
+  }
+
+  function seatingPrefKey() {
+    const inst = institutionId() || 'NA';
+    const sec = sectionId() || 'NA';
+    return `gg_attendance_seating::${inst}::${sec}`;
+  }
+
+  function leaveRoute(canReviewLeaves) {
+    return canReviewLeaves ? './attendance_leaves.html' : './attendance_leaves.html?mode=requester';
+  }
+
+  function loadSeatingPreference() {
+    const key = seatingPrefKey();
+    try {
+      const parsed = JSON.parse(localStorage.getItem(key) || '{}');
+      const cols = Number(parsed.cols || 6);
+      state.seating.cols = Math.max(4, Math.min(10, Number.isFinite(cols) ? cols : 6));
+    } catch (_err) {
+      state.seating.cols = 6;
+    }
+    if (el.seatingCols) el.seatingCols.value = String(state.seating.cols);
+  }
+
+  function saveSeatingPreference() {
+    const key = seatingPrefKey();
+    try {
+      localStorage.setItem(key, JSON.stringify({ cols: state.seating.cols }));
+    } catch (_err) {
+      // Ignore localStorage errors.
+    }
   }
 
   function studentInitials(name) {
@@ -230,6 +308,21 @@
     });
   }
 
+  function uniqueStudents(rows) {
+    const out = [];
+    const seen = new Set();
+    (rows || []).forEach((row) => {
+      const studentId = String(row.studentId || '').trim();
+      const admissionNumber = String(row.admissionNumber || row.studentUniqueId || '').trim();
+      const fullName = String(row.fullName || '').trim().toUpperCase();
+      const key = studentId || `${admissionNumber}::${fullName}`;
+      if (!key || seen.has(key)) return;
+      seen.add(key);
+      out.push(row);
+    });
+    return out;
+  }
+
   function makeMockStudents() {
     const names = [
       'Aarav Sharma', 'Vivaan Patel', 'Aditya Rao', 'Diya Nair', 'Aanya Verma',
@@ -275,11 +368,14 @@
   function applySupportedViewRules() {
     state.deviceMode = deviceMode();
     if (state.deviceMode === 'desktop') {
-      state.supportedViews = ['table', 'gallery', 'carousel'];
+      state.supportedViews = ['table', 'gallery', 'carousel', 'seating'];
       if (!state.currentView) state.currentView = 'table';
+    } else if (state.deviceMode === 'tablet') {
+      state.supportedViews = ['gallery', 'carousel', 'seating'];
+      if (state.currentView === 'table' || !state.currentView) state.currentView = 'gallery';
     } else {
       state.supportedViews = ['gallery', 'carousel'];
-      if (state.currentView === 'table' || !state.currentView) state.currentView = 'gallery';
+      if (state.currentView === 'table' || state.currentView === 'seating' || !state.currentView) state.currentView = 'gallery';
     }
 
     Object.keys(el.viewButtons).forEach((key) => {
@@ -307,6 +403,7 @@
     if (!silent) C.setStatus(el.status, `Switched to ${view} view.`);
     if (view === 'gallery') renderGallery(true);
     if (view === 'carousel') renderCarousel();
+    if (view === 'seating') renderSeating();
   }
 
   function renderSections() {
@@ -320,7 +417,54 @@
     if (rows.length === 1) el.section.value = String(rows[0].id || '');
   }
 
+  function monthBounds(dateIso) {
+    const raw = String(dateIso || '').trim();
+    const date = raw ? new Date(raw + 'T00:00:00') : new Date();
+    if (!Number.isFinite(date.getTime())) return { fromDate: C.getTodayIso(), toDate: C.getTodayIso() };
+    const y = date.getFullYear();
+    const m = date.getMonth();
+    const fromDate = `${y}-${String(m + 1).padStart(2, '0')}-01`;
+    const end = new Date(y, m + 1, 0);
+    const toDate = `${end.getFullYear()}-${String(end.getMonth() + 1).padStart(2, '0')}-${String(end.getDate()).padStart(2, '0')}`;
+    return { fromDate, toDate };
+  }
+
+  function fillSessionSelect() {
+    const options = ['<option value="">Today / Current Session</option>'];
+    const rows = Array.from(state.sessionMap.values());
+    rows
+      .sort((a, b) => {
+        const ad = String(a.attendanceDate || '');
+        const bd = String(b.attendanceDate || '');
+        if (ad !== bd) return ad > bd ? -1 : 1;
+        return Number(b.periodNo || 0) - Number(a.periodNo || 0);
+      })
+      .forEach((row) => {
+        const dateText = String(row.attendanceDate || '');
+        const periodText = Number(row.periodNo || 1);
+        const marker = String(row.takenByStaffName || row.takenByStaffCode || '').trim();
+        const label = `${dateText} • P${periodText}${marker ? ` • ${marker}` : ''}`;
+        options.push(`<option value="${C.escapeHtml(row.sessionId)}">${C.escapeHtml(label)}</option>`);
+      });
+    el.sessionSelect.innerHTML = options.join('');
+    if (state.sessionId && state.sessionMap.has(state.sessionId)) el.sessionSelect.value = state.sessionId;
+  }
+
   function syncPeriodFieldByPolicy() {
+    const effectiveModeRaw = String(state.effectivePolicy && state.effectivePolicy.attendanceMode || '').trim().toUpperCase();
+    const effectiveOnceDaily =
+      effectiveModeRaw === 'ONCE_DAILY' ||
+      effectiveModeRaw === 'ONCE_A_DAY' ||
+      effectiveModeRaw === 'DAILY' ||
+      effectiveModeRaw === 'DIALY';
+    if (effectiveOnceDaily) {
+      el.period.value = '1';
+      el.period.disabled = true;
+      el.period.readOnly = true;
+      el.period.title = 'Period is locked for Once Daily attendance policy.';
+      return;
+    }
+
     const selectedCourseId = courseId();
     const course = (state.lookups.courses || []).find((row) => String(row.id || '') === selectedCourseId);
     const modeRaw = String(
@@ -341,13 +485,40 @@
     }
   }
 
+  async function refreshEffectivePolicy() {
+    state.effectivePolicy = null;
+    const inst = institutionId();
+    if (!inst) {
+      syncPeriodFieldByPolicy();
+      return;
+    }
+    const out = await window.GGShell.getJson(
+      window.GGShell.api('/attendance/policies/effective?' + C.buildQuery({
+        token: C.token(),
+        institutionId: inst,
+        campusCourseSectionId: sectionId() || undefined,
+        campusId: campusId() || undefined,
+        courseId: courseId() || undefined,
+        attendanceDate: String(el.date.value || '').trim() || undefined
+      }))
+    );
+    if (out && out.ok) {
+      state.effectivePolicy = {
+        attendanceMode: String(out.attendanceMode || ''),
+        policyName: String(out.policyName || ''),
+        source: String(out.source || '')
+      };
+    }
+    syncPeriodFieldByPolicy();
+  }
+
   async function loadContext(preferredInstitutionId) {
     C.setStatus(el.status, 'Loading attendance context...');
     const currentSelectedInstitution = String(preferredInstitutionId || institutionId() || '').trim();
     const out = await C.loadLookups({ institutionId: currentSelectedInstitution || C.getActiveInstitutionId() });
     if (!out.ok) return C.setStatus(el.status, out.error || 'Unable to load context', true);
     state.lookups = out.data;
-    canManage = Boolean(out.canManage);
+    canManage = Boolean(out.canTakeAttendance || out.canManage);
 
     C.fillSelect(el.institution, state.lookups.institutions, (x) => x.id, (x) => x.name, false);
     const activeId = C.getActiveInstitutionId();
@@ -363,9 +534,9 @@
     const currentYear = (state.lookups.academicYears || []).find((x) => x.isCurrent);
     if (currentYear) el.academicYear.value = String(currentYear.id || '');
 
-    syncPeriodFieldByPolicy();
-    window.GGShell.applyReadOnlyState(el.saveBtn, !canManage, READ_ONLY_REASON);
     renderSections();
+    await refreshEffectivePolicy();
+    window.GGShell.applyReadOnlyState(el.saveBtn, !canManage, READ_ONLY_REASON);
     C.setStatus(el.status, 'Context loaded.');
   }
 
@@ -407,9 +578,12 @@
     );
 
     if (!out || out.ok === false) {
+      if (el.leavesLink) el.leavesLink.href = leaveRoute(false);
       el.leaveNotice.textContent = 'Unable to load leave notices for selected day.';
       return;
     }
+
+    if (el.leavesLink) el.leavesLink.href = leaveRoute(Boolean(out.canReview));
 
     const rows = Array.isArray(out.rows) ? out.rows : [];
     rows.forEach((row) => {
@@ -464,6 +638,66 @@
     return true;
   }
 
+  async function refreshSessionOptions() {
+    state.sessionMap = new Map();
+    fillSessionSelect();
+    if (!sectionId()) return;
+    const bounds = monthBounds(String(el.date.value || ''));
+    const out = await window.GGShell.getJson(
+      window.GGShell.api(`/attendance/sessions?${C.buildQuery({
+        token: C.token(),
+        institutionId: institutionId() || undefined,
+        campusCourseSectionId: sectionId(),
+        fromDate: bounds.fromDate,
+        toDate: bounds.toDate,
+        page: 1,
+        pageSize: 100
+      })}`)
+    );
+    if (!out || out.ok === false) return;
+    const rows = Array.isArray(out.rows) ? out.rows : [];
+    rows.forEach((row) => {
+      const id = String(row.session_id || row.sessionId || '').trim();
+      if (!id) return;
+      state.sessionMap.set(id, {
+        sessionId: id,
+        attendanceDate: String(row.attendance_date || row.attendanceDate || ''),
+        periodNo: Number(row.period_no || row.periodNo || 1),
+        takenByStaffName: String(row.taken_by_staff_name || row.takenByStaffName || ''),
+        takenByStaffCode: String(row.taken_by_staff_code || row.takenByStaffCode || '')
+      });
+    });
+    fillSessionSelect();
+  }
+
+  async function loadSelectedSession() {
+    const selectedSessionId = String(el.sessionSelect.value || '').trim();
+    if (!selectedSessionId) {
+      C.setStatus(el.status, 'Select a previous session first.', true);
+      return;
+    }
+    const selected = state.sessionMap.get(selectedSessionId);
+    if (!selected) {
+      C.setStatus(el.status, 'Selected session not found in current month list.', true);
+      return;
+    }
+    el.date.value = String(selected.attendanceDate || el.date.value || C.getTodayIso());
+    el.period.value = String(selected.periodNo || 1);
+    await refreshEffectivePolicy();
+    const ok = await loadSessionEntriesById(selectedSessionId);
+    if (!ok) {
+      C.setStatus(el.status, 'Unable to load selected session entries.', true);
+      return;
+    }
+    state.sessionId = selectedSessionId;
+    renderTable();
+    renderGallery(true);
+    renderSeating();
+    renderCarousel();
+    renderSummary();
+    C.setStatus(el.status, `Loaded session ${selected.attendanceDate} • P${selected.periodNo}. Update and save.`);
+  }
+
   async function loadExistingEntries() {
     state.sessionId = '';
     const day = String(el.date.value || '').trim();
@@ -489,6 +723,8 @@
 
     state.sessionId = sessionId;
     await loadSessionEntriesById(sessionId);
+    await refreshSessionOptions();
+    if (state.sessionId) el.sessionSelect.value = state.sessionId;
   }
 
   function renderTable() {
@@ -554,6 +790,48 @@
     state.galleryRendered = end;
   }
 
+  function seatCodeForIndex(idx, colCount) {
+    const index = Number(idx || 0);
+    const cols = Math.max(1, Number(colCount || 6));
+    const rowNo = Math.floor(index / cols);
+    const colNo = (index % cols) + 1;
+    const rowLabel = String.fromCharCode(65 + (rowNo % 26));
+    return `${rowLabel}${colNo}`;
+  }
+
+  function createSeatingCard(student, idx) {
+    const sid = String(student.studentId || '');
+    const entry = getEntry(sid);
+    const status = String(entry.status || '');
+    const seatCode = seatCodeForIndex(idx, state.seating.cols);
+    return (
+      '<button type="button" class="at-seat-card ' + statusClass(status) + '" data-seat-student="' + C.escapeHtml(sid) + '">' +
+        '<span class="at-seat-code">' + C.escapeHtml(seatCode) + '</span>' +
+        '<span class="at-avatar-ring at-seat-ring ' + statusClass(status) + '" data-ring-student="' + C.escapeHtml(sid) + '">' +
+          '<span class="at-avatar">' + studentPhoto(student) + '</span>' +
+        '</span>' +
+        '<span class="at-seat-name">' + C.escapeHtml(student.fullName || '-') + '</span>' +
+        '<span class="at-seat-roll">' + C.escapeHtml(student.rollNumber || student.admissionNumber || '-') + '</span>' +
+      '</button>'
+    );
+  }
+
+  function renderSeating() {
+    if (!el.seating) return;
+    if (!state.students.length) {
+      el.seating.innerHTML = '<div class="at-seating-empty">No students available.</div>';
+      if (el.seatingRows) el.seatingRows.value = '0';
+      return;
+    }
+    if (el.seating) {
+      el.seating.style.setProperty('--at-seat-cols', String(state.seating.cols || 6));
+    }
+    if (el.seatingRows) {
+      el.seatingRows.value = String(Math.ceil(state.students.length / Math.max(1, Number(state.seating.cols || 6))));
+    }
+    el.seating.innerHTML = state.students.map((student, idx) => createSeatingCard(student, idx)).join('');
+  }
+
   function renderCarousel() {
     const total = state.students.length;
     if (!total) {
@@ -605,7 +883,7 @@
     const student = state.studentMap.get(sid) || {};
 
     Array.from(document.querySelectorAll('[data-ring-student="' + sid + '"]')).forEach((node) => {
-      node.classList.remove('is-present', 'is-absent', 'is-late', 'is-leave', 'is-unmarked', 'at-animate');
+      node.classList.remove('is-present', 'is-absent', 'is-late', 'is-leave', 'is-half-day', 'is-unmarked', 'at-animate');
       node.classList.add(statusClass(entry.status));
       node.classList.add('at-animate');
       window.setTimeout(() => node.classList.remove('at-animate'), 360);
@@ -613,10 +891,16 @@
 
     const galleryNode = document.querySelector('[data-gallery-student="' + sid + '"]');
     if (galleryNode) {
-      galleryNode.classList.remove('is-present', 'is-absent', 'is-late', 'is-leave', 'is-unmarked');
+      galleryNode.classList.remove('is-present', 'is-absent', 'is-late', 'is-leave', 'is-half-day', 'is-unmarked');
       galleryNode.classList.add(statusClass(entry.status));
       const statusNode = galleryNode.querySelector('.at-card-status');
       if (statusNode) statusNode.textContent = STATUS_LABEL[entry.status] || STATUS_LABEL[''];
+    }
+
+    const seatNode = document.querySelector('[data-seat-student="' + sid + '"]');
+    if (seatNode) {
+      seatNode.classList.remove('is-present', 'is-absent', 'is-late', 'is-leave', 'is-half-day', 'is-unmarked');
+      seatNode.classList.add(statusClass(entry.status));
     }
 
     const statusRow = document.querySelector('[data-status-row="' + sid + '"]');
@@ -628,6 +912,7 @@
         btn.classList.toggle('is-absent', isActive && entry.status === 'ABSENT');
         btn.classList.toggle('is-late', isActive && entry.status === 'LATE');
         btn.classList.toggle('is-leave', isActive && entry.status === 'LEAVE');
+        btn.classList.toggle('is-half-day', isActive && entry.status === 'HALF_DAY');
       });
     }
 
@@ -650,7 +935,7 @@
   }
 
   function renderSummary() {
-    const totals = { PRESENT: 0, ABSENT: 0, LATE: 0, LEAVE: 0, UNMARKED: 0 };
+    const totals = { PRESENT: 0, ABSENT: 0, LATE: 0, LEAVE: 0, HALF_DAY: 0, UNMARKED: 0 };
     state.students.forEach((student) => {
       const entry = getEntry(student.studentId);
       if (!entry.status) totals.UNMARKED += 1;
@@ -661,6 +946,7 @@
     el.summaryAbsent.textContent = String(totals.ABSENT);
     el.summaryLate.textContent = String(totals.LATE);
     el.summaryLeave.textContent = String(totals.LEAVE);
+    el.summaryHalfDay.textContent = String(totals.HALF_DAY);
     el.summaryUnmarked.textContent = String(totals.UNMARKED);
     el.progress.textContent = `Marked ${state.students.length - totals.UNMARKED} / ${state.students.length} students`;
   }
@@ -699,11 +985,31 @@
 
   function bulkApply(status) {
     if (!state.students.length) return;
-    state.students.forEach((student, idx) => {
-      window.setTimeout(() => {
-        setEntry(student.studentId, { status: status || '' });
-      }, Math.min(idx * 14, 700));
+    const nextStatusValue = String(status || '').toUpperCase();
+    state.students.forEach((student) => {
+      const sid = String(student.studentId || '');
+      const current = getEntry(sid);
+      state.entryMap.set(sid, {
+        status: nextStatusValue,
+        inTime: current.inTime || '',
+        outTime: current.outTime || '',
+        remarks: current.remarks || ''
+      });
     });
+
+    renderTable();
+    renderGallery(true);
+    renderSeating();
+    renderCarousel();
+    renderSummary();
+
+    if (nextStatusValue === 'PRESENT') {
+      C.setStatus(el.status, `Marked all ${state.students.length} students as Present.`);
+    } else if (nextStatusValue === 'ABSENT') {
+      C.setStatus(el.status, `Marked all ${state.students.length} students as Absent.`);
+    } else {
+      C.setStatus(el.status, `Cleared attendance for ${state.students.length} students.`);
+    }
   }
 
   function onTableKeydown(event) {
@@ -729,12 +1035,14 @@
     if (key === 'a') setEntry(studentId, { status: 'ABSENT' });
     if (key === 't') setEntry(studentId, { status: 'LATE' });
     if (key === 'l') setEntry(studentId, { status: 'LEAVE' });
+    if (key === 'h') setEntry(studentId, { status: 'HALF_DAY' });
     if (key === 'backspace' || key === 'delete') setEntry(studentId, { status: '' });
   }
 
   async function loadStudents() {
     if (!sectionId()) return C.setStatus(el.status, 'Select section first.', true);
 
+    await refreshEffectivePolicy();
     C.setStatus(el.status, 'Loading students and leave notices...');
     state.students = [];
     state.studentMap = new Map();
@@ -767,7 +1075,7 @@
       page += 1;
     } while (page <= totalPages && page <= 30);
 
-    const rawRows = allRows.filter((row) => String(row.sectionId || '') === sectionId());
+    const rawRows = uniqueStudents(allRows.filter((row) => String(row.sectionId || '') === sectionId()));
     const rows = rawRows.length ? rawRows : makeMockStudents();
 
     state.students = sortedStudents(rows);
@@ -787,6 +1095,7 @@
     await loadExistingEntries();
     renderTable();
     renderGallery(true);
+    renderSeating();
     renderCarousel();
     renderSummary();
 
@@ -827,7 +1136,7 @@
 
     const selector = state.currentView === 'gallery'
       ? `[data-gallery-student="${sid}"]`
-      : `[data-student-id="${sid}"]`;
+      : (state.currentView === 'seating' ? `[data-seat-student="${sid}"]` : `[data-student-id="${sid}"]`);
     const node = document.querySelector(selector);
     if (!node) return;
     node.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
@@ -842,11 +1151,15 @@
     const unmarked = findUnmarkedStudents();
     if (unmarked.length) {
       const sampleNames = unmarked
-        .slice(0, 8)
-        .map((row) => String(row.fullName || row.rollNumber || row.admissionNumber || 'Student').trim())
+        .slice(0, 12)
+        .map((row) => {
+          const name = String(row.fullName || 'Student').trim();
+          const roll = String(row.rollNumber || row.admissionNumber || '').trim();
+          return roll ? `${name} (${roll})` : name;
+        })
         .filter(Boolean)
-        .join(', ');
-      const suffix = unmarked.length > 8 ? ` and ${unmarked.length - 8} more` : '';
+        .join('\n• ');
+      const suffix = unmarked.length > 12 ? `\n• ... and ${unmarked.length - 12} more` : '';
       const msg = `Attendance is incomplete. ${unmarked.length} student(s) are still Not Marked.\n\nMissing: ${sampleNames}${suffix}\n\nPlease mark all students before saving.`;
       C.setStatus(el.status, `Attendance incomplete: ${unmarked.length} student(s) not marked.`, true);
       window.alert(msg);
@@ -878,6 +1191,9 @@
     });
 
     if (!out || out.ok === false) return C.setStatus(el.status, (out && out.error) || 'Unable to save attendance', true);
+    state.sessionId = String(out.sessionId || state.sessionId || '');
+    await refreshSessionOptions();
+    if (state.sessionId) el.sessionSelect.value = state.sessionId;
 
     const c = out.counts || {};
     C.setStatus(el.status, `Saved. P:${Number(c.presentCount || 0)} A:${Number(c.absentCount || 0)} L:${Number(c.leaveCount || 0)} Lt:${Number(c.lateCount || 0)} HD:${Number(c.halfDayCount || 0)}`);
@@ -889,13 +1205,31 @@
       if (!ok) return;
       await loadContext(String(el.institution.value || '').trim());
     });
-    el.campus.addEventListener('change', renderSections);
-    el.course.addEventListener('change', () => {
-      syncPeriodFieldByPolicy();
-      renderSections();
+    el.campus.addEventListener('change', async () => {
+    renderSections();
+    loadSeatingPreference();
+    await refreshEffectivePolicy();
     });
-    el.academicYear.addEventListener('change', renderSections);
+    el.course.addEventListener('change', async () => {
+      renderSections();
+      await refreshEffectivePolicy();
+    });
+    el.academicYear.addEventListener('change', async () => {
+      renderSections();
+      await refreshEffectivePolicy();
+    });
+    el.section.addEventListener('change', async () => {
+      loadSeatingPreference();
+      renderSeating();
+      await refreshEffectivePolicy();
+      await refreshSessionOptions();
+    });
+    el.date.addEventListener('change', async () => {
+      await refreshEffectivePolicy();
+      await refreshSessionOptions();
+    });
     el.loadBtn.addEventListener('click', loadStudents);
+    el.loadSessionBtn.addEventListener('click', loadSelectedSession);
     el.saveBtn.addEventListener('click', saveAttendance);
 
     Object.keys(el.viewButtons).forEach((name) => {
@@ -942,6 +1276,29 @@
       const sid = String(target.getAttribute('data-gallery-student') || '');
       const entry = getEntry(sid);
       setEntry(sid, { status: nextStatus(entry.status) });
+    });
+
+    el.seating.addEventListener('click', (event) => {
+      const target = event.target instanceof HTMLElement ? event.target.closest('[data-seat-student]') : null;
+      if (!target) return;
+      const sid = String(target.getAttribute('data-seat-student') || '');
+      const entry = getEntry(sid);
+      setEntry(sid, { status: nextStatus(entry.status) });
+    });
+
+    el.seatingCols.addEventListener('change', () => {
+      const cols = Number(el.seatingCols.value || 6);
+      state.seating.cols = Math.max(4, Math.min(10, Number.isFinite(cols) ? cols : 6));
+      el.seatingCols.value = String(state.seating.cols);
+      saveSeatingPreference();
+      renderSeating();
+    });
+    el.seatingReset.addEventListener('click', () => {
+      state.seating.cols = 6;
+      el.seatingCols.value = '6';
+      saveSeatingPreference();
+      renderSeating();
+      C.setStatus(el.status, 'Seating layout reset.');
     });
 
     el.carousel.addEventListener('click', (event) => {
@@ -1004,6 +1361,7 @@
     await window.GGShell.boot();
     el.date.value = C.getTodayIso();
     bind();
+    loadSeatingPreference();
     applySupportedViewRules();
     const activeInstitutionId = String((window.GGShell.getActiveProfile() || {}).tenantId || '').trim();
     const capabilityOk = await ensureCapabilityEnabled(activeInstitutionId);
@@ -1013,5 +1371,6 @@
       C.setStatus(el.status, 'Read-only access. Attendance can be viewed but not saved.', true);
     }
     await loadStudents();
+    await refreshSessionOptions();
   })();
 })();

@@ -1,31 +1,53 @@
+import { deliverInvitations } from '../src/services/invitation-delivery.js';
+import {listen} from '../src/repositories/notification-events.js';
 import { processNotificationQueue } from '../src/services/notification-center-service.js';
+import { processCommunicationDeliveryQueue } from '../src/services/notifications-service.js';
 
 const intervalMs = Math.max(5000, Number(process.env.NOTIF_WORKER_INTERVAL_MS || 15000));
 const limit = Math.max(1, Math.min(500, Number(process.env.NOTIF_WORKER_BATCH_LIMIT || 200)));
 
 let stopped = false;
 let running = false;
+let pending = false;
+let wakeTimer:NodeJS.Timeout|undefined;
+
+function wake() {
+  if (stopped) return;
+  if (running) {pending=true;return;}
+  if (!wakeTimer) wakeTimer=setTimeout(()=>{
+    wakeTimer=undefined;
+    void tick();
+  },50);
+}
 
 async function tick(): Promise<void> {
   if (stopped || running) return;
+  pending=false;
   running = true;
   try {
-    const out = await processNotificationQueue({ limit });
-    if (out.processed > 0) {
+    const [centerOut, communicationOut] = await Promise.all([
+      processNotificationQueue({ limit }),
+      processCommunicationDeliveryQueue({ limit }),
+      deliverInvitations().catch(()=>console.error("invitation_queue_unavailable"))
+    ]);
+    if (centerOut.processed>=limit || communicationOut.processed>=limit) pending=true;
+    if (centerOut.processed > 0 || communicationOut.processed > 0) {
       console.log(
-        `[notifications-worker] processed=${out.processed} delivered=${out.delivered} failed=${out.failed}`
+        `[notifications-worker] center processed=${centerOut.processed} delivered=${centerOut.delivered} failed=${centerOut.failed} | communication processed=${communicationOut.processed} sent=${communicationOut.sent} failed=${communicationOut.failed} skipped=${communicationOut.skipped}`
       );
     }
   } catch (error) {
     console.error('[notifications-worker] tick failed:', error);
   } finally {
     running = false;
+    if (pending) wake();
   }
 }
 
 async function shutdown(signal: string): Promise<void> {
   if (stopped) return;
   stopped = true;
+  disconnect();
   console.log(`[notifications-worker] shutting down (${signal})`);
   process.exit(0);
 }
@@ -38,7 +60,6 @@ process.on('SIGTERM', () => {
 });
 
 console.log(`[notifications-worker] started intervalMs=${intervalMs} batchLimit=${limit}`);
-tick().catch(() => undefined);
-setInterval(() => {
-  tick().catch(() => undefined);
-}, intervalMs);
+const disconnect=listen('gg_delivery',wake,wake);
+wake();
+setInterval(wake, intervalMs);

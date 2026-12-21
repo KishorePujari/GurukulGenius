@@ -1,5 +1,11 @@
 # Authentication — API Contracts
 
+GET /v1/auth/me/bootstrap accepts a bearer session and returns the existing
+context plus a compact snapshot of effective permissions and feature flags.
+Requires-password-change sessions receive no snapshot. This response is
+no-store; each page verifies current access. Existing context and detailed
+effective-access routes remain available.
+
 Base: `/v1/auth`
 
 ## Endpoints

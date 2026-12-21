@@ -398,6 +398,8 @@
       pageSize: '100',
       isActive: 'true'
     });
+    const code = new URLSearchParams(location.search).get('schoolCode');
+    if (code) params.set('search',code);
     const out = await window.GGShell.getJson(window.GGShell.api(`/institution/institutions?${params.toString()}`));
     if (!out.ok) {
       setStatus(out.error || 'Unable to load institutions.', true);
@@ -410,7 +412,14 @@
       activeInstitutionId = '';
       return;
     }
-    setInstitutionOptions(rows, activeInstitutionId || ownInstitutionId);
+    const requested = new URLSearchParams(location.search).get('institutionId');
+    if (requested && !rows.some(row => (row.id || row.institutionId) === requested)) {
+      institutionSelect.replaceChildren();
+      activeInstitutionId = '';
+      setStatus('Requested institution not in the available list.',true);
+      return;
+    }
+    setInstitutionOptions(rows, activeInstitutionId || requested || ownInstitutionId);
     activeInstitutionId = String(institutionSelect.value || '').trim();
     updateSelectionChip();
   }

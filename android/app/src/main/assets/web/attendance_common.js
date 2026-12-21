@@ -65,13 +65,15 @@
     if (!out || out.ok === false) return out || { ok: false, error: 'Unable to load context' };
     return {
       ok: true,
+      canTakeAttendance: Boolean(out.canTakeAttendance),
       data: {
         institutions: Array.isArray(out.institutions) ? out.institutions : [],
         campuses: Array.isArray(out.campuses) ? out.campuses : [],
         courses: Array.isArray(out.courses) ? out.courses : [],
         academicYears: Array.isArray(out.academicYears) ? out.academicYears : [],
         sections: Array.isArray(out.sections) ? out.sections : []
-      }
+      },
+      canManage: Boolean(out.canManage)
     };
   }
 

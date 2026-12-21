@@ -339,7 +339,7 @@ export async function listStudentLookups(input: {
   const auth = await assertTenantPermission({
     token: input.token,
     targetInstitutionId: input.institutionId,
-    anyOf: ['students.view', 'students.manage', 'access_control.manage'],
+    anyOf: ['students.view', 'students.manage'],
     errorMessage: 'Not allowed to view students'
   });
   if (!auth.ok) return auth;
@@ -402,7 +402,7 @@ export async function listStudentLookups(input: {
 
   return {
     ok: true,
-    canManage: hasAnyPermission(auth.access.permissions, ['students.manage', 'access_control.manage']),
+    canManage: hasAnyPermission(auth.access.permissions, ['students.manage']),
     institutionId,
     institutions: (institutionRows.rows as Array<{ id?: string; name?: string }>).map((x) => ({
       id: String(x.id || ''),
@@ -437,6 +437,7 @@ export async function listStudentLookups(input: {
 
 export async function listStudents(input: {
   token: string;
+  sectionId?: string;
   institutionId?: string;
   page?: number;
   pageSize?: number;
@@ -460,7 +461,8 @@ export async function listStudents(input: {
   const auth = await assertTenantPermission({
     token: input.token,
     targetInstitutionId: input.institutionId,
-    anyOf: ['students.view', 'students.manage', 'access_control.manage'],
+    targetCampusId: input.campusId,
+    anyOf: ['students.view', 'students.manage'],
     errorMessage: 'Not allowed to view students'
   });
   if (!auth.ok) return auth;
@@ -476,6 +478,10 @@ export async function listStudents(input: {
 
   const params: unknown[] = [institutionId];
   const where: string[] = ['s.institution_id = $1::uuid'];
+  if (!auth.access.isCompanyRole && !auth.access.isInstitutionAdminRole) {
+    params.push(auth.access.allowedCampusIds);
+    where.push(`s.campus_id = ANY($${params.length}::uuid[])`);
+  }
   if (search) {
     params.push(`%${search}%`);
     where.push(`(
@@ -488,6 +494,10 @@ export async function listStudents(input: {
   if (campusId) {
     params.push(campusId);
     where.push(`s.campus_id = $${params.length}::uuid`);
+  }
+  if (input.sectionId) {
+    params.push(input.sectionId);
+    where.push(`sad.institution_id=s.institution_id AND sad.campus_course_section_id=$${params.length}::uuid`);
   }
   if (academicYearId) {
     params.push(academicYearId);
@@ -566,7 +576,7 @@ export async function listStudents(input: {
 
   return {
     ok: true,
-    canManage: hasAnyPermission(auth.access.permissions, ['students.manage', 'access_control.manage']),
+    canManage: hasAnyPermission(auth.access.permissions, ['students.manage']),
     page,
     pageSize,
     total,
@@ -607,7 +617,7 @@ export async function upsertStudent(input: {
   const auth = await assertTenantPermission({
     token: input.token,
     targetInstitutionId: payload.institutionId,
-    anyOf: ['students.manage', 'access_control.manage'],
+    anyOf: ['students.manage'],
     errorMessage: 'Not allowed to manage students'
   });
   if (!auth.ok) return auth;
@@ -956,6 +966,7 @@ export async function upsertStudent(input: {
       const pMiddle = cleanText(parent.middleName) || null;
       const pLast = cleanText(parent.lastName) || null;
       const pFull = fullName(pFirst, pMiddle, pLast);
+      if (!Object.entries(parent).some(([key,value])=>key!=='parentType' && cleanText(value))) continue;
       const pAadhaar = cleanDigits(parent.aadhaarNumber);
       const pPan = cleanText(parent.pan).toUpperCase();
       await client.query(
@@ -976,7 +987,9 @@ export async function upsertStudent(input: {
               middle_name = EXCLUDED.middle_name,
               last_name = EXCLUDED.last_name,
               full_name = EXCLUDED.full_name,
-              mobile_number = EXCLUDED.mobile_number,
+              mobile_number = COALESCE(EXCLUDED.mobile_number,student_parents.mobile_number),
+              imported_mobile = CASE WHEN EXCLUDED.mobile_number IS NULL THEN student_parents.imported_mobile END,
+              mobile_lookup = CASE WHEN EXCLUDED.mobile_number IS NULL THEN student_parents.mobile_lookup END,
               email = EXCLUDED.email,
               occupation = EXCLUDED.occupation,
               employer_name = EXCLUDED.employer_name,
@@ -1173,7 +1186,7 @@ export async function getStudentSensitiveDetails(input: {
 > {
   const resolved = await resolveTenantAccessFromToken({ token: input.token });
   if (!resolved.ok) return resolved;
-  if (!hasAnyPermission(resolved.access.permissions, ['students.view', 'students.manage', 'access_control.manage'])) {
+  if (!hasAnyPermission(resolved.access.permissions, ['students.view', 'students.manage'])) {
     return { ok: false, error: 'Not allowed to view students' };
   }
   if (!canViewSensitiveStudentFields(resolved.access)) {
@@ -1280,7 +1293,7 @@ export async function archiveStudent(input: {
   const auth = await assertTenantPermission({
     token: input.token,
     targetInstitutionId: input.institutionId,
-    anyOf: ['students.manage', 'access_control.manage'],
+    anyOf: ['students.manage'],
     errorMessage: 'Not allowed to manage students'
   });
   if (!auth.ok) return auth;
@@ -1310,14 +1323,15 @@ export async function restoreStudent(input: {
   const auth = await assertTenantPermission({
     token: input.token,
     targetInstitutionId: input.institutionId,
-    anyOf: ['students.manage', 'access_control.manage'],
+    anyOf: ['students.manage'],
     errorMessage: 'Not allowed to manage students'
   });
   if (!auth.ok) return auth;
   const institutionId = resolveInstitutionId(auth.access, input.institutionId);
   if (!institutionId) return { ok: false, error: 'Institution context is required' };
-  const out = await db.query(
-    `UPDATE students
+  try {
+    const out = await db.query(
+      `UPDATE students
      SET soft_deleted = FALSE,
          is_active = TRUE,
          updated_by = NULLIF($1, '')::uuid,
@@ -1327,8 +1341,12 @@ export async function restoreStudent(input: {
      RETURNING id::text AS id`,
     [cleanText(auth.access.accountId), cleanText(input.studentId), institutionId]
   );
-  if (!out.rowCount) return { ok: false, error: 'Student not found for restore' };
-  return { ok: true };
+    if (!out.rowCount) return { ok: false, error: 'Student not found for restore' };
+    return { ok: true };
+  } catch (error) {
+    if ((error as {code?:string}).code==='GG001') return {ok:false,error:'Renew or increase student capacity before restoring.'};
+    throw error;
+  }
 }
 
 export async function getStudentFieldPolicySoftware(input: {
@@ -1339,7 +1357,7 @@ export async function getStudentFieldPolicySoftware(input: {
 > {
   const auth = await assertTenantPermission({
     token: input.token,
-    anyOf: ['students.manage', 'access_control.manage'],
+    anyOf: ['students.manage'],
     errorMessage: 'Not allowed to view student field policy'
   });
   if (!auth.ok) return auth;
@@ -1393,7 +1411,7 @@ export async function upsertStudentFieldPolicySoftware(input: {
   if (!Array.isArray(input.rules) || !input.rules.length) return { ok: false, error: 'rules are required' };
   const auth = await assertTenantPermission({
     token: input.token,
-    anyOf: ['students.manage', 'access_control.manage'],
+    anyOf: ['students.manage'],
     errorMessage: 'Not allowed to manage student field policy'
   });
   if (!auth.ok) return auth;
@@ -1491,7 +1509,7 @@ export async function getStudentFieldPolicyInstitution(input: {
   const auth = await assertTenantPermission({
     token: input.token,
     targetInstitutionId: input.institutionId,
-    anyOf: ['students.manage', 'access_control.manage'],
+    anyOf: ['students.manage'],
     errorMessage: 'Not allowed to view institution student field policy'
   });
   if (!auth.ok) return auth;
@@ -1537,7 +1555,7 @@ export async function upsertStudentFieldPolicyInstitution(input: {
   const auth = await assertTenantPermission({
     token: input.token,
     targetInstitutionId: input.institutionId,
-    anyOf: ['students.manage', 'access_control.manage'],
+    anyOf: ['students.manage'],
     errorMessage: 'Not allowed to manage institution student field policy'
   });
   if (!auth.ok) return auth;
@@ -1639,7 +1657,7 @@ export async function getStudentFieldPolicyBoard(input: {
   const auth = await assertTenantPermission({
     token: input.token,
     targetInstitutionId: input.institutionId,
-    anyOf: ['students.manage', 'access_control.manage'],
+    anyOf: ['students.manage'],
     errorMessage: 'Not allowed to view board student field policy'
   });
   if (!auth.ok) return auth;
@@ -1696,7 +1714,7 @@ export async function upsertStudentFieldPolicyBoard(input: {
   const auth = await assertTenantPermission({
     token: input.token,
     targetInstitutionId: input.institutionId,
-    anyOf: ['students.manage', 'access_control.manage'],
+    anyOf: ['students.manage'],
     errorMessage: 'Not allowed to manage board student field policy'
   });
   if (!auth.ok) return auth;
@@ -1800,7 +1818,7 @@ export async function getStudentFieldPolicyEffective(input: {
   const auth = await assertTenantPermission({
     token: input.token,
     targetInstitutionId: input.institutionId,
-    anyOf: ['students.view', 'students.manage', 'access_control.manage'],
+    anyOf: ['students.view', 'students.manage'],
     errorMessage: 'Not allowed to view student field policy'
   });
   if (!auth.ok) return auth;

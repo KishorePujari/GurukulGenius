@@ -20,7 +20,7 @@
     activeNav: 'notifications_communication',
     includeContextPanel: false,
     contentHtml:
-      '<article class="dash-card">' +
+      '<article id="commComposeCard" class="dash-card">' +
         '<div class="dash-card-head"><h3>Compose Communication</h3><button id="commSendBtn" type="button" class="pill">Send</button></div>' +
         '<div class="admin-filters">' +
           '<select id="commThreadType"><option value="ANNOUNCEMENT">Announcement</option><option value="HOMEWORK">Homework</option><option value="CIRCULAR">Circular</option><option value="DIRECT">Direct</option><option value="SYSTEM">System</option></select>' +
@@ -38,7 +38,7 @@
         '<p id="commStatus" class="msg"></p>' +
       '</article>' +
 
-      '<article class="dash-card">' +
+      '<article id="sosCard" class="dash-card">' +
         '<div class="dash-card-head"><h3>SOS Alert (Urgent Pickup/Safety)</h3><button id="sosSendBtn" type="button" class="pill">Send SOS</button></div>' +
         '<div class="admin-filters">' +
           '<select id="sosCampusSelect"><option value="">Current/Default Campus</option></select>' +
@@ -51,7 +51,7 @@
         '<p id="sosStatus" class="msg"></p>' +
       '</article>' +
 
-      '<article class="dash-card">' +
+      '<article id="reminderCard" class="dash-card">' +
         '<div class="dash-card-head"><h3>Reminder Rules</h3><div><button id="reminderLoadBtn" type="button" class="pill">Load</button><button id="reminderRunNowBtn" type="button" class="pill">Run Now</button><button id="reminderSaveBtn" type="button" class="pill">Save Rule</button></div></div>' +
         '<div class="admin-filters">' +
           '<input id="reminderRuleId" type="hidden" />' +
@@ -69,7 +69,7 @@
         '<p id="reminderStatus" class="msg"></p>' +
       '</article>' +
 
-      '<article class="dash-card">' +
+      '<article id="inboxCard" class="dash-card">' +
         '<div class="dash-card-head"><h3>Inbox</h3><div><button id="inboxLoadBtn" type="button" class="pill">Load Inbox</button><button id="inboxMarkReadBtn" type="button" class="pill">Mark Thread Read</button></div></div>' +
         '<div class="admin-filters">' +
           '<select id="inboxPageSize"><option value="20" selected>20</option><option value="50">50</option></select>' +
@@ -81,7 +81,7 @@
         '<p id="inboxStatus" class="msg"></p>' +
       '</article>' +
 
-      '<article class="dash-card">' +
+      '<article id="templateCard" class="dash-card">' +
         '<div class="dash-card-head"><h3>Templates Manager</h3><div><button id="templateSaveBtn" type="button" class="pill">Save Template</button><button id="templateLoadBtn" type="button" class="pill">Load</button><button id="templatePreviewBtn" type="button" class="pill">Preview</button></div></div>' +
         '<div class="admin-filters">' +
           '<input id="templateIdInput" type="hidden" />' +
@@ -101,7 +101,7 @@
         '<p id="templateStatus" class="msg"></p>' +
       '</article>' +
 
-      '<article class="dash-card">' +
+      '<article id="reportCard" class="dash-card">' +
         '<div class="dash-card-head"><h3>Delivery Reports</h3><div><button id="reportLoadBtn" type="button" class="pill">Load Reports</button><button id="reportStatusBtn" type="button" class="pill">Open Notification Status</button></div></div>' +
         '<div class="admin-filters">' +
           '<input id="reportDateFromInput" type="date" />' +
@@ -117,7 +117,7 @@
         '<p id="reportStatusText" class="msg"></p>' +
       '</article>' +
 
-      '<article class="dash-card">' +
+      '<article id="prefCard" class="dash-card">' +
         '<div class="dash-card-head"><h3>Recipient Preferences</h3><button id="prefSaveBtn" type="button" class="pill">Save Preferences</button></div>' +
         '<div class="admin-filters">' +
           '<input id="prefProfileIdInput" placeholder="Profile ID" />' +
@@ -219,8 +219,16 @@
   const prefDndEndInput = document.getElementById('prefDndEndInput');
   const prefTableBody = document.getElementById('prefTableBody');
   const prefStatus = document.getElementById('prefStatus');
+  const commComposeCard = document.getElementById('commComposeCard');
+  const sosCard = document.getElementById('sosCard');
+  const reminderCard = document.getElementById('reminderCard');
+  const inboxCard = document.getElementById('inboxCard');
+  const templateCard = document.getElementById('templateCard');
+  const reportCard = document.getElementById('reportCard');
+  const prefCard = document.getElementById('prefCard');
 
   let canManage = false;
+  let currentInboxRows = [];
 
   function setStatus(el, text, isError) {
     if (!el) return;
@@ -260,6 +268,61 @@
     select.innerHTML = keepFirst + rows.map((row) => `<option value="${escapeHtml(row.id)}">${escapeHtml(row.name || row.code || row.id)}</option>`).join('');
   }
 
+  function currentRoleCode() {
+    const profile = window.GGShell.getActiveProfile ? window.GGShell.getActiveProfile() : null;
+    return String((profile && profile.roleCode) || '').trim().toUpperCase();
+  }
+
+  function isWardAwareRole() {
+    const roleCode = currentRoleCode();
+    return roleCode === 'PARENT' || roleCode === 'STUDENT';
+  }
+
+  function resolveThreadRoute(thread) {
+    const row = thread && typeof thread === 'object' ? thread : {};
+    const meta = row.metaJson && typeof row.metaJson === 'object' ? row.metaJson : {};
+    const threadType = String(row.threadType || '').trim().toUpperCase();
+    if (threadType === 'HOMEWORK' && meta.homeworkId) {
+      const fromParent = isWardAwareRole() ? '&from=parent' : '';
+      return `./homework_detail.html?id=${encodeURIComponent(String(meta.homeworkId))}${fromParent}`;
+    }
+    if (threadType === 'CIRCULAR') return './circulars_feed.html';
+    if (threadType === 'ANNOUNCEMENT') return './notice_board.html';
+    return '';
+  }
+
+  function relatedActionLabel(thread) {
+    const threadType = String((thread && thread.threadType) || '').trim().toUpperCase();
+    if (threadType === 'HOMEWORK') return 'Open Homework';
+    if (threadType === 'CIRCULAR') return 'Open Circulars';
+    if (threadType === 'ANNOUNCEMENT') return 'Open Notice Board';
+    return 'Open Related';
+  }
+
+  function applyViewMode() {
+    const showManageBlocks = canManage;
+    [commComposeCard, sosCard, reminderCard, templateCard, reportCard].forEach((node) => {
+      if (!node) return;
+      node.hidden = !showManageBlocks;
+    });
+    if (inboxCard) inboxCard.classList.toggle('dash-card-primary', !showManageBlocks);
+    if (prefCard) prefCard.hidden = false;
+  }
+
+  async function markThreadReadSilently(threadId) {
+    const token = window.GGShell.getSessionToken();
+    const cleanThreadId = String(threadId || '').trim();
+    if (!cleanThreadId) return;
+    try {
+      await window.GGShell.patchJson(window.GGShell.api('/notifications/thread/read'), {
+        token,
+        threadId: cleanThreadId
+      });
+    } catch (_err) {
+      // best effort only
+    }
+  }
+
   async function loadStatus() {
     const token = window.GGShell.getSessionToken();
     const out = await window.GGShell.getJson(window.GGShell.api('/notifications/status?token=' + encodeURIComponent(token)));
@@ -268,6 +331,7 @@
     window.GGShell.applyReadOnlyState(commSendBtn, !canManage, 'View-only access.');
     window.GGShell.applyReadOnlyState(reminderSaveBtn, !canManage, 'View-only access.');
     window.GGShell.applyReadOnlyState(reminderRunNowBtn, !canManage, 'View-only access.');
+    applyViewMode();
   }
 
   async function sendCommunication() {
@@ -290,6 +354,9 @@
       if (!out.ok) return setStatus(commStatus, out.error || 'Unable to send communication', true);
       setStatus(commStatus, `Sent to ${out.recipientCount} recipient(s). Thread: ${out.threadId}. Skipped by policy: ${out.skippedByPreference || 0}.`);
       await loadInbox();
+      if (window.GGShell && typeof window.GGShell.refreshNotificationInboxSummary === 'function') {
+        await window.GGShell.refreshNotificationInboxSummary();
+      }
     } finally {
       window.GGShell.setBusy(false);
     }
@@ -382,19 +449,24 @@
   }
 
   function renderInboxRows(rows) {
+    currentInboxRows = Array.isArray(rows) ? rows : [];
     if (!rows.length) {
       inboxTableBody.innerHTML = '<tr><td colspan="6">No inbox threads found.</td></tr>';
       return;
     }
     inboxTableBody.innerHTML = rows.map((row) => {
       const msg = row.lastMessage && row.lastMessage.body ? row.lastMessage.body : '';
+      const route = resolveThreadRoute(row);
+      const relatedAction = route
+        ? `<button type="button" class="pill" data-action="open-related" data-route="${escapeHtml(route)}" data-thread-id="${escapeHtml(String(row.threadId || ''))}">${escapeHtml(relatedActionLabel(row))}</button>`
+        : '';
       return '<tr>' +
         `<td>${escapeHtml(row.title || '')}</td>` +
         `<td>${escapeHtml(row.threadType || '')}</td>` +
         `<td>${escapeHtml(String(row.unreadCount || 0))}</td>` +
         `<td>${escapeHtml(String(row.updatedAt || ''))}</td>` +
         `<td>${escapeHtml(msg).slice(0, 120)}</td>` +
-        `<td><button type="button" class="pill" data-action="open-thread" data-thread-id="${escapeHtml(row.threadId)}">Open</button></td>` +
+        `<td><div class="feed-toolbar-actions"><button type="button" class="pill" data-action="open-thread" data-thread-id="${escapeHtml(row.threadId)}">Open Thread</button>${relatedAction}</div></td>` +
       '</tr>';
     }).join('');
   }
@@ -411,7 +483,11 @@
         `<div class="context-meta">${escapeHtml(row.body || '')}</div>` +
       `</div>`
     )).join('');
-    threadMessages.innerHTML = `<div class="dash-card-head"><h3>${escapeHtml(thread.title || 'Thread')}</h3><span class="pill">${escapeHtml(thread.threadType || '')}</span></div>${cards}`;
+    const route = resolveThreadRoute(thread);
+    const action = route
+      ? `<button type="button" class="pill" data-action="open-related" data-route="${escapeHtml(route)}" data-thread-id="${escapeHtml(String(thread.threadId || ''))}">${escapeHtml(relatedActionLabel(thread))}</button>`
+      : '';
+    threadMessages.innerHTML = `<div class="dash-card-head"><h3>${escapeHtml(thread.title || 'Thread')}</h3><div class="feed-toolbar-actions"><span class="pill">${escapeHtml(thread.threadType || '')}</span>${action}</div></div>${cards}`;
   }
 
   async function openThread(threadId) {
@@ -432,6 +508,9 @@
     if (!out.ok) return setStatus(inboxStatus, out.error || 'Unable to load inbox', true);
     renderInboxRows(Array.isArray(out.rows) ? out.rows : []);
     setStatus(inboxStatus, `Loaded ${out.total || 0} thread(s).`);
+    if (window.GGShell && typeof window.GGShell.refreshNotificationInboxSummary === 'function') {
+      await window.GGShell.refreshNotificationInboxSummary();
+    }
   }
 
   async function markCurrentThreadRead() {
@@ -445,6 +524,9 @@
     if (!out.ok) return setStatus(inboxStatus, out.error || 'Unable to mark read', true);
     setStatus(inboxStatus, 'Thread marked as read.');
     await loadInbox();
+    if (window.GGShell && typeof window.GGShell.refreshNotificationInboxSummary === 'function') {
+      await window.GGShell.refreshNotificationInboxSummary();
+    }
   }
 
   function parseJson(input, fallback) {
@@ -616,6 +698,14 @@
     setStatus(prefStatus, `Loaded ${Array.isArray(out.rows) ? out.rows.length : 0} preference row(s).`);
   }
 
+  function seedPreferenceProfile() {
+    const profile = window.GGShell.getActiveProfile ? window.GGShell.getActiveProfile() : null;
+    const profileId = String((profile && profile.profileId) || '').trim();
+    if (profileId && !String(prefProfileIdInput.value || '').trim()) {
+      prefProfileIdInput.value = profileId;
+    }
+  }
+
   function attachTableHandlers() {
     reminderTableBody.addEventListener('click', (event) => {
       const btn = event.target.closest('button[data-action="edit-reminder"]');
@@ -634,12 +724,37 @@
       setStatus(reminderStatus, `Loaded rule ${reminderRuleCode.value} for edit.`);
     });
 
-    inboxTableBody.addEventListener('click', (event) => {
+    inboxTableBody.addEventListener('click', async (event) => {
       const btn = event.target.closest('button[data-action="open-thread"]');
+      if (btn) {
+        const threadId = String(btn.getAttribute('data-thread-id') || '').trim();
+        if (!threadId) return;
+        openThread(threadId);
+        return;
+      }
+      const relatedBtn = event.target.closest('button[data-action="open-related"]');
+      if (!relatedBtn) return;
+      const route = String(relatedBtn.getAttribute('data-route') || '').trim();
+      const threadId = String(relatedBtn.getAttribute('data-thread-id') || '').trim();
+      if (!route) return;
+      await markThreadReadSilently(threadId);
+      if (window.GGShell && typeof window.GGShell.refreshNotificationInboxSummary === 'function') {
+        await window.GGShell.refreshNotificationInboxSummary();
+      }
+      window.location.href = route;
+    });
+
+    threadMessages.addEventListener('click', async (event) => {
+      const btn = event.target.closest('button[data-action="open-related"]');
       if (!btn) return;
+      const route = String(btn.getAttribute('data-route') || '').trim();
       const threadId = String(btn.getAttribute('data-thread-id') || '').trim();
-      if (!threadId) return;
-      openThread(threadId);
+      if (!route) return;
+      await markThreadReadSilently(threadId);
+      if (window.GGShell && typeof window.GGShell.refreshNotificationInboxSummary === 'function') {
+        await window.GGShell.refreshNotificationInboxSummary();
+      }
+      window.location.href = route;
     });
 
     templateTableBody.addEventListener('click', (event) => {
@@ -686,9 +801,17 @@
     fillCampusSelect(reminderCampusSelect, campuses);
 
     await loadStatus();
-    await loadReminderRules();
     await loadInbox();
-    await loadTemplates();
-    await loadReports();
+    seedPreferenceProfile();
+    if (canManage) {
+      await loadReminderRules();
+      await loadTemplates();
+      await loadReports();
+    }
+    if (!canManage) {
+      setStatus(inboxStatus, `Loaded ${currentInboxRows.length} thread(s). Tap Open Homework to jump into the assignment.`, false);
+      if (prefProfileIdInput) prefProfileIdInput.closest('.admin-filters')?.classList.add('notification-pref-self');
+      await loadPreferences();
+    }
   })();
 })();

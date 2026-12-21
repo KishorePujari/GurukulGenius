@@ -26,6 +26,7 @@ const lookupsQuerySchema = z.object({
 });
 
 const listQuerySchema = z.object({
+  sectionId: z.string().uuid().optional(),
   institutionId: z.string().uuid().optional(),
   page: z.coerce.number().int().min(1).optional(),
   pageSize: z.coerce.number().int().min(5).max(100).optional(),
@@ -118,8 +119,8 @@ function statusFromError(error: string): number {
 studentsRouter.get('/', async (req, res) => {
   const gate = await requireModuleAccess(req, res, {
     moduleName: 'students',
-    viewAnyOf: ['students.view', 'students.manage', 'access_control.manage'],
-    manageAnyOf: ['students.manage', 'access_control.manage']
+    viewAnyOf: ['students.view', 'students.manage'],
+    manageAnyOf: ['students.manage']
   });
   if (!gate) return;
   const health = await studentsServiceHealth();
@@ -155,6 +156,7 @@ studentsRouter.get('/list', async (req, res) => {
 
   const out = await listStudents({
     token,
+    sectionId: parsed.data.sectionId,
     institutionId: parsed.data.institutionId,
     page: parsed.data.page,
     pageSize: parsed.data.pageSize,

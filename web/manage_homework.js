@@ -1862,13 +1862,22 @@
     setStatus(state.canCreate ? 'Ready.' : 'View-only access.');
   }
 
+  let privateDraft;
   function openModal(row) {
     if (window.GGShell.denyIfReadOnly(!state.canCreate, (msg) => setStatus(msg, true), READ_ONLY_REASON)) return;
     const isEdit = Boolean(row);
+    privateDraft?.dispose();
+    privateDraft=isEdit?null:window.GGWork.draft('homework',el.modalMsg,institutionId(),[
+      el.modalCampus,el.modalCourse,el.modalSection,el.modalSubject,el.modalAcademicYear,el.modalType,
+      el.modalDifficulty,el.modalEstimated,el.modalMaxMarks,el.modalDueAt,el.modalAllowResubmission,
+      el.modalLanguage,el.modalLanguageSecondary,el.modalTitleField,el.modalDescription
+    ],field=>{if(field===el.modalSection) refreshModalSections();});
     state.modalOriginalStatus = String(row?.status || 'PUBLISHED').toUpperCase();
     if (el.modalTitle) el.modalTitle.textContent = isEdit ? 'Modify Homework' : 'Add Homework';
     if (el.homeworkId) el.homeworkId.value = isEdit ? String(row.homeworkId || '') : '';
-    if (el.modalCampus) el.modalCampus.value = isEdit ? String(row.campusId || '') : String((state.campuses[0] && state.campuses[0].id) || '');
+    const preferredCampus = el.campus?.value || window.GGShell.getActiveProfile()?.campusId;
+    const defaultCampus = state.campuses.find(c => c.id === preferredCampus) || state.campuses[0];
+    if (el.modalCampus) el.modalCampus.value = isEdit ? String(row.campusId || '') : String(defaultCampus?.id || '');
     if (el.modalCourse) el.modalCourse.value = isEdit ? String(row.courseId || '') : String((state.courses[0] && state.courses[0].id) || '');
     refreshModalSections();
     if (el.modalSection) el.modalSection.value = isEdit ? String(row.sectionId || '') : String((el.modalSection.options[0] && el.modalSection.options[0].value) || '');
@@ -1925,6 +1934,7 @@
     if (window.GGShell.denyIfReadOnly(!state.canCreate, (msg) => setStatus(msg, true), READ_ONLY_REASON)) return;
     if (!(el.modalCampus && el.modalCourse && el.modalSection && el.modalTitleField && el.modalDueAt)) return;
     const isDraftSave = Boolean(saveAsDraft);
+    if (!navigator.onLine && privateDraft) return privateDraft.save();
     const computedStatus = isDraftSave
       ? 'DRAFT'
       : ((state.modalOriginalStatus === 'CLOSED' || state.modalOriginalStatus === 'ARCHIVED')
@@ -1988,6 +1998,7 @@
       }
     }
     setStatus(isDraftSave ? 'Homework saved as draft.' : 'Homework published.');
+    void privateDraft?.finish();
     closeModal();
     await loadRows();
   }

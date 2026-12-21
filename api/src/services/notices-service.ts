@@ -1,3 +1,4 @@
+import { requestedScope } from './tenant-access-service.js';
 import { db } from '../db.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -6,8 +7,8 @@ import { hasAnyPermission, resolveTenantAccessFromToken, type TenantAccessProfil
 type NoticeStatus = 'DRAFT' | 'PUBLISHED' | 'ARCHIVED';
 type PriorityLevel = 'LOW' | 'NORMAL' | 'HIGH' | 'URGENT';
 
-const VIEW_ANY = ['noticeboard.view', 'noticeboard.manage', 'access_control.manage'];
-const MANAGE_ANY = ['noticeboard.manage', 'access_control.manage'];
+const VIEW_ANY = ['noticeboard.view', 'noticeboard.manage'];
+const MANAGE_ANY = ['noticeboard.manage'];
 const NOTICE_CODE_PREFIX = 'NTC-';
 
 function cleanText(value: unknown): string {
@@ -184,7 +185,7 @@ export async function listNoticeLookups(input: {
     }
   | { ok: false; error: string }
 > {
-  const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
+  const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token), ...requestedScope(input) });
   if (!resolved.ok) return resolved;
   if (!canView(resolved.access)) return { ok: false, error: 'Not allowed to view notice board' };
 
@@ -246,7 +247,7 @@ export async function listNotices(input: {
     }
   | { ok: false; error: string }
 > {
-  const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
+  const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token), ...requestedScope(input) });
   if (!resolved.ok) return resolved;
   if (!canView(resolved.access)) return { ok: false, error: 'Not allowed to view notice board' };
 
@@ -370,7 +371,7 @@ export async function getNoticeDetail(input: {
     }
   | { ok: false; error: string }
 > {
-  const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
+  const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token), ...requestedScope(input) });
   if (!resolved.ok) return resolved;
   if (!canView(resolved.access)) return { ok: false, error: 'Not allowed to view notice board' };
 
@@ -462,7 +463,7 @@ export async function upsertNotice(input: {
   targetRoles?: string[];
   status?: string;
 }): Promise<{ ok: true; noticeId: string; status: NoticeStatus } | { ok: false; error: string }> {
-  const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
+  const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token), ...requestedScope(input) });
   if (!resolved.ok) return resolved;
   if (!canManage(resolved.access)) return { ok: false, error: 'Not allowed to manage notice board' };
 
@@ -577,7 +578,7 @@ export async function publishNotice(input: {
   institutionId?: string;
   noticeId: string;
 }): Promise<{ ok: true; noticeId: string; status: NoticeStatus } | { ok: false; error: string }> {
-  const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
+  const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token), ...requestedScope(input) });
   if (!resolved.ok) return resolved;
   if (!canManage(resolved.access)) return { ok: false, error: 'Not allowed to publish notice board items' };
 
@@ -614,7 +615,7 @@ export async function archiveNotice(input: {
   institutionId?: string;
   noticeId: string;
 }): Promise<{ ok: true; noticeId: string; status: NoticeStatus } | { ok: false; error: string }> {
-  const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
+  const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token), ...requestedScope(input) });
   if (!resolved.ok) return resolved;
   if (!canManage(resolved.access)) return { ok: false, error: 'Not allowed to archive notice board items' };
 
@@ -708,7 +709,7 @@ export async function addNoticeAttachment(input: {
   fileDataUrl?: string;
   storageProvider?: string;
 }): Promise<{ ok: true; attachmentId: string } | { ok: false; error: string }> {
-  const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
+  const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token), ...requestedScope(input) });
   if (!resolved.ok) return resolved;
   if (!canManage(resolved.access)) return { ok: false, error: 'Not allowed to manage notice board' };
 

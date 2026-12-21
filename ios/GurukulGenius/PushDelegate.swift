@@ -1,0 +1,260 @@
+import UIKit
+import WebKit
+import LocalAuthentication
+import UserNotifications
+#if canImport(FirebaseMessaging)
+import FirebaseCore
+import FirebaseMessaging
+extension PushDelegate: MessagingDelegate {}
+#endif
+
+final class PushDelegate: NSObject, UIApplicationDelegate, ObservableObject,
+                          UNUserNotificationCenterDelegate, WKNavigationDelegate, WKScriptMessageHandlerWithReply {
+    static let webRoot: URL = {
+        if let value = Bundle.main.object(forInfoDictionaryKey: "GGWebOrigin") as? String,
+           let url = URL(string: value), url.scheme == "https", url.host != nil,
+           url.user == nil, url.password == nil, url.query == nil, url.fragment == nil,
+           url.path == "" || url.path == "/" { return url }
+        #if DEBUG
+        return URL(string: "http://localhost:8080")!
+        #else
+        preconditionFailure("Configure GGWebOrigin with the HTTPS web gateway origin")
+        #endif
+    }()
+
+    @Published var loadFailed = false
+    @Published var locked = true
+    @Published var offlineSummary = ""
+    private var authenticating = false
+    private var temporary: [String:Any]?
+    private var context: LAContext?
+    private let store = OfflineJobs.shared
+    weak var browser: WKWebView?
+    private var fcmToken: String?
+    private var pendingPage: String?
+    private var pendingThread: String?
+
+    func application(_ application: UIApplication,
+                     didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        OfflineJobs.shared.start(Self.webRoot)
+        #if canImport(FirebaseMessaging)
+        guard Bundle.main.path(forResource: "GoogleService-Info", ofType: "plist") != nil else { return true }
+        FirebaseApp.configure()
+        Messaging.messaging().delegate = self
+        let center = UNUserNotificationCenter.current()
+        center.delegate = self
+        center.requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
+            if granted { DispatchQueue.main.async { application.registerForRemoteNotifications() } }
+        }
+        #endif
+        return true
+    }
+
+    #if canImport(FirebaseMessaging)
+    func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken token: Data) {
+        Messaging.messaging().apnsToken = token
+        Messaging.messaging().token { [weak self] value, _ in
+            DispatchQueue.main.async { self?.fcmToken = value; self?.sync() }
+        }
+    }
+
+    func messaging(_ messaging: Messaging, didReceiveRegistrationToken token: String?) {
+        DispatchQueue.main.async { self.fcmToken = token; self.sync() }
+    }
+    #endif
+
+    func attach(_ view: WKWebView) {
+        browser = view
+        view.navigationDelegate = self
+        DispatchQueue.main.async { self.unlock() }
+    }
+
+    func lock() {
+        context?.invalidate()
+        authenticating = false
+        context = nil
+        locked = true
+        if temporary != nil {
+            temporary = nil
+            try? clearSession()
+            browser?.loadHTMLString("", baseURL: nil)
+        }
+    }
+
+    func unlock() {
+        guard locked, !authenticating, browser != nil else { return }
+        let check = LAContext()
+        guard check.canEvaluatePolicy(.deviceOwnerAuthentication, error: nil) else {
+            try? clearSession()
+            locked = false
+            retry()
+            return
+        }
+        if (try? store.read("session")) == nil {
+            locked = false
+            retry()
+            return
+        }
+        authenticating = true
+        context = check
+        check.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Unlock Gurukul Genius") { success, _ in
+            DispatchQueue.main.async {
+                guard self.context === check else { return }
+                self.authenticating = false
+                guard success else { return }
+                self.locked = false
+                if self.pendingPage != nil { self.openPendingPage() }
+                else if self.browser?.url == nil || self.loadFailed { self.retry() }
+                else { self.browser?.evaluateJavaScript("window.dispatchEvent(new Event('gg:unlocked'))") }
+            }
+        }
+    }
+
+    private func clearSession() throws {
+        temporary = nil
+        try store.save("session",nil)
+        _ = try store.command(["op":"clear"],Self.webRoot)
+    }
+
+    func signOut() {
+        do { try clearSession(); retry() } catch { locked = true }
+    }
+
+    func offline() {
+        guard !locked else { return }
+        offlineSummary = ""
+        if (try? store.read("session")) != nil {
+            let now = Date().timeIntervalSince1970 * 1000
+            let count = ["attendance","homework","message"].filter { kind in
+                guard let item = try? store.read(kind) else { return false }
+                return (item["expires"] as? Double ?? 0) > now
+            }.count
+            offlineSummary = "Waiting for upload: " + String(count)
+            if let summary = try? store.read("calendar"), (summary["expires"] as? Double ?? 0) > now {
+                offlineSummary += "\nCached calendar events: " + String(summary["count"] as? Int ?? 0)
+            }
+        }
+        loadFailed = true
+    }
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage,
+                               replyHandler: @escaping @MainActor @Sendable (Any?, String?) -> Void) {
+        guard !locked, message.frameInfo.isMainFrame, let url = message.frameInfo.request.url,
+              url.scheme == Self.webRoot.scheme, url.host == Self.webRoot.host, url.port == Self.webRoot.port,
+              let text = message.body as? String, text.utf8.count < 16384,
+              var input = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String:Any] else {
+            replyHandler(nil,"Session locked")
+            return
+        }
+        do {
+            var result = [String:Any]()
+            switch input["op"] as? String {
+            case "save":
+                input["root"] = Self.webRoot.absoluteString
+                if let old = input.removeValue(forKey: "previous") as? String {
+                    for kind in ["attendance","homework","message"] {
+                        guard var job = try? store.read(kind), var body = job["body"] as? [String:Any],
+                              body["token"] as? String == old else { continue }
+                        body["token"] = input["token"]
+                        job["body"] = body
+                        _ = try? store.command(job,Self.webRoot)
+                    }
+                }
+                let persist = input["persist"] as? Bool == true &&
+                    LAContext().canEvaluatePolicy(.deviceOwnerAuthentication, error: nil)
+                try store.save("session",persist ? input : nil)
+                temporary = persist ? nil : input
+            case "read", "renew":
+                if let record = try temporary ?? store.read("session"),
+                   record["root"] as? String == Self.webRoot.absoluteString,
+                   let session = input["session"] as? String, session == record["session"] as? String {
+                    let field = input["op"] as? String == "read" ? "token" : "refreshToken"
+                    result[field] = record[field]
+                }
+            case "end": try clearSession()
+            case "offline": offline()
+            case "calendar": if temporary == nil { try store.save("calendar",input) }
+            default: break
+            }
+            replyHandler(String(decoding: try JSONSerialization.data(withJSONObject: result), as: UTF8.self),nil)
+        } catch { replyHandler(nil,"Secure session unavailable") }
+    }
+
+    func retry() {
+        loadFailed = false
+        browser?.load(URLRequest(url: Self.webRoot))
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
+                 decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        guard navigationAction.targetFrame?.isMainFrame == true, let url = navigationAction.request.url else {
+            decisionHandler(.allow)
+            return
+        }
+        let root = Self.webRoot
+        let sameOrigin = url.scheme == root.scheme && url.host == root.host && url.port == root.port
+        decisionHandler(sameOrigin || url.absoluteString == "about:blank" ? .allow : .cancel)
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!,
+                 withError error: Error) {
+        if (error as NSError).code != NSURLErrorCancelled { offline() }
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        if (error as NSError).code != NSURLErrorCancelled { offline() }
+    }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { loadFailed = true }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { sync() }
+
+    private func sync() {
+        guard let browser, let page = browser.url, page.scheme == Self.webRoot.scheme,
+              page.host == Self.webRoot.host, page.port == Self.webRoot.port else { return }
+        let arguments = ["token": fcmToken ?? "", "thread": pendingThread ?? "",
+                         "origin": Self.webRoot.absoluteString]
+        browser.callAsyncJavaScript("""
+            if (location.origin !== new URL(origin).origin ||
+                new URL(window.GG_CONFIG.API_ROOT).origin !== location.origin) return false;
+            if (token) {
+              window.GGNative = {getPushToken: () => token, platform:'IOS'};
+              window.dispatchEvent(new Event('gg:nativeContext'));
+            }
+            if (thread && window.GGShell) {
+              const tap = JSON.stringify({threadId:thread,openedAt:Date.now()});
+              const bridge = window.GGNative || (window.GGNative = {platform:'IOS'});
+              bridge.getPendingNotificationOpen = () => tap;
+              bridge.clearPendingNotificationOpen = () => { delete bridge.getPendingNotificationOpen; };
+              window.dispatchEvent(new Event('gg:nativeNotificationOpen'));
+            }
+            return true;
+            """, arguments: arguments, in: nil, in: .page) { [weak self] result in
+                if case .success(let value) = result, value as? Bool == true,
+                   self?.pendingThread == arguments["thread"] { self?.pendingThread = nil }
+            }
+    }
+
+    private func openPendingPage() {
+        guard !locked, let browser, let page = pendingPage,
+              let url = URL(string: page, relativeTo: Self.webRoot) else { return }
+        pendingPage = nil
+        browser.load(URLRequest(url: url))
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                didReceive response: UNNotificationResponse,
+                                withCompletionHandler done: @escaping () -> Void) {
+        let info = response.notification.request.content.userInfo
+        let link = info["deep_link"] as? String ?? ""
+        let thread = info["threadId"] as? String
+        DispatchQueue.main.async {
+            let valid = ["transport.html","notice_board.html","circulars_feed.html","homework_parent.html"].contains(link)
+                || link.range(of: #"^homework_detail\.html\?id=[0-9a-fA-F-]{36}$"#, options: .regularExpression) != nil
+            self.pendingPage = valid ? link : "notifications_communication.html"
+            self.pendingThread = thread
+            self.openPendingPage()
+            done()
+        }
+    }
+}

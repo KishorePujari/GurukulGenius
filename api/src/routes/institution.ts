@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { initialSetupSchema } from '../services/institution-setup.js';
 import { z } from 'zod';
 import { sendBadRequest, sendZodValidationError } from '../utils/http-errors.js';
 import { statusFromAccessError } from './_status.js';
@@ -54,6 +55,7 @@ institutionRouter.get('/institutions', async (req, res) => {
 });
 
 const institutionUpsertSchema = z.object({
+  initialSetup: initialSetupSchema.optional(),
   token: z.string().min(10),
   institutionId: z.string().uuid().optional(),
   code: z.string().min(2).max(40),

@@ -1,0 +1,29 @@
+.people-import {
+  width:min(58rem,96vw); max-height:92dvh; padding:clamp(1rem,3vw,1.75rem);
+  color:var(--text); background:var(--bg-b); border:1px solid var(--line);
+  border-radius:1.1rem; overflow:auto; overflow-wrap:anywhere;
+}
+.people-import::backdrop { background:rgba(12,30,55,.55) }
+.people-import [hidden] {display:none!important}
+.people-import h2, .people-import p {margin:0 0 .8rem}
+.people-import .batch-line {display:flex;align-items:center;gap:.75rem;flex-wrap:wrap;margin-bottom:1rem}
+.people-import .batch-line h2 {margin:0;flex:1 1 13rem}
+.people-import .batch-line label {display:grid;gap:.4rem;flex:1 1 16rem;min-width:0}
+.people-import .batch-line input, .people-import select {width:100%;min-width:0;min-height:44px;border-radius:.65rem;background:var(--surface);color:var(--text);border:1px solid var(--line);padding:.55rem}
+.people-import .pill {min-height:44px}
+.people-import .batch-primary {color:white;background:#1356ba}
+.people-import .batch-list {overflow:auto;max-height:36dvh;border:1px solid var(--line);border-radius:.8rem;margin-bottom:1rem}
+.people-import table {width:100%;border-collapse:collapse;text-align:left}
+.people-import td, .people-import th {padding:.6rem;border-bottom:1px solid var(--line);min-width:5rem;white-space:normal}
+.people-import th {position:sticky;top:0;background:var(--bg-b)}
+.people-import .batch-error {border-inline-start:4px solid #cc6325}
+.people-import [role=status] {font-weight:600}
+.people-import details {margin-top:1rem}
+.people-import summary {cursor:pointer}
+@media(max-width:620px) {
+  .people-import thead {position:absolute;clip-path:inset(100%);width:1px;height:1px;overflow:hidden}
+  .people-import tr {display:grid;padding:.5rem;border-bottom:1px solid var(--line)}
+  .people-import td {display:block;padding:.2rem;border:none}
+  .people-import td::before {content:attr(data-label) ": ";font-weight:600}
+  .people-import .batch-primary {width:100%}
+}

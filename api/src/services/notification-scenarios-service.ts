@@ -39,7 +39,7 @@ async function resolveRunAccess(input: {
   if (!token) return { ok: false, error: 'Token is required' };
 
   const [access, ctx] = await Promise.all([
-    resolveTenantAccessFromToken({ token }),
+    resolveTenantAccessFromToken({ token, targetInstitutionId: input.institutionId }),
     getAuthContext({ token })
   ]);
 
@@ -47,8 +47,7 @@ async function resolveRunAccess(input: {
   if (!ctx.ok || !ctx.activeProfile) return { ok: false, error: ctx.ok ? 'No active profile found' : ctx.error };
   const canManage = hasAnyPermission(access.access.permissions || [], [
     'notifications.manage',
-    'communication.reminder.manage',
-    'access_control.manage'
+    'communication.reminder.manage'
   ]);
   if (!canManage) return { ok: false, error: 'Not allowed to run communication scenarios' };
 
@@ -313,7 +312,7 @@ async function runAttendanceTeacherReminderScenario(input: { institutionId: stri
      LEFT JOIN staff_contacts sc
        ON sc.staff_id = st.id
      LEFT JOIN auth_accounts aa
-       ON aa.mobile = sc.mobile_primary
+       ON (aa.mobile = sc.mobile_primary OR sc.mobile_lookup = contact_index(aa.mobile))
      LEFT JOIN auth_profiles ap
        ON ap.account_id = aa.id
       AND ap.institution_id = $1::uuid
@@ -391,11 +390,15 @@ async function runAttendanceParentAbsentAlertScenario(input: { institutionId: st
        ON sp.student_id = s.id
       AND COALESCE(sp.mobile_number, '') <> ''
      JOIN auth_accounts aa
-       ON aa.mobile = sp.mobile_number
+       ON (aa.mobile = sp.mobile_number OR sp.mobile_lookup = contact_index(aa.mobile))
      JOIN auth_profiles ap
        ON ap.account_id = aa.id
       AND ap.institution_id = ses.institution_id
-      AND ap.role_code = 'PARENT'
+      AND ap.profile_type = 'PARENT'
+      AND (ap.campus_id IS NULL OR ap.campus_id=s.campus_id)
+      AND s.institution_id=ses.institution_id AND aa.is_active AND NOT aa.is_locked
+      AND EXISTS (SELECT FROM auth_profile_roles pr JOIN roles r ON r.id=pr.role_id
+        WHERE pr.profile_id=ap.id AND pr.is_active AND r.is_active AND r.role_code='PARENT')
       AND ap.is_active = TRUE
      WHERE ses.institution_id = $1::uuid
        AND ses.attendance_date = CURRENT_DATE

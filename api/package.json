@@ -6,6 +6,8 @@
   "scripts": {
     "dev": "tsx src/server.ts",
     "notifications:worker": "tsx scripts/notifications-queue-worker.ts",
+    "billing:run": "tsx scripts/billing-worker.ts",
+    "billing:worker": "tsx scripts/billing-worker.ts --watch",
     "seed:dev-role-users": "tsx scripts/seed-dev-role-users.ts",
     "seed:dev:reset": "tsx scripts/seed-dev-reset.ts",
     "seed:demo:refresh": "tsx scripts/seed-demo-refresh.ts",
@@ -15,12 +17,15 @@
     "migrate:student-photos-uuid": "tsx scripts/migrate-student-photos-to-uuid.ts",
     "check:capability-onboarding": "node scripts/check-capability-onboarding.mjs",
     "lint": "echo 'lint setup pending'",
-    "test": "echo 'test setup pending'"
+    "test": "node --import tsx --test tests/*.test.ts"
   },
   "dependencies": {
     "cors": "^2.8.5",
     "dotenv": "^16.4.5",
+    "exceljs": "^4.4.0",
     "express": "^4.19.2",
+    "fflate": "^0.8.2",
+    "firebase-admin": "^13.10.0",
     "helmet": "^8.0.0",
     "pg": "^8.13.1",
     "zod": "^3.23.8"

@@ -11,7 +11,7 @@ const upsertSchema = z.object({
   institutionId: z.string().uuid().optional(),
   profileId: z.string().uuid(),
   preferences: z.array(z.object({
-    channelType: z.enum(['IN_APP', 'PUSH', 'SMS', 'EMAIL', 'WHATSAPP', 'IVR']),
+    channelType: z.enum(['IN_APP', 'PUSH', 'SMS', 'EMAIL', 'IVR']),
     notificationCode: z.string().max(80).optional(),
     isOptedIn: z.boolean(),
     preferredOrder: z.coerce.number().int().min(1).max(200).optional(),

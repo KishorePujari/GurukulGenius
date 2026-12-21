@@ -1,0 +1,158 @@
+import { db } from '../db.js';
+import { SetupConflict } from './onboarding.js';
+import type { Client } from './people-import.js';
+import type { TenantAccessProfile } from '../services/tenant-access-service.js';
+import type { Schedule,Absence } from '../services/schedule-rules.js';
+
+export type Scope={institutionId:string;campusId:string;yearId:string};
+const keys=(s:Scope)=>[s.institutionId,s.campusId,s.yearId];
+
+export async function schools(actor:TenantAccessProfile) {
+  return (await db.query(`SELECT id,name,code FROM institutions WHERE (id=$1 OR $2) AND is_active
+    AND launch_state NOT IN ('SUSPENDED','ARCHIVED') ORDER BY name`,[actor.tenantId,actor.isCompanyRole])).rows;
+}
+
+export async function wards(id:string,actor:TenantAccessProfile,client:Client=db):Promise<Array<{
+  studentId:string;fullName:string;campusId:string;
+}>> {
+  return (await familyWards(id,actor,client)).map(({studentId,fullName,campusId})=>({studentId,fullName,campusId}));
+}
+
+export async function familyWards(id:string,actor:TenantAccessProfile,client:Client=db):Promise<Array<{
+  studentId:string;fullName:string;campusId:string;admissionNumber:string;
+}>> {
+  if (actor.tenantId!==id || !['PARENT','STUDENT'].includes(actor.roleCode)) return [];
+  return (await client.query(`SELECT st.id AS "studentId",st.full_name AS "fullName",st.campus_id AS "campusId",
+      coalesce(st.admission_number,'-') AS "admissionNumber"
+    FROM students st JOIN auth_accounts a ON a.id=$2
+    JOIN campuses c ON c.institution_id=st.institution_id AND c.id=st.campus_id AND c.is_active
+    WHERE st.institution_id=$1 AND st.is_active AND NOT st.soft_deleted AND a.is_active AND NOT a.is_locked
+      AND ($4::uuid IS NULL OR st.campus_id=$4) AND (
+      ($3='STUDENT' AND st.student_mobile=a.mobile) OR ($3='PARENT' AND EXISTS (
+        SELECT FROM student_parents p WHERE p.student_id=st.id AND
+          (p.mobile_number=a.mobile OR p.mobile_lookup=contact_index(a.mobile)))))
+    ORDER BY st.full_name,st.id`,[id,actor.accountId,actor.roleCode,actor.campusId])).rows;
+}
+
+export async function options(id:string,actor:TenantAccessProfile,student?:string,client:Client=db) {
+  const family=['STUDENT','PARENT'].includes(actor.roleCode);
+  const restricted=actor.roleCode==='CAMPUS_ADMIN' && !actor.isCompanyRole;
+  const campuses=(await client.query(`SELECT c.id,c.name FROM campuses c JOIN institutions i ON i.id=c.institution_id
+    WHERE i.id=$1 AND i.is_active AND i.launch_state NOT IN ('SUSPENDED','ARCHIVED') AND c.is_active AND (
+      (NOT $2 AND c.id=ANY($3::uuid[]) AND (NOT $4 OR c.id=$5 OR EXISTS (
+        SELECT FROM auth_profile_campuses m WHERE m.profile_id=$6 AND m.campus_id=c.id AND m.is_active)))
+      OR ($2 AND EXISTS(SELECT FROM students st JOIN auth_accounts a ON a.id=$7
+        WHERE st.institution_id=i.id AND st.campus_id=c.id AND st.is_active AND NOT st.soft_deleted
+        AND ($8::uuid IS NULL OR st.id=$8) AND (
+          ($9='STUDENT' AND st.student_mobile=a.mobile) OR ($9='PARENT' AND EXISTS(
+            SELECT FROM student_parents p WHERE p.student_id=st.id AND
+              (p.mobile_number=a.mobile OR p.mobile_lookup=contact_index(a.mobile)))))))
+    ) ORDER BY c.name`,[id,family,actor.allowedCampusIds,restricted,actor.campusId,actor.profileId,actor.accountId,student,actor.roleCode])).rows;
+  const years=(await client.query(`SELECT id,display_name AS name,start_date::text AS start,end_date::text AS end,is_current AS current
+    FROM institution_academic_years WHERE institution_id=$1 AND is_active ORDER BY is_current DESC,start_date DESC`,[id])).rows;
+  return {campuses,years};
+}
+
+export async function publishedCalendar(c:Client,s:Scope,since:number) {
+  const result=await c.query(`SELECT a.published_version AS version,
+      CASE WHEN a.published_version<>$4 THEN a.published->'events' END AS events,
+      CASE WHEN a.published_version<>$4 THEN a.published->'days' END AS days,
+      r.snapshot->'events' AS previous
+    FROM academic_schedules a LEFT JOIN academic_schedule_revisions r
+      ON r.institution_id=a.institution_id AND r.campus_id=a.campus_id
+      AND r.academic_year_id=a.academic_year_id AND r.version=$4 AND r.version<a.published_version
+    WHERE a.institution_id=$1 AND a.campus_id=$2 AND a.academic_year_id=$3 AND a.published IS NOT NULL`,
+    [...keys(s),since]);
+  return result.rows[0] as {version:number;events:Schedule['events']|null;days:number[]|null;
+    previous:Schedule['events']|null}|undefined;
+}
+
+export async function load(c:Client,s:Scope,lock=false,optional=false) {
+  const params=keys(s);
+  if (lock) await c.query('SELECT id FROM institutions WHERE id=$1 FOR UPDATE',[s.institutionId]);
+  const row=(await c.query(`SELECT y.start_date::text AS start,y.end_date::text AS end,coalesce(a.version,0) AS version,
+      a.draft,a.published,a.published_version AS "publishedVersion"
+    FROM institution_academic_years y JOIN campuses cp ON cp.institution_id=y.institution_id AND cp.id=$2 AND cp.is_active
+    LEFT JOIN academic_schedules a ON a.institution_id=y.institution_id AND a.campus_id=cp.id AND a.academic_year_id=y.id
+    WHERE y.institution_id=$1 AND y.id=$3 AND y.is_active`,params)).rows[0];
+  if (!row && !optional) throw new SetupConflict('Select an active campus and academic year.');
+  return row;
+}
+
+export async function references(c:Client,s:Scope) {
+  const sections=(await c.query(`SELECT cs.id,k.course_name||' / '||cs.section_name AS name,k.id AS course
+    FROM campus_course_offerings o JOIN campus_course_sections cs ON cs.campus_course_offering_id=o.id AND cs.campus_id=o.campus_id AND cs.is_active
+    JOIN institution_courses k ON k.id=o.course_id AND k.institution_id=o.institution_id AND k.is_active
+    WHERE o.institution_id=$1 AND o.campus_id=$2 AND o.academic_year_id=$3 AND o.is_active AND o.is_enabled ORDER BY name`,keys(s))).rows;
+  const teachers=(await c.query(`SELECT st.id,st.full_name AS name FROM staff st JOIN staff_employment e ON e.staff_id=st.id
+    WHERE st.institution_id=$1 AND st.is_active AND NOT st.soft_deleted AND e.staff_category='TEACHING'
+    AND e.employment_status IN ('ACTIVE','ON_LEAVE') AND (st.primary_campus_id=$2 OR EXISTS (
+      SELECT FROM staff_campus_assignments m WHERE m.staff_id=st.id AND m.campus_id=$2 AND m.is_active)) ORDER BY name`,
+    [s.institutionId,s.campusId])).rows;
+  const subjects=(await c.query(`SELECT sub.id,sub.subject_name AS name,m.course_id AS course
+    FROM institution_subjects sub LEFT JOIN institution_course_subject_map m ON m.institution_subject_id=sub.id AND m.institution_id=sub.institution_id AND m.is_active
+    WHERE sub.institution_id=$1 AND sub.is_active ORDER BY name`,[s.institutionId])).rows;
+  const assignments=(await c.query(`SELECT a.campus_course_section_id AS section,a.staff_id AS teacher,a.institution_subject_id AS subject
+    FROM class_section_staff_assignments a WHERE a.institution_id=$1 AND a.campus_course_section_id=ANY($2::uuid[])
+    AND a.is_active AND a.institution_subject_id IS NOT NULL`,[s.institutionId,sections.map((r:{id:string})=>r.id)])).rows;
+  return {sections,teachers,subjects,assignments} as {
+    sections:{id:string;name:string;course:string}[];teachers:{id:string;name:string}[];
+    subjects:{id:string;name:string;course:string|null}[];assignments:{section:string;teacher:string;subject:string}[]};
+}
+
+export async function availability(c:Client,s:Scope,includeOthers=true) {
+  const leave=(await c.query(`SELECT l.staff_id AS teacher,l.from_date::text AS "from",l.to_date::text AS "to",'00:00' AS start,'24:00' AS end
+    FROM staff_leave_requests l JOIN institution_academic_years y ON y.institution_id=l.institution_id AND y.id=$2
+    WHERE l.institution_id=$1 AND l.status='APPROVED' AND l.from_date<=y.end_date AND l.to_date>=y.start_date`,
+    [s.institutionId,s.yearId])).rows as Absence[];
+  const others=includeOthers?(await c.query(`SELECT a.published,y.start_date::text AS start,y.end_date::text AS end
+    FROM academic_schedules a JOIN institution_academic_years y ON y.id=a.academic_year_id AND y.institution_id=a.institution_id
+    JOIN institution_academic_years own ON own.id=$3 AND own.institution_id=a.institution_id
+    WHERE a.institution_id=$1 AND (a.campus_id<>$2 OR a.academic_year_id<>$3) AND a.published IS NOT NULL
+      AND y.is_active AND y.start_date<=own.end_date AND y.end_date>=own.start_date`,keys(s))).rows:[];
+  return {leave,others:others as {published:Schedule;start:string;end:string}[]};
+}
+
+export async function history(s:Scope,client:Client=db) {
+  return (await client.query(`SELECT a.version,a.published_at AS date,p.display_name AS author,
+      jsonb_array_length(a.snapshot->'slots') AS slots,jsonb_array_length(a.snapshot->'cover') AS substitutions
+    FROM academic_schedule_revisions a JOIN auth_profiles p ON p.id=a.published_by
+    WHERE a.institution_id=$1 AND a.campus_id=$2 AND a.academic_year_id=$3 ORDER BY version DESC LIMIT 20`,keys(s))).rows;
+}
+
+export async function persist(c:Client,s:Scope,actor:TenantAccessProfile,plan:Schedule,publish:boolean,version:number) {
+  const data=[...keys(s),version,JSON.stringify(plan),actor.profileId];
+  await c.query(`INSERT INTO academic_schedules(institution_id,campus_id,academic_year_id,version,draft,updated_by,published_version,published)
+    VALUES($1,$2,$3,$4,$5,$6,CASE WHEN $7 THEN $4::int END,CASE WHEN $7 THEN $5::jsonb END)
+    ON CONFLICT(institution_id,campus_id,academic_year_id) DO UPDATE SET version=$4,draft=$5,updated_by=$6,updated_at=now(),
+    published_version=CASE WHEN $7 THEN $4 ELSE academic_schedules.published_version END,
+    published=CASE WHEN $7 THEN $5 ELSE academic_schedules.published END`,[...data,publish]);
+  if (publish) await c.query(`INSERT INTO academic_schedule_revisions(institution_id,campus_id,academic_year_id,version,snapshot,published_by)
+    VALUES($1,$2,$3,$4,$5,$6)`,data);
+  await c.query(`INSERT INTO audit_logs(tenant_institution_id,actor_account_id,actor_profile_id,event_code,event_status,module_code,payload_json,created_at)
+    VALUES($1,$2,$3,$4,'SUCCESS','ACADEMICS',$5,now())`,[s.institutionId,actor.accountId,actor.profileId,
+    publish?'TIMETABLE_PUBLISHED':'TIMETABLE_DRAFT',JSON.stringify({campusId:s.campusId,yearId:s.yearId,version})]);
+}
+
+export async function personal(c:Client,s:Scope,actor:TenantAccessProfile,student?:string) {
+  const sections=(await c.query(`SELECT d.campus_course_section_id AS id FROM student_academic_details d
+    JOIN students st ON st.id=d.student_id AND st.institution_id=d.institution_id AND st.is_active AND NOT st.soft_deleted
+    JOIN auth_accounts a ON a.id=$4
+    WHERE d.institution_id=$1 AND d.campus_id=$2 AND d.academic_year_id=$3 AND d.is_active AND d.is_current
+    AND ($5::uuid IS NULL OR st.id=$5) AND (($6='STUDENT' AND st.student_mobile=a.mobile) OR
+      ($6='PARENT' AND EXISTS(SELECT FROM student_parents p WHERE p.student_id=st.id AND
+      (p.mobile_number=a.mobile OR p.mobile_lookup=contact_index(a.mobile)))))`,
+    [...keys(s),actor.accountId,student,actor.roleCode])).rows;
+  const staff=(await c.query(`SELECT st.id FROM staff st JOIN staff_contacts sc ON sc.staff_id=st.id
+    JOIN auth_accounts a ON a.id=$2 AND (a.mobile=sc.mobile_primary OR sc.mobile_lookup=contact_index(a.mobile))
+    WHERE st.institution_id=$1 AND st.is_active AND NOT st.soft_deleted`,[s.institutionId,actor.accountId])).rows;
+  return {sections:new Set(sections.map((r:{id:string})=>r.id)),staff:new Set(staff.map((r:{id:string})=>r.id))};
+}
+
+export async function homework(s:Scope,sections:string[],date:string,end:string,client:Client=db) {
+  return (await client.query(`SELECT id,title,section_id AS section,subject_id AS subject,
+    (due_at AT TIME ZONE 'Asia/Kolkata')::date::text AS date FROM homework
+    WHERE institution_id=$1 AND campus_id=$2 AND academic_year_id=$3 AND section_id=ANY($4::uuid[])
+    AND status='PUBLISHED' AND is_active AND (due_at AT TIME ZONE 'Asia/Kolkata')::date BETWEEN $5 AND $6 ORDER BY due_at`,
+    [...keys(s),sections,date,end])).rows;
+}

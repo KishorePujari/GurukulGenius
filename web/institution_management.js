@@ -86,6 +86,17 @@
               '</label>' +
             '</div>' +
             '<div class="context-meta">Choose the software-level boards that are enabled for this institution.</div>' +
+            '<section id="initialSetup" class="hidden">' +
+              '<label class="setup-toggle"><input type="checkbox" id="createInitialSetup" aria-controls="initialFields">Create the first campus and current academic year</label>' +
+              '<div id="initialFields" class="admin-form-grid hidden">' +
+                '<label>Campus name<input name="campusName" required minlength="2" maxlength="120" value="Main Campus"></label>' +
+                '<label>Campus code<input name="campusCode" required maxlength="40" pattern="[A-Za-z0-9][A-Za-z0-9_\\-]{1,39}" value="MAIN"></label>' +
+                '<label>Academic year code<input name="yearCode" required maxlength="20" pattern="\\S+" placeholder="2026-27"></label>' +
+                '<label>Start date<input name="startDate" required type="date"></label>' +
+                '<label>End date<input name="endDate" required type="date"></label>' +
+                '<p class="full-width context-meta">Saving creates all three records together. Assign an administrator separately under Users.</p>' +
+              '</div>' +
+            '</section>' +
           '</section>' +
           '<div class="wizard-nav">' +
             '<button id="institutionWizardPrevBtn" type="button" class="pill">Back</button>' +
@@ -185,6 +196,23 @@
   let institutionsViewMode = 'table';
   let preferredResponsiveMode = '';
   let canManage = false;
+  let canSetup = false;
+  const setupToggle = document.getElementById('createInitialSetup');
+  const setupFields = document.getElementById('initialFields');
+  setupToggle.addEventListener('change', () => {
+    setupFields.classList.toggle('hidden', !setupToggle.checked);
+  });
+
+  function setupSummary(row) {
+    const checks = row.setupChecks;
+    if (!checks) return '';
+    const missing = [];
+    if (!checks.campus) missing.push('active campus');
+    if (!checks.academicYear) missing.push('current academic year');
+    if (!checks.admin) missing.push('active administrator');
+    return '<small class="setup-summary">' + (missing.length
+      ? 'Missing: ' + missing.join(', ') : 'Campus, year and admin configured') + '</small>';
+  }
   let wizardStep = 1;
   const readOnlyReason = 'View-only access. You can view institutions but cannot add or modify.';
   const TENANT_CODE_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{1,39}$/;
@@ -366,6 +394,7 @@
           `<div class="responsive-card-head"><h4>${escapeHtml(row.name || '-')}</h4><span class="pill">${row.isActive ? 'Active' : 'Inactive'}</span></div>` +
           '<div class="responsive-card-meta">' +
             `<span>Tenant: ${escapeHtml(row.code || '-')}</span>` +
+            setupSummary(row) +
             `<span>Title: ${escapeHtml(row.title || '-')}</span>` +
             `<span>Timezone: ${escapeHtml(row.timezone || '-')}</span>` +
             `<span>Currency: ${escapeHtml(row.currencyCode || 'INR')}</span>` +
@@ -385,6 +414,10 @@
   function openModal(row) {
     if (window.GGShell.denyIfReadOnly(!canManage, (msg) => setPageStatus(msg, true), readOnlyReason)) return;
     const isEdit = Boolean(row && row.institutionId);
+    document.getElementById('initialSetup').classList.toggle('hidden', isEdit || !canSetup);
+    setupToggle.checked = false;
+    setupFields.classList.add('hidden');
+    setupFields.querySelectorAll('input').forEach(field => { field.value = field.defaultValue; });
     modalTitle.textContent = isEdit ? 'Edit Institution' : 'Add Institution';
     institutionIdInput.value = isEdit ? String(row.institutionId) : '';
     codeInput.value = isEdit ? String(row.code || '') : '';
@@ -651,12 +684,12 @@
         : `<button type="button" ${disabledAttrs}>Edit</button>
            <button type="button" ${disabledAttrs}>${row.isActive ? 'Deactivate' : 'Activate'}</button>`;
       tr.innerHTML = `
-        <td>${row.code}</td>
-        <td>${row.name}</td>
-        <td>${row.title || '-'}</td>
-        <td>${row.shortTitle || '-'}</td>
-        <td>${row.timezone}</td>
-        <td>${row.currencyCode || 'INR'}</td>
+        <td>${escapeHtml(row.code)}</td>
+        <td>${escapeHtml(row.name)}${setupSummary(row)}</td>
+        <td>${escapeHtml(row.title || '-')}</td>
+        <td>${escapeHtml(row.shortTitle || '-')}</td>
+        <td>${escapeHtml(row.timezone)}</td>
+        <td>${escapeHtml(row.currencyCode || 'INR')}</td>
         <td>${row.isActive ? 'true' : 'false'}</td>
         <td>${actionBtn}</td>
       `;
@@ -720,6 +753,7 @@
     }
 
     canManage = Boolean(out.canManage);
+    canSetup = Boolean(out.canCreateInitialSetup);
     if (!canManage) {
       window.location.href = NO_ACCESS_REDIRECT;
       return;
@@ -826,16 +860,35 @@
       enabledBoardIds: selectedEnabledBoardIds()
     };
 
+    if (!payload.institutionId && canSetup && setupToggle.checked) {
+      const fields = Array.from(setupFields.querySelectorAll('input'));
+      const invalid = fields.find(field => !field.checkValidity() || !field.value.trim());
+      const setup = Object.fromEntries(fields.map(field => [field.name, field.value.trim()]));
+      if (invalid || setup.startDate >= setup.endDate) {
+        setWizardStep(3);
+        (invalid || fields.find(field => field.name === 'endDate')).focus();
+        return setModalStatus(invalid ? invalid.validationMessage || 'Complete all setup fields.' : 'End date must be after start date.', true);
+      }
+      payload.initialSetup = setup;
+    }
     setModalStatus('Saving institution...');
-    const out = await window.GGShell.postJson(window.GGShell.api('/institution/institutions/upsert'), payload);
+    saveBtn.disabled = true;
+    let out;
+    try {
+      out = await window.GGShell.postJson(window.GGShell.api('/institution/institutions/upsert'), payload);
+    } catch {
+      return setModalStatus('Could not confirm the save. Refresh the institution list before retrying.', true);
+    } finally {
+      saveBtn.disabled = false;
+    }
     if (!out.ok) {
       applyModalApiErrors(out);
       return setModalStatus(out.error || 'Failed to save institution', true);
     }
 
     closeModal();
-    setPageStatus('Institution saved.');
     await loadInstitutions();
+    if (payload.initialSetup) setPageStatus('Institution, campus and academic year created. Next, assign an administrator under Users.');
   }
 
   async function toggleInstitution(institutionId, isActive) {

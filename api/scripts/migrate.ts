@@ -32,6 +32,7 @@ async function run() {
         await client.query("commit");
         console.log(`Applied migration ${file}`);
       } catch (error) {
+        console.error(`Failed migration: ${file}`);
         await client.query("rollback");
         throw error;
       }

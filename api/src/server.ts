@@ -25,6 +25,16 @@ import { templatesRouter } from './routes/templates.js';
 import { recipientPreferencesRouter } from './routes/recipient-preferences.js';
 import { circularsRouter } from './routes/circulars.js';
 import { noticesRouter } from './routes/notices.js';
+import { timetableRouter } from './routes/timetable.js';
+import { examsRouter } from './routes/exams.js';
+import { enrollmentRouter } from './routes/enrollment.js';
+import { libraryRouter } from './routes/library.js';
+import { licenses } from './routes/licenses.js';
+import { invitations } from './routes/invitations.js';
+import { peopleImport } from './routes/people-import.js';
+import { createGateway } from './routes/gateway.js';
+import { routingRouter } from './routes/routing.js';
+import { onboardingRouter } from './routes/institution-onboarding.js';
 
 const app = express();
 app.use(
@@ -35,6 +45,16 @@ app.use(
 );
 app.use(cors({ origin: env.CORS_ORIGIN }));
 app.use(express.json({ limit: '12mb' }));
+app.use(createGateway());
+app.use('/v1/people-import',peopleImport);
+app.use('/v1/invitations', invitations);
+app.use('/v1/licenses', licenses);
+app.use('/v1/timetable',timetableRouter);
+app.use('/v1/exams',examsRouter);
+app.use('/v1/enrollment',enrollmentRouter);
+app.use('/v1/library',libraryRouter);
+app.use('/v1/routing', routingRouter);
+app.use('/v1/onboarding', onboardingRouter);
 
 const uploadsDir = path.resolve(process.cwd(), 'uploads');
 app.use('/uploads', express.static(uploadsDir));

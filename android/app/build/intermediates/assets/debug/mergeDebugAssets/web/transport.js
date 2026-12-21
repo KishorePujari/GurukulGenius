@@ -1,0 +1,288 @@
+(async function(){
+  'use strict';
+  const shell=window.GGShell;
+  const $=id=>document.getElementById(id);
+  const esc=v=>String(v??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+  const when=t=>new Date(t).toLocaleString('en-IN',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Kolkata'});
+  const btn=(action,label,main=false)=>`<button type="button" class="pill${main?' primary':''}" data-bus="${action}">${label}</button>`;
+  const input=(key,label,v='',attrs='maxlength="80"')=>`<label>${label}<input name="${key}" required value="${esc(v)}" ${attrs}></label>`;
+  const opts=(rows,value)=>rows.map(r=>`<option value="${esc(r.id)}" ${r.id===value?'selected':''}>${esc(r.name)}</option>`).join('');
+  const select=(key,label,rows,v,optional=false)=>`<label>${label}<select name="${key}" ${optional?'':'required'}>
+    <option value="">${optional?'None':'Choose'}</option>${opts(rows,v)}</select></label>`;
+  const choices=arr=>arr.map(name=>({id:name,name}));
+  shell.mountPage({title:'Transport',activeNav:'transport',contentHtml:`
+    <section class="schedule registry transport" id="busRoot">
+      <article class="dash-card">
+        <div class="line"><h2>Transport</h2>${btn('refresh','Refresh')}</div>
+        <div class="fields">
+          <label hidden>Institution<select id="busSchool"></select></label>
+          <label hidden>Campus<select id="busCampus"></select></label>
+          <label hidden>View<select id="busView">${opts(choices(['Routes','Vehicles','History']))}</select></label>
+        </div>
+        <div id="busTools" class="line"></div>
+        <div id="busSharing" class="watch" role="status"></div>
+        <div id="busMessage" role="status" class="status"></div>
+      </article>
+      <div id="busRows" class="fleet"></div>
+      <dialog id="enrollDialog" aria-labelledby="busHeading">
+        <form id="busForm">
+          <h3 id="busHeading"></h3><div id="busFields"></div>
+          <div id="busError" class="status error" role="alert"></div>
+          <div class="line">${btn('close','Close')}<button id="busCommit" class="pill primary"></button></div>
+        </form>
+      </dialog>
+    </section>`});
+  const school=$('busSchool'),campus=$('busCampus'),view=$('busView'),tools=$('busTools'),rows=$('busRows');
+  const dialog=$('enrollDialog'),form=$('busForm'),fields=$('busFields'),message=$('busMessage'),sharing=$('busSharing');
+  let data,items=[],page=1,commit,busy=false,pending=false,session=null;
+  const scope=()=>({institutionId:school.value||undefined,campusId:campus.value||undefined,studentId:shell.getActiveWard()?.studentId||undefined});
+  async function api(op,extra={}) {
+    const res=await fetch(shell.api('/transport/'+op),{method:'POST',headers:{
+      Authorization:'Bearer '+shell.getSessionToken(),'Content-Type':'application/json'
+    },body:JSON.stringify({...scope(),...extra})});
+    const out=await res.json();
+    if (!out.ok) throw new Error(out.error||'Unable to load transport.');
+    return out;
+  }
+  async function run(fn) {
+    if (busy) return;
+    busy=true;
+    const nodes=[school,campus,view,rows,tools,form];
+    nodes.forEach(n=>n.inert=true);
+    message.textContent=$('busError').textContent='';
+    try {await fn();}
+    catch(e){(dialog.open?$('busError'):message).textContent=e.message;}
+    finally {
+      nodes.forEach(n=>n.inert=false);busy=false;
+      if (pending) {pending=false;await run(options);}
+    }
+  }
+  function modal(title,html,label,fn) {
+    $('busHeading').textContent=title;
+    fields.innerHTML=html;
+    $('busCommit').hidden=!fn;$('busCommit').textContent=label||'';
+    commit=fn;
+    if (!dialog.open) dialog.showModal();
+    dialog.scrollTop=0;
+  }
+  form.onsubmit=e=>{
+    e.preventDefault();
+    if (commit) run(()=>commit(Object.fromEntries(new FormData(form))));
+  };
+  dialog.oncancel=e=>{if (busy)e.preventDefault();};
+  dialog.onclose=()=>{fields.replaceChildren();commit=null;};
+  const key=r=>({route:r.id,trip:r.trip});
+  async function save(op,v) {
+    await api(op,v);
+    dialog.close();
+    await load();
+    message.textContent='Saved.';
+  }
+  const docs={registration:'Registration',insurance:'Insurance',pollution:'Pollution certificate',fitness:'Fitness certificate',permit:'Permit',licence:'Driving licence'};
+  const warnings=x=>(x.warnings||[]).map(w=>`<div class="flag ${w.days<0?'expired':''}">
+    ${esc(docs[w.document])} ${w.days<0?'expired':'expires'} ${esc(w.date)} (${w.days<0?-w.days+' days ago':w.days+' days left'})</div>`).join('');
+  function vehicle(x={}) {
+    modal(x.id?'Edit vehicle':'Add vehicle','<div class="fields">'+input('registration','Vehicle registration',x.registration)+
+      input('seats','Student seats',x.seats,'type="number" min="1" max="150"')+
+      select('active','Status',choices(['Active','Inactive']),x.active===false?'Inactive':'Active')+
+      '</div><h3>Document expiry dates</h3><div class="fields">'+Object.keys(docs).filter(k=>k!=='licence')
+        .map(k=>input('doc_'+k,docs[k],x.documents?.[k],'type="date"')).join('')+'</div>','Save vehicle',
+      v=>save('vehicle',{id:x.id,registration:v.registration,seats:Number(v.seats),active:v.active==='Active',
+        documents:Object.fromEntries(Object.keys(v).filter(k=>k.startsWith('doc_')).map(k=>[k.slice(4),v[k]]))}));
+  }
+  const stop=(x={})=>'<div class="stop">'+input('stop','Stop',x.name)+input('pickup','Pickup',x.pickup,'type="time"')+
+    input('drop','Drop',x.drop,'type="time"')+btn('deleteStop','Remove')+'</div>';
+  function route(x={}) {
+    const vehicles=data.vehicles.filter(v=>v.active).map(v=>({id:v.id,name:v.registration+' / '+v.seats+' seats'}));
+    const crew=role=>data.crew.filter(p=>p.role===role);
+    if (!vehicles.length||!crew('DRIVER').length) throw new Error('Add an active vehicle and assign a Driver profile to this campus first.');
+    modal(x.id?'Edit route':'Add route','<div class="fields">'+input('name','Route name',x.name)+select('vehicle','Vehicle',vehicles,x.vehicle)+
+      select('driver','Driver',crew('DRIVER'),x.driver)+input('licence','Driving licence expiry',x.licence,'type="date"')+
+      select('attendant','Attendant',crew('ATTENDANT'),x.attendant,true)+'</div><div class="line"><h3>Stops in route order</h3>'+
+      btn('addStop','Add stop')+'</div><div id="busStops">'+(x.stops||[{}]).map(stop).join('')+'</div>','Save route',v=>{
+        const stops=[...$('busStops').children].map(el=>{
+          const [n,p,d]=el.querySelectorAll('input');return {name:n.value,pickup:p.value,drop:d.value};
+        });
+        if (!stops.length) throw new Error('Add at least one stop.');
+        return save('route',{id:x.id,name:v.name,vehicle:v.vehicle,licence:v.licence,driver:v.driver,attendant:v.attendant||undefined,stops});
+      });
+  }
+  function assign(r) {
+    modal('Assign student / '+r.name,'<div class="fields"><label>Name or admission number<input name="q" maxlength="80"></label>'+
+      btn('find','Search')+'</div>'+select('student','Student',[])+select('stop','Stop',choices(r.stops.map(x=>x.name)))+
+      select('direction','Travel',choices(['Both','Pickup','Drop']),'Both'),'Assign student',v=>save('assign',{...v,route:r.id}));
+    form.elements.q.oninput=()=>form.elements.student.replaceChildren();
+  }
+  async function roster(r,history=false) {
+    const out=await api(history?'log':'roster',history?{trip:r.id}:{route:r.id});
+    if (!history&&r.trip!==out.trip) throw new Error('Trip changed. Close and refresh.');
+    const last=x=>x.events?.at(-1)?.mark;
+    const count=out.rows.filter(x=>last(x)==='Boarded').length;
+    modal(r.name+' / '+(history?'Trip log':'Passengers'),
+      (history||r.trip?'<p>'+count+' aboard / '+out.rows.length+' assigned</p>':'')+
+      (out.rows.map((x,i)=>{
+        const actions=history?'':!r.trip?btn('remove','Remove'):!last(x)?
+          btn('Boarded','Board',true)+btn('Absent','Absent'):last(x)==='Boarded'?btn('Alighted','Confirm drop-off',true):'';
+        return `<div class="rider" data-rider="${i}"><strong>${esc(x.name||'Inactive student')}</strong>
+          <small>${esc([x.code,x.stop,x.direction].filter(Boolean).join(' / '))}</small>
+          ${(x.events||[]).map(e=>'<small>'+esc(e.mark)+' / '+when(e.recorded)+'</small>').join('')}
+          <div class="line">${actions}</div></div>`;
+      }).join('')||'No students assigned.'));
+    fields.querySelectorAll('[data-rider] button').forEach(b=>b.onclick=()=>run(async()=>{
+      const x=out.rows[Number(b.closest('[data-rider]').dataset.rider)];
+      const mark=b.dataset.bus;
+      modal(mark==='remove'?'Remove assignment?':'Confirm '+mark,esc(x.name)+' / '+esc(x.stop),'Confirm',async()=>{
+        await api(mark==='remove'?'remove':'mark',{...key(r),student:x.id,mark});
+        await roster(r);
+      });
+    }));
+  }
+  function stopSharing(reason='') {
+    if (session) navigator.geolocation.clearWatch(session.id);
+    session=null;
+    sharing.textContent=reason;
+  }
+  function share(r) {
+    if (!navigator.geolocation) throw new Error('Location requires HTTPS or localhost and device permission.');
+    stopSharing();
+    const current={...key(r),...scope(),id:0,last:0};
+    session=current;
+    const show=text=>{sharing.innerHTML=esc(r.name+' / '+text)+' '+btn('stopSharing','Stop sharing');};
+    show('Waiting for location');
+    current.id=navigator.geolocation.watchPosition(async fix=>{
+      if (session!==current||Date.now()-current.last<15000||current.sending) return;
+      current.sending=true;
+      const {latitude:lat,longitude:lng,accuracy}=fix.coords;
+      try {
+        await api('position',{...current,lat,lng,accuracy});
+        current.last=Date.now();
+        if (session===current) show('Last shared '+when(current.last));
+      } catch(e) {if(session===current)stopSharing(e.message);}
+      finally {current.sending=false;}
+    },()=>{if(session===current)stopSharing('Location unavailable. Sharing stopped.');},
+    {enableHighAccuracy:true,maximumAge:0,timeout:30000});
+    dialog.close();
+  }
+  window.addEventListener('pagehide',()=>stopSharing());
+  document.addEventListener('visibilitychange',()=>{if(document.hidden&&session)stopSharing('Sharing paused. Start sharing again to resume.');});
+
+  function locationLine(r) {
+    if (!r.position||!r.located) return '';
+    const {lat,lng,accuracy}=r.position;
+    const old=Date.now()-Date.parse(r.located)>90000;
+    return '<p>'+(old?'Last known location (stale)':'Location updated')+' / '+when(r.located)+
+      ' / within '+Math.round(accuracy)+' m</p><a target="_blank" rel="noreferrer" href="https://www.google.com/maps?q='+
+      Number(lat)+','+Number(lng)+'">Open in Google Maps</a>';
+  }
+  function card(r,i) {
+    const {manage,operate}=data.rights;
+    let title=r.name||r.registration,tag=r.registration,body='',actions='';
+    if(view.value==='Vehicles'){
+      tag=r.active?'Active':'Inactive';
+      body='<p>'+r.seats+' student seats</p>'+warnings(r);
+      actions=btn('vehicle','Edit vehicle');
+    }else if(view.value==='History'){
+      body='<p>'+esc(r.direction)+' / '+r.count+' passengers</p>'+when(r.started)+' to '+when(r.ended);
+      actions=btn('log','Trip log');
+    }else{
+      body='<p>'+(r.trip?esc(r.direction)+' started '+when(r.started)+(r.delay?' / '+r.delay+' min late':''):'No active trip')+'</p>';
+      if(r.driverName)body+='<p>'+esc([r.driverName,r.attendantName].filter(Boolean).join(' / '))+'</p>';
+      body+=warnings(r)+(r.stops||[]).map(s=>'<div class="rider"><strong>'+esc(s.name)+'</strong><small>'+
+        [r.usage!=='Drop'?'Pickup '+esc(s.pickup):'',r.usage!=='Pickup'?'Drop '+esc(s.drop):''].filter(Boolean).join(' / ')+'</small></div>').join('');
+      body+=(r.events||[]).map(e=>'<p>'+esc(e.mark)+' / '+when(e.recorded)+'</p>').join('')+locationLine(r);
+      if(manage||operate){
+        if(r.trip)actions=btn('roster','Passengers',true)+btn('delay','Set delay')+
+          (operate?btn('share','Share location'):'')+btn('finish','Finish trip');
+        else actions=btn('start','Start trip',true)+(manage?btn('roster','Passengers')+btn('assign','Assign student')+
+          btn('route','Edit route')+btn('retire','Retire route'):'');
+      }
+    }
+    return '<article class="dash-card" data-index="'+i+'"><div class="route-head"><h3>'+esc(title)+'</h3><strong>'+
+      esc(tag)+'</strong></div>'+body+'<div class="line">'+actions+'</div></article>';
+  }
+  async function load(){
+    if(!campus.value)throw new Error('No accessible campus. Check your profile or student selection.');
+    const current=await api('list');
+    if(pending)return;
+    data=current;
+    if(session&&!data.items.some(x=>x.trip===session.trip))stopSharing();
+    const manage=data.rights.manage;
+    view.parentElement.hidden=!manage;
+    if(!manage)view.value='Routes';
+    let buttons='';
+    if(view.value==='History'){
+      const result=await api('history',{page});
+      items=result.items;
+      buttons=(page>1?btn('prev','Previous'):'')+' Page '+page+(result.more?btn('next','Next'):'');
+    }else{
+      const vehicles=view.value==='Vehicles';
+      items=vehicles?data.vehicles:data.items;
+      if(manage)buttons=vehicles?btn('vehicle','Add vehicle',true):btn('route','Add route',true);
+    }
+    if(pending)return;
+    tools.innerHTML=buttons;
+    rows.innerHTML=items.map(card).join('')||'<p>No '+(view.value==='History'?'completed trips':view.value.toLowerCase())+' found.</p>';
+  }
+  function reset(){
+    rows.replaceChildren();tools.replaceChildren();page=1;
+  }
+  function populate(el,list,id){
+    el.innerHTML=opts(list,id);
+    el.parentElement.hidden=list.length<=1;
+  }
+  async function campuses(){
+    stopSharing();reset();view.value='Routes';campus.replaceChildren();
+    if(!school.value)throw new Error('No accessible institution.');
+    populate(campus,(await api('options')).campuses,shell.getActiveProfile()?.campusId);
+    await load();
+  }
+  async function options(){
+    populate(school,(await api('schools')).schools,shell.getActiveProfile()?.tenantId);
+    await campuses();
+  }
+  async function act(op,r,b){
+    switch(op){
+      case 'close':return dialog.close();
+      case 'refresh':return campus.value?load():options();
+      case 'prev':case 'next':page+=op==='prev'?-1:1;return load();
+      case 'vehicle':return vehicle(r);
+      case 'route':return route(r);
+      case 'assign':return assign(r);
+      case 'roster':case 'log':return roster(r,op==='log');
+      case 'deleteStop':return b.closest('.stop').remove();
+      case 'addStop':return $('busStops').insertAdjacentHTML('beforeend',stop());
+      case 'find':{
+        const result=await api('students',{q:form.elements.q.value});
+        form.elements.student.innerHTML='<option value="">Choose</option>'+opts(result.items.map(x=>({id:x.id,name:x.name+' / '+x.code})));
+        if(!result.items.length)$('busError').textContent='No students found.';
+        return;
+      }
+      case 'start':return modal('Start '+r.name,select('direction','Trip',choices(['Pickup','Drop'])),'Start trip',
+        v=>save(op,{route:r.id,direction:v.direction}));
+      case 'delay':return modal('Delay / '+r.name,input('minutes','Minutes late',r.delay,'type="number" min="0" max="360"'),'Update',
+        v=>save(op,{...key(r),minutes:Number(v.minutes)}));
+      case 'finish':case 'retire':return modal(op==='finish'?'Finish trip?':'Retire route?',esc(r.name),'Confirm',()=>save(op,key(r)));
+      case 'share':return modal('Share device location?', 'Share with transport managers, assigned crew and eligible families for this trip. Keep this page visible. You can stop at any time. The last position remains until the trip ends.',
+        'Start sharing',()=>share(r));
+    }
+  }
+  $('busRoot').onclick=e=>{
+    const b=e.target.closest('[data-bus]');
+    if(!b||b.closest('[data-rider]'))return;
+    if(b.dataset.bus==='stopSharing')return stopSharing();
+    run(()=>act(b.dataset.bus,items[b.closest('[data-index]')?.dataset.index],b));
+  };
+  school.onchange=()=>run(campuses);
+  campus.onchange=()=>{stopSharing();reset();run(load);};
+  view.onchange=()=>{reset();run(load);};
+  await shell.boot();
+  window.addEventListener('gg:ward-changed',()=>{
+    stopSharing();reset();dialog.close();campus.replaceChildren();
+    if(busy)pending=true;else run(options);
+  });
+  await run(options);
+  setInterval(()=>{
+    if(!document.hidden&&!dialog.open&&!busy&&campus.value&&view.value==='Routes'&&!rows.contains(document.activeElement)&&(!message.textContent||message.textContent==='Saved.'))
+      run(load);
+  },20000);
+})();

@@ -5,30 +5,7 @@
     title: 'Analytic Overview',
     activeNav: 'dashboard',
     contentHtml: `
-      <section class="dashboard-top-tabs-shell" aria-label="Dashboard navigation">
-        <div class="dashboard-tabbar dashboard-tabbar-browser" role="tablist" aria-label="Dashboard tabs">
-          <button id="dashboardTabBtn" class="dashboard-tab-btn active" type="button" role="tab" aria-selected="true">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11.5 12 5l8 6.5V20a1 1 0 0 1-1 1h-4.8v-5.3a2.2 2.2 0 0 0-4.4 0V21H5a1 1 0 0 1-1-1z"/></svg>
-            <span>Dashboard</span>
-          </button>
-          <button id="tasksTabBtn" class="dashboard-tab-btn" type="button" role="tab" aria-selected="false">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v2h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h3zm0 4H4v12h16V7h-3v2H7zm2 4h6v2H9zm0 4h6v2H9z"/></svg>
-            <span>Tasks</span>
-          </button>
-          <button id="notificationsTabBtn" class="dashboard-tab-btn" type="button" role="tab" aria-selected="false">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22a2.5 2.5 0 0 0 2.4-2h-4.8A2.5 2.5 0 0 0 12 22zm7-6V11a7 7 0 1 0-14 0v5L3 18v1h18v-1z"/></svg>
-            <span>Notifications</span>
-          </button>
-          <button id="profileTabBtn" class="dashboard-tab-btn" type="button" role="tab" aria-selected="false">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12a5 5 0 1 0-5-5 5 5 0 0 0 5 5zm0 2c-4.3 0-8 2.1-8 4.5V21h16v-2.5c0-2.4-3.7-4.5-8-4.5z"/></svg>
-            <span>Profile</span>
-          </button>
-          <button id="guruTabBtn" class="dashboard-tab-btn" type="button" role="tab" aria-selected="false">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3C7 3 3 6.8 3 11.4c0 2.6 1.3 4.9 3.4 6.5V22l3.6-2c.6.1 1.3.2 2 .2 5 0 9-3.8 9-8.6S17 3 12 3zm-3.2 9.1a1.2 1.2 0 1 1 0-2.4 1.2 1.2 0 0 1 0 2.4zm3.2 0a1.2 1.2 0 1 1 0-2.4 1.2 1.2 0 0 1 0 2.4zm3.2 0a1.2 1.2 0 1 1 0-2.4 1.2 1.2 0 0 1 0 2.4z"/></svg>
-            <span>GURU</span>
-          </button>
-        </div>
-      </section>
+
 
       <section id="dashboardTabPane">
         <article class="dash-card dashboard-subtabs-card">
@@ -137,12 +114,9 @@
 
   (async () => {
     await window.GGShell.boot();
-    document.body.classList.add('dashboard-with-top-tabs');
+    if (!window.GGShell.canOpen('dashboard')) return;
     const dashboardTabBtn = document.getElementById('dashboardTabBtn');
     const tasksTabBtn = document.getElementById('tasksTabBtn');
-    const notificationsTabBtn = document.getElementById('notificationsTabBtn');
-    const profileTabBtn = document.getElementById('profileTabBtn');
-    const guruTabBtn = document.getElementById('guruTabBtn');
     const dashboardPane = document.getElementById('dashboardTabPane');
     const tasksPane = document.getElementById('tasksTabPane');
     const tasksLoadBtn = document.getElementById('tasksLoadBtn');
@@ -224,17 +198,7 @@
 
     function setTab(mode) {
       const isTasks = mode === 'tasks';
-      const isDashboard = mode === 'dashboard';
-      dashboardTabBtn.classList.toggle('active', isDashboard);
-      tasksTabBtn.classList.toggle('active', isTasks);
-      notificationsTabBtn.classList.toggle('active', mode === 'notifications');
-      profileTabBtn.classList.toggle('active', mode === 'profile');
-      guruTabBtn.classList.toggle('active', mode === 'guru');
-      dashboardTabBtn.setAttribute('aria-selected', isDashboard ? 'true' : 'false');
-      tasksTabBtn.setAttribute('aria-selected', isTasks ? 'true' : 'false');
-      notificationsTabBtn.setAttribute('aria-selected', mode === 'notifications' ? 'true' : 'false');
-      profileTabBtn.setAttribute('aria-selected', mode === 'profile' ? 'true' : 'false');
-      guruTabBtn.setAttribute('aria-selected', mode === 'guru' ? 'true' : 'false');
+      window.GGShell.selectTopTab(mode);
       dashboardPane.classList.toggle('hidden', isTasks);
       tasksPane.classList.toggle('hidden', !isTasks);
     }
@@ -613,24 +577,15 @@
       adRefreshBtn.addEventListener('click', loadAttendanceDashboard);
     }
 
-    dashboardTabBtn.addEventListener('click', () => setTab('dashboard'));
-    tasksTabBtn.addEventListener('click', async () => {
-      setTab('tasks');
-      await loadTasks();
-    });
-    notificationsTabBtn.addEventListener('click', () => {
-      setTab('notifications');
-      window.location.href = './notifications_communication.html';
-    });
-    profileTabBtn.addEventListener('click', () => {
-      setTab('profile');
-      window.location.href = './personal_settings.html';
-    });
-    guruTabBtn.addEventListener('click', () => {
-      setTab('guru');
-      const botLauncher = document.getElementById('botLauncher');
-      if (botLauncher) botLauncher.click();
-    });
+    function showSelectedTab() {
+      const tasks = location.hash === '#tasks';
+      setTab(tasks ? 'tasks' : 'dashboard');
+      if (tasks) void loadTasks();
+    }
+    dashboardTabBtn.addEventListener('click', () => { location.hash = 'dashboard'; });
+    tasksTabBtn.addEventListener('click', () => { location.hash = 'tasks'; });
+    window.addEventListener('hashchange', showSelectedTab);
+    showSelectedTab();
     tasksLoadBtn.addEventListener('click', loadTasks);
 
     dashSubAttendanceBtn.addEventListener('click', () => setDashboardSubTab('attendance'));

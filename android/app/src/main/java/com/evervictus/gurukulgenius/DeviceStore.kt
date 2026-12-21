@@ -10,8 +10,9 @@ object DeviceStore {
   private const val KEY_SESSION_TOKEN = "session_token"
   private const val KEY_BIOMETRIC_ENABLED = "biometric_enabled"
   private const val KEY_LAST_UNLOCKED_AT = "last_unlocked_at"
+  private const val KEY_PENDING_NOTIFICATION_OPEN = "pending_notification_open"
 
-  private fun prefs(context: Context): android.content.SharedPreferences {
+  internal fun prefs(context: Context): android.content.SharedPreferences {
     val app = context.applicationContext
     val mainKey = MasterKey.Builder(app)
       .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
@@ -55,5 +56,17 @@ object DeviceStore {
 
   fun getLastUnlockedAt(context: Context): Long {
     return prefs(context).getLong(KEY_LAST_UNLOCKED_AT, 0L)
+  }
+
+  fun savePendingNotificationOpen(context: Context, payloadJson: String) {
+    prefs(context).edit().putString(KEY_PENDING_NOTIFICATION_OPEN, payloadJson).apply()
+  }
+
+  fun getPendingNotificationOpen(context: Context): String {
+    return prefs(context).getString(KEY_PENDING_NOTIFICATION_OPEN, "") ?: ""
+  }
+
+  fun clearPendingNotificationOpen(context: Context) {
+    prefs(context).edit().remove(KEY_PENDING_NOTIFICATION_OPEN).apply()
   }
 }

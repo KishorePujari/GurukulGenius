@@ -28,7 +28,6 @@
     search: null,
     loadBtn: null,
     refreshBtn: null,
-    pageSize: null,
     prevBtn: null,
     nextBtn: null,
     pageMeta: null,
@@ -104,7 +103,9 @@
   }
 
   async function loadRows() {
+    const studentId=window.GGShell.getActiveWard()?.studentId;
     const params = new URLSearchParams({ token: window.GGShell.getSessionToken() });
+    if (studentId) params.set('studentId',studentId);
     if (state.institutionId) params.set('institutionId', state.institutionId);
     params.set('status', 'PUBLISHED');
     params.set('forMe', '1');
@@ -112,6 +113,7 @@
     params.set('page', String(state.page));
     params.set('pageSize', String(state.pageSize));
     const out = await window.GGShell.getJson(window.GGShell.api('/circulars?' + params.toString()));
+    if (studentId!==window.GGShell.getActiveWard()?.studentId) return;
     if (!out.ok) throw new Error(out.error || 'Unable to load circulars');
     state.institutionId = resolveInstitutionId(out.institutionId || out.contextInstitutionId);
 
@@ -258,13 +260,6 @@
         loadRows().catch((e) => setMsg(e.message || 'Unable to load circulars', true));
       });
     }
-    if (el.pageSize instanceof HTMLSelectElement) {
-      el.pageSize.addEventListener('change', () => {
-        state.pageSize = Number(el.pageSize.value || 10);
-        state.page = 1;
-        loadRows().catch((e) => setMsg(e.message || 'Unable to load circulars', true));
-      });
-    }
     if (el.prevBtn instanceof HTMLButtonElement) {
       el.prevBtn.addEventListener('click', () => {
         if (state.page <= 1) return;
@@ -307,6 +302,7 @@
               institutionId: resolvedInstitutionId,
               circularId,
               responseMode: 'YES_NO',
+              studentId: window.GGShell.getActiveWard()?.studentId,
               yesNoValue: action === 'yes'
             });
             if (!out.ok) throw new Error(out.error || 'Unable to submit response');
@@ -320,6 +316,7 @@
               institutionId: resolvedInstitutionId,
               circularId,
               responseMode: 'SINGLE_SELECT',
+              studentId: window.GGShell.getActiveWard()?.studentId,
               selectedOptionId: optionId
             });
             if (!out.ok) throw new Error(out.error || 'Unable to submit response');
@@ -343,6 +340,7 @@
               institutionId: resolvedInstitutionId,
               circularId,
               responseMode: 'MULTI_SELECT',
+              studentId: window.GGShell.getActiveWard()?.studentId,
               multiSelectOptionIds: selected
             });
             if (!out.ok) throw new Error(out.error || 'Unable to submit response');
@@ -371,7 +369,6 @@
               '<div class="feed-toolbar-actions">' +
                 '<button id="cfLoadBtn" type="button" class="pill">Load</button>' +
                 '<button id="cfRefreshBtn" type="button" class="pill">Refresh</button>' +
-                '<label class="masters-field feed-toolbar-page-size"><span>No. of records</span><select id="cfPageSize" class="table-page-size-select" aria-label="Page Size"><option value="10" selected>10</option><option value="20">20</option><option value="50">50</option></select></label>' +
                 '<button id="cfPrevBtn" type="button" class="pill">Prev</button>' +
                 '<button id="cfNextBtn" type="button" class="pill">Next</button>' +
               '</div>' +
@@ -392,11 +389,9 @@
       el.search = document.getElementById('cfSearch');
       el.loadBtn = document.getElementById('cfLoadBtn');
       el.refreshBtn = document.getElementById('cfRefreshBtn');
-      el.pageSize = document.getElementById('cfPageSize');
       el.prevBtn = document.getElementById('cfPrevBtn');
       el.nextBtn = document.getElementById('cfNextBtn');
       el.pageMeta = document.getElementById('cfPageMeta');
-      state.pageSize = Number((el.pageSize && el.pageSize.value) || 10);
       const tableWrap = document.getElementById('cfBody');
       if (tableWrap instanceof HTMLElement) {
         const parentTable = tableWrap.closest('table');
@@ -412,6 +407,12 @@
       }
       el.list = document.getElementById('cfList');
       el.msg = document.getElementById('cfMsg');
+      window.addEventListener('gg:ward-changed',()=>{
+        state.page=1;
+        state.multiDraftById={};
+        el.list.replaceChildren();
+        loadRows().catch(e=>setMsg(e.message,true));
+      });
       bind();
       await loadRows();
     } catch (err) {

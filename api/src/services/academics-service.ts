@@ -1,8 +1,8 @@
 import { db } from '../db.js';
 import { hasAnyPermission, resolveTenantAccessFromToken, type TenantAccessProfile } from './tenant-access-service.js';
 
-const VIEW_ANY = ['academics.view', 'academics.manage', 'access_control.manage'];
-const MANAGE_ANY = ['academics.manage', 'access_control.manage'];
+const VIEW_ANY = ['academics.view', 'academics.manage'];
+const MANAGE_ANY = ['academics.manage'];
 
 type ClassSectionRow = {
   sectionId: string;

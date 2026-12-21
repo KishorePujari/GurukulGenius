@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import path from 'node:path';
+import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
 import pg from 'pg';
@@ -43,6 +44,21 @@ async function main() {
 
   await client.connect();
   try {
+    const phase2 = process.argv.includes('--preview-phase2');
+    const preview = phase2 || process.argv.includes('--preview-081');
+    await client.query(preview ? 'BEGIN' : 'BEGIN READ ONLY');
+    if (preview) {
+      const files = ['081_isolate_feature_permissions.sql'];
+      if (phase2) files.push('082_separate_module_bindings.sql');
+      for (const file of files) {
+        const migration = await readFile(path.join(ROOT, 'sql/migrations', file), 'utf8');
+        await client.query(migration);
+        const repeat = await client.query(migration);
+        if (repeat.some(result => result.rowCount)) {
+          throw new Error(file + ' was not idempotent');
+        }
+      }
+    }
     const catalogRows = await client.query(`
       SELECT feature_code
       FROM product_capabilities
@@ -54,8 +70,9 @@ async function main() {
       WHERE scope_type = 'PRODUCT'
     `);
     const mappingRows = await client.query(`
-      SELECT DISTINCT pc.feature_code
+      SELECT DISTINCT pc.feature_code, p.permission_code
       FROM capability_permission_map m
+      JOIN rbac_permissions p ON p.id = m.permission_id AND p.is_active
       JOIN product_capabilities pc
         ON pc.id = m.capability_id
       WHERE m.is_active = TRUE
@@ -86,6 +103,49 @@ async function main() {
     const unmappedPermissions = toCodeSet(unmappedPermissionRows.rows, 'permission_code');
 
     const issues = [];
+    const owners = new Map();
+    for (const { feature_code, permission_code } of mappingRows.rows) {
+      if (!owners.has(permission_code)) owners.set(permission_code, new Set());
+      owners.get(permission_code).add(feature_code);
+    }
+    if (process.argv.includes('--inventory')) {
+      for (const [permission, codes] of [...owners].sort()) {
+        console.log(permission, formatCodes(codes));
+      }
+    }
+    const pairs = {
+      students: 'STUDENT_MANAGEMENT', homework: 'HOMEWORK', circular: 'CIRCULARS',
+      noticeboard: 'DIGITAL_NOTICE_BOARD', transport: 'TRANSPORT_MANAGEMENT',
+      dashboard: 'DASHBOARD', fees: 'FEES_MANAGEMENT', hr: 'STAFF_MANAGEMENT'
+    };
+    if (phase2 || !preview) {
+      Object.assign(pairs, { academics: 'ACADEMICS_MANAGEMENT', exams: 'EXAMS_MANAGEMENT', library: 'LIBRARY_MANAGEMENT' });
+      for (const [permission, codes] of owners) {
+        for (const code of codes) {
+          if ((code.toLowerCase().startsWith('notifications.') && permission !== code.toLowerCase() + '.manage') ||
+              (code.startsWith('AUTH_LOGIN_') && permission === 'users.view') ||
+              (code === 'HR_PAYROLL_MODULE' && permission === 'hr.view')) {
+            issues.push(`Unexpected mapping: ${code} -> ${permission}`);
+          }
+        }
+      }
+    }
+    for (const [prefix, feature] of Object.entries(pairs)) {
+      for (const action of ['view', 'manage']) {
+        const permission = prefix + '.' + action;
+        const codes = owners.get(permission);
+        if (!codes?.has(feature)) issues.push(`Missing ${feature} -> ${permission}`);
+        if ((['circular', 'noticeboard', 'dashboard', 'homework'].includes(prefix) ||
+            ((phase2 || !preview) && ['fees','academics','exams','library'].includes(prefix))) && codes?.size > 1) {
+          issues.push(`Unexpected owners of ${permission}: ${formatCodes(codes)}`);
+        }
+      }
+    }
+    for (const permission of ['feature_flags.manage', 'capability.software.manage', 'notifications.policy.software.manage']) {
+      for (const code of owners.get(permission) || []) {
+        if (code.endsWith('_INTEGRATION')) issues.push(`${code} gates ${permission}`);
+      }
+    }
     if (!catalogCodes.size) {
       issues.push('No active capabilities found in product_capabilities.');
     }
@@ -112,14 +172,17 @@ async function main() {
     if (issues.length) {
       console.error('[check:capability-onboarding] FAILED');
       issues.forEach((issue) => console.error(` - ${issue}`));
-      process.exit(1);
+      process.exitCode = 1;
+      return;
     }
 
     console.log('[check:capability-onboarding] PASS');
     console.log(` - Catalog capabilities: ${catalogCodes.size}`);
     console.log(` - PRODUCT feature flags: ${featureFlagCodes.size}`);
-    console.log(` - Capability-permission mappings: ${mappingCodes.size}`);
+    console.log(` - Capability-permission mappings: ${mappingRows.rowCount}`);
+    console.log(` - Permissions with multiple owners: ${[...owners.values()].filter(x => x.size > 1).length}`);
   } finally {
+    await client.query('ROLLBACK');
     await client.end();
   }
 }

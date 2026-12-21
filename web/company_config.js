@@ -15,7 +15,7 @@
             <button id="softwareCapabilitiesRefreshBtn" type="button" class="pill">Refresh</button>
           </div>
         </div>
-        <p class="msg">Define platform capabilities like SMS, WhatsApp, Email, Push and Bot. This is managed only by company roles.</p>
+        <p class="msg">Define platform capabilities like in-app notifications, push, SMS, email and Bot. This is managed only by company roles.</p>
 
         <section class="capability-filters">
           <details id="moduleFilterBox" class="capability-module-picker">

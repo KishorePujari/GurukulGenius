@@ -23,12 +23,13 @@ Ensure no capability is partially implemented.
 - add/ensure `feature_flags` row for `scope_type='PRODUCT'`
 
 4. Generate feature set
-- minimum: `.view`, `.create`, `.update`, `.delete`, `.manage`
-- add module-specific actions as required (examples: `circular.publish`, `circular.response`, `notice.publish`, `notice.acknowledge`, `communication.sos.send`)
+- default to `.view` and `.manage` for modules with read and management screens
+- document exceptions for sensitive actions or management-only switches; preserve existing grants until a migration is approved
 
 5. Bind capability to permissions
 - create `capability_permission_map` rows
 - ensure every capability has traceable permission mappings
+- map by workflow, not by module name alone; document shared permissions and test each switch independently
 
 6. Seed role defaults
 - update `rbac_role_permissions`

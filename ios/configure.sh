@@ -1,0 +1,24 @@
+#!/bin/sh
+set -eu
+if [ "$CONFIGURATION" != Debug ]; then
+  if ! printf '%s\n' "$GG_WEB_ORIGIN" | /usr/bin/grep -Eq '^https://[A-Za-z0-9][A-Za-z0-9.-]*(:[0-9]{1,5})?/?$'; then
+    echo "error: Set GG_WEB_ORIGIN to the school's HTTPS gateway origin without a path."
+    exit 1
+  fi
+fi
+
+file="GoogleService-Info.plist"
+output="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/$file"
+if [ -f "$SRCROOT/$file" ]; then
+  bundle=$(/usr/libexec/PlistBuddy -c "Print :BUNDLE_ID" "$SRCROOT/$file")
+  if [ "$bundle" != "$PRODUCT_BUNDLE_IDENTIFIER" ]; then
+    echo "error: Firebase iOS bundle identifier does not match the app target."
+    exit 1
+  fi
+  /usr/bin/install -m 644 "$SRCROOT/$file" "$output"
+elif [ -f "$output" ]; then
+  echo "error: Firebase configuration removed. Clean Build Folder before rebuilding."
+  exit 1
+else
+  echo "note: No iOS Firebase configuration; push disabled."
+fi

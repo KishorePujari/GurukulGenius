@@ -11,16 +11,36 @@ class GGFirebaseMessagingService : FirebaseMessagingService() {
 
   override fun onMessageReceived(message: RemoteMessage) {
     super.onMessageReceived(message)
+    val data = message.data
     val title = message.notification?.title
-      ?: message.data["title"]
+      ?: data["title"]
       ?: "Gurukul Genius"
     val body = message.notification?.body
-      ?: message.data["body"]
+      ?: data["body"]
       ?: "You have a new update"
-    val deepLink = message.data["deep_link"]
-      ?: message.data["url"]
+    val deepLink = data["deep_link"]
+      ?: data["url"]
+    val threadId = data["threadId"]
+      ?: data["thread_id"]
+    val messageId = data["messageId"]
+      ?: data["message_id"]
+    val notificationCode = data["notificationCode"]
+      ?: data["notification_code"]
+      ?: data["event_code"]
+    val notificationType = data["threadType"]
+      ?: data["thread_type"]
+      ?: notificationCode
 
     PushNotificationHelper.createChannel(this)
-    PushNotificationHelper.show(this, title, body, deepLink)
+    PushNotificationHelper.show(
+      context = this,
+      title = title,
+      body = body,
+      deepLink = deepLink,
+      threadId = threadId,
+      messageId = messageId,
+      notificationCode = notificationCode,
+      notificationType = notificationType
+    )
   }
 }

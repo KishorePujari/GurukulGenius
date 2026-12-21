@@ -41,6 +41,10 @@
       items: [
         { key: 'company_config', href: './company_config.html', label: 'Software Capabilities', roleClass: 'company-admin-only', id: 'navCompanyConfigBtn', icon: '<path d="M12 2a3 3 0 0 1 3 3v1.2a6.8 6.8 0 0 1 1.4.6l.9-.9a2 2 0 1 1 2.8 2.8l-.9.9a6.8 6.8 0 0 1 .6 1.4H21a2 2 0 1 1 0 4h-1.2a6.8 6.8 0 0 1-.6 1.4l.9.9a2 2 0 1 1-2.8 2.8l-.9-.9a6.8 6.8 0 0 1-1.4.6V21a3 3 0 0 1-6 0v-1.2a6.8 6.8 0 0 1-1.4-.6l-.9.9a2 2 0 1 1-2.8-2.8l.9-.9a6.8 6.8 0 0 1-.6-1.4H3a2 2 0 1 1 0-4h1.2a6.8 6.8 0 0 1 .6-1.4l-.9-.9a2 2 0 1 1 2.8-2.8l.9.9a6.8 6.8 0 0 1 1.4-.6V5a3 3 0 0 1 3-3zm0 7a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"/>' },
         { key: 'institution_config', href: './institution_config.html', label: 'Institution Overrides', roleClass: 'company-admin-only', id: 'navInstitutionConfigBtn', icon: '<path d="M4 4h16v16H4zm3 3v10h10V7zm2 2h6v2H9zm0 4h4v2H9z"/>' },
+        { key: 'readiness', href: './readiness.html', label: 'Institution Readiness', roleClass: 'company-admin-only', icon: '<path d="M4 2h16v20H4V2zm2 2v16h12V4H6zm1 8 2-2 2 2 4-5 2 2-6 7z" fill-rule="evenodd"/>' },
+        { key: 'onboarding', href: './onboarding.html', label: 'Onboard Institution', roleClass: 'company-admin-only', icon: '<path d="M3 21V6l8-4 8 4v6h-2V7l-6-3-6 3v12h6v2zm12-5h3v-3h2v3h3v2h-3v3h-2v-3h-3z"/>' },
+        { key: 'licenses', href: './licenses.html', label: 'Subscriptions', roleClass: 'company-admin-only', icon: '<path d="M2 4h20v16H2zm2 2v3h16V6zm0 6v6h16v-6zm2 2h5v2H6z" fill-rule="evenodd"/>' },
+        { key: 'server_routing', href: './server_routing.html', label: 'Server Routing', roleClass: 'company-admin-only', icon: '<path d="M3 3h18v7H3zm0 11h18v7H3zM5 5v3h3V5zm0 11v3h3v-3z" fill-rule="evenodd"/>' },
         { key: 'capability_registry', href: './capability_registry.html', label: 'Capability Registry', roleClass: 'company-admin-only', icon: '<path d="M5 4h14v4H5zm0 6h14v10H5zm2 2v6h4v-6zm6 0v2h4v-2zm0 4v2h4v-2z"/>' },
         { key: 'capability_features', href: './capability_features.html', label: 'Capability Features', roleClass: 'company-admin-only', icon: '<path d="M4 5h16v3H4zm0 5h16v9H4zm3 2v2h3v-2zm5 0v2h5v-2zm-5 4v2h10v-2z"/>' },
         { key: 'capability_dependencies', href: './capability_dependencies.html', label: 'Capability Dependencies', roleClass: 'company-admin-only', icon: '<path d="M7 7h4v4H7zm6 0h4v4h-4zM7 13h4v4H7zm10-7h1a2 2 0 0 1 2 2v1h-2V8h-1zm1 7h2v1a2 2 0 0 1-2 2h-1v-2h1zM6 17v1H5a2 2 0 0 1-2-2v-1h2v1zm0-11V4h1a2 2 0 0 1 2 2v1H7V6zM12 9h1v2h-1zm0 4h1v2h-1z"/>' },
@@ -73,6 +77,7 @@
         { key: 'manage_homework', href: './manage_homework.html', label: 'Manage Homework', icon: '<path d="M6 3h9l5 5v13H6zm8 1.5V9h4.5M9 13h8v2H9zm0 4h6v2H9z"/>' },
         { key: 'manage_circulars', href: './manage_circulars.html', label: 'Manage Circulars', icon: '<path d="M3 5h18v2H3zm0 5h18v2H3zm0 5h12v2H3z"/>' },
         { key: 'manage_notice_board', href: './manage_notice_board.html', label: 'Manage Notice Board', icon: '<path d="M5 4h14v16H5zm3 3h8v2H8zm0 4h8v2H8zm0 4h5v2H8z"/>' },
+        { key: 'invitations', href: './invitations.html', label: 'User Invitations', icon: '<path d="M2 4h20v16H2zm2 2 8 6 8-6H4zm16 3-8 6-8-6v9h16z" fill-rule="evenodd"/>' },
         {
           key: 'attendance_suite',
           label: 'Attendance',
@@ -83,7 +88,19 @@
             { key: 'attendance_leaves', href: './attendance_leaves.html', label: 'Student Leave Requests', icon: '<path d="M12 2 3 7v5c0 5.2 3.4 9.9 9 11 5.6-1.1 9-5.8 9-11V7zm-1 6h2v5h-2zm0 6h2v2h-2z"/>' }
           ]
         },
-        { key: 'timetable_exams', href: './timetable_exams.html', label: 'Timetable & Exams', icon: '<path d="M4 19h16v2H4zM6 17V9h2v8zm5 0V5h2v12zm5 0v-6h2v6z"/>' }
+        { key: 'library', href: './library.html', label: 'Library', icon: '<path d="M2 4h4v16H2zm6 0h4v16H8zm5 2 4-1 5 14-4 1z"/>' },
+        { key: 'manage_library', href: './manage_library.html', label: 'Manage Library', icon: '<path d="M2 4h4v16H2zm6 0h4v16H8zm5 2 4-1 5 14-4 1z"/>' },
+        { key: 'admissions', href: './admissions.html', label: 'Admissions', icon: '<path d="M8 3a5 5 0 1 0 0 10A5 5 0 0 0 8 3M0 21v-2c0-6 16-6 16 0v2zm19-16h2v3h3v2h-3v3h-2v-3h-3V8h3z"/>' },
+        { key: 'student_lifecycle', href: './student_lifecycle.html', label: 'Student Lifecycle', icon: '<path d="M3 6h13V2l6 5-6 5V8H3zm18 10H8v-4l-6 5 6 5v-4h13z"/>' },
+        { key: 'exams_dashboard', href: './exams_dashboard.html', label: 'Exams & Results', icon: '<path d="M5 2h14v20H5zM7 4v16h10V4zm2 3h6v2H9zm0 4h6v2H9zm0 4h4v2H9z" fill-rule="evenodd"/>' },
+        { key: 'manage_exams', href: './manage_exams.html', label: 'Manage Exams', icon: '<path d="M5 2h14v20H5zM7 4v16h10V4zm2 3h6v2H9zm0 4h6v2H9zm0 4h4v2H9z" fill-rule="evenodd"/>' },
+        { key: 'marks_entry', href: './marks_entry.html', label: 'Marks Entry', icon: '<path d="M5 2h14v20H5zM7 4v16h10V4zm2 3h6v2H9zm0 4h6v2H9zm0 4h4v2H9z" fill-rule="evenodd"/>' },
+        { key: 'exam_reports', href: './exam_reports.html', label: 'Exam Reports', icon: '<path d="M5 2h14v20H5zM7 4v16h10V4zm2 3h6v2H9zm0 4h6v2H9zm0 4h4v2H9z" fill-rule="evenodd"/>' },
+        { key: 'timetable', href: './timetable.html', label: 'My Timetable', icon: '<path d="M4 4h3V2h2v2h6V2h2v2h3v17H4zm2 5v10h12V9zm2 2h3v3H8zm5 0h3v3h-3zM8 15h3v2H8z" fill-rule="evenodd"/>' },
+        { key: 'academic_calendar', href: './academic_calendar.html', label: 'Academic Calendar', icon: '<path d="M4 4h3V2h2v2h6V2h2v2h3v17H4zm2 5v10h12V9zm2 2h3v3H8zm5 0h3v3h-3zM8 15h3v2H8z" fill-rule="evenodd"/>' },
+        { key: 'manage_academic_calendar', href: './manage_academic_calendar.html', label: 'Manage Academic Calendar', icon: '<path d="M4 4h3V2h2v2h6V2h2v2h3v17H4zm2 5v10h12V9zm2 2h3v3H8zm5 0h3v3h-3zM8 15h3v2H8z" fill-rule="evenodd"/>' },
+        { key: 'manage_timetable', href: './manage_timetable.html', label: 'Manage Timetable', icon: '<path d="M4 4h3V2h2v2h6V2h2v2h3v17H4zm2 5v10h12V9zm2 2h3v3H8zm5 0h3v3h-3zM8 15h3v2H8z" fill-rule="evenodd"/>' },
+        { key: 'teacher_substitutions', href: './teacher_substitutions.html', label: 'Teacher Substitutions', icon: '<path d="M4 4h3V2h2v2h6V2h2v2h3v17H4zm2 5v10h12V9zm2 2h3v3H8zm5 0h3v3h-3zM8 15h3v2H8z" fill-rule="evenodd"/>' },
       ]
     },
     {
@@ -98,8 +115,8 @@
         { key: 'students', href: './students.html', label: 'Students', icon: '<path d="M16 13c2 0 3.5-1.6 3.5-3.5S18 6 16 6s-3.5 1.6-3.5 3.5S14 13 16 13zm-8 0c2 0 3.5-1.6 3.5-3.5S10 6 8 6 4.5 7.6 4.5 9.5 6 13 8 13zm0 2c-2.8 0-5 1.7-5 3.8V21h10v-2.2C13 16.7 10.8 15 8 15zm8 0c-.9 0-1.8.2-2.5.5 1.2.8 2 2 2 3.3V21H21v-2.2c0-2.1-2.2-3.8-5-3.8z"/>' },
         { key: 'hr_settings', href: './hr_settings.html', label: 'HR Settings', icon: '<path d="M12 2a2 2 0 0 1 2 2v1.2a7.1 7.1 0 0 1 1.8.8l.9-.9a2 2 0 1 1 2.8 2.8l-.9.9a7.1 7.1 0 0 1 .8 1.8H21a2 2 0 1 1 0 4h-1.2a7.1 7.1 0 0 1-.8 1.8l.9.9a2 2 0 1 1-2.8 2.8l-.9-.9a7.1 7.1 0 0 1-1.8.8V22a2 2 0 1 1-4 0v-1.2a7.1 7.1 0 0 1-1.8-.8l-.9.9a2 2 0 1 1-2.8-2.8l.9-.9a7.1 7.1 0 0 1-.8-1.8H3a2 2 0 1 1 0-4h1.2a7.1 7.1 0 0 1 .8-1.8l-.9-.9a2 2 0 1 1 2.8-2.8l.9.9a7.1 7.1 0 0 1 1.8-.8V4a2 2 0 0 1 2-2zm0 6a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/>' },
         { key: 'staff_settings', href: './staff_settings.html', label: 'Staff Management', icon: '<path d="M16 13c2 0 3.5-1.6 3.5-3.5S18 6 16 6s-3.5 1.6-3.5 3.5S14 13 16 13zm-8 0c2 0 3.5-1.6 3.5-3.5S10 6 8 6 4.5 7.6 4.5 9.5 6 13 8 13zm0 2c-2.8 0-5 1.7-5 3.8V21h10v-2.2C13 16.7 10.8 15 8 15zm8 0c-.9 0-1.8.2-2.5.5 1.2.8 2 2 2 3.3V21H21v-2.2c0-2.1-2.2-3.8-5-3.8z"/>' },
-        { key: 'workflow_approvals', href: './workflow_approvals.html', label: 'Workflow Approvals', roleClass: 'leave-policy-access-only', icon: '<path d="M12 3 3 7v5c0 5.2 3.4 9.9 9 11 5.6-1.1 9-5.8 9-11V7zm-1 5h2v5h-2zm0 6h2v2h-2z"/>' },
-        { key: 'leave_policy', href: './leave_policy.html', label: 'Leave Policy', roleClass: 'leave-policy-access-only', icon: '<path d="M7 2v2H5a2 2 0 0 0-2 2v13a3 3 0 0 0 3 3h12a3 3 0 0 0 3-3V6a2 2 0 0 0-2-2h-2V2h-2v2H9V2zm11 8H6v9a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1z"/>' },
+        { key: 'workflow_approvals', href: './workflow_approvals.html', label: 'Workflow Approvals', icon: '<path d="M12 3 3 7v5c0 5.2 3.4 9.9 9 11 5.6-1.1 9-5.8 9-11V7zm-1 5h2v5h-2zm0 6h2v2h-2z"/>' },
+        { key: 'leave_policy', href: './leave_policy.html', label: 'Leave Policy', icon: '<path d="M7 2v2H5a2 2 0 0 0-2 2v13a3 3 0 0 0 3 3h12a3 3 0 0 0 3-3V6a2 2 0 0 0-2-2h-2V2h-2v2H9V2zm11 8H6v9a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1z"/>' },
         {
           key: 'finance_payroll',
           label: 'Payroll',
@@ -176,11 +193,11 @@
   const GROUP_ORDER = ['Operations', 'Insights', 'Settings', 'My Space', 'Platform Settings'];
 
   const GROUP_ITEM_ORDER = {
-    Operations: ['dashboard', 'homework_parent', 'circulars_feed', 'notice_board', 'attendance_parent', 'manage_homework', 'manage_circulars', 'manage_notice_board', 'attendance_suite', 'timetable_exams', 'fees_collections', 'transport', 'notifications_communication'],
+    Operations: ['dashboard', 'homework_parent', 'circulars_feed', 'notice_board', 'attendance_parent', 'manage_homework', 'manage_circulars', 'manage_notice_board', 'invitations', 'attendance_suite', 'exams_dashboard', 'manage_exams', 'marks_entry', 'exam_reports', 'timetable', 'academic_calendar', 'manage_academic_calendar', 'manage_timetable', 'teacher_substitutions', 'fees_collections', 'transport', 'notifications_communication'],
     Insights: ['attendance_compliance', 'circular_compliance', 'attendance_review', 'attendance_reports', 'attendance_corrections', 'access_audit'],
     Settings: ['students', 'staff_settings', 'hr_settings', 'class_assignment_roles_institution', 'access_control', 'courses_master', 'subjects_master', 'attendance_policy', 'leave_policy', 'finance_payroll', 'workflow_approvals'],
     'My Space': ['personal_settings'],
-    'Platform Settings': ['company_config', 'institution_config', 'capability_registry', 'capability_features', 'capability_dependencies', 'institution_management', 'campus_management', 'class_assignment_roles_software', 'rbac_matrix', 'access_audit', 'masters_data_platform']
+    'Platform Settings': ['company_config', 'institution_config', 'onboarding', 'readiness', 'licenses', 'server_routing', 'capability_registry', 'capability_features', 'capability_dependencies', 'institution_management', 'campus_management', 'class_assignment_roles_software', 'rbac_matrix', 'access_audit', 'masters_data_platform']
   };
 
   const CHILD_ITEM_ORDER = {
@@ -191,15 +208,15 @@
   };
 
   const ROLE_NAV_KEYS = {
-    COMPANY_CEO: ['dashboard', 'homework_parent', 'circulars_feed', 'notice_board', 'manage_circulars', 'manage_notice_board', 'company_config', 'institution_config', 'capability_registry', 'capability_features', 'capability_dependencies', 'institution_management', 'campus_management', 'class_assignment_roles_software', 'rbac_matrix', 'masters_data_platform', 'boards_master', 'countries_master', 'states_master', 'academic_years_master', 'qualifications_master', 'departments_master', 'designations_master', 'roles_master', 'manage_homework', 'access_control', 'class_assignment_roles_institution', 'rbac_matrix_institution', 'users', 'user_access_overrides', 'access_audit', 'access_debug', 'attendance_compliance', 'circular_compliance', 'attendance_reports', 'attendance_corrections', 'leaves_root', 'personal_settings'],
-    COMPANY_ASSOCIATE: ['dashboard', 'homework_parent', 'circulars_feed', 'notice_board', 'manage_circulars', 'manage_notice_board', 'company_config', 'institution_config', 'capability_registry', 'capability_features', 'capability_dependencies', 'institution_management', 'campus_management', 'class_assignment_roles_software', 'rbac_matrix', 'masters_data_platform', 'boards_master', 'countries_master', 'states_master', 'academic_years_master', 'qualifications_master', 'departments_master', 'designations_master', 'roles_master', 'manage_homework', 'access_control', 'class_assignment_roles_institution', 'rbac_matrix_institution', 'users', 'user_access_overrides', 'access_audit', 'access_debug', 'attendance_compliance', 'circular_compliance', 'attendance_reports', 'attendance_corrections', 'leaves_root', 'personal_settings'],
-    CHAIRMAN_FOUNDER: ['dashboard', 'homework_parent', 'circulars_feed', 'notice_board', 'manage_circulars', 'manage_notice_board', 'students', 'manage_homework', 'attendance_suite', 'attendance_take', 'attendance_review', 'attendance_leaves', 'timetable_exams', 'fees_collections', 'transport', 'notifications_communication', 'staff_settings', 'workflow_approvals', 'leave_policy', 'finance_payroll', 'salary_settings', 'payroll_processing', 'access_control', 'class_assignment_roles_institution', 'rbac_matrix_institution', 'users', 'user_access_overrides', 'access_audit', 'courses_master', 'subjects_master', 'attendance_policy', 'attendance_compliance', 'circular_compliance', 'attendance_reports', 'attendance_corrections', 'leaves_root', 'personal_settings'],
-    SUPER_ADMIN: ['dashboard', 'homework_parent', 'circulars_feed', 'notice_board', 'manage_circulars', 'manage_notice_board', 'students', 'manage_homework', 'attendance_suite', 'attendance_take', 'attendance_review', 'attendance_leaves', 'timetable_exams', 'fees_collections', 'transport', 'notifications_communication', 'hr_settings', 'staff_settings', 'workflow_approvals', 'leave_policy', 'finance_payroll', 'salary_settings', 'payroll_processing', 'access_control', 'class_assignment_roles_institution', 'rbac_matrix_institution', 'users', 'user_access_overrides', 'access_audit', 'courses_master', 'subjects_master', 'attendance_policy', 'attendance_compliance', 'circular_compliance', 'attendance_reports', 'attendance_corrections', 'leaves_root', 'personal_settings'],
-    CAMPUS_ADMIN: ['dashboard', 'homework_parent', 'circulars_feed', 'notice_board', 'manage_circulars', 'manage_notice_board', 'students', 'manage_homework', 'attendance_suite', 'attendance_take', 'attendance_review', 'attendance_leaves', 'timetable_exams', 'fees_collections', 'transport', 'notifications_communication', 'hr_settings', 'staff_settings', 'workflow_approvals', 'leave_policy', 'finance_payroll', 'salary_settings', 'payroll_processing', 'access_control', 'class_assignment_roles_institution', 'rbac_matrix_institution', 'users', 'user_access_overrides', 'courses_master', 'subjects_master', 'attendance_policy', 'attendance_compliance', 'circular_compliance', 'attendance_reports', 'attendance_corrections', 'leaves_root', 'personal_settings'],
-    PRINCIPAL: ['dashboard', 'homework_parent', 'circulars_feed', 'notice_board', 'manage_circulars', 'manage_notice_board', 'students', 'manage_homework', 'attendance_suite', 'attendance_take', 'attendance_review', 'attendance_leaves', 'timetable_exams', 'fees_collections', 'transport', 'notifications_communication', 'staff_settings', 'workflow_approvals', 'leave_policy', 'access_control', 'class_assignment_roles_institution', 'rbac_matrix_institution', 'users', 'user_access_overrides', 'courses_master', 'subjects_master', 'attendance_policy', 'attendance_compliance', 'circular_compliance', 'attendance_reports', 'attendance_corrections', 'leaves_root', 'personal_settings'],
-    TEACHER: ['dashboard', 'homework_parent', 'circulars_feed', 'notice_board', 'manage_circulars', 'manage_notice_board', 'students', 'manage_homework', 'attendance_suite', 'attendance_take', 'attendance_review', 'attendance_leaves', 'timetable_exams', 'notifications_communication', 'leaves_root', 'personal_settings'],
-    PARENT: ['dashboard', 'homework_parent', 'circulars_feed', 'notice_board', 'attendance_parent', 'leaves_root', 'fees_collections', 'timetable_exams', 'transport', 'notifications_communication', 'personal_settings'],
-    STUDENT: ['dashboard', 'homework_parent', 'attendance_parent', 'leaves_root', 'timetable_exams', 'transport', 'notifications_communication', 'personal_settings'],
+    COMPANY_CEO: ['dashboard', 'homework_parent', 'circulars_feed', 'notice_board', 'manage_circulars', 'manage_notice_board', 'company_config', 'institution_config', 'onboarding', 'readiness', 'licenses', 'server_routing', 'capability_registry', 'capability_features', 'capability_dependencies', 'institution_management', 'campus_management', 'class_assignment_roles_software', 'rbac_matrix', 'masters_data_platform', 'boards_master', 'countries_master', 'states_master', 'academic_years_master', 'qualifications_master', 'departments_master', 'designations_master', 'roles_master', 'manage_homework', 'access_control', 'class_assignment_roles_institution', 'rbac_matrix_institution', 'users', 'user_access_overrides', 'access_audit', 'access_debug', 'attendance_compliance', 'circular_compliance', 'attendance_reports', 'attendance_corrections', 'leaves_root', 'personal_settings'],
+    COMPANY_ASSOCIATE: ['dashboard', 'homework_parent', 'circulars_feed', 'notice_board', 'manage_circulars', 'manage_notice_board', 'company_config', 'institution_config', 'onboarding', 'readiness', 'licenses', 'server_routing', 'capability_registry', 'capability_features', 'capability_dependencies', 'institution_management', 'campus_management', 'class_assignment_roles_software', 'rbac_matrix', 'masters_data_platform', 'boards_master', 'countries_master', 'states_master', 'academic_years_master', 'qualifications_master', 'departments_master', 'designations_master', 'roles_master', 'manage_homework', 'access_control', 'class_assignment_roles_institution', 'rbac_matrix_institution', 'users', 'user_access_overrides', 'access_audit', 'access_debug', 'attendance_compliance', 'circular_compliance', 'attendance_reports', 'attendance_corrections', 'leaves_root', 'personal_settings'],
+    CHAIRMAN_FOUNDER: ['dashboard', 'homework_parent', 'circulars_feed', 'notice_board', 'manage_circulars', 'manage_notice_board', 'students', 'manage_homework', 'attendance_suite', 'attendance_take', 'attendance_review', 'attendance_leaves', 'exams_dashboard', 'manage_exams', 'marks_entry', 'exam_reports', 'timetable', 'academic_calendar', 'manage_academic_calendar', 'manage_timetable', 'teacher_substitutions', 'fees_collections', 'transport', 'notifications_communication', 'staff_settings', 'workflow_approvals', 'leave_policy', 'finance_payroll', 'salary_settings', 'payroll_processing', 'access_control', 'class_assignment_roles_institution', 'rbac_matrix_institution', 'users', 'user_access_overrides', 'access_audit', 'courses_master', 'subjects_master', 'attendance_policy', 'attendance_compliance', 'circular_compliance', 'attendance_reports', 'attendance_corrections', 'leaves_root', 'personal_settings'],
+    SUPER_ADMIN: ['dashboard', 'homework_parent', 'circulars_feed', 'notice_board', 'manage_circulars', 'manage_notice_board', 'students', 'manage_homework', 'attendance_suite', 'attendance_take', 'attendance_review', 'attendance_leaves', 'exams_dashboard', 'manage_exams', 'marks_entry', 'exam_reports', 'timetable', 'academic_calendar', 'manage_academic_calendar', 'manage_timetable', 'teacher_substitutions', 'fees_collections', 'transport', 'notifications_communication', 'hr_settings', 'staff_settings', 'workflow_approvals', 'leave_policy', 'finance_payroll', 'salary_settings', 'payroll_processing', 'access_control', 'class_assignment_roles_institution', 'rbac_matrix_institution', 'users', 'user_access_overrides', 'access_audit', 'courses_master', 'subjects_master', 'attendance_policy', 'attendance_compliance', 'circular_compliance', 'attendance_reports', 'attendance_corrections', 'leaves_root', 'personal_settings'],
+    CAMPUS_ADMIN: ['dashboard', 'homework_parent', 'circulars_feed', 'notice_board', 'manage_circulars', 'manage_notice_board', 'students', 'manage_homework', 'attendance_suite', 'attendance_take', 'attendance_review', 'attendance_leaves', 'exams_dashboard', 'manage_exams', 'marks_entry', 'exam_reports', 'timetable', 'academic_calendar', 'manage_academic_calendar', 'manage_timetable', 'teacher_substitutions', 'fees_collections', 'transport', 'notifications_communication', 'hr_settings', 'staff_settings', 'workflow_approvals', 'leave_policy', 'finance_payroll', 'salary_settings', 'payroll_processing', 'access_control', 'class_assignment_roles_institution', 'rbac_matrix_institution', 'users', 'user_access_overrides', 'courses_master', 'subjects_master', 'attendance_policy', 'attendance_compliance', 'circular_compliance', 'attendance_reports', 'attendance_corrections', 'leaves_root', 'personal_settings'],
+    PRINCIPAL: ['dashboard', 'homework_parent', 'circulars_feed', 'notice_board', 'manage_circulars', 'manage_notice_board', 'students', 'manage_homework', 'attendance_suite', 'attendance_take', 'attendance_review', 'attendance_leaves', 'exams_dashboard', 'manage_exams', 'marks_entry', 'exam_reports', 'timetable', 'academic_calendar', 'manage_academic_calendar', 'manage_timetable', 'teacher_substitutions', 'fees_collections', 'transport', 'notifications_communication', 'staff_settings', 'workflow_approvals', 'leave_policy', 'access_control', 'class_assignment_roles_institution', 'rbac_matrix_institution', 'users', 'user_access_overrides', 'courses_master', 'subjects_master', 'attendance_policy', 'attendance_compliance', 'circular_compliance', 'attendance_reports', 'attendance_corrections', 'leaves_root', 'personal_settings'],
+    TEACHER: ['dashboard', 'homework_parent', 'circulars_feed', 'notice_board', 'manage_circulars', 'manage_notice_board', 'students', 'manage_homework', 'attendance_suite', 'attendance_take', 'attendance_review', 'attendance_leaves', 'exams_dashboard', 'manage_exams', 'marks_entry', 'exam_reports', 'timetable', 'academic_calendar', 'manage_academic_calendar', 'manage_timetable', 'teacher_substitutions', 'notifications_communication', 'leaves_root', 'personal_settings'],
+    PARENT: ['dashboard', 'homework_parent', 'circulars_feed', 'notice_board', 'attendance_parent', 'leaves_root', 'fees_collections', 'exams_dashboard', 'manage_exams', 'marks_entry', 'exam_reports', 'timetable', 'academic_calendar', 'manage_academic_calendar', 'manage_timetable', 'teacher_substitutions', 'transport', 'notifications_communication', 'personal_settings'],
+    STUDENT: ['dashboard', 'homework_parent', 'attendance_parent', 'leaves_root', 'exams_dashboard', 'manage_exams', 'marks_entry', 'exam_reports', 'timetable', 'academic_calendar', 'manage_academic_calendar', 'manage_timetable', 'teacher_substitutions', 'transport', 'notifications_communication', 'personal_settings'],
     HR_ADMIN: ['dashboard', 'homework_parent', 'staff_settings', 'hr_settings', 'workflow_approvals', 'leave_policy', 'finance_payroll', 'salary_settings', 'payroll_processing', 'personal_settings'],
     FEE_COLLECTOR: ['dashboard', 'homework_parent', 'fees_collections', 'notifications_communication', 'personal_settings'],
     LIBRARIAN: ['dashboard', 'homework_parent', 'students', 'notifications_communication', 'personal_settings'],
@@ -212,11 +229,14 @@
   };
 
   const NAV_PERMISSION_RULES = {
+    class_sections: { anyOf: ['academics.view', 'academics.manage'] },
+    attendance: { anyOf: ATTENDANCE_VIEW_PERMS },
     dashboard: { anyOf: ['dashboard.view', 'dashboard.manage'] },
-    personal_settings: { anyOf: ['profile.view', 'profile.manage', 'users.self.manage'] },
+    // Account self-service uses the verified session, not staff administration permissions.
+    personal_settings: { anyOf: [] },
 
     homework_parent: { anyOf: ['homework.view', 'homework.manage'] },
-    manage_homework: { anyOf: ['homework.manage', 'access_control.manage'] },
+    manage_homework: { anyOf: ['homework.manage'] },
 
     circulars_feed: { anyOf: ['circular.view', 'circular.manage'] },
     circular_detail: { anyOf: ['circular.view', 'circular.manage'] },
@@ -224,6 +244,7 @@
     circular_compliance: { anyOf: ['circular.manage'] },
     notice_board: { anyOf: NOTICEBOARD_VIEW_PERMS },
     manage_notice_board: { anyOf: NOTICEBOARD_MANAGE_PERMS },
+    invitations: { anyOf: ['invitations.view','invitations.manage'] },
 
     attendance_parent: { anyOf: ATTENDANCE_VIEW_PERMS },
     leaves_root: { anyOf: ATTENDANCE_VIEW_PERMS },
@@ -236,29 +257,44 @@
     attendance_policy: { anyOf: ATTENDANCE_MANAGE_PERMS },
 
     students: { anyOf: ['students.view', 'students.manage'] },
-    staff_settings: { anyOf: ['staff.view', 'staff.manage', 'hr.view', 'hr.manage'] },
-    hr_settings: { anyOf: ['hr.settings.manage', 'hr.manage'] },
-    workflow_approvals: { anyOf: ['workflow.approval.manage', 'leave.workflow.manage', 'leave.manage'] },
-    leave_policy: { anyOf: ['leave.policy.manage', 'leave.manage'] },
+    admissions: { anyOf: ['admissions.view','admissions.manage','admissions.approve'] },
+    library: { anyOf: ['library.view'] },
+    manage_library: { anyOf: ['library.manage'] },
+    student_lifecycle: { anyOf: ['students.promote','certificates.manage'] },
+    staff_settings: { anyOf: ['hr.view', 'hr.manage'] },
+    hr_settings: { anyOf: ['hr.manage'] },
+    workflow_approvals: { anyOf: ['hr.manage'] },
+    leave_policy: { anyOf: ['hr.view', 'hr.manage'] },
 
     salary_settings: { anyOf: ['payroll.settings.manage', 'payroll.manage', 'payroll.view'] },
     payroll_processing: { anyOf: ['payroll.process', 'payroll.manage'] },
 
     users: { anyOf: ['users.view', 'users.manage'] },
-    user_access_overrides: { anyOf: ['users.override.manage', 'users.manage'] },
-    rbac_matrix_institution: { anyOf: ['rbac.institution.manage', 'rbac.manage'] },
+    user_access_overrides: { anyOf: ['functionality.override'] },
+    rbac_matrix_institution: { anyOf: ['rbac.manage'] },
     class_assignment_roles_institution: { anyOf: ['class_roles.institution.manage', 'academics.manage'] },
     access_audit: { anyOf: ['access.audit.view', 'audit.view'] },
     access_debug: { anyOf: ['access.debug.view', 'users.manage', 'rbac.manage'] },
 
     courses_master: { anyOf: ['courses.manage', 'academics.manage', 'academics.view'] },
     subjects_master: { anyOf: ['subjects.manage', 'academics.manage', 'academics.view'] },
-    timetable_exams: { anyOf: ['timetable.view', 'timetable.manage', 'exams.view', 'exams.manage', 'academics.view', 'academics.manage'] },
+    exams_dashboard: { anyOf: ['exams.view'] },
+    manage_exams: { anyOf: ['exams.manage'] },
+    marks_entry: { anyOf: ['exams.marks.entry'] },
+    exam_reports: { anyOf: ['exams.report'] },
+    timetable: { anyOf: ['timetable.view'] },
+    academic_calendar: { anyOf: ['timetable.view'] },
+    manage_academic_calendar: { anyOf: ['timetable.manage'] },
+    manage_timetable: { anyOf: ['timetable.manage'] },
+    teacher_substitutions: { anyOf: ['timetable.manage'] },
 
-    fees_collections: { anyOf: ['fees.view', 'fees.manage'] },
+    fees_collections: { anyOf: ['fees.view', 'fees.manage', 'fees.plan.manage', 'fees.collect', 'fees.discount.request', 'fees.discount.review', 'fees.refund', 'fees.reconcile'] },
     transport: { anyOf: ['transport.view', 'transport.manage'] },
     notifications_communication: { anyOf: ['communication.view', 'communication.send', 'notifications.view', 'notifications.manage'] },
 
+    onboarding: { anyOf: ['onboarding.manage', 'institution.manage', 'campus.manage', 'users.manage'] },
+    licenses: { anyOf: ['licenses.manage'] },
+    server_routing: { anyOf: ['capability.software.manage'] },
     company_config: { anyOf: ['capability.software.manage', 'feature_flags.manage'] },
     institution_config: { anyOf: ['capability.institution.manage', 'feature_flags.manage'] },
     capability_registry: { anyOf: ['capability.registry.manage', 'capability.software.manage'] },
@@ -267,7 +303,7 @@
     institution_management: { anyOf: ['institution.manage', 'institution.read'] },
     campus_management: { anyOf: ['campus.manage', 'campus.read'] },
     class_assignment_roles_software: { anyOf: ['class_roles.software.manage', 'capability.software.manage'] },
-    rbac_matrix: { anyOf: ['rbac.software.manage', 'rbac.manage'] },
+    rbac_matrix: { anyOf: ['rbac.manage'] },
     boards_master: { anyOf: ['masters.manage', 'masters.view'] },
     countries_master: { anyOf: ['masters.manage', 'masters.view'] },
     states_master: { anyOf: ['masters.manage', 'masters.view'] },
@@ -278,22 +314,51 @@
     roles_master: { anyOf: ['masters.manage', 'masters.view'] }
   };
   const NAV_FEATURE_RULES = {
-    homework_parent: ['HOMEWORK_MANAGEMENT', 'HOMEWORK', 'COMMUNICATION_HOMEWORK'],
-    manage_homework: ['HOMEWORK_MANAGEMENT', 'HOMEWORK', 'COMMUNICATION_HOMEWORK'],
-    circulars_feed: ['CIRCULARS', 'COMMUNICATION_CIRCULAR'],
-    circular_detail: ['CIRCULARS', 'COMMUNICATION_CIRCULAR'],
-    manage_circulars: ['CIRCULARS', 'COMMUNICATION_CIRCULAR'],
-    circular_compliance: ['CIRCULARS', 'COMMUNICATION_CIRCULAR'],
+    exams_dashboard: ['EXAMS_MANAGEMENT'],
+    manage_exams: ['EXAMS_MANAGEMENT'],
+    marks_entry: ['EXAMS_MANAGEMENT'],
+    exam_reports: ['EXAMS_MANAGEMENT'],
+    timetable: ['TIMETABLE'], academic_calendar: ['TIMETABLE'], manage_academic_calendar: ['TIMETABLE'],
+    manage_timetable: ['TIMETABLE'], teacher_substitutions: ['TIMETABLE'],
+    licenses: ['LICENSE_MANAGEMENT'],
+    invitations: ['USER_INVITATIONS','USERS_MANAGEMENT'],
+    onboarding: ['INSTITUTION_ONBOARDING', 'INSTITUTION_MANAGEMENT', 'CAMPUS_MANAGEMENT', 'USERS_MANAGEMENT'],
+    class_sections: ['ACADEMICS_MANAGEMENT'],
+    courses_master: ['ACADEMICS_MANAGEMENT'],
+    subjects_master: ['ACADEMICS_MANAGEMENT'],
+    users: ['USERS_MANAGEMENT'],
+    user_access_overrides: ['USER_ACCESS_OVERRIDES'],
+    rbac_matrix: ['ROLE_ACCESS_CONTROL'],
+    rbac_matrix_institution: ['ROLE_ACCESS_CONTROL'],
+    notifications_communication: ['COMMUNICATION_CENTER', 'NOTIFICATIONS_CENTER'],
+    students: ['STUDENT_MANAGEMENT'],
+    admissions: ['STUDENT_MANAGEMENT','ADMISSIONS'],
+    library: ['LIBRARY_MANAGEMENT'],
+    manage_library: ['LIBRARY_MANAGEMENT'],
+    student_lifecycle: ['STUDENT_MANAGEMENT'],
+    staff_settings: ['STAFF_MANAGEMENT'],
+    hr_settings: ['HR_SETTINGS'],
+    workflow_approvals: ['WORKFLOW_APPROVALS'],
+    leave_policy: ['LEAVE_POLICY_MANAGEMENT'],
+    fees_collections: ['FEES_MANAGEMENT'],
+    transport: ['TRANSPORT_MANAGEMENT'],
+    dashboard: ['DASHBOARD'],
+    homework_parent: ['HOMEWORK'],
+    manage_homework: ['HOMEWORK'],
+    circulars_feed: ['CIRCULARS'],
+    circular_detail: ['CIRCULARS'],
+    manage_circulars: ['CIRCULARS'],
+    circular_compliance: ['CIRCULARS'],
     notice_board: ['DIGITAL_NOTICE_BOARD'],
     manage_notice_board: ['DIGITAL_NOTICE_BOARD'],
     attendance_parent: ['ATTENDANCE_PARENT_VIEW', 'ATTENDANCE_MANAGEMENT'],
-    leaves_root: ['ATTENDANCE_LEAVES', 'ATTENDANCE_PARENT_VIEW', 'ATTENDANCE_MANAGEMENT'],
+    leaves_root: ['ATTENDANCE_LEAVES', 'ATTENDANCE_MANAGEMENT'],
     attendance_take: ['ATTENDANCE_TAKE', 'ATTENDANCE_MANAGEMENT'],
     attendance_review: ['ATTENDANCE_REVIEW', 'ATTENDANCE_MANAGEMENT'],
     attendance_leaves: ['ATTENDANCE_LEAVES', 'ATTENDANCE_MANAGEMENT'],
     attendance_compliance: ['ATTENDANCE_COMPLIANCE', 'ATTENDANCE_MANAGEMENT'],
-    attendance_reports: ['ATTENDANCE_MANAGEMENT'],
-    attendance_corrections: ['ATTENDANCE_MANAGEMENT'],
+    attendance_reports: ['ATTENDANCE_REVIEW', 'ATTENDANCE_MANAGEMENT'],
+    attendance_corrections: ['ATTENDANCE_REVIEW', 'ATTENDANCE_MANAGEMENT'],
     attendance_policy: ['ATTENDANCE_POLICY', 'ATTENDANCE_MANAGEMENT']
   };
 
@@ -476,15 +541,21 @@
       emitWardChanged();
       return;
     }
-    const params = new URLSearchParams({
-      token: state.sessionToken,
-      institutionId
-    });
-    const out = await getJson(api(`/homework/lookups?${params.toString()}`));
+    const wardModule = {fees_collections:'fees',exams_dashboard:'exams',timetable:'timetable',
+      academic_calendar:'timetable',library:'library',transport:'transport'}[state.activeNavKey];
+    const out = wardModule
+      ? await fetch(api('/'+wardModule+'/wards'), {
+        method:'POST', headers:{Authorization:'Bearer '+state.sessionToken,'Content-Type':'application/json'},
+        body:JSON.stringify({institutionId,manage:false})
+      }).then(response=>response.json()).catch(()=>null)
+      : await fetch(api('/enrollment/wards'),{
+        method:'POST',headers:{Authorization:'Bearer '+state.sessionToken,'Content-Type':'application/json'},
+        body:JSON.stringify({institutionId}),cache:'no-store'
+      }).then(response=>response.json()).catch(()=>null);
     if (out && out.ok !== false && Array.isArray(out.wards)) {
       state.wards = out.wards;
     }
-    const persistedKey = `gg_active_ward_${institutionId}`;
+    const persistedKey = `gg_active_ward_${institutionId}_${activeProfile.profileId}`;
     let persistedWardId = '';
     try {
       persistedWardId = String(localStorage.getItem(persistedKey) || '').trim();
@@ -618,13 +689,7 @@
   }
 
   function getCurrentPermissionSet() {
-    if (Array.isArray(state.activePermissions) && state.activePermissions.length) {
-      return new Set(state.activePermissions.map((code) => normalizePermissionCode(code)).filter(Boolean));
-    }
-    const profilePerms = state.activeProfile && Array.isArray(state.activeProfile.permissions)
-      ? state.activeProfile.permissions
-      : [];
-    return new Set(profilePerms.map((code) => normalizePermissionCode(code)).filter(Boolean));
+    return new Set(state.permissionsLoaded ? state.activePermissions : []);
   }
 
   function isFeatureEnabled(raw) {
@@ -642,11 +707,14 @@
 
   function isItemAllowedByPermission(item) {
     if (!item) return true;
-    if (!state.permissionsLoaded) return true;
-    const key = String(item.key || '').trim();
+    if (!state.permissionsLoaded) return false;
+    if (item.key==='sync_center') return !!window.GG_CONFIG?.nativeApp && !state.isDemo &&
+      ['attendance_take','manage_homework','notifications_communication','students','academic_calendar'].some(canSync);
+    const key = item.key === 'readiness' ? 'onboarding' : String(item.key || '').trim();
     if (!key) return true;
     const role = currentRoleCode();
     if (key === 'manage_circulars' && (role === 'PARENT' || role === 'STUDENT')) return false;
+    if (['manage_library','manage_exams','marks_entry','exam_reports'].includes(key) && ['PARENT','STUDENT'].includes(role)) return false;
     const navDebug = String(localStorage.getItem('gg_nav_debug') || '').toLowerCase() === '1';
     const shouldDebug = navDebug && (key === 'circulars_feed' || key === 'manage_circulars' || key === 'attendance_suite');
     const featureRule = NAV_FEATURE_RULES[key];
@@ -654,46 +722,18 @@
       const featureFlags = state.activeFeatureFlags && typeof state.activeFeatureFlags === 'object'
         ? state.activeFeatureFlags
         : {};
-      const hasFeatureContext = Object.keys(featureFlags).length > 0;
-      const hasAnyEnabledFeature = hasFeatureContext
-        ? Object.values(featureFlags).some((raw) => isFeatureEnabled(raw))
-        : false;
-      if (hasFeatureContext && hasAnyEnabledFeature) {
-        let matchedFeatureRule = false;
-        const featureOk = featureRule.some((featureCode) => {
-          const code = normalizeFeatureCode(featureCode);
-          const raw = featureFlags[code];
-          if (raw == null) return false;
-          matchedFeatureRule = true;
-          return isFeatureEnabled(raw);
-        });
-        if (matchedFeatureRule && !featureOk) {
-          if (shouldDebug) {
-            console.log('[GG NAV DEBUG] blocked by feature', {
-              key,
-              featureRule,
-              matchedFeatureRule,
-              featureOk,
-              hasAnyEnabledFeature,
-              featureFlags: featureFlags
-            });
-          }
-          return false;
-        }
-      } else if (shouldDebug) {
-        console.log('[GG NAV DEBUG] skipping feature gate (fallback to permissions)', {
-          key,
-          featureRule,
-          hasFeatureContext,
-          hasAnyEnabledFeature
-        });
-      }
+      if (featureRule.some(code => {
+        const flag = featureFlags[normalizeFeatureCode(code)];
+        return flag != null && !isFeatureEnabled(flag);
+      })) return false;
     }
     const rule = NAV_PERMISSION_RULES[key];
     if (!rule) return true;
     const current = getCurrentPermissionSet();
     const anyOf = Array.isArray(rule.anyOf) ? rule.anyOf : [];
     if (!anyOf.length) return true;
+    if (key === 'licenses' && !COMPANY_ROLES.has(role)) return false;
+    if (key === 'onboarding') return COMPANY_ROLES.has(role) && anyOf.every(p => current.has(p));
     const permissionOk = anyOf.some((permission) => current.has(normalizePermissionCode(permission)));
     if (shouldDebug) {
       console.log('[GG NAV DEBUG] permission check', {
@@ -705,6 +745,13 @@
     }
     if (permissionOk) return true;
     return false;
+  }
+
+  function canSync(key) {
+    if (!isItemAllowedByPermission({key})) return false;
+    const permissions=getCurrentPermissionSet();
+    return key!=='notifications_communication' || permissions.has('notifications.manage') ||
+      permissions.has('notifications.broadcast');
   }
 
   function findNavItemByKey(navKey) {
@@ -739,6 +786,8 @@
     const tabs = MOBILE_PROFILE_TABS[key] || MOBILE_PROFILE_TABS.DEFAULT;
     const base = Array.isArray(tabs) && tabs.length ? tabs : MOBILE_PROFILE_TABS.DEFAULT;
     const filtered = base.filter((tabKey) => {
+      if (tabKey === 'notifications') return isItemAllowedByPermission({ key: 'notifications_communication' });
+      if (tabKey === 'tasks') return isItemAllowedByPermission({ key: 'workflow_approvals' });
       const navItem = findNavItemByKey(tabKey);
       if (!navItem) return true;
       return isItemAllowedByPermission(navItem);
@@ -796,6 +845,79 @@
       route: './dashboard.html',
       icon: '<path d="M4 11.5 12 5l8 6.5V20a1 1 0 0 1-1 1h-4.8v-5.3a2.2 2.2 0 0 0-4.4 0V21H5a1 1 0 0 1-1-1z"/>'
     };
+  }
+
+  function topTabs(key) {
+    if (!['dashboard','personal_settings','notifications_communication'].includes(key)) return '';
+    return `
+      <section class="dashboard-top-tabs-shell" aria-label="Dashboard navigation">
+        <div class="dashboard-tabbar dashboard-tabbar-browser" role="tablist" aria-label="Dashboard tabs">
+          <button id="dashboardTabBtn" class="dashboard-tab-btn active" type="button" role="tab" aria-selected="true">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11.5 12 5l8 6.5V20a1 1 0 0 1-1 1h-4.8v-5.3a2.2 2.2 0 0 0-4.4 0V21H5a1 1 0 0 1-1-1z"/></svg>
+            <span>Dashboard</span>
+          </button>
+          <button id="tasksTabBtn" class="dashboard-tab-btn" type="button" role="tab" aria-selected="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v2h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h3zm0 4H4v12h16V7h-3v2H7zm2 4h6v2H9zm0 4h6v2H9z"/></svg>
+            <span>Tasks</span>
+          </button>
+          <button id="notificationsTabBtn" class="dashboard-tab-btn" type="button" role="tab" aria-selected="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22a2.5 2.5 0 0 0 2.4-2h-4.8A2.5 2.5 0 0 0 12 22zm7-6V11a7 7 0 1 0-14 0v5L3 18v1h18v-1z"/></svg>
+            <span>Notifications</span>
+          </button>
+          <button id="profileTabBtn" class="dashboard-tab-btn" type="button" role="tab" aria-selected="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12a5 5 0 1 0-5-5 5 5 0 0 0 5 5zm0 2c-4.3 0-8 2.1-8 4.5V21h16v-2.5c0-2.4-3.7-4.5-8-4.5z"/></svg>
+            <span>Profile</span>
+          </button>
+          <button id="guruTabBtn" class="dashboard-tab-btn" type="button" role="tab" aria-selected="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3C7 3 3 6.8 3 11.4c0 2.6 1.3 4.9 3.4 6.5V22l3.6-2c.6.1 1.3.2 2 .2 5 0 9-3.8 9-8.6S17 3 12 3zm-3.2 9.1a1.2 1.2 0 1 1 0-2.4 1.2 1.2 0 0 1 0 2.4zm3.2 0a1.2 1.2 0 1 1 0-2.4 1.2 1.2 0 0 1 0 2.4zm3.2 0a1.2 1.2 0 1 1 0-2.4 1.2 1.2 0 0 1 0 2.4z"/></svg>
+            <span>GURU</span>
+          </button>
+        </div>
+      </section>
+    `;
+  }
+
+  function selectTopTab(mode) {
+    const bar=document.querySelector('.dashboard-top-tabs-shell .dashboard-tabbar');
+    if (!bar) return;
+    for (const tab of bar.querySelectorAll('.dashboard-tab-btn')) {
+      const selected=tab.id===mode+'TabBtn';
+      tab.classList.toggle('active',selected);
+      tab.setAttribute('aria-selected',String(selected));
+      if (selected && bar.clientWidth) bar.scrollLeft=tab.offsetLeft-bar.offsetLeft-(bar.clientWidth-tab.offsetWidth)/2;
+    }
+  }
+
+  function setupTopTabs(key) {
+    const bar=document.querySelector('.dashboard-top-tabs-shell');
+    if (!bar) return;
+    document.body.classList.add('dashboard-with-top-tabs');
+    const dashboard=document.getElementById('dashboardTabBtn');
+    const tasks=document.getElementById('tasksTabBtn');
+    const notifications=document.getElementById('notificationsTabBtn');
+    const profile=document.getElementById('profileTabBtn');
+    if (key!=='dashboard') {
+      dashboard.onclick=()=>location.assign('./dashboard.html');
+      tasks.onclick=()=>location.assign('./dashboard.html#tasks');
+    }
+    notifications.onclick=()=>{
+      if (key!=='notifications_communication') location.assign('./notifications_communication.html');
+    };
+    profile.onclick=()=>{
+      if (key!=='personal_settings') location.assign('./personal_settings.html');
+    };
+    document.getElementById('guruTabBtn').onclick=()=>document.getElementById('botLauncher')?.click();
+  }
+
+  function refreshTopTabs(key) {
+    const bar=document.querySelector('.dashboard-top-tabs-shell');
+    if (!bar) return;
+    const dashboardAllowed=isItemAllowedByPermission({key:'dashboard'});
+    document.getElementById('dashboardTabBtn').hidden=!dashboardAllowed;
+    document.getElementById('tasksTabBtn').hidden=!dashboardAllowed;
+    document.getElementById('notificationsTabBtn').hidden=!isItemAllowedByPermission({key:'notifications_communication'});
+    selectTopTab(key==='personal_settings'?'profile':key==='notifications_communication'?'notifications':
+      location.hash==='#tasks'?'tasks':'dashboard');
   }
 
   function renderMobileBottomNav(activeNavKey) {
@@ -882,8 +1004,12 @@
     };
     mergedGroups.sort((a, b) => groupRank(a.heading) - groupRank(b.heading));
 
-    const ROOT_NAV_KEYS = new Set(['dashboard', 'homework_parent', 'circulars_feed', 'notice_board', 'attendance_parent', 'leaves_root']);
+    const ROOT_NAV_KEYS = new Set(['dashboard', 'homework_parent', 'circulars_feed', 'notice_board', 'attendance_parent', 'leaves_root', 'exams_dashboard', 'timetable', 'academic_calendar']);
     const rootItems = [];
+    ROOT_NAV_KEYS.add('library');
+    if (['PARENT','STUDENT','DRIVER','ATTENDANT'].includes(roleCode)) ROOT_NAV_KEYS.add('transport');
+    if (roleCode === 'PARENT') ROOT_NAV_KEYS.add('admissions');
+    if (['PARENT','STUDENT'].includes(roleCode)) ROOT_NAV_KEYS.add('fees_collections');
     mergedGroups.forEach((group) => {
       if (!Array.isArray(group.items)) return;
       group.items = group.items.filter((item) => {
@@ -895,6 +1021,10 @@
       });
     });
 
+    if (isItemAllowedByPermission({key:'sync_center'})) rootItems.push({
+      key:'sync_center',href:'./sync_center.html',label:'Sync Center',
+      icon:'<path d="M20 4v6h-6l2.4-2.4A6 6 0 0 0 6 11H4a8 8 0 0 1 13.8-4.8L20 4ZM4 20v-6h6l-2.4 2.4A6 6 0 0 0 18 13h2a8 8 0 0 1-13.8 4.8L4 20Z"/>'
+    });
     const rootLinks = rootItems.map((item) => {
       const classes = ['dash-nav-btn'];
       if (item.roleClass) classes.push(item.roleClass);
@@ -1073,7 +1203,7 @@
     document.body.className = 'dashboard-page';
     document.body.innerHTML = `
       <main class="dash-shell">
-        <aside class="dash-sidebar">
+        <aside class="dash-sidebar" id="mainSidebar" aria-label="Main navigation">
           <div class="dash-brand-meta"><div class="dash-logo"><img id="sidebarLogoImg" src="./assets/brand/logo-mark-64.png" alt="Organization logo" /></div><p id="sidebarBrandName" class="dash-brand-name">Gurukul Genius</p></div>
           <button id="navToggleBtn" class="nav-toggle-btn" type="button" aria-pressed="false" title="Pin sidebar" aria-label="Toggle sidebar"></button>
           <nav class="dash-nav">${renderNav(activeNav, currentRoleCode())}</nav>
@@ -1085,6 +1215,10 @@
           </div>
           <div class="dash-top-actions" role="toolbar" aria-label="Page actions">
             <select id="profileSelect" class="profile-combo hidden" aria-label="Switch role or kid profile"></select>
+            <button id="inboxBell" hidden type="button" class="icon-action" title="Notifications" aria-label="Notifications">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a2 2 0 0 0-2 2v.3A7 7 0 0 0 5 11v4l-2 2v1h18v-1l-2-2v-4a7 7 0 0 0-5-6.7V4a2 2 0 0 0-2-2M9 20a3 3 0 0 0 6 0z"/></svg>
+              <b hidden aria-hidden="true"></b>
+            </button>
             <button id="refreshContextBtn" type="button" class="icon-action" title="Refresh"><svg viewBox="0 0 24 24"><path d="M12 5a7 7 0 1 1-6.4 9.8h2.2A5 5 0 1 0 12 7h-1.7l2.7-2.7L15.7 7z"/></svg><span>Refresh</span></button>
             ${ENABLE_UI_MODE_TOGGLE ? '<button id="uiModeToggleBtn" type="button" class="icon-action" title="Style mode"><svg viewBox="0 0 24 24"><path d="M12 3 4 7v5c0 5.2 3.4 9.9 8 11 4.6-1.1 8-5.8 8-11V7zm0 2.2L18 8v4c0 3.8-2.2 7.3-6 8.7-3.8-1.4-6-4.9-6-8.7V8z"/></svg><span>Wow</span></button>' : ''}
             <button id="themeToggleBtn" type="button" class="icon-action" title="Theme"><svg viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a1 1 0 0 1 .9 1.5 7 7 0 0 0 7.4 10.1 1 1 0 0 1 1.5.8z"/></svg><span>Dark</span></button>
@@ -1095,6 +1229,10 @@
         </div>
 
         <section class="dash-main">
+          <aside id="inboxAlert" hidden>
+            <strong role="status"></strong><a href="./notifications_communication.html#inboxCard">View inbox</a>
+            <button type="button" class="pill">Dismiss</button>
+          </aside>
           <div id="demoSessionBanner" class="demo-session-banner hidden">
             <div class="demo-session-meta">
               <strong>Demo Mode</strong>
@@ -1108,7 +1246,9 @@
             </div>
           </div>
           <div class="dash-topbar"><h1 class="dash-top-title">${safeTitle}</h1></div>
-          <section class="dash-grid" style="grid-template-columns:1fr;">
+          <p id="pageAccessStatus" role="status">Checking access...</p>
+          <section class="dash-grid" style="grid-template-columns:1fr;display:none;">
+            ${topTabs(activeNav)}
             ${contentHtml}
             ${includeContextPanel ? '<section id="contextPanel" class="dash-card context-panel"><div class="dash-card-head"><h3>Active Context</h3><span class="pill">Live</span></div><div id="activeContextCard" class="context-card"></div></section>' : '<div id="activeContextCard" class="hidden"></div>'}
             <p id="message" class="msg"></p>
@@ -1157,6 +1297,15 @@
     `;
 
     collectElements();
+    const strip = document.querySelector('.dash-top-strip');
+    setupTopTabs(activeNav);
+    const syncHeader = () => {
+      el.dashShell.style.setProperty('--header-height', strip.offsetHeight + 'px');
+    };
+    syncHeader();
+    if (window.ResizeObserver) new ResizeObserver(syncHeader).observe(strip);
+    el.mobileMenuBtn.setAttribute('aria-controls', 'mainSidebar');
+    el.mobileMenuBtn.setAttribute('aria-expanded', 'false');
     bindErrorDialog();
     applyPageTitleInFirstCard(title, activeNav);
   }
@@ -1289,6 +1438,7 @@
   }
 
   function goToLogin(reason) {
+    clearLocalSnapshots();
     const r = encodeURIComponent(reason || 'unauthorized');
     window.location.href = `./index.html?reason=${r}`;
   }
@@ -1418,7 +1568,7 @@
         body: JSON.stringify(body)
       });
     } catch (_err) {
-      return { ok: false, error: 'Unable to reach server. Check API and network.' };
+      return { ok: false, offline:true, error: 'Unable to reach server. Check API and network.' };
     }
     const payload = await parseJsonSafe(res);
     if (!res.ok) {
@@ -1430,8 +1580,18 @@
       return {
         ok: false,
         error: extractApiError(payload, res.status, `Request failed (${res.status})`),
+        retryable:res.status>=500 || res.status===408 || res.status===429,
+        conflict:res.status===409,
         errors: extractApiErrors(payload)
       };
+    }
+    if (payload?.ok && /\/(software-capabilities|security\/(rbac|users\/overrides|capabilities))(\/|$)/.test(url)) {
+      scheduleAccessRefresh();
+      try {
+        localStorage.setItem('gg_access_changed', String(Date.now()));
+      } catch (_err) {
+        // Storage can be disabled in a WebView.
+      }
     }
     if (payload && typeof payload === 'object') return payload;
     return { ok: false, error: 'Unexpected server response.', errors: [] };
@@ -1530,7 +1690,7 @@
       : (String(branded.name || tenantName || 'Institution').trim() || 'Institution');
     const brandLogo = isCompanyRole
       ? './assets/brand/logo-mark-64.png'
-      : (String(branded.logoUrl || '').trim() || defaultLogo);
+      : (String(branded.logoUrl || (activeProfile?.tenantLogoUrl ? window.GG_CONFIG.API_ROOT + activeProfile.tenantLogoUrl : '')).trim() || defaultLogo);
 
     el.sidebarBrandName.textContent = brandName;
     el.sidebarBrandName.title = brandName;
@@ -1585,7 +1745,6 @@
     const showInstitutionCapability = showCompany || role === 'CHAIRMAN_FOUNDER' || role === 'SUPER_ADMIN';
     const showCampusProfile = showCompany || HIGH_INSTITUTION_PROFILE_ROLES.has(role);
     const showAdminAccess = showCompany || showInstitution;
-    const showLeavePolicy = showCompany || showInstitution;
     if (el.navCompanyConfigBtn) el.navCompanyConfigBtn.classList.toggle('hidden', !showCompany);
     if (el.navInstitutionConfigBtn) el.navInstitutionConfigBtn.classList.toggle('hidden', !showInstitutionCapability);
     document.querySelectorAll('.company-admin-only').forEach((node) => node.classList.toggle('hidden', !showCompany));
@@ -1593,7 +1752,6 @@
     document.querySelectorAll('.institution-capability-only').forEach((node) => node.classList.toggle('hidden', !showInstitutionCapability));
     document.querySelectorAll('.campus-profile-only').forEach((node) => node.classList.toggle('hidden', !showCampusProfile));
     document.querySelectorAll('.admin-access-only').forEach((node) => node.classList.toggle('hidden', !showAdminAccess));
-    document.querySelectorAll('.leave-policy-access-only').forEach((node) => node.classList.toggle('hidden', !showLeavePolicy));
     document.querySelectorAll('.nav-parent').forEach((parent) => {
       const visibleChildCount = parent.querySelectorAll('.dash-sub-nav .dash-nav-btn:not(.hidden)').length;
       parent.classList.toggle('hidden', visibleChildCount === 0);
@@ -1659,22 +1817,70 @@
     state.suppressSelectChange = false;
   }
 
+  let accessRefreshTimer;
+  function scheduleAccessRefresh() {
+    clearTimeout(accessRefreshTimer);
+    accessRefreshTimer = setTimeout(() => {
+      if (state.sessionToken) loadContext().catch(() => setMessage('Unable to refresh access.', true));
+    }, 300);
+  }
+
+  function clearLocalSnapshots() {
+    window.GGWork?.stopRecovery();
+    try {sessionStorage.removeItem('gg_pending_web');} catch (_) {}
+    void window.GGBackground?.({op:'clear'});
+    try { localStorage.removeItem('gg_mobile_vault'); } catch (_) {}
+    try { sessionStorage.removeItem('gg_snapshot_key'); } catch (_) {}
+    if (window.GGSync) void window.GGSync.clear();
+    else {
+      // Logout also runs on pages that do not load the offline helpers.
+      try { window.indexedDB.deleteDatabase('gg-session-sync'); } catch (_) {}
+    }
+  }
+
+  // Concurrent requests share the same verification, never a previous permission grant.
+  const startupRequests = new Map();
+  function bootstrap(token) {
+    if (!navigator.onLine) return Promise.resolve({ok:false,offline:true,error:'Offline. Reconnect to verify access.'});
+    if (!startupRequests.has(token)) {
+      const request = (async()=>{
+        try {
+          const response=await fetch(api('/auth/me/bootstrap'),{
+            headers:{Authorization:'Bearer '+token},cache:'no-store'
+          });
+          if (response.status>=500) return {ok:false,offline:true,error:'School server unavailable. Retry later.'};
+          const payload=await response.json();
+          return response.ok ? payload : {ok:false,error:payload.error||'Unable to verify access.'};
+        } catch (error) {
+          return {ok:false,offline:error instanceof TypeError,error:'Unable to reach the server.'};
+        }
+      })().finally(()=>startupRequests.delete(token));
+      startupRequests.set(token,request);
+    }
+    return startupRequests.get(token);
+  }
+  let contextVersion = 0;
+  let networkUnavailable=false;
+  if (window.GGSession) window.addEventListener('gg:renewed',event=>{state.sessionToken=event.detail.token;});
+  const storeAuth=value=>window.GGSession?window.GGSession.update(value):localStorage.setItem('gg_auth',JSON.stringify(value));
   async function loadContext() {
+    const version = ++contextVersion;
     const authRaw = localStorage.getItem('gg_auth');
     if (!authRaw) {
       goToLogin('unauthorized');
       return;
     }
 
-    const auth = JSON.parse(authRaw);
+    const auth = window.GGSession?await window.GGSession.read():JSON.parse(authRaw);
+    if (!auth) return goToLogin('unauthorized');
     state.sessionToken = String(auth.token || '').trim();
     state.isDemo = Boolean(auth.isDemo);
     state.demoRoleCode = String(auth.demoRoleCode || '').trim();
     state.demoRoleName = String(auth.demoRoleName || '').trim();
     try {
       const lastNudgeToken = String(sessionStorage.getItem('gg_bot_nudge_token') || '').trim();
-      if (state.sessionToken && lastNudgeToken !== state.sessionToken) {
-        sessionStorage.setItem('gg_bot_nudge_token', state.sessionToken);
+      if (state.sessionToken && lastNudgeToken !== (auth.session||state.sessionToken)) {
+        sessionStorage.setItem('gg_bot_nudge_token', auth.session||state.sessionToken);
         sessionStorage.removeItem('gg_bot_nudge_seen');
       }
     } catch (_err) {
@@ -1685,22 +1891,43 @@
       return;
     }
 
-    const out = await getJson(api('/auth/me/context?token=' + encodeURIComponent(state.sessionToken)));
+    let out = await bootstrap(state.sessionToken);
+    if (!out.ok && !out.offline && window.GGSession && !auth.isDemo && !auth.requiresPasswordChange) {
+      try { if (await window.GGSession.renew()) out=await bootstrap(state.sessionToken); }
+      catch {out={ok:false,offline:true,error:'Reconnect to verify your session.'};}
+    }
+    if (version !== contextVersion) return;
+    networkUnavailable=out.offline===true;
     if (!out.ok) {
+      if (networkUnavailable && window.GGSession && state.activeNavKey==='dashboard') {
+        await window.GGSession.offline();
+      }
+      if (!networkUnavailable) clearLocalSnapshots();
+      closeInbox();
       if (String(out.error || '').toLowerCase().includes('expired')) {
+        if (window.GGSession) await window.GGSession.end();
         localStorage.removeItem('gg_auth');
         goToLogin('session-expired');
         return;
       }
-      setMessage(out.error || 'Unable to load context', true);
+      state.permissionsLoaded = false;
+      renderContext(null, []);
+      const status = document.getElementById('pageAccessStatus');
+      if (status) {
+        status.hidden = false;
+        status.textContent = out.error || 'Unable to load context';
+        status.nextElementSibling.style.display = 'none';
+      }
       return;
     }
 
     state.activePermissions = [];
     state.activeFeatureFlags = {};
     state.permissionsLoaded = false;
-    const effective = await getJson(api('/auth/me/effective-access?token=' + encodeURIComponent(state.sessionToken)));
-    if (effective && effective.ok && effective.snapshot && Array.isArray(effective.snapshot.effectivePermissions)) {
+    const effective = out;
+    if (effective?.ok && effective.snapshot?.profileId === out.activeProfile?.profileId &&
+        effective.snapshot?.tenantId === out.activeProfile?.tenantId &&
+        Array.isArray(effective.snapshot?.effectivePermissions)) {
       state.activePermissions = effective.snapshot.effectivePermissions
         .map((code) => normalizePermissionCode(code))
         .filter(Boolean);
@@ -1710,7 +1937,8 @@
 
     const currentPage = String(window.location.pathname.split('/').pop() || '').trim();
     if (Boolean(out.requiresPasswordChange) && currentPage !== 'first_login_password_change.html') {
-      localStorage.setItem('gg_auth', JSON.stringify({
+      clearLocalSnapshots();
+      await storeAuth({
         ...auth,
         profiles: out.profiles || [],
         activeProfile: out.activeProfile || null,
@@ -1719,12 +1947,12 @@
         demoRoleCode: String(auth.demoRoleCode || ''),
         demoRoleName: String(auth.demoRoleName || ''),
         demoInstitutionCode: String(auth.demoInstitutionCode || '')
-      }));
+      });
       goToFirstLoginPasswordChange();
       return;
     }
 
-    localStorage.setItem('gg_auth', JSON.stringify({
+    await storeAuth({
       ...auth,
       profiles: out.profiles || [],
       activeProfile: out.activeProfile || null,
@@ -1733,17 +1961,197 @@
       demoRoleCode: String(auth.demoRoleCode || ''),
       demoRoleName: String(auth.demoRoleName || ''),
       demoInstitutionCode: String(auth.demoInstitutionCode || '')
-    }));
+    });
 
     renderContext(out.activeProfile, out.profiles || []);
+    const status = document.getElementById('pageAccessStatus');
+    if (status) {
+      const pageKey = currentPage.replace(/\.html$/, '');
+      const aliases = {
+        attendance_leaves: state.activeNavKey,
+        homework_calendar: 'homework_parent',
+        homework_analytics: 'manage_homework',
+        homework_detail: 'homework_parent'
+      };
+      const key = aliases[pageKey] || (NAV_PERMISSION_RULES[pageKey] ? pageKey : state.activeNavKey);
+      const allowed = state.permissionsLoaded && isItemAllowedByPermission({ key });
+      if (!allowed && ['academic_calendar','students','attendance_take','manage_homework','notifications_communication'].includes(key)) clearLocalSnapshots();
+      status.hidden = allowed;
+      status.textContent = allowed ? '' : state.permissionsLoaded
+        ? 'You do not have access to this page.' : 'Unable to verify access. Please refresh.';
+      status.nextElementSibling.style.display = allowed ? '' : 'none';
+      if (allowed) refreshTopTabs(state.activeNavKey);
+    }
     await hydrateWards(out.activeProfile || null);
+    if (!state.isDemo && !window.GG_CONFIG?.nativeApp && state.permissionsLoaded) {
+      void resumeWebWork().catch(()=>setMessage('Unable to check pending work. Keep this tab open and retry.',true));
+    }
     syncDemoSessionBanner();
     await registerNativePushToken(out.activeProfile);
+    await consumeNotificationTap();
+    void refreshNotificationInboxSummary();
+    connectInbox();
+  }
+
+  let helpers;
+  async function resumeWebWork(){
+    if (!sessionStorage.getItem('gg_pending_web') || !sessionStorage.getItem('gg_snapshot_key')) return;
+    if (!helpers) helpers=(async()=>{
+      for (const [name,file] of [['GGSync','session-sync'],['GGWork','offline-work']]) {
+        if (window[name]) continue;
+        await new Promise((resolve,reject)=>{
+          const script=document.createElement('script');
+          script.onload=resolve;
+          script.onerror=reject;
+          script.src='./'+file+'.js';
+          document.head.append(script);
+        });
+      }
+    })();
+    await helpers;
+    await window.GGWork.resumeRecovery();
+  }
+
+  let streamController, streamRetry, streamWatch, streamRefresh, streamOnline=false, backoff=1000;
+  function closeInbox() {
+    clearTimeout(streamRetry);
+    clearTimeout(streamWatch);
+    clearTimeout(streamRefresh);
+    streamRefresh=null;
+    streamOnline=false;
+    streamController?.abort();
+    streamController=null;
+  }
+
+  async function connectInbox() {
+    closeInbox();
+    if (document.hidden || !navigator.onLine || !state.activeProfile || !state.sessionToken ||
+        !isItemAllowedByPermission({key:'notifications_communication'})) return;
+    // Use fetch rather than EventSource so the bearer token never appears in URLs.
+    const controller=streamController=new AbortController();
+    const watchdog=()=>{
+      clearTimeout(streamWatch);
+      streamWatch=setTimeout(()=>controller.abort(),45000);
+    };
+    watchdog();
+    try {
+      const response=await fetch(api('/notifications/inbox/events'),{
+        headers:{Authorization:'Bearer '+state.sessionToken,Accept:'text/event-stream'},
+        cache:'no-store',signal:controller.signal
+      });
+      if (!response.ok || !response.headers.get('content-type')?.includes('text/event-stream') ||
+          !response.body?.getReader) return;
+      const reader=response.body.getReader();
+      const decoder=new TextDecoder();
+      let pending='';
+      while (streamController===controller) {
+        const {done,value}=await reader.read();
+        if (done || streamController!==controller) break;
+        watchdog();
+        pending+=decoder.decode(value,{stream:true});
+        const events=pending.split('\n\n');
+        pending=events.pop();
+        for (const event of events) {
+          if (event!=='data: ready' && event!=='data: changed') continue;
+          streamOnline=true;
+          backoff=1000;
+          if (!streamRefresh) streamRefresh=setTimeout(()=>{
+            streamRefresh=null;
+            void refreshNotificationInboxSummary();
+            window.dispatchEvent(new Event('gg:inbox-changed'));
+          },100);
+        }
+      }
+    } catch (_) {
+      // When suspended or offline, the next connection reconciles missed changes.
+    } finally {
+      if (streamController===controller) {
+        clearTimeout(streamWatch);
+        streamOnline=false;
+        streamRetry=setTimeout(connectInbox,backoff+Math.random()*500);
+        backoff=Math.min(backoff*2,30000);
+      }
+    }
+  }
+
+  let handlingTap = false;
+  async function consumeNotificationTap() {
+    const bridge = window.GGNative;
+    if (handlingTap || !bridge?.getPendingNotificationOpen || !state.sessionToken ||
+        !isItemAllowedByPermission({key:'notifications_communication'})) return;
+    handlingTap = true;
+    try {
+      const raw = bridge.getPendingNotificationOpen();
+      if (!raw) return;
+      const tap = JSON.parse(raw);
+      const age = Date.now() - Number(tap.openedAt);
+      if (age >= 0 && age < 300000 && tap.threadId) {
+        const out = await patchJson(api('/notifications/thread/read'), {
+          token:state.sessionToken, threadId:tap.threadId
+        });
+        if (!out.ok) return;
+      }
+      if (bridge.getPendingNotificationOpen() === raw) {
+        bridge.clearPendingNotificationOpen();
+        localStorage.removeItem('gg_native_notification_open');
+      }
+    } catch (_) {
+      // Leave the pending tap available if the native bridge is not ready.
+    } finally {
+      handlingTap = false;
+    }
+  }
+
+  let inboxRequest, inboxTimer, inboxProfile, previousUnread;
+  async function refreshNotificationInboxSummary() {
+    const bell = document.getElementById('inboxBell');
+    const banner = document.getElementById('inboxAlert');
+    if (!bell || !banner) return;
+    const profile = state.activeProfile?.profileId;
+    const token = state.sessionToken;
+    inboxRequest?.abort();
+    if (!profile || !token || !isItemAllowedByPermission({key:'notifications_communication'})) {
+      bell.hidden = banner.hidden = true;
+      inboxProfile = undefined;
+      return;
+    }
+    if (profile !== inboxProfile) {
+      inboxProfile = profile;
+      bell.hidden = banner.hidden = true;
+      previousUnread = undefined;
+    }
+    const request = inboxRequest = new AbortController();
+    try {
+      const response = await fetch(api('/notifications/inbox/summary'), {
+        headers:{Authorization:'Bearer '+token}, cache:'no-store', signal:request.signal
+      });
+      if (request.signal.aborted) return;
+      if ([401,403].includes(response.status)) bell.hidden = banner.hidden = true;
+      if (!response.ok) return;
+      const out = await response.json();
+      if (!out.ok || request.signal.aborted || profile !== state.activeProfile?.profileId || token !== state.sessionToken) return;
+      const count = Number(out.unreadMessages || 0);
+      const badge = bell.querySelector('b');
+      bell.hidden = false;
+      badge.hidden = !count;
+      badge.textContent = count > 99 ? '99+' : String(count);
+      bell.title = count + ' unread notifications';
+      bell.setAttribute('aria-label',bell.title);
+      const newest = out.newestUnread || null;
+      if (!newest || count < previousUnread?.count) banner.hidden = true;
+      if (previousUnread && newest && newest !== previousUnread.newest && count >= previousUnread.count) {
+        banner.hidden = false;
+        banner.querySelector('strong').textContent = 'New notification';
+        clearTimeout(inboxTimer);
+        inboxTimer = setTimeout(() => { banner.hidden = true; }, 10000);
+      }
+      previousUnread = {count,newest};
+    } catch (_) {
+      // Keep the last known count when connectivity drops.
+    }
   }
 
   function getNativePushToken() {
-    const fromStorage = String(localStorage.getItem('gg_native_push_token') || '').trim();
-    if (fromStorage) return fromStorage;
     try {
       if (window.GGNative && typeof window.GGNative.getPushToken === 'function') {
         return String(window.GGNative.getPushToken() || '').trim();
@@ -1751,7 +2159,7 @@
     } catch (_err) {
       // ignore native bridge errors
     }
-    return '';
+    return String(localStorage.getItem('gg_native_push_token') || '').trim();
   }
 
   async function registerNativePushToken(activeProfile) {
@@ -1762,18 +2170,19 @@
     const profileInstitutionId = String(activeProfile?.tenantId || '').trim();
     if (!token || !pushToken || !profileInstitutionId) return;
 
-    const dedupeKey = [token, pushToken, profileCampusId || '-', profileInstitutionId].join('|');
+    const platform=window.GGNative?.platform==='IOS'?'IOS':'ANDROID';
+    const dedupeKey = [window.GGSession?'native':token, pushToken, platform, activeProfile.profileId, profileCampusId || '-', profileInstitutionId].join('|');
     if (String(localStorage.getItem('gg_push_registration_key') || '') === dedupeKey) return;
 
     pushRegistrationState.inFlight = true;
     try {
       const out = await putJson(api('/notifications/device-token'), {
         token,
-        platform: 'ANDROID',
+        platform,
         deviceToken: pushToken,
-        appVersion: 'android-webview',
+        appVersion: platform.toLowerCase()+'-webview',
         deviceMetaJson: {
-          source: 'android_native_bridge',
+          source: platform.toLowerCase()+'_native_bridge',
           campusId: profileCampusId || null
         }
       });
@@ -1803,10 +2212,14 @@
     state.navOpen = Boolean(next);
     if (el.dashShell) el.dashShell.classList.toggle('nav-open', state.navOpen);
     const showBackdrop = state.navOpen && window.innerWidth <= 760;
+    el.mobileMenuBtn?.setAttribute('aria-expanded', String(showBackdrop));
     if (el.navBackdrop) el.navBackdrop.classList.toggle('hidden', !showBackdrop);
     if (el.navToggleBtn && window.innerWidth <= 760) {
       el.navToggleBtn.setAttribute('aria-pressed', state.navOpen ? 'true' : 'false');
       el.navToggleBtn.title = state.navOpen ? 'Close menu' : 'Open menu';
+      el.navToggleBtn.setAttribute('aria-label', el.navToggleBtn.title);
+      if (showBackdrop) el.navToggleBtn.focus();
+      else if (document.activeElement?.closest('.dash-sidebar')) el.mobileMenuBtn?.focus();
     }
   }
 
@@ -1827,7 +2240,7 @@
     if (q.includes('attendance leave')) return './attendance_leaves.html';
     if (q.includes('attendance') || q.includes('class attendance')) return './attendance_take.html';
     if (q.includes('fee')) return './fees_collections.html';
-    if (q.includes('timetable') || q.includes('exam')) return './timetable_exams.html';
+    if (q.includes('timetable')) return './timetable.html';
     if (q.includes('user')) return './users.html';
     if (q.includes('student')) return './students.html';
     if (q.includes('staff') || q.includes('payroll') || q.includes('hr')) return './staff_settings.html';
@@ -2136,7 +2549,20 @@
     }
 
     if (el.logoutBtn) {
-      el.logoutBtn.addEventListener('click', () => {
+      el.logoutBtn.addEventListener('click', async () => {
+        if (window.GGWork?.hasPending() && !window.confirm('Signing out will discard unsynced work in this tab. Sign out anyway?')) return;
+        closeInbox();
+        const deviceToken=getNativePushToken();
+        if (deviceToken && state.sessionToken) {
+          void fetch(api('/notifications/device-token/remove'),{
+            method:'POST',keepalive:true,headers:{'Content-Type':'application/json'},
+            body:JSON.stringify({token:state.sessionToken,deviceToken})
+          }).catch(()=>undefined);
+        }
+        localStorage.removeItem('gg_push_registration_key');
+        if (window.GGSession) await window.GGSession.end();
+        else void fetch(api('/auth/logout'),{method:'POST',keepalive:true,headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({token:state.sessionToken})}).catch(()=>{});
         localStorage.removeItem('gg_auth');
         goToLogin('logged-out');
       });
@@ -2173,13 +2599,21 @@
         if (state.suppressSelectChange) return;
         const profileId = String(el.profileSelect.value || '').trim();
         if (!profileId) return;
+        if (window.GGWork?.hasPending() && !window.confirm('Switching profiles will discard unsynced work in this tab. Switch anyway?')) {
+          el.profileSelect.value=state.activeProfile.profileId;
+          return;
+        }
 
         setBusy(true, 'Switching context', 'Updating role/kid profile...');
         try {
           const out = await postJson(api('/auth/profile/select'), { token: state.sessionToken, profileId });
           if (!out.ok) return setMessage(out.error || 'Switch failed', true);
-          await loadContext();
-          setMessage('Context switched successfully.');
+          clearLocalSnapshots();
+          closeInbox();
+          const auth=JSON.parse(localStorage.getItem('gg_auth')||'null');
+          if ((window.GGSession?auth?.session:auth?.token===state.sessionToken) && out.activeProfile?.profileId===profileId) {
+            await storeAuth({...auth,activeProfile:out.activeProfile});
+          }
           window.location.reload();
         } catch (_err) {
           setMessage('Failed to switch context', true);
@@ -2196,7 +2630,7 @@
         const institutionId = String(state.activeProfile?.tenantId || '').trim();
         if (institutionId) {
           try {
-            localStorage.setItem(`gg_active_ward_${institutionId}`, wardId);
+            localStorage.setItem(`gg_active_ward_${institutionId}_${state.activeProfile.profileId}`, wardId);
           } catch (_err) {
             // ignore
           }
@@ -2252,6 +2686,9 @@
       });
     }
     if (el.navBackdrop) el.navBackdrop.addEventListener('click', () => setNavOpen(false));
+    document.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && state.navOpen && window.innerWidth <= 760) setNavOpen(false);
+    });
     if (el.botLauncher) el.botLauncher.addEventListener('click', openBot);
     if (el.botCloseBtn) el.botCloseBtn.addEventListener('click', () => el.botPanel?.classList.add('hidden'));
     if (el.botNudgeTryBtn) el.botNudgeTryBtn.addEventListener('click', openBot);
@@ -2296,6 +2733,7 @@
     }
     if (el.demoExitBtn) {
       el.demoExitBtn.addEventListener('click', () => {
+        if (window.GGSession) void window.GGSession.end();
         localStorage.removeItem('gg_auth');
         goToLogin('logged-out');
       });
@@ -2332,6 +2770,50 @@
     if (window.innerWidth > 760 && !state.navPinned) setNavOpen(false);
 
     bindBaseEvents();
+    document.getElementById('inboxBell')?.addEventListener('click', () => {
+      window.location.href = './notifications_communication.html#inboxCard';
+    });
+    document.querySelector('#inboxAlert button')?.addEventListener('click', () => {
+      document.getElementById('inboxAlert').hidden = true;
+    });
+    const refreshVisible = () => {
+      if (!document.hidden && navigator.onLine && state.activeProfile) void refreshNotificationInboxSummary();
+    };
+    const resumeInbox = () => {
+      refreshVisible();
+      void connectInbox();
+      if (!document.hidden && state.activeProfile) void registerNativePushToken(state.activeProfile);
+    };
+    document.addEventListener('visibilitychange',resumeInbox);
+    window.addEventListener('pagehide',closeInbox);
+    window.addEventListener('pageshow',event=>{if (event.persisted) resumeInbox();});
+    window.addEventListener('online',resumeInbox);
+    window.addEventListener('gg:unlocked',()=>{
+      if (navigator.onLine) void loadContext();
+    });
+    window.addEventListener('offline',closeInbox);
+    window.addEventListener('gg:nativeContext',()=>{
+      if (state.activeProfile) void registerNativePushToken(state.activeProfile);
+    });
+    window.addEventListener('gg:nativeNotificationOpen', async () => {
+      await consumeNotificationTap();
+      refreshVisible();
+    });
+    let reconcile=0;
+    window.setInterval(()=>{
+      if (!streamOnline || ++reconcile>=6) {reconcile=0;refreshVisible();}
+    },20000);
+    window.addEventListener('storage', event => {
+      if (event.key === 'gg_access_changed') scheduleAccessRefresh();
+      if (event.key === 'gg_auth' && event.oldValue !== event.newValue) {
+        const before = JSON.parse(event.oldValue || '{}');
+        const after = JSON.parse(event.newValue || '{}');
+        if (before.token !== after.token || before.activeProfile?.profileId !== after.activeProfile?.profileId) {
+          clearLocalSnapshots();
+          window.location.reload();
+        }
+      }
+    });
 
     setBusy(true, 'Loading', 'Preparing your context...');
     try {
@@ -2344,12 +2826,17 @@
   }
 
   window.GGShell = {
+    selectTopTab,
+    canOpen:key=>isItemAllowedByPermission({key}),
+    canSync,
+    refreshNotificationInboxSummary,
     api,
     postJson,
     putJson,
     patchJson,
     getJson,
     getSessionToken: () => state.sessionToken,
+    networkUnavailable: () => networkUnavailable,
     getActiveProfile: () => state.activeProfile,
     getWards: () => Array.isArray(state.wards) ? state.wards.slice() : [],
     getActiveWard: () => getActiveWardRecord(),

@@ -1,0 +1,77 @@
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { mkdir, unlink, writeFile } from 'node:fs/promises';
+import { z } from 'zod';
+import { env } from '../config.js';
+import { claim, provision, rotate, SetupConflict, transaction } from '../repositories/onboarding.js';
+import type { TenantAccessProfile } from './tenant-access-service.js';
+
+const grades = (count: number) => Array.from({length:count},(_,i)=>'Class '+(i+1));
+const core = ['English','Mathematics','Science','Social Studies'];
+export const starters = [
+  {code:'SCHOOL',name:'School',classes:grades(12),subjects:core},
+  {code:'PRIMARY',name:'Primary school',classes:grades(5),subjects:['English','Mathematics','Environmental Studies']},
+  {code:'PRESCHOOL',name:'Preschool',classes:['Nursery','LKG','UKG'],subjects:['Language','Numeracy','Creative Arts']},
+  {code:'BLANK',name:'Blank institution',classes:[],subjects:[]}
+];
+export type Starter = typeof starters[number];
+const mobile = z.string().trim().regex(/^\d{10,15}$/);
+const label = z.string().trim().min(2).max(120);
+export const schoolSchema = z.object({
+  requestId:z.string().uuid(), name:label, shortName:label.max(40), template:z.enum(['SCHOOL','PRIMARY','PRESCHOOL','BLANK']),
+  address:label.max(200), city:label.max(80), state:label.max(80), pin:z.string().regex(/^[1-9]\d{5}$/),
+  adminName:label, mobile, boardId:z.string().uuid().optional(), campusName:label.default('Main Campus'),
+  startDate:z.string().date(), endDate:z.string().date(), daily:z.boolean().default(false),
+  logo:z.string().max(180000).regex(/^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/]+=*$/).optional()
+}).strict().refine(s=>s.startDate<s.endDate && s.startDate.slice(0,4)!=='0000',
+  {path:['endDate'],message:'End date must be after start date.'});
+export type School = z.infer<typeof schoolSchema>;
+export const activationSchema = z.object({
+  invitation:z.string().regex(/^[a-f0-9]{64}$/), mobile, existing:z.boolean(),
+  password:z.string().min(1).max(120)
+}).strict().refine(v=>v.existing || (v.password.trim().length>=12 && Buffer.byteLength(v.password)<=72),
+  {path:['password'],message:'Choose a password with at least 12 characters and at most 72 bytes.'});
+
+export function canOnboard(actor: Pick<TenantAccessProfile,'isCompanyRole'|'disabledFeatures'|'permissions'>) {
+  return actor.isCompanyRole &&
+    !['INSTITUTION_ONBOARDING','INSTITUTION_MANAGEMENT','CAMPUS_MANAGEMENT','USERS_MANAGEMENT'].some(f=>actor.disabledFeatures.has(f)) && ['institution.manage','campus.manage','users.manage','onboarding.manage']
+    .every(p=>actor.permissions.includes(p));
+}
+export function canSetDaily(actor: TenantAccessProfile) {
+  return actor.permissions.includes('attendance.manage') && !actor.disabledFeatures.has('ATTENDANCE_POLICY');
+}
+const digest = (s:string) => createHash('sha256').update(s).digest('hex');
+export async function onboard(actor:TenantAccessProfile, input:School) {
+  const starter = starters.find(s=>s.code===input.template);
+  if (!starter || !canOnboard(actor) || (starter.classes.length && !actor.permissions.includes('academics.manage')) ||
+      (input.daily && (!canSetDaily(actor) || !starter.classes.length))) {
+    throw new SetupConflict('This setup is not available for your account.');
+  }
+  const invitation = randomBytes(32).toString('hex');
+  const prefix = input.shortName.toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,16) || 'INST';
+  const code = prefix+'-'+randomBytes(5).toString('hex').toUpperCase();
+  let logo: string | null = null;
+  try {
+    if (input.logo) {
+      const name = '/uploads/institution-logos/'+randomUUID()+'.png';
+      await mkdir('uploads/institution-logos',{recursive:true});
+      await writeFile('.'+name,Buffer.from(input.logo.split(',')[1],'base64'),{flag:'wx'});
+      logo = name;
+    }
+    const result = await transaction(client=>provision(client,actor,input,starter,code,logo,digest(invitation)));
+    if (!result.replayed) {
+      logo = null;
+      return {...result, invitation};
+    }
+    return result;
+  } finally {
+    if (logo) await unlink('.'+logo).catch(()=>console.warn('onboarding_logo_cleanup_failed'));
+  }
+}
+export async function renew(actor:TenantAccessProfile, job:string) {
+  const invitation = randomBytes(32).toString('hex');
+  await transaction(client=>rotate(client,actor,job,digest(invitation)));
+  return invitation;
+}
+export function activate(input:z.infer<typeof activationSchema>) {
+  return transaction(client=>claim(client,digest(input.invitation),input.mobile,input.password,input.existing,env.DEMO_INSTITUTION_CODE));
+}

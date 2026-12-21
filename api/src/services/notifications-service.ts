@@ -1,6 +1,9 @@
+import { communicationActions, featureEnabled } from './feature-policy.js';
 import { db } from '../db.js';
 import { getAuthContext } from './auth-service.js';
-import { hasAnyPermission, resolveTenantAccessFromToken } from './tenant-access-service.js';
+import { resolveTenantAccessFromToken } from './tenant-access-service.js';
+import { sendViaProvider } from './notification-providers-service.js';
+import {detachDevice} from '../repositories/push-devices.js';
 
 type PolicyMode = 'INHERIT' | 'MANDATORY_ON' | 'MANDATORY_OFF' | 'USER_CONTROLLED';
 
@@ -137,14 +140,12 @@ function effectiveFeatureEnabled(
   const institutionScope = featureRows.find(
     (row) => row.feature_code === featureCode && row.scope_type === 'INSTITUTION' && row.scope_ref_id === institutionId
   );
-  if (institutionScope) return Boolean(institutionScope.is_enabled);
+
 
   const productScope = featureRows.find(
     (row) => row.feature_code === featureCode && row.scope_type === 'PRODUCT' && row.scope_ref_id == null
   );
-  if (productScope) return Boolean(productScope.is_enabled);
-
-  return true;
+  return featureEnabled(productScope?.is_enabled, institutionScope?.is_enabled);
 }
 
 function applyPolicy(
@@ -242,58 +243,61 @@ async function resolvePreferences(context: ActiveContext): Promise<ResolvedPrefe
   const featureCodes = Array.from(new Set(catalogRows.map((row) => row.feature_code)));
   const featureFlags = await fetchFeatureFlags(featureCodes, context.institutionId);
 
-  return catalogRows.map((row) => {
-    let enabled = Boolean(row.default_enabled);
-    let editable = Boolean(row.default_user_editable);
-    let source: ResolvedPreference['source'] = 'SOFTWARE';
-    let lockReason: string | null = null;
+  return catalogRows.map(row=>resolvePreference(row,context,softwarePolicies,institutionPolicies,featureFlags,userPrefs));
+}
 
-    const softwarePolicy = choosePolicy(row.notification_code, context.roleCode, softwarePolicies);
-    if (softwarePolicy) {
-      const applied = applyPolicy(enabled, editable, softwarePolicy.policy_mode, softwarePolicy.default_enabled_override);
-      enabled = applied.enabled;
-      editable = applied.editable;
+export function resolvePreference(row:NotificationCatalogRow,context:Pick<ActiveContext,'roleCode'|'institutionId'>,
+  softwarePolicies:PolicyRow[],institutionPolicies:PolicyRow[],featureFlags:FeatureFlagRow[],userPrefs:Map<string,boolean>):ResolvedPreference {
+  let enabled = Boolean(row.default_enabled);
+  let editable = Boolean(row.default_user_editable);
+  let source: ResolvedPreference['source'] = 'SOFTWARE';
+  let lockReason: string | null = null;
+
+  const softwarePolicy = choosePolicy(row.notification_code, context.roleCode, softwarePolicies);
+  if (softwarePolicy) {
+    const applied = applyPolicy(enabled, editable, softwarePolicy.policy_mode, softwarePolicy.default_enabled_override);
+    enabled = applied.enabled;
+    editable = applied.editable;
+  }
+
+  const institutionPolicy = choosePolicy(row.notification_code, context.roleCode, institutionPolicies);
+  if (institutionPolicy) {
+    const applied = applyPolicy(enabled, editable, institutionPolicy.policy_mode, institutionPolicy.default_enabled_override);
+    enabled = applied.enabled;
+    editable = applied.editable;
+    source = 'INSTITUTION';
+    if (!editable && institutionPolicy.policy_mode === 'MANDATORY_ON') {
+      lockReason = 'Required by institution policy';
+    } else if (!editable && institutionPolicy.policy_mode === 'MANDATORY_OFF') {
+      lockReason = 'Disabled by institution policy';
     }
+  } else if (softwarePolicy && !editable) {
+    if (softwarePolicy.policy_mode === 'MANDATORY_ON') lockReason = 'Required by software policy';
+    if (softwarePolicy.policy_mode === 'MANDATORY_OFF') lockReason = 'Disabled by software policy';
+  }
 
-    const institutionPolicy = choosePolicy(row.notification_code, context.roleCode, institutionPolicies);
-    if (institutionPolicy) {
-      const applied = applyPolicy(enabled, editable, institutionPolicy.policy_mode, institutionPolicy.default_enabled_override);
-      enabled = applied.enabled;
-      editable = applied.editable;
-      source = 'INSTITUTION';
-      if (!editable && institutionPolicy.policy_mode === 'MANDATORY_ON') {
-        lockReason = 'Required by institution policy';
-      } else if (!editable && institutionPolicy.policy_mode === 'MANDATORY_OFF') {
-        lockReason = 'Disabled by institution policy';
-      }
-    } else if (softwarePolicy && !editable) {
-      if (softwarePolicy.policy_mode === 'MANDATORY_ON') lockReason = 'Required by software policy';
-      if (softwarePolicy.policy_mode === 'MANDATORY_OFF') lockReason = 'Disabled by software policy';
-    }
+  const featureEnabled = effectiveFeatureEnabled(row.feature_code, context.institutionId, featureFlags);
+  if (!featureEnabled) {
+    enabled = false;
+    editable = false;
+    lockReason = 'Disabled by feature flag';
+    source = 'FEATURE_FLAG';
+  } else if (editable && userPrefs.has(row.notification_code)) {
+    enabled = Boolean(userPrefs.get(row.notification_code));
+    source = 'USER';
+  }
 
-    const featureEnabled = effectiveFeatureEnabled(row.feature_code, context.institutionId, featureFlags);
-    if (!featureEnabled) {
-      enabled = false;
-      editable = false;
-      lockReason = 'Disabled by feature flag';
-      source = 'FEATURE_FLAG';
-    } else if (editable && userPrefs.has(row.notification_code)) {
-      enabled = Boolean(userPrefs.get(row.notification_code));
-      source = 'USER';
-    }
-
-    return {
-      notificationCode: row.notification_code,
-      notificationName: row.notification_name,
-      description: String(row.description || ''),
-      featureCode: row.feature_code,
-      featureEnabled,
-      enabled,
-      isEditable: editable,
-      lockReason,
-      source
-    };
-  });
+  return {
+    notificationCode: row.notification_code,
+    notificationName: row.notification_name,
+    description: String(row.description || ''),
+    featureCode: row.feature_code,
+    featureEnabled,
+    enabled,
+    isEditable: editable,
+    lockReason,
+    source
+  };
 }
 
 export async function getNotificationCatalog(): Promise<{ ok: true; catalog: Array<{ notificationCode: string; notificationName: string; description: string; featureCode: string; defaultEnabled: boolean; defaultUserEditable: boolean; sortOrder: number; }> }> {
@@ -407,8 +411,12 @@ export async function listInstitutionNotificationPolicies(input: {
   const token = String(input.token || '').trim();
   if (!token) return { ok: false, error: 'Token is required' };
 
-  const ctx = await resolveActiveContext(token);
+  const ctx = await resolveAccessForToken(token);
   if (!ctx.ok) return ctx;
+  if (!canManageInstitutionNotificationPolicies(ctx.context.roleCode) ||
+      !ctx.permissions.includes('notifications.policy.institution.manage')) {
+    return { ok: false, error: 'Not allowed to manage institution notification policies' };
+  }
 
   const result = await db.query(
     `SELECT notification_code, role_code, policy_mode, default_enabled_override
@@ -423,7 +431,7 @@ export async function listInstitutionNotificationPolicies(input: {
     ok: true,
     institutionId: ctx.context.institutionId,
     roleCode: ctx.context.roleCode,
-    canManage: canManageInstitutionNotificationPolicies(ctx.context.roleCode),
+    canManage: true,
     policies: (result.rows as PolicyRow[]).map((row: PolicyRow) => ({
       notificationCode: row.notification_code,
       roleCode: row.role_code,
@@ -452,8 +460,12 @@ export async function listSoftwareNotificationPolicies(input: {
   const token = String(input.token || '').trim();
   if (!token) return { ok: false, error: 'Token is required' };
 
-  const ctx = await resolveActiveContext(token);
+  const ctx = await resolveAccessForToken(token);
   if (!ctx.ok) return ctx;
+  if (!canManageSoftwareNotificationPolicies(ctx.context.roleCode) ||
+      !ctx.permissions.includes('notifications.policy.software.manage')) {
+    return { ok: false, error: 'Not allowed to manage software notification policies' };
+  }
 
   const result = await db.query(
     `SELECT notification_code, role_code, policy_mode, default_enabled_override
@@ -465,7 +477,7 @@ export async function listSoftwareNotificationPolicies(input: {
   return {
     ok: true,
     roleCode: ctx.context.roleCode,
-    canManage: canManageSoftwareNotificationPolicies(ctx.context.roleCode),
+    canManage: true,
     policies: (result.rows as PolicyRow[]).map((row: PolicyRow) => ({
       notificationCode: row.notification_code,
       roleCode: row.role_code,
@@ -503,11 +515,13 @@ export async function upsertInstitutionNotificationPolicy(input: {
   if (!token) return { ok: false, error: 'Token is required' };
   if (!notificationCode) return { ok: false, error: 'notificationCode is required' };
 
-  const ctx = await resolveActiveContext(token);
+  const ctx = await resolveAccessForToken(token);
   if (!ctx.ok) return ctx;
-  if (!canManageInstitutionNotificationPolicies(ctx.context.roleCode)) {
+  if (!canManageInstitutionNotificationPolicies(ctx.context.roleCode) ||
+      !ctx.permissions.includes('notifications.policy.institution.manage')) {
     return { ok: false, error: 'Not allowed to manage institution notification policies' };
   }
+
 
   const check = await db.query(
     `SELECT notification_code
@@ -569,11 +583,13 @@ export async function upsertSoftwareNotificationPolicy(input: {
   if (!token) return { ok: false, error: 'Token is required' };
   if (!notificationCode) return { ok: false, error: 'notificationCode is required' };
 
-  const ctx = await resolveActiveContext(token);
+  const ctx = await resolveAccessForToken(token);
   if (!ctx.ok) return ctx;
-  if (!canManageSoftwareNotificationPolicies(ctx.context.roleCode)) {
+  if (!canManageSoftwareNotificationPolicies(ctx.context.roleCode) ||
+      !ctx.permissions.includes('notifications.policy.software.manage')) {
     return { ok: false, error: 'Not allowed to manage software notification policies' };
   }
+
 
   const check = await db.query(
     `SELECT notification_code
@@ -614,6 +630,22 @@ type CommunicationRecipient = {
   name: string;
 };
 
+type CommunicationDeliveryChannel = 'IN_APP' | 'PUSH' | 'EMAIL' | 'SMS' | 'WHATSAPP';
+
+type CommunicationDeliveryRow = {
+  id: string;
+  institutionId: string;
+  profileId: string;
+  threadId: string | null;
+  messageId: string | null;
+  channel: CommunicationDeliveryChannel;
+  status: 'PENDING' | 'SENT' | 'FAILED' | 'SKIPPED';
+  attemptCount: number;
+  payloadJson: Record<string, unknown>;
+  threadType: string;
+  roleCode: string;
+};
+
 type ReminderRuleType = 'ATTENDANCE_REMINDER' | 'ATTENDANCE_OVERDUE' | 'PICKUP_REMINDER' | 'CUSTOM';
 
 type ReminderRuleRow = {
@@ -631,11 +663,12 @@ type ReminderRuleRow = {
   config_json: Record<string, unknown> | null;
 };
 
-async function resolveAccessForToken(token: string): Promise<
+async function resolveAccessForToken(token: string, targetCampusId?: string | null, targetInstitutionId?: string): Promise<
   | {
       ok: true;
       context: ActiveContext;
       activeProfile: ActiveProfileView;
+      actions: ReturnType<typeof communicationActions>;
       permissions: string[];
       isCompanyRole: boolean;
     }
@@ -643,14 +676,15 @@ async function resolveAccessForToken(token: string): Promise<
 > {
   const [ctx, access] = await Promise.all([
     resolveActiveContext(token),
-    resolveTenantAccessFromToken({ token })
+    resolveTenantAccessFromToken({ token, targetCampusId: targetCampusId || undefined, targetInstitutionId })
   ]);
   if (!ctx.ok) return ctx;
   if (!access.ok) return access;
   return {
     ok: true,
-    context: ctx.context,
+    context: { ...ctx.context, institutionId: targetInstitutionId || ctx.context.institutionId },
     activeProfile: ctx.activeProfile,
+    actions: communicationActions(access.access.permissions, access.access.disabledFeatures),
     permissions: access.access.permissions,
     isCompanyRole: access.access.isCompanyRole
   };
@@ -661,6 +695,51 @@ function normalizeArrayStrings(input: unknown): string[] {
   return input
     .map((x) => String(x || '').trim())
     .filter(Boolean);
+}
+
+function normalizeCommunicationDeliveryChannel(input: unknown): CommunicationDeliveryChannel | null {
+  const channel = String(input || '').trim().toUpperCase();
+  if (channel === 'IN_APP' || channel === 'PUSH' || channel === 'EMAIL' || channel === 'SMS' || channel === 'WHATSAPP') {
+    return channel;
+  }
+  return null;
+}
+
+function normalizeJsonObject(input: unknown): Record<string, unknown> {
+  return input && typeof input === 'object' && !Array.isArray(input)
+    ? (input as Record<string, unknown>)
+    : {};
+}
+
+function computeCommunicationRetryAt(attemptCount: number): string {
+  const exponent = Math.min(6, Math.max(1, attemptCount));
+  const delayMinutes = Math.pow(2, exponent);
+  const dt = new Date();
+  dt.setMinutes(dt.getMinutes() + delayMinutes);
+  return dt.toISOString();
+}
+
+function buildCommunicationDeepLink(input: {
+  threadType: string;
+  roleCode: string;
+  payloadJson: Record<string, unknown>;
+}): string {
+  const payload = normalizeJsonObject(input.payloadJson.metaJson);
+  const explicit = String(payload.deepLink || input.payloadJson.deepLink || '').trim();
+  if (explicit) return explicit.replace(/^\.\//, '');
+
+  const threadType = String(input.threadType || '').trim().toUpperCase();
+  if (threadType === 'HOMEWORK') {
+    const homeworkId = String(payload.homeworkId || input.payloadJson.homeworkId || '').trim();
+    if (homeworkId) {
+      const suffix = String(input.roleCode || '').trim().toUpperCase() === 'PARENT' ? '&from=parent' : '';
+      return `homework_detail.html?id=${encodeURIComponent(homeworkId)}${suffix}`;
+    }
+    return 'homework_parent.html';
+  }
+  if (threadType === 'CIRCULAR') return 'circulars_feed.html';
+  if (threadType === 'ANNOUNCEMENT') return 'notice_board.html';
+  return 'notifications_communication.html';
 }
 
 async function resolveCommunicationRecipients(input: {
@@ -899,6 +978,17 @@ async function sendCommunicationMessageInternal(input: {
     [input.actor.institutionId, input.actor.profileId, threadId, messageId]
   );
 
+  const deliveryPayload = {
+    title: input.title,
+    body: input.body,
+    priority: input.priority,
+    notificationCode: notificationCode || null,
+    senderName: input.actor.actorName,
+    threadType: input.threadType,
+    messageType: input.messageType,
+    metaJson: input.metaJson || {}
+  };
+
   for (const recipient of recipients) {
     await db.query(
       `INSERT INTO notification_delivery_queue
@@ -909,12 +999,7 @@ async function sendCommunicationMessageInternal(input: {
         recipient.profileId,
         threadId,
         messageId,
-        JSON.stringify({
-          title: input.title,
-          body: input.body,
-          priority: input.priority,
-          notificationCode: notificationCode || null
-        })
+        JSON.stringify(deliveryPayload)
       ]
     );
   }
@@ -939,18 +1024,274 @@ async function sendCommunicationMessageInternal(input: {
         recipient.profileId,
         threadId,
         messageId,
-        JSON.stringify({
-          title: input.title,
-          body: input.body,
-          priority: input.priority,
-          notificationCode: notificationCode || null,
-          senderName: input.actor.actorName
-        })
+        JSON.stringify(deliveryPayload)
       ]
     );
   }
 
   return { ok: true, threadId, messageId, recipientCount: recipients.length, skippedByPreference };
+}
+
+async function claimCommunicationDeliveryRows(limit: number): Promise<string[]> {
+  const client = await db.connect();
+  try {
+    await client.query('BEGIN');
+    const pick = await client.query(
+      `SELECT id::text
+       FROM notification_delivery_queue
+       WHERE status = 'PENDING'
+         AND next_attempt_at <= NOW()
+       ORDER BY created_at ASC
+       LIMIT $1
+       FOR UPDATE SKIP LOCKED`,
+      [limit]
+    );
+    const ids = pick.rows.map((row: any) => String(row.id || '')).filter(Boolean);
+    if (!ids.length) {
+      await client.query('COMMIT');
+      return [];
+    }
+    await client.query(
+      `UPDATE notification_delivery_queue
+       SET attempt_count = attempt_count + 1,
+           next_attempt_at = NOW() + INTERVAL '2 minutes',
+           updated_at = NOW()
+       WHERE id = ANY($1::uuid[])`,
+      [ids]
+    );
+    await client.query('COMMIT');
+    return ids;
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+async function loadCommunicationDeliveryRows(ids: string[]): Promise<CommunicationDeliveryRow[]> {
+  if (!ids.length) return [];
+  const result = await db.query(
+    `SELECT
+       q.id::text AS id,
+       q.institution_id::text AS institution_id,
+       q.profile_id::text AS profile_id,
+       q.thread_id::text AS thread_id,
+       q.message_id::text AS message_id,
+       q.channel,
+       q.status,
+       q.attempt_count,
+       q.payload_json,
+       COALESCE(t.thread_type, 'SYSTEM') AS thread_type,
+       COALESCE(tp.role_code, 'USER') AS role_code
+     FROM notification_delivery_queue q
+     LEFT JOIN communication_threads t
+       ON t.id = q.thread_id
+     LEFT JOIN communication_thread_participants tp
+       ON tp.thread_id = q.thread_id
+      AND tp.profile_id = q.profile_id
+     WHERE q.id = ANY($1::uuid[])`,
+    [ids]
+  );
+
+  return result.rows
+    .map((row: any) => {
+      const channel = normalizeCommunicationDeliveryChannel(row.channel);
+      if (!channel) return null;
+      return {
+        id: String(row.id),
+        institutionId: String(row.institution_id),
+        profileId: String(row.profile_id),
+        threadId: row.thread_id ? String(row.thread_id) : null,
+        messageId: row.message_id ? String(row.message_id) : null,
+        channel,
+        status: String(row.status) as CommunicationDeliveryRow['status'],
+        attemptCount: Number(row.attempt_count || 0),
+        payloadJson: normalizeJsonObject(row.payload_json),
+        threadType: String(row.thread_type || 'SYSTEM'),
+        roleCode: normalizeRoleCode(String(row.role_code || 'USER'))
+      } satisfies CommunicationDeliveryRow;
+    })
+    .filter(Boolean) as CommunicationDeliveryRow[];
+}
+
+async function loadCommunicationPushTokens(
+  institutionId: string,
+  profileIds: string[]
+): Promise<Map<string, string[]>> {
+  if (!profileIds.length) return new Map();
+  const result = await db.query(
+    `SELECT d.profile_id::text AS profile_id, d.token
+     FROM notification_device_tokens d
+     JOIN auth_profiles p ON p.id=d.profile_id AND p.institution_id=d.institution_id AND p.account_id=d.account_id
+     JOIN auth_accounts a ON a.id=p.account_id AND a.is_active AND NOT a.is_locked
+     WHERE d.institution_id = $1::uuid AND p.is_active
+       AND d.profile_id = ANY($2::uuid[])
+       AND d.platform IN ('ANDROID', 'IOS')
+       AND d.is_active = TRUE
+     ORDER BY d.last_seen_at DESC`,
+    [institutionId, profileIds]
+  );
+  const map = new Map<string, string[]>();
+  for (const row of result.rows as any[]) {
+    const profileId = String(row.profile_id || '').trim();
+    const token = String(row.token || '').trim();
+    if (!profileId || !token) continue;
+    if (!map.has(profileId)) map.set(profileId, []);
+    const list = map.get(profileId)!;
+    if (!list.includes(token)) list.push(token);
+  }
+  return map;
+}
+
+async function finalizeCommunicationDeliveryRow(input: {
+  id: string;
+  status: 'SENT' | 'FAILED' | 'SKIPPED' | 'PENDING';
+  lastError?: string | null;
+  nextAttemptAt?: string | null;
+  delivered?: boolean;
+}): Promise<void> {
+  await db.query(
+    `UPDATE notification_delivery_queue
+     SET status = $2,
+         delivered_at = CASE WHEN $3 THEN NOW() ELSE delivered_at END,
+         last_error = $4,
+         next_attempt_at = COALESCE($5::timestamptz, next_attempt_at),
+         updated_at = NOW()
+     WHERE id = $1::uuid`,
+    [
+      input.id,
+      input.status,
+      Boolean(input.delivered),
+      input.lastError || null,
+      input.nextAttemptAt || null
+    ]
+  );
+}
+
+async function dispatchCommunicationDeliveryRow(
+  row: CommunicationDeliveryRow,
+  pushTokensByProfile: Map<string, string[]>
+): Promise<'SENT' | 'FAILED' | 'SKIPPED'> {
+  const title = String(row.payloadJson.title || '').trim() || 'Gurukul Genius';
+  const body = String(row.payloadJson.body || '').trim() || 'You have a new update';
+
+  if (row.channel === 'IN_APP') {
+    await finalizeCommunicationDeliveryRow({
+      id: row.id,
+      status: 'SENT',
+      delivered: true,
+      lastError: null
+    });
+    return 'SENT';
+  }
+
+  if (row.channel !== 'PUSH') {
+    await finalizeCommunicationDeliveryRow({
+      id: row.id,
+      status: 'SKIPPED',
+      lastError: `Unsupported communication delivery channel: ${row.channel}`
+    });
+    return 'SKIPPED';
+  }
+
+  const deviceTokens = pushTokensByProfile.get(row.profileId) || [];
+  if (!deviceTokens.length) {
+    await finalizeCommunicationDeliveryRow({
+      id: row.id,
+      status: 'SKIPPED',
+      lastError: 'No active mobile device tokens found for recipient'
+    });
+    return 'SKIPPED';
+  }
+
+  const deepLink = buildCommunicationDeepLink({
+    threadType: row.threadType,
+    roleCode: row.roleCode,
+    payloadJson: row.payloadJson
+  });
+
+  const providerResult = await sendViaProvider({
+    channel: 'PUSH',
+    notificationId: row.id,
+    institutionId: row.institutionId,
+    recipient: {
+      profileId: row.profileId,
+      displayName: row.roleCode,
+      deviceTokens
+    },
+    title,
+    body,
+    payloadJson: {
+      ...row.payloadJson,
+      threadId: row.threadId,
+      messageId: row.messageId,
+      notificationQueueId: row.id,
+      deep_link: deepLink
+    },
+    priority: String(row.payloadJson.priority || 'NORMAL').trim().toUpperCase() as 'LOW' | 'NORMAL' | 'HIGH' | 'URGENT'
+  });
+
+  if (providerResult.ok) {
+    await finalizeCommunicationDeliveryRow({
+      id: row.id,
+      status: 'SENT',
+      delivered: providerResult.finalStatus==='DELIVERED',
+      lastError: null
+    });
+    return 'SENT';
+  }
+
+  const shouldRetry = row.attemptCount < 3;
+  await finalizeCommunicationDeliveryRow({
+    id: row.id,
+    status: shouldRetry ? 'PENDING' : 'FAILED',
+    lastError: providerResult.errorMessage || providerResult.errorCode || 'Push provider send failed',
+    nextAttemptAt: shouldRetry ? computeCommunicationRetryAt(row.attemptCount) : null
+  });
+  return shouldRetry ? 'FAILED' : 'FAILED';
+}
+
+export async function processCommunicationDeliveryQueue(input?: {
+  limit?: number;
+}): Promise<{ ok: true; processed: number; sent: number; failed: number; skipped: number }> {
+  const limitRaw = Number(input?.limit || 100);
+  const limit = Number.isFinite(limitRaw) ? Math.max(1, Math.min(500, Math.trunc(limitRaw))) : 100;
+
+  const ids = await claimCommunicationDeliveryRows(limit);
+  if (!ids.length) return { ok: true, processed: 0, sent: 0, failed: 0, skipped: 0 };
+
+  const rows = await loadCommunicationDeliveryRows(ids);
+  const tenants = new Map<string,Set<string>>();
+  for (const row of rows) {
+    if (row.channel !== 'PUSH') continue;
+    const profiles = tenants.get(row.institutionId) ?? new Set<string>();
+    tenants.set(row.institutionId,profiles);
+    profiles.add(row.profileId);
+  }
+  const devices = new Map<string,Map<string,string[]>>();
+  for (const [tenant, profiles] of tenants) {
+    devices.set(tenant,await loadCommunicationPushTokens(tenant,[...profiles]));
+  }
+
+  let sent = 0;
+  let failed = 0;
+  let skipped = 0;
+
+  for (const row of rows) {
+    const status = await dispatchCommunicationDeliveryRow(row, devices.get(row.institutionId) ?? new Map());
+    if (status === 'SENT') sent += 1;
+    else if (status === 'SKIPPED') skipped += 1;
+    else failed += 1;
+  }
+
+  return {
+    ok: true,
+    processed: rows.length,
+    sent,
+    failed,
+    skipped
+  };
 }
 
 export async function sendCommunicationMessage(input: {
@@ -966,16 +1307,17 @@ export async function sendCommunicationMessage(input: {
   notificationCode?: string;
   attachmentsJson?: unknown[];
   metaJson?: Record<string, unknown>;
-}): Promise<
+}, source: 'composer' | 'publication' = 'composer', publicationInstitutionId?: string): Promise<
   | { ok: true; threadId: string; messageId: string; recipientCount: number; skippedByPreference: number }
   | { ok: false; error: string }
 > {
   const token = String(input.token || '').trim();
   if (!token) return { ok: false, error: 'Token is required' };
 
-  const access = await resolveAccessForToken(token);
+  const access = await resolveAccessForToken(token, input.campusId, source === 'publication' ? publicationInstitutionId : undefined);
   if (!access.ok) return access;
-  if (!hasAnyPermission(access.permissions, ['communication.send', 'notifications.manage', 'access_control.manage'])) {
+  if ((source === 'composer' && !access.actions.compose) ||
+      !access.actions.message(input.threadType || 'ANNOUNCEMENT') || !access.actions.message(input.messageType || 'TEXT')) {
     return { ok: false, error: 'Not allowed to send communication' };
   }
 
@@ -1022,6 +1364,7 @@ export async function listCommunicationInbox(input: {
         threadId: string;
         title: string;
         threadType: string;
+        metaJson: Record<string, unknown>;
         updatedAt: string;
         unreadCount: number;
         isUnread: boolean;
@@ -1041,7 +1384,7 @@ export async function listCommunicationInbox(input: {
   if (!token) return { ok: false, error: 'Token is required' };
   const access = await resolveAccessForToken(token);
   if (!access.ok) return access;
-  if (!hasAnyPermission(access.permissions, ['communication.view', 'communication.send', 'notifications.view', 'notifications.manage'])) {
+  if (!access.actions.inbox) {
     return { ok: false, error: 'Not allowed to view communication inbox' };
   }
 
@@ -1054,8 +1397,9 @@ export async function listCommunicationInbox(input: {
     `SELECT COUNT(*)::int AS total
      FROM communication_inbox
      WHERE profile_id = $1::uuid
+       AND institution_id = $3::uuid
        AND ($2::boolean OR is_archived = FALSE)`,
-    [access.context.profileId, includeArchived]
+    [access.context.profileId, includeArchived, access.context.institutionId]
   );
   const total = Number(countResult.rows[0]?.total || 0);
 
@@ -1068,6 +1412,7 @@ export async function listCommunicationInbox(input: {
        i.is_archived,
        t.title AS thread_title,
        t.thread_type,
+       t.meta_json,
        m.id::text AS message_id,
        m.title AS message_title,
        m.body AS message_body,
@@ -1075,14 +1420,15 @@ export async function listCommunicationInbox(input: {
        m.created_at AS message_created_at
      FROM communication_inbox i
      JOIN communication_threads t
-       ON t.id = i.thread_id
+       ON t.id = i.thread_id AND t.institution_id = i.institution_id
      LEFT JOIN communication_messages m
-       ON m.id = i.last_message_id
+       ON m.id = i.last_message_id AND m.institution_id = i.institution_id AND m.thread_id = i.thread_id
      WHERE i.profile_id = $1::uuid
+       AND i.institution_id = $5::uuid
        AND ($2::boolean OR i.is_archived = FALSE)
      ORDER BY i.updated_at DESC
      LIMIT $3 OFFSET $4`,
-    [access.context.profileId, includeArchived, pageSize, offset]
+    [access.context.profileId, includeArchived, pageSize, offset, access.context.institutionId]
   );
 
   return {
@@ -1095,6 +1441,7 @@ export async function listCommunicationInbox(input: {
       threadId: String(row.thread_id),
       title: String(row.thread_title || ''),
       threadType: String(row.thread_type || ''),
+      metaJson: row.meta_json && typeof row.meta_json === 'object' ? row.meta_json : {},
       updatedAt: String(row.updated_at || ''),
       unreadCount: Number(row.unread_count || 0),
       isUnread: Boolean(row.is_unread),
@@ -1112,6 +1459,59 @@ export async function listCommunicationInbox(input: {
   };
 }
 
+export async function inboxSubscription(token:string) {
+  const access=await resolveAccessForToken(token);
+  return access.ok && access.actions.inbox ? access.context : null;
+}
+
+export async function getCommunicationInboxSummary(input: {
+  token: string;
+}): Promise<
+  | {
+      ok: true;
+      unreadThreads: number;
+      unreadMessages: number;
+      newestUnread: string | null;
+      totalThreads: number;
+    }
+  | { ok: false; error: string }
+> {
+  const token = String(input.token || '').trim();
+  if (!token) return { ok: false, error: 'Token is required' };
+  const access = await resolveAccessForToken(token);
+  if (!access.ok) return access;
+  if (!access.actions.inbox) {
+    return { ok: false, error: 'Not allowed to view communication inbox' };
+  }
+
+  const result = await db.query(
+    `SELECT
+       COUNT(*)::int AS total_threads,
+       (array_agg(last_message_id ORDER BY updated_at DESC, last_message_id DESC)
+         FILTER (WHERE is_unread AND unread_count > 0 AND NOT is_muted))[1] AS newest_unread,
+       COUNT(*) FILTER (WHERE is_unread = TRUE AND unread_count > 0)::int AS unread_threads,
+       COALESCE(SUM(unread_count), 0)::int AS unread_messages
+     FROM communication_inbox
+     WHERE profile_id = $1::uuid
+       AND institution_id = $2::uuid
+       AND is_archived = FALSE`,
+    [access.context.profileId, access.context.institutionId]
+  );
+  const row = (result.rows[0] || {}) as {
+    total_threads?: number;
+    unread_threads?: number;
+    newest_unread?: string;
+    unread_messages?: number;
+  };
+  return {
+    ok: true,
+    unreadThreads: Number(row.unread_threads || 0),
+    newestUnread: row.newest_unread || null,
+    unreadMessages: Number(row.unread_messages || 0),
+    totalThreads: Number(row.total_threads || 0)
+  };
+}
+
 export async function getCommunicationThreadMessages(input: {
   token: string;
   threadId: string;
@@ -1124,6 +1524,7 @@ export async function getCommunicationThreadMessages(input: {
         threadId: string;
         title: string;
         threadType: string;
+        metaJson: Record<string, unknown>;
       };
       page: number;
       pageSize: number;
@@ -1149,6 +1550,7 @@ export async function getCommunicationThreadMessages(input: {
 
   const access = await resolveAccessForToken(token);
   if (!access.ok) return access;
+  if (!access.actions.inbox) return { ok: false, error: 'Not allowed to view communication inbox' };
 
   const participantCheck = await db.query(
     `SELECT 1
@@ -1162,10 +1564,10 @@ export async function getCommunicationThreadMessages(input: {
   if (!participantCheck.rowCount) return { ok: false, error: 'Not allowed to view this thread' };
 
   const threadResult = await db.query(
-    `SELECT id::text, title, thread_type
+    `SELECT id::text, title, thread_type, meta_json
      FROM communication_threads
-     WHERE id = $1::uuid`,
-    [threadId]
+     WHERE id = $1::uuid AND institution_id = $2::uuid`,
+    [threadId, access.context.institutionId]
   );
   if (!threadResult.rowCount) return { ok: false, error: 'Thread not found' };
 
@@ -1176,8 +1578,8 @@ export async function getCommunicationThreadMessages(input: {
   const countResult = await db.query(
     `SELECT COUNT(*)::int AS total
      FROM communication_messages
-     WHERE thread_id = $1::uuid`,
-    [threadId]
+     WHERE thread_id = $1::uuid AND institution_id = $2::uuid`,
+    [threadId, access.context.institutionId]
   );
   const total = Number(countResult.rows[0]?.total || 0);
 
@@ -1195,9 +1597,10 @@ export async function getCommunicationThreadMessages(input: {
      LEFT JOIN auth_profiles p
        ON p.id = m.sender_profile_id
      WHERE m.thread_id = $1::uuid
+       AND m.institution_id = $4::uuid
      ORDER BY m.created_at ASC
      LIMIT $2 OFFSET $3`,
-    [threadId, pageSize, offset]
+    [threadId, pageSize, offset, access.context.institutionId]
   );
 
   return {
@@ -1205,7 +1608,10 @@ export async function getCommunicationThreadMessages(input: {
     thread: {
       threadId: String(threadResult.rows[0].id),
       title: String(threadResult.rows[0].title || ''),
-      threadType: String(threadResult.rows[0].thread_type || '')
+      threadType: String(threadResult.rows[0].thread_type || ''),
+      metaJson: threadResult.rows[0].meta_json && typeof threadResult.rows[0].meta_json === 'object'
+        ? threadResult.rows[0].meta_json
+        : {}
     },
     page,
     pageSize,
@@ -1235,6 +1641,7 @@ export async function markCommunicationThreadRead(input: {
 
   const access = await resolveAccessForToken(token);
   if (!access.ok) return access;
+  if (!access.actions.inbox) return { ok: false, error: 'Not allowed to view communication inbox' };
 
   const result = await db.query(
     `UPDATE communication_inbox
@@ -1243,11 +1650,18 @@ export async function markCommunicationThreadRead(input: {
          last_read_at = NOW(),
          updated_at = NOW()
      WHERE profile_id = $1::uuid
-       AND thread_id = $2::uuid`,
-    [access.context.profileId, threadId]
+       AND thread_id = $2::uuid AND institution_id = $3::uuid`,
+    [access.context.profileId, threadId, access.context.institutionId]
   );
   if (!result.rowCount) return { ok: false, error: 'Thread not found in inbox' };
   return { ok: true, threadId };
+}
+
+export async function unregisterDevice(token:string,deviceToken:string) {
+  const access=await resolveAccessForToken(token);
+  if (!access.ok) return access;
+  await detachDevice(access.context.institutionId,access.context.accountId,deviceToken);
+  return {ok:true as const};
 }
 
 export async function registerNotificationDeviceToken(input: {
@@ -1316,14 +1730,11 @@ export async function listReminderRules(input: {
 > {
   const token = String(input.token || '').trim();
   if (!token) return { ok: false, error: 'Token is required' };
-  const access = await resolveAccessForToken(token);
+  const access = await resolveAccessForToken(token, input.campusId);
   if (!access.ok) return access;
 
-  const canManage = hasAnyPermission(access.permissions, [
-    'communication.reminder.manage',
-    'notifications.manage',
-    'access_control.manage'
-  ]);
+  const canManage = access.actions.reminders;
+  if (!canManage) return { ok: false, error: 'Not allowed to view reminder rules' };
 
   const result = await db.query(
     `SELECT
@@ -1349,7 +1760,7 @@ export async function listReminderRules(input: {
   return {
     ok: true,
     canManage,
-    rows: (result.rows as ReminderRuleRow[]).map((row) => ({
+    rows: (result.rows as ReminderRuleRow[]).filter(row => access.actions.reminder(row.rule_type)).map((row) => ({
       ruleId: row.id,
       campusId: row.campus_id || null,
       ruleCode: row.rule_code,
@@ -1388,9 +1799,9 @@ export async function upsertReminderRule(input: {
 > {
   const token = String(input.token || '').trim();
   if (!token) return { ok: false, error: 'Token is required' };
-  const access = await resolveAccessForToken(token);
+  const access = await resolveAccessForToken(token, input.campusId);
   if (!access.ok) return access;
-  if (!hasAnyPermission(access.permissions, ['communication.reminder.manage', 'notifications.manage', 'access_control.manage'])) {
+  if (!access.actions.reminder(input.ruleType)) {
     return { ok: false, error: 'Not allowed to manage reminder rules' };
   }
 
@@ -1543,9 +1954,9 @@ export async function runReminderRulesNow(input: {
 }): Promise<{ ok: true; triggered: number; details: Array<{ ruleCode: string; recipients: number }> } | { ok: false; error: string }> {
   const token = String(input.token || '').trim();
   if (!token) return { ok: false, error: 'Token is required' };
-  const access = await resolveAccessForToken(token);
+  const access = await resolveAccessForToken(token, input.campusId);
   if (!access.ok) return access;
-  if (!hasAnyPermission(access.permissions, ['communication.reminder.manage', 'notifications.manage', 'access_control.manage'])) {
+  if (!access.actions.reminders) {
     return { ok: false, error: 'Not allowed to run reminder rules' };
   }
 
@@ -1573,6 +1984,7 @@ export async function runReminderRulesNow(input: {
 
   const details: Array<{ ruleCode: string; recipients: number }> = [];
   for (const rule of rows.rows as ReminderRuleRow[]) {
+    if (!access.actions.reminder(rule.rule_type)) continue;
     const msg = reminderMessageForRule(rule);
     const sent = await sendCommunicationMessageInternal({
       actor: {
@@ -1622,9 +2034,9 @@ export async function sendSosAlert(input: {
   if (!token) return { ok: false, error: 'Token is required' };
   if (!message) return { ok: false, error: 'SOS message is required' };
 
-  const access = await resolveAccessForToken(token);
+  const access = await resolveAccessForToken(token, input.campusId);
   if (!access.ok) return access;
-  if (!hasAnyPermission(access.permissions, ['communication.sos.send', 'communication.send', 'notifications.manage'])) {
+  if (!access.actions.sos) {
     return { ok: false, error: 'Not allowed to send SOS alerts' };
   }
 
