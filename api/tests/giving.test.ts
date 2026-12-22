@@ -20,6 +20,17 @@ test('Only paid invoices on the original mandate can settle installments',()=>{
     assert.throws(()=>installments(p,sub,{items:[{...invoice,...bad}]}));
 });
 import {receiptPdf} from '../src/services/giving-pdf.js';
+import {utilizationPdf} from '../src/services/giving-pdf.js';
+import {calculate} from '../src/services/giving-utilization.js';
+test('Certificate excludes commitments from utilized funds',async()=>{
+  const summary=calculate({id:'fund',title:'Student support',kind:'Scholarship',received:'10000',reserved:'500',restriction:'Scholarships'},
+    [{category:'Scholarships',committed:'3000',paid:'2000'}],[{status:'Approved',amount:'2500'},{status:'Pending',amount:'500'}]);
+  assert.equal(summary.used,'4500');
+  assert.equal(summary.reserved,'2000');
+  assert.equal(summary.available,'3500');
+  const pdf=await utilizationPdf({number:'UC-3',issued:new Date(),snapshot:{...summary,school:'School',campus:'Main',beneficiaries:2}});
+  assert.equal(pdf.subarray(0,5).toString(),'%PDF-');
+});
 test('Refunded receipt renders as PDF without loading remote logos',async()=>{
   const pdf=await receiptPdf({number:'GIV-1',school:'Demo school',campus:'Main',kind:'Donation',
     donor:'Test donor',campaign:'Library',day:'2026-01-01',amount:'10000',method:'Bank',

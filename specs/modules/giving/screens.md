@@ -1,5 +1,7 @@
 # screens
 
+Campaign details > Fund utilization includes payment totals, request and review controls, remaining commitments and PDF certificates. Public donors open View campaign impact from the private payment link.
+
 Campaign detail > Public fundraising > Publish campaign. Copy the public URL, download the QR image or unpublish. The standalone donate.html page uses only same-origin public gateway APIs. Private checkout links contain a secret fragment and must never be published.
 
 Campaign > Contribution register > request refund or verification. Finance review lists history and role-specific actions. Notifications > Open receipt signs the user into the scoped receipt flow.

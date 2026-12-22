@@ -35,7 +35,7 @@ export function createGateway(config = { mode, secret, workerCode, targets, plac
 
     const bearer = req.get('authorization')?.replace(/^Bearer\s+/i,'');
     const token = single([bearer,req.query.token,req.body?.token]);
-    const guest=req.method==='POST'&&/^\/v1\/public-giving\/(campaign|start|status|cancel|pdf)$/.test(req.path);
+    const guest=req.method==='POST'&&/^\/v1\/public-giving\/(campaign|start|status|cancel|pdf|impact|certificate)$/.test(req.path);
     if (!guest&&!token) return fail(401,'A single session token is required');
     const school = single([req.query.institutionId,req.body?.institutionId,req.query.tenantId,req.body?.tenantId]);
     if (school === null || (school && !z.string().uuid().safeParse(school).success)) return fail(400,'Invalid school context');
@@ -87,8 +87,8 @@ export function createGateway(config = { mode, secret, workerCode, targets, plac
         return;
       }
       if (req.method === 'HEAD' || response.status === 204) return res.status(response.status).end();
-      if(response.ok&&/^\/v1\/(public-giving|giving)\/pdf$/.test(req.path)&&response.headers.get('content-type')?.startsWith('application/pdf'))
-        return res.attachment('receipt.pdf').send(Buffer.from(await response.arrayBuffer()));
+      if(response.ok&&/^\/v1\/(public-giving|giving)\/(pdf|certificate)$/.test(req.path)&&response.headers.get('content-type')?.startsWith('application/pdf'))
+        return res.attachment(req.path.endsWith('certificate')?'certificate.pdf':'receipt.pdf').send(Buffer.from(await response.arrayBuffer()));
       if (!response.headers.get('content-type')?.includes('application/json')) return fail(502,'Invalid school server response');
       return res.status(response.status).json(await response.json());
     } catch (error) {

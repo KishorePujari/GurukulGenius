@@ -18,15 +18,18 @@ import {invoices} from '../repositories/fees.js';
 import * as payments from '../repositories/giving-payments.js';
 import {givingRoute,refreshGiving} from './giving-payments.js';
 import {feeAction} from './manual-fees.js';
+import * as utilization from './giving-utilization.js';
+import * as funds from '../repositories/giving-utilization.js';
+import {categories} from './books.js';
 
-const operation=z.enum(['schools','options','list','donors','contributions','detail','create','donor','pledge','cancel','receive','close','impact','invoices','award','checkout','check','receipt','refund','recheck','approve','reject','payout','retry','publish','unpublish']);
+const operation=z.enum(['schools','options','list','donors','contributions','detail','create','donor','pledge','cancel','receive','close','impact','invoices','award','checkout','check','receipt','refund','recheck','approve','reject','payout','retry','publish','unpublish','expense','grant','reviewSpend','paySpend','certify','students','certificate']);
 const uuid=z.string().uuid().transform(v=>v.toLowerCase());
 const amount=z.number().int().positive().max(100000000000);
 const label=z.string().trim().min(2).max(100);
 const text=z.string().trim().min(3).max(500);
 const filter=z.object({page:z.number().int().min(1).max(100000).default(1),q:z.string().trim().max(80).default('')});
 const campaign=z.object({kind:z.enum(['Alumni fund','Donation','Sponsorship','Scholarship','Community project']),
-  title:label,purpose:text,goal:amount,deadline:z.string().date()});
+  title:label,purpose:text,goal:amount,deadline:z.string().date(),restriction:z.union([categories,z.literal('')]).optional()});
 function deny():never{throw new AccessDenied('Giving unavailable for this profile or campus.');}
 function check(value:unknown,message='Record unavailable or changed. Refresh and try again.'):asserts value{
   if(!value)throw new SetupConflict(message);
@@ -71,18 +74,20 @@ export async function perform(c:Client,a:Actor,s:Scope,raw:string,body:unknown){
   }
   if(op==='options')return {campuses};
   if(!campuses.some(p=>p.id===s.campusId))deny();
-  if(manage&&!(await enabled(c,institution,'FEES_MANAGEMENT'))(s.campusId))access.collect=access.award=false;
+  const finance=!a.disabledFeatures.has('FEES_MANAGEMENT')&&(await enabled(c,institution,'FEES_MANAGEMENT'))(s.campusId);
+  if(!finance)access.collect=access.award=false;
+  const books=utilization.permissions(a,finance&&manage);
   const {page,q}=filter.parse(body);
   const paged=(rows:unknown[])=>({rows:rows.slice(0,20),more:rows.length>20});
-  if(op==='list')return {...access,demo:await readOnly(c,s),...paged(await repo.campaigns(c,s,undefined,page))};
-  if(!manage&&!['detail','pledge','cancel','checkout','check','receipt'].includes(op))deny();
+  if(op==='list')return {...access,categories:categories.options,demo:await readOnly(c,s),...paged(await repo.campaigns(c,s,undefined,page))};
+  if(!manage&&!['detail','pledge','cancel','checkout','check','receipt','certificate'].includes(op))deny();
   if(op==='donors')return paged(await repo.donors(c,s,q,page));
   if(op==='contributions'){
     const {id}=z.object({id:uuid}).parse(body);
     await repo.audit(c,s,a,id,op);
     return paged(await repo.contributions(c,s,id,page));
   }
-  if(!['detail','invoices','receipt'].includes(op))await lock(c,s);
+  if(!['detail','invoices','receipt','certificate','students'].includes(op))await lock(c,s);
   async function saved(id:string){
     check(id);
     await repo.audit(c,s,a,id,op);
@@ -118,7 +123,25 @@ export async function perform(c:Client,a:Actor,s:Scope,raw:string,body:unknown){
   const canCheck=access.collect&&a.permissions.includes('fees.refund.approve');
   const reconcile=access.collect&&a.permissions.includes('fees.reconcile');
   const liveRefunds=process.env.FEE_ALLOW_LIVE_REFUNDS==='true';
-  const unreserved=String(BigInt(item.received)-BigInt(item.reserved));
+  if(op==='certificate'){
+    if(graduate&&!(await repo.history(c,s,id,account,false)).some((p:{state:string})=>['Received','Refunded'].includes(p.state)))deny();
+    const cert=z.object({certificate:z.string().uuid()}).parse(body).certificate;
+    const certificate=await funds.certificate(c,s,id,cert);
+    if(!certificate)deny();
+    await repo.audit(c,s,a,cert,op);
+    return {certificate};
+  }
+  if(['expense','grant','reviewSpend','paySpend','certify','students'].includes(op)){
+    if(!books||!(['reviewSpend','certify'].includes(op)?books.approve:books.manage))deny();
+    if(op==='students'){
+      if(!scholarship)deny();
+      await repo.audit(c,s,a,id,op);
+      return paged(await funds.students(c,s,q,page));
+    }
+    if(op==='grant'&&!scholarship)deny();
+    return saved(await utilization.spend(c,s,a,item,op,body));
+  }
+  const available=async()=>BigInt((await utilization.report(c,s,item)).available);
   if(op==='refund'||op==='recheck'){
     if(op==='refund'?!canRefund:!reconcile)deny();
     const {pledgeId,reason}=z.object({pledgeId:uuid,reason:text}).parse(body);
@@ -126,8 +149,7 @@ export async function perform(c:Client,a:Actor,s:Scope,raw:string,body:unknown){
       const receipt=await payments.receipt(c,s,id,pledgeId,null);
       check(receipt?.posted&&!receipt.refunded,'Only posted, unrefunded receipts are eligible.');
       check(receipt.method!=='Razorpay'||liveRefunds,'Online refunds are disabled.');
-      const available=balance(unreserved,await repo.awards(c,s,id)).available;
-      check(BigInt(receipt.amount)<=BigInt(available),'Funds reserved for scholarships or other refunds.');
+      check(BigInt(receipt.amount)<=await available(),'Funds reserved for spending, scholarships or refunds.');
     }
     return saved(await controls.request(c,s,id,pledgeId,a.accountId,reason,op==='refund'?'Refund':'Recheck'));
   }
@@ -172,11 +194,15 @@ export async function perform(c:Client,a:Actor,s:Scope,raw:string,body:unknown){
     const share=manage&&a.permissions.includes('fees.collect')?await publication(c,s,id):undefined;
     const url=share?.code?publicLink(institution,share.code):undefined;
     const awards=scholarship?await repo.awards(c,s,id):[];
+    const pledges=await repo.history(c,s,id,account,access.collect);
+    const utilizationReport=manage||pledges.some((p:{state:string})=>['Received','Refunded'].includes(p.state))
+      ?await utilization.report(c,s,item):undefined;
     await repo.audit(c,s,a,id,op);
-    return {item,onlineMode:await online()?(await givingRoute(c,s))?.mode:undefined,pledges:await repo.history(c,s,id,account,access.collect),updates:await repo.updates(c,s,id),
+    return {item,utilization:utilizationReport,books,spending:books?await funds.register(c,s,id,a.accountId):undefined,
+      onlineMode:await online()?(await givingRoute(c,s))?.mode:undefined,pledges,updates:utilizationReport?.updates??await repo.updates(c,s,id),
       ...(share?{sharing:{monthly:share.monthly,published:!!share.code,url,qr:url?await QRCode.toDataURL(url,{width:360}):undefined}}:{}),
       ...(access.collect?{canRefund,canCheck,reconcile,liveRefunds,controls:await controls.register(c,s,id,a.accountId)}:{}),
-      ...(scholarship?{awards,funds:balance(unreserved,awards),years:(await school.options(institution,a,undefined,c)).years}:{})};
+      ...(scholarship?{awards,funds:{...balance(item.received,awards),available:utilizationReport!.available},years:(await school.options(institution,a,undefined,c)).years}:{})};
   }
   if(op==='pledge'){
     check(!item.closed,'This campaign is no longer accepting pledges.');
@@ -211,8 +237,7 @@ export async function perform(c:Client,a:Actor,s:Scope,raw:string,body:unknown){
       .map(i=>({id:i.id,name:i.name,plan:i.plan,balance:i.balance,due:i.due}))};
   }
   const v=z.object({invoice:uuid,amount}).parse(body);
-  const available=balance(unreserved,await repo.awards(c,s,id)).available;
-  check(BigInt(v.amount)<=BigInt(available),'Insufficient unallocated receipts.');
+  check(BigInt(v.amount)<=await available(),'Insufficient unallocated receipts.');
   const invoice=(await invoices(c,term,undefined,'',1,v.invoice))[0];
   check(invoice?.enrolled,'Choose an active student invoice.');
   const result=await feeAction(c,a,term,'request',{...v,note:'Scholarship: '+item.title});

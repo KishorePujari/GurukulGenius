@@ -27,6 +27,7 @@ export async function schedule(c:Client,s:Scope,id:string,profile:string,account
     WHERE institution_id=$1 AND campus_id=$2 AND id=$3 AND state='Approved' AND bill NOT LIKE 'AUTO-%'
     AND NOT EXISTS(SELECT FROM store_invoices WHERE institution_id=$1 AND campus_id=$2 AND bill_id=$3)
     AND NOT EXISTS(SELECT FROM facility_orders WHERE institution_id=$1 AND campus_id=$2 AND bill_id=$3)
+    AND NOT EXISTS(SELECT FROM giving_spending WHERE institution_id=$1 AND campus_id=$2 AND bill_id=$3)
     AND day>=date_trunc('month',now() AT TIME ZONE 'Asia/Kolkata')::date - interval '1 month'
     RETURNING id`,[s.institutionId,s.campusId,id,profile,account]);
   if(!r.rowCount) throw new SetupConflict('Choose an approved original bill from this or the previous month.');

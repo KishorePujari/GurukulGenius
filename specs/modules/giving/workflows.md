@@ -1,5 +1,7 @@
 # workflows
 
+Submit a restricted expense or student payout, reserve the entire bill, have another account review, then record completed payments in full or installments. Rejection releases funds. The existing books journal accounts for the expense once. Issue a certificate after utilization; further transactions require a new snapshot.
+
 Set GIVING_WEB_BASE_URL to the HTTPS directory serving donate.html, donate.js and donate.css with same-origin /v1 routes. Local API serves these files from ../web. Use a trusted proxy that replaces client forwarding headers. Configure the Giving merchant; enable Razorpay Subscriptions on the account before offering monthly gifts. Run the fee worker. Unpublishing revokes the campaign URL but not existing checkouts or mandates. Donors must retain their private link; lost access requires merchant assistance. Stop future payments separately from issuing refunds.
 
 Reserve full posted amount unless allocated. Independent approval queues a live gateway refund (FEE_ALLOW_LIVE_REFUNDS=true) or awaits manual payout reference. Worker uses the original live account and request UUID for retries. Unknown outcomes stay reserved in Review; retry with the same ID. A rejected or verified failed refund releases funds. A discrepancy recheck requires approval and returns the intent to the verification worker, never directly to Paid. Persistent mismatches require investigation with the merchant.

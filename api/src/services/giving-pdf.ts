@@ -2,6 +2,39 @@ import PDFDocument from 'pdfkit';
 import {readFile} from 'node:fs/promises';
 import {z} from 'zod';
 
+export async function utilizationPdf(input:unknown){
+  const money=z.string().regex(/^-?\d+$/);
+  const {number,issued,snapshot:r}=z.object({number:z.string().regex(/^UC-\d+$/),issued:z.date(),
+    snapshot:z.object({school:z.string(),campus:z.string(),title:z.string(),restriction:z.string().nullable(),
+      received:money,paid:money,concessions:money,used:money,reserved:money,available:money,
+      beneficiaries:z.number(),categories:z.array(z.object({category:z.string(),paid:money}))})}).parse(input);
+  const doc=new PDFDocument({size:'A4',margin:44,info:{Title:'Fund utilization '+number}});
+  const parts:Buffer[]=[];
+  const result=new Promise<Buffer>((resolve,reject)=>{
+    doc.on('data',part=>parts.push(part));
+    doc.on('end',()=>resolve(Buffer.concat(parts)));
+    doc.on('error',reject);
+  });
+  const inr=(v:string)=>'INR '+(BigInt(v)/100n).toLocaleString('en-IN')+'.'+v.slice(-2).padStart(2,'0');
+  doc.rect(0,0,596,134).fill('#123955');
+  doc.fillColor('white').font('Helvetica-Bold').fontSize(22).text('Fund utilization certificate');
+  doc.font('Helvetica').fontSize(12).text(number+'   /   '+issued.toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})+' IST',44,87);
+  doc.fillColor('#123955').fontSize(13).text(r.school+' / '+r.campus,44,158);
+  doc.moveDown().font('Helvetica-Bold').fontSize(16).text(r.title);
+  doc.font('Helvetica').fontSize(11).text('Restriction: '+(r.restriction||'Unrestricted within campaign')).moveDown();
+  for(const [label,value] of [['Net receipts',r.received],['Payments recorded',r.paid],['Approved fee concessions',r.concessions],
+    ['Total utilized',r.used],['Reserved, not yet utilized',r.reserved],['Available',r.available]]){
+    doc.font(label==='Total utilized'?'Helvetica-Bold':'Helvetica').text(label+'     '+inr(value)).moveDown(.5);
+  }
+  doc.moveDown().font('Helvetica-Bold').text('Payments by purpose').moveDown(.5).font('Helvetica');
+  for(const x of r.categories)doc.text(x.category+'     '+inr(x.paid));
+  if(!r.categories.length)doc.text('None');
+  doc.moveDown().text('Reported beneficiaries: '+r.beneficiaries);
+  doc.moveDown().fontSize(10).fillColor('#426980').text('Institution statement as of issue. This is not an independent audit or tax certificate.');
+  doc.end();
+  return result;
+}
+
 const receipt=z.object({
   number:z.string().regex(/^GIV-\d+$/),school:z.string(),campus:z.string(),donor:z.string(),campaign:z.string(),
   day:z.string(),kind:z.string(),amount:z.string().regex(/^\d+$/),method:z.string(),reference:z.string(),

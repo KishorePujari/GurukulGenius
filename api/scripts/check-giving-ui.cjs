@@ -21,7 +21,7 @@ const path=require('node:path');
         if(/^[a-z_.-]+\.(js|html|css)$/.test(file))return route.fulfill({path:path.resolve(__dirname,'../../web',file)});
         if(!file.startsWith('v1/')||file.endsWith('/events'))return route.abort();
         if(file.endsWith('/publish'))published=route.request().postDataJSON().monthly;
-        if(/giving\/(pledge|award|approve)$/.test(file))saved=route.request().postDataJSON();
+        if(/giving\/(pledge|award|approve|grant)$/.test(file))saved=route.request().postDataJSON();
         const invoice={id:'bill',plan:'Standard',name:'Sample',balance:'10000',due:'2026-05-01'};
         return route.fulfill({json:{ok:true,profiles:[profile],activeProfile:profile,snapshot:{...profile,
           effectivePermissions:manage?['giving.view','giving.manage']:['giving.view','alumni.view'],effectiveFeatureFlags:[]},
@@ -30,6 +30,8 @@ const path=require('node:path');
           canCheck:manage,controls:manage?[{id:'control',pledge:'other',kind:'Refund',amount:'10000',
             method:'Bank',reason:'Duplicate receipt',state:'Requested',mine:false,created_at:'2026-01-01'}]:[],
           sharing:manage?{published,url,qr}:undefined,
+          books:manage?{manage:true,approve:true}:undefined,spending:[],
+          utilization:{used:'100',available:'10000',reserved:'0',categories:[],certificates:[{number:'UC-1',id:'test'}]},
           onlineMode:'live',url:file.endsWith('/checkout')?'https://rzp.io/demo':undefined,
           status:file.endsWith('/check')?'Paid':'Pending',
           receipt:file.endsWith('/receipt')?{number:'GIV-123',amount:10000}:undefined,
@@ -48,6 +50,15 @@ const path=require('node:path');
       await page.click('[data-op=dismiss]');
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
       if(manage){
+        await page.click('[data-op=grant]');
+        await page.selectOption('[name=student]','one');
+        await page.fill('[name=bill]','AWARD-2');
+        await page.fill('[name=purpose]','Student support');
+        await page.fill('[name=amount]','12.50');
+        await page.click('#givingForm [type=submit]');
+        await page.locator('#giveDialog').waitFor({state:'hidden'});
+        assert.equal(saved.student,'one');
+        assert.equal(saved.amount,1250);
         await page.click('[data-op=publish]');
         await page.selectOption('[name=monthly]','yes');
         await page.click('#givingForm [type=submit]');
@@ -61,6 +72,7 @@ const path=require('node:path');
         await page.click('[data-op=award]');
         await page.selectOption('[name=invoice]','bill');
       }else{
+        assert.ok(await page.isHidden('[data-op=grant]'));
         assert.ok(await page.isHidden('[data-op=approve]'));
         assert.ok(await page.isHidden('[data-op=donors]'));
         assert.ok(await page.isHidden('[data-op=award]'));

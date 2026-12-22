@@ -2,7 +2,7 @@ import {Router} from 'express';
 import {createSimpleRateLimiter} from '../middleware/rate-limit.js';
 import {ZodError} from 'zod';
 import {giving} from '../services/giving.js';
-import {receiptPdf} from '../services/giving-pdf.js';
+import {receiptPdf,utilizationPdf} from '../services/giving-pdf.js';
 import {AccessDenied} from '../services/timetable.js';
 import {SetupConflict} from '../repositories/onboarding.js';
 
@@ -14,6 +14,7 @@ givingRouter.post('/:action',async(req,res)=>{
     const token=req.get('authorization')?.match(/^Bearer (.+)$/)?.[1]||'';
     const pdf=req.params.action==='pdf';
     const result=await giving(token,pdf?'receipt':req.params.action,req.body);
+    if('certificate' in result&&result.certificate)return res.attachment(result.certificate.number+'.pdf').send(await utilizationPdf(result.certificate));
     if(pdf&&'receipt' in result){
       const file=await receiptPdf(result.receipt);
       return res.attachment(result.receipt.number+'.pdf').send(file);

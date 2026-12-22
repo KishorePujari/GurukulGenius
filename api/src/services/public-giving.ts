@@ -7,6 +7,8 @@ import {enabled} from './giving.js';
 import {givingRoute} from './giving-payments.js';
 import {sync} from './giving-subscriptions.js';
 import {campaigns} from '../repositories/giving.js';
+import {report} from './giving-utilization.js';
+import {certificate} from '../repositories/giving-utilization.js';
 import {receipt} from '../repositories/giving-payments.js';
 import * as repo from '../repositories/public-giving.js';
 import type {Client} from '../repositories/people-import.js';
@@ -34,9 +36,9 @@ export async function campaign(c:Client,data:unknown,writing=false){
   }
   const route=await givingRoute(c,s);
   if(!route)unavailable();
-  const {title,kind,purpose,goal,received,deadline,closed}=(await campaigns(c,s,row.id))[0];
+  const {title,kind,purpose,goal,received,deadline,closed,restriction}=(await campaigns(c,s,row.id))[0];
   if(closed)unavailable();
-  const info={title,kind,purpose,goal,received,deadline,school:row.school,campus:row.campus,monthly:row.monthly,mode:route.mode};
+  const info={title,kind,purpose,goal,received,deadline,restriction,school:row.school,campus:row.campus,monthly:row.monthly,mode:route.mode};
   return {info,route,s,id:row.id};
 }
 export async function publicGiving(action:string,data:unknown){
@@ -54,6 +56,14 @@ export async function publicGiving(action:string,data:unknown){
     if(created)await sync(created,'start');
   }else{
     const p=await transaction(read);
+    if(action==='impact'||action==='certificate'){
+      return transaction(async c=>{
+        if(!(await enabled(c,institutionId,'GIVING'))(p.campusId)||!(await repo.receipts(c,p)).length)unavailable();
+        if(action==='impact')return {report:await report(c,p,(await campaigns(c,p,p.campaign))[0])};
+        const id=z.object({certificate:uuid}).parse(data).certificate;
+        return {certificate:await certificate(c,p,p.campaign,id)??unavailable()};
+      });
+    }
     if(action==='pdf'){
       const {pledge}=z.object({pledge:uuid}).parse(data);
       return transaction(async c=>{

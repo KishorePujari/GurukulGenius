@@ -17,7 +17,9 @@ const path=require('node:path');
         if(file.endsWith('campaign'))return route.fulfill({json:{ok:true,school:'Demo School',campus:'Main',kind:'Sponsorship',monthly:true,
           mode:'test',goal:'5000000',received:'50000',deadline:'2029-12-30',title:'Science fair',purpose:'Fund new lab equipment.'}});
         if(file.endsWith('start'))submitted=req.postDataJSON();
-        return route.fulfill({json:{ok:true,mode:'test',cycles:3,state:file.endsWith('cancel')?'cancelled':'active',amount:50000,receipts:[]}});
+        if(file.endsWith('impact'))return route.fulfill({json:{ok:true,report:{title:'Lab fund',received:'50000',used:'20000',available:'30000',
+          reserved:'0',categories:[{category:'Supplies',paid:'20000'}],updates:[],certificates:[{id:'one',number:'UC-1'}]}}});
+        return route.fulfill({json:{ok:true,mode:'test',cycles:3,state:file.endsWith('cancel')?'cancelled':'active',amount:50000,receipts:[{number:'GIV-1'}]}});
       });
       await page.goto('https://localhost/donate.html?school=a&code=b');
       await page.fill('#company','Example company');
@@ -27,6 +29,11 @@ const path=require('node:path');
       await page.check('#agree');
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
       await page.click('#submit');
+      await page.click('#impact');
+      await page.getByText(/Supplies:/).waitFor();
+      const download=page.waitForEvent('download');
+      await page.getByText(/Utilization certificate/).click();
+      assert.equal((await download).suggestedFilename(),'UC-1.pdf');
       await page.click('#cancel');
       await page.click('#stop');
       await page.getByText(/cancelled/).waitFor();

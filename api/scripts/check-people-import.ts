@@ -47,7 +47,7 @@ const client = await db.connect();
 try {
   env.STUDENT_PII_SECRET = randomUUID();
   await client.query('BEGIN');
-  for (const file of ['083_tenant_routing','084_institution_onboarding','085_institution_readiness','086_people_import','087_user_invitations','088_institution_licenses','089_subscription_billing','090_academic_timetable','091_exams','092_company_ceo_permissions','093_student_lifecycle','094_manual_fees','095_fee_reviews','096_library','097_library_reading','098_transport','119_transport_progress','121_admission_review','122_academic_planning','123_lms','124_personalized_learning','125_learning_assistant','126_reading_journey','127_life_skills','128_student_portfolio','129_parent_meetings','130_support_ticketing','131_school_events','132_student_groups','133_alumni_careers','134_executive_dashboard','135_executive_targets','136_executive_reporting','137_executive_intelligence','138_strategic_planning','139_governance','140_accreditation','141_surveys','142_giving','143_giving_payments','144_giving_controls','145_public_giving']) {
+  for (const file of ['083_tenant_routing','084_institution_onboarding','085_institution_readiness','086_people_import','087_user_invitations','088_institution_licenses','089_subscription_billing','090_academic_timetable','091_exams','092_company_ceo_permissions','093_student_lifecycle','094_manual_fees','095_fee_reviews','096_library','097_library_reading','098_transport','119_transport_progress','121_admission_review','122_academic_planning','123_lms','124_personalized_learning','125_learning_assistant','126_reading_journey','127_life_skills','128_student_portfolio','129_parent_meetings','130_support_ticketing','131_school_events','132_student_groups','133_alumni_careers','134_executive_dashboard','135_executive_targets','136_executive_reporting','137_executive_intelligence','138_strategic_planning','139_governance','140_accreditation','141_surveys','142_giving','143_giving_payments','144_giving_controls','145_public_giving','146_giving_utilization']) {
     // Older definitions can invalidate views expanded by subsequent migrations.
     if ((await client.query('SELECT 1 FROM schema_migrations WHERE id=$1',[file+'.sql'])).rowCount) continue;
     const migration = await readFile('sql/migrations/'+file+'.sql','utf8');
@@ -1033,7 +1033,7 @@ try {
       const recheck=await give('recheck',{...fund,pledgeId:disputed,reason:'Verify payment'});
       await give('approve',{...fund,control:recheck.id},approver);
       assert.equal((await gifts.reserve(client,term,fund.id,disputed,null,lead))?.status,'Pending');
-      const sponsor=await give('create',{kind:'Sponsorship',title:'School fair',purpose:'Science kits',goal:10000,deadline:'2099-12-31'});
+      const sponsor=await give('create',{kind:'Sponsorship',restriction:'Supplies',title:'School fair',purpose:'Science kits',goal:10000,deadline:'2099-12-31'});
       await assert.rejects(give('publish',sponsor,{...lead,permissions:['giving.view','giving.manage']}),AccessDenied);
       const pub=await guests.publication(client,term,sponsor.id,{publish:true,monthly:true});
       assert.equal((await guests.resolve(client,term.institutionId,pub.code)).id,sponsor.id);
@@ -1054,6 +1054,40 @@ try {
       assert.equal((await guests.find(client,term.institutionId,hash))?.state,'cancelled');
       assert.equal((await guests.receipts(client,guest)).length,2);
       assert.equal((await give('detail',sponsor)).item.received,'4000');
+      const bookkeeper={...lead,roleCode:'SUPER_ADMIN',permissions:[...lead.permissions,'fees.books.view','fees.books.manage','fees.books.approve']};
+      const checker={...bookkeeper,accountId:reviewer.accountId,profileId:reviewer.profileId};
+      const expense={...sponsor,category:'Supplies',vendor:'Lab supplier',amount:3000,bill:'LAB-10',purpose:'Lab supplies'};
+      await assert.rejects(give('expense',expense),AccessDenied);
+      await assert.rejects(give('expense',{...expense,category:'Food'},bookkeeper),SetupConflict);
+      const billId=(await give('expense',expense,bookkeeper)).id;
+      const approvalData={...sponsor,billId,decision:'Approved',reason:'Verified purchase'};
+      await assert.rejects(give('reviewSpend',approvalData,bookkeeper),SetupConflict);
+      await assert.rejects(give('reviewSpend',{...approvalData,...fund},checker),SetupConflict);
+      await assert.rejects(give('expense',{...expense,bill:'LAB-11'},bookkeeper),SetupConflict);
+      await give('reviewSpend',approvalData,checker);
+      const paymentData={...sponsor,billId,method:'Bank',reference:'GIVE-01',amount:1800};
+      await give('paySpend',paymentData,bookkeeper);
+      const summary=(await give('detail',sponsor)).utilization;
+      assert.equal(summary.used,'1800');
+      assert.equal(summary.reserved,'1200');
+      assert.equal(summary.available,'1000');
+      assert.ok(!JSON.stringify(summary).includes('Lab supplier'));
+      const firstReceipt=(await guests.receipts(client,guest))[0];
+      await assert.rejects(give('refund',{...sponsor,pledgeId:firstReceipt.pledge,reason}),SetupConflict);
+      const cert=(await give('certify',sponsor,checker)).id;
+      await assert.rejects(give('paySpend',{...paymentData,reference:'GIVE-02'},bookkeeper),SetupConflict);
+      await give('paySpend',{...paymentData,amount:1200,reference:'GIVE-02'},bookkeeper);
+      assert.equal((await give('certificate',{...sponsor,certificate:cert})).certificate.snapshot.used,'1800');
+      await assert.rejects(give('certificate',{...fund,certificate:cert}),AccessDenied);
+      const grant={...fund,student:row.id,amount:1500,bill:'GR-101',purpose:'Student support'};
+      const grantId=(await give('grant',grant,bookkeeper)).id;
+      await assert.rejects(give('award',{...award,amount:600}),SetupConflict);
+      await give('reviewSpend',{...approvalData,...fund,billId:grantId},checker);
+      await give('paySpend',{...paymentData,...fund,billId:grantId,amount:1500,reference:'GR-PAY'},bookkeeper);
+      assert.equal((await give('detail',fund)).utilization.used,'4500');
+      const declined=(await give('grant',{...grant,bill:'GR-102',amount:500},bookkeeper)).id;
+      await give('reviewSpend',{...approvalData,...fund,billId:declined,decision:'Rejected'},checker);
+      assert.equal((await give('detail',fund)).utilization.available,'500');
       assert.equal((await client.query(`SELECT FROM operating_journal WHERE institution_id=$1 AND campus_id=$2
         AND label='School fair' AND credit='Sponsorship income'`,[term.institutionId,term.campusId])).rowCount,2);
       await give('unpublish',sponsor);
@@ -1142,6 +1176,8 @@ try {
         assert.equal(personal.pledges[0].id,gift.id);
         assert.equal(personal.pledges[0].reference,null);
         assert.equal(personal.awards,undefined);
+        assert.equal(personal.utilization,undefined);
+        await assert.rejects(giving(client,member,term,'certificate',{...fund,certificate:randomUUID()}),AccessDenied);
         await assert.rejects(giving(client,member,term,'donors',{}),AccessDenied);
         await giving(client,member,term,'cancel',{...fund,pledgeId:gift.id});
         const recipient=(await client.query(`INSERT INTO auth_profiles(institution_id,campus_id,account_id,display_name,profile_type)
@@ -1155,6 +1191,9 @@ try {
         assert.equal((await client.query('SELECT FROM communication_inbox WHERE institution_id=$1 AND profile_id=$2',
           [term.institutionId,recipient])).rowCount,1);
         assert.ok((await giving(client,member,term,'receipt',{pledgeId:nextGift.id})).receipt);
+        const donorDetail=await giving(client,member,term,'detail',fund);
+        assert.equal(donorDetail.utilization.available,'300');
+        assert.equal(donorDetail.spending,undefined);
       }
       assert.equal((await go(current,'list',directory)).rows[0].profession,'Engineer');
       const exchange=await go(current,'request',{...profile,kind:'Mentorship',question:'What should I study?'});

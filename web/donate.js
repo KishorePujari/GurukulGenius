@@ -10,7 +10,7 @@
   async function api(action,extra={}){
     const res=await fetch('/v1/public-giving/'+action,{method:'POST',credentials:'omit',redirect:'error',
       headers:{'Content-Type':'application/json'},body:JSON.stringify({institutionId,...extra})});
-    if(action==='pdf'&&res.ok)return res.blob();
+    if(['pdf','certificate'].includes(action)&&res.ok)return res.blob();
     const result=await res.json();
     if(!res.ok||!result.ok)throw Error(result.error||'Unavailable');
     return result;
@@ -45,6 +45,8 @@
     $('cancel').hidden=r.cycles===1||!['created','active','authenticated','pending','halted','paused'].includes(r.state);
     $('confirm').hidden=true;
     $('receipts').replaceChildren();
+    $('impact').hidden=!r.receipts.length;
+    $('report').replaceChildren();
     for(const row of r.receipts){
       const b=document.createElement('button');
       b.textContent='PDF receipt '+row.number+' / '+row.day;
@@ -58,6 +60,32 @@
     }
   }
   $('refresh').onclick=()=>run(async()=>display(await api('status',{key})));
+  $('impact').onclick=()=>run(async()=>{
+    const {report:r}=await api('impact',{key});
+    const section=$('report');
+    section.replaceChildren();
+    function line(text){
+      const p=document.createElement('p');p.textContent=text;section.append(p);
+    }
+    line(r.title+' / '+(r.restriction||'All campaign purposes'));
+    line('Received: '+money(r.received)+' · Utilized: '+money(r.used));
+    line('Reserved: '+money(r.reserved)+' · Available: '+money(r.available));
+    for(const x of r.categories)line(x.category+': '+money(x.paid));
+    if(Number(r.concessions))line('Fee concessions: '+money(r.concessions));
+    for(const x of r.updates)line(x.day+' / '+x.outcome+' · '+x.beneficiaries+' beneficiaries');
+    for(const cert of r.certificates){
+      const b=document.createElement('button');
+      b.textContent='Utilization certificate '+cert.number+' / PDF';
+      b.onclick=()=>run(async()=>{
+        const blob=await api('certificate',{key,certificate:cert.id});
+        const a=document.createElement('a');
+        a.href=URL.createObjectURL(blob);a.download=cert.number+'.pdf';a.click();
+        setTimeout(()=>URL.revokeObjectURL(a.href),60000);message('');
+      });
+      section.append(b);
+    }
+    message('');
+  });
   $('copy').onclick=async()=>{
     try{await navigator.clipboard.writeText(location.href);message('Private link copied.');}
     catch{message('Copy the link from your address bar.');}
@@ -82,6 +110,7 @@
     info=await api('campaign',{code});
     for(const id of ['kind','title','purpose'])$(id).textContent=info[id];
     $('school').textContent=info.school+' / '+info.campus;
+    if(info.restriction)$('kind').textContent+=' / Restricted to '+info.restriction;
     $('progress').max=Number(info.goal);$('progress').value=Number(info.received);
     $('totals').textContent=money(info.received)+' raised toward '+money(info.goal);
     $('until').textContent='Open through '+info.deadline;

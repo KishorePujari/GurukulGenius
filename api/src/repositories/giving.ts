@@ -6,7 +6,7 @@ const keys=(s:Scope)=>[s.institutionId,s.campusId];
 const scope='institution_id=$1 AND campus_id=$2';
 const today="(now() AT TIME ZONE 'Asia/Kolkata')::date";
 export async function campaigns(c:Client,s:Scope,id?:string,page=1){
-  return (await c.query(`SELECT g.id,g.kind,g.title,g.goal,g.purpose,g.deadline::text,
+  return (await c.query(`SELECT g.id,g.kind,g.title,g.goal,g.purpose,g.deadline::text,g.restriction,
     g.closed OR g.deadline<${today} AS closed,totals.reserved,totals.received,totals.pledged
     FROM giving_campaigns g CROSS JOIN LATERAL (
       SELECT coalesce(sum(amount) FILTER(WHERE state='Received' AND control_state IN ('Requested','Queued','Processing','Review')),0)::text AS reserved,
@@ -17,10 +17,10 @@ export async function campaigns(c:Client,s:Scope,id?:string,page=1){
     ORDER BY (g.closed OR g.deadline<${today}),g.created_at DESC,g.id LIMIT 21 OFFSET $4`,
     [...keys(s),id,(page-1)*20])).rows;
 }
-export async function create(c:Client,s:Scope,v:{kind:string;title:string;purpose:string;goal:number;deadline:string}){
-  return (await c.query(`INSERT INTO giving_campaigns(institution_id,campus_id,kind,title,purpose,goal,deadline)
-    SELECT $1,$2,$3,$4,$5,$6,$7 WHERE $7::date>=${today} RETURNING id`,
-    [...keys(s),v.kind,v.title,v.purpose,v.goal,v.deadline])).rows[0]?.id;
+export async function create(c:Client,s:Scope,v:{kind:string;title:string;purpose:string;goal:number;deadline:string;restriction?:string}){
+  return (await c.query(`INSERT INTO giving_campaigns(institution_id,campus_id,kind,title,purpose,goal,deadline,restriction)
+    SELECT $1,$2,$3,$4,$5,$6,$7,$8 WHERE $7::date>=${today} RETURNING id`,
+    [...keys(s),v.kind,v.title,v.purpose,v.goal,v.deadline,v.kind==='Scholarship'?'Scholarships':v.restriction||null])).rows[0]?.id;
 }
 export async function donors(c:Client,s:Scope,query:string,page:number){
   return (await c.query(`SELECT d.id,d.label,d.kind,
