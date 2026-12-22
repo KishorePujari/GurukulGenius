@@ -1,0 +1,36 @@
+#bookFields .learning-option {
+  display:flex;align-items:center;gap:.8rem;padding:.75rem;
+  border:1px solid var(--line);border-radius:.8rem;cursor:pointer;min-height:44px;
+}
+#bookFields .learning-option:has(:checked) {border-color:var(--brand);background:#448bfa15}
+#bookFields .learning-option input {margin:0;width:1.2rem;height:1.2rem;flex-shrink:0}
+#bookFields fieldset {min-width:0;margin-block:1rem;border:1px solid var(--line);border-radius:.85rem}
+#bookFields video {width:100%;max-height:45vh;background:#101923;border-radius:.8rem}
+#bookFields .reading {white-space:pre-wrap;line-height:1.65}
+#bookFields,#bookFields legend {overflow-wrap:anywhere;max-width:100%}
+#bookFields .bank-list {max-height:40vh;overflow:auto}
+#books .line button {min-height:44px}
+#books progress {width:100%;accent-color:var(--brand)}
+#books .house-score {display:flex;align-items:baseline;gap:.45rem;padding:.7rem 1rem;border-inline-start:4px solid var(--brand);background:linear-gradient(100deg,#448bfa20,transparent)}
+#books .house-score strong {font-size:2rem;font-variant-numeric:tabular-nums}
+#books .group-role {font-weight:600;overflow-wrap:anywhere}
+#tutorReply {line-height:1.6}
+#tutorReply section {padding:1rem;border:1px solid var(--line);border-radius:1rem;background:#448bfa0c}
+#tutorReply summary {padding:.65rem 0;cursor:pointer;font-weight:600;min-height:44px}
+#tutorReply li {margin-block:.5rem}
+#tutorReply h4 {margin-block:.5rem}
+#bookFields .development header {padding:1rem;border-inline-start:4px solid var(--brand);background:#448bfa12}
+#bookFields .development section,#bookFields details section {padding-block:1rem;border-bottom:1px solid var(--line)}
+#bookFields .development h3 {margin-top:1.5rem}
+#bookFields details summary {padding-block:.7rem;cursor:pointer;font-weight:600}
+#bookFields .development a {text-decoration:underline;color:inherit}
+#books .event-panel {display:flex;flex-wrap:wrap;gap:.7rem;align-items:end;width:100%}
+#books .event-calendar {display:grid;grid-template-columns:repeat(7,minmax(0,1fr));width:100%;gap:4px;text-align:center}
+#books .event-calendar button {border:1px solid var(--line);border-radius:.7rem;background:transparent;color:inherit;cursor:pointer;min-width:0;padding:2px;position:relative}
+#books .event-calendar button[aria-current] {border:2px solid var(--brand)}
+#books .event-calendar button[aria-pressed=true] {background:#1859b7;color:white}
+#books .event-calendar strong {display:inline-block;border-radius:1rem;padding:1px 6px;background:#1859b7;color:white;margin-left:.4rem;font-size:.75rem}
+@media(max-width:600px){
+  #books .event-calendar {gap:2px;font-size:.88rem}
+  #books .event-calendar strong {display:block;width:fit-content;margin:auto}
+}

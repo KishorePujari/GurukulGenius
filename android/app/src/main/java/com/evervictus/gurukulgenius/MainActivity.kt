@@ -40,7 +40,7 @@ class MainActivity : AppCompatActivity() {
   private var offlineDialog: androidx.appcompat.app.AlertDialog? = null
   private val secure get() = getSystemService(android.app.KeyguardManager::class.java).isDeviceSecure
   private val vault by lazy { DeviceStore.prefs(this) }
-  private val sessionKey = "mobile-session-v1"
+  private val sessionKey = OfflineJob.SESSION
   private val authenticators get() = (if (Build.VERSION.SDK_INT >= 30)
     BiometricManager.Authenticators.BIOMETRIC_STRONG else BiometricManager.Authenticators.BIOMETRIC_WEAK) or
     BiometricManager.Authenticators.DEVICE_CREDENTIAL
@@ -78,6 +78,7 @@ class MainActivity : AppCompatActivity() {
     window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
     swipeRefresh.visibility = android.view.View.INVISIBLE
     vault.edit().remove("session_token").apply()
+    OfflineJob.watchConnectivity(applicationContext)
     setupFirebaseToken()
 
     configureWebView(webView.settings)
@@ -112,7 +113,8 @@ class MainActivity : AppCompatActivity() {
         if (message != "gg:offline") return false
         val reply = if (trusted(url) && trusted(view.url)) runCatching {
           OfflineJob.command(applicationContext, JSONObject(defaultValue ?: ""))
-        }.getOrNull() else null
+        }.onFailure { OfflineJob.trace("bridge rejected: " + it.javaClass.simpleName) }.getOrNull()
+        else null.also { OfflineJob.trace("bridge origin rejected") }
         result.confirm(reply ?: "unavailable")
         return true
       }
@@ -124,6 +126,12 @@ class MainActivity : AppCompatActivity() {
       }
 
       override fun onConsoleMessage(consoleMessage: ConsoleMessage): Boolean {
+        val event = consoleMessage.message()
+        if (event in setOf("GGSync:private-save","GGSync:scope-mismatch",
+            "GGSync:handoff-unconfirmed","GGSync:draft-operation-failed")) {
+          OfflineJob.trace(event)
+          return true
+        }
         return super.onConsoleMessage(consoleMessage)
       }
     }
@@ -202,17 +210,19 @@ class MainActivity : AppCompatActivity() {
     swipeRefresh.visibility = android.view.View.VISIBLE
   }
 
-  private fun clearSession() {
+  private fun clearSession() = synchronized(OfflineJob) {
     clearBackStack = true
     temporary = null
     check(vault.edit().remove(sessionKey).remove("calendar-summary").commit())
     OfflineJob.command(this,JSONObject().put("op","clear"))
+    Unit
   }
 
-  private fun sessionCommand(input: JSONObject): JSONObject {
+  private fun sessionCommand(input: JSONObject): JSONObject = synchronized(OfflineJob) {
     val result = JSONObject()
     when (input.getString("op")) {
       "save" -> {
+        OfflineJob.foregroundUntil = 0
         input.put("root",BuildConfig.API_ROOT)
         val old = input.remove("previous") as? String
         if (old != null) {
@@ -220,8 +230,9 @@ class MainActivity : AppCompatActivity() {
             val job = vault.getString("offline:$kind",null)?.let { JSONObject(it) } ?: continue
             val body = job.optJSONObject("body") ?: continue
             if (body.optString("token") != old) continue
+            if (job.optString("status") == "auth") job.remove("status")
             body.put("token",input.getString("token"))
-            runCatching { OfflineJob.command(this,job) }
+            runCatching { OfflineJob.command(this,job.put("op","queue")) }
           }
         }
         temporary = if (secure && input.getBoolean("persist")) null else input
@@ -232,6 +243,13 @@ class MainActivity : AppCompatActivity() {
         if (saved != null && saved.optString("root") == BuildConfig.API_ROOT &&
             saved.optString("session") == input.getString("session")) {
           val field = if (input.getString("op") == "read") "token" else "refreshToken"
+          if (saved.has("expiresAt")) result.put("expiresAt",saved.getString("expiresAt"))
+          if (field == "refreshToken") {
+            if (OfflineJob.renewing) return result.put("busy",true)
+            if (input.has("previous") && saved.optString("token") != input.getString("previous"))
+              return result.put("token",saved.getString("token"))
+            OfflineJob.foregroundUntil = android.os.SystemClock.elapsedRealtime()+30000L
+          }
           if (saved.has(field)) result.put(field,saved.getString(field))
         }
       }

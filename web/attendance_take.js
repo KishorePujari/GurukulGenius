@@ -283,7 +283,7 @@
   function studentPhoto(student) {
     const srcRaw = String(student.profilePhotoUrl || student.photoUrl || student.profileImageUrl || student.photo || '').trim();
     const src = resolveMediaUrl(srcRaw);
-    if (src) return `<img src="${C.escapeHtml(src)}" alt="${C.escapeHtml(student.fullName || 'Student')}" loading="lazy" />`;
+    if (src) return `<img ${window.GGShell.fileAttributes(src,institutionId(),true)} alt="${C.escapeHtml(student.fullName || 'Student')}" loading="lazy" />`;
     return `<span>${C.escapeHtml(studentInitials(student.fullName))}</span>`;
   }
 

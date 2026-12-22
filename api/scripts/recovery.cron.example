@@ -1,0 +1,4 @@
+# User crontab, not /etc/cron.d. Set paths and configure job failure monitoring.
+PATH=/usr/local/bin:/usr/bin:/bin
+7 * * * * cd /srv/gurukul/api && DOTENV_CONFIG_PATH=/etc/gg/backup.env node scripts/recovery.mjs scheduled
+47 * * * * cd /srv/gurukul/api && DOTENV_CONFIG_PATH=/etc/gg/backup.env node scripts/recovery.mjs health

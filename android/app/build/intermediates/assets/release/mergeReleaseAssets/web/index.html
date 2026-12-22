@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Sign in | Gurukul Genius</title>
+    <link rel="icon" type="image/png" sizes="32x32" href="./assets/brand/favicon-32x32.png" />
+    <link rel="apple-touch-icon" href="./assets/brand/apple-touch-icon.png" />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body class="login-page">
+    <main class="login-screen">
+      <section class="login-shell">
+        <header class="login-hero">
+          <div class="brand-mark">
+            <img src="./assets/brand/logo-mark-128.png" alt="Gurukul Genius logo" />
+          </div>
+          <div>
+            <p class="hero-kicker">Welcome</p>
+            <h1>Gurukul Genius</h1>
+            <p class="hero-subtitle">Sign in with your mobile number.</p>
+          </div>
+        </header>
+
+        <section class="login-panel">
+          <form id="loginForm" class="form">
+            <label for="mobile">Mobile Number</label>
+            <input id="mobile" type="tel" autocomplete="username" maxlength="15" placeholder="Mobile number" required />
+
+            <div id="modeSwitch" class="mode-switch" aria-label="Login mode">
+              <span id="modePasswordText" class="mode-text active">Password / PIN</span>
+              <button id="modeToggle" class="mode-toggle" type="button" role="switch" aria-checked="false" aria-label="Use OTP login">
+                <span class="mode-knob"></span>
+              </button>
+              <span id="modeOtpText" class="mode-text">OTP</span>
+            </div>
+
+            <div id="passwordField" class="field">
+              <label for="password">Password</label>
+              <input id="password" type="password" autocomplete="current-password" placeholder="Password or PIN" />
+            </div>
+
+            <div id="otpField" class="field hidden">
+              <label for="otp">OTP</label>
+              <p id="otpStepHint" class="inline-note">Step 1: Click Send OTP</p>
+              <div class="otp-row">
+                <input id="otp" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="Enter OTP" />
+                <button id="sendOtpBtn" type="button" class="btn light otp-send">Send OTP</button>
+              </div>
+            </div>
+
+            <button id="loginSubmitBtn" type="submit" class="btn primary">Login</button>
+            <button id="resumeSessionBtn" type="button" class="btn light" hidden>Resume session</button>
+            <small id="resumeHint" hidden>Resume to keep offline work. A new login clears unsynced work.</small>
+          </form>
+
+          <div class="login-links">
+            <a id="forgotPasswordLink" href="./forgot_password.html" class="text-link">Forgot password?</a>
+            <button id="demoModeLink" style="display:none" type="button" class="btn light demo-cta">Try Demo Experience</button>
+          </div>
+
+          <p id="message" class="msg" role="status"></p>
+        </section>
+      </section>
+    </main>
+
+    <div id="waitOverlay" class="wait-overlay hidden" aria-live="polite" aria-busy="true">
+      <div class="wait-card">
+        <div class="orbit">
+          <span></span>
+          <span></span>
+          <span></span>
+        </div>
+        <h3 id="waitTitle">Please wait</h3>
+        <p id="waitText">Processing your request...</p>
+      </div>
+    </div>
+
+    <div class="powered-footer">Engineered by <a href="https://gurukulgenius.com" target="_blank" rel="noopener noreferrer">Gurukul Genius</a> • <a href="https://evervictus.com" target="_blank" rel="noopener noreferrer">EverVictus</a></div>
+
+    <script src="./config.js"></script>
+    <script src="./session-sync.js"></script>
+    <script src="./app.js"></script>
+  </body>
+</html>

@@ -1,3 +1,4 @@
+import {tracked} from '../src/services/monitoring.js';
 import { deliverInvitations } from '../src/services/invitation-delivery.js';
 import {processReports} from '../src/services/executive-reporting.js';
 import {processGovernance} from '../src/services/governance-reminders.js';
@@ -14,7 +15,7 @@ async function reminders(){
   if(stopped||checkingGovernance)return;
   checkingGovernance=true;
   try{
-    while(!stopped&&await processGovernance(20)===20)wake();
+    while(!stopped&&await tracked('governance',()=>processGovernance(20))===20)wake();
   }catch(e){
     console.error('governance_worker_unavailable',{code:(e as {code?:string}).code});
   }finally{checkingGovernance=false;}
@@ -24,7 +25,7 @@ async function reports(){
   if(stopped||reporting)return;
   reporting=true;
   try{
-    while(!stopped&&await processReports(10)===10)wake();
+    while(!stopped&&await tracked('reports',()=>processReports(10))===10)wake();
   }catch(e){
     console.error('executive_worker_unavailable',{code:(e as {code?:string}).code});
   }finally{reporting=false;}
@@ -48,9 +49,9 @@ async function tick(): Promise<void> {
   running = true;
   try {
     const [centerOut, communicationOut] = await Promise.all([
-      processNotificationQueue({ limit }),
-      processCommunicationDeliveryQueue({ limit }),
-      deliverInvitations().catch(()=>console.error("invitation_queue_unavailable"))
+      tracked('notifications',()=>processNotificationQueue({ limit }),r=>!r.failed),
+      tracked('communication',()=>processCommunicationDeliveryQueue({ limit }),r=>!r.failed),
+      tracked('invitations',()=>deliverInvitations()).catch(()=>console.error("invitation_queue_unavailable"))
     ]);
     if (centerOut.processed>=limit || communicationOut.processed>=limit) pending=true;
     if (centerOut.processed > 0 || communicationOut.processed > 0) {

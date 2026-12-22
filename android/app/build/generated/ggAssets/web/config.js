@@ -5,15 +5,6 @@
     return String(value || '').replace(/\/+$/, '');
   }
 
-  function readApiRootFromQuery() {
-    try {
-      var params = new URLSearchParams(window.location.search || '');
-      return trimSlash(params.get('apiRoot') || '');
-    } catch (_err) {
-      return '';
-    }
-  }
-
   function readApiRootFromStorage() {
     try {
       return trimSlash(localStorage.getItem('gg_api_root') || '');
@@ -33,8 +24,7 @@
   const ios=!!window.webkit?.messageHandlers?.ggSession;
   var apiRoot = android ? window.GGNative.sessionGateway() : ios ? location.origin :
     trimSlash(window.GG_API_ROOT || '') ||
-    readApiRootFromQuery() ||
-    readApiRootFromStorage() ||
+    (window.location.protocol==='file:' && readApiRootFromStorage()) ||
     getDefaultApiRoot();
 
   window.GG_CONFIG = {
@@ -44,6 +34,23 @@
     BRAND_PRODUCT_URL: 'https://gurukulgenius.com',
     BRAND_COMPANY_URL: 'https://evervictus.com'
   };
+  // Normalize legacy page requests before they reach the network, including after native renewal.
+  if (window.fetch) {
+    const send=window.fetch.bind(window);
+    window.fetch=async(input,options={})=>{
+      if (typeof input!=='string' || !input.includes('?')) return send(input,options);
+      const url=new URL(input,apiRoot+'/');
+      const tokens=url.searchParams.getAll('token');
+      if (!tokens.length || url.origin!==new URL(apiRoot).origin || !url.pathname.startsWith('/v1/')) return send(input,options);
+      const headers=new Headers(options.headers);
+      const bearer='Bearer '+tokens[0];
+      if (tokens.length!==1 || !tokens[0] || (headers.has('authorization') && headers.get('authorization')!==bearer))
+        throw Error('Ambiguous session');
+      headers.set('Authorization',bearer);
+      url.searchParams.delete('token');
+      return send(url.href,{...options,headers,redirect:'error'});
+    };
+  }
   if (android || ios) {
     const command=async(op,extra={})=>{
       const message=JSON.stringify({op,...extra});
@@ -63,6 +70,7 @@
     async function save(value,credentials){
       const {token,refreshToken,...metadata}=value;
       if (credentials) await command('save',{token,refreshToken,session:metadata.session,
+        expiresAt:metadata.expiresAt,
         previous:auth?.session===metadata.session?auth.token:undefined,
         persist:!value.isDemo && !value.requiresPasswordChange});
       auth={...metadata,token};
@@ -94,12 +102,19 @@
         localStorage.removeItem('gg_mobile_vault');
         return null;
       }
-      auth={...meta,token:saved.token};
+      auth={...meta,token:saved.token,expiresAt:saved.expiresAt||meta.expiresAt};
       return auth;
     }
     async function rotate(){
       const old=auth;
-      const {refreshToken}=await command('renew',{session:old.session});
+      const native=await command('renew',{session:old.session,...(android?{previous:old.token}:{})});
+      if(native.busy) throw new TypeError('Background renewal in progress. Retry shortly.');
+      if(native.token && old===auth && native.expiresAt) {
+        auth={...old,token:native.token,expiresAt:native.expiresAt};
+        window.dispatchEvent(new CustomEvent('gg:renewed',{detail:{token:auth.token}}));
+        return true;
+      }
+      const {refreshToken}=native;
       if (!refreshToken || old!==auth) return false;
       const res=await originalFetch(apiRoot+'/v1/auth/refresh',{method:'POST',redirect:'error',cache:'no-store',
         headers:{'Content-Type':'application/json'},body:JSON.stringify({refreshToken})});

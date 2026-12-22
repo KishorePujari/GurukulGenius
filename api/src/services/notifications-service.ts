@@ -1,4 +1,5 @@
 import { communicationActions, featureEnabled } from './feature-policy.js';
+import {inboxSql} from '../repositories/frequent-reads.js';
 import { db } from '../db.js';
 import { getAuthContext } from './auth-service.js';
 import { resolveTenantAccessFromToken } from './tenant-access-service.js';
@@ -1485,16 +1486,7 @@ export async function getCommunicationInboxSummary(input: {
   }
 
   const result = await db.query(
-    `SELECT
-       COUNT(*)::int AS total_threads,
-       (array_agg(last_message_id ORDER BY updated_at DESC, last_message_id DESC)
-         FILTER (WHERE is_unread AND unread_count > 0 AND NOT is_muted))[1] AS newest_unread,
-       COUNT(*) FILTER (WHERE is_unread = TRUE AND unread_count > 0)::int AS unread_threads,
-       COALESCE(SUM(unread_count), 0)::int AS unread_messages
-     FROM communication_inbox
-     WHERE profile_id = $1::uuid
-       AND institution_id = $2::uuid
-       AND is_archived = FALSE`,
+    inboxSql,
     [access.context.profileId, access.context.institutionId]
   );
   const row = (result.rows[0] || {}) as {

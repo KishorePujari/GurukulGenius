@@ -1,0 +1,203 @@
+(function(){
+  'use strict';
+  const encoder=new TextEncoder();
+  const keyName='gg_snapshot_key';
+  const generationName='gg_mobile_vault';
+  const mobile=window.GG_CONFIG?.nativeApp ?? (!!window.GGNative || /\bGurukulGeniusMobile\b/.test(navigator.userAgent||''));
+  const digest=async value=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',encoder.encode(value)))).join('.');
+  const ttl=30*60*1000;
+  const storage='snapshots';
+  const tasks=new Map();
+  let connection;
+
+  if ('serviceWorker' in navigator && window.isSecureContext && location.protocol!=='file:' && location.pathname?.endsWith('/academic_calendar.html')) {
+    navigator.serviceWorker.register('./calendar-worker.js',{scope:'./academic_calendar.html'})
+      .catch(()=>{ /* Embedded browsers may not support service workers. */ });
+  }
+
+  function open(){
+    if (!connection) connection=new Promise((resolve,reject)=>{
+      const req=indexedDB.open('gg-session-sync',1);
+      req.onupgradeneeded=()=>req.result.createObjectStore(storage).createIndex('expires','expires');
+      req.onsuccess=()=>{
+        const db=req.result;
+        db.onversionchange=()=>{
+          db.close();
+          connection=null;
+        };
+        resolve(db);
+      };
+      req.onerror=()=>reject(req.error);
+    });
+    return connection;
+  }
+
+  async function transaction(mode,operation){
+    const db=await open();
+    return new Promise((resolve,reject)=>{
+      const tx=db.transaction(storage,mode);
+      const result=operation(tx.objectStore(storage));
+      tx.oncomplete=()=>resolve(result?.result);
+      tx.onabort=()=>reject(tx.error);
+    });
+  }
+
+  function identity(){
+    const auth=JSON.parse(localStorage.getItem('gg_auth')||'null');
+    const p=auth?.activeProfile;
+    const session=window.GGSession?auth?.session:auth?.token;
+    if (!session || auth.isDemo || auth.requiresPasswordChange || !p?.profileId || !p.tenantId) return null;
+    const ward=['PARENT','STUDENT'].includes(p.roleCode)
+      ? localStorage.getItem('gg_active_ward_'+p.tenantId+'_'+p.profileId)||'' : '';
+    return JSON.stringify([window.GG_CONFIG?.API_V1_ROOT,session,p.tenantId,p.profileId,p.roleCode,p.campusId,ward]);
+  }
+
+  // Keep the non-exportable key in the WebView store, never in localStorage
+  // or the native JS bridge. The random generation is only a revocation handle.
+  async function mobileKey(scope){
+    let generation=localStorage.getItem(generationName);
+    if (!generation) {
+      generation=crypto.randomUUID();
+      localStorage.setItem(generationName,generation);
+    }
+    const current=()=>identity()===scope && localStorage.getItem(generationName)===generation;
+    const handle='key:'+await digest(scope+'|'+generation);
+    let key=await transaction('readonly',store=>store.get(handle));
+    if (!key && current()){
+      const candidate=await crypto.subtle.generateKey({name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+      // Serialize concurrent first-use requests; never replace an existing key.
+      await transaction('readwrite',store=>{
+        const req=store.get(handle);
+        req.onsuccess=()=>{
+          if (!req.result && current()) store.add(candidate,handle);
+        };
+      });
+      key=await transaction('readonly',store=>store.get(handle));
+    }
+    if (!key || key.extractable || !current()) throw new Error('Mobile storage unavailable');
+    return {key,current,tag:generation};
+  }
+
+  async function tabKey(scope){
+    let raw=sessionStorage.getItem(keyName);
+    if (!raw) {
+      raw=JSON.stringify([...crypto.getRandomValues(new Uint8Array(32))]);
+      sessionStorage.setItem(keyName,raw);
+    }
+    const key=await crypto.subtle.importKey('raw',new Uint8Array(JSON.parse(raw)),'AES-GCM',false,['encrypt','decrypt']);
+    return {key,tag:raw,current:()=>identity()===scope && sessionStorage.getItem(keyName)===raw};
+  }
+
+  async function vault(resource){
+    if (!window.crypto?.subtle || !window.indexedDB) return null;
+    const scope=identity();
+    if (!scope) return null;
+    const {key,tag,current}=await (mobile?mobileKey(scope):tabKey(scope));
+    const id=await digest(scope+'|'+tag+'|'+resource);
+    const params=(iv,expires)=>({name:'AES-GCM',iv,additionalData:encoder.encode(id+'|'+expires)});
+    return {
+      async read(previous){
+        const entry=await transaction('readonly',store=>store.get(id));
+        if (!entry || entry.expires<=Date.now() || !current()) return null;
+        const bytes=await crypto.subtle.decrypt(params(entry.iv,entry.expires),key,entry.data);
+        if (previous) previous.iv=entry.iv;
+        return current()?JSON.parse(new TextDecoder().decode(bytes)):null;
+      },
+      async save(value,lifetime=ttl,previous){
+        const iv=crypto.getRandomValues(new Uint8Array(12));
+        const expires=value.syncedAt+lifetime;
+        const data=await crypto.subtle.encrypt(params(iv,expires),key,encoder.encode(JSON.stringify(value)));
+        if (!current()) throw new Error('Session changed');
+        await transaction('readwrite',store=>{
+          // Do not replace newer work if a retry finishes after another edit.
+          if (previous) {
+            const existing=store.get(id);
+            existing.onsuccess=()=>{
+              const row=existing.result;
+              if (!row || row.expires<=Date.now() || String(row.iv)!==String(previous.iv)) {
+                store.transaction.abort();
+                return;
+              }
+              store.put({expires,iv,data},id);
+            };
+          } else store.put({expires,iv,data},id);
+          const req=store.index('expires').openCursor(IDBKeyRange.upperBound(Date.now()));
+          req.onsuccess=()=>{const cursor=req.result;if(cursor){cursor.delete();cursor.continue();}};
+        });
+        if (!mobile && current() && (resource==='attendance-pending' || resource.startsWith('draft:'))) {
+          await window.GGWork?.track(resource,value,expires);
+        }
+      }
+    };
+  }
+
+  function merge(previous,change){
+    if (change.mode==='reset') return {publishedVersion:change.publishedVersion,events:change.events,workingDays:change.workingDays};
+    if (!previous) throw new Error('Missing calendar baseline. Refresh to reload.');
+    if (change.mode==='unchanged' && previous.publishedVersion===change.publishedVersion) return previous;
+    if (change.mode!=='delta' || change.publishedVersion<=previous.publishedVersion) throw new Error('Invalid calendar revision.');
+    const events=new Map(previous.events.map(item=>[item.id,item]));
+    change.removed.forEach(id=>events.delete(id));
+    change.events.forEach(event=>events.set(event.id,event));
+    return {publishedVersion:change.publishedVersion,workingDays:change.workingDays,events:[...events.values()]};
+  }
+
+  async function clear(){
+    void window.GGBackground?.({op:'clear'});
+    window.GGWork?.stopRecovery();
+    try {
+      sessionStorage.removeItem('gg_pending_web');
+      localStorage.removeItem(generationName);
+      sessionStorage.removeItem(keyName);
+      await transaction('readwrite',store=>store.clear());
+    } catch (_) { /* Storage is optional. */ }
+  }
+
+  function read(resource){
+    return vault(resource).then(store=>store?.read()).catch(()=>null);
+  }
+
+  function calendar(scope,labels,fetchChange){
+    const resource=JSON.stringify(['calendar',scope.institutionId,scope.campusId,scope.yearId,scope.studentId]);
+    const owner=identity();
+    const task=JSON.stringify([owner,resource]);
+    if (tasks.has(task)) return tasks.get(task);
+    const request=(async()=>{
+      const store=await vault(resource).catch(()=>null);
+      const old=await store?.read().catch(()=>null);
+      let change;
+      try { change=await fetchChange(old?.data.publishedVersion||0); }
+      catch(error){
+        if (error.offline && old && old.syncedAt+ttl>Date.now() && owner===identity()) return {...old,offline:true};
+        if (!error.offline) await store?.save({syncedAt:0}).catch(()=>{});
+        throw error;
+      }
+      if (owner!==identity()) throw new Error('Profile changed. Refresh the calendar.');
+      const data=merge(old?.data,change);
+      const value={scope,labels,data,syncedAt:Date.now()};
+      if (store) {
+        await store.save(value).catch(()=>{});
+        const last=await vault('last-calendar').catch(()=>null);
+        await last?.save({resource,syncedAt:value.syncedAt}).catch(()=>{});
+        if (window.GGSession && scope.institutionId===window.GGShell?.getActiveProfile()?.tenantId) {
+          await window.GGSession.calendar(data.events.length,value.syncedAt+ttl).catch(()=>{});
+        }
+      }
+      return value;
+    })().finally(()=>tasks.delete(task));
+    tasks.set(task,request);
+    return request;
+  }
+
+  async function lastCalendar(){
+    const last=await read('last-calendar');
+    return last && read(last.resource);
+  }
+
+  async function write(resource,value,lifetime){
+    const store=await vault(resource);
+    if (!store) throw new Error('Local storage unavailable');
+    await store.save({...value,syncedAt:Date.now()},lifetime);
+  }
+  window.GGSync={calendar,lastCalendar,clear,merge,ttl,read,write,identity,mobile,vault};
+})();

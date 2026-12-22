@@ -1,7 +1,7 @@
 {
     "logs": [
         {
-            "outputFile": "com.evervictus.gurukulgenius.app-mergeDebugResources-36:/values-iw/values-iw.xml",
+            "outputFile": "com.evervictus.gurukulgenius.app-mergeDebugResources-37:/values-iw/values-iw.xml",
             "map": [
                 {
                     "source": "/Users/kp020987/.gradle/caches/8.9/transforms/c7ceb06cad513c2e720cb3c83575edf6/transformed/appcompat-1.7.0/res/values-iw/values-iw.xml",

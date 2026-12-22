@@ -1,3 +1,4 @@
+import { noticeVisibility } from '../repositories/private-files.js';
 import { requestedScope } from './tenant-access-service.js';
 import { db } from '../db.js';
 import fs from 'node:fs/promises';
@@ -263,12 +264,11 @@ export async function listNotices(input: {
   const search = cleanText(input.search);
 
   const where = noticeBaseWhere().concat(['c.institution_id = $1::uuid']);
-  const params: Array<string | number> = [scoped.institutionId];
-  let idx = 2;
+  const params: unknown[] = [scoped.institutionId];
+  where.push(noticeVisibility(resolved.access,params));
+  let idx = params.length+1;
 
-  if (!canManage(resolved.access)) {
-    where.push(`c.status = 'PUBLISHED'`);
-  } else if (status) {
+  if (canManage(resolved.access) && status) {
     where.push(`c.status = $${idx++}`);
     params.push(status);
   }
@@ -379,6 +379,7 @@ export async function getNoticeDetail(input: {
   if (!scoped.ok) return scoped;
   const noticeId = cleanText(input.noticeId);
 
+  const visibilityParams:unknown[]=[noticeId, scoped.institutionId];
   const res = await db.query(
     `SELECT
        c.id::text AS notice_id,
@@ -426,8 +427,9 @@ export async function getNoticeDetail(input: {
        AND c.institution_id = $2::uuid
        AND c.soft_deleted = FALSE
        AND c.is_active = TRUE
-       AND c.circular_code LIKE 'NTC-%'`,
-    [noticeId, scoped.institutionId]
+       AND c.circular_code LIKE 'NTC-%'
+       AND ${noticeVisibility(resolved.access,visibilityParams)}`,
+    visibilityParams
   );
   if (!res.rowCount) return { ok: false, error: 'Notice not found' };
   const row = res.rows[0] as any;

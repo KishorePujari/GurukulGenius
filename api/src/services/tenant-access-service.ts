@@ -577,7 +577,7 @@ export async function resolveProfileAccess(input:Omit<AccessRequest,'token'>,ctx
     institutionId: actorTenantId,
     campusId: ctx.activeProfile.campusId,
     isCompanyRole,
-    isInstitutionAdminRole
+    isInstitutionAdminRole: roleCodes.some(code=>code==='SUPER_ADMIN' || code==='CHAIRMAN_FOUNDER')
   });
 
   const access: TenantAccessProfile = {

@@ -1,2 +1,8 @@
 /.env.health
+/.env.firebase
 /.env.students
+/.env
+/.env.backup
+/backups/
+/release/
+/*.key

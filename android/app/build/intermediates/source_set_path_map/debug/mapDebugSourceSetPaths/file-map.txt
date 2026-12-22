@@ -32,9 +32,10 @@ com.evervictus.gurukulgenius.app-lifecycle-viewmodel-savedstate-2.6.2-30 /Users/
 com.evervictus.gurukulgenius.app-play-services-base-18.0.1-31 /Users/kp020987/.gradle/caches/8.9/transforms/e9712ff960b674c7d66f5bca6e607afa/transformed/play-services-base-18.0.1/res
 com.evervictus.gurukulgenius.app-lifecycle-viewmodel-2.6.2-32 /Users/kp020987/.gradle/caches/8.9/transforms/ed2c56e4d3349707393db2ef7cff0997/transformed/lifecycle-viewmodel-2.6.2/res
 com.evervictus.gurukulgenius.app-cardview-1.0.0-33 /Users/kp020987/.gradle/caches/8.9/transforms/f46f5da0c608f55fe2cb2cd80bd3c972/transformed/cardview-1.0.0/res
-com.evervictus.gurukulgenius.app-resValues-34 /Users/kp020987/Documents/Gurukul Genius/android/app/build/generated/res/resValues/debug
-com.evervictus.gurukulgenius.app-packageDebugResources-35 /Users/kp020987/Documents/Gurukul Genius/android/app/build/intermediates/incremental/debug/packageDebugResources/merged.dir
-com.evervictus.gurukulgenius.app-packageDebugResources-36 /Users/kp020987/Documents/Gurukul Genius/android/app/build/intermediates/incremental/debug/packageDebugResources/stripped.dir
-com.evervictus.gurukulgenius.app-debug-37 /Users/kp020987/Documents/Gurukul Genius/android/app/build/intermediates/merged_res/debug/mergeDebugResources
-com.evervictus.gurukulgenius.app-debug-38 /Users/kp020987/Documents/Gurukul Genius/android/app/src/debug/res
-com.evervictus.gurukulgenius.app-main-39 /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/res
+com.evervictus.gurukulgenius.app-res-34 /Users/kp020987/Documents/Gurukul Genius/android/app/build/generated/res/processDebugGoogleServices
+com.evervictus.gurukulgenius.app-resValues-35 /Users/kp020987/Documents/Gurukul Genius/android/app/build/generated/res/resValues/debug
+com.evervictus.gurukulgenius.app-packageDebugResources-36 /Users/kp020987/Documents/Gurukul Genius/android/app/build/intermediates/incremental/debug/packageDebugResources/merged.dir
+com.evervictus.gurukulgenius.app-packageDebugResources-37 /Users/kp020987/Documents/Gurukul Genius/android/app/build/intermediates/incremental/debug/packageDebugResources/stripped.dir
+com.evervictus.gurukulgenius.app-debug-38 /Users/kp020987/Documents/Gurukul Genius/android/app/build/intermediates/merged_res/debug/mergeDebugResources
+com.evervictus.gurukulgenius.app-debug-39 /Users/kp020987/Documents/Gurukul Genius/android/app/src/debug/res
+com.evervictus.gurukulgenius.app-main-40 /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/res

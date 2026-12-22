@@ -10,7 +10,7 @@ public final class BuildConfig {
   public static final int VERSION_CODE = 1;
   public static final String VERSION_NAME = "1.0.0";
   // Field from default config.
-  public static final String API_ROOT = "http://10.0.2.2:3000";
+  public static final String API_ROOT = "http://localhost:3000";
   // Field from build type: debug
   public static final boolean DEBUG_WEBVIEW = true;
   // Field from default config.

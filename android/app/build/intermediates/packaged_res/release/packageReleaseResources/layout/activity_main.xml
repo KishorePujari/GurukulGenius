@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.coordinatorlayout.widget.CoordinatorLayout xmlns:android="http://schemas.android.com/apk/res/android"
+  xmlns:app="http://schemas.android.com/apk/res-auto"
+  android:layout_width="match_parent"
+  android:layout_height="match_parent"
+  android:fitsSystemWindows="true">
+
+  <androidx.swiperefreshlayout.widget.SwipeRefreshLayout
+    android:id="@+id/swipeRefresh"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <WebView
+      android:id="@+id/webView"
+      android:layout_width="match_parent"
+      android:layout_height="match_parent"
+      android:overScrollMode="never"
+      android:scrollbars="none" />
+  </androidx.swiperefreshlayout.widget.SwipeRefreshLayout>
+
+  <com.google.android.material.progressindicator.LinearProgressIndicator
+    android:id="@+id/topProgress"
+    android:layout_width="match_parent"
+    android:layout_height="4dp"
+    android:indeterminate="false"
+    android:visibility="gone"
+    app:indicatorColor="@color/gg_primary"
+    app:trackColor="@color/gg_primary_light" />
+
+</androidx.coordinatorlayout.widget.CoordinatorLayout>

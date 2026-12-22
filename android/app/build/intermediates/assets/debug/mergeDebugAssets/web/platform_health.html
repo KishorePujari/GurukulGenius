@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Platform Health | Gurukul Genius</title>
+  <link rel="stylesheet" href="./styles.css">
+  <style>
+    .ops {display:grid;gap:1rem;min-width:0;font-variant-numeric:tabular-nums}
+    .ops :is(h2,h3,p,dl,dd){margin:0}
+    .ops .dash-card{min-width:0;display:grid;gap:1rem}
+    .ops header,.ops .event{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.6rem}
+    .ops dl,.ops .jobs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr));gap:.8rem}
+    .ops .jobs{grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr))}
+    .ops :is(dl>div,.event,.jobs>div){padding:.8rem;border-radius:.65rem;background:rgba(90,132,190,.07);overflow-wrap:anywhere}
+    .ops dd{font-size:1.45rem;font-weight:750;letter-spacing:-.03em}
+    .ops .event,.ops header strong{padding-inline-start:.75rem;border-inline-start:4px solid #13a27d}
+    .ops .warn{border-inline-start-color:#e18232}
+    .ops .jobs small{display:block;margin-top:.35rem}
+    .ops summary{cursor:pointer;font-weight:700;padding:.6rem 0}
+    .ops button{min-height:44px}
+    .ops details[open] summary{margin-bottom:.4rem}
+    @media(max-width:580px){.ops dl{grid-template-columns:repeat(2,minmax(0,1fr))}}
+  </style>
+</head>
+<body>
+  <script src="./config.js"></script>
+  <script src="./shell.js"></script>
+  <script src="./platform_health.js"></script>
+</body>
+</html>

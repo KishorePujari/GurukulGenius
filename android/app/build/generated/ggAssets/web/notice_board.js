@@ -104,7 +104,7 @@
         const label = String(a.fileName || a.file_name || 'Attachment');
         const href = String(a.fileUrl || a.file_url || '#');
         const type = String(a.fileType || a.file_type || a.mimeType || a.mime_type || '').toUpperCase() || 'FILE';
-        return `<a class="pill" href="${esc(href)}" target="_blank" rel="noopener noreferrer">${esc(type)}: ${esc(label)}</a>`;
+        return `<a class="pill" ${window.GGShell.fileAttributes(href,state.institutionId)} target="_blank" rel="noopener noreferrer">${esc(type)}: ${esc(label)}</a>`;
       }).join('')
     }</div>`;
   }

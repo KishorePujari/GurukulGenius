@@ -1,0 +1,5 @@
+{
+  "environment":"production","mode":"gateway","region":"CENTRAL",
+  "publicHost":"school.example","host":"school.example",
+  "bind":"0.0.0.0","jobs":["notifications","fees"]
+}

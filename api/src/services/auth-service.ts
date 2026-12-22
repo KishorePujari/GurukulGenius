@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import {sessionSql} from '../repositories/frequent-reads.js';
 import { db } from '../db.js';
 import { transaction } from '../repositories/onboarding.js';
 import { env } from '../config.js';
@@ -145,6 +146,8 @@ export async function fetchProfiles(accountId: string, client: Pick<typeof db,'q
       AND r.is_active = TRUE
      WHERE p.account_id = $1
        AND p.is_active = TRUE
+       AND (NOT $2::boolean OR (NOT i.fixture_data AND upper(trim(i.code)) NOT IN ($3,'GURU','DEMO_SCHOOL')
+         AND lower(trim(i.name))<>'gurukul genius demo school'))
        AND i.is_active AND (i.launch_state='LIVE' OR (
          i.launch_state IN ('DRAFT','ONBOARDING') AND EXISTS (
            SELECT 1 FROM auth_profile_roles access_role JOIN roles allowed ON allowed.id=access_role.role_id
@@ -153,7 +156,7 @@ export async function fetchProfiles(accountId: string, client: Pick<typeof db,'q
          )))
      GROUP BY p.id, p.display_name, p.institution_id, i.name, i.logo_url, p.campus_id, c.name
      ORDER BY MAX(CASE WHEN pr.is_primary THEN 1 ELSE 0 END) DESC, p.created_at ASC`,
-    [accountId]
+    [accountId,env.NODE_ENV==='production',env.DEMO_INSTITUTION_CODE]
   );
 
   return result.rows.map((row: any) => {
@@ -175,13 +178,7 @@ export async function fetchProfiles(accountId: string, client: Pick<typeof db,'q
 
 async function resolveSession(token: string): Promise<SessionView | null> {
   const result = await db.query(
-    `SELECT id, account_id, active_profile_id
-     FROM auth_sessions
-     WHERE access_token_hash = $1
-       AND revoked_at IS NULL
-       AND expires_at > NOW()
-     ORDER BY created_at DESC
-     LIMIT 1`,
+    sessionSql,
     [hashToken(token)]
   );
   if (!result.rowCount) return null;
@@ -199,6 +196,7 @@ async function resolveSessionByRefreshToken(refreshToken: string): Promise<Sessi
     `SELECT id, account_id, active_profile_id
      FROM auth_sessions
      WHERE refresh_token_hash = $1
+       AND EXISTS (SELECT FROM auth_accounts a WHERE a.id=auth_sessions.account_id AND a.is_active AND NOT a.is_locked)
        AND revoked_at IS NULL
        AND COALESCE(refresh_expires_at, expires_at) > NOW()
      ORDER BY created_at DESC
@@ -591,6 +589,8 @@ export async function getLoginOptions(input: {
   | { ok: true; otpEnabled: boolean; reason: string }
   | { ok: false; error: string }
 > {
+  if (env.NODE_ENV!=='development' || !env.DEMO_MODE_ENABLED)
+    return {ok:true,otpEnabled:false,reason:'Sign in with your password.'};
   const mobile = String(input.mobile || '').trim();
   if (!mobile) return { ok: false, error: 'Mobile is required' };
 
@@ -757,6 +757,8 @@ export async function verifyLoginOtp(input: {
 > {
   const mobile = String(input.mobile || '').trim();
   const otp = String(input.otp || '').trim();
+  if (env.NODE_ENV!=='development' || !env.DEMO_MODE_ENABLED)
+    return {ok:false,error:'Sign in with your password.'};
   if (!mobile || !otp) return { ok: false, error: 'Mobile and OTP are required' };
 
   const accountResult = await db.query(
@@ -786,7 +788,8 @@ export async function verifyLoginOtp(input: {
   if (!otpResult.rowCount) return { ok: false, error: 'Invalid OTP' };
 
   const otpId = String(otpResult.rows[0].id);
-  await db.query(`UPDATE auth_otps SET consumed_at = NOW() WHERE id = $1`, [otpId]);
+  const claim=await db.query(`UPDATE auth_otps SET consumed_at = NOW() WHERE id = $1 AND consumed_at IS NULL AND expires_at>now()`, [otpId]);
+  if (!claim.rowCount) return {ok:false,error:'Invalid OTP'};
 
   const profiles = await fetchProfiles(accountId);
   if (!profiles.length) return { ok: false, error: 'No active profile mapped' };
@@ -829,6 +832,8 @@ export async function refreshSession(input: {
   if (!activeProfile) return { ok:false, error:'Institution unavailable. Sign in again.' };
   const accountPolicy = await getAccountPasswordPolicy(existing.accountId);
   const nextSession=await transaction(async client=>{
+    const eligible = await client.query('SELECT id FROM auth_accounts WHERE id=$1 AND is_active AND NOT is_locked FOR UPDATE',[existing.accountId]);
+    if (!eligible.rowCount) return null;
     const claim=await client.query(
       `UPDATE auth_sessions SET revoked_at=NOW()
        WHERE id=$1 AND account_id=$2 AND active_profile_id=$3 AND revoked_at IS NULL
@@ -1473,19 +1478,17 @@ export async function changePassword(input: {
   const session = await resolveSession(token);
   if (!session) return { ok: false, error: 'Session expired' };
 
-  const accountCheck = await db.query(
-    `SELECT id,
-            COALESCE((password_hash = crypt($2, password_hash)), FALSE) AS pass_ok
-     FROM auth_accounts
-     WHERE id = $1
-       AND is_active = TRUE`,
-    [session.accountId, currentPassword]
-  );
-  if (!accountCheck.rowCount || !accountCheck.rows[0].pass_ok) {
-    return { ok: false, error: 'Current password is incorrect' };
-  }
-
-  await db.query(
+  const changed = await transaction(async client => {
+    const account = await client.query(
+      `SELECT id FROM auth_accounts WHERE id=$1 AND is_active AND NOT is_locked
+       AND password_hash=crypt($2,password_hash) FOR UPDATE`, [session.accountId,currentPassword]);
+    if (!account.rowCount) return false;
+    const live = await client.query(
+      'SELECT id FROM auth_sessions WHERE id=$1 AND account_id=$2 AND revoked_at IS NULL AND expires_at>now() FOR UPDATE',
+      [session.sessionId,session.accountId]);
+    if (!live.rowCount) return false;
+    await client.query("SELECT set_config('gg.retain_session',$1,true)",[session.sessionId]);
+    await client.query(
     `UPDATE auth_accounts
      SET password_hash = crypt($2, gen_salt('bf')),
          force_password_change = FALSE,
@@ -1496,7 +1499,10 @@ export async function changePassword(input: {
          updated_at = NOW()
      WHERE id = $1`,
     [session.accountId, newPassword]
-  );
+    );
+    return true;
+  });
+  if (!changed) return {ok:false,error:'Current password is incorrect or session expired'};
 
   const ctx = await getAuthContext({ token });
   await writeAudit({

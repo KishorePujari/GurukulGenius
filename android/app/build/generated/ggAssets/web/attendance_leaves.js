@@ -311,7 +311,7 @@
       const attachmentPath = String(row.attachment_path || '').trim();
       const attachmentName = String(row.attachment_file_name || '').trim() || 'Download';
       const attachmentHtml = attachmentPath
-        ? `<a class="pill" href="${C.escapeHtml(window.GGShell.api(attachmentPath))}" target="_blank" rel="noopener noreferrer">${C.escapeHtml(attachmentName)}</a>`
+        ? `<a class="pill" ${window.GGShell.fileAttributes(attachmentPath,institutionId())} target="_blank" rel="noopener noreferrer">${C.escapeHtml(attachmentName)}</a>`
         : '-';
       return (
         '<tr>' +

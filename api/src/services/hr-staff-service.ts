@@ -1,6 +1,7 @@
 import {campuses as staffCampuses} from '../repositories/people-import.js';
 import {changeLeave} from '../repositories/employee-leave.js';
 import { hrFeatures } from './feature-policy.js';
+import { randomUUID } from 'node:crypto';
 import { db } from '../db.js';
 import { hasAnyPermission, resolveTenantAccessFromToken } from './tenant-access-service.js';
 import type { TenantAccessProfile } from './tenant-access-service.js';
@@ -318,7 +319,7 @@ async function isSelfStaffForRecord(input: {
   return Boolean(out.rowCount);
 }
 
-async function resolveOwnStaffId(input: {
+export async function resolveOwnStaffId(input: {
   access: TenantAccessProfile;
   institutionId: string;
 }): Promise<string | null> {
@@ -2630,7 +2631,7 @@ export async function uploadStaffPhoto(input: {
   let staffId = cleanText(input.staffId);
   if (staffId) {
     const check = await db.query(
-      `SELECT id::text AS id
+      `SELECT id::text AS id,primary_campus_id
        FROM staff
        WHERE id = $1::uuid
          AND institution_id = $2::uuid
@@ -2639,9 +2640,12 @@ export async function uploadStaffPhoto(input: {
       [staffId, scoped.institutionId]
     );
     if (!check.rowCount) return { ok: false, error: 'Invalid staffId for institution' };
+    const campusAccess=await resolveTenantAccessFromToken({token:input.token,targetInstitutionId:scoped.institutionId,
+      targetCampusId:check.rows[0].primary_campus_id,hrScope:['STAFF_MANAGEMENT']});
+    if (!campusAccess.ok || !canManage(campusAccess.access)) return {ok:false,error:'Staff photo unavailable'};
+    staffId=check.rows[0].id;
   }
-  const sourceName = cleanText(input.fileName || 'staff-photo').replace(/\.[a-z0-9]{1,8}$/i, '');
-  const stem = staffId || safeFileStem(sourceName || 'staff-photo');
+  const stem = staffId || scoped.institutionId+'-'+randomUUID();
   const fileName = `${stem}.${ext}`;
   const relativePath = path.posix.join('staff-photos', fileName);
   const absoluteDir = path.resolve(process.cwd(), 'uploads', 'staff-photos');

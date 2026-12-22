@@ -2,6 +2,9 @@ import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 
 import { db } from "../src/db.js";
+import { env } from "../src/config.js";
+
+const demoOnly=new Set(['037_seed_demo_staff_profiles.sql','041_seed_demo_students.sql','052_seed_more_students_with_photos.sql']);
 
 async function run() {
   const migrationsDir = path.join(process.cwd(), "sql", "migrations");
@@ -30,10 +33,12 @@ async function run() {
       await client.query("begin");
 
       try {
-        await client.query(sql);
+        // Resolve historical data-only migrations without importing fixtures into deployed databases.
+        const skip=demoOnly.has(file) && (env.NODE_ENV!=='development' || Boolean(process.env.DEPLOY_ENV));
+        if (!skip) await client.query(sql);
         await client.query("insert into schema_migrations (id) values ($1)", [file]);
         await client.query("commit");
-        console.log(`Applied migration ${file}`);
+        console.log((skip?'Skipped demo data: ':'Applied migration ')+file);
       } catch (error) {
         console.error(`Failed migration: ${file}`);
         await client.query("rollback");

@@ -1,3 +1,5 @@
+import {compliance} from '../repositories/attendance-compliance.js';
+import {SummaryCache} from './summary-cache.js';
 import { linkedStudentIdsForProfile } from '../repositories/timetable.js';
 import { load as loadSchedule } from '../repositories/timetable.js';
 import { effective, working, type Schedule } from './schedule-rules.js';
@@ -1387,7 +1389,9 @@ function monthsBounds(monthText: string): { month: string; fromDate: string; toD
   return { month, fromDate, toDate, dayCount: toDateObj.getUTCDate() };
 }
 
+const complianceCache=new SummaryCache<Awaited<ReturnType<typeof compliance>>>(15000,128,8*1024*1024);
 export async function getAttendanceCompliance(input: {
+  refresh?: boolean;
   token: string;
   institutionId?: string;
   campusId?: string;
@@ -1415,206 +1419,10 @@ export async function getAttendanceCompliance(input: {
   const campusId = cleanText(input.campusId);
   const monthInfo = monthsBounds(cleanText(input.month));
 
-  const out = await db.query(
-    `WITH section_required AS (
-     SELECT
-         cco.id::text AS offering_id,
-         cs.id::text AS section_id,
-         cco.campus_id::text AS campus_id,
-         cco.course_id::text AS course_id,
-         COALESCE(
-           (
-             SELECT p.required_periods_per_day
-             FROM section_attendance_policy_mappings spm
-             JOIN attendance_policies p ON p.id = spm.policy_id
-             WHERE spm.institution_id = cco.institution_id
-               AND spm.campus_course_section_id = cs.id
-               AND spm.is_active = TRUE
-               AND spm.effective_from <= $4::date
-               AND p.institution_id = cco.institution_id
-               AND p.is_active = TRUE
-             ORDER BY spm.effective_from DESC, spm.updated_at DESC
-             LIMIT 1
-           ),
-           (
-             SELECT p.required_periods_per_day
-             FROM institution_courses ic
-             JOIN attendance_policies p ON p.id = ic.attendance_policy_id
-             WHERE ic.id = cco.course_id
-               AND ic.institution_id = cco.institution_id
-               AND p.is_active = TRUE
-               AND p.institution_id = cco.institution_id
-             LIMIT 1
-           ),
-           (
-             SELECT p.required_periods_per_day
-             FROM attendance_policies p
-             WHERE p.institution_id = cco.institution_id
-               AND p.is_active = TRUE
-               AND (p.campus_id IS NULL OR p.campus_id = cco.campus_id)
-               AND (p.course_id IS NULL OR p.course_id = cco.course_id)
-             ORDER BY
-               CASE WHEN p.campus_id IS NOT NULL THEN 0 ELSE 1 END,
-               CASE WHEN p.course_id IS NOT NULL THEN 0 ELSE 1 END,
-               p.updated_at DESC
-             LIMIT 1
-           ),
-           1
-         )::int AS required_periods
-       FROM campus_course_sections cs
-       JOIN campus_course_offerings cco ON cco.id = cs.campus_course_offering_id
-       WHERE cco.institution_id = $1::uuid
-         AND cs.is_active = TRUE
-         AND cco.is_active = TRUE
-         AND ($2::uuid IS NULL OR cco.campus_id = $2::uuid)
-     ),
-     assigned AS (
-       SELECT DISTINCT
-         a.staff_id::text AS staff_id,
-         sr.section_id,
-         sr.required_periods
-       FROM class_section_staff_assignments a
-       JOIN software_class_assignment_roles r ON r.id = a.software_role_id
-       JOIN section_required sr ON sr.section_id = a.campus_course_section_id::text
-       WHERE a.institution_id = $1::uuid
-         AND a.is_active = TRUE
-         AND r.is_active = TRUE
-         AND r.role_type = 'GENERAL'
-     ),
-     expected AS (
-       SELECT
-         staff_id AS actor_key,
-         SUM(required_periods * $3::int)::int AS expected_periods
-       FROM assigned
-       GROUP BY staff_id
-     ),
-     actual_raw AS (
-       SELECT
-         COALESCE(
-           s.taken_by_staff_id::text,
-           sm.id::text,
-           CASE
-             WHEN COALESCE(s.taken_by_account_id, s.created_by, s.updated_by) IS NULL THEN 'unmapped'
-             ELSE ('acct:' || COALESCE(s.taken_by_account_id, s.created_by, s.updated_by)::text)
-           END
-         ) AS actor_key,
-         COALESCE(sm.full_name, ap.display_name, aa.mobile, 'Unmapped Marker') AS actor_name,
-         COALESCE(NULLIF(sm.employee_code, ''), aa.mobile, LEFT(COALESCE(s.taken_by_account_id::text, ''), 8)) AS actor_code,
-         COUNT(*)::int AS actual_periods,
-         COUNT(DISTINCT s.attendance_date)::int AS marked_days
-       FROM attendance_sessions s
-       LEFT JOIN auth_accounts aa
-         ON aa.id = COALESCE(s.taken_by_account_id, s.created_by, s.updated_by)
-       LEFT JOIN LATERAL (
-         SELECT p.display_name
-         FROM auth_profiles p
-         WHERE p.account_id = COALESCE(s.taken_by_account_id, s.created_by, s.updated_by)
-           AND p.institution_id = s.institution_id
-           AND p.is_active = TRUE
-         ORDER BY p.is_default DESC, p.updated_at DESC
-         LIMIT 1
-       ) ap ON TRUE
-       LEFT JOIN staff_contacts sc
-         ON (sc.mobile_primary = aa.mobile OR sc.mobile_lookup = contact_index(aa.mobile))
-       LEFT JOIN staff sm
-         ON sm.id = sc.staff_id
-        AND sm.institution_id = s.institution_id
-        AND sm.soft_deleted = FALSE
-        AND sm.is_active = TRUE
-       WHERE s.institution_id = $1::uuid
-         AND s.is_active = TRUE
-         AND s.attendance_date BETWEEN $4::date AND $5::date
-         AND (
-           s.taken_by_staff_id IS NOT NULL
-           OR sm.id IS NOT NULL
-           OR s.taken_by_account_id IS NOT NULL
-           OR s.created_by IS NOT NULL
-           OR s.updated_by IS NOT NULL
-         )
-         AND ($2::uuid IS NULL OR s.campus_id = $2::uuid)
-       GROUP BY 1, 2, 3
-     ),
-     actual AS (
-       SELECT
-         actor_key,
-         MAX(actor_name) AS actor_name,
-         MAX(actor_code) AS actor_code,
-         SUM(actual_periods)::int AS actual_periods,
-         SUM(marked_days)::int AS marked_days
-       FROM actual_raw
-       WHERE COALESCE(actor_key, '') <> ''
-       GROUP BY actor_key
-     ),
-     staff_base AS (
-       SELECT actor_key FROM expected
-       UNION
-       SELECT actor_key FROM actual
-     )
-     SELECT
-       sb.actor_key AS staff_id,
-       COALESCE(st.full_name, a.actor_name, '-') AS full_name,
-       COALESCE(NULLIF(st.employee_code, ''), a.actor_code, '-') AS employee_code,
-       COALESCE(e.expected_periods, 0) AS expected_periods,
-       COALESCE(a.actual_periods, 0) AS actual_periods,
-       COALESCE(a.marked_days, 0) AS marked_days,
-       CASE
-         WHEN COALESCE(e.expected_periods, 0) <= 0 THEN CASE WHEN COALESCE(a.actual_periods, 0) > 0 THEN 100 ELSE 0 END
-         ELSE ROUND((COALESCE(a.actual_periods, 0)::numeric / e.expected_periods::numeric) * 100, 2)
-       END AS compliance_percent
-     FROM staff_base sb
-     LEFT JOIN expected e ON e.actor_key = sb.actor_key
-     LEFT JOIN actual a ON a.actor_key = sb.actor_key
-     LEFT JOIN staff st ON st.id::text = sb.actor_key
-     ORDER BY compliance_percent DESC, st.full_name ASC`,
-    [scoped.institutionId, campusId || null, monthInfo.dayCount, monthInfo.fromDate, monthInfo.toDate]
-  );
-
-  const diagOut = await db.query(
-    `WITH actor_map AS (
-       SELECT
-         s.id::text AS session_id,
-         COALESCE(
-           s.taken_by_staff_id::text,
-           sm.id::text,
-           CASE
-             WHEN COALESCE(s.taken_by_account_id, s.created_by, s.updated_by) IS NULL THEN NULL
-             ELSE ('acct:' || COALESCE(s.taken_by_account_id, s.created_by, s.updated_by)::text)
-           END
-         ) AS actor_key
-       FROM attendance_sessions s
-       LEFT JOIN auth_accounts aa
-         ON aa.id = COALESCE(s.taken_by_account_id, s.created_by, s.updated_by)
-       LEFT JOIN staff_contacts sc
-         ON (sc.mobile_primary = aa.mobile OR sc.mobile_lookup = contact_index(aa.mobile))
-       LEFT JOIN staff sm
-         ON sm.id = sc.staff_id
-        AND sm.institution_id = s.institution_id
-        AND sm.soft_deleted = FALSE
-        AND sm.is_active = TRUE
-       WHERE s.institution_id = $1::uuid
-         AND s.is_active = TRUE
-         AND s.attendance_date BETWEEN $2::date AND $3::date
-         AND ($4::uuid IS NULL OR s.campus_id = $4::uuid)
-     )
-     SELECT
-       COUNT(*)::int AS sessions,
-       COUNT(*) FILTER (WHERE COALESCE(actor_key, '') <> '')::int AS mapped_actors,
-       COUNT(*) FILTER (WHERE COALESCE(actor_key, '') = '')::int AS unmapped_actors
-     FROM actor_map`,
-    [scoped.institutionId, monthInfo.fromDate, monthInfo.toDate, campusId || null]
-  );
-  const diagRow = (diagOut.rows[0] as { sessions?: number; mapped_actors?: number; unmapped_actors?: number } | undefined) || {};
-
-  return {
-    ok: true,
-    month: monthInfo.month,
-    diagnostics: {
-      sessions: Number(diagRow.sessions || 0),
-      mappedActors: Number(diagRow.mapped_actors || 0),
-      unmappedActors: Number(diagRow.unmapped_actors || 0)
-    },
-    rows: out.rows as Array<Record<string, unknown>>
-  };
+  const campusIds=campusId?[campusId]:[...resolved.access.allowedCampusIds].sort();
+  const key=JSON.stringify([scoped.institutionId,campusIds,monthInfo.month]);
+  const data=await complianceCache.read(key,()=>compliance(scoped.institutionId,campusIds,monthInfo),input.refresh);
+  return {ok:true,month:monthInfo.month,...data};
 }
 
 export async function requestStudentLeave(input: {

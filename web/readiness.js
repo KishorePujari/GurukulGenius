@@ -26,6 +26,14 @@
           <h4>Launch checklist</h4>
           <p>Only required checks block a new launch. On setup pages, verify the institution name before making changes.</p>
           <div id="checks"></div>
+          <section id="pilot" hidden>
+            <h4>Pilot acceptance</h4>
+            <p id="pilotBuild" style="overflow-wrap:anywhere"></p>
+            <p id="pilotHelp">Record a test ticket only, such as QA-123. No personal data. Approvals expire after 14 days or a build or region change before launch.</p>
+            <div id="tests"></div>
+            <h4>Regional health</h4>
+            <div id="health" role="status"></div>
+          </section>
         </section>
       </article>
       <dialog id="verifyLaunch" aria-labelledby="actionTitle">
@@ -96,7 +104,7 @@
         el('approve').textContent = label;
         dialog.returnValue = '';
         dialog.onclose = ()=>{
-          if (dialog.returnValue==='confirm') load(school.id,{action,version:school.version});
+          if (dialog.returnValue==='confirm') load(school.id,{action,version:school.version,release:school.pilot?.release});
         };
         dialog.showModal();
       });
@@ -111,7 +119,7 @@
       state.textContent = check.done?'Complete':check.required?'Required':'Optional';
       label.textContent = check.label;
       line.append(state,label);
-      if (!check.done || ['institution_config','server_routing'].includes(check.key)) {
+      if (pages[check.key] && (!check.done || ['institution_config','server_routing'].includes(check.key))) {
         const link = document.createElement('a');
         const invite = check.key==='users' && school.job && !school.activated;
         link.href = invite?'./onboarding.html?job='+school.job:'./'+pages[check.key]+'.html?institutionId='+school.id+'&schoolCode='+encodeURIComponent(school.code);
@@ -120,7 +128,60 @@
       }
       el('checks').append(line);
     }
+    const pilot=school.pilot;
+    el('pilot').hidden=!pilot;
+    if(!pilot) return;
+    el('pilotBuild').textContent=(pilot.launched?'Launched '+new Date(pilot.launched).toLocaleString()+' | ':'Candidate: ')+pilot.release;
+    el('pilotHelp').hidden=!pilot.editable;
+    el('tests').replaceChildren();
+    for(const item of pilot.items){
+      const line=document.createElement('form'), text=document.createElement('span');
+      line.className='row entry';
+      text.textContent=(item.reference||'Pending')+' | '+item.label;
+      line.append(text);
+      if(pilot.editable){
+        const input=document.createElement('input');
+        if(!item.reference){
+          input.required=true;
+          input.placeholder='QA-123';
+          input.pattern='[A-Z]{2,12}-[0-9]{1,8}';
+          input.maxLength=21;
+          input.style.width='9rem';
+          input.setAttribute('aria-label','Test ticket: '+item.label);
+          line.append(input);
+        }
+        const submit=button(item.reference?'Revoke':'Sign off',null);
+        submit.setAttribute('aria-label',submit.textContent+': '+item.label);
+        line.append(submit);
+        line.onsubmit=e=>{
+          e.preventDefault();
+          load(school.id,{action:'ACCEPT',version:school.version,release:pilot.release,item:item.key,
+            reference:item.reference?null:input.value});
+        };
+      }
+      el('tests').append(line);
+    }
+    health(pilot);
   }
+  function health(pilot){
+    el('health').replaceChildren(...pilot.health.map(h=>{
+      const p=document.createElement('p');
+      p.textContent=h.scope+' | '+(h.healthy?'Healthy':'Needs attention')+' | '+h.detail;
+      return p;
+    }));
+  }
+  setInterval(async()=>{
+    if(document.hidden || el('review').hidden || !current?.pilot || current.state!=='LIVE' || dialog.open) return;
+    const ticket=sequence;
+    try {
+      const {school}=await api('/'+encodeURIComponent(current.id)+'/readiness');
+      if(ticket!==sequence) return;
+      if(school.version!==current.version) render(school);
+      else health(school.pilot);
+    } catch {
+      if(ticket===sequence) el('health').textContent='Live monitoring unavailable. Refresh to retry.';
+    }
+  },60000);
   async function load(id,change) {
     const ticket = ++sequence;
     el('review').hidden = true;

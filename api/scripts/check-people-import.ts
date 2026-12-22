@@ -1,3 +1,5 @@
+import {compliance} from '../src/repositories/attendance-compliance.js';
+import { assigned,fileOwner } from '../src/repositories/private-files.js';
 import { randomUUID } from 'node:crypto';
 import { saveRegister } from '../src/repositories/attendance-register.js';
 import { privateDraft } from '../src/repositories/private-drafts.js';
@@ -47,7 +49,7 @@ const client = await db.connect();
 try {
   env.STUDENT_PII_SECRET = randomUUID();
   await client.query('BEGIN');
-  for (const file of ['083_tenant_routing','084_institution_onboarding','085_institution_readiness','086_people_import','087_user_invitations','088_institution_licenses','089_subscription_billing','090_academic_timetable','091_exams','092_company_ceo_permissions','093_student_lifecycle','094_manual_fees','095_fee_reviews','096_library','097_library_reading','098_transport','119_transport_progress','121_admission_review','122_academic_planning','123_lms','124_personalized_learning','125_learning_assistant','126_reading_journey','127_life_skills','128_student_portfolio','129_parent_meetings','130_support_ticketing','131_school_events','132_student_groups','133_alumni_careers','134_executive_dashboard','135_executive_targets','136_executive_reporting','137_executive_intelligence','138_strategic_planning','139_governance','140_accreditation','141_surveys','142_giving','143_giving_payments','144_giving_controls','145_public_giving','146_giving_utilization']) {
+  for (const file of ['083_tenant_routing','084_institution_onboarding','085_institution_readiness','086_people_import','087_user_invitations','088_institution_licenses','089_subscription_billing','090_academic_timetable','091_exams','092_company_ceo_permissions','093_student_lifecycle','094_manual_fees','095_fee_reviews','096_library','097_library_reading','098_transport','119_transport_progress','121_admission_review','122_academic_planning','123_lms','124_personalized_learning','125_learning_assistant','126_reading_journey','127_life_skills','128_student_portfolio','129_parent_meetings','130_support_ticketing','131_school_events','132_student_groups','133_alumni_careers','134_executive_dashboard','135_executive_targets','136_executive_reporting','137_executive_intelligence','138_strategic_planning','139_governance','140_accreditation','141_surveys','142_giving','143_giving_payments','144_giving_controls','145_public_giving','146_giving_utilization','147_security']) {
     // Older definitions can invalidate views expanded by subsequent migrations.
     if ((await client.query('SELECT 1 FROM schema_migrations WHERE id=$1',[file+'.sql'])).rowCount) continue;
     const migration = await readFile('sql/migrations/'+file+'.sql','utf8');
@@ -55,6 +57,43 @@ try {
     await client.query(migration);
   }
   const actor = (await client.query('SELECT account_id AS "accountId",id AS "profileId" FROM auth_profiles LIMIT 1')).rows[0];
+  await client.query('SAVEPOINT security_checks');
+  await client.query(`CREATE TEMP TABLE attendance_sessions(
+    institution_id uuid,campus_id uuid,attendance_date date,is_active boolean,
+    taken_by_staff_id uuid,taken_by_account_id uuid,created_by uuid,updated_by uuid) ON COMMIT DROP`);
+  const reportSchool=randomUUID(),reportCampus=randomUUID(),otherCampus=randomUUID(),marker=randomUUID();
+  await client.query(`INSERT INTO attendance_sessions VALUES
+    ($1,$2,'2026-01-02',true,$3,NULL,NULL,NULL),($1,$2,'2026-01-02',true,$3,NULL,NULL,NULL),
+    ($1,$2,'2026-01-03',true,NULL,NULL,NULL,NULL),($1,$4,'2026-01-04',true,$3,NULL,NULL,NULL),
+    ($4,$2,'2026-01-04',true,$3,NULL,NULL,NULL),($1,$2,'2026-01-04',false,$3,NULL,NULL,NULL)`,
+    [reportSchool,reportCampus,marker,otherCampus]);
+  const report=await compliance(reportSchool,[reportCampus],{fromDate:'2026-01-01',toDate:'2026-01-31',dayCount:31},client);
+  assert.deepEqual(report.diagnostics,{sessions:3,mappedActors:2,unmappedActors:1});
+  assert.equal(report.rows.length,1);
+  assert.equal(report.rows[0].actual_periods,2);
+  assert.equal(report.rows[0].marked_days,1);
+  assert.equal(await assigned(randomUUID(),randomUUID(),randomUUID(),null,client),false);
+  for (const category of ['staff-photos','student-photos','staff-documents','notice-attachments','homework-attachments','attendance-leave-docs']) {
+    assert.equal(await fileOwner(category,randomUUID(),randomUUID(),'/missing',client),undefined);
+  }
+  const student=(await client.query('SELECT id,institution_id FROM students WHERE is_active AND NOT soft_deleted LIMIT 1')).rows[0];
+  if (student) {
+    const url='/uploads/student-photos/'+student.id+'.jpg';
+    await client.query('UPDATE students SET profile_photo_url=$3 WHERE id=$1 AND institution_id=$2',[student.id,student.institution_id,url]);
+    assert.equal((await fileOwner('student-photos',student.institution_id,student.id,url,client)).student_id,student.id);
+    assert.equal(await fileOwner('student-photos',randomUUID(),student.id,url,client),undefined);
+  }
+  const sessions=(await client.query(`INSERT INTO auth_sessions
+    (account_id,active_profile_id,access_token_hash,refresh_token_hash,expires_at,refresh_expires_at)
+    SELECT $1,$2,gen_random_uuid()::text,gen_random_uuid()::text,now()+interval '1 hour',now()+interval '1 day'
+    FROM generate_series(1,2) RETURNING id`,[actor.accountId,actor.profileId])).rows.map(row=>row.id);
+  const remaining=async()=> (await client.query('SELECT id FROM auth_sessions WHERE id=ANY($1::uuid[]) AND revoked_at IS NULL',[sessions])).rows;
+  await client.query("SELECT set_config('gg.retain_session',$1,true)",[sessions[0]]);
+  await client.query("UPDATE auth_accounts SET is_active=true,is_locked=false,password_hash=gen_random_uuid()::text WHERE id=$1",[actor.accountId]);
+  assert.deepEqual(await remaining(),[{id:sessions[0]}]);
+  await client.query('UPDATE auth_accounts SET is_locked=true WHERE id=$1',[actor.accountId]);
+  assert.deepEqual(await remaining(),[]);
+  await client.query('ROLLBACK TO security_checks');
   const requestId = randomUUID();
   const school = schoolSchema.parse({requestId,name:requestId,shortName:'Test',address:'Test',city:'Test',
     state:'Test',pin:'500001',adminName:'Admin',mobile:'9995552221',template:'PRIMARY',startDate:'2026-04-01',endDate:'2027-03-31'});

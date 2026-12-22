@@ -21,7 +21,6 @@ function run(): Promise<void> {
     cwd: projectRoot,
     env: {
       ...process.env,
-      ALLOW_DEV_SEED: 'true',
       DEV_TEST_INSTITUTION_CODE: demoInstitutionCode,
       DEV_TEST_INSTITUTION_NAME: demoInstitutionName
     },

@@ -9,6 +9,7 @@ import {runRefunds} from '../src/services/fee-refunds.js';
 import {recurring} from '../src/services/accounting.js';
 import {runFacilities} from '../src/services/facilities.js';
 
+import {tracked} from '../src/services/monitoring.js';
 const stop=new AbortController();
 for (const signal of ['SIGINT','SIGTERM']) process.once(signal,()=>stop.abort());
 try {
@@ -26,18 +27,18 @@ try {
   while (!stop.signal.aborted) {
     if(Date.now()>=nextBooks){
       nextBooks=Date.now()+300000;
-      try{await recurring();}catch{console.error('book_worker_failed');}
-      try{await runFacilities();}catch{console.error('facilities_worker_failed');}
+      try{await tracked('accounting',()=>recurring());}catch{console.error('book_worker_failed');}
+      try{await tracked('facilities',()=>runFacilities());}catch{console.error('facilities_worker_failed');}
     }
-    try { await runFeePayments(); }
+    try { await tracked('payments',()=>runFeePayments()); }
     catch (error) { console.error('fee_worker_failed',{code:(error as {code?:string})?.code}); }
-    try { await runRefunds(); }
+    try { await tracked('refunds',()=>runRefunds()); }
     catch { console.error('fee_refund_worker_failed'); }
-    try{await runGivingPayments();}catch{console.error('giving_schedule_failed');}
-    try{await runGivingRefunds();}catch{console.error('giving_refunds_failed');}
-    try{await runPublicGiving();}catch{console.error('public_giving_failed');}
+    try{await tracked('giving',()=>runGivingPayments());}catch{console.error('giving_schedule_failed');}
+    try{await tracked('givingRefunds',()=>runGivingRefunds());}catch{console.error('giving_refunds_failed');}
+    try{await tracked('subscriptions',()=>runPublicGiving());}catch{console.error('public_giving_failed');}
     let more=false;
-    try { more=await runFeeAutomation(); }
+    try { more=await tracked('automation',()=>runFeeAutomation()); }
     catch (error) { console.error('fee_schedule_failed',{code:(error as {code?:string})?.code}); }
     if (more) continue;
     await wait(30000,undefined,{signal:stop.signal}).catch(()=>undefined);

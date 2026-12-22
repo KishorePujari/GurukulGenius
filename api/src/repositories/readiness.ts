@@ -21,7 +21,7 @@ export async function facts(client:Client, id:string, lock=false) {
       SELECT id FROM institution_academic_years WHERE institution_id=$1 AND is_current AND is_active
     )
     SELECT i.id,i.name,i.code,i.launch_state AS state,i.launch_version AS version,i.is_active AS active,
-      i.features_reviewed_at IS NOT NULL AS reviewed,
+      i.features_reviewed_at IS NOT NULL AS reviewed,i.pilot_release,i.pilot_launched_at,
       nullif(trim(i.logo_url),'') IS NOT NULL AND nullif(trim(i.short_title),'') IS NOT NULL AS branding,
       EXISTS(SELECT FROM campuses WHERE institution_id=i.id AND is_active) AS campus,
       EXISTS(SELECT FROM years) AS year,
@@ -49,10 +49,12 @@ export async function facts(client:Client, id:string, lock=false) {
 }
 
 export async function recordChange(client:Client,actor:TenantAccessProfile,id:string,
-  previous:string,state:string,action:string,version:number) {
+  previous:string,state:string,action:string,version:number,details?:{release:string,item?:string,reference?:string|null}) {
   const changed = await client.query(`UPDATE institutions SET launch_state=$2,launch_version=launch_version+1,
+    pilot_release=CASE WHEN $3='LAUNCH' THEN $5::text ELSE pilot_release END,
+    pilot_launched_at=CASE WHEN $3='LAUNCH' AND $5::text IS NOT NULL THEN now() ELSE pilot_launched_at END,
     features_reviewed_at=CASE WHEN $3='REVIEW' THEN now() ELSE features_reviewed_at END,updated_at=now()
-    WHERE id=$1 AND launch_version=$4`,[id,state,action,version]);
+    WHERE id=$1 AND launch_version=$4`,[id,state,action,version,details?.release??null]);
   if (!changed.rowCount) throw new SetupConflict('This school changed. Refresh before trying again.');
   if (state==='SUSPENDED' || state==='ARCHIVED') {
     await client.query(`UPDATE auth_sessions s SET revoked_at=now() FROM auth_profiles p
@@ -61,5 +63,5 @@ export async function recordChange(client:Client,actor:TenantAccessProfile,id:st
   await client.query(`INSERT INTO audit_logs
     (tenant_institution_id,actor_account_id,actor_profile_id,event_code,event_status,module_code,payload_json,created_at)
     VALUES ($1,$2,$3,$4,'SUCCESS','ONBOARDING',$5,now())`,
-    [id,actor.accountId,actor.profileId,'INSTITUTION_'+action,JSON.stringify({previous,state,version})]);
+    [id,actor.accountId,actor.profileId,'INSTITUTION_'+action,JSON.stringify({previous,state,version,...details})]);
 }

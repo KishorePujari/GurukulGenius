@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+set -euo pipefail
+project="gg-$1-${3,,}"
+expected="gg-runtime:$2"
+jobs=$(node -p 'require("./site.json").jobs.join(" ")')
+for attempt in {1..24}; do
+  ready=true
+  for service in monitor $jobs; do
+    id=$(docker ps --quiet --filter "label=com.docker.compose.project=$project" --filter "label=com.docker.compose.service=$service")
+    if [[ -z "$id" || "$(docker inspect -f '{{.Config.Image}}' "$id")" != "$expected" ]]; then
+      ready=false
+      break
+    fi
+    if [[ "$service" == monitor ]]; then monitor=$id; fi
+  done
+  if [[ "$ready" == true ]] && docker exec "$monitor" node --import tsx scripts/monitor.ts --health; then
+    exit 0
+  fi
+  sleep 4
+done
+exit 1

@@ -1,0 +1,5 @@
+{
+  "environment":"staging","mode":"gateway","region":"CENTRAL",
+  "publicHost":"stage.school.example","host":"stage.school.example",
+  "bind":"0.0.0.0","jobs":["notifications","fees"]
+}

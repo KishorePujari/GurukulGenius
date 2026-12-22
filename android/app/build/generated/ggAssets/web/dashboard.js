@@ -447,7 +447,7 @@
       return { ok: true };
     }
 
-    async function loadAttendanceCompliance() {
+    async function loadAttendanceCompliance(refresh=false) {
       setAttendanceStatus('Loading attendance analytics...');
       setProgressChip('Syncing...');
 
@@ -455,6 +455,7 @@
       if (attendanceState.institutionId) query.set('institutionId', attendanceState.institutionId);
       if (attendanceState.campusId) query.set('campusId', attendanceState.campusId);
       if (attendanceState.month) query.set('month', attendanceState.month);
+      if (refresh) query.set('refresh','1');
 
       const out = await window.GGShell.getJson(window.GGShell.api('/attendance/compliance?' + query.toString()));
       if (!out.ok) {
@@ -477,7 +478,7 @@
       setAttendanceStatus(`Attendance analytics ready for ${escapeHtml(out.month || attendanceState.month)}.`);
     }
 
-    async function loadAttendanceDashboard() {
+    async function loadAttendanceDashboard(refresh=false) {
       adLoadBtn.disabled = true;
       adRefreshBtn.disabled = true;
       try {
@@ -487,7 +488,7 @@
           setProgressChip('Failed');
           return;
         }
-        await loadAttendanceCompliance();
+        await loadAttendanceCompliance(refresh);
       } finally {
         adLoadBtn.disabled = false;
         adRefreshBtn.disabled = false;
@@ -590,7 +591,7 @@
         attendanceState.month = String(adMonthInput.value || monthKey(new Date()));
         await loadAttendanceCompliance();
       });
-      adRefreshBtn.addEventListener('click', loadAttendanceDashboard);
+      adRefreshBtn.addEventListener('click', ()=>loadAttendanceDashboard(true));
     }
 
     function showSelectedTab() {

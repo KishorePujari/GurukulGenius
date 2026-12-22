@@ -1,8 +1,9 @@
 import express from 'express';
+import {measure,startMetrics} from './services/monitoring.js';
 import cors from 'cors';
 import helmet from 'helmet';
 import path from 'node:path';
-import { env } from './config.js';
+import { env, assertProductionConfig } from './config.js';
 import { healthRouter } from './routes/health.js';
 import { authRouter } from './routes/auth.js';
 import { dashboardRouter } from './routes/dashboard.js';
@@ -50,10 +51,25 @@ import { licenses } from './routes/licenses.js';
 import { invitations } from './routes/invitations.js';
 import { peopleImport } from './routes/people-import.js';
 import { createGateway } from './routes/gateway.js';
+import { readFile } from './routes/private-files.js';
 import { routingRouter } from './routes/routing.js';
 import { onboardingRouter } from './routes/institution-onboarding.js';
 
+assertProductionConfig();
 const app = express();
+if(process.env.GG_EDGE==='true'){
+  if(mode==='local')throw Error('Container deployment requires gateway or worker routing');
+  app.set('trust proxy',1);
+}
+app.use(measure);
+app.use('/v1',(req,res,next)=>{
+  res.set('Cache-Control','no-store');
+  if (env.NODE_ENV==='production' && Object.hasOwn(req.query,'token')) {
+    res.status(400).json({error:'Use Authorization instead of a URL token'});
+    return;
+  }
+  next();
+});
 app.use(
   helmet({
     // Allow images/static assets to be used by web pages served from another origin (or file:// during local dev).
@@ -61,6 +77,20 @@ app.use(
   })
 );
 app.use(cors({ origin: env.CORS_ORIGIN }));
+if(process.env.GG_EDGE==='true' && mode==='gateway'){
+  // Serve only the packaged web tree. API and private file paths always use the gateway.
+  const web=express.static(path.resolve(process.cwd(),'../web'),{
+    dotfiles:'deny',redirect:false,setHeaders(res){
+      res.setHeader('Cache-Control','no-cache');
+      // The existing web shell uses inline scripts and provider checkout frames.
+      res.setHeader('Content-Security-Policy',"base-uri 'self'; object-src 'none'; frame-ancestors 'self'");
+    }
+  });
+  app.use((req,res,next)=>{
+    if(/^\/(v1|api|uploads)(\/|$)/i.test(req.path))return next();
+    return web(req,res,next);
+  });
+}
 if(mode!=='worker'){
   for(const file of ['donate.html','donate.js','donate.css']){
     app.get('/'+file,(_req,res)=>res.sendFile(path.resolve(process.cwd(),'../web',file)));
@@ -81,8 +111,11 @@ app.use('/v1/library',libraryRouter);
 app.use('/v1/routing', routingRouter);
 app.use('/v1/onboarding', onboardingRouter);
 
-const uploadsDir = path.resolve(process.cwd(), 'uploads');
-app.use('/uploads', express.static(uploadsDir));
+app.post('/v1/files/read',readFile);
+app.get(/^\/uploads\/institution-logos\/[a-f0-9-]+\.(png|jpe?g|webp)$/i,(req,res)=>{
+  res.set('X-Content-Type-Options','nosniff');
+  res.sendFile(path.basename(req.path),{root:path.resolve('uploads','institution-logos')});
+});
 
 app.use('/v1', healthRouter);
 app.use('/v1/auth', authRouter);
@@ -130,6 +163,17 @@ app.use('/v1', (_req, res) => {
   res.status(404).json({ ok: false, error: 'API route not found' });
 });
 
-app.listen(env.PORT, () => {
-  console.log(`API running on http://localhost:${env.PORT}`);
-});
+export {app};
+if(env.NODE_ENV!=='test'){
+  const server=app.listen(env.PORT,process.env.GG_TEST_BIND==='127.0.0.1'?'127.0.0.1':'0.0.0.0', () => {
+    startMetrics();
+    console.log(`API running on http://localhost:${env.PORT}`);
+  });
+  const drain=()=>{
+    server.close(()=>process.exit(0));
+    // Long-lived inbox streams reconnect to the new slot after draining.
+    setTimeout(()=>server.closeAllConnections(),35000).unref();
+  };
+  process.once('SIGTERM',drain);
+  process.once('SIGINT',drain);
+}

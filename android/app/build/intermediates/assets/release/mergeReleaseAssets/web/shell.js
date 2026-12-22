@@ -1,0 +1,3051 @@
+(function () {
+  'use strict';
+
+  const apiRoot = (window.GG_CONFIG && window.GG_CONFIG.API_V1_ROOT) || '/v1';
+  const ENABLE_UI_MODE_TOGGLE = true;
+
+  const COMPANY_ROLES = new Set(['COMPANY_CEO', 'COMPANY_ASSOCIATE']);
+  const SOFTWARE_ADMIN_ROLES = new Set(['COMPANY_CEO', 'COMPANY_ASSOCIATE']);
+  const INSTITUTION_ADMIN_ROLES = new Set(['CHAIRMAN_FOUNDER', 'SUPER_ADMIN', 'CAMPUS_ADMIN', 'PRINCIPAL']);
+  const HIGH_INSTITUTION_PROFILE_ROLES = new Set(['CHAIRMAN_FOUNDER', 'SUPER_ADMIN']);
+  const POLICY_MODES = ['INHERIT', 'MANDATORY_ON', 'MANDATORY_OFF', 'USER_CONTROLLED'];
+  const ATTENDANCE_VIEW_PERMS = ['attendance.view', 'attendance.manage'];
+  const ATTENDANCE_MANAGE_PERMS = ['attendance.manage'];
+  const NOTICEBOARD_VIEW_PERMS = ['noticeboard.view', 'noticeboard.manage'];
+  const NOTICEBOARD_MANAGE_PERMS = ['noticeboard.manage'];
+
+  const ROLE_DISPLAY_MAP = {
+    PARENT: 'Parent',
+    TEACHER: 'Teacher',
+    PRINCIPAL: 'Principal',
+    CAMPUS_ADMIN: 'Campus Admin',
+    COMPANY_ASSOCIATE: 'Company Associate',
+    FEE_COLLECTOR: 'Fee Collector',
+    COMPANY_CEO: 'Company CEO',
+    CHAIRMAN_FOUNDER: 'Chairman Founder',
+    LIBRARIAN: 'Librarian',
+    FRONT_DESK: 'Front Desk',
+    SUPER_ADMIN: 'Super Admin',
+    HOSTEL_WARDEN: 'Hostel Warden',
+    SECURITY: 'Security',
+    DRIVER: 'Driver',
+    ATTENDANT: 'Attendant',
+    STUDENT: 'Student',
+    USER: 'User',
+    HR_ADMIN: 'HR Admin'
+  };
+
+  const NAV_ITEMS = [
+    {
+      group: 'Platform Settings',
+      items: [
+        { key: 'company_config', href: './company_config.html', label: 'Software Capabilities', roleClass: 'company-admin-only', id: 'navCompanyConfigBtn', icon: '<path d="M12 2a3 3 0 0 1 3 3v1.2a6.8 6.8 0 0 1 1.4.6l.9-.9a2 2 0 1 1 2.8 2.8l-.9.9a6.8 6.8 0 0 1 .6 1.4H21a2 2 0 1 1 0 4h-1.2a6.8 6.8 0 0 1-.6 1.4l.9.9a2 2 0 1 1-2.8 2.8l-.9-.9a6.8 6.8 0 0 1-1.4.6V21a3 3 0 0 1-6 0v-1.2a6.8 6.8 0 0 1-1.4-.6l-.9.9a2 2 0 1 1-2.8-2.8l.9-.9a6.8 6.8 0 0 1-.6-1.4H3a2 2 0 1 1 0-4h1.2a6.8 6.8 0 0 1 .6-1.4l-.9-.9a2 2 0 1 1 2.8-2.8l.9.9a6.8 6.8 0 0 1 1.4-.6V5a3 3 0 0 1 3-3zm0 7a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"/>' },
+        { key: 'institution_config', href: './institution_config.html', label: 'Institution Overrides', roleClass: 'company-admin-only', id: 'navInstitutionConfigBtn', icon: '<path d="M4 4h16v16H4zm3 3v10h10V7zm2 2h6v2H9zm0 4h4v2H9z"/>' },
+        { key: 'readiness', href: './readiness.html', label: 'Institution Readiness', roleClass: 'company-admin-only', icon: '<path d="M4 2h16v20H4V2zm2 2v16h12V4H6zm1 8 2-2 2 2 4-5 2 2-6 7z" fill-rule="evenodd"/>' },
+        { key: 'onboarding', href: './onboarding.html', label: 'Onboard Institution', roleClass: 'company-admin-only', icon: '<path d="M3 21V6l8-4 8 4v6h-2V7l-6-3-6 3v12h6v2zm12-5h3v-3h2v3h3v2h-3v3h-2v-3h-3z"/>' },
+        { key: 'licenses', href: './licenses.html', label: 'Subscriptions', roleClass: 'company-admin-only', icon: '<path d="M2 4h20v16H2zm2 2v3h16V6zm0 6v6h16v-6zm2 2h5v2H6z" fill-rule="evenodd"/>' },
+        { key: 'platform_health', href: './platform_health.html', label: 'Platform Health', roleClass: 'company-admin-only', icon: '<path d="M2 11h5l3-8 4 14 2-6h6v2h-5l-3 9-4-13-2 4H2z"/>' },
+        { key: 'server_routing', href: './server_routing.html', label: 'Server Routing', roleClass: 'company-admin-only', icon: '<path d="M3 3h18v7H3zm0 11h18v7H3zM5 5v3h3V5zm0 11v3h3v-3z" fill-rule="evenodd"/>' },
+        { key: 'capability_registry', href: './capability_registry.html', label: 'Capability Registry', roleClass: 'company-admin-only', icon: '<path d="M5 4h14v4H5zm0 6h14v10H5zm2 2v6h4v-6zm6 0v2h4v-2zm0 4v2h4v-2z"/>' },
+        { key: 'capability_features', href: './capability_features.html', label: 'Capability Features', roleClass: 'company-admin-only', icon: '<path d="M4 5h16v3H4zm0 5h16v9H4zm3 2v2h3v-2zm5 0v2h5v-2zm-5 4v2h10v-2z"/>' },
+        { key: 'capability_dependencies', href: './capability_dependencies.html', label: 'Capability Dependencies', roleClass: 'company-admin-only', icon: '<path d="M7 7h4v4H7zm6 0h4v4h-4zM7 13h4v4H7zm10-7h1a2 2 0 0 1 2 2v1h-2V8h-1zm1 7h2v1a2 2 0 0 1-2 2h-1v-2h1zM6 17v1H5a2 2 0 0 1-2-2v-1h2v1zm0-11V4h1a2 2 0 0 1 2 2v1H7V6zM12 9h1v2h-1zm0 4h1v2h-1z"/>' },
+        { key: 'institution_management', href: './institution_management.html', label: 'Institution Mgmt', roleClass: 'company-admin-only', icon: '<path d="M4 4h16v16H4zm3 3v2h10V7zm0 4v2h10v-2zm0 4v2h6v-2z"/>' },
+        { key: 'campus_management', href: './campus_management.html', label: 'Campus Mgmt', roleClass: 'company-admin-only', icon: '<path d="M3 19h18v2H3zm2-2V8l4-3 4 3v9H5zm10 0v-6l3-2 3 2v6z"/>' },
+        { key: 'class_assignment_roles_software', href: './class_assignment_roles_software.html', label: 'Class Roles (Software)', roleClass: 'company-admin-only', icon: '<path d="M4 4h16v4H4zm0 6h10v10H4zm12 0h4v10h-4z"/>' },
+        { key: 'rbac_matrix', href: './rbac_matrix.html', label: 'Role Access (Software)', roleClass: 'company-admin-only', icon: '<path d="M12 2 4 6v6c0 5.2 3.4 9.9 8 11 4.6-1.1 8-5.8 8-11V6zm-1 6h2v6h-2zm0 7h2v2h-2z"/>' },
+        {
+          key: 'masters_data_platform',
+          label: 'Master Data',
+          icon: '<path d="M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v3H4zm0 5h16v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2zm3 2v2h4v-2zm0 3v2h7v-2z"/>',
+          roleClass: 'company-admin-only',
+          children: [
+            { key: 'boards_master', href: './boards_master.html', label: 'Boards', roleClass: 'company-admin-only', icon: '<path d="M4 5h16v3H4zm0 5h16v9H4zm3 2v5h2v-5zm4 0v5h2v-5z"/>' },
+            { key: 'countries_master', href: './countries_master.html', label: 'Countries', roleClass: 'company-admin-only', icon: '<path d="M12 3a9 9 0 1 0 9 9 9 9 0 0 0-9-9zm-1 2.1v3.2a14 14 0 0 1-3.7-.8A7 7 0 0 1 11 5.1zm2 13.8v-3.3a14 14 0 0 1 3.8.8A7 7 0 0 1 13 18.9z"/>' },
+            { key: 'states_master', href: './states_master.html', label: 'States', roleClass: 'company-admin-only', icon: '<path d="M5 5h14v14H5zm3 3h8v2H8zm0 4h6v2H8z"/>' },
+            { key: 'academic_years_master', href: './academic_years_master.html', label: 'Academic Years', roleClass: 'company-admin-only', icon: '<path d="M7 2v2H5a2 2 0 0 0-2 2v13a3 3 0 0 0 3 3h12a3 3 0 0 0 3-3V6a2 2 0 0 0-2-2h-2V2h-2v2H9V2zm11 8H6v9a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1z"/>' },
+            { key: 'qualifications_master', href: './qualifications_master.html', label: 'Qualifications', roleClass: 'company-admin-only', icon: '<path d="m12 3 9 5-9 5-9-5zm-6 7.5 6 3.3 6-3.3V14l-6 3.3L6 14z"/>' },
+            { key: 'departments_master', href: './departments_master.html', label: 'Departments', roleClass: 'company-admin-only', icon: '<path d="M4 4h7v7H4zm9 0h7v7h-7zM4 13h7v7H4zm9 0h7v7h-7z"/>' },
+            { key: 'designations_master', href: './designations_master.html', label: 'Designations', roleClass: 'company-admin-only', icon: '<path d="M12 2a5 5 0 0 1 5 5v2h1a2 2 0 0 1 2 2v9H4v-9a2 2 0 0 1 2-2h1V7a5 5 0 0 1 5-5zm-3 7h6V7a3 3 0 1 0-6 0z"/>' },
+            { key: 'roles_master', href: './roles_master.html', label: 'Roles', roleClass: 'company-admin-only', icon: '<path d="M12 2 4 6v6c0 5.2 3.4 9.9 8 11 4.6-1.1 8-5.8 8-11V6zm-1 7h2v5h-2zm0 6h2v2h-2z"/>' }
+          ]
+        }
+      ]
+    },
+    { group: 'Operations', items: [{ key: 'dashboard', href: './dashboard.html', label: 'Home', icon: '<path d="M4 11.5 12 5l8 6.5V20a1 1 0 0 1-1 1h-4.8v-5.3a2.2 2.2 0 0 0-4.4 0V21H5a1 1 0 0 1-1-1z"/>' }, { key: 'homework_parent', href: './homework_parent.html', label: 'Homework', icon: '<path d="M6 3h9l5 5v13H6zm8 1.5V9h4.5M9 13h8v2H9zm0 4h6v2H9z"/>' }, { key: 'circulars_feed', href: './circulars_feed.html', label: 'Circulars', icon: '<path d="M3 5h18v2H3zm0 5h18v2H3zm0 5h12v2H3z"/>' }, { key: 'notice_board', href: './notice_board.html', label: 'Notice Board', icon: '<path d="M5 4h14v16H5zm3 3h8v2H8zm0 4h8v2H8zm0 4h5v2H8z"/>' }, { key: 'attendance_parent', href: './attendance_parent.html', label: 'Attendance', icon: '<path d="M12 12a5 5 0 1 0-5-5 5 5 0 0 0 5 5zm0 2c-4.3 0-8 2.1-8 4.5V21h16v-2.5c0-2.4-3.7-4.5-8-4.5z"/>' }, { key: 'leaves_root', href: './attendance_leaves.html?mode=requester', label: 'Leaves', icon: '<path d="M6 3h12a2 2 0 0 1 2 2v14l-4-2-4 2-4-2-4 2V5a2 2 0 0 1 2-2zm2 4v2h8V7zm0 4v2h6v-2z"/>' }] },
+    {
+      group: 'Operations',
+      items: [
+        { key: 'manage_homework', href: './manage_homework.html', label: 'Manage Homework', icon: '<path d="M6 3h9l5 5v13H6zm8 1.5V9h4.5M9 13h8v2H9zm0 4h6v2H9z"/>' },
+        { key: 'manage_circulars', href: './manage_circulars.html', label: 'Manage Circulars', icon: '<path d="M3 5h18v2H3zm0 5h18v2H3zm0 5h12v2H3z"/>' },
+        { key: 'manage_notice_board', href: './manage_notice_board.html', label: 'Manage Notice Board', icon: '<path d="M5 4h14v16H5zm3 3h8v2H8zm0 4h8v2H8zm0 4h5v2H8z"/>' },
+        { key: 'invitations', href: './invitations.html', label: 'User Invitations', icon: '<path d="M2 4h20v16H2zm2 2 8 6 8-6H4zm16 3-8 6-8-6v9h16z" fill-rule="evenodd"/>' },
+        {
+          key: 'attendance_suite',
+          label: 'Attendance',
+          icon: '<path d="M7 2v2H5a2 2 0 0 0-2 2v13a3 3 0 0 0 3 3h12a3 3 0 0 0 3-3V6a2 2 0 0 0-2-2h-2V2h-2v2H9V2zm11 8H6v9a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1z"/>',
+          children: [
+            { key: 'attendance_take', href: './attendance_take.html', label: 'Take Attendance', icon: '<path d="M9 2h6v2H9zM4 6h16v14H4zm3 3v2h10V9zm0 4v2h6v-2z"/>' },
+            { key: 'attendance_review', href: './attendance_review.html', label: 'Attendance Review', icon: '<path d="M4 5h16v3H4zm0 5h16v11H4zm3 2v7h10v-7zm2 2h6v3H9z"/>' },
+            { key: 'attendance_leaves', href: './attendance_leaves.html', label: 'Student Leave Requests', icon: '<path d="M12 2 3 7v5c0 5.2 3.4 9.9 9 11 5.6-1.1 9-5.8 9-11V7zm-1 6h2v5h-2zm0 6h2v2h-2z"/>' }
+          ]
+        },
+        { key: 'library', href: './library.html', label: 'Library', icon: '<path d="M2 4h4v16H2zm6 0h4v16H8zm5 2 4-1 5 14-4 1z"/>' },
+        { key: 'manage_library', href: './manage_library.html', label: 'Manage Library', icon: '<path d="M2 4h4v16H2zm6 0h4v16H8zm5 2 4-1 5 14-4 1z"/>' },
+        { key: 'admissions', href: './admissions.html', label: 'Admissions', icon: '<path d="M8 3a5 5 0 1 0 0 10A5 5 0 0 0 8 3M0 21v-2c0-6 16-6 16 0v2zm19-16h2v3h3v2h-3v3h-2v-3h-3V8h3z"/>' },
+        { key: 'student_lifecycle', href: './student_lifecycle.html', label: 'Student Lifecycle', icon: '<path d="M3 6h13V2l6 5-6 5V8H3zm18 10H8v-4l-6 5 6 5v-4h13z"/>' },
+        { key: 'exams_dashboard', href: './exams_dashboard.html', label: 'Exams & Results', icon: '<path d="M5 2h14v20H5zM7 4v16h10V4zm2 3h6v2H9zm0 4h6v2H9zm0 4h4v2H9z" fill-rule="evenodd"/>' },
+        { key: 'manage_exams', href: './manage_exams.html', label: 'Manage Exams', icon: '<path d="M5 2h14v20H5zM7 4v16h10V4zm2 3h6v2H9zm0 4h6v2H9zm0 4h4v2H9z" fill-rule="evenodd"/>' },
+        { key: 'marks_entry', href: './marks_entry.html', label: 'Marks Entry', icon: '<path d="M5 2h14v20H5zM7 4v16h10V4zm2 3h6v2H9zm0 4h6v2H9zm0 4h4v2H9z" fill-rule="evenodd"/>' },
+        { key: 'exam_reports', href: './exam_reports.html', label: 'Exam Reports', icon: '<path d="M5 2h14v20H5zM7 4v16h10V4zm2 3h6v2H9zm0 4h6v2H9zm0 4h4v2H9z" fill-rule="evenodd"/>' },
+        { key: 'timetable', href: './timetable.html', label: 'My Timetable', icon: '<path d="M4 4h3V2h2v2h6V2h2v2h3v17H4zm2 5v10h12V9zm2 2h3v3H8zm5 0h3v3h-3zM8 15h3v2H8z" fill-rule="evenodd"/>' },
+        { key: 'academic_calendar', href: './academic_calendar.html', label: 'Academic Calendar', icon: '<path d="M4 4h3V2h2v2h6V2h2v2h3v17H4zm2 5v10h12V9zm2 2h3v3H8zm5 0h3v3h-3zM8 15h3v2H8z" fill-rule="evenodd"/>' },
+        { key: 'manage_academic_calendar', href: './manage_academic_calendar.html', label: 'Manage Academic Calendar', icon: '<path d="M4 4h3V2h2v2h6V2h2v2h3v17H4zm2 5v10h12V9zm2 2h3v3H8zm5 0h3v3h-3zM8 15h3v2H8z" fill-rule="evenodd"/>' },
+        { key: 'manage_timetable', href: './manage_timetable.html', label: 'Manage Timetable', icon: '<path d="M4 4h3V2h2v2h6V2h2v2h3v17H4zm2 5v10h12V9zm2 2h3v3H8zm5 0h3v3h-3zM8 15h3v2H8z" fill-rule="evenodd"/>' },
+        { key: 'teacher_substitutions', href: './teacher_substitutions.html', label: 'Teacher Substitutions', icon: '<path d="M4 4h3V2h2v2h6V2h2v2h3v17H4zm2 5v10h12V9zm2 2h3v3H8zm5 0h3v3h-3zM8 15h3v2H8z" fill-rule="evenodd"/>' },
+      ]
+    },
+    {
+      group: 'Operations',
+      items: [
+        { key:'surveys',href:'./surveys.html',label:'Surveys',icon:'<path d="M3 3h18v18H3zm2 2v14h14V5zm2 3h2v8H7zm4 3h2v5h-2zm4-4h2v9h-2z"/>' },
+        { key:'accreditation',href:'./accreditation.html',label:'Accreditation',icon:'<path d="M5 2h14v15H5zm2 2v11h10V4zm1 5 1.5-1.5 2 2 3-3L16 8l-4.5 4.5zM8 18h8v5l-4-2-4 2z"/>' },
+        { key:'governance',href:'./governance.html',label:'Governance',icon:'<path d="M12 2 3 6v6c0 5 5 9 9 10 4-1 9-5 9-10V6zm-2 15-4-4 1.5-1.5L10 14l6-6 1.5 1.5z"/>' },
+        { key:'executive',href:'./executive.html',label:'Executive Dashboard',icon:'<path d="M3 3h8v10H3zm10 0h8v6h-8zm0 8h8v10h-8zM3 15h8v6H3z"/>' },
+        { key:'giving',href:'./giving.html',label:'Giving & Impact',icon:'<path d="M12 21 3 12C-2 6 6 0 12 6c6-6 14 0 9 6z"/>' },
+        { key:'alumni',href:'./alumni.html',label:'Alumni & Careers',icon:'<path d="M12 2L1 8l11 6 9-5v7h2V8L12 2zM5 12v6q7 6 14 0v-6l-7 4z"/>' },
+        { key:'support',href:'./support.html',label:'Support Tickets',icon:'<path d="M3 4h18v14H9l-6 4V4zm2 2v12l3-2h11V6H5zm3 3h8v2H8zm0 4h5v2H8z" fill-rule="evenodd"/>' },
+        { key:'lms',href:'./lms.html',label:'Learning',icon:'<path d="M2 5q5-2 9 0v15q-4-2-9 0zm11 0q4-2 9 0v15q-5-2-9 0z"/>' },
+        { key:'planning',href:'./academic_planning.html',label:'Academic Planning',icon:'<path d="M3 3h8v18H3zm10 0h8v18h-8zM5 6v2h4V6zm10 0v2h4V6zm0 4v2h4v-2z" fill-rule="evenodd"/>' },
+        { key:'hostel',href:'./hostel.html',label:'Hostel',icon:'<path d="M3 3h3v10h15v-2a4 4 0 0 0-4-4h-5v5H7V9a2 2 0 1 1 4 0v3H7v1H6v2h15v5h-2v-3H5v3H3z"/>' },
+        { key:'school_health',href:'./school_health.html',label:'School Health',icon:'<path d="M9 3h6v6h6v6h-6v6H9v-6H3V9h6z"/>' },
+        { key:'visitor',href:'./visitor.html',label:'Campus Security',icon:'<path d="M12 2 3 6v6q0 6 9 10 9-4 9-10V6zm0 3 6 3v4q0 4-6 7-6-3-6-7V8zm-1 8-2-2-1 1 3 3 5-5-1-1z"/>' },
+        { key:'facilities',href:'./facilities.html',label:'Facilities',icon:'<path d="M3 3h12v6h6v12H3zm3 4h3V5H6zm5 0h2V5h-2zm-5 5h3V9H6zm5 0h2V9h-2zm5 2h3v-3h-3zm-7 5h3v-5H9z"/>' },
+        { key:'fixed_assets',href:'./fixed_assets.html',label:'Fixed Assets',icon:'<path d="M3 3h18v18H3zm2 2v14h14V5zm2 2h2v10H7zm4 0h1v10h-1zm3 0h3v10h-3z"/>' },
+        { key:'school_store',href:'./school_store.html',label:'School Store',icon:'<path d="M4 3h16l3 7-2 2v9H3v-9l-2-2zm1 10v6h4v-6zm6 0v6h8v-6z"/>' },
+        { key:'procurement',href:'./procurement.html',label:'Procurement & Inventory',icon:'<path d="M2 6 12 1l10 5v12l-10 5-10-5zm3 1 7 3.5L19 7l-7-3.5zm-1 2v8l7 3.5v-8zm16 0-7 3.5v8l7-3.5z"/>' },
+        { key:'staff_attendance',href:'./staff_attendance.html',label:'Employee Attendance',icon:'<path d="M3 4h18v17H3zm2 5v10h14V9zm3 4 3 3 5-5-1-1-4 4-2-2z"/>' },
+        { key:'my_payslips',href:'./my_payslips.html',label:'My Payslips',icon:'<path d="M5 3h14v18H5zm2 4v2h10V7zm0 5v2h10v-2z"/>' },
+        { key: 'fees_collections', href: './fees_collections.html', label: 'Fees', icon: '<path d="M3 7.5A2.5 2.5 0 0 1 5.5 5h13A2.5 2.5 0 0 1 21 7.5v9A2.5 2.5 0 0 1 18.5 19h-13A2.5 2.5 0 0 1 3 16.5zm2.5.5v1h13V8zm0 3v5h13v-5z"/>' }
+      ]
+    },
+    {
+      group: 'Settings',
+      items: [
+        { key: 'students', href: './students.html', label: 'Students', icon: '<path d="M16 13c2 0 3.5-1.6 3.5-3.5S18 6 16 6s-3.5 1.6-3.5 3.5S14 13 16 13zm-8 0c2 0 3.5-1.6 3.5-3.5S10 6 8 6 4.5 7.6 4.5 9.5 6 13 8 13zm0 2c-2.8 0-5 1.7-5 3.8V21h10v-2.2C13 16.7 10.8 15 8 15zm8 0c-.9 0-1.8.2-2.5.5 1.2.8 2 2 2 3.3V21H21v-2.2c0-2.1-2.2-3.8-5-3.8z"/>' },
+        { key: 'hr_settings', href: './hr_settings.html', label: 'HR Settings', icon: '<path d="M12 2a2 2 0 0 1 2 2v1.2a7.1 7.1 0 0 1 1.8.8l.9-.9a2 2 0 1 1 2.8 2.8l-.9.9a7.1 7.1 0 0 1 .8 1.8H21a2 2 0 1 1 0 4h-1.2a7.1 7.1 0 0 1-.8 1.8l.9.9a2 2 0 1 1-2.8 2.8l-.9-.9a7.1 7.1 0 0 1-1.8.8V22a2 2 0 1 1-4 0v-1.2a7.1 7.1 0 0 1-1.8-.8l-.9.9a2 2 0 1 1-2.8-2.8l.9-.9a7.1 7.1 0 0 1-.8-1.8H3a2 2 0 1 1 0-4h1.2a7.1 7.1 0 0 1 .8-1.8l-.9-.9a2 2 0 1 1 2.8-2.8l.9.9a7.1 7.1 0 0 1 1.8-.8V4a2 2 0 0 1 2-2zm0 6a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/>' },
+        { key: 'staff_settings', href: './staff_settings.html', label: 'Staff Management', icon: '<path d="M16 13c2 0 3.5-1.6 3.5-3.5S18 6 16 6s-3.5 1.6-3.5 3.5S14 13 16 13zm-8 0c2 0 3.5-1.6 3.5-3.5S10 6 8 6 4.5 7.6 4.5 9.5 6 13 8 13zm0 2c-2.8 0-5 1.7-5 3.8V21h10v-2.2C13 16.7 10.8 15 8 15zm8 0c-.9 0-1.8.2-2.5.5 1.2.8 2 2 2 3.3V21H21v-2.2c0-2.1-2.2-3.8-5-3.8z"/>' },
+        { key: 'workflow_approvals', href: './workflow_approvals.html', label: 'Workflow Approvals', icon: '<path d="M12 3 3 7v5c0 5.2 3.4 9.9 9 11 5.6-1.1 9-5.8 9-11V7zm-1 5h2v5h-2zm0 6h2v2h-2z"/>' },
+        { key: 'leave_policy', href: './leave_policy.html', label: 'Leave Policy', icon: '<path d="M7 2v2H5a2 2 0 0 0-2 2v13a3 3 0 0 0 3 3h12a3 3 0 0 0 3-3V6a2 2 0 0 0-2-2h-2V2h-2v2H9V2zm11 8H6v9a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1z"/>' },
+        {
+          key: 'finance_payroll',
+          label: 'Finance',
+          icon: '<path d="M3 6a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v12a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3zm3 1v10h12V7zm2 2h8v2H8zm0 4h5v2H8z"/>',
+          children: [
+            { key:'finance_dashboard',href:'./finance_dashboard.html',label:'Reconciliation',icon:'<path d="M3 20h18v2H3zm2-9h3v7H5zm6-7h3v14h-3zm6 4h3v10h-3z"/>' },
+            { key:'expense_books',href:'./expense_books.html',label:'Expenses & Ledgers',icon:'<path d="M3 20h18v2H3zm2-9h3v7H5zm6-7h3v14h-3zm6 4h3v10h-3z"/>' },
+            { key: 'payment_accounts', href: './payment_accounts.html', label: 'Payment Accounts', icon: '<path d="M12 2 2 7v2h20V7zM4 10h3v8H4zm7 0h3v8h-3zm7 0h3v8h-3zM2 19h20v3H2z"/>' },
+            { key: 'salary_settings', href: './salary_settings.html', label: 'Salary Settings', icon: '<path d="M5 8h14v8H5zM4 6h16v2H4zm0 10h16v2H4z"/>' },
+            { key: 'payroll_processing', href: './payroll_processing.html', label: 'Payroll Processing', icon: '<path d="M5 4h14v16H5zm3 4h8v2H8zm0 4h8v2H8z"/>' }
+          ]
+        }
+      ]
+    },
+    {
+      group: 'Insights',
+      items: [
+        { key: 'attendance_compliance', href: './attendance_compliance.html', label: 'Attendance Compliance', roleClass: 'admin-access-only', icon: '<path d="M4 19h16v2H4zM6 17V9h2v8zm5 0V5h2v12zm5 0v-6h2v6z"/>' },
+        { key: 'circular_compliance', href: './circular_compliance.html', label: 'Circular Compliance', roleClass: 'admin-access-only', icon: '<path d="M4 5h16v3H4zm0 5h16v11H4zm3 2v7h2v-7zm4 0v7h2v-7zm4 0v7h2v-7z"/>' },
+        { key: 'attendance_reports', href: './attendance_reports.html', label: 'Attendance Reports', roleClass: 'admin-access-only', icon: '<path d="M4 5h16v3H4zm0 5h16v11H4zm3 2v7h2v-7zm4 2v5h2v-5zm4-3v8h2v-8z"/>' },
+        { key: 'attendance_corrections', href: './attendance_corrections.html', label: 'Attendance Corrections', roleClass: 'admin-access-only', icon: '<path d="M11 4h2v4h-2zm-5.7 3.3 1.4-1.4L9.5 8.7 8.1 10zm11.4 0L15.9 10l-1.4-1.3 2.8-2.8zM4 11h4v2H4zm12 0h4v2h-4zM8.1 16l1.4 1.3-2.8 2.8-1.4-1.4zm7.8 0 2.8 2.7-1.4 1.4-2.8-2.8zM12 9a4 4 0 1 0 0 8 4 4 0 0 0 0-8zm-1 2h2v3h-2zm0 4h2v2h-2z"/>' }
+      ]
+    },
+    {
+      group: 'Settings',
+      items: [
+        {
+          key: 'access_control',
+          label: 'Access Control',
+          icon: '<path d="M12 2 4 6v6c0 5.2 3.4 9.9 8 11 4.6-1.1 8-5.8 8-11V6zm0 3.1L18 7.2V12c0 4.2-2.6 8.1-6 9.2-3.4-1.1-6-5-6-9.2V7.2zM11 10h2v6h-2zm0 7h2v2h-2z"/>',
+          roleClass: 'institution-capability-only',
+          children: [
+            { key: 'class_assignment_roles_institution', href: './class_assignment_roles_institution.html', label: 'Class Roles (Institution)', roleClass: 'institution-capability-only', icon: '<path d="M3 6h18v3H3zm0 5h18v9H3zm4 2h4v2H7zm6 0h4v2h-4z"/>' },
+            { key: 'rbac_matrix_institution', href: './rbac_matrix_institution.html', label: 'Role Access (Institution)', roleClass: 'admin-access-only', icon: '<path d="M12 2 4 6v6c0 5.2 3.4 9.9 8 11 4.6-1.1 8-5.8 8-11V6zm-1 6h2v6h-2zm0 7h2v2h-2z"/>' },
+            { key: 'users', href: './users.html', label: 'Users', roleClass: 'admin-access-only', icon: '<path d="M16 13c2 0 3.5-1.6 3.5-3.5S18 6 16 6s-3.5 1.6-3.5 3.5S14 13 16 13zm-8 0c2 0 3.5-1.6 3.5-3.5S10 6 8 6 4.5 7.6 4.5 9.5 6 13 8 13zm0 2c-2.8 0-5 1.7-5 3.8V21h10v-2.2C13 16.7 10.8 15 8 15zm8 0c-.9 0-1.8.2-2.5.5 1.2.8 2 2 2 3.3V21H21v-2.2c0-2.1-2.2-3.8-5-3.8z"/>' },
+            { key: 'user_access_overrides', href: './user_access_overrides.html', label: 'User Overrides', roleClass: 'admin-access-only', icon: '<path d="M12 4a4 4 0 1 1-4 4 4 4 0 0 1 4-4zm-7 14c0-3.3 3.1-5 7-5s7 1.7 7 5v2H5z"/>' },
+            { key: 'access_audit', href: './access_audit.html', label: 'Access Audit', roleClass: 'admin-access-only', icon: '<path d="M12 3a9 9 0 1 0 9 9 9 9 0 0 0-9-9zm1 5v5.2l3.2 1.9-1 1.7-4.2-2.5V8z"/>' },
+            { key: 'access_debug', href: './access_debug.html', label: 'Access Debug', roleClass: 'admin-access-only', icon: '<path d="M7 3h10v3h3v15H4V6h3zm1 5v2h8V8zm0 4v2h8v-2z"/>' }
+          ]
+        },
+        { key: 'courses_master', href: './courses_master.html', label: 'Courses', roleClass: 'admin-access-only', icon: '<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15.5a2.5 2.5 0 0 0-2.5-2.5H6.5A2.5 2.5 0 0 0 4 18.5zm2.5-.5A.5.5 0 0 0 6 5.5V16a3.9 3.9 0 0 1 1.5-.3H18V5z"/>' },
+        { key: 'subjects_master', href: './subjects_master.html', label: 'Subjects', roleClass: 'admin-access-only', icon: '<path d="M4 6h16v12H4zm2 2v8h12V8zm2 2h8v2H8z"/>' },
+        { key: 'attendance_policy', href: './attendance_policy.html', label: 'Attendance Policy', roleClass: 'admin-access-only', icon: '<path d="M12 2a3 3 0 0 1 3 3v1.2a6.8 6.8 0 0 1 1.4.6l.9-.9a2 2 0 1 1 2.8 2.8l-.9.9a6.8 6.8 0 0 1 .6 1.4H21a2 2 0 1 1 0 4h-1.2a6.8 6.8 0 0 1-.6 1.4l.9.9a2 2 0 1 1-2.8 2.8l-.9-.9a6.8 6.8 0 0 1-1.4.6V21a3 3 0 1 1-6 0v-1.2a6.8 6.8 0 0 1-1.4-.6l-.9.9a2 2 0 1 1-2.8-2.8l.9-.9a6.8 6.8 0 0 1-.6-1.4H3a2 2 0 1 1 0-4h1.2a6.8 6.8 0 0 1 .6-1.4l-.9-.9a2 2 0 1 1 2.8-2.8l.9.9a6.8 6.8 0 0 1 1.4-.6V5a3 3 0 0 1 3-3zm0 7a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"/>' }
+      ]
+    },
+    {
+      group: 'Operations',
+      items: [
+        { key: 'transport', href: './transport.html', label: 'Transport', icon: '<path d="M5 16a2 2 0 0 1-2-2v-3.5A4.5 4.5 0 0 1 7.5 6h6A4.5 4.5 0 0 1 18 10.5V14a2 2 0 0 1-2 2h-1.5v2H9v-2zm1-2h9v-3.5A2.5 2.5 0 0 0 12.5 8h-6A2.5 2.5 0 0 0 4 10.5V14zM7.5 20a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm8 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z"/>' },
+        { key: 'notifications_communication', href: './notifications_communication.html', label: 'Communication', icon: '<path d="M12 22a2.5 2.5 0 0 0 2.4-2h-4.8A2.5 2.5 0 0 0 12 22zm7-6V11a7 7 0 1 0-14 0v5L3 18v1h18v-1z"/>' }
+      ]
+    },
+    {
+      group: 'My Space',
+      items: [
+        { key: 'personal_settings', href: './personal_settings.html', label: 'Personal Settings', icon: '<path d="M12 12a5 5 0 1 0-5-5 5 5 0 0 0 5 5zm0 2c-4.3 0-8 2.1-8 4.5V21h16v-2.5c0-2.4-3.7-4.5-8-4.5z"/>' }
+      ]
+    }
+  ];
+
+  const GROUP_TITLE_MAP = {
+    'Platform Settings': 'Platform Settings',
+    Operations: 'Operations',
+    Settings: 'Settings',
+    Insights: 'Insights',
+    'My Space': 'My Space'
+  };
+
+  const GROUP_ICON_MAP = {
+    'Platform Settings': '<path d="M12 2a3 3 0 0 1 3 3v1.2a6.8 6.8 0 0 1 1.4.6l.9-.9a2 2 0 1 1 2.8 2.8l-.9.9a6.8 6.8 0 0 1 .6 1.4H21a2 2 0 1 1 0 4h-1.2a6.8 6.8 0 0 1-.6 1.4l.9.9a2 2 0 1 1-2.8 2.8l-.9-.9a6.8 6.8 0 0 1-1.4.6V21a3 3 0 0 1-6 0v-1.2a6.8 6.8 0 0 1-1.4-.6l-.9.9a2 2 0 1 1-2.8-2.8l.9-.9a6.8 6.8 0 0 1-.6-1.4H3a2 2 0 1 1 0-4h1.2a6.8 6.8 0 0 1 .6-1.4l-.9-.9a2 2 0 1 1 2.8-2.8l.9.9a6.8 6.8 0 0 1 1.4-.6V5a3 3 0 0 1 3-3zm0 7a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"/>',
+    Settings: '<path d="M4 4h16v16H4zm3 3v2h10V7zm0 4v2h10v-2zm0 4v2h6v-2z"/>',
+    Operations: '<path d="M4 11.5 12 5l8 6.5V20a1 1 0 0 1-1 1h-4.8v-5.3a2.2 2.2 0 0 0-4.4 0V21H5a1 1 0 0 1-1-1z"/>',
+    Insights: '<path d="M4 19h16v2H4zM6 17V9h2v8zm5 0V5h2v12zm5 0v-6h2v6z"/>',
+    'My Space': '<path d="M12 12a5 5 0 1 0-5-5 5 5 0 0 0 5 5zm0 2c-4.3 0-8 2.1-8 4.5V21h16v-2.5c0-2.4-3.7-4.5-8-4.5z"/>'
+  };
+
+  const GROUP_ORDER = ['Operations', 'Insights', 'Settings', 'My Space', 'Platform Settings'];
+
+  const GROUP_ITEM_ORDER = {
+    Operations: ['dashboard', 'homework_parent', 'circulars_feed', 'notice_board', 'attendance_parent', 'manage_homework', 'manage_circulars', 'manage_notice_board', 'invitations', 'attendance_suite', 'exams_dashboard', 'manage_exams', 'marks_entry', 'exam_reports', 'timetable', 'academic_calendar', 'manage_academic_calendar', 'manage_timetable', 'teacher_substitutions', 'staff_attendance','my_payslips','fees_collections', 'transport', 'notifications_communication'],
+    Insights: ['attendance_compliance', 'circular_compliance', 'attendance_review', 'attendance_reports', 'attendance_corrections', 'access_audit'],
+    Settings: ['students', 'staff_settings', 'hr_settings', 'class_assignment_roles_institution', 'access_control', 'courses_master', 'subjects_master', 'attendance_policy', 'leave_policy', 'finance_payroll', 'workflow_approvals'],
+    'My Space': ['personal_settings'],
+    'Platform Settings': ['company_config', 'institution_config', 'onboarding', 'readiness', 'licenses', 'server_routing', 'platform_health', 'capability_registry', 'capability_features', 'capability_dependencies', 'institution_management', 'campus_management', 'class_assignment_roles_software', 'rbac_matrix', 'access_audit', 'masters_data_platform']
+  };
+
+  const CHILD_ITEM_ORDER = {
+    masters_data_platform: ['boards_master', 'countries_master', 'states_master', 'academic_years_master', 'qualifications_master', 'departments_master', 'designations_master', 'roles_master'],
+    access_control: ['users', 'user_access_overrides', 'rbac_matrix_institution', 'class_assignment_roles_institution', 'access_audit', 'access_debug'],
+    attendance_suite: ['attendance_take', 'attendance_review', 'attendance_leaves'],
+    finance_payroll: ['finance_dashboard','expense_books','payment_accounts','salary_settings', 'payroll_processing']
+  };
+
+  const ROLE_NAV_KEYS = {
+    COMPANY_CEO: ['dashboard', 'homework_parent', 'circulars_feed', 'notice_board', 'manage_circulars', 'manage_notice_board', 'company_config', 'institution_config', 'onboarding', 'readiness', 'licenses', 'server_routing', 'platform_health', 'capability_registry', 'capability_features', 'capability_dependencies', 'institution_management', 'campus_management', 'class_assignment_roles_software', 'rbac_matrix', 'masters_data_platform', 'boards_master', 'countries_master', 'states_master', 'academic_years_master', 'qualifications_master', 'departments_master', 'designations_master', 'roles_master', 'manage_homework', 'access_control', 'class_assignment_roles_institution', 'rbac_matrix_institution', 'users', 'user_access_overrides', 'access_audit', 'access_debug', 'attendance_compliance', 'circular_compliance', 'attendance_reports', 'attendance_corrections', 'leaves_root', 'personal_settings'],
+    COMPANY_ASSOCIATE: ['dashboard', 'homework_parent', 'circulars_feed', 'notice_board', 'manage_circulars', 'manage_notice_board', 'company_config', 'institution_config', 'onboarding', 'readiness', 'licenses', 'server_routing', 'platform_health', 'capability_registry', 'capability_features', 'capability_dependencies', 'institution_management', 'campus_management', 'class_assignment_roles_software', 'rbac_matrix', 'masters_data_platform', 'boards_master', 'countries_master', 'states_master', 'academic_years_master', 'qualifications_master', 'departments_master', 'designations_master', 'roles_master', 'manage_homework', 'access_control', 'class_assignment_roles_institution', 'rbac_matrix_institution', 'users', 'user_access_overrides', 'access_audit', 'access_debug', 'attendance_compliance', 'circular_compliance', 'attendance_reports', 'attendance_corrections', 'leaves_root', 'personal_settings'],
+    CHAIRMAN_FOUNDER: ['dashboard', 'homework_parent', 'circulars_feed', 'notice_board', 'manage_circulars', 'manage_notice_board', 'students', 'manage_homework', 'attendance_suite', 'attendance_take', 'attendance_review', 'attendance_leaves', 'exams_dashboard', 'manage_exams', 'marks_entry', 'exam_reports', 'timetable', 'academic_calendar', 'manage_academic_calendar', 'manage_timetable', 'teacher_substitutions', 'fees_collections', 'transport', 'notifications_communication', 'staff_settings', 'workflow_approvals', 'leave_policy', 'finance_payroll', 'salary_settings', 'payroll_processing', 'access_control', 'class_assignment_roles_institution', 'rbac_matrix_institution', 'users', 'user_access_overrides', 'access_audit', 'courses_master', 'subjects_master', 'attendance_policy', 'attendance_compliance', 'circular_compliance', 'attendance_reports', 'attendance_corrections', 'leaves_root', 'personal_settings'],
+    SUPER_ADMIN: ['dashboard', 'homework_parent', 'circulars_feed', 'notice_board', 'manage_circulars', 'manage_notice_board', 'students', 'manage_homework', 'attendance_suite', 'attendance_take', 'attendance_review', 'attendance_leaves', 'exams_dashboard', 'manage_exams', 'marks_entry', 'exam_reports', 'timetable', 'academic_calendar', 'manage_academic_calendar', 'manage_timetable', 'teacher_substitutions', 'fees_collections', 'transport', 'notifications_communication', 'hr_settings', 'staff_settings', 'workflow_approvals', 'leave_policy', 'finance_payroll', 'salary_settings', 'payroll_processing', 'access_control', 'class_assignment_roles_institution', 'rbac_matrix_institution', 'users', 'user_access_overrides', 'access_audit', 'courses_master', 'subjects_master', 'attendance_policy', 'attendance_compliance', 'circular_compliance', 'attendance_reports', 'attendance_corrections', 'leaves_root', 'personal_settings'],
+    CAMPUS_ADMIN: ['dashboard', 'homework_parent', 'circulars_feed', 'notice_board', 'manage_circulars', 'manage_notice_board', 'students', 'manage_homework', 'attendance_suite', 'attendance_take', 'attendance_review', 'attendance_leaves', 'exams_dashboard', 'manage_exams', 'marks_entry', 'exam_reports', 'timetable', 'academic_calendar', 'manage_academic_calendar', 'manage_timetable', 'teacher_substitutions', 'fees_collections', 'transport', 'notifications_communication', 'hr_settings', 'staff_settings', 'workflow_approvals', 'leave_policy', 'finance_payroll', 'salary_settings', 'payroll_processing', 'access_control', 'class_assignment_roles_institution', 'rbac_matrix_institution', 'users', 'user_access_overrides', 'courses_master', 'subjects_master', 'attendance_policy', 'attendance_compliance', 'circular_compliance', 'attendance_reports', 'attendance_corrections', 'leaves_root', 'personal_settings'],
+    PRINCIPAL: ['dashboard', 'homework_parent', 'circulars_feed', 'notice_board', 'manage_circulars', 'manage_notice_board', 'students', 'manage_homework', 'attendance_suite', 'attendance_take', 'attendance_review', 'attendance_leaves', 'exams_dashboard', 'manage_exams', 'marks_entry', 'exam_reports', 'timetable', 'academic_calendar', 'manage_academic_calendar', 'manage_timetable', 'teacher_substitutions', 'fees_collections', 'transport', 'notifications_communication', 'staff_settings', 'workflow_approvals', 'leave_policy', 'access_control', 'class_assignment_roles_institution', 'rbac_matrix_institution', 'users', 'user_access_overrides', 'courses_master', 'subjects_master', 'attendance_policy', 'attendance_compliance', 'circular_compliance', 'attendance_reports', 'attendance_corrections', 'leaves_root', 'personal_settings'],
+    TEACHER: ['dashboard', 'homework_parent', 'circulars_feed', 'notice_board', 'manage_circulars', 'manage_notice_board', 'students', 'manage_homework', 'attendance_suite', 'attendance_take', 'attendance_review', 'attendance_leaves', 'exams_dashboard', 'manage_exams', 'marks_entry', 'exam_reports', 'timetable', 'academic_calendar', 'manage_academic_calendar', 'manage_timetable', 'teacher_substitutions', 'notifications_communication', 'leaves_root', 'personal_settings'],
+    PARENT: ['dashboard', 'homework_parent', 'circulars_feed', 'notice_board', 'attendance_parent', 'leaves_root', 'fees_collections', 'exams_dashboard', 'manage_exams', 'marks_entry', 'exam_reports', 'timetable', 'academic_calendar', 'manage_academic_calendar', 'manage_timetable', 'teacher_substitutions', 'transport', 'notifications_communication', 'personal_settings'],
+    STUDENT: ['dashboard', 'homework_parent', 'attendance_parent', 'leaves_root', 'exams_dashboard', 'manage_exams', 'marks_entry', 'exam_reports', 'timetable', 'academic_calendar', 'manage_academic_calendar', 'manage_timetable', 'teacher_substitutions', 'transport', 'notifications_communication', 'personal_settings'],
+    HR_ADMIN: ['dashboard', 'homework_parent', 'staff_settings', 'hr_settings', 'workflow_approvals', 'leave_policy', 'finance_payroll', 'salary_settings', 'payroll_processing', 'personal_settings'],
+    FEE_COLLECTOR: ['dashboard', 'homework_parent', 'fees_collections', 'notifications_communication', 'personal_settings'],
+    LIBRARIAN: ['dashboard', 'homework_parent', 'students', 'notifications_communication', 'personal_settings'],
+    SECURITY: ['dashboard', 'homework_parent', 'transport', 'notifications_communication', 'personal_settings'],
+    DRIVER: ['dashboard', 'homework_parent', 'transport', 'notifications_communication', 'personal_settings'],
+    FRONT_DESK: ['dashboard', 'homework_parent', 'students', 'notifications_communication', 'personal_settings'],
+    ATTENDANT: ['dashboard', 'homework_parent', 'students', 'attendance_suite', 'attendance_take', 'attendance_review', 'leaves_root', 'notifications_communication', 'personal_settings'],
+    HOSTEL_WARDEN: ['dashboard', 'homework_parent', 'students', 'attendance_suite', 'attendance_take', 'attendance_review', 'leaves_root', 'notifications_communication', 'personal_settings'],
+    USER: ['dashboard', 'homework_parent', 'personal_settings']
+  };
+
+  const NAV_PERMISSION_RULES = {
+    class_sections: { anyOf: ['academics.view', 'academics.manage'] },
+    attendance: { anyOf: ATTENDANCE_VIEW_PERMS },
+    dashboard: { anyOf: ['dashboard.view', 'dashboard.manage'] },
+    // Account self-service uses the verified session, not staff administration permissions.
+    personal_settings: { anyOf: [] },
+
+    homework_parent: { anyOf: ['homework.view', 'homework.manage'] },
+    manage_homework: { anyOf: ['homework.manage'] },
+
+    circulars_feed: { anyOf: ['circular.view', 'circular.manage'] },
+    circular_detail: { anyOf: ['circular.view', 'circular.manage'] },
+    manage_circulars: { anyOf: ['circular.manage'] },
+    circular_compliance: { anyOf: ['circular.manage'] },
+    notice_board: { anyOf: NOTICEBOARD_VIEW_PERMS },
+    manage_notice_board: { anyOf: NOTICEBOARD_MANAGE_PERMS },
+    invitations: { anyOf: ['invitations.view','invitations.manage'] },
+
+    attendance_parent: { anyOf: ATTENDANCE_VIEW_PERMS },
+    leaves_root: { anyOf: ATTENDANCE_VIEW_PERMS },
+    attendance_take: { anyOf: ATTENDANCE_MANAGE_PERMS },
+    attendance_review: { anyOf: ATTENDANCE_VIEW_PERMS },
+    attendance_leaves: { anyOf: ATTENDANCE_VIEW_PERMS },
+    attendance_compliance: { anyOf: ATTENDANCE_VIEW_PERMS },
+    attendance_reports: { anyOf: ATTENDANCE_VIEW_PERMS },
+    attendance_corrections: { anyOf: ATTENDANCE_MANAGE_PERMS },
+    attendance_policy: { anyOf: ATTENDANCE_MANAGE_PERMS },
+
+    students: { anyOf: ['students.view', 'students.manage'] },
+    admissions: { anyOf: ['admissions.view','admissions.manage','admissions.approve'] },
+    library: { anyOf: ['library.view'] },
+    manage_library: { anyOf: ['library.manage'] },
+    student_lifecycle: { anyOf: ['students.promote','certificates.manage'] },
+    staff_settings: { anyOf: ['hr.view', 'hr.manage'] },
+    hr_settings: { anyOf: ['hr.manage'] },
+    workflow_approvals: { anyOf: ['hr.manage'] },
+    leave_policy: { anyOf: ['hr.view', 'hr.manage'] },
+
+    payment_accounts:{anyOf:['fees.accounts.manage']},
+    finance_dashboard:{anyOf:['fees.finance.view']},
+    expense_books:{anyOf:['fees.books.view']},
+    procurement:{anyOf:['procurement.view']},
+    school_store:{anyOf:['store.view']},
+    fixed_assets:{anyOf:['assets.view']},
+    surveys:{anyOf:['surveys.view']},
+    accreditation:{anyOf:['accreditation.view']},
+    governance:{anyOf:['governance.view']},
+    facilities:{anyOf:['facilities.view']},
+    executive:{anyOf:['dashboard.executive.view']},
+    alumni:{anyOf:['alumni.view']},
+    giving:{anyOf:['giving.view']},
+    support:{anyOf:['support.ticket.view']},
+    lms:{anyOf:['lms.view']},
+    planning:{anyOf:['planning.view']},
+    hostel:{anyOf:['hostel.view']},
+    school_health:{anyOf:['health.view']},
+    visitor:{anyOf:['visitor.view']},
+    salary_settings:{anyOf:['payroll.settings.manage']},
+    payroll_processing:{anyOf:['payroll.process','payroll.publish']},
+    staff_attendance:{anyOf:['staff.attendance.manage']},
+    my_payslips:{anyOf:['payslip.self.view']},
+
+    users: { anyOf: ['users.view', 'users.manage'] },
+    user_access_overrides: { anyOf: ['functionality.override'] },
+    rbac_matrix_institution: { anyOf: ['rbac.manage'] },
+    class_assignment_roles_institution: { anyOf: ['class_roles.institution.manage', 'academics.manage'] },
+    access_audit: { anyOf: ['access.audit.view', 'audit.view'] },
+    access_debug: { anyOf: ['access.debug.view', 'users.manage', 'rbac.manage'] },
+
+    courses_master: { anyOf: ['courses.manage', 'academics.manage', 'academics.view'] },
+    subjects_master: { anyOf: ['subjects.manage', 'academics.manage', 'academics.view'] },
+    exams_dashboard: { anyOf: ['exams.view'] },
+    manage_exams: { anyOf: ['exams.manage'] },
+    marks_entry: { anyOf: ['exams.marks.entry'] },
+    exam_reports: { anyOf: ['exams.report'] },
+    timetable: { anyOf: ['timetable.view'] },
+    academic_calendar: { anyOf: ['timetable.view'] },
+    manage_academic_calendar: { anyOf: ['timetable.manage'] },
+    manage_timetable: { anyOf: ['timetable.manage'] },
+    teacher_substitutions: { anyOf: ['timetable.manage'] },
+
+    fees_collections: { anyOf: ['fees.view', 'fees.manage', 'fees.plan.manage', 'fees.collect', 'fees.discount.request', 'fees.discount.review', 'fees.refund', 'fees.reconcile', 'fees.report.view','fees.credit.manage','fees.cancel','fees.refund.approve'] },
+    transport: { anyOf: ['transport.view', 'transport.manage'] },
+    notifications_communication: { anyOf: ['communication.view', 'communication.send', 'notifications.view', 'notifications.manage'] },
+
+    onboarding: { anyOf: ['onboarding.manage', 'institution.manage', 'campus.manage', 'users.manage'] },
+    licenses: { anyOf: ['licenses.manage'] },
+    server_routing: { anyOf: ['capability.software.manage'] },
+    platform_health: { anyOf: ['capability.software.manage'] },
+    company_config: { anyOf: ['capability.software.manage', 'feature_flags.manage'] },
+    institution_config: { anyOf: ['capability.institution.manage', 'feature_flags.manage'] },
+    capability_registry: { anyOf: ['capability.registry.manage', 'capability.software.manage'] },
+    capability_features: { anyOf: ['capability.features.manage', 'capability.software.manage'] },
+    capability_dependencies: { anyOf: ['capability.dependencies.manage', 'capability.software.manage'] },
+    institution_management: { anyOf: ['institution.manage', 'institution.read'] },
+    campus_management: { anyOf: ['campus.manage', 'campus.read'] },
+    class_assignment_roles_software: { anyOf: ['class_roles.software.manage', 'capability.software.manage'] },
+    rbac_matrix: { anyOf: ['rbac.manage'] },
+    boards_master: { anyOf: ['masters.manage', 'masters.view'] },
+    countries_master: { anyOf: ['masters.manage', 'masters.view'] },
+    states_master: { anyOf: ['masters.manage', 'masters.view'] },
+    academic_years_master: { anyOf: ['masters.manage', 'masters.view'] },
+    qualifications_master: { anyOf: ['masters.manage', 'masters.view'] },
+    departments_master: { anyOf: ['masters.manage', 'masters.view'] },
+    designations_master: { anyOf: ['masters.manage', 'masters.view'] },
+    roles_master: { anyOf: ['masters.manage', 'masters.view'] }
+  };
+  const NAV_FEATURE_RULES = {
+    exams_dashboard: ['EXAMS_MANAGEMENT'],
+    manage_exams: ['EXAMS_MANAGEMENT'],
+    marks_entry: ['EXAMS_MANAGEMENT'],
+    exam_reports: ['EXAMS_MANAGEMENT'],
+    timetable: ['TIMETABLE'], academic_calendar: ['TIMETABLE'], manage_academic_calendar: ['TIMETABLE'],
+    manage_timetable: ['TIMETABLE'], teacher_substitutions: ['TIMETABLE'],
+    licenses: ['LICENSE_MANAGEMENT'],
+    invitations: ['USER_INVITATIONS','USERS_MANAGEMENT'],
+    onboarding: ['INSTITUTION_ONBOARDING', 'INSTITUTION_MANAGEMENT', 'CAMPUS_MANAGEMENT', 'USERS_MANAGEMENT'],
+    class_sections: ['ACADEMICS_MANAGEMENT'],
+    courses_master: ['ACADEMICS_MANAGEMENT'],
+    subjects_master: ['ACADEMICS_MANAGEMENT'],
+    users: ['USERS_MANAGEMENT'],
+    user_access_overrides: ['USER_ACCESS_OVERRIDES'],
+    rbac_matrix: ['ROLE_ACCESS_CONTROL'],
+    rbac_matrix_institution: ['ROLE_ACCESS_CONTROL'],
+    notifications_communication: ['COMMUNICATION_CENTER', 'NOTIFICATIONS_CENTER'],
+    students: ['STUDENT_MANAGEMENT'],
+    admissions: ['STUDENT_MANAGEMENT','ADMISSIONS'],
+    library: ['LIBRARY_MANAGEMENT'],
+    manage_library: ['LIBRARY_MANAGEMENT'],
+    student_lifecycle: ['STUDENT_MANAGEMENT'],
+    staff_settings: ['STAFF_MANAGEMENT'],
+    hr_settings: ['HR_SETTINGS'],
+    workflow_approvals: ['WORKFLOW_APPROVALS'],
+    leave_policy: ['LEAVE_POLICY_MANAGEMENT'],
+    salary_settings:['PAYROLL_MANAGEMENT'],payroll_processing:['PAYROLL_MANAGEMENT'],
+    my_payslips:['PAYROLL_MANAGEMENT'],staff_attendance:['STAFF_MANAGEMENT'],
+    payment_accounts: ['FEES_MANAGEMENT'],
+    finance_dashboard: ['FEES_MANAGEMENT'],
+    expense_books: ['FEES_MANAGEMENT'],
+    procurement:['PROCUREMENT'],
+    school_store:['SCHOOL_STORE'],
+    fixed_assets:['FIXED_ASSETS'],
+    surveys:['SURVEYS'],
+    accreditation:['ACCREDITATION'],
+    governance:['GOVERNANCE'],
+    facilities:['FACILITIES'],
+    executive:['EXECUTIVE_DASHBOARD'],
+    alumni:['ALUMNI'],
+    giving:['GIVING'],
+    support:['SUPPORT_TICKETING'],
+    lms:['LMS'],
+    planning:['ACADEMIC_PLANNING'],
+    hostel:['HOSTEL'],
+    school_health:['HEALTH_RECORDS'],
+    visitor:['VISITOR_MANAGEMENT'],
+    fees_collections: ['FEES_MANAGEMENT'],
+    transport: ['TRANSPORT_MANAGEMENT'],
+    dashboard: ['DASHBOARD'],
+    homework_parent: ['HOMEWORK'],
+    manage_homework: ['HOMEWORK'],
+    circulars_feed: ['CIRCULARS'],
+    circular_detail: ['CIRCULARS'],
+    manage_circulars: ['CIRCULARS'],
+    circular_compliance: ['CIRCULARS'],
+    notice_board: ['DIGITAL_NOTICE_BOARD'],
+    manage_notice_board: ['DIGITAL_NOTICE_BOARD'],
+    attendance_parent: ['ATTENDANCE_PARENT_VIEW', 'ATTENDANCE_MANAGEMENT'],
+    leaves_root: ['ATTENDANCE_LEAVES', 'ATTENDANCE_MANAGEMENT'],
+    attendance_take: ['ATTENDANCE_TAKE', 'ATTENDANCE_MANAGEMENT'],
+    attendance_review: ['ATTENDANCE_REVIEW', 'ATTENDANCE_MANAGEMENT'],
+    attendance_leaves: ['ATTENDANCE_LEAVES', 'ATTENDANCE_MANAGEMENT'],
+    attendance_compliance: ['ATTENDANCE_COMPLIANCE', 'ATTENDANCE_MANAGEMENT'],
+    attendance_reports: ['ATTENDANCE_REVIEW', 'ATTENDANCE_MANAGEMENT'],
+    attendance_corrections: ['ATTENDANCE_REVIEW', 'ATTENDANCE_MANAGEMENT'],
+    attendance_policy: ['ATTENDANCE_POLICY', 'ATTENDANCE_MANAGEMENT']
+  };
+
+  const MOBILE_PROFILE_TABS = {
+    DEFAULT: ['dashboard', 'tasks', 'notifications', 'guru', 'more'],
+    TEACHER: ['dashboard', 'attendance_take', 'notifications', 'guru', 'more'],
+    PARENT: ['dashboard', 'attendance_parent', 'notifications', 'guru', 'more'],
+    STUDENT: ['dashboard', 'attendance_parent', 'notifications', 'guru', 'more'],
+    FEE_COLLECTOR: ['dashboard', 'fees_collections', 'notifications', 'guru', 'more'],
+    SECURITY: ['dashboard', 'transport', 'notifications', 'guru', 'more'],
+    DRIVER: ['dashboard', 'transport', 'notifications', 'guru', 'more'],
+    HR_ADMIN: ['dashboard', 'staff_settings', 'notifications', 'guru', 'more']
+  };
+
+  let el = {};
+
+  function collectElements() {
+    el = {
+      message: document.getElementById('message'),
+      activeContextCard: document.getElementById('activeContextCard'),
+      profileSelect: document.getElementById('profileSelect'),
+      wardSelect: document.getElementById('wardSelect'),
+      refreshContextBtn: document.getElementById('refreshContextBtn'),
+      themeToggleBtn: document.getElementById('themeToggleBtn'),
+      uiModeToggleBtn: document.getElementById('uiModeToggleBtn'),
+      logoutBtn: document.getElementById('logoutBtn'),
+      sidebarLogoImg: document.getElementById('sidebarLogoImg'),
+      sidebarBrandName: document.getElementById('sidebarBrandName'),
+      waitOverlay: document.getElementById('waitOverlay'),
+      waitTitle: document.getElementById('waitTitle'),
+      waitText: document.getElementById('waitText'),
+      dashShell: document.querySelector('.dash-shell'),
+      dashSidebar: document.querySelector('.dash-sidebar'),
+      navToggleBtn: document.getElementById('navToggleBtn'),
+      navBackdrop: document.getElementById('navBackdrop'),
+      mobileMenuBtn: document.getElementById('mobileMenuBtn'),
+      userAvatarBtn: document.getElementById('userAvatarBtn'),
+      navCompanyConfigBtn: document.getElementById('navCompanyConfigBtn'),
+      navInstitutionConfigBtn: document.getElementById('navInstitutionConfigBtn'),
+      botNudge: document.getElementById('botNudge'),
+      botNudgeTryBtn: document.getElementById('botNudgeTryBtn'),
+      botNudgeCloseBtn: document.getElementById('botNudgeCloseBtn'),
+      botLauncher: document.getElementById('botLauncher'),
+      botPanel: document.getElementById('botPanel'),
+      botCloseBtn: document.getElementById('botCloseBtn'),
+      botMessages: document.getElementById('botMessages'),
+      botForm: document.getElementById('botForm'),
+      botInput: document.getElementById('botInput'),
+      appErrorOverlay: document.getElementById('appErrorOverlay'),
+      appErrorTitle: document.getElementById('appErrorTitle'),
+      appErrorText: document.getElementById('appErrorText'),
+      appErrorCloseBtn: document.getElementById('appErrorCloseBtn'),
+      appErrorOkBtn: document.getElementById('appErrorOkBtn'),
+      demoSessionBanner: document.getElementById('demoSessionBanner'),
+      demoBannerRole: document.getElementById('demoBannerRole'),
+      demoSwitchRoleBtn: document.getElementById('demoSwitchRoleBtn'),
+      demoResetBtn: document.getElementById('demoResetBtn'),
+      demoExitBtn: document.getElementById('demoExitBtn')
+    };
+  }
+
+  const state = {
+    sessionToken: '',
+    navPinned: false,
+    suppressSelectChange: false,
+    navOpen: false,
+    navSections: {},
+    theme: 'light',
+    uiMode: 'accessible',
+    activeProfile: null,
+    activePermissions: [],
+    activeFeatureFlags: {},
+    permissionsLoaded: false,
+    profiles: [],
+    wards: [],
+    activeWardId: '',
+    activeNavKey: 'dashboard',
+    bound: false,
+    isDemo: false,
+    demoRoleCode: '',
+    demoRoleName: ''
+  };
+
+  const pushRegistrationState = {
+    inFlight: false
+  };
+
+  function api(path) {
+    return `${apiRoot}${path}`;
+  }
+
+  function fileAttributes(raw,school,image=false) {
+    const value=String(raw || '');
+    const path=value.match(/\/uploads\/(?:student-photos|staff-photos|staff-documents|attendance-leave-docs|homework-attachments|notice-attachments)\/[a-z0-9_.-]+$/i)?.[0];
+    const quote=s=>String(s).replaceAll('&','&amp;').replaceAll('"','&quot;').replaceAll('<','&lt;');
+    if (path) return (image?'':'href="#" ')+ 'data-private-file="'+quote(path)+'" data-school="'+quote(school||state.activeProfile?.tenantId||'')+'"';
+    if (!/^(https?:\/\/|\.\/?|\/[^/])/i.test(value) && !(image && /^data:image\/(png|jpeg|webp|gif);base64,/i.test(value))) return '';
+    return (image?'src':'href')+'="'+quote(value)+'"';
+  }
+
+  async function readPrivate(element) {
+    const token=state.sessionToken;
+    const {privateFile:path,school:institutionId}=element.dataset;
+    const response=await fetch(api('/files/read'),{
+      method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
+      body:JSON.stringify({institutionId,path}),cache:'no-store',redirect:'error'
+    });
+    if (!response.ok) throw new Error('File unavailable');
+    const blob=await response.blob();
+    if (token!==state.sessionToken || element.dataset.privateFile!==path || element.dataset.school!==institutionId) return;
+    return blob;
+  }
+
+  async function preview(img) {
+    try {
+      const blob=await readPrivate(img);
+      if (!blob || !img.isConnected || !/^image\/(png|jpeg|gif|webp)$/.test(blob.type)) return;
+      const url=URL.createObjectURL(blob);
+      const release=()=>URL.revokeObjectURL(url);
+      img.addEventListener('load',release,{once:true});
+      img.addEventListener('error',release,{once:true});
+      img.src=url;
+    } catch { /* Leave the photo placeholder in place. */ }
+  }
+
+  function setPhoto(img,value,school) {
+    const template=document.createElement('template');
+    template.innerHTML='<img '+fileAttributes(value,school,true)+'>';
+    const photo=template.content.firstChild;
+    img.removeAttribute('data-private-file');
+    img.src=photo.getAttribute('src') || './assets/brand/logo-mark-64.png';
+    if (photo.dataset.privateFile) {
+      Object.assign(img.dataset,photo.dataset);
+      preview(img);
+    }
+  }
+
+  if (typeof MutationObserver!=='undefined' && typeof IntersectionObserver!=='undefined') {
+    const visible=new IntersectionObserver(entries=>entries.forEach(entry=>{
+      if (entry.isIntersecting) {
+        visible.unobserve(entry.target);
+        preview(entry.target);
+      }
+    }));
+    new MutationObserver(records=>records.forEach(record=>{
+      for (const node of record.addedNodes) {
+        if (node.matches?.('img[data-private-file]')) visible.observe(node);
+        node.querySelectorAll?.('img[data-private-file]').forEach(img=>visible.observe(img));
+      }
+      for (const node of record.removedNodes) {
+        if (node.matches?.('img[data-private-file]')) visible.unobserve(node);
+        node.querySelectorAll?.('img[data-private-file]').forEach(img=>visible.unobserve(img));
+      }
+    })).observe(document.documentElement,{childList:true,subtree:true});
+  }
+  async function downloadPrivate(event) {
+    const link=event.target.closest?.('a[data-private-file]');
+    if (!link) return;
+    event.preventDefault();
+    try {
+      const blob=await readPrivate(link);
+      if (!blob) return;
+      const download=document.createElement('a');
+      download.href=URL.createObjectURL(blob);
+      download.download='attachment.'+link.dataset.privateFile.split('.').pop();
+      download.click();
+      setTimeout(()=>URL.revokeObjectURL(download.href),30000);
+    } catch { showErrorDialog('This file is unavailable or you no longer have access.'); }
+  }
+
+  function toRoleDisplayName(roleCode) {
+    const raw = String(roleCode || '').trim();
+    const key = raw.toUpperCase();
+    if (!key) return '-';
+    if (ROLE_DISPLAY_MAP[key]) return ROLE_DISPLAY_MAP[key];
+    return key
+      .split('_')
+      .filter(Boolean)
+      .map((part) => part.charAt(0) + part.slice(1).toLowerCase())
+      .join(' ');
+  }
+
+  function roleLabel(profile) {
+    const explicit = String(profile?.roleName || profile?.role_name || '').trim();
+    return explicit || toRoleDisplayName(profile?.roleCode);
+  }
+
+  function normalizeRoleCode(raw) {
+    return String(raw || '')
+      .trim()
+      .toUpperCase()
+      .replace(/[^A-Z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '');
+  }
+
+  function currentRoleCode() {
+    return normalizeRoleCode(state.activeProfile?.roleCode);
+  }
+
+  function isWardAwareRole(roleCode) {
+    const role = normalizeRoleCode(roleCode);
+    return role === 'PARENT' || role === 'STUDENT';
+  }
+
+  function getActiveWardRecord() {
+    const activeWardId = String(state.activeWardId || '').trim();
+    if (!activeWardId) return null;
+    return (Array.isArray(state.wards) ? state.wards : []).find(
+      (row) => String(row.studentId || '').trim() === activeWardId
+    ) || null;
+  }
+
+  function emitWardChanged() {
+    window.dispatchEvent(new CustomEvent('gg:ward-changed', {
+      detail: {
+        wardId: String(state.activeWardId || ''),
+        ward: getActiveWardRecord(),
+        wards: Array.isArray(state.wards) ? state.wards.slice() : []
+      }
+    }));
+  }
+
+  function renderWardSelect() {
+    if (!el.wardSelect) return;
+    const wards = Array.isArray(state.wards) ? state.wards : [];
+    const canShow = isWardAwareRole(currentRoleCode()) && wards.length > 0;
+    el.wardSelect.classList.toggle('hidden', !canShow);
+    el.wardSelect.innerHTML = '';
+    if (!canShow) return;
+
+    const wardIds = wards.map((row) => String(row.studentId || '').trim()).filter(Boolean);
+    if (!wardIds.includes(String(state.activeWardId || '').trim())) {
+      state.activeWardId = wardIds[0] || '';
+    }
+
+    wards.forEach((row) => {
+      const option = document.createElement('option');
+      const wardId = String(row.studentId || '').trim();
+      const wardName = String(row.fullName || row.studentName || wardId || 'Ward').trim();
+      const wardMeta = row.admissionNumber ? ` • ${row.admissionNumber}` : '';
+      option.value = wardId;
+      option.textContent = `${wardName}${wardMeta}`;
+      if (wardId === state.activeWardId) option.selected = true;
+      el.wardSelect.appendChild(option);
+    });
+  }
+
+  async function hydrateWards(activeProfile) {
+    state.wards = [];
+    state.activeWardId = '';
+    if (!isWardAwareRole(activeProfile?.roleCode)) {
+      renderWardSelect();
+      emitWardChanged();
+      return;
+    }
+    const institutionId = String(activeProfile?.tenantId || '').trim();
+    if (!institutionId || !state.sessionToken) {
+      renderWardSelect();
+      emitWardChanged();
+      return;
+    }
+    const wardModule = {support:'support',lms:'lms',planning:'planning',hostel:'hostel',school_health:'school-health',visitor:'visitor',school_store:'store/distribution',fees_collections:'fees',exams_dashboard:'exams',timetable:'timetable',
+      academic_calendar:'timetable',library:'library',transport:'transport'}[state.activeNavKey];
+    const out = wardModule
+      ? await fetch(api('/'+wardModule+'/wards'), {
+        method:'POST', headers:{Authorization:'Bearer '+state.sessionToken,'Content-Type':'application/json'},
+        body:JSON.stringify({institutionId,manage:false})
+      }).then(response=>response.json()).catch(()=>null)
+      : await fetch(api('/enrollment/wards'),{
+        method:'POST',headers:{Authorization:'Bearer '+state.sessionToken,'Content-Type':'application/json'},
+        body:JSON.stringify({institutionId}),cache:'no-store'
+      }).then(response=>response.json()).catch(()=>null);
+    if (out && out.ok !== false && Array.isArray(out.wards)) {
+      state.wards = out.wards;
+    }
+    const persistedKey = `gg_active_ward_${institutionId}_${activeProfile.profileId}`;
+    let persistedWardId = '';
+    try {
+      persistedWardId = String(localStorage.getItem(persistedKey) || '').trim();
+    } catch (_err) {
+      persistedWardId = '';
+    }
+    const validIds = state.wards.map((row) => String(row.studentId || '').trim()).filter(Boolean);
+    state.activeWardId = validIds.includes(persistedWardId) ? persistedWardId : (validIds[0] || '');
+    renderWardSelect();
+    emitWardChanged();
+    if (validIds.length > 1) {
+      setMessage('Use top ward switcher to see other ward details.');
+    } else if (validIds.length === 1) {
+      setMessage('');
+    } else {
+      setMessage('No ward linked. Contact institution admin.');
+    }
+  }
+
+  function syncDemoSessionBanner() {
+    const banner = el.demoSessionBanner;
+    if (!(banner instanceof HTMLElement)) return;
+    banner.classList.toggle('hidden', !state.isDemo);
+    if (!state.isDemo) return;
+    if (el.demoBannerRole) {
+      const roleText = String(state.demoRoleName || toRoleDisplayName(state.demoRoleCode || currentRoleCode()) || 'Demo Role').trim();
+      el.demoBannerRole.textContent = roleText;
+    }
+  }
+
+  function iconSvg(path) {
+    return `<svg class="nav-ico" viewBox="0 0 24 24">${path}</svg>`;
+  }
+
+  function escapeAttr(value) {
+    return String(value || '')
+      .replace(/&/g, '&amp;')
+      .replace(/"/g, '&quot;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+  }
+
+  function hasActiveChild(item, activeNavKey) {
+    if (!Array.isArray(item?.children)) return false;
+    return item.children.some((child) => String(child.key || '') === String(activeNavKey || ''));
+  }
+
+  function readNavSections() {
+    try {
+      const parsed = JSON.parse(localStorage.getItem('gg_nav_sections') || '{}');
+      if (!parsed || typeof parsed !== 'object') return {};
+      return parsed;
+    } catch (_err) {
+      return {};
+    }
+  }
+
+  function saveNavSections() {
+    try {
+      localStorage.setItem('gg_nav_sections', JSON.stringify(state.navSections || {}));
+    } catch (_err) {
+      // ignore
+    }
+  }
+
+  function allowedNavKeysForRole(roleCode) {
+    return null;
+  }
+
+  function isItemAllowedByRole(item, allowedSet) {
+    return true;
+  }
+
+  function normalizePermissionCode(value) {
+    return String(value || '').trim().toLowerCase();
+  }
+
+  function normalizeFeatureCode(value) {
+    return String(value || '').trim().toUpperCase();
+  }
+
+  function normalizeFeatureFlags(raw) {
+    const out = {};
+    if (Array.isArray(raw)) {
+      raw.forEach((row) => {
+        if (!row || typeof row !== 'object') return;
+        const code = normalizeFeatureCode(row.featureCode || row.feature_code || row.code);
+        if (!code) return;
+        const enabled =
+          Boolean(row.effectiveEnabled) ||
+          Boolean(row.isEnabled) ||
+          Boolean(row.is_enabled) ||
+          Boolean(row.enabled) ||
+          String(row.status || '').toUpperCase() === 'ENABLED' ||
+          String(row.effectiveStatus || '').toUpperCase() === 'ENABLED';
+        out[code] = {
+          enabled,
+          effectiveEnabled: enabled
+        };
+      });
+      return out;
+    }
+    if (raw && typeof raw === 'object') {
+      Object.keys(raw).forEach((key) => {
+        const code = normalizeFeatureCode(key);
+        if (!code) return;
+        const value = raw[key];
+        if (value && typeof value === 'object') {
+          const enabled =
+            Boolean(value.effectiveEnabled) ||
+            Boolean(value.isEnabled) ||
+            Boolean(value.is_enabled) ||
+            Boolean(value.enabled) ||
+            String(value.status || '').toUpperCase() === 'ENABLED' ||
+            String(value.effectiveStatus || '').toUpperCase() === 'ENABLED';
+          out[code] = {
+            enabled,
+            effectiveEnabled: enabled
+          };
+        } else {
+          const isEnabled =
+            value === true ||
+            String(value || '').toUpperCase() === 'ENABLED' ||
+            String(value || '').toUpperCase() === 'TRUE' ||
+            String(value || '').toUpperCase() === '1';
+          out[code] = { enabled: isEnabled, effectiveEnabled: isEnabled };
+        }
+      });
+    }
+    return out;
+  }
+
+  function getCurrentPermissionSet() {
+    return new Set(state.permissionsLoaded ? state.activePermissions : []);
+  }
+
+  function isFeatureEnabled(raw) {
+    if (raw === true) return true;
+    if (raw === false || raw == null) return false;
+    if (typeof raw === 'object') {
+      if (raw.effectiveEnabled === true) return true;
+      if (raw.enabled === true) return true;
+      if (raw.value === true) return true;
+      if (String(raw.status || '').toUpperCase() === 'ENABLED') return true;
+      if (String(raw.effectiveStatus || '').toUpperCase() === 'ENABLED') return true;
+    }
+    return false;
+  }
+
+  function isItemAllowedByPermission(item) {
+    if (!item) return true;
+    if (!state.permissionsLoaded) return false;
+    if (item.key==='sync_center') return !!window.GG_CONFIG?.nativeApp && !state.isDemo &&
+      ['attendance_take','manage_homework','notifications_communication','students','academic_calendar'].some(canSync);
+    const key = item.key === 'readiness' ? 'onboarding' : String(item.key || '').trim();
+    if (!key) return true;
+    const role = currentRoleCode();
+    if (key === 'platform_health' && (!COMPANY_ROLES.has(role) || state.isDemo)) return false;
+    if (key === 'manage_circulars' && (role === 'PARENT' || role === 'STUDENT')) return false;
+    if(key==='giving'){
+      const granted=getCurrentPermissionSet();
+      if(['STUDENT','ALUMNI_USER'].includes(role)){
+        if(!granted.has('alumni.view')||(role==='STUDENT'&&state.activeNavKey!=='giving'))return false;
+      }else if(!['COMPANY_CEO','COMPANY_ASSOCIATE','CHAIRMAN_FOUNDER','SUPER_ADMIN','CAMPUS_ADMIN','PRINCIPAL','ALUMNI_COORDINATOR'].includes(role)||!granted.has('giving.manage'))return false;
+    }
+    if(key==='surveys'&&!['PARENT','STUDENT'].includes(role)&&
+      (!['COMPANY_CEO','COMPANY_ASSOCIATE','CHAIRMAN_FOUNDER','SUPER_ADMIN','PRINCIPAL','VICE_PRINCIPAL','CAMPUS_ADMIN'].includes(role)
+      ||!getCurrentPermissionSet().has(normalizePermissionCode('surveys.manage'))))return false;
+    if(['governance','accreditation'].includes(key)&&!['COMPANY_CEO','COMPANY_ASSOCIATE','CHAIRMAN_FOUNDER','SUPER_ADMIN','CAMPUS_ADMIN','PRINCIPAL','VICE_PRINCIPAL'].includes(role))return false;
+    if(key==='procurement'&&['PARENT','STUDENT','VENDOR'].includes(role))return false;
+    if(key==='fixed_assets'&&['PARENT','STUDENT','VENDOR'].includes(role))return false;
+    if(key==='facilities'&&['PARENT','STUDENT','VENDOR'].includes(role))return false;
+    if(key==='school_health'&&!['PARENT','HEALTH_ADMIN','HEALTH_OFFICER','SUPER_ADMIN'].includes(role))return false;
+    if(key==='visitor'&&['STUDENT','VENDOR'].includes(role))return false;
+    if(key==='school_store'&&role==='VENDOR'&&!getCurrentPermissionSet().has('store.fulfil'))return false;
+    if (['my_payslips','payroll_processing','salary_settings','staff_attendance','manage_library','manage_exams','marks_entry','exam_reports'].includes(key) && ['PARENT','STUDENT'].includes(role)) return false;
+    const navDebug = String(localStorage.getItem('gg_nav_debug') || '').toLowerCase() === '1';
+    const shouldDebug = navDebug && (key === 'circulars_feed' || key === 'manage_circulars' || key === 'attendance_suite');
+    const featureRule = NAV_FEATURE_RULES[key];
+    if (Array.isArray(featureRule) && featureRule.length) {
+      const featureFlags = state.activeFeatureFlags && typeof state.activeFeatureFlags === 'object'
+        ? state.activeFeatureFlags
+        : {};
+      if (featureRule.some(code => {
+        const flag = featureFlags[normalizeFeatureCode(code)];
+        return flag != null && !isFeatureEnabled(flag);
+      })) return false;
+    }
+    const rule = NAV_PERMISSION_RULES[key];
+    if (!rule) return true;
+    const current = getCurrentPermissionSet();
+    const anyOf = Array.isArray(rule.anyOf) ? rule.anyOf : [];
+    if (!anyOf.length) return true;
+    if (key === 'licenses' && !COMPANY_ROLES.has(role)) return false;
+    if (['finance_dashboard','expense_books'].includes(key)&&!['COMPANY_CEO','COMPANY_ASSOCIATE','SUPER_ADMIN','CHAIRMAN_FOUNDER'].includes(role)) return false;
+    if (key === 'payment_accounts' && ['PARENT','STUDENT'].includes(role)) return false;
+    if (key === 'onboarding') return COMPANY_ROLES.has(role) && anyOf.every(p => current.has(p));
+    const permissionOk = anyOf.some((permission) => current.has(normalizePermissionCode(permission)));
+    if (shouldDebug) {
+      console.log('[GG NAV DEBUG] permission check', {
+        key,
+        anyOf,
+        permissionOk,
+        currentPermissions: Array.from(current)
+      });
+    }
+    if (permissionOk) return true;
+    return false;
+  }
+
+  function canSync(key) {
+    if (!isItemAllowedByPermission({key})) return false;
+    const permissions=getCurrentPermissionSet();
+    return key!=='notifications_communication' || permissions.has('notifications.manage') ||
+      permissions.has('notifications.broadcast');
+  }
+
+  function findNavItemByKey(navKey) {
+    const wanted = String(navKey || '').trim();
+    if (!wanted) return null;
+    for (const group of NAV_ITEMS) {
+      const items = Array.isArray(group?.items) ? group.items : [];
+      for (const item of items) {
+        if (String(item?.key || '') === wanted) return item;
+        const children = Array.isArray(item?.children) ? item.children : [];
+        for (const child of children) {
+          if (String(child?.key || '') === wanted) return child;
+        }
+      }
+    }
+    return null;
+  }
+
+  function roleAwareNavHref(navItemOrKey, fallbackHref, roleCode) {
+    const key = typeof navItemOrKey === 'string'
+      ? String(navItemOrKey || '').trim()
+      : String((navItemOrKey && navItemOrKey.key) || '').trim();
+    const href = String(fallbackHref || (typeof navItemOrKey === 'object' && navItemOrKey ? navItemOrKey.href : '') || './dashboard.html');
+    const role = normalizeRoleCode(roleCode || currentRoleCode());
+    if (key === 'homework_parent') return './homework_parent.html';
+    if (key === 'leaves_root') return './attendance_leaves.html?mode=requester';
+    return href;
+  }
+
+  function mobileTabsForRole(roleCode) {
+    const key = normalizeRoleCode(roleCode);
+    const tabs = MOBILE_PROFILE_TABS[key] || MOBILE_PROFILE_TABS.DEFAULT;
+    const base = Array.isArray(tabs) && tabs.length ? tabs : MOBILE_PROFILE_TABS.DEFAULT;
+    const filtered = base.filter((tabKey) => {
+      if (tabKey === 'notifications') return isItemAllowedByPermission({ key: 'notifications_communication' });
+      if (tabKey === 'tasks') return isItemAllowedByPermission({ key: 'workflow_approvals' });
+      const navItem = findNavItemByKey(tabKey);
+      if (!navItem) return true;
+      return isItemAllowedByPermission(navItem);
+    });
+    return filtered.length ? filtered : ['dashboard', 'more'];
+  }
+
+  function mobileTabMeta(tabKey) {
+    const key = String(tabKey || '').trim();
+    if (key === 'tasks') {
+      return {
+        key,
+        label: 'Tasks',
+        route: './workflow_approvals.html',
+        icon: '<path d="M4 4h16v4H4zm0 6h16v10H4zm3 2v2h4v-2zm0 4v2h7v-2z"/>'
+      };
+    }
+    if (key === 'notifications') {
+      return {
+        key,
+        label: 'Notifications',
+        route: './notifications_communication.html',
+        icon: '<path d="M12 22a2.5 2.5 0 0 0 2.4-2h-4.8A2.5 2.5 0 0 0 12 22zm7-6V11a7 7 0 1 0-14 0v5L3 18v1h18v-1z"/>'
+      };
+    }
+    if (key === 'guru') {
+      return {
+        key,
+        label: 'Guru',
+        route: '#guru-panel',
+        icon: '<path d="M12 3c4.97 0 9 3.36 9 7.5S16.97 18 12 18c-.94 0-1.85-.12-2.7-.34L4 21l1.5-4.2C4 15.5 3 13.7 3 10.5 3 6.36 7.03 3 12 3z"/>'
+      };
+    }
+    if (key === 'more') {
+      return {
+        key,
+        label: 'More',
+        route: '#more',
+        icon: '<path d="M4 6h16v2H4zm0 5h16v2H4zm0 5h16v2H4z"/>'
+      };
+    }
+    const navItem = findNavItemByKey(key);
+    if (navItem) {
+      const route = roleAwareNavHref(navItem, String(navItem.href || './dashboard.html'), currentRoleCode());
+      return {
+        key,
+        label: String(navItem.label || 'Open'),
+        route,
+        icon: String(navItem.icon || '<path d="M4 11.5 12 5l8 6.5V20a1 1 0 0 1-1 1h-4.8v-5.3a2.2 2.2 0 0 0-4.4 0V21H5a1 1 0 0 1-1-1z"/>')
+      };
+    }
+    return {
+      key,
+      label: 'Home',
+      route: './dashboard.html',
+      icon: '<path d="M4 11.5 12 5l8 6.5V20a1 1 0 0 1-1 1h-4.8v-5.3a2.2 2.2 0 0 0-4.4 0V21H5a1 1 0 0 1-1-1z"/>'
+    };
+  }
+
+  function topTabs(key) {
+    if (!['dashboard','personal_settings','notifications_communication'].includes(key)) return '';
+    return `
+      <section class="dashboard-top-tabs-shell" aria-label="Dashboard navigation">
+        <div class="dashboard-tabbar dashboard-tabbar-browser" role="tablist" aria-label="Dashboard tabs">
+          <button id="dashboardTabBtn" class="dashboard-tab-btn active" type="button" role="tab" aria-selected="true">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11.5 12 5l8 6.5V20a1 1 0 0 1-1 1h-4.8v-5.3a2.2 2.2 0 0 0-4.4 0V21H5a1 1 0 0 1-1-1z"/></svg>
+            <span>Dashboard</span>
+          </button>
+          <button id="tasksTabBtn" class="dashboard-tab-btn" type="button" role="tab" aria-selected="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v2h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h3zm0 4H4v12h16V7h-3v2H7zm2 4h6v2H9zm0 4h6v2H9z"/></svg>
+            <span>Tasks</span>
+          </button>
+          <button id="notificationsTabBtn" class="dashboard-tab-btn" type="button" role="tab" aria-selected="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22a2.5 2.5 0 0 0 2.4-2h-4.8A2.5 2.5 0 0 0 12 22zm7-6V11a7 7 0 1 0-14 0v5L3 18v1h18v-1z"/></svg>
+            <span>Notifications</span>
+          </button>
+          <button id="profileTabBtn" class="dashboard-tab-btn" type="button" role="tab" aria-selected="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12a5 5 0 1 0-5-5 5 5 0 0 0 5 5zm0 2c-4.3 0-8 2.1-8 4.5V21h16v-2.5c0-2.4-3.7-4.5-8-4.5z"/></svg>
+            <span>Profile</span>
+          </button>
+          <button id="guruTabBtn" class="dashboard-tab-btn" type="button" role="tab" aria-selected="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3C7 3 3 6.8 3 11.4c0 2.6 1.3 4.9 3.4 6.5V22l3.6-2c.6.1 1.3.2 2 .2 5 0 9-3.8 9-8.6S17 3 12 3zm-3.2 9.1a1.2 1.2 0 1 1 0-2.4 1.2 1.2 0 0 1 0 2.4zm3.2 0a1.2 1.2 0 1 1 0-2.4 1.2 1.2 0 0 1 0 2.4zm3.2 0a1.2 1.2 0 1 1 0-2.4 1.2 1.2 0 0 1 0 2.4z"/></svg>
+            <span>GURU</span>
+          </button>
+        </div>
+      </section>
+    `;
+  }
+
+  function selectTopTab(mode) {
+    const bar=document.querySelector('.dashboard-top-tabs-shell .dashboard-tabbar');
+    if (!bar) return;
+    for (const tab of bar.querySelectorAll('.dashboard-tab-btn')) {
+      const selected=tab.id===mode+'TabBtn';
+      tab.classList.toggle('active',selected);
+      tab.setAttribute('aria-selected',String(selected));
+      if (selected && bar.clientWidth) bar.scrollLeft=tab.offsetLeft-bar.offsetLeft-(bar.clientWidth-tab.offsetWidth)/2;
+    }
+  }
+
+  function setupTopTabs(key) {
+    const bar=document.querySelector('.dashboard-top-tabs-shell');
+    if (!bar) return;
+    document.body.classList.add('dashboard-with-top-tabs');
+    const dashboard=document.getElementById('dashboardTabBtn');
+    const tasks=document.getElementById('tasksTabBtn');
+    const notifications=document.getElementById('notificationsTabBtn');
+    const profile=document.getElementById('profileTabBtn');
+    if (key!=='dashboard') {
+      dashboard.onclick=()=>location.assign('./dashboard.html');
+      tasks.onclick=()=>location.assign('./dashboard.html#tasks');
+    }
+    notifications.onclick=()=>{
+      if (key!=='notifications_communication') location.assign('./notifications_communication.html');
+    };
+    profile.onclick=()=>{
+      if (key!=='personal_settings') location.assign('./personal_settings.html');
+    };
+    document.getElementById('guruTabBtn').onclick=()=>document.getElementById('botLauncher')?.click();
+  }
+
+  function refreshTopTabs(key) {
+    const bar=document.querySelector('.dashboard-top-tabs-shell');
+    if (!bar) return;
+    const dashboardAllowed=isItemAllowedByPermission({key:'dashboard'});
+    document.getElementById('dashboardTabBtn').hidden=!dashboardAllowed;
+    document.getElementById('tasksTabBtn').hidden=!dashboardAllowed;
+    document.getElementById('notificationsTabBtn').hidden=!isItemAllowedByPermission({key:'notifications_communication'});
+    selectTopTab(key==='personal_settings'?'profile':key==='notifications_communication'?'notifications':
+      location.hash==='#tasks'?'tasks':'dashboard');
+  }
+
+  function renderMobileBottomNav(activeNavKey) {
+    const role = currentRoleCode();
+    const tabs = mobileTabsForRole(role);
+    const activeKey = String(activeNavKey || state.activeNavKey || '').trim();
+    const html = tabs.map((tabKey) => {
+      const meta = mobileTabMeta(tabKey);
+      const isMore = meta.key === 'more';
+      const isGuru = meta.key === 'guru';
+      const isActive = !isMore && (meta.key === activeKey || meta.route === window.location.pathname.split('/').pop());
+      const cls = ['mobile-bottom-btn'];
+      if (isActive) cls.push('active');
+      const attr = isMore
+        ? ' data-mobile-action="more"'
+        : isGuru
+          ? ' data-mobile-action="guru"'
+          : ` data-mobile-route="${escapeAttr(meta.route)}"`;
+      const labelAttr = escapeAttr(meta.label);
+      return `<button type="button" class="${cls.join(' ')}" title="${labelAttr}" aria-label="${labelAttr}"${attr}>${iconSvg(meta.icon)}<span>${meta.label}</span></button>`;
+    }).join('');
+    return `<div id="mobileBottomNav" class="mobile-bottom-nav-shell"><nav class="mobile-bottom-nav" aria-label="Mobile quick navigation">${html}</nav></div>`;
+  }
+
+  function renderNav(activeNavKey, roleCode) {
+    const mergedGroups = [];
+    const mergedIndex = new Map();
+    const mergedSeen = new Map();
+    NAV_ITEMS.forEach((group) => {
+      const heading = GROUP_TITLE_MAP[group.group] || group.group;
+      if (!mergedIndex.has(heading)) {
+        mergedIndex.set(heading, mergedGroups.length);
+        mergedGroups.push({ heading, items: [] });
+        mergedSeen.set(heading, new Set());
+      }
+      const idx = mergedIndex.get(heading);
+      const seen = mergedSeen.get(heading);
+      const sourceItems = Array.isArray(group.items) ? group.items : [];
+      sourceItems.forEach((item) => {
+        const itemKey = String(item?.key || '').trim();
+        if (!itemKey || seen.has(itemKey)) return;
+        if (Array.isArray(item.children) && item.children.length) {
+          const children = item.children.filter((child) => isItemAllowedByPermission(child));
+          if (!children.length) return;
+          if (!isItemAllowedByPermission(item)) return;
+          mergedGroups[idx].items.push({ ...item, children });
+          seen.add(itemKey);
+          return;
+        }
+        if (isItemAllowedByPermission(item)) {
+          mergedGroups[idx].items.push(item);
+          seen.add(itemKey);
+        }
+      });
+    });
+
+    const rankByOrder = (key, orderList) => {
+      const idx = orderList.indexOf(key);
+      return idx === -1 ? Number.MAX_SAFE_INTEGER : idx;
+    };
+    const sortByOrder = (items, orderList) => {
+      return [...items].sort((a, b) => {
+        const ar = rankByOrder(String(a && a.key || ''), orderList);
+        const br = rankByOrder(String(b && b.key || ''), orderList);
+        if (ar !== br) return ar - br;
+        return 0;
+      });
+    };
+
+    mergedGroups.forEach((group) => {
+      const orderList = GROUP_ITEM_ORDER[group.heading] || [];
+      if (orderList.length) group.items = sortByOrder(group.items, orderList);
+      group.items = group.items.map((item) => {
+        if (!Array.isArray(item.children) || !item.children.length) return item;
+        const childOrder = CHILD_ITEM_ORDER[String(item.key || '')] || [];
+        if (!childOrder.length) return item;
+        return { ...item, children: sortByOrder(item.children, childOrder) };
+      });
+    });
+
+    const groupRank = (heading) => {
+      const idx = GROUP_ORDER.indexOf(heading);
+      return idx === -1 ? Number.MAX_SAFE_INTEGER : idx;
+    };
+    mergedGroups.sort((a, b) => groupRank(a.heading) - groupRank(b.heading));
+
+    const ROOT_NAV_KEYS = new Set(['dashboard', 'homework_parent', 'circulars_feed', 'notice_board', 'attendance_parent', 'leaves_root', 'exams_dashboard', 'timetable', 'academic_calendar']);
+    const rootItems = [];
+    ROOT_NAV_KEYS.add('executive');
+    ROOT_NAV_KEYS.add('governance');
+    ROOT_NAV_KEYS.add('accreditation');
+    ROOT_NAV_KEYS.add('surveys');
+    ROOT_NAV_KEYS.add('alumni');
+    ROOT_NAV_KEYS.add('giving');
+    ROOT_NAV_KEYS.add('support');
+    ROOT_NAV_KEYS.add('library');
+    if (['PARENT','STUDENT','DRIVER','ATTENDANT'].includes(roleCode)) ROOT_NAV_KEYS.add('transport');
+    if (roleCode === 'PARENT') ROOT_NAV_KEYS.add('admissions');
+    ROOT_NAV_KEYS.add('my_payslips');
+    if (['PARENT','STUDENT'].includes(roleCode)) ROOT_NAV_KEYS.add('fees_collections');
+    if (['PARENT','STUDENT'].includes(roleCode)) ROOT_NAV_KEYS.add('school_store');
+    if(['PARENT','STUDENT','TEACHER'].includes(roleCode))ROOT_NAV_KEYS.add('lms');
+    if(['PARENT','STUDENT','TEACHER'].includes(roleCode))ROOT_NAV_KEYS.add('planning');
+    if(['PARENT','STUDENT','HOSTEL_WARDEN'].includes(roleCode))ROOT_NAV_KEYS.add('hostel');
+    if(roleCode==='PARENT')ROOT_NAV_KEYS.add('school_health');
+    if(roleCode==='PARENT')ROOT_NAV_KEYS.add('visitor');
+    mergedGroups.forEach((group) => {
+      if (!Array.isArray(group.items)) return;
+      group.items = group.items.filter((item) => {
+        if (Array.isArray(item.children) && item.children.length) return true;
+        const key = String(item && item.key || '');
+        if (!ROOT_NAV_KEYS.has(key)) return true;
+        rootItems.push(item);
+        return false;
+      });
+    });
+
+    if (isItemAllowedByPermission({key:'sync_center'})) rootItems.push({
+      key:'sync_center',href:'./sync_center.html',label:'Sync Center',
+      icon:'<path d="M20 4v6h-6l2.4-2.4A6 6 0 0 0 6 11H4a8 8 0 0 1 13.8-4.8L20 4ZM4 20v-6h6l-2.4 2.4A6 6 0 0 0 18 13h2a8 8 0 0 1-13.8 4.8L4 20Z"/>'
+    });
+    const rootLinks = rootItems.map((item) => {
+      const classes = ['dash-nav-btn'];
+      if (item.roleClass) classes.push(item.roleClass);
+      if (item.key === activeNavKey) classes.push('active');
+      const idAttr = item.id ? ` id="${item.id}"` : '';
+      const itemLabelAttr = escapeAttr(item.label);
+      const itemHref = roleAwareNavHref(item, item.href, roleCode);
+      return `<a${idAttr} href="${itemHref}" class="${classes.join(' ')}" title="${itemLabelAttr}" aria-label="${itemLabelAttr}">${iconSvg(item.icon)}<span class="nav-label">${item.label}</span></a>`;
+    }).join('');
+
+    const groupedLinks = mergedGroups.map((group) => {
+      if (!Array.isArray(group.items) || !group.items.length) return '';
+      const links = group.items.map((item) => {
+        if (Array.isArray(item.children) && item.children.length) {
+          const parentKey = String(item.key || '');
+          const parentActive = hasActiveChild(item, activeNavKey);
+          const persisted = Object.prototype.hasOwnProperty.call(state.navSections, parentKey)
+            ? Boolean(state.navSections[parentKey])
+            : null;
+          const isOpen = persisted === null ? parentActive : persisted === true;
+          const parentClasses = ['nav-parent'];
+          if (isOpen) parentClasses.push('open');
+          if (item.roleClass) parentClasses.push(item.roleClass);
+
+          const childLinks = item.children.map((child) => {
+            const classes = ['dash-nav-btn', 'dash-sub-nav-btn'];
+            if (child.roleClass) classes.push(child.roleClass);
+            if (child.key === activeNavKey) classes.push('active');
+            const idAttr = child.id ? ` id="${child.id}"` : '';
+            const labelAttr = escapeAttr(child.label);
+            const childIcon = child.icon
+              ? `<span class="sub-ico">${iconSvg(child.icon)}</span>`
+              : '<span class="sub-dot" aria-hidden="true"></span>';
+            const childHref = roleAwareNavHref(child, child.href, roleCode);
+            return `<a${idAttr} href="${childHref}" class="${classes.join(' ')}" title="${labelAttr}" aria-label="${labelAttr}" data-parent-key="${parentKey}">${childIcon}<span class="nav-label">${child.label}</span></a>`;
+          }).join('');
+
+          const itemLabelAttr = escapeAttr(item.label);
+          return `
+            <div class="${parentClasses.join(' ')}" data-nav-parent="${parentKey}">
+              <button type="button" class="dash-nav-btn dash-nav-parent-btn ${parentActive ? 'active' : ''}" title="${itemLabelAttr}" aria-label="${itemLabelAttr}" aria-expanded="${isOpen ? 'true' : 'false'}">
+                ${iconSvg(item.icon)}
+                <span class="nav-label">${item.label}</span>
+                <span class="nav-caret">⌄</span>
+              </button>
+              <div class="dash-sub-nav">${childLinks}</div>
+            </div>
+          `;
+        }
+
+        const classes = ['dash-nav-btn'];
+        if (item.roleClass) classes.push(item.roleClass);
+        if (item.key === activeNavKey) classes.push('active');
+        const idAttr = item.id ? ` id="${item.id}"` : '';
+        const itemLabelAttr = escapeAttr(item.label);
+        const itemHref = roleAwareNavHref(item, item.href, roleCode);
+        return `<a${idAttr} href="${itemHref}" class="${classes.join(' ')}" title="${itemLabelAttr}" aria-label="${itemLabelAttr}">${iconSvg(item.icon)}<span class="nav-label">${item.label}</span></a>`;
+      }).join('');
+      const heading = group.heading;
+      const headingIcon = GROUP_ICON_MAP[heading] || GROUP_ICON_MAP.Operations;
+      const groupKey = `group::${heading}`;
+      const groupActive = Array.isArray(group.items)
+        && group.items.some((item) => {
+          if (String(item.key || '') === String(activeNavKey || '')) return true;
+          return hasActiveChild(item, activeNavKey);
+        });
+      const persisted = Object.prototype.hasOwnProperty.call(state.navSections, groupKey)
+        ? Boolean(state.navSections[groupKey])
+        : null;
+      let isOpen = persisted === null ? true : persisted === true;
+      if (heading === 'Operations') isOpen = true;
+      const headingAttr = escapeAttr(heading);
+      if (!links) return '';
+      return `
+        <div class="nav-parent nav-group-parent ${isOpen ? 'open' : ''}" data-nav-parent="${groupKey}">
+          <button type="button" class="dash-nav-btn dash-nav-parent-btn nav-group-btn" title="${headingAttr}" aria-label="${headingAttr}" aria-expanded="${isOpen ? 'true' : 'false'}">
+            ${iconSvg(headingIcon)}
+            <span class="nav-label">${heading}</span>
+            <span class="nav-caret">⌄</span>
+          </button>
+          <div class="dash-sub-nav">${links}</div>
+        </div>
+      `;
+    }).filter(Boolean).join('');
+
+    return `${rootLinks}${groupedLinks}`;
+  }
+
+  function setNavParentOpen(parent, isOpen) {
+    if (!(parent instanceof HTMLElement)) return;
+    const next = Boolean(isOpen);
+    parent.classList.toggle('open', next);
+    const btn = parent.querySelector(':scope > .dash-nav-parent-btn');
+    if (btn instanceof HTMLElement) btn.setAttribute('aria-expanded', next ? 'true' : 'false');
+  }
+
+  const templates = {
+    placeholderCard(title, desc) {
+      return `<article class="dash-card"><div class="dash-card-head"><h3>${title}</h3></div><p class="msg">${desc}</p></article>`;
+    },
+    policyCard(opts) {
+      return `
+        <article class="dash-card">
+          <div class="dash-card-head"><h3>${opts.heading}</h3><button id="${opts.refreshId}" type="button" class="pill">Refresh</button></div>
+          <p id="${opts.statusId}" class="msg"></p>
+          <div id="${opts.paneId}" class="notification-list"></div>
+        </article>
+      `;
+    },
+    personalPreferencesCard() {
+      return `
+        <article class="dash-card">
+          <div class="dash-card-head"><h3>My Notification Preferences</h3><div><button id="personalPrefsRefreshBtn" type="button" class="pill">Refresh</button><button id="personalPrefsSaveBtn" type="button" class="pill">Save</button></div></div>
+          <p id="personalStatus" class="msg"></p>
+          <div id="personalPreferencesPane" class="notification-list"></div>
+        </article>
+      `;
+    },
+    changePasswordCard() {
+      return `
+        <article class="dash-card">
+          <div class="dash-card-head"><h3>Change Password</h3></div>
+          <form id="personalPasswordForm" class="password-form">
+            <label>Current Password<input id="personalCurrentPasswordInput" type="password" autocomplete="current-password" /></label>
+            <label>New Password<input id="personalNewPasswordInput" type="password" autocomplete="new-password" /></label>
+            <label>Confirm New Password<input id="personalConfirmPasswordInput" type="password" autocomplete="new-password" /></label>
+            <button type="submit">Change Password</button>
+          </form>
+        </article>
+      `;
+    },
+    adminTableCard(opts) {
+      const hasAdd = Boolean(opts && opts.addBtnId && opts.addBtnLabel);
+      const addBtnHtml = hasAdd
+        ? `<button id="${opts.addBtnId}" type="button" class="pill cta-create-inst"><span class="cta-create-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M11 5h2v14h-2zM5 11h14v2H5z"/></svg></span><span>${opts.addBtnLabel}</span><span class="cta-create-sheen" aria-hidden="true"></span></button>`
+        : '';
+      const topActionsHtml = addBtnHtml ? `<div class="dash-card-head table-actions-head">${addBtnHtml}</div>` : '';
+      return `
+        <article class="dash-card">
+          ${topActionsHtml}
+          <div class="admin-filters">${opts.filtersHtml}</div>
+          <p id="${opts.pageMetaId}" class="msg"></p>
+          <div class="table-wrap"><table class="entity-table"><thead>${opts.tableHeadHtml}</thead><tbody id="${opts.tableBodyId}"></tbody></table></div>
+          <p id="${opts.statusId}" class="msg"></p>
+        </article>
+      `;
+    },
+    adminModal(opts) {
+      const actionsHtml = opts.actionsHtml || `<button id="${opts.saveBtnId}" type="button" class="pill">Save</button><button id="${opts.closeBtnId}" type="button" class="pill">Close</button>`;
+      return `
+        <div id="${opts.id}" class="admin-modal hidden">
+          <section class="admin-modal-card dash-card">
+            <div class="dash-card-head"><h3 id="${opts.titleId}">${opts.title}</h3></div>
+            <div class="admin-modal-body">${opts.bodyHtml}</div>
+            <div class="admin-actions">${actionsHtml}</div>
+          </section>
+        </div>
+      `;
+    }
+  };
+
+  function mountPage(options) {
+    const title = String(options?.title || 'Dashboard');
+    const safeTitle = title
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+    const activeNav = String(options?.activeNav || 'dashboard');
+    const contentHtml = String(options?.contentHtml || '');
+    const includeContextPanel = false;
+    state.activeNavKey = activeNav;
+    state.navSections = readNavSections();
+
+    document.body.className = 'dashboard-page';
+    document.body.innerHTML = `
+      <main class="dash-shell">
+        <aside class="dash-sidebar" id="mainSidebar" aria-label="Main navigation">
+          <div class="dash-brand-meta"><div class="dash-logo"><img id="sidebarLogoImg" src="./assets/brand/logo-mark-64.png" alt="Organization logo" /></div><p id="sidebarBrandName" class="dash-brand-name">Gurukul Genius</p></div>
+          <button id="navToggleBtn" class="nav-toggle-btn" type="button" aria-pressed="false" title="Pin sidebar" aria-label="Toggle sidebar"></button>
+          <nav class="dash-nav">${renderNav(activeNav, currentRoleCode())}</nav>
+        </aside>
+
+        <div class="dash-top-strip">
+          <div class="dash-top-left">
+            <button id="mobileMenuBtn" type="button" class="icon-action mobile-only" title="Menu"><svg viewBox="0 0 24 24"><path d="M4 7h16v2H4zm0 5h16v2H4zm0 5h16v2H4z"/></svg><span>Menu</span></button>
+          </div>
+          <div class="dash-top-actions" role="toolbar" aria-label="Page actions">
+            <select id="profileSelect" class="profile-combo hidden" aria-label="Switch role or kid profile"></select>
+            <button id="inboxBell" hidden type="button" class="icon-action" title="Notifications" aria-label="Notifications">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a2 2 0 0 0-2 2v.3A7 7 0 0 0 5 11v4l-2 2v1h18v-1l-2-2v-4a7 7 0 0 0-5-6.7V4a2 2 0 0 0-2-2M9 20a3 3 0 0 0 6 0z"/></svg>
+              <b hidden aria-hidden="true"></b>
+            </button>
+            <button id="refreshContextBtn" type="button" class="icon-action" title="Refresh"><svg viewBox="0 0 24 24"><path d="M12 5a7 7 0 1 1-6.4 9.8h2.2A5 5 0 1 0 12 7h-1.7l2.7-2.7L15.7 7z"/></svg><span>Refresh</span></button>
+            ${ENABLE_UI_MODE_TOGGLE ? '<button id="uiModeToggleBtn" type="button" class="icon-action" title="Style mode"><svg viewBox="0 0 24 24"><path d="M12 3 4 7v5c0 5.2 3.4 9.9 8 11 4.6-1.1 8-5.8 8-11V7zm0 2.2L18 8v4c0 3.8-2.2 7.3-6 8.7-3.8-1.4-6-4.9-6-8.7V8z"/></svg><span>Wow</span></button>' : ''}
+            <button id="themeToggleBtn" type="button" class="icon-action" title="Theme"><svg viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a1 1 0 0 1 .9 1.5 7 7 0 0 0 7.4 10.1 1 1 0 0 1 1.5.8z"/></svg><span>Dark</span></button>
+            <select id="wardSelect" class="profile-combo ward-combo hidden" aria-label="Switch ward"></select>
+            <button id="logoutBtn" type="button" class="icon-action" title="Logout"><svg viewBox="0 0 24 24"><path d="M10 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5v-2H5V6h5zm6.6 3.4L15.2 8.8 17.4 11H8v2h9.4l-2.2 2.2 1.4 1.4L21.2 12z"/></svg><span>Logout</span></button>
+            <button id="userAvatarBtn" class="user-avatar" type="button" aria-label="User profile"><img src="./assets/brand/logo-mark-64.png" alt="User profile" /></button>
+          </div>
+        </div>
+
+        <section class="dash-main">
+          <aside id="inboxAlert" hidden>
+            <strong role="status"></strong><a href="./notifications_communication.html#inboxCard">View inbox</a>
+            <button type="button" class="pill">Dismiss</button>
+          </aside>
+          <div id="demoSessionBanner" class="demo-session-banner hidden">
+            <div class="demo-session-meta">
+              <strong>Demo Mode</strong>
+              <span id="demoBannerRole">-</span>
+              <span>Changes are not saved permanently.</span>
+            </div>
+            <div class="demo-session-actions">
+              <button id="demoSwitchRoleBtn" type="button" class="pill">Switch Role</button>
+              <button id="demoResetBtn" type="button" class="pill">Reset Demo</button>
+              <button id="demoExitBtn" type="button" class="pill">Exit Demo</button>
+            </div>
+          </div>
+          <div class="dash-topbar"><h1 class="dash-top-title">${safeTitle}</h1></div>
+          <p id="pageAccessStatus" role="status">Checking access...</p>
+          <section class="dash-grid" style="grid-template-columns:1fr;display:none;">
+            ${topTabs(activeNav)}
+            ${contentHtml}
+            ${includeContextPanel ? '<section id="contextPanel" class="dash-card context-panel"><div class="dash-card-head"><h3>Active Context</h3><span class="pill">Live</span></div><div id="activeContextCard" class="context-card"></div></section>' : '<div id="activeContextCard" class="hidden"></div>'}
+            <p id="message" class="msg"></p>
+          </section>
+        </section>
+      </main>
+      <div class="powered-footer">Engineered by <a href="${(window.GG_CONFIG && window.GG_CONFIG.BRAND_PRODUCT_URL) || '#'}" target="_blank" rel="noopener noreferrer">Gurukul Genius</a> • <a href="${(window.GG_CONFIG && window.GG_CONFIG.BRAND_COMPANY_URL) || '#'}" target="_blank" rel="noopener noreferrer">EverVictus</a></div>
+      ${renderMobileBottomNav(activeNav)}
+      <div id="botNudge" class="bot-nudge hidden" role="status" aria-live="polite">
+        <span>Need help? Try</span>
+        <button id="botNudgeTryBtn" type="button">Guru</button>
+        <span>Assistant</span>
+        <button id="botNudgeCloseBtn" type="button" aria-label="Dismiss">×</button>
+      </div>
+      <button id="botLauncher" class="bot-launcher" type="button" aria-label="Open Guru Bot">
+        <img src="./assets/brand/guru-bot-icon.svg" alt="Guru Bot" />
+      </button>
+      <section id="botPanel" class="bot-panel hidden" aria-live="polite">
+        <header>
+          <strong>Guru Bot</strong>
+          <button id="botCloseBtn" type="button" aria-label="Close bot">×</button>
+        </header>
+        <div id="botMessages" class="bot-messages"></div>
+        <form id="botForm" class="bot-form">
+          <input id="botInput" type="text" placeholder="Ask about attendance, fees, transport..." autocomplete="off" />
+          <button type="submit">Send</button>
+        </form>
+      </section>
+      <div id="appErrorOverlay" class="gg-error-overlay hidden" aria-hidden="true">
+        <section class="gg-error-card" role="alertdialog" aria-modal="true" aria-labelledby="appErrorTitle" aria-describedby="appErrorText">
+          <header class="gg-error-head">
+            <div>
+              <p class="gg-error-eyebrow">Action Needed</p>
+              <h3 id="appErrorTitle">Something went wrong</h3>
+            </div>
+            <button id="appErrorCloseBtn" type="button" class="icon-action" aria-label="Close error dialog">×</button>
+          </header>
+          <p id="appErrorText" class="gg-error-text">Please try again.</p>
+          <div class="gg-error-actions">
+            <button id="appErrorOkBtn" type="button" class="pill active">OK</button>
+          </div>
+        </section>
+      </div>
+      <div id="navBackdrop" class="nav-backdrop hidden"></div>
+      <div id="waitOverlay" class="wait-overlay hidden" aria-live="polite" aria-busy="true"><div class="wait-card"><div class="orbit"><span></span><span></span><span></span></div><h3 id="waitTitle">Please wait</h3><p id="waitText">Processing your request...</p></div></div>
+    `;
+
+    collectElements();
+    const strip = document.querySelector('.dash-top-strip');
+    setupTopTabs(activeNav);
+    const syncHeader = () => {
+      el.dashShell.style.setProperty('--header-height', strip.offsetHeight + 'px');
+    };
+    syncHeader();
+    if (window.ResizeObserver) new ResizeObserver(syncHeader).observe(strip);
+    el.mobileMenuBtn.setAttribute('aria-controls', 'mainSidebar');
+    el.mobileMenuBtn.setAttribute('aria-expanded', 'false');
+    bindErrorDialog();
+    applyPageTitleInFirstCard(title, activeNav);
+  }
+
+  function applyPageTitleInFirstCard(title, activeNav) {
+    if (String(activeNav || '') === 'dashboard') return;
+    const safeTitle = String(title || '').trim();
+    if (!safeTitle) return;
+    const grid = document.querySelector('.dash-main .dash-grid');
+    if (!(grid instanceof HTMLElement)) return;
+    const firstCard = grid.querySelector(':scope > .dash-card');
+    if (!(firstCard instanceof HTMLElement)) return;
+
+    let head = firstCard.querySelector(':scope > .dash-card-head');
+    if (!(head instanceof HTMLElement)) {
+      head = document.createElement('div');
+      head.className = 'dash-card-head';
+      firstCard.insertBefore(head, firstCard.firstChild);
+    }
+    head.classList.add('page-title-actions-head');
+
+    let titleNode = head.querySelector(':scope > h3');
+    if (!(titleNode instanceof HTMLElement)) {
+      titleNode = document.createElement('h3');
+      head.insertBefore(titleNode, head.firstChild);
+    }
+    titleNode.textContent = safeTitle;
+  }
+
+  function setMessage(msg, isError) {
+    if (!el.message) return;
+    el.message.textContent = String(msg || '');
+    el.message.style.color = isError ? '#b42318' : '#0f2f93';
+  }
+
+  function closeErrorDialog() {
+    if (!(el.appErrorOverlay instanceof HTMLElement)) return;
+    el.appErrorOverlay.classList.add('hidden');
+    el.appErrorOverlay.setAttribute('aria-hidden', 'true');
+  }
+
+  function showErrorDialog(message, options) {
+    const text = String(message || '').trim() || 'Something went wrong.';
+    const title = String(options?.title || 'Something went wrong').trim() || 'Something went wrong';
+    setMessage(text, true);
+    if (!(el.appErrorOverlay instanceof HTMLElement) || !(el.appErrorTitle instanceof HTMLElement) || !(el.appErrorText instanceof HTMLElement)) return;
+    el.appErrorTitle.textContent = title;
+    el.appErrorText.textContent = text;
+    el.appErrorOverlay.classList.remove('hidden');
+    el.appErrorOverlay.setAttribute('aria-hidden', 'false');
+    if (el.appErrorOkBtn instanceof HTMLElement) el.appErrorOkBtn.focus();
+  }
+
+  function bindErrorDialog() {
+    if (el.appErrorCloseBtn instanceof HTMLElement) {
+      el.appErrorCloseBtn.onclick = closeErrorDialog;
+    }
+    if (el.appErrorOkBtn instanceof HTMLElement) {
+      el.appErrorOkBtn.onclick = closeErrorDialog;
+    }
+    if (el.appErrorOverlay instanceof HTMLElement) {
+      el.appErrorOverlay.onclick = (event) => {
+        if (event.target === el.appErrorOverlay) closeErrorDialog();
+      };
+    }
+  }
+
+  function applyReadOnlyState(element, isReadOnly, reason) {
+    if (!element) return;
+    const readOnly = Boolean(isReadOnly);
+    const message = String(reason || 'View-only access. You cannot modify this.');
+    if ('disabled' in element) element.disabled = readOnly;
+    element.classList.toggle('readonly-dither', readOnly);
+    element.setAttribute('aria-disabled', readOnly ? 'true' : 'false');
+    if (readOnly) element.setAttribute('title', message);
+  }
+
+  function denyIfReadOnly(isReadOnly, onDeny, reason) {
+    if (!isReadOnly) return false;
+    if (typeof onDeny === 'function') onDeny(String(reason || 'View-only access. You cannot modify this.'));
+    return true;
+  }
+
+  function clearFieldErrors(root) {
+    if (!root || !(root instanceof HTMLElement)) return;
+    root.querySelectorAll('.field-error').forEach((node) => node.remove());
+    root.querySelectorAll('.input-error').forEach((node) => node.classList.remove('input-error'));
+  }
+
+  function applyFieldErrors(root, errors) {
+    if (!root || !(root instanceof HTMLElement)) return false;
+    clearFieldErrors(root);
+    const rows = Array.isArray(errors) ? errors : [];
+    let applied = false;
+    const normalizeKey = (value) => String(value || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    rows.forEach((row) => {
+      const field = String(row?.field || '').trim();
+      const message = String(row?.message || '').trim();
+      if (!field || !message) return;
+      const escaped = CSS.escape(field);
+      let input = root.querySelector(`[id="${escaped}"], [name="${escaped}"]`);
+      if (!(input instanceof HTMLElement)) {
+        const key = normalizeKey(field);
+        const all = Array.from(root.querySelectorAll('input, select, textarea'));
+        const match = all.find((node) => {
+          const idKey = normalizeKey(node.getAttribute('id'));
+          const nameKey = normalizeKey(node.getAttribute('name'));
+          return (idKey && (idKey === key || idKey.endsWith(key) || idKey.includes(key)))
+            || (nameKey && (nameKey === key || nameKey.endsWith(key) || nameKey.includes(key)));
+        });
+        if (match instanceof HTMLElement) input = match;
+      }
+      if (!(input instanceof HTMLElement)) return;
+      input.classList.add('input-error');
+      const msg = document.createElement('div');
+      msg.className = 'field-error';
+      msg.textContent = message;
+      const parent = input.closest('label') || input.parentElement;
+      if (parent) parent.appendChild(msg);
+      applied = true;
+    });
+    return applied;
+  }
+
+  function setBusy(isBusy, title, text) {
+    if (!el.waitOverlay || !el.waitTitle || !el.waitText) return;
+    el.waitTitle.textContent = title || 'Please wait';
+    el.waitText.textContent = text || 'Processing your request...';
+    el.waitOverlay.classList.toggle('hidden', !isBusy);
+  }
+
+  function goToLogin(reason) {
+    clearLocalSnapshots();
+    const r = encodeURIComponent(reason || 'unauthorized');
+    window.location.href = `./index.html?reason=${r}`;
+  }
+
+  function goToFirstLoginPasswordChange() {
+    window.location.href = './first_login_password_change.html';
+  }
+
+  function setTheme(nextTheme) {
+    state.theme = nextTheme === 'dark' ? 'dark' : 'light';
+    document.body.setAttribute('data-theme', state.theme);
+    const nextLabel = state.theme === 'dark' ? 'Light' : 'Dark';
+    if (el.themeToggleBtn) {
+      const label = el.themeToggleBtn.querySelector('span');
+      if (label) label.textContent = nextLabel;
+      el.themeToggleBtn.title = `Switch to ${nextLabel.toLowerCase()} mode`;
+    }
+    try {
+      localStorage.setItem('gg_theme_mode', state.theme);
+    } catch (_err) {
+      // ignore
+    }
+  }
+
+  function setUiMode(nextMode) {
+    state.uiMode = nextMode === 'neo' ? 'neo' : 'accessible';
+    document.body.setAttribute('data-ui-mode', state.uiMode);
+    if (el.uiModeToggleBtn) {
+      const nextLabel = state.uiMode === 'neo' ? 'Classic' : 'Wow';
+      const label = el.uiModeToggleBtn.querySelector('span');
+      if (label) label.textContent = nextLabel;
+      el.uiModeToggleBtn.title = state.uiMode === 'neo'
+        ? 'Switch to Classic style'
+        : 'Switch to Wow style';
+    }
+    try {
+      localStorage.setItem('gg_ui_mode', state.uiMode);
+    } catch (_err) {
+      // ignore
+    }
+  }
+
+  function readUiModePreference() {
+    try {
+      const stored = String(localStorage.getItem('gg_ui_mode') || '').toLowerCase();
+      if (stored === 'neo' || stored === 'accessible') return stored;
+    } catch (_err) {
+      // ignore
+    }
+    return 'accessible';
+  }
+
+  function readThemePreference() {
+    try {
+      const stored = String(localStorage.getItem('gg_theme_mode') || '').toLowerCase();
+      if (stored === 'dark' || stored === 'light') return stored;
+    } catch (_err) {
+      // ignore
+    }
+    return 'light';
+  }
+
+  function normalizeErrorText(input, fallback) {
+    const raw = String(input || '').trim();
+    if (!raw) return String(fallback || 'Something went wrong');
+    return raw.replace(/\s+/g, ' ');
+  }
+
+  async function parseJsonSafe(res) {
+    const text = await res.text();
+    if (!text) return null;
+    try {
+      return JSON.parse(text);
+    } catch (_err) {
+      return null;
+    }
+  }
+
+  function extractApiError(payload, status, fallback) {
+    const directError = String(payload?.error || payload?.message || '').trim();
+    if (directError.toLowerCase().includes('password_change_required')) {
+      return 'Password update required before using this page.';
+    }
+    if (payload && typeof payload === 'object') {
+      const direct = String(payload.error || payload.message || '').trim();
+      if (direct) return normalizeErrorText(direct, fallback);
+      if (Array.isArray(payload.errors) && payload.errors.length) {
+        const first = payload.errors[0];
+        if (typeof first === 'string') return normalizeErrorText(first, fallback);
+        if (first && typeof first === 'object') {
+          const field = Array.isArray(first.path) ? String(first.path.join('.')) : '';
+          const msg = String(first.message || '').trim();
+          if (field && msg) return normalizeErrorText(`${field}: ${msg}`, fallback);
+          if (msg) return normalizeErrorText(msg, fallback);
+        }
+      }
+    }
+    if (status === 400) return 'Invalid request. Please check highlighted fields.';
+    if (status === 401) return 'Your session is invalid. Please login again.';
+    if (status === 403) return 'You are not allowed to perform this action.';
+    if (status === 404) return 'Requested data was not found.';
+    if (status === 409) return 'Conflict detected. Refresh and try again.';
+    if (status >= 500) return 'Server error. Please try again.';
+    return normalizeErrorText('', fallback || `Request failed (${status})`);
+  }
+
+  function extractApiErrors(payload) {
+    if (!payload || typeof payload !== 'object') return [];
+    if (!Array.isArray(payload.errors)) return [];
+    return payload.errors
+      .map((row) => {
+        if (!row || typeof row !== 'object') return null;
+        const field = String(row.field || '').trim();
+        const message = String(row.message || '').trim();
+        if (!field && !message) return null;
+        return { field: field || 'request', message: message || 'Invalid value' };
+      })
+      .filter(Boolean);
+  }
+
+  async function sendJson(method, url, body) {
+    let res;
+    try {
+      res = await fetch(url, {
+        method,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      });
+    } catch (_err) {
+      return { ok: false, offline:true, error: 'Unable to reach server. Check API and network.' };
+    }
+    const payload = await parseJsonSafe(res).catch(()=>null);
+    const draftRequest=url===api('/sync-telemetry/draft');
+    if (draftRequest && (typeof payload?.ok!=='boolean' || (res.ok && payload.ok!==true))) {
+      return {ok:false,retryable:true,error:'Draft backup not confirmed.'};
+    }
+    if (!res.ok) {
+      const directError = String(payload?.error || payload?.message || '').toLowerCase();
+      if (directError.includes('password_change_required')) {
+        goToFirstLoginPasswordChange();
+        return { ok: false, error: 'Password update required before using this page.', errors: [] };
+      }
+      return {
+        ok: false,
+        error: extractApiError(payload, res.status, `Request failed (${res.status})`),
+        retryable:res.status>=500 || res.status===408 || res.status===429 ||
+          (draftRequest && ![400,403,409,413,422].includes(res.status)),
+        conflict:res.status===409,
+        errors: extractApiErrors(payload)
+      };
+    }
+    if (payload?.ok && /\/(software-capabilities|security\/(rbac|users\/overrides|capabilities))(\/|$)/.test(url)) {
+      scheduleAccessRefresh();
+      try {
+        localStorage.setItem('gg_access_changed', String(Date.now()));
+      } catch (_err) {
+        // Storage can be disabled in a WebView.
+      }
+    }
+    if (payload && typeof payload === 'object') return payload;
+    return { ok: false, error: 'Unexpected server response.', errors: [] };
+  }
+
+  async function postJson(url, body) { return sendJson('POST', url, body); }
+  async function putJson(url, body) { return sendJson('PUT', url, body); }
+  async function patchJson(url, body) { return sendJson('PATCH', url, body); }
+
+  async function getJson(url) {
+    let res;
+    try {
+      res = await fetch(url);
+    } catch (_err) {
+      return { ok: false, error: 'Unable to reach server. Check API and network.' };
+    }
+    const payload = await parseJsonSafe(res);
+    if (!res.ok) {
+      const directError = String(payload?.error || payload?.message || '').toLowerCase();
+      if (directError.includes('password_change_required')) {
+        goToFirstLoginPasswordChange();
+        return { ok: false, error: 'Password update required before using this page.', errors: [] };
+      }
+      return {
+        ok: false,
+        error: extractApiError(payload, res.status, `Request failed (${res.status})`),
+        errors: extractApiErrors(payload)
+      };
+    }
+    if (payload && typeof payload === 'object') return payload;
+    return { ok: false, error: 'Unexpected server response.', errors: [] };
+  }
+
+  function getInstitutionBrandingMap() {
+    try {
+      return JSON.parse(localStorage.getItem('gg_institution_branding') || '{}');
+    } catch (_err) {
+      return {};
+    }
+  }
+
+  function hexToRgba(input, alpha) {
+    const value = String(input || '').trim().replace('#', '');
+    if (!/^[0-9a-fA-F]{6}$/.test(value)) return '';
+    const r = parseInt(value.slice(0, 2), 16);
+    const g = parseInt(value.slice(2, 4), 16);
+    const b = parseInt(value.slice(4, 6), 16);
+    const a = Math.max(0, Math.min(1, Number(alpha)));
+    return `rgba(${r}, ${g}, ${b}, ${a})`;
+  }
+
+  function clearInstitutionThemeTokens() {
+    const keys = [
+      '--gg-icon-default',
+      '--gg-icon-muted',
+      '--gg-icon-border',
+      '--gg-icon-bg',
+      '--gg-icon-hover-bg',
+      '--gg-icon-active',
+      '--gg-icon-active-bg',
+      '--gg-icon-active-border',
+      '--gg-icon-sub-dot',
+      '--gg-brand-primary',
+      '--gg-brand-secondary',
+      '--gg-brand-accent',
+      '--gg-brand-primary-rgb',
+      '--gg-brand-secondary-rgb',
+      '--gg-brand-accent-rgb'
+    ];
+    keys.forEach((key) => document.body.style.removeProperty(key));
+  }
+
+  function hexToRgbTuple(input) {
+    const value = String(input || '').trim().replace('#', '');
+    if (!/^[0-9a-fA-F]{6}$/.test(value)) return '';
+    const r = parseInt(value.slice(0, 2), 16);
+    const g = parseInt(value.slice(2, 4), 16);
+    const b = parseInt(value.slice(4, 6), 16);
+    return `${r}, ${g}, ${b}`;
+  }
+
+  function applyBranding(activeProfile) {
+    if (!el.sidebarBrandName || !el.sidebarLogoImg) return;
+
+    const role = String(activeProfile?.roleCode || '').toUpperCase();
+    const tenantId = String(activeProfile?.tenantId || '').trim();
+    const tenantName = String(activeProfile?.tenantName || '').trim();
+    const defaultLogo = './assets/brand/logo-mark-64.png';
+
+    const map = getInstitutionBrandingMap();
+    const branded = map[tenantId] || {};
+    const isCompanyRole = COMPANY_ROLES.has(role);
+
+    const brandName = isCompanyRole
+      ? 'Gurukul Genius'
+      : (String(branded.name || tenantName || 'Institution').trim() || 'Institution');
+    const brandLogo = isCompanyRole
+      ? './assets/brand/logo-mark-64.png'
+      : (String(branded.logoUrl || (activeProfile?.tenantLogoUrl ? window.GG_CONFIG.API_ROOT + activeProfile.tenantLogoUrl : '')).trim() || defaultLogo);
+
+    el.sidebarBrandName.textContent = brandName;
+    el.sidebarBrandName.title = brandName;
+    el.sidebarLogoImg.src = brandLogo;
+    el.sidebarLogoImg.alt = `${brandName} logo`;
+
+    if (isCompanyRole) {
+      clearInstitutionThemeTokens();
+      return;
+    }
+
+    const primary = String(branded.primaryColor || '').trim();
+    const secondary = String(branded.secondaryColor || '').trim();
+    const accent = String(branded.accentColor || '').trim();
+    if (!primary && !secondary && !accent) {
+      clearInstitutionThemeTokens();
+      return;
+    }
+
+    const activeColor = primary || accent || '#1565c0';
+    const dotColor = secondary || primary || '#1e88e5';
+    const defaultColor = accent || primary || '#355164';
+    const borderColor = hexToRgba(activeColor, 0.28) || '#d6e3f2';
+    const bgColor = hexToRgba(activeColor, 0.08) || '#f8fbff';
+    const hoverBg = hexToRgba(activeColor, 0.14) || '#eef6ff';
+    const activeBg = hexToRgba(activeColor, 0.18) || '#e9f0ff';
+    const activeRgb = hexToRgbTuple(activeColor) || '31, 103, 255';
+    const secondaryRgb = hexToRgbTuple(dotColor) || activeRgb;
+    const accentRgb = hexToRgbTuple(defaultColor) || activeRgb;
+
+    document.body.style.setProperty('--gg-icon-default', defaultColor);
+    document.body.style.setProperty('--gg-icon-muted', dotColor);
+    document.body.style.setProperty('--gg-icon-border', borderColor);
+    document.body.style.setProperty('--gg-icon-bg', bgColor);
+    document.body.style.setProperty('--gg-icon-hover-bg', hoverBg);
+    document.body.style.setProperty('--gg-icon-active', activeColor);
+    document.body.style.setProperty('--gg-icon-active-bg', activeBg);
+    document.body.style.setProperty('--gg-icon-active-border', borderColor);
+    document.body.style.setProperty('--gg-icon-sub-dot', dotColor);
+    document.body.style.setProperty('--gg-brand-primary', activeColor);
+    document.body.style.setProperty('--gg-brand-secondary', dotColor);
+    document.body.style.setProperty('--gg-brand-accent', defaultColor);
+    document.body.style.setProperty('--gg-brand-primary-rgb', activeRgb);
+    document.body.style.setProperty('--gg-brand-secondary-rgb', secondaryRgb);
+    document.body.style.setProperty('--gg-brand-accent-rgb', accentRgb);
+  }
+
+  function applyRoleGatedNav() {
+    const role = currentRoleCode();
+    const showCompany = SOFTWARE_ADMIN_ROLES.has(role);
+    const showInstitution = INSTITUTION_ADMIN_ROLES.has(role);
+    const showInstitutionCapability = showCompany || role === 'CHAIRMAN_FOUNDER' || role === 'SUPER_ADMIN';
+    const showCampusProfile = showCompany || HIGH_INSTITUTION_PROFILE_ROLES.has(role);
+    const showAdminAccess = showCompany || showInstitution;
+    if (el.navCompanyConfigBtn) el.navCompanyConfigBtn.classList.toggle('hidden', !showCompany);
+    if (el.navInstitutionConfigBtn) el.navInstitutionConfigBtn.classList.toggle('hidden', !showInstitutionCapability);
+    document.querySelectorAll('.company-admin-only').forEach((node) => node.classList.toggle('hidden', !showCompany));
+    document.querySelectorAll('.institution-admin-only').forEach((node) => node.classList.toggle('hidden', !showInstitution));
+    document.querySelectorAll('.institution-capability-only').forEach((node) => node.classList.toggle('hidden', !showInstitutionCapability));
+    document.querySelectorAll('.campus-profile-only').forEach((node) => node.classList.toggle('hidden', !showCampusProfile));
+    document.querySelectorAll('.admin-access-only').forEach((node) => node.classList.toggle('hidden', !showAdminAccess));
+    document.querySelectorAll('.nav-parent').forEach((parent) => {
+      const visibleChildCount = parent.querySelectorAll('.dash-sub-nav .dash-nav-btn:not(.hidden)').length;
+      parent.classList.toggle('hidden', visibleChildCount === 0);
+      if (visibleChildCount === 0) return;
+      const key = String(parent.getAttribute('data-nav-parent') || '').trim();
+      if (!key) return;
+      const persisted = Object.prototype.hasOwnProperty.call(state.navSections, key)
+        ? Boolean(state.navSections[key])
+        : parent.classList.contains('open');
+      setNavParentOpen(parent, persisted);
+    });
+  }
+
+  function renderContext(activeProfile, profiles) {
+    state.activeProfile = activeProfile || null;
+    state.profiles = Array.isArray(profiles) ? profiles : [];
+    state.activeNavKey = String(state.activeNavKey || 'dashboard');
+
+    const campusLabel = activeProfile?.campusName || activeProfile?.campusId || '-';
+    const roleDisplay = roleLabel(activeProfile);
+
+    if (el.activeContextCard) {
+      const tenantLabel = activeProfile?.tenantName || activeProfile?.tenantId || '-';
+      el.activeContextCard.innerHTML = `
+        <strong>${activeProfile?.name || '-'} (${roleDisplay})</strong>
+        <div class="context-meta">Institution: ${tenantLabel}</div>
+        <div class="context-meta">Campus: ${campusLabel}</div>
+      `;
+    }
+
+    const navRoot = document.querySelector('.dash-nav');
+    if (navRoot instanceof HTMLElement) navRoot.innerHTML = renderNav(state.activeNavKey, currentRoleCode());
+    const mobileBottom = document.getElementById('mobileBottomNav');
+    if (mobileBottom instanceof HTMLElement) mobileBottom.outerHTML = renderMobileBottomNav(state.activeNavKey);
+    collectElements();
+    applyBranding(activeProfile);
+    applyRoleGatedNav();
+    renderWardSelect();
+
+    if (!el.profileSelect) return;
+    const canSwitch = Array.isArray(profiles) && profiles.length > 1;
+    el.profileSelect.classList.toggle('hidden', !canSwitch);
+    state.suppressSelectChange = true;
+    el.profileSelect.innerHTML = '';
+
+    if (!canSwitch) {
+      if (!isWardAwareRole(currentRoleCode())) {
+        setMessage('');
+      }
+      state.suppressSelectChange = false;
+      return;
+    }
+
+    profiles.forEach((p) => {
+      const opt = document.createElement('option');
+      opt.value = p.profileId;
+      const campus = p.campusName || p.campusId || '-';
+      opt.textContent = `${roleLabel(p)} • ${campus}`;
+      if (p.profileId === activeProfile.profileId) opt.selected = true;
+      el.profileSelect.appendChild(opt);
+    });
+
+    state.suppressSelectChange = false;
+  }
+
+  let accessRefreshTimer;
+  function scheduleAccessRefresh() {
+    clearTimeout(accessRefreshTimer);
+    accessRefreshTimer = setTimeout(() => {
+      if (state.sessionToken) loadContext().catch(() => setMessage('Unable to refresh access.', true));
+    }, 300);
+  }
+
+  function clearLocalSnapshots() {
+    window.GGWork?.stopRecovery();
+    try {sessionStorage.removeItem('gg_pending_web');} catch (_) {}
+    void window.GGBackground?.({op:'clear'});
+    try { localStorage.removeItem('gg_mobile_vault'); } catch (_) {}
+    try { sessionStorage.removeItem('gg_snapshot_key'); } catch (_) {}
+    if (window.GGSync) void window.GGSync.clear();
+    else {
+      // Logout also runs on pages that do not load the offline helpers.
+      try { window.indexedDB.deleteDatabase('gg-session-sync'); } catch (_) {}
+    }
+  }
+
+  // Concurrent requests share the same verification, never a previous permission grant.
+  const startupRequests = new Map();
+  function bootstrap(token) {
+    if (!navigator.onLine) return Promise.resolve({ok:false,offline:true,error:'Offline. Reconnect to verify access.'});
+    if (!startupRequests.has(token)) {
+      const request = (async()=>{
+        try {
+          const response=await fetch(api('/auth/me/bootstrap'),{
+            headers:{Authorization:'Bearer '+token},cache:'no-store'
+          });
+          if (response.status>=500) return {ok:false,offline:true,error:'School server unavailable. Retry later.'};
+          const payload=await response.json();
+          return response.ok ? payload : {ok:false,error:payload.error||'Unable to verify access.'};
+        } catch (error) {
+          return {ok:false,offline:error instanceof TypeError,error:'Unable to reach the server.'};
+        }
+      })().finally(()=>startupRequests.delete(token));
+      startupRequests.set(token,request);
+    }
+    return startupRequests.get(token);
+  }
+  let contextVersion = 0;
+  let networkUnavailable=false;
+  if (window.GGSession) window.addEventListener('gg:renewed',event=>{state.sessionToken=event.detail.token;});
+  const storeAuth=value=>window.GGSession?window.GGSession.update(value):localStorage.setItem('gg_auth',JSON.stringify(value));
+  async function loadContext() {
+    const version = ++contextVersion;
+    const authRaw = localStorage.getItem('gg_auth');
+    if (!authRaw) {
+      goToLogin('unauthorized');
+      return;
+    }
+
+    const auth = window.GGSession?await window.GGSession.read():JSON.parse(authRaw);
+    if (!auth) return goToLogin('unauthorized');
+    state.sessionToken = String(auth.token || '').trim();
+    state.isDemo = Boolean(auth.isDemo);
+    state.demoRoleCode = String(auth.demoRoleCode || '').trim();
+    state.demoRoleName = String(auth.demoRoleName || '').trim();
+    try {
+      const lastNudgeToken = String(sessionStorage.getItem('gg_bot_nudge_token') || '').trim();
+      if (state.sessionToken && lastNudgeToken !== (auth.session||state.sessionToken)) {
+        sessionStorage.setItem('gg_bot_nudge_token', auth.session||state.sessionToken);
+        sessionStorage.removeItem('gg_bot_nudge_seen');
+      }
+    } catch (_err) {
+      // ignore
+    }
+    if (!state.sessionToken) {
+      goToLogin('unauthorized');
+      return;
+    }
+
+    let out = await bootstrap(state.sessionToken);
+    if (!out.ok && !out.offline && window.GGSession && !auth.isDemo && !auth.requiresPasswordChange) {
+      try { if (await window.GGSession.renew()) out=await bootstrap(state.sessionToken); }
+      catch {out={ok:false,offline:true,error:'Reconnect to verify your session.'};}
+    }
+    if (version !== contextVersion) return;
+    networkUnavailable=out.offline===true;
+    if (!out.ok) {
+      if (networkUnavailable && window.GGSession && state.activeNavKey==='dashboard') {
+        await window.GGSession.offline();
+      }
+      if (!networkUnavailable) clearLocalSnapshots();
+      closeInbox();
+      if (String(out.error || '').toLowerCase().includes('expired')) {
+        if (window.GGSession) await window.GGSession.end();
+        localStorage.removeItem('gg_auth');
+        goToLogin('session-expired');
+        return;
+      }
+      state.permissionsLoaded = false;
+      renderContext(null, []);
+      const status = document.getElementById('pageAccessStatus');
+      if (status) {
+        status.hidden = false;
+        status.textContent = out.error || 'Unable to load context';
+        status.nextElementSibling.style.display = 'none';
+      }
+      return;
+    }
+
+    state.activePermissions = [];
+    state.activeFeatureFlags = {};
+    state.permissionsLoaded = false;
+    const effective = out;
+    if (effective?.ok && effective.snapshot?.profileId === out.activeProfile?.profileId &&
+        effective.snapshot?.tenantId === out.activeProfile?.tenantId &&
+        Array.isArray(effective.snapshot?.effectivePermissions)) {
+      state.activePermissions = effective.snapshot.effectivePermissions
+        .map((code) => normalizePermissionCode(code))
+        .filter(Boolean);
+      state.activeFeatureFlags = normalizeFeatureFlags(effective.snapshot.effectiveFeatureFlags);
+      state.permissionsLoaded = true;
+    }
+
+    const currentPage = String(window.location.pathname.split('/').pop() || '').trim();
+    if (Boolean(out.requiresPasswordChange) && currentPage !== 'first_login_password_change.html') {
+      clearLocalSnapshots();
+      await storeAuth({
+        ...auth,
+        profiles: out.profiles || [],
+        activeProfile: out.activeProfile || null,
+        requiresPasswordChange: true,
+        isDemo: Boolean(auth.isDemo),
+        demoRoleCode: String(auth.demoRoleCode || ''),
+        demoRoleName: String(auth.demoRoleName || ''),
+        demoInstitutionCode: String(auth.demoInstitutionCode || '')
+      });
+      goToFirstLoginPasswordChange();
+      return;
+    }
+
+    await storeAuth({
+      ...auth,
+      profiles: out.profiles || [],
+      activeProfile: out.activeProfile || null,
+      requiresPasswordChange: Boolean(out.requiresPasswordChange),
+      isDemo: Boolean(auth.isDemo),
+      demoRoleCode: String(auth.demoRoleCode || ''),
+      demoRoleName: String(auth.demoRoleName || ''),
+      demoInstitutionCode: String(auth.demoInstitutionCode || '')
+    });
+
+    renderContext(out.activeProfile, out.profiles || []);
+    const status = document.getElementById('pageAccessStatus');
+    if (status) {
+      const pageKey = currentPage.replace(/\.html$/, '');
+      const aliases = {
+        attendance_leaves: state.activeNavKey,
+        homework_calendar: 'homework_parent',
+        homework_analytics: 'manage_homework',
+        homework_detail: 'homework_parent'
+      };
+      const key = aliases[pageKey] || (NAV_PERMISSION_RULES[pageKey] ? pageKey : state.activeNavKey);
+      const allowed = state.permissionsLoaded && isItemAllowedByPermission({ key });
+      if (!allowed && ['academic_calendar','students','attendance_take','manage_homework','notifications_communication'].includes(key)) clearLocalSnapshots();
+      status.hidden = allowed;
+      status.textContent = allowed ? '' : state.permissionsLoaded
+        ? 'You do not have access to this page.' : 'Unable to verify access. Please refresh.';
+      status.nextElementSibling.style.display = allowed ? '' : 'none';
+      if (allowed) refreshTopTabs(state.activeNavKey);
+    }
+    await hydrateWards(out.activeProfile || null);
+    if (!state.isDemo && state.permissionsLoaded && window.GGNative?.supportsOfflineJobs?.() &&
+        location.pathname.endsWith('/dashboard.html')) {
+      void resumeWebWork(true).catch(()=>setMessage('Check pending drafts in Sync Center.',true));
+    } else if (!state.isDemo && !window.GG_CONFIG?.nativeApp && state.permissionsLoaded) {
+      void resumeWebWork().catch(()=>setMessage('Unable to check pending work. Keep this tab open and retry.',true));
+    }
+    syncDemoSessionBanner();
+    await registerNativePushToken(out.activeProfile);
+    await consumeNotificationTap();
+    void refreshNotificationInboxSummary();
+    connectInbox();
+  }
+
+  let helpers;
+  async function resumeWebWork(mobile=false){
+    if (!mobile && (!sessionStorage.getItem('gg_pending_web') || !sessionStorage.getItem('gg_snapshot_key'))) return;
+    if (!helpers) helpers=(async()=>{
+      for (const [name,file] of [['GGSync','session-sync'],['GGWork','offline-work']]) {
+        if (window[name]) continue;
+        await new Promise((resolve,reject)=>{
+          const script=document.createElement('script');
+          script.onload=resolve;
+          script.onerror=reject;
+          script.src='./'+file+'.js';
+          document.head.append(script);
+        });
+      }
+    })();
+    await helpers;
+    if (mobile) await window.GGWork.recoverMobileDrafts();
+    else await window.GGWork.resumeRecovery();
+  }
+
+  let streamController, streamRetry, streamWatch, streamRefresh, streamOnline=false, backoff=1000;
+  function closeInbox() {
+    clearTimeout(streamRetry);
+    clearTimeout(streamWatch);
+    clearTimeout(streamRefresh);
+    streamRefresh=null;
+    streamOnline=false;
+    streamController?.abort();
+    streamController=null;
+  }
+
+  async function connectInbox() {
+    closeInbox();
+    if (document.hidden || !navigator.onLine || !state.activeProfile || !state.sessionToken ||
+        !isItemAllowedByPermission({key:'notifications_communication'})) return;
+    // Use fetch rather than EventSource so the bearer token never appears in URLs.
+    const controller=streamController=new AbortController();
+    const watchdog=()=>{
+      clearTimeout(streamWatch);
+      streamWatch=setTimeout(()=>controller.abort(),45000);
+    };
+    watchdog();
+    try {
+      const response=await fetch(api('/notifications/inbox/events'),{
+        headers:{Authorization:'Bearer '+state.sessionToken,Accept:'text/event-stream'},
+        cache:'no-store',signal:controller.signal
+      });
+      if (!response.ok || !response.headers.get('content-type')?.includes('text/event-stream') ||
+          !response.body?.getReader) return;
+      const reader=response.body.getReader();
+      const decoder=new TextDecoder();
+      let pending='';
+      while (streamController===controller) {
+        const {done,value}=await reader.read();
+        if (done || streamController!==controller) break;
+        watchdog();
+        pending+=decoder.decode(value,{stream:true});
+        const events=pending.split('\n\n');
+        pending=events.pop();
+        for (const event of events) {
+          if (event!=='data: ready' && event!=='data: changed') continue;
+          streamOnline=true;
+          backoff=1000;
+          if (!streamRefresh) streamRefresh=setTimeout(()=>{
+            streamRefresh=null;
+            void refreshNotificationInboxSummary();
+            window.dispatchEvent(new Event('gg:inbox-changed'));
+          },100);
+        }
+      }
+    } catch (_) {
+      // When suspended or offline, the next connection reconciles missed changes.
+    } finally {
+      if (streamController===controller) {
+        clearTimeout(streamWatch);
+        streamOnline=false;
+        streamRetry=setTimeout(connectInbox,backoff+Math.random()*500);
+        backoff=Math.min(backoff*2,30000);
+      }
+    }
+  }
+
+  let handlingTap = false;
+  async function consumeNotificationTap() {
+    const bridge = window.GGNative;
+    if (handlingTap || !bridge?.getPendingNotificationOpen || !state.sessionToken ||
+        !isItemAllowedByPermission({key:'notifications_communication'})) return;
+    handlingTap = true;
+    try {
+      const raw = bridge.getPendingNotificationOpen();
+      if (!raw) return;
+      const tap = JSON.parse(raw);
+      const age = Date.now() - Number(tap.openedAt);
+      if (age >= 0 && age < 300000 && tap.threadId) {
+        const out = await patchJson(api('/notifications/thread/read'), {
+          token:state.sessionToken, threadId:tap.threadId
+        });
+        if (!out.ok) return;
+      }
+      if (bridge.getPendingNotificationOpen() === raw) {
+        bridge.clearPendingNotificationOpen();
+        localStorage.removeItem('gg_native_notification_open');
+      }
+    } catch (_) {
+      // Leave the pending tap available if the native bridge is not ready.
+    } finally {
+      handlingTap = false;
+    }
+  }
+
+  let inboxRequest, inboxTimer, inboxProfile, previousUnread;
+  async function refreshNotificationInboxSummary() {
+    const bell = document.getElementById('inboxBell');
+    const banner = document.getElementById('inboxAlert');
+    if (!bell || !banner) return;
+    const profile = state.activeProfile?.profileId;
+    const token = state.sessionToken;
+    inboxRequest?.abort();
+    if (!profile || !token || !isItemAllowedByPermission({key:'notifications_communication'})) {
+      bell.hidden = banner.hidden = true;
+      inboxProfile = undefined;
+      return;
+    }
+    if (profile !== inboxProfile) {
+      inboxProfile = profile;
+      bell.hidden = banner.hidden = true;
+      previousUnread = undefined;
+    }
+    const request = inboxRequest = new AbortController();
+    try {
+      const response = await fetch(api('/notifications/inbox/summary'), {
+        headers:{Authorization:'Bearer '+token}, cache:'no-store', signal:request.signal
+      });
+      if (request.signal.aborted) return;
+      if ([401,403].includes(response.status)) bell.hidden = banner.hidden = true;
+      if (!response.ok) return;
+      const out = await response.json();
+      if (!out.ok || request.signal.aborted || profile !== state.activeProfile?.profileId || token !== state.sessionToken) return;
+      const count = Number(out.unreadMessages || 0);
+      const badge = bell.querySelector('b');
+      bell.hidden = false;
+      badge.hidden = !count;
+      badge.textContent = count > 99 ? '99+' : String(count);
+      bell.title = count + ' unread notifications';
+      bell.setAttribute('aria-label',bell.title);
+      const newest = out.newestUnread || null;
+      if (!newest || count < previousUnread?.count) banner.hidden = true;
+      if (previousUnread && newest && newest !== previousUnread.newest && count >= previousUnread.count) {
+        banner.hidden = false;
+        banner.querySelector('strong').textContent = 'New notification';
+        clearTimeout(inboxTimer);
+        inboxTimer = setTimeout(() => { banner.hidden = true; }, 10000);
+      }
+      previousUnread = {count,newest};
+    } catch (_) {
+      // Keep the last known count when connectivity drops.
+    }
+  }
+
+  function getNativePushToken() {
+    try {
+      if (window.GGNative && typeof window.GGNative.getPushToken === 'function') {
+        return String(window.GGNative.getPushToken() || '').trim();
+      }
+    } catch (_err) {
+      // ignore native bridge errors
+    }
+    return String(localStorage.getItem('gg_native_push_token') || '').trim();
+  }
+
+  async function registerNativePushToken(activeProfile) {
+    if (pushRegistrationState.inFlight) return;
+    const token = String(state.sessionToken || '').trim();
+    const pushToken = getNativePushToken();
+    const profileCampusId = String(activeProfile?.campusId || '').trim();
+    const profileInstitutionId = String(activeProfile?.tenantId || '').trim();
+    if (!token || !pushToken || !profileInstitutionId) return;
+
+    const platform=window.GGNative?.platform==='IOS'?'IOS':'ANDROID';
+    const dedupeKey = [window.GGSession?'native':token, pushToken, platform, activeProfile.profileId, profileCampusId || '-', profileInstitutionId].join('|');
+    if (String(localStorage.getItem('gg_push_registration_key') || '') === dedupeKey) return;
+
+    pushRegistrationState.inFlight = true;
+    try {
+      const out = await putJson(api('/notifications/device-token'), {
+        token,
+        platform,
+        deviceToken: pushToken,
+        appVersion: platform.toLowerCase()+'-webview',
+        deviceMetaJson: {
+          source: platform.toLowerCase()+'_native_bridge',
+          campusId: profileCampusId || null
+        }
+      });
+      if (out?.ok) localStorage.setItem('gg_push_registration_key', dedupeKey);
+    } catch (_err) {
+      // best-effort registration; ignore failures silently here
+    } finally {
+      pushRegistrationState.inFlight = false;
+    }
+  }
+
+  function setNavPinned(next) {
+    state.navPinned = Boolean(next);
+    if (el.navToggleBtn) {
+      el.navToggleBtn.setAttribute('aria-pressed', state.navPinned ? 'true' : 'false');
+      el.navToggleBtn.title = state.navPinned ? 'Collapse sidebar' : 'Expand sidebar';
+    }
+    if (window.innerWidth > 760) setNavOpen(state.navPinned);
+    try {
+      localStorage.setItem('gg_nav_pinned', state.navPinned ? '1' : '0');
+    } catch (_err) {
+      // ignore
+    }
+  }
+
+  function setNavOpen(next) {
+    state.navOpen = Boolean(next);
+    if (el.dashShell) el.dashShell.classList.toggle('nav-open', state.navOpen);
+    const showBackdrop = state.navOpen && window.innerWidth <= 760;
+    el.mobileMenuBtn?.setAttribute('aria-expanded', String(showBackdrop));
+    if (el.navBackdrop) el.navBackdrop.classList.toggle('hidden', !showBackdrop);
+    if (el.navToggleBtn && window.innerWidth <= 760) {
+      el.navToggleBtn.setAttribute('aria-pressed', state.navOpen ? 'true' : 'false');
+      el.navToggleBtn.title = state.navOpen ? 'Close menu' : 'Open menu';
+      el.navToggleBtn.setAttribute('aria-label', el.navToggleBtn.title);
+      if (showBackdrop) el.navToggleBtn.focus();
+      else if (document.activeElement?.closest('.dash-sidebar')) el.mobileMenuBtn?.focus();
+    }
+  }
+
+  function botRoleQuickReplies() {
+    const role = currentRoleCode();
+    if (role === 'TEACHER') return ['How to take attendance?', 'How to view timetable?', 'How to send notifications?', 'How to open students?'];
+    if (role === 'PARENT' || role === 'STUDENT') return ['How to check attendance?', 'How to check fee due?', 'How to view timetable?', 'How to view notifications?'];
+    if (role === 'COMPANY_CEO' || role === 'COMPANY_ASSOCIATE') return ['Open institution management', 'Open campus management', 'How to manage capabilities?', 'How to open access audit?'];
+    return ['How to take attendance?', 'How to check fee due?', 'How to view timetable?', 'How to send notifications?'];
+  }
+
+  function botRouteFromText(input) {
+    const q = String(input || '').toLowerCase();
+    if (q.includes('attendance review') || q.includes('attendance history') || q.includes('view attendance')) return './attendance_review.html';
+    if (q.includes('attendance policy')) return './attendance_policy.html';
+    if (q.includes('attendance compliance')) return './attendance_compliance.html';
+    if (q.includes('attendance report')) return './attendance_reports.html';
+    if (q.includes('attendance leave')) return './attendance_leaves.html';
+    if (q.includes('attendance') || q.includes('class attendance')) return './attendance_take.html';
+    if (q.includes('fee')) return './fees_collections.html';
+    if (q.includes('timetable')) return './timetable.html';
+    if (q.includes('user')) return './users.html';
+    if (q.includes('student')) return './students.html';
+    if (q.includes('staff') || q.includes('payroll') || q.includes('hr')) return './staff_settings.html';
+    if (q.includes('transport') || q.includes('bus')) return './transport.html';
+    if (q.includes('notification') || q.includes('sms') || q.includes('email') || q.includes('whatsapp')) return './notifications_communication.html';
+    if (q.includes('institution')) return './institution_management.html';
+    if (q.includes('campus')) return './campus_management.html';
+    if (q.includes('role') || q.includes('access')) {
+      const role = currentRoleCode();
+      return SOFTWARE_ADMIN_ROLES.has(role) ? './rbac_matrix.html' : './rbac_matrix_institution.html';
+    }
+    if (q.includes('profile') || q.includes('password')) return './personal_settings.html';
+    return './dashboard.html';
+  }
+
+  function addBotMessage(text, type, actions) {
+    if (!el.botMessages) return;
+    const item = document.createElement('div');
+    item.className = `bot-msg ${type}`;
+    const message = document.createElement('div');
+    message.textContent = String(text || '');
+    item.appendChild(message);
+
+    if (Array.isArray(actions) && actions.length && type === 'bot') {
+      const wrap = document.createElement('div');
+      wrap.className = 'bot-actions';
+      actions.slice(0, 4).forEach((action) => {
+        const label = String(action?.label || '').trim();
+        const route = String(action?.route || '').trim();
+        if (!label || !route) return;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'bot-action-btn';
+        btn.textContent = label;
+        btn.addEventListener('click', () => {
+          window.location.href = route;
+        });
+        wrap.appendChild(btn);
+      });
+      if (wrap.children.length) item.appendChild(wrap);
+    }
+    el.botMessages.appendChild(item);
+    el.botMessages.scrollTop = el.botMessages.scrollHeight;
+  }
+
+  function handleBotQuestion(text) {
+    const q = String(text || '').toLowerCase();
+    if (q.includes('attendance')) return { reply: 'Attendance is split into take, review, policy, compliance, reports and parent summary screens.', actions: [{ label: 'Take Attendance', route: './attendance_take.html' }, { label: 'Attendance Review', route: './attendance_review.html' }, { label: 'Attendance Reports', route: './attendance_reports.html' }, { label: 'Attendance Compliance', route: './attendance_compliance.html' }] };
+    if (q.includes('fee')) return { reply: 'Fees overview is under Finance > Fees.', actions: [{ label: 'Open Fees', route: './fees_collections.html' }] };
+    if (q.includes('transport')) return { reply: 'Transport alerts and routes are under Operations > Transport.', actions: [{ label: 'Open Transport', route: './transport.html' }] };
+    if (q.includes('profile') || q.includes('role')) return { reply: 'Use the profile combo in the top-right strip to switch role/profile.', actions: [{ label: 'Open Personal Settings', route: './personal_settings.html' }] };
+    return { reply: 'I can help with attendance, fees, timetable, students, staff, transport and notifications.', actions: [{ label: 'Open Dashboard', route: './dashboard.html' }] };
+  }
+
+  async function askBot(text) {
+    const message = String(text || '').trim();
+    if (!message) return;
+
+    if (!state.sessionToken) {
+      const fallback = handleBotQuestion(message);
+      addBotMessage(fallback.reply, 'bot', fallback.actions);
+      addBotMessage('Quick help shortcuts:', 'bot', botRoleQuickReplies().map((item) => ({ label: item, route: botRouteFromText(item) })));
+      return;
+    }
+
+    try {
+      const out = await postJson(api('/bot/ask?token=' + encodeURIComponent(state.sessionToken)), {
+        tenantId: String(state.activeProfile?.tenantId || '').trim() || undefined,
+        message
+      });
+      if (!out?.ok) throw new Error(String(out?.error || 'Bot is unavailable'));
+      addBotMessage(String(out.reply || 'No answer available.'), 'bot', Array.isArray(out.actions) ? out.actions : []);
+      if (Array.isArray(out.quickReplies) && out.quickReplies.length) {
+        addBotMessage('Quick help shortcuts:', 'bot', out.quickReplies.map((item) => ({ label: String(item || ''), route: botRouteFromText(item) })));
+      }
+    } catch (_err) {
+      const fallback = handleBotQuestion(message);
+      addBotMessage(fallback.reply, 'bot', fallback.actions);
+      addBotMessage('Quick help shortcuts:', 'bot', botRoleQuickReplies().map((item) => ({ label: item, route: botRouteFromText(item) })));
+    }
+  }
+
+  function toTitleCaseWords(input) {
+    const text = String(input || '').trim().replace(/\s+/g, ' ');
+    if (!text) return '';
+    return text
+      .split(' ')
+      .map((word) => {
+        if (!word) return word;
+        if (/^[A-Z]{2,4}$/.test(word)) return word;
+        return word.charAt(0).toUpperCase() + word.slice(1).toLowerCase();
+      })
+      .join(' ');
+  }
+
+  function shouldAutoTitleCaseField(node) {
+    if (!node || !(node instanceof HTMLElement)) return false;
+    const tag = String(node.tagName || '').toLowerCase();
+    if (!(tag === 'input' || tag === 'textarea')) return false;
+    if (node.hasAttribute('data-no-autocase')) return false;
+    if (node.hasAttribute('readonly') || node.hasAttribute('disabled')) return false;
+    const input = node;
+    const type = String(input.getAttribute('type') || 'text').toLowerCase();
+    if (['email', 'password', 'url', 'number', 'date', 'datetime-local', 'time', 'hidden', 'file'].includes(type)) return false;
+    const hint = [
+      String(input.id || ''),
+      String(input.getAttribute('name') || ''),
+      String(input.getAttribute('placeholder') || ''),
+      String(input.getAttribute('aria-label') || '')
+    ].join(' ').toLowerCase();
+    const includeHints = ['name', 'city', 'state', 'country', 'title', 'tagline', 'branch', 'address', 'street', 'legal', 'institution', 'campus', 'department', 'designation'];
+    const excludeHints = ['email', 'password', 'ifsc', 'pan', 'aadhaar', 'mobile', 'phone', 'code', 'token', 'otp', 'regex', 'json', 'url', 'lat', 'long', 'account'];
+    if (excludeHints.some((token) => hint.includes(token))) return false;
+    if (input.hasAttribute('data-title-case')) return true;
+    return includeHints.some((token) => hint.includes(token));
+  }
+
+  function normalizeFieldOnBlur(event) {
+    const target = event && event.target ? event.target : null;
+    if (!target || !(target instanceof HTMLElement)) return;
+    const tag = String(target.tagName || '').toLowerCase();
+    if (!(tag === 'input' || tag === 'textarea')) return;
+    if (target.hasAttribute('readonly') || target.hasAttribute('disabled') || target.hasAttribute('data-no-normalize')) return;
+    const type = String(target.getAttribute('type') || 'text').toLowerCase();
+    if (['password', 'file', 'hidden', 'date', 'datetime-local', 'time'].includes(type)) return;
+
+    const hint = [
+      String(target.id || ''),
+      String(target.getAttribute('name') || ''),
+      String(target.getAttribute('placeholder') || ''),
+      String(target.getAttribute('aria-label') || '')
+    ].join(' ').toLowerCase();
+
+    const original = String(target.value || '');
+    const isTextarea = tag === 'textarea';
+    let normalized = original;
+
+    // Base cleanup for human-entered text.
+    // Do not normalize textarea content on blur; preserve user's formatting exactly.
+    if (isTextarea) {
+      normalized = normalized.replace(/\r\n/g, '\n');
+    } else {
+      normalized = normalized.trim().replace(/\s+/g, ' ');
+    }
+
+    const isEmailField = type === 'email' || hint.includes('email');
+    const isPhoneField = hint.includes('mobile') || hint.includes('phone') || hint.includes('contact');
+    const isPanField = hint.includes('pan');
+    const isAadhaarField = hint.includes('aadhaar');
+    const isIfscField = hint.includes('ifsc');
+    const isPostalField = hint.includes('postal') || hint.includes('pin') || hint.includes('zip');
+
+    if (isEmailField) {
+      normalized = normalized.toLowerCase();
+    } else if (isPanField) {
+      normalized = normalized.replace(/\s+/g, '').toUpperCase();
+    } else if (isIfscField) {
+      normalized = normalized.replace(/\s+/g, '').toUpperCase();
+    } else if (isAadhaarField) {
+      normalized = normalized.replace(/\D+/g, '').slice(0, 12);
+    } else if (isPhoneField) {
+      normalized = normalized.replace(/\D+/g, '');
+    } else if (isPostalField) {
+      normalized = normalized.replace(/\s+/g, '').toUpperCase();
+    } else if (shouldAutoTitleCaseField(target)) {
+      normalized = toTitleCaseWords(normalized);
+    }
+
+    if (normalized === original) return;
+    target.value = normalized;
+    target.dispatchEvent(new Event('input', { bubbles: true }));
+    target.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+
+  function centerActiveWizardTab(container, smooth) {
+    if (!container) return;
+    const active = container.querySelector('.wizard-step-tab.active, .wizard-step-btn.active, .wizard-step-tab[aria-selected="true"], .wizard-step-btn[aria-selected="true"]');
+    if (!(active instanceof HTMLElement)) return;
+    active.scrollIntoView({
+      behavior: smooth ? 'smooth' : 'auto',
+      inline: 'center',
+      block: 'nearest'
+    });
+  }
+
+  function setupTableControls(options) {
+    const tableWrap = options && options.tableWrap ? options.tableWrap : null;
+    if (!tableWrap || !(tableWrap instanceof HTMLElement)) return null;
+    const card = tableWrap.closest('.dash-card');
+    if (!(card instanceof HTMLElement)) return null;
+    const pageMeta = options && options.pageMeta instanceof HTMLElement ? options.pageMeta : null;
+    const pageSize = options && options.pageSize instanceof HTMLElement ? options.pageSize : null;
+    const prevBtn = options && options.prevBtn instanceof HTMLElement ? options.prevBtn : null;
+    const nextBtn = options && options.nextBtn instanceof HTMLElement ? options.nextBtn : null;
+    const viewSwitch = options && options.viewSwitch instanceof HTMLElement ? options.viewSwitch : null;
+
+    let bar = card.querySelector('.table-control-bar');
+    if (!(bar instanceof HTMLElement)) {
+      bar = document.createElement('div');
+      bar.className = 'table-control-bar';
+      const meta = document.createElement('div');
+      meta.className = 'table-control-meta';
+      const actions = document.createElement('div');
+      actions.className = 'table-control-actions';
+      bar.appendChild(meta);
+      bar.appendChild(actions);
+      card.insertBefore(bar, tableWrap);
+    }
+    const metaWrap = bar.querySelector('.table-control-meta');
+    const actionsWrap = bar.querySelector('.table-control-actions');
+    if (!(metaWrap instanceof HTMLElement) || !(actionsWrap instanceof HTMLElement)) return bar;
+
+    if (pageMeta) {
+      pageMeta.classList.add('table-meta');
+      metaWrap.appendChild(pageMeta);
+    }
+
+    if (viewSwitch) {
+      viewSwitch.classList.add('table-control-view');
+      actionsWrap.appendChild(viewSwitch);
+    }
+
+    let pager = actionsWrap.querySelector('.table-control-pager');
+    if (!(pager instanceof HTMLElement)) {
+      pager = document.createElement('div');
+      pager.className = 'table-control-pager';
+      actionsWrap.appendChild(pager);
+    }
+
+    if (pageSize) pager.appendChild(pageSize);
+    if (prevBtn) pager.appendChild(prevBtn);
+    if (nextBtn) pager.appendChild(nextBtn);
+    return bar;
+  }
+
+  function initResponsiveWizardTabs() {
+    document.querySelectorAll('.wizard-steps-tabs').forEach((container) => {
+      if (!(container instanceof HTMLElement)) return;
+      if (container.dataset.wizardInit === '1') {
+        centerActiveWizardTab(container, false);
+        return;
+      }
+      container.dataset.wizardInit = '1';
+      const modalCard = container.closest('.admin-modal-card');
+      if (modalCard instanceof HTMLElement) modalCard.classList.add('wizard-modal-card');
+      container.addEventListener('click', (event) => {
+        const target = event.target;
+        if (!(target instanceof HTMLElement)) return;
+        const btn = target.closest('.wizard-step-btn, .wizard-step-tab');
+        if (!(btn instanceof HTMLElement)) return;
+        setTimeout(() => centerActiveWizardTab(container, true), 0);
+      });
+      const observer = new MutationObserver(() => centerActiveWizardTab(container, false));
+      observer.observe(container, {
+        subtree: true,
+        childList: true,
+        attributes: true,
+        attributeFilter: ['class', 'aria-selected']
+      });
+      centerActiveWizardTab(container, false);
+    });
+  }
+
+  function openBot() {
+    el.botPanel?.classList.remove('hidden');
+    el.botLauncher?.classList.remove('bot-pulse');
+    el.botNudge?.classList.add('hidden');
+    try {
+      sessionStorage.setItem('gg_bot_nudge_seen', '1');
+    } catch (_err) {
+      // ignore
+    }
+    if (!el.botMessages?.children.length) {
+      addBotMessage('Hi, I am GURU Assistant. Ask me about attendance, fees, timetable, staff, transport or notifications.', 'bot');
+      addBotMessage('Quick help shortcuts:', 'bot', botRoleQuickReplies().map((item) => ({ label: item, route: botRouteFromText(item) })));
+    }
+  }
+
+  function showBotAttentionNudge() {
+    try {
+      if (sessionStorage.getItem('gg_bot_nudge_seen') === '1') return;
+      sessionStorage.setItem('gg_bot_nudge_seen', '1');
+    } catch (_err) {
+      // ignore
+    }
+    el.botLauncher?.classList.add('bot-pulse');
+    el.botNudge?.classList.remove('hidden');
+  }
+
+  function bindBaseEvents() {
+    if (state.bound) return;
+    state.bound = true;
+
+    if (el.refreshContextBtn) {
+      el.refreshContextBtn.addEventListener('click', async () => {
+        setBusy(true, 'Refreshing context', 'Syncing latest profile mapping...');
+        try {
+          await loadContext();
+          setMessage('Context refreshed.');
+        } catch (_err) {
+          setMessage('Failed to refresh context', true);
+        } finally {
+          setBusy(false);
+        }
+      });
+    }
+
+    if (el.logoutBtn) {
+      el.logoutBtn.addEventListener('click', async () => {
+        if (window.GGWork?.hasPending() && !window.confirm('Signing out will discard unsynced work in this tab. Sign out anyway?')) return;
+        closeInbox();
+        const deviceToken=getNativePushToken();
+        if (deviceToken && state.sessionToken) {
+          void fetch(api('/notifications/device-token/remove'),{
+            method:'POST',keepalive:true,headers:{'Content-Type':'application/json'},
+            body:JSON.stringify({token:state.sessionToken,deviceToken})
+          }).catch(()=>undefined);
+        }
+        localStorage.removeItem('gg_push_registration_key');
+        if (window.GGSession) await window.GGSession.end();
+        else void fetch(api('/auth/logout'),{method:'POST',keepalive:true,headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({token:state.sessionToken})}).catch(()=>{});
+        localStorage.removeItem('gg_auth');
+        goToLogin('logged-out');
+      });
+    }
+
+    if (el.themeToggleBtn) {
+      el.themeToggleBtn.addEventListener('click', () => {
+        setTheme(state.theme === 'dark' ? 'light' : 'dark');
+      });
+    }
+
+    if (el.uiModeToggleBtn) {
+      el.uiModeToggleBtn.addEventListener('click', () => {
+        setUiMode(state.uiMode === 'neo' ? 'accessible' : 'neo');
+      });
+    }
+
+    if (el.userAvatarBtn) {
+      el.userAvatarBtn.addEventListener('click', () => {
+        window.location.href = './personal_settings.html';
+      });
+    }
+
+    if (el.sidebarLogoImg) {
+      el.sidebarLogoImg.style.cursor = 'pointer';
+      el.sidebarLogoImg.title = 'Go to Home';
+      el.sidebarLogoImg.addEventListener('click', () => {
+        window.location.href = './dashboard.html';
+      });
+    }
+
+    if (el.profileSelect) {
+      el.profileSelect.addEventListener('change', async () => {
+        if (state.suppressSelectChange) return;
+        const profileId = String(el.profileSelect.value || '').trim();
+        if (!profileId) return;
+        if (window.GGWork?.hasPending() && !window.confirm('Switching profiles will discard unsynced work in this tab. Switch anyway?')) {
+          el.profileSelect.value=state.activeProfile.profileId;
+          return;
+        }
+
+        setBusy(true, 'Switching context', 'Updating role/kid profile...');
+        try {
+          const out = await postJson(api('/auth/profile/select'), { token: state.sessionToken, profileId });
+          if (!out.ok) return setMessage(out.error || 'Switch failed', true);
+          clearLocalSnapshots();
+          closeInbox();
+          const auth=JSON.parse(localStorage.getItem('gg_auth')||'null');
+          if ((window.GGSession?auth?.session:auth?.token===state.sessionToken) && out.activeProfile?.profileId===profileId) {
+            await storeAuth({...auth,activeProfile:out.activeProfile});
+          }
+          window.location.reload();
+        } catch (_err) {
+          setMessage('Failed to switch context', true);
+        } finally {
+          setBusy(false);
+        }
+      });
+    }
+
+    if (el.wardSelect) {
+      el.wardSelect.addEventListener('change', () => {
+        const wardId = String(el.wardSelect.value || '').trim();
+        state.activeWardId = wardId;
+        const institutionId = String(state.activeProfile?.tenantId || '').trim();
+        if (institutionId) {
+          try {
+            localStorage.setItem(`gg_active_ward_${institutionId}_${state.activeProfile.profileId}`, wardId);
+          } catch (_err) {
+            // ignore
+          }
+        }
+        emitWardChanged();
+      });
+    }
+
+    if (el.navToggleBtn) {
+      el.navToggleBtn.addEventListener('click', () => {
+        if (window.innerWidth <= 760) {
+          setNavOpen(!state.navOpen);
+          return;
+        }
+        setNavPinned(!state.navPinned);
+      });
+    }
+
+    if (el.mobileMenuBtn) el.mobileMenuBtn.addEventListener('click', () => setNavOpen(!state.navOpen));
+    document.addEventListener('click', (event) => {
+      const target = event.target instanceof Element ? event.target.closest('.mobile-bottom-btn') : null;
+      if (!(target instanceof HTMLElement)) return;
+      const action = String(target.getAttribute('data-mobile-action') || '').trim();
+      if (action === 'more') {
+        event.preventDefault();
+        setNavOpen(!state.navOpen);
+        return;
+      }
+      if (action === 'guru') {
+        event.preventDefault();
+        openBot();
+        return;
+      }
+      const route = String(target.getAttribute('data-mobile-route') || '').trim();
+      if (!route) return;
+      event.preventDefault();
+      window.location.href = route;
+    });
+    const navRoot = document.querySelector('.dash-nav');
+    if (navRoot) {
+      navRoot.addEventListener('click', (event) => {
+        const trigger = event.target instanceof Element ? event.target.closest('.dash-nav-parent-btn') : null;
+        if (!(trigger instanceof HTMLElement)) return;
+        const parent = trigger.closest('.nav-parent');
+        const key = String(parent?.getAttribute('data-nav-parent') || '').trim();
+        if (!key || !(parent instanceof HTMLElement)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const next = !parent.classList.contains('open');
+        setNavParentOpen(parent, next);
+        state.navSections[key] = next;
+        saveNavSections();
+      });
+    }
+    if (el.navBackdrop) el.navBackdrop.addEventListener('click', () => setNavOpen(false));
+    document.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && state.navOpen && window.innerWidth <= 760) setNavOpen(false);
+    });
+    if (el.botLauncher) el.botLauncher.addEventListener('click', openBot);
+    if (el.botCloseBtn) el.botCloseBtn.addEventListener('click', () => el.botPanel?.classList.add('hidden'));
+    if (el.botNudgeTryBtn) el.botNudgeTryBtn.addEventListener('click', openBot);
+    if (el.botNudgeCloseBtn) {
+      el.botNudgeCloseBtn.addEventListener('click', () => {
+        el.botNudge?.classList.add('hidden');
+        el.botLauncher?.classList.remove('bot-pulse');
+        try {
+          sessionStorage.setItem('gg_bot_nudge_seen', '1');
+        } catch (_err) {
+          // ignore
+        }
+      });
+    }
+    if (el.botForm && el.botInput) {
+      el.botForm.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const text = String(el.botInput?.value || '').trim();
+        if (!text) return;
+        addBotMessage(text, 'user');
+        el.botInput.value = '';
+        await askBot(text);
+      });
+    }
+
+    if (el.demoSwitchRoleBtn) {
+      el.demoSwitchRoleBtn.addEventListener('click', () => {
+        window.location.href = './demo_login.html';
+      });
+    }
+    if (el.demoResetBtn) {
+      el.demoResetBtn.addEventListener('click', () => {
+        try {
+          sessionStorage.removeItem('gg_bot_nudge_seen');
+          sessionStorage.removeItem('gg_bot_nudge_token');
+        } catch (_err) {
+          // ignore
+        }
+        setMessage('Demo session reset for this browser tab.');
+        window.location.reload();
+      });
+    }
+    if (el.demoExitBtn) {
+      el.demoExitBtn.addEventListener('click', () => {
+        if (window.GGSession) void window.GGSession.end();
+        localStorage.removeItem('gg_auth');
+        goToLogin('logged-out');
+      });
+    }
+
+    if (el.dashSidebar) {
+      el.dashSidebar.addEventListener('mouseenter', () => {
+        if (window.innerWidth > 760 && !state.navPinned) setNavOpen(true);
+      });
+      el.dashSidebar.addEventListener('mouseleave', () => {
+        if (window.innerWidth > 760 && !state.navPinned) setNavOpen(false);
+      });
+    }
+
+    window.addEventListener('resize', () => {
+      if (window.innerWidth <= 760) setNavOpen(false);
+      else if (state.navPinned) setNavOpen(true);
+      else setNavOpen(false);
+    });
+    document.addEventListener('focusout', normalizeFieldOnBlur);
+  }
+
+  async function boot() {
+    document.addEventListener('click',downloadPrivate);
+    collectElements();
+    setTheme(readThemePreference());
+    setUiMode(readUiModePreference());
+    state.navSections = readNavSections();
+    try {
+      setNavPinned(localStorage.getItem('gg_nav_pinned') === '1');
+    } catch (_err) {
+      setNavPinned(false);
+    }
+
+    if (window.innerWidth > 760 && !state.navPinned) setNavOpen(false);
+
+    bindBaseEvents();
+    document.getElementById('inboxBell')?.addEventListener('click', () => {
+      window.location.href = './notifications_communication.html#inboxCard';
+    });
+    document.querySelector('#inboxAlert button')?.addEventListener('click', () => {
+      document.getElementById('inboxAlert').hidden = true;
+    });
+    const refreshVisible = () => {
+      if (!document.hidden && navigator.onLine && state.activeProfile) void refreshNotificationInboxSummary();
+    };
+    const resumeInbox = () => {
+      refreshVisible();
+      void connectInbox();
+      if (!document.hidden && state.activeProfile) void registerNativePushToken(state.activeProfile);
+    };
+    document.addEventListener('visibilitychange',resumeInbox);
+    window.addEventListener('pagehide',closeInbox);
+    window.addEventListener('pageshow',event=>{if (event.persisted) resumeInbox();});
+    window.addEventListener('online',resumeInbox);
+    window.addEventListener('gg:unlocked',()=>{
+      if (navigator.onLine) void loadContext();
+    });
+    window.addEventListener('offline',closeInbox);
+    window.addEventListener('gg:nativeContext',()=>{
+      if (state.activeProfile) void registerNativePushToken(state.activeProfile);
+    });
+    window.addEventListener('gg:nativeNotificationOpen', async () => {
+      await consumeNotificationTap();
+      refreshVisible();
+    });
+    let reconcile=0;
+    window.setInterval(()=>{
+      if (!streamOnline || ++reconcile>=6) {reconcile=0;refreshVisible();}
+    },20000);
+    window.addEventListener('storage', event => {
+      if (event.key === 'gg_access_changed') scheduleAccessRefresh();
+      if (event.key === 'gg_auth' && event.oldValue !== event.newValue) {
+        const before = JSON.parse(event.oldValue || '{}');
+        const after = JSON.parse(event.newValue || '{}');
+        if (before.token !== after.token || before.activeProfile?.profileId !== after.activeProfile?.profileId) {
+          clearLocalSnapshots();
+          window.location.reload();
+        }
+      }
+    });
+
+    setBusy(true, 'Loading', 'Preparing your context...');
+    try {
+      await loadContext();
+      showBotAttentionNudge();
+      initResponsiveWizardTabs();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  window.GGShell = {
+    fileAttributes,setPhoto,
+    selectTopTab,
+    canOpen:key=>isItemAllowedByPermission({key}),
+    canSync,
+    refreshNotificationInboxSummary,
+    api,
+    postJson,
+    putJson,
+    patchJson,
+    getJson,
+    getSessionToken: () => state.sessionToken,
+    networkUnavailable: () => networkUnavailable,
+    getActiveProfile: () => state.activeProfile,
+    getWards: () => Array.isArray(state.wards) ? state.wards.slice() : [],
+    getActiveWard: () => getActiveWardRecord(),
+    getRoleCode: currentRoleCode,
+    loadContext,
+    setMessage,
+    showErrorDialog,
+    closeErrorDialog,
+    setBusy,
+    boot,
+    mountPage,
+    templates,
+    toRoleDisplayName,
+    roleLabel,
+    policyModes: POLICY_MODES,
+    applyReadOnlyState,
+    denyIfReadOnly,
+    setupTableControls
+    ,
+    setUiMode,
+    clearFieldErrors,
+    applyFieldErrors
+  };
+})();

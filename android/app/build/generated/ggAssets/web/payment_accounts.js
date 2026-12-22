@@ -116,7 +116,8 @@
     scope.replaceChildren(new Option(label(campus)+' (campus)','campus'));
     if(data.global) scope.add(new Option(label(school)+' (institution)','institution'));
     category.value='';
-    $('routeNames').replaceChildren(...data.categories.map(x=>new Option(x.name,x.name)));
+    const categories=new Set(['Giving',...data.categories.map(x=>x.name)]);
+    $('routeNames').replaceChildren(...Array.from(categories,name=>new Option(name,name)));
     dest.replaceChildren(new Option('Choose an account',''),...data.accounts.map(a=>new Option(a.name+' / '+a.mode,a.name)),
       ...Object.entries(names).map(([id,text])=>new Option(text,id)));
     rules.innerHTML=data.rules.map(r=>`<div class="record">

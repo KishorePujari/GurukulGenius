@@ -1,4 +1,5 @@
 import {z} from 'zod';
+import {SummaryCache} from './summary-cache.js';
 import {transaction} from '../repositories/onboarding.js';
 import {AccessDenied} from './timetable.js';
 import {resolveTenantAccessFromToken,type TenantAccessProfile as Actor} from './tenant-access-service.js';
@@ -54,17 +55,10 @@ const change=selection.extend({campusId:uuid,metric:z.enum(['admissions','passRa
   goal:z.number().int().safe().nullable()}).refine(t=>t.goal===null||(
     (t.metric==='net'||t.goal>=0)&&(t.metric!=='passRate'||t.goal<=100)),'Invalid KPI goal');
 const sources={admissions:'students',passRate:'exams',overdue:'fees',net:'books'} as const;
-const cache=new Map<string,{at:number;data:Metrics}>();
+const cache=new SummaryCache<{at:number;data:Metrics}>(60000,128,16*1024*1024);
 async function snapshot(c:Client,scope:repo.Slice,useCache:boolean){
-  const key=JSON.stringify(scope);
-  const hit=useCache?cache.get(key):undefined;
-  if(hit&&Date.now()-hit.at<60000)return hit;
-  const fresh={data:await repo.metrics(c,scope),at:Date.now()};
-  if(useCache){
-    if(cache.size>=128)cache.delete(cache.keys().next().value!);
-    cache.set(key,fresh);
-  }
-  return fresh;
+  const load=async()=>({data:await repo.metrics(c,scope),at:Date.now()});
+  return useCache?cache.read(JSON.stringify(scope),load):load();
 }
 
 export function project(trend:{month:string;admissions?:number;income?:string;expense?:string}[],year:repo.Period,today:string){

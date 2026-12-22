@@ -40,7 +40,7 @@ invitations.post('/:action',async(req,res)=>{
       const page = z.number().int().min(1).max(100000).parse(req.body.page);
       const search = z.string().trim().max(100).parse(req.body.search);
       const status=z.enum(['','Pending','Linked','Activated','Not invited','Revoked','Expired']).default('').parse(req.body.status);
-      const rows = await list(s,await enabled(db,s,true),search,page,status);
+      const rows = await list(s,actor.permissions.includes('invitations.student') && await enabled(db,s,true),search,page,status);
       return res.json({ok:true,rows:rows.slice(0,25),more:rows.length>25,canManage:permitted(actor,true),channels:channels()});
     }
     const items = selection.parse(req.body.items);

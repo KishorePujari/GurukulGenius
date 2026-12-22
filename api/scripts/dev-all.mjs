@@ -3,6 +3,7 @@ import { createInterface } from 'node:readline';
 
 const services = {
   api: 'src/server.ts',
+  monitor: 'scripts/monitor.ts',
   notifications: 'scripts/notifications-queue-worker.ts',
   fees: 'scripts/fee-payments.ts'
 };

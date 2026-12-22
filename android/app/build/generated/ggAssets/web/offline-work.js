@@ -3,6 +3,9 @@
   const sync=window.GGSync;
   const shell=window.GGShell;
   const lifetime=8*60*60*1000;
+  function trace(event){
+    if (window.GGNative?.supportsOfflineJobs) console.info('GGSync:'+event);
+  }
   function button(label,handler){
     const b=document.createElement('button');
     b.className='pill';
@@ -166,11 +169,28 @@
   async function background(scope,record,op){
     if (!sync.mobile || !window.GGBackground || !record || !sync.identity()) return;
     const item=job(scope,record);
-    if (!item) return;
+    if (!item) {trace('scope-mismatch');return;}
     const {kind,id,body}=item;
-    if(op!=='queue') return window.GGBackground({op,kind,id});
-    return window.GGBackground({op,kind,id,expires:record.syncedAt+lifetime,
+    if(op!=='queue' && op!=='restore') return window.GGBackground({op,kind,id});
+    const result=await window.GGBackground({op,kind,id,expires:record.syncedAt+lifetime,
       root:window.GG_CONFIG.API_ROOT,body:{...body,token:shell.getSessionToken()}});
+    if (!['pending','ok','conflict','blocked','occupied','auth'].includes(result)) trace('handoff-unconfirmed');
+    return result;
+  }
+  async function recoverMobileDrafts(){
+    const owner=sync.identity();
+    if (!owner || !sync.mobile || !window.GGNative?.supportsOfflineJobs?.()) return;
+    for (const kind of ['homework','message']) {
+      const scope=draftScope(kind),key=draftKey(scope);
+      if (!permitted(key)) continue;
+      const record=await sync.read(key);
+      if (sync.identity()!==owner) return;
+      if (!record?.value?.action || record.conflict || record.error) continue;
+      if (await background(scope,record,'status')!=='missing') continue;
+      const latest=await sync.read(key);
+      if (sync.identity()===owner && latest && !latest.conflict && !latest.error &&
+          job(scope,latest)?.id===job(scope,record)?.id) await background(scope,latest,'restore');
+    }
   }
   async function reconcile(scope){
     if (!sync.mobile || !window.GGBackground) return;
@@ -210,17 +230,19 @@
     const profile=shell.getActiveProfile();
     if (profile?.profileId!==payload.profileId || (!scope && profile.tenantId!==payload.institutionId)) return record;
     const url=scope?'/sync-telemetry/draft':'/attendance/sessions/upsert';
-    const out=await shell.postJson(shell.api(url),{...payload,token:shell.getSessionToken()});
+    const out=await shell.postJson(shell.api(url),{...payload,token:shell.getSessionToken()})
+      .catch(()=>({ok:false,offline:true}));
     if (owner!==sync.identity()) return;
     let next;
-    if (out?.ok) {
+    const retryable=out?.offline || out?.retryable || out?.error==='Profile unavailable' || typeof out?.ok!=='boolean';
+    if (out?.ok===true) {
       next=confirmed(scope,record);
     } else {
       next={...record,conflict:!!out?.conflict,failed:!out?.offline};
-      if (!scope && !out?.offline && !out?.retryable) next.error=out?.error||'Review required.';
+      if (!retryable && !out?.conflict) next.error=out?.error||'Review required.';
     }
     await store.save(next,lifetime,previous);
-    await background(scope,record,out?.offline||out?.retryable?'queue':'cancel');
+    await background(scope,record,retryable?'queue':'cancel');
     return next;
   }
 
@@ -240,31 +262,42 @@
     const valid=()=>owner===sync.identity();
     let queue=Promise.resolve();
     let current;
-    let used=false;
-    const run=fn=>queue=queue.then(async()=>{
-      if (!valid()) return;
-      await fn();
-    }).catch(()=>{msg.textContent='Draft storage unavailable. Keep this form open.';});
+    let used=false, busy=0;
+    const run=fn=>{
+      busy++;
+      return queue=queue.then(async()=>{
+        if (!valid()) return;
+        await fn();
+      }).catch(()=>{
+        trace('draft-operation-failed');
+        msg.textContent='Draft operation failed. Keep this form open and check Sync Center.';
+      }).finally(()=>{busy--;});
+    };
     const store=async value=>{
       if (!valid()) return;
       const prior=await sync.read(resource);
       if (!valid()) return;
-      if (prior?.value?.action) await background(scope,prior,'cancel');
-      if (!valid()) return;
-      await sync.write(resource,{value,lastSync:value?.action?prior?.lastSync:Date.now()},lifetime);
+      // Reading a draft (including an empty response) is not a successful upload.
+      const lastSync=prior?.value && (value?.action || (value?.revision && value.revision===prior.value.revision))
+        ? prior?.lastSync : undefined;
+      await sync.write(resource,{value,lastSync},lifetime);
+      if (prior?.value?.action && !value?.action) await background(scope,prior,'cancel');
       current=value;
     };
     const request=payload=>shell.postJson(shell.api('/sync-telemetry/draft'),{...scope,...payload,token:shell.getSessionToken()});
-    async function flush(){
+    async function flush(handoff){
       if (!valid()) return;
       if (current?.action) {
         msg.textContent=sync.mobile?'Saved on this device for up to 8 hours. Resume this session to sync. Not sent or published.':
           'Local only (this tab, up to 8 hours). Not sent or published.';
-        if (!navigator.onLine) {
-          const queued=await background(scope,await sync.read(resource),'queue');
+        if (sync.mobile && (!navigator.onLine || window.GGNative?.supportsOfflineJobs?.())) {
+          const record=await sync.read(resource);
+          const queued=record && !record.conflict && !record.error &&
+            ((handoff && await handoff)==='pending'?'pending':await background(scope,record,'queue'));
           if (queued==='pending') msg.textContent='Saved on device. Background backup scheduled. Not sent or published.';
-          return;
+          else if (!queued || queued==='unavailable') msg.textContent='Saved locally only. Keep this form open and retry in Sync Center.';
         }
+        if (!navigator.onLine) return;
         const result=await retry(scope);
         if (!valid()) return;
         if (!result || result.value?.action) {
@@ -290,12 +323,19 @@
       });
     }
     function save(){
+      if (!valid()) return;
+      trace('private-save');
       const values=capture();
+      const revision=crypto.randomUUID();
+      const makeDraft=()=>({action:'save',revision,expected:(current?.action?current.expected:current?.revision)||null,fields:values});
+      // A WebView can be paused as soon as the user leaves. Hand off in the tap
+      // while the revision is known, before any IndexedDB read or network wait.
+      const immediate=!busy && sync.mobile && window.GGNative?.supportsOfflineJobs?.()?makeDraft():null;
+      const handoff=immediate && background(scope,{value:immediate,syncedAt:Date.now()},'queue');
       return run(async()=>{
-        const expected=current?.action?current.expected:current?.revision;
-        await store({action:'save',revision:crypto.randomUUID(),expected:expected||null,fields:values});
+        await store(immediate||makeDraft());
         used=true;
-        await flush();
+        await flush(handoff);
       });
     }
     function discard(){
@@ -336,17 +376,18 @@
       msg.textContent=current?.action?(event.detail.result.conflict?'Conflict: review your local copy.':'Backup unavailable. Keep this tab open.'):
         current?'Private draft synced. Attachments excluded.':'Private draft removed.';
     };
-    if (sync.mobile) window.addEventListener('online',refresh);
+    const online=window.GGNative?.supportsOfflineJobs?.()?resume:refresh;
+    if (sync.mobile) window.addEventListener('online',online);
     else window.addEventListener('gg:web-retry',updated);
     document.addEventListener('visibilitychange',resume);
     refresh();
     return {save,finish:()=>used?discard():undefined,dispose(){
-      window.removeEventListener('online',refresh);
+      window.removeEventListener('online',online);
       window.removeEventListener('gg:web-retry',updated);
       document.removeEventListener('visibilitychange',resume);
       bar.remove();
     }};
   }
-  window.GGWork={draft,lifetime,button,retry,draftScope,draftKey,attendance,background,reconcile,
+  window.GGWork={draft,lifetime,button,retry,draftScope,draftKey,attendance,background,reconcile,recoverMobileDrafts,
     track,resumeRecovery,stopRecovery,hasPending:()=>pending.size>0};
 })();

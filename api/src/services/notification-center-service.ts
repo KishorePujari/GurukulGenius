@@ -152,6 +152,20 @@ type RecipientRow = {
   email: string | null;
 };
 
+// Only use a unique contact within the active profile scope; never fan out a push by contact.
+const recipientContact = `LEFT JOIN LATERAL (
+  SELECT CASE WHEN count(*)=1 THEN min(email) END AS email FROM (
+    SELECT sc.email_official AS email FROM staff_contacts sc JOIN staff st ON st.id=sc.staff_id
+    WHERE st.institution_id=p.institution_id AND st.is_active AND NOT st.soft_deleted
+      AND (p.campus_id IS NULL OR st.primary_campus_id=p.campus_id)
+      AND p.profile_type NOT IN ('PARENT','STUDENT') AND sc.mobile_primary=aa.mobile
+    UNION ALL
+    SELECT s.student_email FROM students s WHERE s.institution_id=p.institution_id AND s.is_active AND NOT s.soft_deleted
+      AND (p.campus_id IS NULL OR s.campus_id=p.campus_id)
+      AND p.profile_type='STUDENT' AND s.student_mobile=aa.mobile
+  ) contacts
+) contact ON TRUE`;
+
 async function resolveRecipients(input: {
   institutionId: string;
   profileIds?: string[];
@@ -172,7 +186,7 @@ async function resolveRecipients(input: {
        p.display_name,
        p.campus_id::text AS campus_id,
        aa.mobile,
-       COALESCE(sc.email_official, s.student_email, '') AS email,
+       COALESCE(contact.email, '') AS email,
        COALESCE(
          MAX(CASE WHEN pr.is_primary THEN r.role_code END),
          MIN(r.role_code),
@@ -187,16 +201,7 @@ async function resolveRecipients(input: {
      LEFT JOIN roles r
        ON r.id = pr.role_id
       AND r.is_active = TRUE
-     LEFT JOIN staff st
-       ON st.account_id = p.account_id
-      AND st.institution_id = p.institution_id
-      AND st.soft_deleted = FALSE
-     LEFT JOIN staff_contacts sc
-       ON sc.staff_id = st.id
-     LEFT JOIN students s
-       ON s.account_id = p.account_id
-      AND s.institution_id = p.institution_id
-      AND s.soft_deleted = FALSE
+     ${recipientContact}
      WHERE p.institution_id = $1::uuid
        AND p.is_active = TRUE
        AND (
@@ -214,7 +219,7 @@ async function resolveRecipients(input: {
          ))
        )
        AND (cardinality($4::uuid[]) = 0 OR p.campus_id = ANY($4::uuid[]))
-     GROUP BY p.id, p.account_id, p.profile_type, p.display_name, p.campus_id, aa.mobile, sc.email_official, s.student_email
+     GROUP BY p.id, p.account_id, p.profile_type, p.display_name, p.campus_id, aa.mobile, contact.email
      ORDER BY p.display_name ASC
      LIMIT 5000`,
     [input.institutionId, profileIds, roleCodes, campusIds]
@@ -381,22 +386,20 @@ async function dispatchNotificationById(notificationId: string): Promise<{ ok: b
        p.campus_id::text AS campus_id,
        p.profile_type,
        aa.mobile,
-       COALESCE(sc.email_official, s.student_email, '') AS email,
+       COALESCE(contact.email, '') AS email,
        COALESCE(
          MAX(CASE WHEN pr.is_primary THEN r.role_code END),
          MIN(r.role_code),
          'USER'
        ) AS role_code
      FROM notifications n
-     LEFT JOIN auth_profiles p ON p.id = n.profile_id
+     JOIN auth_profiles p ON p.id = n.profile_id AND p.institution_id=n.institution_id
      LEFT JOIN auth_accounts aa ON aa.id = p.account_id
      LEFT JOIN auth_profile_roles pr ON pr.profile_id = p.id AND pr.is_active = TRUE
      LEFT JOIN roles r ON r.id = pr.role_id AND r.is_active = TRUE
-     LEFT JOIN staff st ON st.account_id = p.account_id AND st.institution_id = p.institution_id AND st.soft_deleted = FALSE
-     LEFT JOIN staff_contacts sc ON sc.staff_id = st.id
-     LEFT JOIN students s ON s.account_id = p.account_id AND s.institution_id = p.institution_id AND s.soft_deleted = FALSE
+     ${recipientContact}
      WHERE n.id = $1::uuid
-     GROUP BY n.id, n.institution_id, n.profile_id, n.notification_code, n.channels_json, n.priority, n.fallback_step, n.retry_count, n.max_fallback_steps, n.requires_ack, n.title, n.message_body, n.payload_json, n.status, n.created_by_profile_id, n.current_channel, p.account_id, p.display_name, p.campus_id, p.profile_type, aa.mobile, sc.email_official, s.student_email`,
+     GROUP BY n.id, n.institution_id, n.profile_id, n.notification_code, n.channels_json, n.priority, n.fallback_step, n.retry_count, n.max_fallback_steps, n.requires_ack, n.title, n.message_body, n.payload_json, n.status, n.created_by_profile_id, n.current_channel, p.account_id, p.display_name, p.campus_id, p.profile_type, aa.mobile, contact.email`,
     [notificationId]
   );
   if (!load.rowCount) return { ok: false, status: 'NOT_FOUND' };
@@ -593,12 +596,14 @@ async function dispatchNotificationById(notificationId: string): Promise<{ ok: b
 
 export async function processNotificationQueue(input: {
   limit?: number;
+  only?: {institutionId:string;notificationId:string};
 } = {}): Promise<{ ok: true; processed: number; delivered: number; failed: number }> {
   const limit = Math.max(1, Math.min(500, Number(input.limit || 100)));
   const out = await db.query(
     `WITH batch AS (SELECT id
      FROM notifications
      WHERE status IN ('QUEUED', 'PENDING')
+       AND ($2::uuid IS NULL OR (institution_id=$2 AND id=$3::uuid))
        AND (scheduled_at IS NULL OR scheduled_at <= NOW())
        AND (next_retry_at IS NULL OR next_retry_at <= NOW())
      ORDER BY CASE priority
@@ -611,7 +616,7 @@ export async function processNotificationQueue(input: {
      LIMIT $1 FOR UPDATE SKIP LOCKED)
      UPDATE notifications n SET next_retry_at=now()+interval '2 minutes'
      FROM batch WHERE n.id=batch.id RETURNING n.id::text`,
-    [limit]
+    [limit,input.only?.institutionId??null,input.only?.notificationId??null]
   );
 
   let processed = 0;

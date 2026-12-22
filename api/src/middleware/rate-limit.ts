@@ -12,8 +12,6 @@ function nowMs(): number {
 }
 
 function resolveIp(req: Request): string {
-  const xff = String(req.headers['x-forwarded-for'] || '').trim();
-  if (xff) return xff.split(',')[0].trim();
   return String(req.ip || 'unknown').trim();
 }
 

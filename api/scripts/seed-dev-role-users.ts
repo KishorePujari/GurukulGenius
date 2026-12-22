@@ -39,8 +39,8 @@ function aliasFromRoleCode(roleCode: string): string {
 }
 
 async function run(): Promise<void> {
-  if (env.NODE_ENV !== 'development' && process.env.ALLOW_DEV_SEED !== 'true') {
-    throw new Error('Blocked: seed-dev-role-users can run only in development (or set ALLOW_DEV_SEED=true).');
+  if (env.NODE_ENV !== 'development' || (process.env.DEPLOY_ENV && process.env.DEPLOY_ENV!=='development')) {
+    throw new Error('Blocked: development database only.');
   }
 
   const defaultPassword = String(process.env.DEV_TEST_PASSWORD || 'Admin@123');
@@ -64,12 +64,14 @@ async function run(): Promise<void> {
       : await client.query<InstitutionRow>(
           `SELECT id::text AS id, code, name
            FROM institutions
-           WHERE is_active = TRUE
+           WHERE is_active = TRUE AND fixture_data
            ORDER BY created_at ASC
            LIMIT 1`
         );
     if (!institutionResult.rowCount) throw new Error('No active institution found for dev seeding.');
     const institution = institutionResult.rows[0];
+    const fixture=await client.query('SELECT fixture_data FROM institutions WHERE id=$1 FOR UPDATE',[institution.id]);
+    if(!fixture.rows[0]?.fixture_data) throw new Error('Use a development fixture institution.');
 
     const campusResult = campusCode
       ? await client.query<CampusRow>(

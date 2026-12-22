@@ -1,0 +1,30 @@
+#careers .tools{display:flex;flex-wrap:wrap;align-items:center;gap:.6rem;margin-block:.8rem}
+#careers .tools h2,#careers .tools small{margin:0 auto 0 0}
+#careers .pill{min-height:44px}
+#careers [hidden]{display:none!important}
+#careers .metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(9rem,100%),1fr));gap:.7rem}
+#careers .metrics div{padding:1rem;border:1px solid var(--line);border-radius:1rem;background:linear-gradient(115deg,#448bfa13,transparent)}
+#careers .metrics strong{display:block;font-size:1.65rem}
+#careers .board{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(21rem,100%),1fr));gap:.8rem}
+#careers .board article{display:flex;flex-direction:column;min-width:0;overflow-wrap:anywhere}
+#careers .board h3{margin:.6rem 0}
+#careers .board p{margin:0 0 1rem}
+#careers .board button{margin-top:auto}
+#careers .flag{border-inline-start:.3rem solid #d97926}
+#careers label{display:grid;gap:.3rem;margin-block:.55rem;min-width:0}
+#careers :is(input,select,textarea){width:100%;min-width:0;min-height:44px}
+#careers textarea{min-height:7rem}
+#careers dialog{overflow-wrap:anywhere}
+#careers .timeline{padding-inline-start:1rem;border-inline-start:2px solid var(--line)}
+#careers .timeline p{white-space:pre-wrap;line-height:1.5;margin:.35rem 0 1rem}
+#careers [role=alert]:not(:empty){border-inline-start:4px solid #d97926;padding:.6rem}
+@media(max-width:560px){#careers .tools label{flex:1 1 100%}#careers .tools button{flex:1 1 auto}#careers .metrics{grid-template-columns:1fr 1fr}}
+
+#careers .tools button[aria-pressed=true]{background:#1859b7;color:white}
+#careers .board .tools{margin-top:auto}
+#careers .board p{white-space:pre-line}
+#careers .board .tools button{margin:0}
+#careers .profile{padding:.8rem 1rem;background:#448bfa10;border-inline-start:3px solid var(--brand)}
+#careers label.check{display:flex;gap:.7rem;align-items:center;min-height:44px}
+#careers label.check input{width:1.25rem;min-height:1.25rem;height:1.25rem;flex-shrink:0}
+#careers #tabs{border-bottom:1px solid var(--line);padding-bottom:.7rem}

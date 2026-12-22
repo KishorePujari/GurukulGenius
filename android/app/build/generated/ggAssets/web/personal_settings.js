@@ -300,7 +300,7 @@
     if (!profile?.id) return;
     selfStaffId = String(profile.id || '');
     staffPhotoUrlInput.value = String(profile.profilePhotoUrl || '');
-    staffPhotoPreview.src = mediaUrl(staffPhotoUrlInput.value);
+    window.GGShell.setPhoto(staffPhotoPreview,mediaUrl(staffPhotoUrlInput.value));
     staffFirstNameInput.value = String(profile.firstName || '');
     staffMiddleNameInput.value = String(profile.middleName || '');
     staffLastNameInput.value = String(profile.lastName || '');
@@ -511,7 +511,7 @@
     });
     if (!out.ok) return setStatus(out.error || 'Failed to upload photo', true);
     staffPhotoUrlInput.value = String(out.photoUrl || out.photoPath || '');
-    staffPhotoPreview.src = mediaUrl(staffPhotoUrlInput.value);
+    window.GGShell.setPhoto(staffPhotoPreview,mediaUrl(staffPhotoUrlInput.value));
     setStatus('Photo uploaded. Click Save to apply.');
   }
 

@@ -1,3 +1,4 @@
 #!/usr/bin/env bash
 set -euo pipefail
-echo "TODO: backup database"
+cd "$(dirname "$0")/.."
+exec node scripts/recovery.mjs create "$@"

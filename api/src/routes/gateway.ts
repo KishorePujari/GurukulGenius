@@ -19,11 +19,11 @@ export function createGateway(config = { mode, secret, workerCode, targets, plac
     const fail = (status: number, error: string) => res.status(status).json({ok:false,error});
     const health = /^\/v1\/(health|ready)\/?$/i.test(req.path);
     if (health) return next();
-    const central = /^\/v1\/(auth|security|software-capabilities|routing|licenses|onboarding)(\/|$)/i.test(req.path)
+    const central = /^\/v1\/(auth|security|software-capabilities|routing|licenses|onboarding|monitoring)(\/|$)/i.test(req.path)
       || /^\/v1\/invitations\/activate\/?$/i.test(req.path)
       || /^\/v1\/fees\/payment-callback\/[a-f0-9-]+\/?$/i.test(req.path)
       || /^\/(v1\/api|api|v1)\/notifications\/callbacks\/delivery\/?$/i.test(req.path)
-      || /^\/uploads\//i.test(req.path);
+      || /^\/uploads\/institution-logos\//i.test(req.path);
     if (central) return worker ? fail(404,'Central endpoint only') : next();
     if (worker) {
       const supplied = Buffer.from(req.get('x-gg-gateway') || '');
@@ -74,8 +74,13 @@ export function createGateway(config = { mode, secret, workerCode, targets, plac
         body: ['GET','HEAD'].includes(req.method) ? undefined : JSON.stringify(req.body)
       });
       res.set('Cache-Control','no-store');
-      if (stream && response.ok && response.body && response.headers.get('content-type')?.startsWith('text/event-stream')) {
-        res.set({'Content-Type':'text/event-stream','X-Accel-Buffering':'no','Cache-Control':'no-store, no-transform'});
+      const download=req.path==='/v1/files/read';
+      if ((download || (stream && response.headers.get('content-type')?.startsWith('text/event-stream'))) && response.ok && response.body) {
+        if (download) {
+          const type=response.headers.get('content-type')||'';
+          if (!/^(image\/(png|jpeg|webp|gif)|application\/octet-stream)$/.test(type)) return fail(502,'Invalid file response');
+          res.set({'Content-Type':type,'Content-Disposition':'attachment','X-Content-Type-Options':'nosniff'});
+        } else res.set({'Content-Type':'text/event-stream','X-Accel-Buffering':'no','Cache-Control':'no-store, no-transform'});
         const reader=response.body.getReader();
         await pipeline(async function*(){
           while (true) {

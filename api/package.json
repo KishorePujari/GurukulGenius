@@ -6,6 +6,18 @@
   "scripts": {
     "dev": "tsx src/server.ts",
     "dev:all": "node scripts/dev-all.mjs",
+    "monitor:worker": "tsx scripts/monitor.ts",
+    "monitor:health": "tsx scripts/monitor.ts --health",
+    "perf:load": "tsx scripts/perf-load.ts",
+    "perf:http": "tsx scripts/perf-http.ts",
+    "perf:capacity": "tsx scripts/capacity.ts",
+    "backup:create": "node scripts/recovery.mjs create",
+    "backup:verify": "node scripts/recovery.mjs verify",
+    "backup:drill": "node scripts/recovery.mjs drill",
+    "backup:restore": "node scripts/recovery.mjs restore",
+    "backup:scheduled": "node scripts/recovery.mjs scheduled",
+    "backup:health": "node scripts/recovery.mjs health",
+    "backup:test": "node scripts/check-recovery.mjs",
     "notifications:worker": "tsx scripts/notifications-queue-worker.ts",
     "billing:run": "tsx scripts/billing-worker.ts",
     "fees:worker": "tsx scripts/fee-payments.ts",
@@ -19,7 +31,14 @@
     "migrate:student-photos-uuid": "tsx scripts/migrate-student-photos-to-uuid.ts",
     "check:capability-onboarding": "node scripts/check-capability-onboarding.mjs",
     "lint": "echo 'lint setup pending'",
-    "test": "node --import tsx --test tests/*.test.ts"
+    "test": "node --import tsx --test tests/*.test.ts",
+    "test:release": "node scripts/release-test.mjs",
+    "pilot:mobile": "node scripts/pilot-mobile.mjs",
+    "pilot:build": "node scripts/pilot-build.mjs",
+    "pilot:check": "node scripts/pilot-build.mjs --check",
+    "test:infra": "node --test ../infra/rollout.test.mjs",
+    "release:pack": "node scripts/release-pack.mjs",
+    "test:ui": "node scripts/regression-ui.mjs"
   },
   "dependencies": {
     "@types/pdfkit": "^0.17.7",
@@ -40,6 +59,7 @@
     "@types/cors": "^2.8.17",
     "@types/express": "^4.17.21",
     "@types/node": "^22.9.0",
+    "playwright-core": "1.66.1",
     "tsx": "^4.21.0",
     "typescript": "^5.9.3"
   }

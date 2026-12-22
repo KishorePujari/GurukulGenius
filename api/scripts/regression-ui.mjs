@@ -1,0 +1,5 @@
+import {execFileSync} from 'node:child_process';
+for(const suite of ['dashboard-tabs','web-recovery','monitoring-ui','fees-ui','exams-ui','health-ui','donate-ui','sync-center']){
+  console.log('Browser regression:',suite);
+  execFileSync(process.execPath,['scripts/check-'+suite+'.cjs'],{stdio:'inherit',timeout:90000});
+}

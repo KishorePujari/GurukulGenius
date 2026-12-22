@@ -1,0 +1,23 @@
+#quality .pill {min-height:44px}
+#quality .qa-controls {display:flex;flex-wrap:wrap;gap:.8rem;align-items:end;margin:1rem 0}
+.qa-controls label {flex:1 1 13rem}
+.qa-grid {display:grid;gap:.8rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr));margin:1rem 0}
+.qa-grid div {padding:.9rem;border:1px solid var(--line);border-radius:.7rem;border-top:3px solid #168879}
+.qa-grid div:last-child {border-top-color:#c46b29}
+.qa-grid strong {font-size:1.5rem;display:block}
+.qa-item {border-inline-start:4px solid var(--line);padding:.5rem 1rem;break-inside:avoid;margin:1rem 0}
+.qa-item[data-state=gap]{border-inline-start-color:#c46b29}
+.qa-item[data-state=met]{border-inline-start-color:#168879}
+#quality dialog {width:min(94%,42rem)}
+#qaForm {display:grid;gap:.8rem}
+#qaForm textarea {font:inherit;color:var(--text);background:var(--surface);border:1px solid var(--line);border-radius:.65rem;padding:.7rem;min-height:5rem;resize:vertical}
+#qaForm fieldset {display:grid;gap:.7rem;min-width:0;border:1px solid var(--line);border-radius:.7rem}
+#quality .qa-item p {white-space:pre-line}
+@media(max-width:600px){.qa-controls label {flex-basis:100%}.qa-grid {grid-template-columns:1fr 1fr}.qa-item {padding:.4rem .65rem}}
+@media print {
+ body *:not(:has(#quality),#quality,#quality *) {display:none!important}
+ body:has(#quality),body *:has(#quality),#quality {display:block!important;overflow:visible!important;height:auto!important;width:auto!important;margin:0!important;padding:0!important}
+ #quality button,#quality .qa-controls,#quality dialog,#quality details,#qaStatus {display:none!important}
+ #quality * {color:black!important;background:white!important;box-shadow:none!important}
+ #quality .qa-item[hidden] {display:block!important}
+}

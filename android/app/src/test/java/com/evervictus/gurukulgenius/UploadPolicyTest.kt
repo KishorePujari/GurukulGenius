@@ -1,0 +1,28 @@
+package com.evervictus.gurukulgenius
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class UploadPolicyTest {
+  @Test fun authenticationIsNotPermissionDenial() {
+    assertEquals(true,UploadPolicy.sessionFailure(401,null))
+    assertEquals(true,UploadPolicy.sessionFailure(403,"Profile unavailable"))
+    assertEquals(false,UploadPolicy.sessionFailure(403,"Draft access denied"))
+    assertEquals(false,UploadPolicy.sessionFailure(403,"Server draft encryption not configured"))
+  }
+  @Test fun onlyExplicitRepliesStopRetries() {
+    for (code in listOf(-1,0,302,401,404,408,425,429,500,502,503)) {
+      assertNull(UploadPolicy.receipt(code,false))
+    }
+    for (code in listOf(200,204,400,403,409,502)) assertNull(UploadPolicy.receipt(code,null))
+    assertNull(UploadPolicy.receipt(200,false))
+    assertEquals("ok",UploadPolicy.receipt(200,true))
+    assertEquals("conflict",UploadPolicy.receipt(409,false))
+    assertEquals("blocked",UploadPolicy.receipt(403,false))
+  }
+
+  @Test fun waitsIncreaseAndRemainBounded() {
+    assertEquals(listOf(10L,20L,40L,80L,160L,300L,300L),(0..6).map(UploadPolicy::delaySeconds))
+  }
+}

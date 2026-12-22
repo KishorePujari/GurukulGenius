@@ -37,9 +37,33 @@ Keychain). Only attendance upserts and private draft saves/clears are
 eligible. There is one slot per kind. Data includes the current session
 token, not a refresh token. The configured gateway must match the app
 origin for uploads. The APIs resolve tenant access again on each retry.
-Android JobScheduler requires a network and persists across reboots.
+Android may renew a failed upload once through the central refresh endpoint
+using the matching persisted session on a secured device. Refresh credentials
+stay in the encrypted session vault, never in the work item. Rotation updates
+the session and matching pending items together. A failed authentication
+pauses the encrypted work for session recovery, without extending its lifetime.
+An actual permission denial is not a reason to refresh.
+Android watches the default network while the app process is alive, including
+when the activity is minimized. Each newly validated network triggers a best-effort
+upload of pending slots. Repeated validation events are ignored. Native attempts
+serialize per slot and re-read the encrypted payload before submitting it.
+Android JobScheduler requires a network and persists across reboots. It remains
+the fallback for unavailable gateways, process eviction and transient failures.
+On transient failure Android schedules a delayed successor under an alternate
+job ID before finishing the running job. If registration fails it requests
+system backoff instead. Boot and in-place updates recheck pending encrypted
+slots without launching the UI, replacing revisions or extending expiry.
+While Android can run the app, an unconfirmed attempt also arms one retry per
+slot after 10, 20, 40, 80, 160 and then 300 seconds, capped at five minutes.
+This covers a gateway returning without another connectivity change. No
+continuous reachability probe is needed. Retries keep the original revision
+and expiry. A successful HTTP response must include JSON ok=true. An explicit
+conflict or access/validation rejection pauses uploads for review, leaving
+the encrypted WebView copy available until its original expiry. On Android
+dashboard bootstrap a missing native draft can be restored from that copy
+within the same authenticated scope, without replacing another native job.
 iOS BGProcessing is registered in the shared Xcode target (ios/README.md).
-No polling runs. The OS decides execution time; force-stop, expired
+The OS decides background execution time; force-stop, expired
 sessions or device restrictions can prevent delivery. Transient errors
 reschedule. Terminal results replace the native payload with a receipt.
 Sync Center and the originating screens reconcile receipts on next use.
@@ -49,6 +73,19 @@ Logout cancels queued work, not writes already accepted by the server.
 Device verification: load a class online, disable connectivity, save a
 register and private draft, then background the app without force-stop.
 Restore connectivity and verify server audit entries before reopening.
+Use a hosted gateway or USB adb reverse for this test. Wireless adb reverse
+can disappear when Wi-Fi is turned off, and restoring the tunnel later is not
+itself a network change on the phone.
+
+Android debug diagnostics: use `adb logcat -s GGSync:I`. Expect a private-save
+event, encrypted slot commit, timer and persisted job registration, followed by
+an upload attempt and a receipt or a retry. No payloads, identifiers, exception
+messages or tokens should be logged. The timer is armed at enqueue, not just
+after the first scheduled job. Background execution remains subject to Android.
+Run OfflineRecoveryTest on a disposable emulator only, with Gradle property
+`-PAPI_ROOT=http://localhost:18371`. It tests one synthetic revision against a
+delayed loopback listener without starting the UI. Restore the normal API root
+when building the physical-device APK.
 Check that Sync Center reconciles once, that the draft is not published,
 and that a competing register edit produces a conflict. Repeat with
 logout before reconnecting and verify no upload.

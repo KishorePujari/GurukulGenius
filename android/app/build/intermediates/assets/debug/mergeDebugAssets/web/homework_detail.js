@@ -239,12 +239,12 @@
       const preview = url
         ? (
           isImage
-            ? `<div class="hwd-parent-preview"><img src="${escapeHtml(url)}" alt="${fileName}" loading="lazy" /></div>`
+            ? `<div class="hwd-parent-preview"><img ${window.GGShell.fileAttributes(url,state.institutionId,true)} alt="${fileName}" loading="lazy" /></div>`
             : `<div class="hwd-parent-preview hwd-parent-preview-generic">${isPdf ? 'PDF' : 'FILE'}</div>`
         )
         : '<div class="hwd-parent-preview hwd-parent-preview-generic">NO FILE</div>';
       const openCta = url
-        ? `<a class="pill table-action hwd-parent-open" target="_blank" rel="noopener noreferrer" href="${escapeHtml(url)}">Open Attachment</a>`
+        ? `<a class="pill table-action hwd-parent-open" target="_blank" rel="noopener noreferrer" ${window.GGShell.fileAttributes(url,state.institutionId)}>Open Attachment</a>`
         : '<span class="pill readonly-dither">No File</span>';
       return (
         '<article class="hwd-parent-attachment-card">' +
@@ -270,7 +270,7 @@
     el.attachmentBody.innerHTML = list.map((x) => {
       const rawUrl = String(x.file_url || x.file_key || '').trim();
       const url = resolveAttachmentUrl(rawUrl);
-      const open = url ? `<a class="pill table-action" target="_blank" rel="noopener noreferrer" href="${escapeHtml(url)}">Open</a>` : '-';
+      const open = url ? `<a class="pill table-action" target="_blank" rel="noopener noreferrer" ${window.GGShell.fileAttributes(url,state.institutionId)}>Open</a>` : '-';
       return (
         '<tr>' +
           `<td>${escapeHtml(x.file_name || '-')}</td>` +

@@ -1,0 +1,328 @@
+(async function(){
+  'use strict';
+  const shell=window.GGShell;
+  const {page,title}=document.body.dataset;
+  const life=page==='student_lifecycle',mode=life?'lifecycle':'admissions';
+  const $=id=>document.getElementById(id);
+  const esc=v=>String(v??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+  const btn=(id,text,main=false)=>`<button type="button" class="pill${main?' primary':''}" data-op="${id}">${text}</button>`;
+  const input=(name,label,attr='required')=>`<label>${label}<input name="${name}" ${attr}></label>`;
+  const opts=items=>items.map(x=>`<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('');
+  const select=(name,label,items)=>`<label>${label}<select name="${name}" required>${opts(items)}</select></label>`;
+  const choices=arr=>arr.map(name=>({id:name,name}));
+  shell.mountPage({title,activeNav:page,contentHtml:`
+    <section class="schedule registry">
+      <article class="dash-card">
+        <div class="line"><h2>${title}</h2><div class="line" id="regTools"></div></div>
+        <form id="regSearch">
+          <div class="fields">
+            <label hidden>Institution<select id="regSchool"></select></label>
+            <label hidden>Campus<select id="regCampus"></select></label>
+            ${life?'':'<label>Stage<select id="regStage"><option value="">All stages</option>'+opts(choices(['Enquiry','Applied','Scheduled','Qualified','Unsuccessful','Waiting','Reserved','Verified','Admitted','Rejected','Cancelled']))+'</select></label>'}
+            <label>Search<input id="regQuery" type="search" maxlength="80" placeholder="${life?'Student or admission number':'Applicant name'}"></label>
+          </div>
+          <div class="line"><button class="pill">Load</button><span class="summary" id="regCount"></span>
+            ${btn('prev','Prev')}${btn('next','Next')}</div>
+        </form>
+        <div class="status" role="status" id="regStatus"></div>
+      </article>
+      <article class="dash-card records" id="regRows"></article>
+      <dialog id="parentInvite" aria-labelledby="parentInviteTitle">
+        <h3 id="parentInviteTitle">Parent activation</h3>
+        <p id="parentRecipient"></p>
+        <p>Share privately. This link expires in 48 hours and cannot be retrieved after closing.</p>
+        <p id="localLink" hidden>Local preview only. Use the hosted HTTPS site to share a link.</p>
+        <form method="dialog" class="line">
+          <button type="button" class="pill primary" id="copyParentInvite">Copy link</button>
+          <input readonly hidden id="parentLink" aria-label="Private activation link">
+          <button class="pill">Close</button>
+        </form>
+      </dialog>
+      <dialog id="enrollDialog" aria-labelledby="regTitle">
+        <form id="regForm">
+          <h3 id="regTitle"></h3><div id="regFields"></div>
+          <div class="status error" id="regError" role="alert"></div>
+          <div class="line">${btn('close','Close')}<button class="pill primary" id="regCommit"></button></div>
+        </form>
+      </dialog>
+    </section>`});
+  const school=$('regSchool'),campus=$('regCampus'),dialog=$('enrollDialog'),form=$('regForm');
+  const search=$('regSearch'),records=$('regRows'),tools=$('regTools'),status=$('regStatus');
+  let number=1,query='',data,campuses=[],commit,busy=false;
+  async function api(action,extra={}) {
+    const response=await fetch(shell.api('/enrollment/'+action),{method:'POST',headers:{
+      Authorization:'Bearer '+shell.getSessionToken(),'Content-Type':'application/json'
+    },body:JSON.stringify({mode,institutionId:school.value||undefined,campusId:campus.value||undefined,...extra})});
+    const out=await response.json();
+    if (!out.ok) throw new Error(out.error||'Unable to complete this action.');
+    return out;
+  }
+  async function run(fn) {
+    if (busy) return;
+    busy=true;
+    status.textContent=$('regError').textContent='';
+    for (const node of [form,search,records,tools]) node.inert=true;
+    try {await fn();}
+    catch(e) {
+      const target=dialog.open?$('regError'):status;
+      target.textContent=e.message;
+      target.scrollIntoView({block:'nearest'});
+    } finally {
+      busy=false;
+      for (const node of [form,search,records,tools]) node.inert=false;
+    }
+  }
+  function fill(el,items,preferred) {
+    el.innerHTML=opts(items);
+    if (items.some(x=>x.id===preferred)) el.value=preferred;
+    el.parentElement.hidden=items.length<2;
+  }
+  const sectionName=t=>[t.term,t.course,t.label].filter(Boolean).join(' / ');
+  const sections=rows=>rows.map(t=>({id:t.id,name:sectionName(t)+(t.seats?' ('+Math.max(0,t.seats-t.used)+' free)':'')}));
+  const clearance='<label class="tick"><input name="cleared" type="checkbox" required> I verified dues and other obligations manually.</label>';
+  const roll=input('roll','Roll number','required maxlength="40"');
+  const reason=input('reason','Reason','required minlength="3" maxlength="200"');
+  function modal(label,html,action,fn) {
+    $('regTitle').textContent=label;
+    $('regFields').innerHTML=html;
+    $('regError').textContent='';
+    $('regCommit').textContent=action||'';
+    $('regCommit').hidden=!action;
+    commit=fn;
+    if (!dialog.open) dialog.showModal();
+    dialog.scrollTop=0;
+  }
+  dialog.oncancel=e=>{if(busy)e.preventDefault();};
+  dialog.onclose=()=>{$('regFields').replaceChildren();commit=null;};
+  form.onsubmit=e=>{
+    e.preventDefault();
+    if (commit) run(()=>commit(Object.fromEntries(new FormData(form))));
+  };
+  function showInvite(link) {
+    const box=$('parentInvite'),copy=$('copyParentInvite'),field=$('parentLink');
+    const url=new URL('./activate_user.html',location.href);
+    url.hash=link.token;
+    $('parentRecipient').textContent=link.name+' / '+link.masked;
+    $('localLink').hidden=location.protocol==='https:';
+    copy.textContent='Copy link';
+    copy.onclick=async()=>{
+      try { await navigator.clipboard.writeText(url.href); copy.textContent='Copied'; }
+      catch {
+        if (!box.open) return;
+        field.value=url.href;
+        field.hidden=false;
+        field.select();
+      }
+    };
+    box.onclose=()=>{
+      copy.onclick=null;
+      field.value=$('parentRecipient').textContent='';
+      field.hidden=true;
+    };
+    box.showModal();
+  }
+  async function send(action,values) {
+    const out=await api(action,values);
+    dialog.close();
+    if (out.invitation?.link) showInvite(out.invitation.link);
+    const outcome={
+      Manual:'Private parent link created.',Queued:'Parent invitation queued for SMS.',
+      Linked:'Parent account already linked.',Activated:'Parent access already activated.',
+      Pending:'Parent invitation already pending. The original link is still valid.',
+      Unavailable:'No invitation issued. Ask the school administrator to check User Invitations.',
+      Expired:'Previous link expired. Resend from User Invitations.',
+      Revoked:'Previous link revoked. Review access in User Invitations.'
+    };
+    try { await load(); }
+    catch (error) {
+      if (!out.admission) throw error;
+      status.textContent='Admitted as '+out.admission+'. Refresh to update the list.';
+      return;
+    }
+    status.textContent=out.admission?'Admitted as '+out.admission+'. '+(outcome[out.invitation?.status]||'For new parent accounts, use User Invitations.'):
+      out.status||'Saved.';
+    status.scrollIntoView({block:'nearest'});
+  }
+  const dateTime=v=>new Date(v).toLocaleString('en-IN',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Kolkata'})+' IST';
+  function examInfo(e){
+    if(!e)return '';
+    if(e.kind==='Exempt')return 'Exempt: '+e.reason;
+    return [e.kind,dateTime(e.at),e.venue,e.marks==null?'Pass: '+e.pass+'/'+e.maximum:'Score: '+e.marks+'/'+e.maximum].join(' / ');
+  }
+  async function admission(op,r) {
+    const available=sections(data.sections);
+    const section=select('section','Section',available);
+    const submit=v=>send(op,{...v,id:r.id,version:r.version});
+    if(op==='apply'||op==='details'){
+      const info=await api('details',{id:r.id,version:r.version});
+      const f=info.form||{};
+      const summary='<p>'+esc([r.name,info.relation+': '+info.parent,r.masked,sectionName(data.sections.find(t=>t.id===r.section)||{})].join(' / '))+'</p>';
+      if(op==='details')return modal('Application',summary+'<p>'+esc([f.dob,f.gender,f.previous].filter(Boolean).join(' / ')||'No application form on file.')+'</p>'+
+        '<p>'+esc(examInfo(r.assessment))+'</p><p>'+esc(r.documents||r.reason)+'</p>');
+      modal('Application form',summary+'<div class="fields">'+input('dob','Date of birth','type="date" required value="'+esc(f.dob)+'"')+
+        select('gender','Gender',choices(['PREFER_NOT_TO_SAY','MALE','FEMALE','OTHER']))+
+        input('previous','Previous school (if transferring)','maxlength="120" value="'+esc(f.previous)+'"')+'</div>'+
+        '<label class="tick"><input type="checkbox" name="declared" required> I confirm the information is accurate.</label>',
+        'Submit application',v=>submit({...v,declared:v.declared==='on'}));
+      if(f.gender)form.elements.gender.value=f.gender;
+      return;
+    }
+    if(op==='schedule')return modal('Entrance assessment / '+r.name,'<div class="fields">'+
+      select('kind','Type',choices(['Written','Interview','Practical']))+input('at','Start (device time)','type="datetime-local" required')+
+      input('venue','Venue','required maxlength="80"')+input('maximum','Maximum marks','type="number" min="1" max="1000" required')+
+      input('pass','Pass mark','type="number" min="1" required')+'</div>','Schedule',
+      v=>submit({...v,at:new Date(v.at).toISOString(),maximum:Number(v.maximum),pass:Number(v.pass)}));
+    if(op==='score')return modal('Record result / '+r.name,'<p>'+esc(examInfo(r.assessment))+'</p>'+
+      input('marks','Marks earned','type="number" min="0" max="'+r.assessment.maximum+'" required'),'Save result',v=>submit({marks:Number(v.marks)}));
+    if(op==='reject'||op==='exempt')return modal((op==='reject'?'Reject application':'Exempt from assessment')+' / '+r.name,
+      select('reason','Reason',[{id:'',name:'Choose reason'},...choices(op==='reject'?['Eligibility','Assessment','Incomplete documents','No vacancy','Duplicate']:
+      ['Direct admission','Age-based intake','Transfer policy'])]),'Confirm',submit);
+    if(op==='verify'){
+      const evidence=choices(['Missing','Resubmit','Verified']);
+      modal('Inspect originals / '+r.name,'<p>'+esc(r.parent)+' / '+esc(r.masked)+'</p><div class="fields">'+
+        select('birth','Birth proof',evidence)+select('guardian','Guardian proof',evidence)+
+        select('school','Previous school records',[...evidence,{id:'Not required',name:'Not required'}])+'</div>'+
+        '<p>Missing documents keep the seat reserved. Verify mobile ownership before final clearance.</p>'+
+        input('mobile','Re-enter verified parent mobile','type="tel" pattern="[0-9]{10}" maxlength="10"')+
+        '<label class="tick"><input name="confirmed" type="checkbox"> I verified the relationship and mobile ownership.</label>',
+        'Save checks',v=>submit({...v,confirmed:v.confirmed==='on'}));
+      for(const [key,value] of Object.entries(r.checks||{}))form.elements[key].value=value;
+      return;
+    }
+    if (op==='enquire') {
+      modal('New enquiry',`<div class="fields">${section}
+        ${input('first','First name','required maxlength="80"')}${input('last','Last name','maxlength="80"')}
+        ${select('relation','Relationship',choices(['Father','Mother']))}
+        ${input('parent','Parent name','required maxlength="80"')}
+        ${input('mobile','Parent mobile','required type="tel" pattern="[0-9]{10}" maxlength="10" inputmode="numeric"')}</div>`,
+        'Submit enquiry',v=>send(op,v));
+    } else if (op==='capacity') {
+      modal('Section capacity','<p>Reserved and verified applications hold a seat. Without a limit, reservations are unrestricted.</p><div class="fields">'+section+
+        input('seats','Total seats','type="number" min="1" max="10000" required')+'</div><p id="seatInfo"></p>',
+        'Set capacity',v=>send(op,{...v,seats:Number(v.seats)}));
+      const f=form.elements;
+      f.section.onchange=()=>{
+        const t=data.sections.find(x=>x.id===f.section.value);
+        f.seats.value=t.seats||'';
+        $('seatInfo').textContent=t.used+' seats in use';
+      };
+      f.section.onchange();
+    } else {
+      const labels={reserve:'Check and reserve seat',cancel:'Cancel application',verify:'Verify documents',approve:'Approve admission'};
+      const extra={reserve:'A full section places this applicant on the waiting list.',cancel:'This releases any reserved seat.',
+        approve:'<p>Verified: '+esc(r.documents)+'</p><div class="fields">'+roll+input('plan','Fee plan reference','required maxlength="80"')+
+          '</div><p>Creates the enrolment and records the plan. No invoice will be generated.</p>'+
+          (data.inviteChannels?.length?select('delivery','New parent access',[
+            ...data.inviteChannels.map(id=>({id,name:id==='SMS'?'Send SMS':'Create private link'})),
+            {id:'NONE',name:'Invite later'}
+          ])+'<p>Existing accounts and pending links will be kept.</p>':'')};
+      modal(labels[op],'<p>'+esc([r.name,r.parent,r.masked].filter(Boolean).join(' / '))+'</p>'+extra[op],'Confirm',
+        v=>send(op,{...v,confirmed:v.confirmed==='on',id:r.id,version:r.version}));
+    }
+  }
+  function certificate(x) {
+    const d=x.details;
+    const line=x.kind==='Transfer'?'has left this institution':x.kind==='Study'?'studied at this institution':'is enrolled at this institution';
+    modal('Certificate preview',`<section class="certificate"><h2>${esc(d.school)}</h2><p>${esc(d.campus)}</p>
+      <h3>${esc(x.kind)} Certificate</h3>
+      <p>This is to certify that <strong>${esc(d.name)}</strong>, admission number ${esc(d.admission)}, ${line}.</p>
+      <p>${esc(sectionName(d))}</p><p>Issued ${new Date(x.date).toLocaleDateString('en-IN')}</p>
+      <p>Reference: ${esc(x.id)}</p><br><br><p>Authorised signatory</p></section>`,'Print / Save PDF',()=>window.print());
+  }
+  async function lifecycle(op,r) {
+    const key={id:r.id,revision:r.revision};
+    if (op==='history') {
+      const {history}=await api('history',key);
+      modal(r.name+' / History',history.map((x,i)=>`<section class="history">
+        <strong>${esc(x.kind)}</strong> &middot; ${new Date(x.date).toLocaleDateString('en-IN')}
+        <small>${esc(sectionName(x.details.snapshot||x.details))} ${x.details.next?' to '+esc(sectionName(x.details.next)):''}</small>
+        <p>${esc(x.details.reason||x.details.plan||'')}</p>
+        ${data.access.issue&&['Transfer','Study','Bonafide'].includes(x.kind)?btn('print'+i,'Open certificate'):''}</section>`).join('')||'No recorded events.');
+      form.querySelectorAll('[data-op^=print]').forEach(b=>b.onclick=()=>certificate(history[Number(b.dataset.op.slice(5))]));
+    } else if (op==='issue') {
+      modal('Issue certificate: '+r.name,select('kind','Certificate',choices(r.status==='Active'?['Bonafide','Study']:['Transfer','Study'])),
+        'Issue',async v=>{
+          const out=await api('issue',{...key,...v});
+          certificate(out.history[0]);
+        });
+    } else if (op==='exit') {
+      modal('Close enrolment: '+r.name,select('kind','Exit type',choices(['Withdrawn','Alumni']))+reason+clearance,
+        'Close enrolment',v=>send(op,{...key,...v,cleared:v.cleared==='on'}));
+    } else {
+      modal('Move student: '+r.name,`<p>This changes the current enrolment immediately.</p><div class="fields">
+        ${select('kind','Movement',choices(['Promoted','Detained','Transferred']))}
+        ${select('destination','Destination campus',campuses)}
+        ${select('section','New class and section',sections(data.sections))}${roll}${reason}</div>`,
+        'Confirm move',v=>send(op,{...key,...v}));
+      const f=form.elements;
+      f.destination.value=campus.value;
+      f.destination.parentElement.hidden=campuses.length===1;
+      f.destination.onchange=()=>run(async()=>{
+        f.section.replaceChildren();
+        const out=await api('list',{campusId:f.destination.value});
+        f.section.innerHTML=opts(sections(out.sections));
+      });
+    }
+  }
+  function actions(r) {
+    const a=data.access,stage=r.status;
+    if (life) return btn('history','History')+
+      (a.promote&&stage==='Active'?btn('move','Move')+btn('exit','Exit'):'')+
+      (a.issue&&stage!=='Inactive'?btn('issue','Certificate'):'');
+    const details=a.manage||a.approve||a.parent?btn('details','View form'):'';
+    if (['Cancelled','Admitted','Rejected'].includes(stage)) return details;
+    return details+((a.manage||a.parent)&&['Enquiry','Applied'].includes(stage)?btn('apply',stage==='Enquiry'?'Apply':'Edit form',true):'')+
+      (a.manage&&['Applied','Scheduled','Unsuccessful'].includes(stage)?btn('schedule',stage==='Applied'?'Schedule assessment':'Reschedule'):'')+
+      (a.manage&&stage==='Scheduled'?btn('score','Record result',true):'')+
+      (a.approve&&stage==='Applied'?btn('exempt','Exempt'):'')+
+      (a.approve?btn('reject','Reject'):'')+
+      (a.manage&&['Qualified','Waiting'].includes(stage)?btn('reserve',stage==='Waiting'?'Retry seat':'Reserve',true):'')+
+      (a.manage&&stage==='Reserved'?btn('verify','Verify',true):'')+
+      (a.approve&&stage==='Verified'?btn('approve','Approve',true):'')+(a.manage?btn('cancel','Cancel'):'');
+  }
+  async function load() {
+    tools.replaceChildren();records.replaceChildren();$('regCount').textContent='';
+    if (!campus.value) throw new Error('No accessible campus.');
+    data=await api('list',{page:number,search:query,stage:$('regStage')?.value||undefined});
+    const a=data.access;
+    if (!life&&data.sections.length) tools.innerHTML=(a.manage?btn('capacity','Seat limits'):'')+
+      (a.manage||a.parent?btn('enquire','New enquiry',true):'');
+    $('regCount').textContent='Page '+number+' | '+data.items.length+' shown';
+    search.querySelector('[data-op=prev]').disabled=number===1;
+    search.querySelector('[data-op=next]').disabled=!data.more;
+    records.innerHTML=data.items.map((r,i)=>{
+      const t=data.sections.find(x=>x.id===r.section);
+      return `<section class="record" data-index="${i}"><div class="identity"><strong>${esc(r.name)}</strong>
+        <small>${esc([r.admission,r.source,r.masked,t&&sectionName(t),r.plan].filter(Boolean).join(' | '))}</small>
+        ${life?'':'<small>'+esc([examInfo(r.assessment),r.reason,...Object.entries(r.checks||{}).map(([k,v])=>k+': '+v)].filter(Boolean).join(' | '))+'</small>'}</div>
+        <span class="badge">${esc(r.status)}</span><div class="line">${actions(r)}</div></section>`;
+    }).join('')||(!life&&!data.sections.length?'Set up current academic year sections first.':'No matching records.');
+  }
+  document.querySelector('.registry').onclick=event=>{
+    const b=event.target.closest('[data-op]');
+    if (!b||busy) return;
+    const op=b.dataset.op;
+    if (op==='close') return dialog.close();
+    if (op.startsWith('print')) return;
+    if (op==='prev'||op==='next') {number+=op==='next'?1:-1;return run(load);}
+    const r=data.items[b.closest('[data-index]')?.dataset.index];
+    run(()=>life?lifecycle(op,r):admission(op,r));
+  };
+  async function options() {
+    tools.replaceChildren();records.replaceChildren();fill(campus,[]);
+    campuses=(await api('options')).campuses;
+    fill(campus,campuses,shell.getActiveProfile()?.campusId);
+    number=1;
+    await load();
+  }
+  school.onchange=()=>run(options);
+  if(!life)$('regStage').onchange=()=>{number=1;run(load);};
+  campus.onchange=()=>{number=1;run(load);};
+  search.onsubmit=e=>{e.preventDefault();query=$('regQuery').value;number=1;run(load);};
+  await shell.boot();
+  await run(async()=>{
+    fill(school,(await api('schools')).schools,shell.getActiveProfile()?.tenantId);
+    if (!school.value) throw new Error('No accessible institution.');
+    await options();
+  });
+})();

@@ -49,11 +49,12 @@
     const other=data?.item && data.item.payload.institutionId!==shell.getActiveProfile().tenantId;
     const pending=!!(data?.item || data?.value?.action);
     const review=!!(data?.error || data?.conflict || other);
-    const last=module.snapshot?data?.syncedAt:data?.lastSync;
+    // Older builds stamped empty draft reads as successful syncs.
+    const last=module.snapshot?data?.syncedAt:module.kind && !data?.value?null:data?.lastSync;
     const expires=data?.syncedAt+(module.snapshot?sync.ttl:work.lifetime);
     const status=other?'Switch school':data?.conflict?'Conflict':review?'Review needed':
       data?.failed?'Failed':pending?'Pending':module.snapshot?(last?'Available offline':'No recent copy'):
-      last?'Synced':'Nothing queued';
+      last?'Synced':module.kind && data?.value?.fields?'Draft available':'Nothing queued';
     return {...module,scope,pending,review,last,expires,status,other,remove:data?.value?.action==='clear'};
   }
   function row(item){

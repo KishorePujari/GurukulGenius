@@ -1,5 +1,20 @@
 # Gurukul Genius Backend
 
+For Docker, HTTPS, staging, regional placements and controlled container releases,
+see the [Phase 43 deployment runbook](../docs/phase-43-infrastructure.md).
+
+See [release gates and rollback](../docs/phase-42-release.md) for isolated regression
+checks, packaging, deployment prerequisites and recovery.
+
+See [performance and capacity](../docs/phase-41-performance.md) for pool sizing,
+summary caching, local load tests and regional rollout checks.
+
+For Platform Health, worker heartbeats and incident delivery, see the
+[monitoring runbook](../specs/modules/dashboards/platform_health.md).
+
+For encrypted regional database and upload backups, scheduled verification and isolated
+restore tests, see the [Phase 39 recovery runbook](../docs/phase-39-recovery.md).
+
 ## Staff and student Excel imports
 
 Install locked dependencies with npm ci. Apply sql/migrations/086_people_import.sql after

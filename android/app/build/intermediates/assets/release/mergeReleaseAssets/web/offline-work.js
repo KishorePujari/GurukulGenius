@@ -1,0 +1,371 @@
+(function(){
+  'use strict';
+  const sync=window.GGSync;
+  const shell=window.GGShell;
+  const lifetime=8*60*60*1000;
+  function button(label,handler){
+    const b=document.createElement('button');
+    b.className='pill';
+    b.type='button';
+    b.textContent=label;
+    b.onclick=handler;
+    return b;
+  }
+
+  function draftScope(kind,institutionId){
+    const profile=shell.getActiveProfile();
+    const scope={kind,institutionId:institutionId||profile.tenantId,profileId:profile.profileId,campusId:profile.campusId||undefined};
+    if(scope.institutionId!==profile.tenantId) delete scope.campusId;
+    return scope;
+  }
+
+  function draftKey(scope){return 'draft:'+JSON.stringify(scope);}
+  const attendance='attendance-pending';
+  const pending=new Map();
+  const marker='gg_pending_web';
+  let ownerKey,notice,expiryTimer,indexWrites=Promise.resolve();
+  function warn(event){
+    if (!pending.size || ownerKey!==sync.identity()) return;
+    event.preventDefault();
+    event.returnValue='';
+  }
+  function stopRecovery(){
+    clearTimeout(expiryTimer);
+    window.removeEventListener('beforeunload',warn);
+    window.removeEventListener('online',reconnect);
+    window.removeEventListener('offline',render);
+    notice?.remove();
+    notice=null;
+    pending.clear();
+    ownerKey=null;
+    try {sessionStorage.removeItem(marker);} catch (_) {}
+  }
+  function moduleFor(key){
+    if (key===attendance) return {label:'Attendance',page:'attendance_take'};
+    const scope=JSON.parse(key.slice(6));
+    return scope.kind==='homework'?{scope,label:'Homework',page:'manage_homework'}:
+      {scope,label:'Communication',page:'notifications_communication'};
+  }
+  function permitted(key){
+    const {scope,page}=moduleFor(key);
+    const profile=shell.getActiveProfile();
+    return (!shell.canSync || shell.canSync(page)) && (!scope ||
+      (scope.profileId===profile?.profileId && scope.institutionId===profile.tenantId));
+  }
+  function render(){
+    if (!pending.size || ownerKey!==sync.identity()) return stopRecovery();
+    if (!notice) {
+      notice=document.createElement('aside');
+      notice.id='webPendingWork';
+      notice.setAttribute('aria-label','Unsynced work');
+      notice.setAttribute('aria-live','polite');
+      (document.querySelector('.dash-main')||document.body).prepend(notice);
+    }
+    notice.replaceChildren();
+    for (const [key,entry] of pending) {
+      const {label,page}=moduleFor(key);
+      const row=document.createElement('div');
+      const text=document.createElement('span');
+      const canRetry=permitted(key) && !entry.blocked;
+      text.textContent=label+': '+(!canRetry?'Review required.':entry.failed?'Save failed.':'Waiting to sync.')+' Keep this tab open.';
+      row.append(text);
+      if (canRetry && navigator.onLine) {
+        const action=button('Retry',()=>recover(key));
+        action.disabled=entry.busy;
+        action.setAttribute('aria-label','Retry '+label);
+        row.append(action);
+      }
+      if (permitted(key) && !location.pathname.endsWith('/'+page+'.html')) {
+        const link=document.createElement('a');
+        link.href='./'+page+'.html';
+        link.textContent='Review';
+        row.append(link);
+      }
+      notice.append(row);
+    }
+  }
+  function persistIndex(){
+    if (!pending.size) return stopRecovery();
+    const owner=ownerKey;
+    sessionStorage.setItem(marker,'1');
+    window.addEventListener('beforeunload',warn);
+    window.addEventListener('online',reconnect);
+    window.addEventListener('offline',render);
+    clearTimeout(expiryTimer);
+    const times=[...pending.values()].map(entry=>entry.expires);
+    expiryTimer=setTimeout(()=>{
+      for (const [key,item] of pending) if (item.expires<=Date.now()) pending.delete(key);
+      void persistIndex();
+    },Math.max(1,Math.min(...times)-Date.now()));
+    render();
+    // Only a flag lives in sessionStorage. The resource keys are encrypted like the work itself.
+    indexWrites=indexWrites.catch(()=>{}).then(async()=>{
+      if (owner!==ownerKey || owner!==sync.identity() || !pending.size) return;
+      await sync.write('web-outbox-index',{keys:[...pending.keys()]},lifetime);
+    });
+    return indexWrites;
+  }
+  function track(key,value,expires){
+    if (sync.mobile || !sync.identity()) return;
+    if (ownerKey && ownerKey!==sync.identity()) stopRecovery();
+    if (value.item || value.value?.action) {
+      ownerKey=sync.identity();
+      pending.set(key,{expires,failed:!!value.failed,blocked:!!(value.conflict||value.error)});
+    } else if (!pending.delete(key)) return;
+    return persistIndex();
+  }
+  async function recover(key){
+    const entry=pending.get(key);
+    const owner=ownerKey;
+    if (!entry || entry.blocked || entry.busy || !navigator.onLine || !permitted(key) || ownerKey!==sync.identity()) return;
+    entry.busy=true;
+    render();
+    try {
+      const result=await retry(moduleFor(key).scope);
+      if (!result && entry===pending.get(key)) {
+        pending.delete(key);
+        await persistIndex();
+      }
+      if (result && owner===sync.identity()) {
+        window.dispatchEvent(new CustomEvent('gg:web-retry',{detail:{key,result}}));
+      }
+    } catch {entry.failed=true;}
+    finally {entry.busy=false;render();}
+  }
+  function reconnect(){
+    render();
+    for (const key of pending.keys()) void recover(key);
+  }
+  async function resumeRecovery(){
+    const owner=sync.identity();
+    if (!owner || sync.mobile || !sessionStorage.getItem(marker) || ownerKey===owner) return;
+    const index=await sync.read('web-outbox-index');
+    for (const key of index?.keys||[]) {
+      const value=await sync.read(key);
+      if (owner!==sync.identity()) return;
+      if (value?.item || value?.value?.action) {
+        ownerKey=owner;
+        pending.set(key,{expires:value.syncedAt+lifetime,failed:!!value.failed,blocked:!!(value.error||value.conflict)});
+      }
+    }
+    if (owner!==sync.identity()) return;
+    await persistIndex();
+    if (navigator.onLine) {
+      for (const [key,entry] of pending) {
+        if (!entry.failed && !location.pathname.endsWith('/'+moduleFor(key).page+'.html')) void recover(key);
+      }
+    }
+  }
+  function job(scope,record){
+    const body=scope?{...scope,...record.value}:record.item?.payload;
+    const id=scope?record.value?.revision||record.value?.expected:body?.requestId;
+    if (!id || !body || body.profileId!==shell.getActiveProfile()?.profileId ||
+        body.institutionId!==shell.getActiveProfile()?.tenantId || (scope && !record.value?.action)) return;
+    return {kind:scope?.kind||'attendance',id,body};
+  }
+  async function background(scope,record,op){
+    if (!sync.mobile || !window.GGBackground || !record || !sync.identity()) return;
+    const item=job(scope,record);
+    if (!item) return;
+    const {kind,id,body}=item;
+    if(op!=='queue' && op!=='restore') return window.GGBackground({op,kind,id});
+    return window.GGBackground({op,kind,id,expires:record.syncedAt+lifetime,
+      root:window.GG_CONFIG.API_ROOT,body:{...body,token:shell.getSessionToken()}});
+  }
+  async function recoverMobileDrafts(){
+    const owner=sync.identity();
+    if (!owner || !sync.mobile || !window.GGNative?.supportsOfflineJobs?.()) return;
+    for (const kind of ['homework','message']) {
+      const scope=draftScope(kind),key=draftKey(scope);
+      if (!permitted(key)) continue;
+      const record=await sync.read(key);
+      if (sync.identity()!==owner) return;
+      if (!record?.value?.action || record.conflict || record.error) continue;
+      if (await background(scope,record,'status')!=='missing') continue;
+      const latest=await sync.read(key);
+      if (sync.identity()===owner && latest && !latest.conflict && !latest.error &&
+          job(scope,latest)?.id===job(scope,record)?.id) await background(scope,latest,'restore');
+    }
+  }
+  async function reconcile(scope){
+    if (!sync.mobile || !window.GGBackground) return;
+    const store=await sync.vault(scope?draftKey(scope):attendance);
+    const previous={};
+    const record=await store?.read(previous);
+    if (!record || record.conflict || record.error) return;
+    const status=await background(scope,record,'status');
+    if (!['ok','conflict','blocked'].includes(status)) return;
+    const next=status==='ok'?confirmed(scope,record):{...record,conflict:status==='conflict',failed:true,
+      error:status==='conflict'?'Conflict: review saved work.':'Background upload denied. Review access and server settings.'};
+    await store.save(next,lifetime,previous);
+    await background(scope,record,'cancel');
+  }
+  function confirmed(scope,record){
+    const next={syncedAt:Date.now(),lastSync:Date.now()};
+    if (scope) next.value=record.value.action==='clear'?null:{revision:record.value.revision,fields:record.value.fields};
+    return next;
+  }
+  const attempts=new Map();
+  function retry(scope){
+    const key=scope?draftKey(scope):attendance;
+    if (attempts.has(key)) return attempts.get(key);
+    const task=attempt(scope).finally(()=>attempts.delete(key));
+    attempts.set(key,task);
+    return task;
+  }
+  async function attempt(scope){
+    const owner=sync.identity();
+    await reconcile(scope);
+    const store=await sync.vault(scope?draftKey(scope):attendance);
+    const previous={};
+    const record=await store?.read(previous);
+    const action=scope?record?.value?.action:record?.item;
+    if (!owner || !action || owner!==sync.identity() || !navigator.onLine || record.conflict || record.error) return record;
+    const payload=scope?{...scope,...record.value}:record.item.payload;
+    const profile=shell.getActiveProfile();
+    if (profile?.profileId!==payload.profileId || (!scope && profile.tenantId!==payload.institutionId)) return record;
+    const url=scope?'/sync-telemetry/draft':'/attendance/sessions/upsert';
+    const out=await shell.postJson(shell.api(url),{...payload,token:shell.getSessionToken()})
+      .catch(()=>({ok:false,offline:true}));
+    if (owner!==sync.identity()) return;
+    let next;
+    const retryable=out?.offline || out?.retryable || typeof out?.ok!=='boolean';
+    if (out?.ok===true) {
+      next=confirmed(scope,record);
+    } else {
+      next={...record,conflict:!!out?.conflict,failed:!out?.offline};
+      if (!retryable && !out?.conflict) next.error=out?.error||'Review required.';
+    }
+    await store.save(next,lifetime,previous);
+    await background(scope,record,retryable?'queue':'cancel');
+    return next;
+  }
+
+  function draft(kind,anchor,institutionId,controls,beforeField){
+    const owner=sync.identity();
+    if (!owner || !crypto.subtle || !window.indexedDB) return;
+    const scope=draftScope(kind,institutionId);
+    const resource=draftKey(scope);
+    const bar=document.createElement('div');
+    bar.style.cssText='display:flex;gap:.5rem;flex-wrap:wrap;align-items:center;grid-column:1/-1';
+    const msg=document.createElement('span');
+    msg.setAttribute('role','status');
+    anchor.before(bar);
+    const fields=controls.filter(Boolean);
+    const capture=()=>Object.fromEntries(fields.map(f=>[f.id||f.name+':'+f.value,
+      f.type==='checkbox'?String(f.checked):f.value]));
+    const valid=()=>owner===sync.identity();
+    let queue=Promise.resolve();
+    let current;
+    let used=false;
+    const run=fn=>queue=queue.then(async()=>{
+      if (!valid()) return;
+      await fn();
+    }).catch(()=>{msg.textContent='Draft storage unavailable. Keep this form open.';});
+    const store=async value=>{
+      if (!valid()) return;
+      const prior=await sync.read(resource);
+      if (!valid()) return;
+      if (!valid()) return;
+      await sync.write(resource,{value,lastSync:value?.action?prior?.lastSync:Date.now()},lifetime);
+      if (prior?.value?.action && !value?.action) await background(scope,prior,'cancel');
+      current=value;
+    };
+    const request=payload=>shell.postJson(shell.api('/sync-telemetry/draft'),{...scope,...payload,token:shell.getSessionToken()});
+    async function flush(){
+      if (!valid()) return;
+      if (current?.action) {
+        msg.textContent=sync.mobile?'Saved on this device for up to 8 hours. Resume this session to sync. Not sent or published.':
+          'Local only (this tab, up to 8 hours). Not sent or published.';
+        if (sync.mobile && (!navigator.onLine || window.GGNative?.supportsOfflineJobs?.())) {
+          const record=await sync.read(resource);
+          const queued=record && !record.conflict && !record.error && await background(scope,record,'queue');
+          if (queued==='pending') msg.textContent='Saved on device. Background backup scheduled. Not sent or published.';
+        }
+        if (!navigator.onLine) return;
+        const result=await retry(scope);
+        if (!valid()) return;
+        if (!result || result.value?.action) {
+          msg.textContent+=result?.conflict?' Conflict: restore your copy and review before discarding.':
+            sync.mobile?' Backup unavailable. Check Sync Center.':' Backup failed. Keep this tab open and retry.';
+          return;
+        }
+        current=result.value;
+      }
+      msg.textContent=current?'Private draft synced. Attachments excluded.':'Private drafts exclude attachments.';
+    }
+    function refresh(){
+      return run(async()=>{
+        await reconcile(scope);
+        current=(await sync.read(resource))?.value;
+        if (!current?.action && navigator.onLine && valid()) {
+          const out=await request({action:'read'});
+          if(out?.ok) await store(out.draft);
+          else {msg.textContent=out?.error||'Backup unavailable';return;}
+        }
+        if (!navigator.onLine && current && !current.action) msg.textContent='Saved draft available offline.';
+        else await flush();
+      });
+    }
+    function save(){
+      const values=capture();
+      return run(async()=>{
+        const expected=current?.action?current.expected:current?.revision;
+        await store({action:'save',revision:crypto.randomUUID(),expected:expected||null,fields:values});
+        used=true;
+        await flush();
+      });
+    }
+    function discard(){
+      return run(async()=>{
+        const saved=await sync.read(resource);
+        if (!valid()) return;
+        if (saved?.conflict || saved?.error) {
+          await background(scope,saved,'cancel');
+          await sync.write(resource,{},0);
+          current=null;
+          used=false;
+          msg.textContent='Local copy discarded. Reopen this form to load the server draft.';
+          return;
+        }
+        const expected=current?.action?current.expected:current?.revision;
+        await store(expected?{action:'clear',expected}:null);
+        used=false;
+        await flush();
+      });
+    }
+    bar.append(button('Save private draft',save),button('Restore draft',()=>run(async()=>{
+      current=(await sync.read(resource))?.value;
+      if (!current?.fields || !valid()) {msg.textContent='No saved draft available.';return;}
+      for (const f of fields) {
+        beforeField?.(f);
+        const v=current.fields[f.id||f.name+':'+f.value];
+        if (typeof v!=='string') continue;
+        if (f.type==='checkbox') f.checked=v==='true';
+        else f.value=v;
+      }
+      used=true;
+      msg.textContent='Restored. Review all fields and recipients before submitting.';
+    })),button('Discard draft',discard),msg);
+    const resume=()=>{if(!document.hidden && current?.action) void refresh();};
+    const updated=event=>{
+      if (event.detail.key!==resource || !valid()) return;
+      current=event.detail.result.value;
+      msg.textContent=current?.action?(event.detail.result.conflict?'Conflict: review your local copy.':'Backup unavailable. Keep this tab open.'):
+        current?'Private draft synced. Attachments excluded.':'Private draft removed.';
+    };
+    const online=window.GGNative?.supportsOfflineJobs?.()?resume:refresh;
+    if (sync.mobile) window.addEventListener('online',online);
+    else window.addEventListener('gg:web-retry',updated);
+    document.addEventListener('visibilitychange',resume);
+    refresh();
+    return {save,finish:()=>used?discard():undefined,dispose(){
+      window.removeEventListener('online',online);
+      window.removeEventListener('gg:web-retry',updated);
+      document.removeEventListener('visibilitychange',resume);
+      bar.remove();
+    }};
+  }
+  window.GGWork={draft,lifetime,button,retry,draftScope,draftKey,attendance,background,reconcile,recoverMobileDrafts,
+    track,resumeRecovery,stopRecovery,hasPending:()=>pending.size>0};
+})();

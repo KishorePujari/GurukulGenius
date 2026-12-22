@@ -1,3 +1,4 @@
+import {tracked} from '../src/services/monitoring.js';
 import { runBilling } from '../src/services/billing.js';
 import { db } from '../src/db.js';
 
@@ -10,7 +11,7 @@ process.once('SIGINT',()=>stop.abort());
 try {
   do {
     try {
-      await runBilling();
+      await tracked('billing',()=>runBilling());
       console.log('subscription_worker_completed');
     } catch {
       console.error('subscription_worker_failed');

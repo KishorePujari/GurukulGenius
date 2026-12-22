@@ -9,8 +9,10 @@ const { Client } = pg;
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ROOT = path.resolve(__dirname, '..');
-dotenv.config({ path: path.join(ROOT, '.env') });
-dotenv.config({ path: path.join(ROOT, '.env.local'), override: true });
+if(!process.env.RELEASE_FIXTURE){
+  dotenv.config({ path: path.join(ROOT, '.env') });
+  dotenv.config({ path: path.join(ROOT, '.env.local'), override: true });
+}
 const { env } = await import(path.join(ROOT, 'dist', 'config.js')).catch(() => ({ env: null }));
 
 function toCodeSet(rows, key) {

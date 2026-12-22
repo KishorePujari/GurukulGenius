@@ -1,0 +1,5 @@
+{
+  "environment":"production","mode":"worker","region":"SOUTH",
+  "publicHost":"school.example","host":"south.internal.school.example",
+  "bind":"10.20.0.12","jobs":[]
+}

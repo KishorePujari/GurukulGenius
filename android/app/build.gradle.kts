@@ -27,7 +27,7 @@ android {
     applicationId = "com.evervictus.gurukulgenius"
     minSdk = 24
     targetSdk = 34
-    versionCode = 1
+    versionCode = providers.gradleProperty("PILOT_BUILD").orElse("1").get().toInt()
     versionName = "1.0.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

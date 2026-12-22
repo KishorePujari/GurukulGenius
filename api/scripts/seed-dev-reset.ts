@@ -247,8 +247,8 @@ async function resetManagedInstitution(client: PoolClient, institutionCode: stri
 
 async function createInstitution(client: PoolClient): Promise<InstitutionRow> {
   const out = await client.query<InstitutionRow>(
-    `INSERT INTO institutions (code, name, timezone, otp_login_enabled, is_active, created_at, updated_at)
-     VALUES ($1, $2, 'Asia/Kolkata', TRUE, TRUE, NOW(), NOW())
+    `INSERT INTO institutions (code, name, timezone, otp_login_enabled, is_active, created_at, updated_at,fixture_data)
+     VALUES ($1, $2, 'Asia/Kolkata', TRUE, TRUE, NOW(), NOW(),true)
      RETURNING id::text AS id, code, name`,
     [INSTITUTION_CODE, INSTITUTION_NAME]
   );
@@ -1460,14 +1460,16 @@ async function seedHomework(input: {
 }
 
 async function run(): Promise<void> {
-  if (env.NODE_ENV !== 'development' && process.env.ALLOW_DEV_SEED !== 'true') {
-    throw new Error('Blocked: seed-dev-reset can run only in development (or set ALLOW_DEV_SEED=true).');
+  if (env.NODE_ENV !== 'development' || (process.env.DEPLOY_ENV && process.env.DEPLOY_ENV!=='development')) {
+    throw new Error('Blocked: development database only.');
   }
 
   const client = await db.connect();
   try {
     await client.query('BEGIN');
 
+    const existing=await client.query('SELECT fixture_data FROM institutions WHERE code=$1 FOR UPDATE',[INSTITUTION_CODE]);
+    if(existing.rowCount && !existing.rows[0].fixture_data) throw new Error('Refusing to reset a non-fixture school.');
     await resetManagedInstitution(client, INSTITUTION_CODE);
 
     const institution = await createInstitution(client);

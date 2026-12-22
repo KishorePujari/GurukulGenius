@@ -1,0 +1,80 @@
+x-runtime: &runtime
+  image: ${GG_IMAGE:?provide an immutable local image}
+  pull_policy: never
+  init: true
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  stop_grace_period: 50s
+  tmpfs:
+    - /tmp:rw,nosuid,nodev,size=128m
+  env_file:
+    - path: ${GG_ROOT}/runtime.env
+      format: raw
+  environment:
+    NODE_ENV: production
+    GG_EDGE: "true"
+    PORT: "3000"
+    AUTH_DEBUG_HINTS: "false"
+    DEMO_MODE_ENABLED: "false"
+    ROUTING_MODE: ${GG_MODE}
+    ROUTING_WORKER_CODE: ${GG_CODE}
+    MONITOR_REGION: ${GG_REGION}
+    CORS_ORIGIN: https://${GG_PUBLIC}
+  volumes:
+    - type: bind
+      source: ${GG_ROOT}/uploads
+      target: /srv/api/uploads
+      bind: {create_host_path: false}
+  logging:
+    driver: local
+    options: {max-size: 10m, max-file: "3"}
+
+x-api: &api
+  <<: *runtime
+  healthcheck:
+    test: ["CMD","node","-e","fetch('http://127.0.0.1:3000/v1/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+    interval: 10s
+    timeout: 5s
+    retries: 4
+
+services:
+  blue:
+    <<: *api
+    profiles: [slots]
+  green:
+    <<: *api
+    profiles: [slots]
+  edge:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    profiles: [edge]
+    ports:
+      - "${GG_BIND}:80:80"
+      - "${GG_BIND}:443:443"
+    volumes:
+      - ${GG_ROOT}/proxy:/etc/caddy:ro
+      - ${GG_ROOT}/tls:/tls:ro
+      - certificates:/data
+      - config:/config
+  notifications:
+    <<: *runtime
+    profiles: [jobs]
+    command: ["node","--import","tsx","scripts/notifications-queue-worker.ts"]
+  fees:
+    <<: *runtime
+    profiles: [jobs]
+    command: ["node","--import","tsx","scripts/fee-payments.ts"]
+  billing:
+    <<: *runtime
+    profiles: [billing]
+    command: ["node","--import","tsx","scripts/billing-worker.ts","--watch"]
+  monitor:
+    <<: *runtime
+    profiles: [watchdog]
+    command: ["node","--import","tsx","scripts/monitor.ts"]
+
+volumes:
+  certificates:
+  config:

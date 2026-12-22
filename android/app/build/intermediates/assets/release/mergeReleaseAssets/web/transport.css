@@ -1,0 +1,23 @@
+.transport .fleet {display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,25rem),1fr))}
+.transport .fleet .dash-card {margin:0}
+.transport .route-head {display:flex;gap:.5rem;justify-content:space-between;align-items:baseline;flex-wrap:wrap}
+.transport .route-head h3 {margin:0}
+.transport .flag {border-inline-start:4px solid #cb7c14;padding:.5rem .8rem;background:var(--panel);margin:.5rem 0}
+.transport .flag.expired {border-color:#c24637}
+.transport .stop {display:grid;gap:.5rem;grid-template-columns:2fr 1fr 1fr auto;align-items:end;margin:.65rem 0}
+.transport .rider {border-top:1px solid var(--line);padding:.85rem 0}
+.transport .rider .line {margin:.5rem 0 0}
+.transport .rider small {display:block;margin-top:.4rem}
+.transport .progress {width:100%;accent-color:var(--brand)}
+.transport .trip-meter {display:grid;gap:.5rem;margin-block:1rem;padding:.9rem;border-radius:.9rem;background:var(--panel);border:1px solid var(--line)}
+.transport .fleet .dash-card,.transport .rider {min-width:0;overflow-wrap:anywhere}
+.transport .line button {min-height:44px;white-space:normal;overflow-wrap:anywhere}
+.transport dialog {width:min(42rem,95vw)}
+.transport .watch:not(:empty) {padding:.7rem;border:1px solid var(--line);border-radius:.65rem;margin:.6rem 0}
+@media(max-width:600px){
+ .transport .stop {grid-template-columns:1fr 1fr}
+ .transport .stop label:first-child {grid-column:1/-1}
+ .transport .stop button {grid-column:span 2}
+ .transport .line {gap:.45rem}
+ .transport dialog {padding:.85rem}
+}

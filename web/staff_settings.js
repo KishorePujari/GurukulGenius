@@ -727,7 +727,7 @@
         if (!entry.isIntersecting) return;
         const img = entry.target;
         const src = String(img.getAttribute('data-src') || '').trim();
-        if (src) img.src = src;
+        if (src) window.GGShell.setPhoto(img,src,selectedInstitutionId());
         img.removeAttribute('data-src');
         observer.unobserve(img);
       });
@@ -910,7 +910,7 @@
     });
     if (!out.ok) return setModalStatus(out.error || 'Failed to upload photo', true);
     staffPhotoUrlInput.value = String(out.photoUrl || out.photoPath || '');
-    if (staffPhotoPreview) staffPhotoPreview.src = mediaUrl(staffPhotoUrlInput.value);
+    if (staffPhotoPreview) window.GGShell.setPhoto(staffPhotoPreview,mediaUrl(staffPhotoUrlInput.value),selectedInstitutionId());
     setModalStatus('Photo uploaded.');
   }
 
@@ -956,7 +956,7 @@
     selectedDetailStaffId = String(row.id || '');
     detailBody.innerHTML =
       '<div class="staff-detail-head">' +
-        `<img class="staff-detail-avatar" src="${escapeHtml(mediaUrl(row.profilePhotoUrl || ''))}" alt="${escapeHtml(row.fullName || 'Staff')}" />` +
+        `<img class="staff-detail-avatar" ${window.GGShell.fileAttributes(mediaUrl(row.profilePhotoUrl),selectedInstitutionId(),true)} alt="${escapeHtml(row.fullName || 'Staff')}" />` +
         '<div class="staff-detail-title">' +
           `<h4>${escapeHtml(row.fullName || '-')}</h4>` +
           `<p>${escapeHtml(row.designationName || 'Designation not set')} • ${escapeHtml(row.departmentName || 'Department not set')}</p>` +
@@ -1538,7 +1538,7 @@
     staffSalaryPfInput.value = String(row.salaryDeductionPf || 0);
     staffSalaryOtherDeductionInput.value = String(row.salaryDeductionOther || 0);
     staffPhotoUrlInput.value = row.profilePhotoUrl || '';
-    if (staffPhotoPreview) staffPhotoPreview.src = mediaUrl(row.profilePhotoUrl);
+    if (staffPhotoPreview) window.GGShell.setPhoto(staffPhotoPreview,mediaUrl(row.profilePhotoUrl),selectedInstitutionId());
     updatePayComputed();
     staffActiveInput.value = row.isActive ? 'true' : 'false';
     modal.classList.remove('hidden');

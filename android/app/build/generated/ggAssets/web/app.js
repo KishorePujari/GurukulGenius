@@ -373,6 +373,9 @@ modeOtpText.addEventListener('click', async () => {
   setAuthMode('otp');
 });
 
+fetch(api('/auth/demo/roles'),{cache:'no-store'}).then(response=>response.ok?response.json():null)
+  .then(result=>{ if(result?.ok && result.roles?.length) demoModeLink.style.removeProperty('display'); })
+  .catch(()=>{ /* Demo is optional. */ });
 demoModeLink.addEventListener('click', () => {
   window.location.href = './demo_login.html';
 });

@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+set -euo pipefail
+environment=$1
+candidate=$2
+current=$3
+region=$4
+test -d uploads
+test -f uploads/.gg-storage
+test "$(cat uploads/.gg-storage)" = "$environment"
+test -x hooks/verify-jobs
+# The backup account writes a timestamped health attestation outside the image.
+node --input-type=module -e '
+  import {readFileSync} from "node:fs";
+  import assert from "node:assert/strict";
+  const [environment,region]=process.argv.slice(1);
+  const proof=JSON.parse(readFileSync("backup-health.json","utf8"));
+  assert.ok(proof.event==="healthy" && proof.region===region && proof.environment===environment);
+  const age=Date.now()-Date.parse(proof.time);
+  assert.ok(age>=0 && age<3600000 && (environment!=="production" || proof.replicated===true));
+' "$environment" "$region"
+# Check required migrations using the candidate's database driver. Never migrate at switch time.
+for version in "$candidate" "$current"; do
+  if [[ "$version" == initial ]]; then continue; fi
+  docker run --rm --read-only --cap-drop ALL --env-file runtime.env \
+    -v "$PWD/uploads:/srv/api/uploads" "gg-runtime:$version" node --input-type=module -e '
+      import {Client} from "pg";
+      import {readdirSync,accessSync,constants} from "node:fs";
+      import {assertProductionConfig} from "./dist/config.js";
+      assertProductionConfig();
+      accessSync("uploads",constants.R_OK|constants.W_OK);
+      const db=new Client({connectionString:process.env.DATABASE_URL,connectionTimeoutMillis:5000,statement_timeout:5000});
+      await db.connect();
+      try{
+        const rows=(await db.query("SELECT id FROM schema_migrations")).rows;
+        const applied=new Set(rows.map(r=>r.id));
+        if(readdirSync("sql/migrations").some(f=>f.endsWith(".sql")&&!applied.has(f)))throw Error("Missing schema migration");
+        if(process.env.DEPLOY_ENV==="production" && applied.has("150_pilot.sql")){
+          const fixtures=await db.query(`SELECT FROM institutions i WHERE fixture_data
+            OR upper(trim(i.code)) IN ($1,$2,$3) OR lower(trim(i.name))=$4
+            OR EXISTS (SELECT FROM students s WHERE s.institution_id=i.id AND
+              (s.student_email ILIKE ANY($5::text[]) OR s.profile_photo_url LIKE $6))
+            OR EXISTS (SELECT FROM hr_staff_profiles h WHERE h.institution_id=i.id AND h.email ILIKE $7)
+            LIMIT 1`,[(process.env.DEMO_INSTITUTION_CODE||"GURU").trim().toUpperCase(),"GURU","DEMO_SCHOOL",
+            "gurukul genius demo school",["%@gurukul.demo","%@gis.local","demo.student%@gurukul.test"],
+            "/uploads/student-photos/demo-%","%@gurukul.demo"]);
+          if(fixtures.rowCount)throw Error("Production blocked: review demo fixtures in the target database");
+        }
+      }finally{await db.end();}
+    '
+done

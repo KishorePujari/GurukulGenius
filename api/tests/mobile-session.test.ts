@@ -19,6 +19,8 @@ for (const platform of ['android','ios']) {
       if(m.op==='end') credentials=null;
       if(m.op==='offline') offline=true;
       if(m.op==='read') return JSON.stringify({token:credentials?.token});
+      if(m.op==='renew' && platform==='android' && credentials.token!==m.previous)
+        return JSON.stringify({token:credentials.token,expiresAt:credentials.expiresAt});
       if(m.op==='renew') return JSON.stringify({refreshToken:credentials.refreshToken});
       return '{}';
     };
@@ -55,11 +57,19 @@ for (const platform of ['android','ios']) {
       window.fetch(url+'?token='+old.token),window.fetch(url,{method:'POST',body:JSON.stringify({token:old.token})})]);
     assert.equal(refreshes,1);
     assert.equal(requests[0].headers.get('Authorization'),'Bearer renewed-secret');
-    assert.equal(requests[1].url,url+'?token=renewed-secret');
+    assert.equal(requests[1].url,url);
+    assert.equal(requests[1].headers.get('Authorization'),'Bearer renewed-secret');
     assert.equal(JSON.parse(requests[2].body).token,'renewed-secret');
     await window.GGSession.update(old);
     assert.doesNotMatch(metadata.get('gg_auth')!,/secret/);
     assert.equal((await window.GGSession.read()).session,old.session);
+    if(platform==='android'){
+      credentials.token='background-secret';
+      assert.equal(await window.GGSession.renew(),true);
+      assert.equal((await window.GGSession.read()).token,credentials.token);
+      assert.equal(refreshes,1);
+      assert.doesNotMatch(metadata.get('gg_auth')!,/secret/);
+    }
     await window.GGSession.offline();
     assert.ok(offline);
     changeProfile=true;

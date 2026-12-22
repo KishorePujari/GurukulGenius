@@ -233,7 +233,7 @@
         `<td>${esc(a.fileName || a.file_name || '-')}</td>` +
         `<td>${esc(a.fileType || a.file_type || a.mimeType || a.mime_type || '-')}</td>` +
         `<td>${esc(fmtDate(a.createdAt || a.created_at))}</td>` +
-        `<td><a class="pill" href="${esc(a.fileUrl || a.file_url || '#')}" target="_blank" rel="noopener noreferrer">Open</a></td>` +
+        `<td><a class="pill" ${window.GGShell.fileAttributes(a.fileUrl || a.file_url,el.formInstitution.value)} target="_blank" rel="noopener noreferrer">Open</a></td>` +
         '</tr>'
       )).join('') +
       '</tbody></table></div>';

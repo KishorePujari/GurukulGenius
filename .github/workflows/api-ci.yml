@@ -1,41 +1,207 @@
-name: API CI
-
+name: Release gates
 on:
   pull_request:
-    paths:
-      - "api/**"
-      - ".github/workflows/api-ci.yml"
   push:
-    branches:
-      - main
-      - master
-    paths:
-      - "api/**"
-      - ".github/workflows/api-ci.yml"
+    branches: [main, master]
   workflow_dispatch:
+    inputs:
+      operation:
+        description: Release action
+        type: choice
+        options: [validate, deploy, rollback, container-stage, container-promote, container-rollback]
+        default: validate
+        required: true
+      placement:
+        description: Approved host label suffix (central or regional code)
+        type: string
+        default: CENTRAL
+      rollback_environment:
+        description: Container rollback destination only
+        type: choice
+        options: [staging, production]
+        default: staging
+
+permissions:
+  contents: read
 
 jobs:
   api-quality-gates:
-    runs-on: ubuntu-latest
+    if: inputs.operation != 'rollback' && inputs.operation != 'container-rollback'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      image_digest: ${{ steps.bundle.outputs.digest }}
+      build_id: ${{ steps.bundle.outputs.build_id }}
     defaults:
       run:
         working-directory: api
+    env:
+      PG_BIN: /usr/lib/postgresql/16/bin
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v4
         with:
-          node-version: 20
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
           cache: npm
           cache-dependency-path: api/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run test:infra
+      - name: Fresh install, real gateway workflows, isolation and database regressions
+        run: npm run test:release
+      - name: Encrypted backup and restore drill
+        run: npm run backup:test
+      - name: Phone and desktop browser regressions
+        run: npm run test:ui
+      - name: Compile and package tested commit
+        run: npm run release:pack
+      - name: Verify packaged application in isolation
+        working-directory: api/release
+        run: |
+          sha256sum --check SHA256SUMS
+          unpack=$(mktemp -d)
+          tar -xzf release.tar.gz -C "$unpack"
+          test "$(cat "$unpack/RELEASE")" = "$GITHUB_SHA"
+          npm ci --prefix "$unpack/api" --include=dev --ignore-scripts --no-audit
+          NODE_ENV=test node ../scripts/check-package.mjs "$unpack"
+      - name: Build runtime and smoke-test HTTPS with private test database
+        working-directory: .
+        run: |
+          context=$(mktemp -d)
+          tar -xzf api/release/release.tar.gz -C "$context"
+          export GG_BUILD="$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          docker build --label "org.opencontainers.image.revision=$GITHUB_SHA" --build-arg "GG_BUILD=$GG_BUILD" -f infra/Dockerfile -t "gg-runtime:$GG_BUILD" "$context"
+          bash infra/container-smoke.sh
+      - name: Export the tested runtime
+        id: bundle
+        if: inputs.operation == 'container-stage' || inputs.operation == 'container-promote'
+        working-directory: .
+        env:
+          PLACEMENT: ${{ inputs.placement }}
+        run: |
+          [[ "$PLACEMENT" =~ ^[A-Z][A-Z0-9_-]{0,39}$ ]] || exit 1
+          build="$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          docker save -o runtime.tar "gg-runtime:$build"
+          echo "build_id=$build" >> "$GITHUB_OUTPUT"
+          echo "digest=$(sha256sum runtime.tar | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        if: steps.bundle.outcome == 'success'
+        with:
+          name: runtime-${{ github.sha }}
+          path: runtime.tar
+          retention-days: 3
+      - uses: actions/upload-artifact@v4
+        if: github.event_name != 'pull_request'
+        with:
+          name: release-${{ github.sha }}
+          path: api/release/
+          if-no-files-found: error
+          retention-days: 14
 
-      - name: Install dependencies
-        run: npm ci
+  production:
+    needs: api-quality-gates
+    if: >-
+      always() && !cancelled() && github.event_name == 'workflow_dispatch' &&
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
+      github.ref_protected && vars.GG_DEPLOY_ENABLED == 'true' &&
+      ((inputs.operation == 'deploy' && needs.api-quality-gates.result == 'success') ||
+      inputs.operation == 'rollback')
+    environment: production
+    concurrency:
+      group: gurukul-production
+      cancel-in-progress: false
+    runs-on: [self-hosted, linux, gg-production]
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: api/scripts
+      - uses: actions/download-artifact@v4
+        if: inputs.operation == 'deploy'
+        with:
+          name: release-${{ github.sha }}
+          path: candidate
+      - name: Switch release, verify readiness and recover on failure
+        env:
+          OPERATION: ${{ inputs.operation }}
+          DEPLOY_ROOT: ${{ vars.GG_DEPLOY_ROOT }}
+          DEPLOY_PORT: ${{ vars.GG_DEPLOY_PORT }}
+        run: node api/scripts/release-switch.mjs "$OPERATION" candidate "$GITHUB_SHA"
 
-      - name: Typecheck
-        run: npm run typecheck
+  container-staging:
+    needs: api-quality-gates
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.ref_protected &&
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
+      vars.GG_CONTAINERS_ENABLED == 'true' &&
+      (inputs.operation == 'container-stage' || inputs.operation == 'container-promote')
+    environment: staging
+    runs-on: [self-hosted, linux, gg-staging, "${{ format('gg-site-{0}', inputs.placement) }}"]
+    concurrency: gurukul-staging
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: infra
+      - uses: actions/download-artifact@v4
+        with:
+          name: runtime-${{ github.sha }}
+          path: candidate
+      - name: Validate placement and deploy staging
+        env:
+          GG_ROOT: ${{ vars.GG_SITE_ROOT }}
+          GG_DIGEST: ${{ needs.api-quality-gates.outputs.image_digest }}
+          GG_PLACEMENT: ${{ inputs.placement }}
+          BUILD_ID: ${{ needs.api-quality-gates.outputs.build_id }}
+        run: node infra/rollout.mjs deploy staging candidate "$BUILD_ID"
 
-      - name: Capability onboarding gate
-        run: npm run check:capability-onboarding
+  container-production:
+    needs: [api-quality-gates, container-staging]
+    if: inputs.operation == 'container-promote' && vars.GG_PRODUCTION_ENABLED == 'true'
+    environment: production
+    runs-on: [self-hosted, linux, gg-production, "${{ format('gg-site-{0}', inputs.placement) }}"]
+    concurrency: gurukul-production
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: infra
+      - uses: actions/download-artifact@v4
+        with:
+          name: runtime-${{ github.sha }}
+          path: candidate
+      - name: Activate the staging-tested image
+        env:
+          GG_ROOT: ${{ vars.GG_SITE_ROOT }}
+          GG_DIGEST: ${{ needs.api-quality-gates.outputs.image_digest }}
+          GG_PLACEMENT: ${{ inputs.placement }}
+          BUILD_ID: ${{ needs.api-quality-gates.outputs.build_id }}
+        run: node infra/rollout.mjs deploy production candidate "$BUILD_ID"
+
+  container-rollback:
+    if: >-
+      github.event_name == 'workflow_dispatch' && inputs.operation == 'container-rollback' &&
+      github.ref_protected && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
+      vars.GG_CONTAINERS_ENABLED == 'true' &&
+      (inputs.rollback_environment == 'staging' || (inputs.rollback_environment == 'production' && vars.GG_PRODUCTION_ENABLED == 'true'))
+    environment: ${{ inputs.rollback_environment }}
+    runs-on: [self-hosted, linux, "${{ format('gg-{0}', inputs.rollback_environment) }}", "${{ format('gg-site-{0}', inputs.placement) }}"]
+    concurrency: gurukul-${{ inputs.rollback_environment }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: infra
+      - name: Restore the retained prior slot
+        env:
+          GG_ROOT: ${{ vars.GG_SITE_ROOT }}
+          GG_PLACEMENT: ${{ inputs.placement }}
+          SITE_ENV: ${{ inputs.rollback_environment }}
+        run: node infra/rollout.mjs rollback "$SITE_ENV"

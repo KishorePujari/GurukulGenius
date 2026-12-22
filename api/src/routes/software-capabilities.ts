@@ -195,7 +195,7 @@ softwareCapabilitiesRouter.put('/dependencies/:id', async (req, res) => {
 
 softwareCapabilitiesRouter.delete('/dependencies/:id', async (req, res) => {
   const parsed = dependencyDeleteSchema.safeParse({
-    token: String(req.query.token || req.body?.token || ''),
+    token: resolveToken(req) || String(req.body?.token || ''),
     dependencyId: String(req.params.id || '').trim()
   });
   if (!parsed.success) return sendZodValidationError(res, parsed.error, 'query');

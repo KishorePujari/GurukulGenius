@@ -279,6 +279,7 @@ attendanceRouter.get('/sessions/entries', async (req, res) => {
 });
 
 const complianceQuerySchema = z.object({
+  refresh:z.literal('1').optional(),
   institutionId: z.string().uuid().optional(),
   campusId: z.string().uuid().optional(),
   month: z.string().regex(/^\d{4}-\d{2}$/).optional()
@@ -292,6 +293,7 @@ attendanceRouter.get('/compliance', async (req, res) => {
   if (!parsed.success) return sendZodValidationError(res, parsed.error, 'query');
 
   const out = await getAttendanceCompliance({
+    refresh:parsed.data.refresh==='1',
     token,
     institutionId: parsed.data.institutionId,
     campusId: parsed.data.campusId,

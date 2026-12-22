@@ -47,6 +47,14 @@ const path=require('node:path');
       await page.goto('https://localhost/sync_center.html');
       await page.getByText('No uploads waiting').waitFor();
       await page.evaluate(async()=>{
+        const key=GGWork.draftKey(GGWork.draftScope('homework'));
+        await GGSync.write(key,{value:null,lastSync:Date.now()},GGWork.lifetime);
+      });
+      await page.reload();
+      const homework=page.locator('.sync-row').filter({hasText:'Homework'});
+      await homework.getByText('Nothing queued',{exact:true}).waitFor();
+      assert.doesNotMatch(await homework.innerText(),/Last sync/);
+      await page.evaluate(async()=>{
         const scope=GGWork.draftScope('homework');
         await GGSync.write(GGWork.draftKey(scope),{value:{action:'save',revision:'original',fields:{title:'Private title'}}},GGWork.lifetime);
         await GGSync.write(GGWork.attendance,{item:{payload:{institutionId:'school',profileId:'teacher',requestId:'original-id'}}},GGWork.lifetime);
@@ -93,6 +101,57 @@ const path=require('node:path');
       await page.getByText('Synced',{exact:true}).waitFor();
       assert.equal(writes.length,2);
       assert.equal(await page.evaluate(()=>sessionStorage.getItem('attendance')),null);
+      if (width===390) {
+        const recovery=await page.evaluate(async()=>{
+          const scope=GGWork.draftScope('homework'),key=GGWork.draftKey(scope);
+          const ops=[];
+          let state='missing';
+          window.GGBackground=async cmd=>{
+            if(cmd.op==='status')return state;
+            ops.push([cmd.op,cmd.id]);
+            state=cmd.op==='cancel'?'missing':'pending';
+            return state;
+          };
+          await GGSync.write(key,{value:{action:'save',revision:'recover',fields:{title:'still private'}}},GGWork.lifetime);
+          await GGWork.recoverMobileDrafts();
+          await GGWork.recoverMobileDrafts();
+          const results=[];
+          for(const status of [502,200,200]){
+            const success=results.length===2;
+            window.fetch=async()=>new Response(success?'{"ok":true}':'<html>unavailable</html>',{status});
+            await GGWork.retry(scope);
+            const stored=await GGSync.read(key);
+            results.push([stored.value.revision,stored.value.action||null,!!stored.lastSync]);
+          }
+          return {ops,results};
+        });
+        assert.deepEqual(recovery.ops,['restore','queue','queue','cancel'].map(op=>[op,'recover']));
+        assert.deepEqual(recovery.results,[['recover','save',false],['recover','save',false],['recover',null,true]]);
+        const tap=await page.evaluate(async()=>{
+          const scope=GGWork.draftScope('homework'),key=GGWork.draftKey(scope);
+          const ops=[];
+          window.GGBackground=async cmd=>{
+            if(cmd.op==='status')return 'pending';
+            ops.push({op:cmd.op,id:cmd.id});
+            return 'pending';
+          };
+          window.fetch=async()=>new Response('{"ok":true,"draft":null}');
+          const anchor=document.createElement('div');
+          document.body.append(anchor);
+          const form=GGWork.draft('homework',anchor,null,[]);
+          const bar=anchor.previousElementSibling;
+          for(let i=0;i<100&&!bar.querySelector('span').textContent;i++)await new Promise(r=>setTimeout(r,10));
+          window.fetch=async()=>{throw new TypeError('Server unreachable');};
+          bar.querySelector('button').click();
+          const immediate=ops.length===1 && ops[0].op==='queue';
+          for(let i=0;i<100 && ops.length<2;i++)await new Promise(r=>setTimeout(r,10));
+          const local=await GGSync.read(key);
+          form.dispose();
+          return {immediate,queued:ops.length>=2 && ops.every(o=>o.op==='queue' && o.id===local.value.revision),
+            pending:local.value.action==='save'};
+        });
+        assert.deepEqual(tap,{immediate:true,queued:true,pending:true});
+      }
       permissions=['students.view'];
       await page.reload();
       await page.getByText('Available offline').waitFor();

@@ -44,6 +44,7 @@
         { key: 'readiness', href: './readiness.html', label: 'Institution Readiness', roleClass: 'company-admin-only', icon: '<path d="M4 2h16v20H4V2zm2 2v16h12V4H6zm1 8 2-2 2 2 4-5 2 2-6 7z" fill-rule="evenodd"/>' },
         { key: 'onboarding', href: './onboarding.html', label: 'Onboard Institution', roleClass: 'company-admin-only', icon: '<path d="M3 21V6l8-4 8 4v6h-2V7l-6-3-6 3v12h6v2zm12-5h3v-3h2v3h3v2h-3v3h-2v-3h-3z"/>' },
         { key: 'licenses', href: './licenses.html', label: 'Subscriptions', roleClass: 'company-admin-only', icon: '<path d="M2 4h20v16H2zm2 2v3h16V6zm0 6v6h16v-6zm2 2h5v2H6z" fill-rule="evenodd"/>' },
+        { key: 'platform_health', href: './platform_health.html', label: 'Platform Health', roleClass: 'company-admin-only', icon: '<path d="M2 11h5l3-8 4 14 2-6h6v2h-5l-3 9-4-13-2 4H2z"/>' },
         { key: 'server_routing', href: './server_routing.html', label: 'Server Routing', roleClass: 'company-admin-only', icon: '<path d="M3 3h18v7H3zm0 11h18v7H3zM5 5v3h3V5zm0 11v3h3v-3z" fill-rule="evenodd"/>' },
         { key: 'capability_registry', href: './capability_registry.html', label: 'Capability Registry', roleClass: 'company-admin-only', icon: '<path d="M5 4h14v4H5zm0 6h14v10H5zm2 2v6h4v-6zm6 0v2h4v-2zm0 4v2h4v-2z"/>' },
         { key: 'capability_features', href: './capability_features.html', label: 'Capability Features', roleClass: 'company-admin-only', icon: '<path d="M4 5h16v3H4zm0 5h16v9H4zm3 2v2h3v-2zm5 0v2h5v-2zm-5 4v2h10v-2z"/>' },
@@ -218,7 +219,7 @@
     Insights: ['attendance_compliance', 'circular_compliance', 'attendance_review', 'attendance_reports', 'attendance_corrections', 'access_audit'],
     Settings: ['students', 'staff_settings', 'hr_settings', 'class_assignment_roles_institution', 'access_control', 'courses_master', 'subjects_master', 'attendance_policy', 'leave_policy', 'finance_payroll', 'workflow_approvals'],
     'My Space': ['personal_settings'],
-    'Platform Settings': ['company_config', 'institution_config', 'onboarding', 'readiness', 'licenses', 'server_routing', 'capability_registry', 'capability_features', 'capability_dependencies', 'institution_management', 'campus_management', 'class_assignment_roles_software', 'rbac_matrix', 'access_audit', 'masters_data_platform']
+    'Platform Settings': ['company_config', 'institution_config', 'onboarding', 'readiness', 'licenses', 'server_routing', 'platform_health', 'capability_registry', 'capability_features', 'capability_dependencies', 'institution_management', 'campus_management', 'class_assignment_roles_software', 'rbac_matrix', 'access_audit', 'masters_data_platform']
   };
 
   const CHILD_ITEM_ORDER = {
@@ -229,8 +230,8 @@
   };
 
   const ROLE_NAV_KEYS = {
-    COMPANY_CEO: ['dashboard', 'homework_parent', 'circulars_feed', 'notice_board', 'manage_circulars', 'manage_notice_board', 'company_config', 'institution_config', 'onboarding', 'readiness', 'licenses', 'server_routing', 'capability_registry', 'capability_features', 'capability_dependencies', 'institution_management', 'campus_management', 'class_assignment_roles_software', 'rbac_matrix', 'masters_data_platform', 'boards_master', 'countries_master', 'states_master', 'academic_years_master', 'qualifications_master', 'departments_master', 'designations_master', 'roles_master', 'manage_homework', 'access_control', 'class_assignment_roles_institution', 'rbac_matrix_institution', 'users', 'user_access_overrides', 'access_audit', 'access_debug', 'attendance_compliance', 'circular_compliance', 'attendance_reports', 'attendance_corrections', 'leaves_root', 'personal_settings'],
-    COMPANY_ASSOCIATE: ['dashboard', 'homework_parent', 'circulars_feed', 'notice_board', 'manage_circulars', 'manage_notice_board', 'company_config', 'institution_config', 'onboarding', 'readiness', 'licenses', 'server_routing', 'capability_registry', 'capability_features', 'capability_dependencies', 'institution_management', 'campus_management', 'class_assignment_roles_software', 'rbac_matrix', 'masters_data_platform', 'boards_master', 'countries_master', 'states_master', 'academic_years_master', 'qualifications_master', 'departments_master', 'designations_master', 'roles_master', 'manage_homework', 'access_control', 'class_assignment_roles_institution', 'rbac_matrix_institution', 'users', 'user_access_overrides', 'access_audit', 'access_debug', 'attendance_compliance', 'circular_compliance', 'attendance_reports', 'attendance_corrections', 'leaves_root', 'personal_settings'],
+    COMPANY_CEO: ['dashboard', 'homework_parent', 'circulars_feed', 'notice_board', 'manage_circulars', 'manage_notice_board', 'company_config', 'institution_config', 'onboarding', 'readiness', 'licenses', 'server_routing', 'platform_health', 'capability_registry', 'capability_features', 'capability_dependencies', 'institution_management', 'campus_management', 'class_assignment_roles_software', 'rbac_matrix', 'masters_data_platform', 'boards_master', 'countries_master', 'states_master', 'academic_years_master', 'qualifications_master', 'departments_master', 'designations_master', 'roles_master', 'manage_homework', 'access_control', 'class_assignment_roles_institution', 'rbac_matrix_institution', 'users', 'user_access_overrides', 'access_audit', 'access_debug', 'attendance_compliance', 'circular_compliance', 'attendance_reports', 'attendance_corrections', 'leaves_root', 'personal_settings'],
+    COMPANY_ASSOCIATE: ['dashboard', 'homework_parent', 'circulars_feed', 'notice_board', 'manage_circulars', 'manage_notice_board', 'company_config', 'institution_config', 'onboarding', 'readiness', 'licenses', 'server_routing', 'platform_health', 'capability_registry', 'capability_features', 'capability_dependencies', 'institution_management', 'campus_management', 'class_assignment_roles_software', 'rbac_matrix', 'masters_data_platform', 'boards_master', 'countries_master', 'states_master', 'academic_years_master', 'qualifications_master', 'departments_master', 'designations_master', 'roles_master', 'manage_homework', 'access_control', 'class_assignment_roles_institution', 'rbac_matrix_institution', 'users', 'user_access_overrides', 'access_audit', 'access_debug', 'attendance_compliance', 'circular_compliance', 'attendance_reports', 'attendance_corrections', 'leaves_root', 'personal_settings'],
     CHAIRMAN_FOUNDER: ['dashboard', 'homework_parent', 'circulars_feed', 'notice_board', 'manage_circulars', 'manage_notice_board', 'students', 'manage_homework', 'attendance_suite', 'attendance_take', 'attendance_review', 'attendance_leaves', 'exams_dashboard', 'manage_exams', 'marks_entry', 'exam_reports', 'timetable', 'academic_calendar', 'manage_academic_calendar', 'manage_timetable', 'teacher_substitutions', 'fees_collections', 'transport', 'notifications_communication', 'staff_settings', 'workflow_approvals', 'leave_policy', 'finance_payroll', 'salary_settings', 'payroll_processing', 'access_control', 'class_assignment_roles_institution', 'rbac_matrix_institution', 'users', 'user_access_overrides', 'access_audit', 'courses_master', 'subjects_master', 'attendance_policy', 'attendance_compliance', 'circular_compliance', 'attendance_reports', 'attendance_corrections', 'leaves_root', 'personal_settings'],
     SUPER_ADMIN: ['dashboard', 'homework_parent', 'circulars_feed', 'notice_board', 'manage_circulars', 'manage_notice_board', 'students', 'manage_homework', 'attendance_suite', 'attendance_take', 'attendance_review', 'attendance_leaves', 'exams_dashboard', 'manage_exams', 'marks_entry', 'exam_reports', 'timetable', 'academic_calendar', 'manage_academic_calendar', 'manage_timetable', 'teacher_substitutions', 'fees_collections', 'transport', 'notifications_communication', 'hr_settings', 'staff_settings', 'workflow_approvals', 'leave_policy', 'finance_payroll', 'salary_settings', 'payroll_processing', 'access_control', 'class_assignment_roles_institution', 'rbac_matrix_institution', 'users', 'user_access_overrides', 'access_audit', 'courses_master', 'subjects_master', 'attendance_policy', 'attendance_compliance', 'circular_compliance', 'attendance_reports', 'attendance_corrections', 'leaves_root', 'personal_settings'],
     CAMPUS_ADMIN: ['dashboard', 'homework_parent', 'circulars_feed', 'notice_board', 'manage_circulars', 'manage_notice_board', 'students', 'manage_homework', 'attendance_suite', 'attendance_take', 'attendance_review', 'attendance_leaves', 'exams_dashboard', 'manage_exams', 'marks_entry', 'exam_reports', 'timetable', 'academic_calendar', 'manage_academic_calendar', 'manage_timetable', 'teacher_substitutions', 'fees_collections', 'transport', 'notifications_communication', 'hr_settings', 'staff_settings', 'workflow_approvals', 'leave_policy', 'finance_payroll', 'salary_settings', 'payroll_processing', 'access_control', 'class_assignment_roles_institution', 'rbac_matrix_institution', 'users', 'user_access_overrides', 'courses_master', 'subjects_master', 'attendance_policy', 'attendance_compliance', 'circular_compliance', 'attendance_reports', 'attendance_corrections', 'leaves_root', 'personal_settings'],
@@ -337,6 +338,7 @@
     onboarding: { anyOf: ['onboarding.manage', 'institution.manage', 'campus.manage', 'users.manage'] },
     licenses: { anyOf: ['licenses.manage'] },
     server_routing: { anyOf: ['capability.software.manage'] },
+    platform_health: { anyOf: ['capability.software.manage'] },
     company_config: { anyOf: ['capability.software.manage', 'feature_flags.manage'] },
     institution_config: { anyOf: ['capability.institution.manage', 'feature_flags.manage'] },
     capability_registry: { anyOf: ['capability.registry.manage', 'capability.software.manage'] },
@@ -511,6 +513,85 @@
 
   function api(path) {
     return `${apiRoot}${path}`;
+  }
+
+  function fileAttributes(raw,school,image=false) {
+    const value=String(raw || '');
+    const path=value.match(/\/uploads\/(?:student-photos|staff-photos|staff-documents|attendance-leave-docs|homework-attachments|notice-attachments)\/[a-z0-9_.-]+$/i)?.[0];
+    const quote=s=>String(s).replaceAll('&','&amp;').replaceAll('"','&quot;').replaceAll('<','&lt;');
+    if (path) return (image?'':'href="#" ')+ 'data-private-file="'+quote(path)+'" data-school="'+quote(school||state.activeProfile?.tenantId||'')+'"';
+    if (!/^(https?:\/\/|\.\/?|\/[^/])/i.test(value) && !(image && /^data:image\/(png|jpeg|webp|gif);base64,/i.test(value))) return '';
+    return (image?'src':'href')+'="'+quote(value)+'"';
+  }
+
+  async function readPrivate(element) {
+    const token=state.sessionToken;
+    const {privateFile:path,school:institutionId}=element.dataset;
+    const response=await fetch(api('/files/read'),{
+      method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
+      body:JSON.stringify({institutionId,path}),cache:'no-store',redirect:'error'
+    });
+    if (!response.ok) throw new Error('File unavailable');
+    const blob=await response.blob();
+    if (token!==state.sessionToken || element.dataset.privateFile!==path || element.dataset.school!==institutionId) return;
+    return blob;
+  }
+
+  async function preview(img) {
+    try {
+      const blob=await readPrivate(img);
+      if (!blob || !img.isConnected || !/^image\/(png|jpeg|gif|webp)$/.test(blob.type)) return;
+      const url=URL.createObjectURL(blob);
+      const release=()=>URL.revokeObjectURL(url);
+      img.addEventListener('load',release,{once:true});
+      img.addEventListener('error',release,{once:true});
+      img.src=url;
+    } catch { /* Leave the photo placeholder in place. */ }
+  }
+
+  function setPhoto(img,value,school) {
+    const template=document.createElement('template');
+    template.innerHTML='<img '+fileAttributes(value,school,true)+'>';
+    const photo=template.content.firstChild;
+    img.removeAttribute('data-private-file');
+    img.src=photo.getAttribute('src') || './assets/brand/logo-mark-64.png';
+    if (photo.dataset.privateFile) {
+      Object.assign(img.dataset,photo.dataset);
+      preview(img);
+    }
+  }
+
+  if (typeof MutationObserver!=='undefined' && typeof IntersectionObserver!=='undefined') {
+    const visible=new IntersectionObserver(entries=>entries.forEach(entry=>{
+      if (entry.isIntersecting) {
+        visible.unobserve(entry.target);
+        preview(entry.target);
+      }
+    }));
+    new MutationObserver(records=>records.forEach(record=>{
+      for (const node of record.addedNodes) {
+        if (node.matches?.('img[data-private-file]')) visible.observe(node);
+        node.querySelectorAll?.('img[data-private-file]').forEach(img=>visible.observe(img));
+      }
+      for (const node of record.removedNodes) {
+        if (node.matches?.('img[data-private-file]')) visible.unobserve(node);
+        node.querySelectorAll?.('img[data-private-file]').forEach(img=>visible.unobserve(img));
+      }
+    })).observe(document.documentElement,{childList:true,subtree:true});
+  }
+  async function downloadPrivate(event) {
+    const link=event.target.closest?.('a[data-private-file]');
+    if (!link) return;
+    event.preventDefault();
+    try {
+      const blob=await readPrivate(link);
+      if (!blob) return;
+      const download=document.createElement('a');
+      download.href=URL.createObjectURL(blob);
+      download.download='attachment.'+link.dataset.privateFile.split('.').pop();
+      download.click();
+      setTimeout(()=>URL.revokeObjectURL(download.href),30000);
+    } catch { showErrorDialog('This file is unavailable or you no longer have access.'); }
   }
 
   function toRoleDisplayName(roleCode) {
@@ -776,6 +857,7 @@
     const key = item.key === 'readiness' ? 'onboarding' : String(item.key || '').trim();
     if (!key) return true;
     const role = currentRoleCode();
+    if (key === 'platform_health' && (!COMPANY_ROLES.has(role) || state.isDemo)) return false;
     if (key === 'manage_circulars' && (role === 'PARENT' || role === 'STUDENT')) return false;
     if(key==='giving'){
       const granted=getCurrentPermissionSet();
@@ -1665,7 +1747,11 @@
     } catch (_err) {
       return { ok: false, offline:true, error: 'Unable to reach server. Check API and network.' };
     }
-    const payload = await parseJsonSafe(res);
+    const payload = await parseJsonSafe(res).catch(()=>null);
+    const draftRequest=url===api('/sync-telemetry/draft');
+    if (draftRequest && (typeof payload?.ok!=='boolean' || (res.ok && payload.ok!==true))) {
+      return {ok:false,retryable:true,error:'Draft backup not confirmed.'};
+    }
     if (!res.ok) {
       const directError = String(payload?.error || payload?.message || '').toLowerCase();
       if (directError.includes('password_change_required')) {
@@ -1675,7 +1761,8 @@
       return {
         ok: false,
         error: extractApiError(payload, res.status, `Request failed (${res.status})`),
-        retryable:res.status>=500 || res.status===408 || res.status===429,
+        retryable:res.status>=500 || res.status===408 || res.status===429 ||
+          (draftRequest && ![400,403,409,413,422].includes(res.status)),
         conflict:res.status===409,
         errors: extractApiErrors(payload)
       };
@@ -2078,7 +2165,10 @@
       if (allowed) refreshTopTabs(state.activeNavKey);
     }
     await hydrateWards(out.activeProfile || null);
-    if (!state.isDemo && !window.GG_CONFIG?.nativeApp && state.permissionsLoaded) {
+    if (!state.isDemo && state.permissionsLoaded && window.GGNative?.supportsOfflineJobs?.() &&
+        location.pathname.endsWith('/dashboard.html')) {
+      void resumeWebWork(true).catch(()=>setMessage('Check pending drafts in Sync Center.',true));
+    } else if (!state.isDemo && !window.GG_CONFIG?.nativeApp && state.permissionsLoaded) {
       void resumeWebWork().catch(()=>setMessage('Unable to check pending work. Keep this tab open and retry.',true));
     }
     syncDemoSessionBanner();
@@ -2089,8 +2179,8 @@
   }
 
   let helpers;
-  async function resumeWebWork(){
-    if (!sessionStorage.getItem('gg_pending_web') || !sessionStorage.getItem('gg_snapshot_key')) return;
+  async function resumeWebWork(mobile=false){
+    if (!mobile && (!sessionStorage.getItem('gg_pending_web') || !sessionStorage.getItem('gg_snapshot_key'))) return;
     if (!helpers) helpers=(async()=>{
       for (const [name,file] of [['GGSync','session-sync'],['GGWork','offline-work']]) {
         if (window[name]) continue;
@@ -2104,7 +2194,8 @@
       }
     })();
     await helpers;
-    await window.GGWork.resumeRecovery();
+    if (mobile) await window.GGWork.recoverMobileDrafts();
+    else await window.GGWork.resumeRecovery();
   }
 
   let streamController, streamRetry, streamWatch, streamRefresh, streamOnline=false, backoff=1000;
@@ -2852,6 +2943,7 @@
   }
 
   async function boot() {
+    document.addEventListener('click',downloadPrivate);
     collectElements();
     setTheme(readThemePreference());
     setUiMode(readUiModePreference());
@@ -2921,6 +3013,7 @@
   }
 
   window.GGShell = {
+    fileAttributes,setPhoto,
     selectTopTab,
     canOpen:key=>isItemAllowedByPermission({key}),
     canSync,

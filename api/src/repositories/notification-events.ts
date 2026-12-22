@@ -8,7 +8,7 @@ export function listen(channel:'gg_inbox'|'gg_delivery', receive:(key:string)=>v
   let timer:NodeJS.Timeout|undefined;
   let delay=1000;
   async function connect() {
-    const client=new Client({connectionString:env.DATABASE_URL,keepAlive:true,connectionTimeoutMillis:10000});
+    const client=new Client({connectionString:process.env.DATABASE_LISTEN_URL||env.DATABASE_URL,keepAlive:true,connectionTimeoutMillis:10000});
     connection=client;
     function reconnect() {
       if (stopped || connection!==client) return;

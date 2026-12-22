@@ -1966,8 +1966,13 @@
     };
 
     setModalStatus(isDraftSave ? 'Saving draft...' : 'Publishing...');
+    const draftAtSubmit=privateDraft;
     const out = await window.GGShell.postJson(window.GGShell.api('/homework/upsert'), payload);
     if (!out || out.ok === false) {
+      if (isDraftSave && draftAtSubmit && draftAtSubmit===privateDraft && (out?.offline || out?.retryable)) {
+        setModalStatus('Server save unconfirmed. Backing up the private draft only, without attachments.');
+        return draftAtSubmit.save();
+      }
       if (window.GGShell.applyFieldErrors && el.modal instanceof HTMLElement && out && Array.isArray(out.errors)) {
         window.GGShell.applyFieldErrors(el.modal, out.errors);
       }
