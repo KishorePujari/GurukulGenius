@@ -35,30 +35,35 @@ export function createGateway(config = { mode, secret, workerCode, targets, plac
 
     const bearer = req.get('authorization')?.replace(/^Bearer\s+/i,'');
     const token = single([bearer,req.query.token,req.body?.token]);
-    if (!token) return fail(401,'A single session token is required');
+    const guest=req.method==='POST'&&/^\/v1\/public-giving\/(campaign|start|status|cancel|pdf)$/.test(req.path);
+    if (!guest&&!token) return fail(401,'A single session token is required');
     const school = single([req.query.institutionId,req.body?.institutionId,req.query.tenantId,req.body?.tenantId]);
     if (school === null || (school && !z.string().uuid().safeParse(school).success)) return fail(400,'Invalid school context');
     try {
-      const context = await config.getAuthContext({token});
-      if (!context.ok || !context.activeProfile) return fail(401,'Session expired');
-      if (context.requiresPasswordChange) return fail(403,'PASSWORD_CHANGE_REQUIRED');
-      const profile = context.activeProfile;
-      const institution = schoolFor(profile,school);
+      let institution:string|null|undefined=school;
+      let profileId='guest';
+      if(!guest){
+        const context = await config.getAuthContext({token:token!});
+        if (!context.ok || !context.activeProfile) return fail(401,'Session expired');
+        if (context.requiresPasswordChange) return fail(403,'PASSWORD_CHANGE_REQUIRED');
+        profileId=context.activeProfile.profileId;
+        institution=schoolFor(context.activeProfile,school);
+      }
       if (!institution) return fail(403,'Not authorized for institution');
-      if (worker && (req.get('x-gg-profile') !== profile.profileId || req.get('x-gg-school') !== institution)) {
+      if (worker && (req.get('x-gg-profile') !== profileId || req.get('x-gg-school') !== institution)) {
         return fail(409,'School context changed');
       }
       const route = await config.placement(institution);
       if (!route?.enabled) return fail(503,'School unavailable');
       if (worker && route.code !== config.workerCode) return fail(409,'School assignment changed');
-      if (worker || route.code === 'LOCAL') return profileScope.run(profile.profileId, next);
+      if (worker || route.code === 'LOCAL') return guest?next():profileScope.run(profileId, next);
       const origin = config.targets.get(route.code);
       if (!origin) return fail(503,'School server unavailable');
       const url = new URL(origin + req.originalUrl);
       if (url.origin !== origin || url.pathname !== req.path || url.hash) return fail(400,'Invalid request path');
       const headers: Record<string,string> = {
-        'x-gg-gateway': config.secret, 'x-gg-profile': profile.profileId, 'x-gg-school': institution,
-        'content-type': 'application/json', authorization: 'Bearer ' + token
+        'x-gg-gateway': config.secret, 'x-gg-profile': profileId, 'x-gg-school': institution,
+        'content-type': 'application/json', ...(!guest?{authorization: 'Bearer ' + token}:{})
       };
       const stream=req.method==='GET' && req.path==='/v1/notifications/inbox/events';
       const disconnect=new AbortController();
@@ -82,6 +87,8 @@ export function createGateway(config = { mode, secret, workerCode, targets, plac
         return;
       }
       if (req.method === 'HEAD' || response.status === 204) return res.status(response.status).end();
+      if(response.ok&&/^\/v1\/(public-giving|giving)\/pdf$/.test(req.path)&&response.headers.get('content-type')?.startsWith('application/pdf'))
+        return res.attachment('receipt.pdf').send(Buffer.from(await response.arrayBuffer()));
       if (!response.headers.get('content-type')?.includes('application/json')) return fail(502,'Invalid school server response');
       return res.status(response.status).json(await response.json());
     } catch (error) {

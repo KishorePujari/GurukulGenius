@@ -35,6 +35,7 @@ test('central entry follows the session and reassignment without replaying write
     app.get('/v1/notifications/inbox/events',(_req,res)=>{
       res.type('text/event-stream').write('data: '+workerCode+'\n\n');
     });
+    app.post('/v1/public-giving/campaign',(_req,res)=>res.json({workerCode}));
     app.all('/v1/homework',(req,res) => {
       if (req.method === 'POST') writes++;
       res.json({workerCode,profile:profileScope.getStore(),value:req.body?.value});
@@ -48,6 +49,10 @@ test('central entry follows the session and reassignment without replaying write
   }
   for (const code of ['A','B']) targets.set(code,await start('worker',code));
   const base = await start('gateway','LOCAL');
+  const guest={method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({institutionId:schools[1]})};
+  assert.deepEqual(await (await fetch(base+'/v1/public-giving/campaign',guest)).json(),{workerCode:'B'});
+  assert.equal((await fetch(base+'/v1/giving/publish',guest)).status,401);
+  assert.equal((await fetch(targets.get('B')+'/v1/public-giving/campaign',guest)).status,403);
   const url = base + '/v1/homework?token=session';
   const stream=await fetch(base+'/v1/notifications/inbox/events',{
     headers:{Authorization:'Bearer session'},signal:AbortSignal.timeout(3000)

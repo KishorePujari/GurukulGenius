@@ -546,7 +546,13 @@ async function resolveContextAccess(input:AccessRequest,ctx:Awaited<ReturnType<t
   if (ctx.requiresPasswordChange) {
     return { ok: false, error: 'PASSWORD_CHANGE_REQUIRED' };
   }
+  return resolveProfileAccess(input,{accountId:ctx.accountId,activeProfile:ctx.activeProfile});
+}
 
+// Scheduled reporting rehydrates an active profile from the database, never a stored login token.
+export async function resolveProfileAccess(input:Omit<AccessRequest,'token'>,ctx:{
+  accountId:string;activeProfile:{profileId:string;roleCode:string;tenantId:string;campusId:string|null}
+}):Promise<{ok:true;access:TenantAccessProfile}|{ok:false;error:string}> {
   const roleCode = normalizeRoleCode(ctx.activeProfile.roleCode);
   const targetInstitutionId = String(input.targetInstitutionId || '').trim();
   const actorTenantId = String(ctx.activeProfile.tenantId || '').trim();

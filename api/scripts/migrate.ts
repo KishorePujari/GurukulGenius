@@ -6,6 +6,8 @@ import { db } from "../src/db.js";
 async function run() {
   const migrationsDir = path.join(process.cwd(), "sql", "migrations");
   const files = (await readdir(migrationsDir)).filter((file) => file.endsWith(".sql")).sort();
+  const through = process.argv[2];
+  if (through && !files.includes(through)) throw new Error("Unknown migration target: " + through);
   const client = await db.connect();
 
   try {
@@ -17,6 +19,7 @@ async function run() {
     );
 
     for (const file of files) {
+      if (through && file > through) break;
       const existing = await client.query<{ id: string }>("select id from schema_migrations where id = $1 limit 1", [file]);
       if (existing.rowCount) {
         continue;

@@ -106,6 +106,14 @@
     {
       group: 'Operations',
       items: [
+        { key:'school_health',href:'./school_health.html',label:'School Health',icon:'<path d="M9 3h6v6h6v6h-6v6H9v-6H3V9h6z"/>' },
+        { key:'visitor',href:'./visitor.html',label:'Campus Security',icon:'<path d="M12 2 3 6v6q0 6 9 10 9-4 9-10V6zm0 3 6 3v4q0 4-6 7-6-3-6-7V8zm-1 8-2-2-1 1 3 3 5-5-1-1z"/>' },
+        { key:'facilities',href:'./facilities.html',label:'Facilities',icon:'<path d="M3 3h12v6h6v12H3zm3 4h3V5H6zm5 0h2V5h-2zm-5 5h3V9H6zm5 0h2V9h-2zm5 2h3v-3h-3zm-7 5h3v-5H9z"/>' },
+        { key:'fixed_assets',href:'./fixed_assets.html',label:'Fixed Assets',icon:'<path d="M3 3h18v18H3zm2 2v14h14V5zm2 2h2v10H7zm4 0h1v10h-1zm3 0h3v10h-3z"/>' },
+        { key:'school_store',href:'./school_store.html',label:'School Store',icon:'<path d="M4 3h16l3 7-2 2v9H3v-9l-2-2zm1 10v6h4v-6zm6 0v6h8v-6z"/>' },
+        { key:'procurement',href:'./procurement.html',label:'Procurement & Inventory',icon:'<path d="M2 6 12 1l10 5v12l-10 5-10-5zm3 1 7 3.5L19 7l-7-3.5zm-1 2v8l7 3.5v-8zm16 0-7 3.5v8l7-3.5z"/>' },
+        { key:'staff_attendance',href:'./staff_attendance.html',label:'Employee Attendance',icon:'<path d="M3 4h18v17H3zm2 5v10h14V9zm3 4 3 3 5-5-1-1-4 4-2-2z"/>' },
+        { key:'my_payslips',href:'./my_payslips.html',label:'My Payslips',icon:'<path d="M5 3h14v18H5zm2 4v2h10V7zm0 5v2h10v-2z"/>' },
         { key: 'fees_collections', href: './fees_collections.html', label: 'Fees', icon: '<path d="M3 7.5A2.5 2.5 0 0 1 5.5 5h13A2.5 2.5 0 0 1 21 7.5v9A2.5 2.5 0 0 1 18.5 19h-13A2.5 2.5 0 0 1 3 16.5zm2.5.5v1h13V8zm0 3v5h13v-5z"/>' }
       ]
     },
@@ -119,9 +127,12 @@
         { key: 'leave_policy', href: './leave_policy.html', label: 'Leave Policy', icon: '<path d="M7 2v2H5a2 2 0 0 0-2 2v13a3 3 0 0 0 3 3h12a3 3 0 0 0 3-3V6a2 2 0 0 0-2-2h-2V2h-2v2H9V2zm11 8H6v9a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1z"/>' },
         {
           key: 'finance_payroll',
-          label: 'Payroll',
+          label: 'Finance',
           icon: '<path d="M3 6a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3v12a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3zm3 1v10h12V7zm2 2h8v2H8zm0 4h5v2H8z"/>',
           children: [
+            { key:'finance_dashboard',href:'./finance_dashboard.html',label:'Reconciliation',icon:'<path d="M3 20h18v2H3zm2-9h3v7H5zm6-7h3v14h-3zm6 4h3v10h-3z"/>' },
+            { key:'expense_books',href:'./expense_books.html',label:'Expenses & Ledgers',icon:'<path d="M3 20h18v2H3zm2-9h3v7H5zm6-7h3v14h-3zm6 4h3v10h-3z"/>' },
+            { key: 'payment_accounts', href: './payment_accounts.html', label: 'Payment Accounts', icon: '<path d="M12 2 2 7v2h20V7zM4 10h3v8H4zm7 0h3v8h-3zm7 0h3v8h-3zM2 19h20v3H2z"/>' },
             { key: 'salary_settings', href: './salary_settings.html', label: 'Salary Settings', icon: '<path d="M5 8h14v8H5zM4 6h16v2H4zm0 10h16v2H4z"/>' },
             { key: 'payroll_processing', href: './payroll_processing.html', label: 'Payroll Processing', icon: '<path d="M5 4h14v16H5zm3 4h8v2H8zm0 4h8v2H8z"/>' }
           ]
@@ -193,7 +204,7 @@
   const GROUP_ORDER = ['Operations', 'Insights', 'Settings', 'My Space', 'Platform Settings'];
 
   const GROUP_ITEM_ORDER = {
-    Operations: ['dashboard', 'homework_parent', 'circulars_feed', 'notice_board', 'attendance_parent', 'manage_homework', 'manage_circulars', 'manage_notice_board', 'invitations', 'attendance_suite', 'exams_dashboard', 'manage_exams', 'marks_entry', 'exam_reports', 'timetable', 'academic_calendar', 'manage_academic_calendar', 'manage_timetable', 'teacher_substitutions', 'fees_collections', 'transport', 'notifications_communication'],
+    Operations: ['dashboard', 'homework_parent', 'circulars_feed', 'notice_board', 'attendance_parent', 'manage_homework', 'manage_circulars', 'manage_notice_board', 'invitations', 'attendance_suite', 'exams_dashboard', 'manage_exams', 'marks_entry', 'exam_reports', 'timetable', 'academic_calendar', 'manage_academic_calendar', 'manage_timetable', 'teacher_substitutions', 'staff_attendance','my_payslips','fees_collections', 'transport', 'notifications_communication'],
     Insights: ['attendance_compliance', 'circular_compliance', 'attendance_review', 'attendance_reports', 'attendance_corrections', 'access_audit'],
     Settings: ['students', 'staff_settings', 'hr_settings', 'class_assignment_roles_institution', 'access_control', 'courses_master', 'subjects_master', 'attendance_policy', 'leave_policy', 'finance_payroll', 'workflow_approvals'],
     'My Space': ['personal_settings'],
@@ -204,7 +215,7 @@
     masters_data_platform: ['boards_master', 'countries_master', 'states_master', 'academic_years_master', 'qualifications_master', 'departments_master', 'designations_master', 'roles_master'],
     access_control: ['users', 'user_access_overrides', 'rbac_matrix_institution', 'class_assignment_roles_institution', 'access_audit', 'access_debug'],
     attendance_suite: ['attendance_take', 'attendance_review', 'attendance_leaves'],
-    finance_payroll: ['salary_settings', 'payroll_processing']
+    finance_payroll: ['finance_dashboard','expense_books','payment_accounts','salary_settings', 'payroll_processing']
   };
 
   const ROLE_NAV_KEYS = {
@@ -232,7 +243,8 @@
     class_sections: { anyOf: ['academics.view', 'academics.manage'] },
     attendance: { anyOf: ATTENDANCE_VIEW_PERMS },
     dashboard: { anyOf: ['dashboard.view', 'dashboard.manage'] },
-    personal_settings: { anyOf: ['profile.view', 'profile.manage', 'users.self.manage'] },
+    // Account self-service uses the verified session, not staff administration permissions.
+    personal_settings: { anyOf: [] },
 
     homework_parent: { anyOf: ['homework.view', 'homework.manage'] },
     manage_homework: { anyOf: ['homework.manage'] },
@@ -265,8 +277,19 @@
     workflow_approvals: { anyOf: ['hr.manage'] },
     leave_policy: { anyOf: ['hr.view', 'hr.manage'] },
 
-    salary_settings: { anyOf: ['payroll.settings.manage', 'payroll.manage', 'payroll.view'] },
-    payroll_processing: { anyOf: ['payroll.process', 'payroll.manage'] },
+    payment_accounts:{anyOf:['fees.accounts.manage']},
+    finance_dashboard:{anyOf:['fees.finance.view']},
+    expense_books:{anyOf:['fees.books.view']},
+    procurement:{anyOf:['procurement.view']},
+    school_store:{anyOf:['store.view']},
+    fixed_assets:{anyOf:['assets.view']},
+    facilities:{anyOf:['facilities.view']},
+    school_health:{anyOf:['health.view']},
+    visitor:{anyOf:['visitor.view']},
+    salary_settings:{anyOf:['payroll.settings.manage']},
+    payroll_processing:{anyOf:['payroll.process','payroll.publish']},
+    staff_attendance:{anyOf:['staff.attendance.manage']},
+    my_payslips:{anyOf:['payslip.self.view']},
 
     users: { anyOf: ['users.view', 'users.manage'] },
     user_access_overrides: { anyOf: ['functionality.override'] },
@@ -287,7 +310,7 @@
     manage_timetable: { anyOf: ['timetable.manage'] },
     teacher_substitutions: { anyOf: ['timetable.manage'] },
 
-    fees_collections: { anyOf: ['fees.view', 'fees.manage', 'fees.plan.manage', 'fees.collect', 'fees.discount.request', 'fees.discount.review', 'fees.refund', 'fees.reconcile'] },
+    fees_collections: { anyOf: ['fees.view', 'fees.manage', 'fees.plan.manage', 'fees.collect', 'fees.discount.request', 'fees.discount.review', 'fees.refund', 'fees.reconcile', 'fees.report.view','fees.credit.manage','fees.cancel','fees.refund.approve'] },
     transport: { anyOf: ['transport.view', 'transport.manage'] },
     notifications_communication: { anyOf: ['communication.view', 'communication.send', 'notifications.view', 'notifications.manage'] },
 
@@ -339,6 +362,17 @@
     hr_settings: ['HR_SETTINGS'],
     workflow_approvals: ['WORKFLOW_APPROVALS'],
     leave_policy: ['LEAVE_POLICY_MANAGEMENT'],
+    salary_settings:['PAYROLL_MANAGEMENT'],payroll_processing:['PAYROLL_MANAGEMENT'],
+    my_payslips:['PAYROLL_MANAGEMENT'],staff_attendance:['STAFF_MANAGEMENT'],
+    payment_accounts: ['FEES_MANAGEMENT'],
+    finance_dashboard: ['FEES_MANAGEMENT'],
+    expense_books: ['FEES_MANAGEMENT'],
+    procurement:['PROCUREMENT'],
+    school_store:['SCHOOL_STORE'],
+    fixed_assets:['FIXED_ASSETS'],
+    facilities:['FACILITIES'],
+    school_health:['HEALTH_RECORDS'],
+    visitor:['VISITOR_MANAGEMENT'],
     fees_collections: ['FEES_MANAGEMENT'],
     transport: ['TRANSPORT_MANAGEMENT'],
     dashboard: ['DASHBOARD'],
@@ -540,21 +574,21 @@
       emitWardChanged();
       return;
     }
-    const params = new URLSearchParams({institutionId,wardsOnly:'1'});
-    const wardModule = {fees_collections:'fees',exams_dashboard:'exams',timetable:'timetable',
+    const wardModule = {school_health:'school-health',visitor:'visitor',school_store:'store/distribution',fees_collections:'fees',exams_dashboard:'exams',timetable:'timetable',
       academic_calendar:'timetable',library:'library',transport:'transport'}[state.activeNavKey];
     const out = wardModule
       ? await fetch(api('/'+wardModule+'/wards'), {
         method:'POST', headers:{Authorization:'Bearer '+state.sessionToken,'Content-Type':'application/json'},
         body:JSON.stringify({institutionId,manage:false})
       }).then(response=>response.json()).catch(()=>null)
-      : await fetch(api('/homework/lookups?'+params),{
-        headers:{Authorization:'Bearer '+state.sessionToken},cache:'no-store'
+      : await fetch(api('/enrollment/wards'),{
+        method:'POST',headers:{Authorization:'Bearer '+state.sessionToken,'Content-Type':'application/json'},
+        body:JSON.stringify({institutionId}),cache:'no-store'
       }).then(response=>response.json()).catch(()=>null);
     if (out && out.ok !== false && Array.isArray(out.wards)) {
       state.wards = out.wards;
     }
-    const persistedKey = `gg_active_ward_${institutionId}`;
+    const persistedKey = `gg_active_ward_${institutionId}_${activeProfile.profileId}`;
     let persistedWardId = '';
     try {
       persistedWardId = String(localStorage.getItem(persistedKey) || '').trim();
@@ -713,7 +747,13 @@
     if (!key) return true;
     const role = currentRoleCode();
     if (key === 'manage_circulars' && (role === 'PARENT' || role === 'STUDENT')) return false;
-    if (['manage_library','manage_exams','marks_entry','exam_reports'].includes(key) && ['PARENT','STUDENT'].includes(role)) return false;
+    if(key==='procurement'&&['PARENT','STUDENT','VENDOR'].includes(role))return false;
+    if(key==='fixed_assets'&&['PARENT','STUDENT','VENDOR'].includes(role))return false;
+    if(key==='facilities'&&['PARENT','STUDENT','VENDOR'].includes(role))return false;
+    if(key==='school_health'&&!['PARENT','HEALTH_ADMIN','HEALTH_OFFICER','SUPER_ADMIN'].includes(role))return false;
+    if(key==='visitor'&&['STUDENT','VENDOR'].includes(role))return false;
+    if(key==='school_store'&&role==='VENDOR'&&!getCurrentPermissionSet().has('store.fulfil'))return false;
+    if (['my_payslips','payroll_processing','salary_settings','staff_attendance','manage_library','manage_exams','marks_entry','exam_reports'].includes(key) && ['PARENT','STUDENT'].includes(role)) return false;
     const navDebug = String(localStorage.getItem('gg_nav_debug') || '').toLowerCase() === '1';
     const shouldDebug = navDebug && (key === 'circulars_feed' || key === 'manage_circulars' || key === 'attendance_suite');
     const featureRule = NAV_FEATURE_RULES[key];
@@ -732,6 +772,8 @@
     const anyOf = Array.isArray(rule.anyOf) ? rule.anyOf : [];
     if (!anyOf.length) return true;
     if (key === 'licenses' && !COMPANY_ROLES.has(role)) return false;
+    if (['finance_dashboard','expense_books'].includes(key)&&!['COMPANY_CEO','COMPANY_ASSOCIATE','SUPER_ADMIN','CHAIRMAN_FOUNDER'].includes(role)) return false;
+    if (key === 'payment_accounts' && ['PARENT','STUDENT'].includes(role)) return false;
     if (key === 'onboarding') return COMPANY_ROLES.has(role) && anyOf.every(p => current.has(p));
     const permissionOk = anyOf.some((permission) => current.has(normalizePermissionCode(permission)));
     if (shouldDebug) {
@@ -846,6 +888,79 @@
     };
   }
 
+  function topTabs(key) {
+    if (!['dashboard','personal_settings','notifications_communication'].includes(key)) return '';
+    return `
+      <section class="dashboard-top-tabs-shell" aria-label="Dashboard navigation">
+        <div class="dashboard-tabbar dashboard-tabbar-browser" role="tablist" aria-label="Dashboard tabs">
+          <button id="dashboardTabBtn" class="dashboard-tab-btn active" type="button" role="tab" aria-selected="true">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11.5 12 5l8 6.5V20a1 1 0 0 1-1 1h-4.8v-5.3a2.2 2.2 0 0 0-4.4 0V21H5a1 1 0 0 1-1-1z"/></svg>
+            <span>Dashboard</span>
+          </button>
+          <button id="tasksTabBtn" class="dashboard-tab-btn" type="button" role="tab" aria-selected="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v2h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h3zm0 4H4v12h16V7h-3v2H7zm2 4h6v2H9zm0 4h6v2H9z"/></svg>
+            <span>Tasks</span>
+          </button>
+          <button id="notificationsTabBtn" class="dashboard-tab-btn" type="button" role="tab" aria-selected="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22a2.5 2.5 0 0 0 2.4-2h-4.8A2.5 2.5 0 0 0 12 22zm7-6V11a7 7 0 1 0-14 0v5L3 18v1h18v-1z"/></svg>
+            <span>Notifications</span>
+          </button>
+          <button id="profileTabBtn" class="dashboard-tab-btn" type="button" role="tab" aria-selected="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12a5 5 0 1 0-5-5 5 5 0 0 0 5 5zm0 2c-4.3 0-8 2.1-8 4.5V21h16v-2.5c0-2.4-3.7-4.5-8-4.5z"/></svg>
+            <span>Profile</span>
+          </button>
+          <button id="guruTabBtn" class="dashboard-tab-btn" type="button" role="tab" aria-selected="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3C7 3 3 6.8 3 11.4c0 2.6 1.3 4.9 3.4 6.5V22l3.6-2c.6.1 1.3.2 2 .2 5 0 9-3.8 9-8.6S17 3 12 3zm-3.2 9.1a1.2 1.2 0 1 1 0-2.4 1.2 1.2 0 0 1 0 2.4zm3.2 0a1.2 1.2 0 1 1 0-2.4 1.2 1.2 0 0 1 0 2.4zm3.2 0a1.2 1.2 0 1 1 0-2.4 1.2 1.2 0 0 1 0 2.4z"/></svg>
+            <span>GURU</span>
+          </button>
+        </div>
+      </section>
+    `;
+  }
+
+  function selectTopTab(mode) {
+    const bar=document.querySelector('.dashboard-top-tabs-shell .dashboard-tabbar');
+    if (!bar) return;
+    for (const tab of bar.querySelectorAll('.dashboard-tab-btn')) {
+      const selected=tab.id===mode+'TabBtn';
+      tab.classList.toggle('active',selected);
+      tab.setAttribute('aria-selected',String(selected));
+      if (selected && bar.clientWidth) bar.scrollLeft=tab.offsetLeft-bar.offsetLeft-(bar.clientWidth-tab.offsetWidth)/2;
+    }
+  }
+
+  function setupTopTabs(key) {
+    const bar=document.querySelector('.dashboard-top-tabs-shell');
+    if (!bar) return;
+    document.body.classList.add('dashboard-with-top-tabs');
+    const dashboard=document.getElementById('dashboardTabBtn');
+    const tasks=document.getElementById('tasksTabBtn');
+    const notifications=document.getElementById('notificationsTabBtn');
+    const profile=document.getElementById('profileTabBtn');
+    if (key!=='dashboard') {
+      dashboard.onclick=()=>location.assign('./dashboard.html');
+      tasks.onclick=()=>location.assign('./dashboard.html#tasks');
+    }
+    notifications.onclick=()=>{
+      if (key!=='notifications_communication') location.assign('./notifications_communication.html');
+    };
+    profile.onclick=()=>{
+      if (key!=='personal_settings') location.assign('./personal_settings.html');
+    };
+    document.getElementById('guruTabBtn').onclick=()=>document.getElementById('botLauncher')?.click();
+  }
+
+  function refreshTopTabs(key) {
+    const bar=document.querySelector('.dashboard-top-tabs-shell');
+    if (!bar) return;
+    const dashboardAllowed=isItemAllowedByPermission({key:'dashboard'});
+    document.getElementById('dashboardTabBtn').hidden=!dashboardAllowed;
+    document.getElementById('tasksTabBtn').hidden=!dashboardAllowed;
+    document.getElementById('notificationsTabBtn').hidden=!isItemAllowedByPermission({key:'notifications_communication'});
+    selectTopTab(key==='personal_settings'?'profile':key==='notifications_communication'?'notifications':
+      location.hash==='#tasks'?'tasks':'dashboard');
+  }
+
   function renderMobileBottomNav(activeNavKey) {
     const role = currentRoleCode();
     const tabs = mobileTabsForRole(role);
@@ -935,7 +1050,11 @@
     ROOT_NAV_KEYS.add('library');
     if (['PARENT','STUDENT','DRIVER','ATTENDANT'].includes(roleCode)) ROOT_NAV_KEYS.add('transport');
     if (roleCode === 'PARENT') ROOT_NAV_KEYS.add('admissions');
+    ROOT_NAV_KEYS.add('my_payslips');
     if (['PARENT','STUDENT'].includes(roleCode)) ROOT_NAV_KEYS.add('fees_collections');
+    if (['PARENT','STUDENT'].includes(roleCode)) ROOT_NAV_KEYS.add('school_store');
+    if(roleCode==='PARENT')ROOT_NAV_KEYS.add('school_health');
+    if(roleCode==='PARENT')ROOT_NAV_KEYS.add('visitor');
     mergedGroups.forEach((group) => {
       if (!Array.isArray(group.items)) return;
       group.items = group.items.filter((item) => {
@@ -1174,6 +1293,7 @@
           <div class="dash-topbar"><h1 class="dash-top-title">${safeTitle}</h1></div>
           <p id="pageAccessStatus" role="status">Checking access...</p>
           <section class="dash-grid" style="grid-template-columns:1fr;display:none;">
+            ${topTabs(activeNav)}
             ${contentHtml}
             ${includeContextPanel ? '<section id="contextPanel" class="dash-card context-panel"><div class="dash-card-head"><h3>Active Context</h3><span class="pill">Live</span></div><div id="activeContextCard" class="context-card"></div></section>' : '<div id="activeContextCard" class="hidden"></div>'}
             <p id="message" class="msg"></p>
@@ -1223,6 +1343,7 @@
 
     collectElements();
     const strip = document.querySelector('.dash-top-strip');
+    setupTopTabs(activeNav);
     const syncHeader = () => {
       el.dashShell.style.setProperty('--header-height', strip.offsetHeight + 'px');
     };
@@ -1904,6 +2025,7 @@
       status.textContent = allowed ? '' : state.permissionsLoaded
         ? 'You do not have access to this page.' : 'Unable to verify access. Please refresh.';
       status.nextElementSibling.style.display = allowed ? '' : 'none';
+      if (allowed) refreshTopTabs(state.activeNavKey);
     }
     await hydrateWards(out.activeProfile || null);
     if (!state.isDemo && !window.GG_CONFIG?.nativeApp && state.permissionsLoaded) {
@@ -2553,7 +2675,7 @@
         const institutionId = String(state.activeProfile?.tenantId || '').trim();
         if (institutionId) {
           try {
-            localStorage.setItem(`gg_active_ward_${institutionId}`, wardId);
+            localStorage.setItem(`gg_active_ward_${institutionId}_${state.activeProfile.profileId}`, wardId);
           } catch (_err) {
             // ignore
           }
@@ -2749,6 +2871,8 @@
   }
 
   window.GGShell = {
+    selectTopTab,
+    canOpen:key=>isItemAllowedByPermission({key}),
     canSync,
     refreshNotificationInboxSummary,
     api,

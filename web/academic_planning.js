@@ -1,0 +1,171 @@
+(async function(){
+  'use strict';
+  const shell=window.GGShell,$=id=>document.getElementById(id);
+  const esc=v=>String(v??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+  const btn=(action,label,primary=false)=>'<button type="button" class="pill'+(primary?' primary':'')+'" data-op="'+action+'">'+esc(label)+'</button>';
+  const options=(rows,value)=>rows.map(r=>'<option value="'+esc(r.id)+'" '+(r.id===value?'selected':'')+'>'+esc(r.name)+'</option>').join('');
+  const labels={school:'Institution',campus:'Campus',year:'Academic year',section:'Class / section',subject:'Subject'};
+  const controls=Object.keys(labels);
+  shell.mountPage({activeNav:'planning',title:'Academic Planning',contentHtml:`
+    <section id="books" class="schedule registry">
+      <article class="dash-card">
+        <div class="line"><h2>Academic Planning</h2>${btn('refresh','Refresh')}</div>
+        <div class="fields">${controls.map(k=>'<label hidden>'+labels[k]+'<select id="plan_'+k+'"></select></label>').join('')}</div>
+        <p id="context"></p><div id="bookStats"></div>
+        <div id="bookTabs" class="line"></div><p id="bookStatus" role="status"></p>
+      </article>
+      <article id="bookContent" class="dash-card" hidden></article>
+      <dialog id="enrollDialog" aria-labelledby="heading"><form id="planForm">
+        <h3 id="heading"></h3><p id="scope"></p><div id="bookFields"></div><p id="problem" role="alert"></p>
+        <div class="line">${btn('dismiss','Back')}<button id="save" class="pill primary">Save</button></div>
+      </form></dialog>
+    </section>`});
+  await shell.boot();
+  const field=k=>$('plan_'+k),dialog=$('enrollDialog'),form=$('planForm'),content=$('bookContent');
+  const input=(key,label,value='',attrs='maxlength="120"')=>'<label>'+label+'<input name="'+key+'" required value="'+esc(value)+'" '+attrs+'></label>';
+  const note=(key,label,value='')=>'<label>'+label+'<textarea rows="4" required maxlength="1500" name="'+key+'">'+esc(value)+'</textarea></label>';
+  const select=(key,label,rows,value)=>'<label>'+label+'<select name="'+key+'" required>'+options(rows,value)+'</select></label>';
+  let data,student,family=false,busy=false,epoch=0,submit,tab='Syllabus',page=0,filter='Active';
+  const ward=()=>shell.getActiveWard()?.studentId;
+  function fill(key,rows,value){
+    const el=field(key);el.innerHTML=options(rows,value);
+    el.parentElement.hidden=rows.length<2;
+  }
+  async function api(action,extra={}){
+    const current=epoch;
+    const response=await fetch(shell.api('/planning/'+action),{method:'POST',cache:'no-store',
+      headers:{Authorization:'Bearer '+shell.getSessionToken(),'Content-Type':'application/json'},
+      body:JSON.stringify({institutionId:field('school').value||undefined,campusId:field('campus').value||undefined,
+        yearId:field('year').value||undefined,section:field('section').value||undefined,
+        subject:field('subject').value||undefined,studentId:student,...extra})});
+    const out=await response.json();
+    if(current!==epoch)throw Error('Context changed.');
+    if(!out.ok)throw Error(out.error||'Planning unavailable.');
+    return out;
+  }
+  async function run(fn){
+    if(busy)return;
+    const current=epoch;busy=true;
+    const nodes=[...controls.map(field),$('save')];
+    nodes.forEach(n=>n.disabled=true);
+    $('problem').textContent=$('bookStatus').textContent='';
+    try{await fn();}catch(e){if(current===epoch)$(dialog.open?'problem':'bookStatus').textContent=e.message;}
+    finally{if(current===epoch){busy=false;nodes.forEach(n=>n.disabled=false);}}
+  }
+  function clear(){
+    dialog.close();content.hidden=true;data=null;
+    for(const id of ['bookContent','bookStats','bookTabs','context','bookFields','scope'])$(id).replaceChildren();
+  }
+  async function load(reset=''){
+    clear();
+    if(reset&&reset!=='subject')fill('subject',[]);
+    if(['school','campus','year'].includes(reset))fill('section',[]);
+    if(reset==='school'){
+      fill('campus',[]);fill('year',[]);student=family?ward():undefined;
+      if(family&&!student)throw Error('Select a linked student first.');
+      const out=await api('options');
+      fill('campus',out.campuses,shell.getActiveProfile()?.campusId);
+      fill('year',out.years,out.years.find(y=>y.current)?.id);
+    }
+    if(!field('year').value||!field('campus').value)throw Error('No active campus or academic year available.');
+    data=await api('list');
+    fill('section',data.sections,data.section);fill('subject',data.subjects,data.subject);
+    $('context').textContent=controls.map(k=>field(k).selectedOptions[0]?.text).filter(Boolean).join(' / ');
+    if(!data.subject)throw Error('No assigned section and subject for this academic year.');
+    const live=data.units.filter(u=>u.published),c=data.coverage;
+    $('bookStats').innerHTML=[['Coverage',c.target?c.percent+'%':'Not set'],['Periods covered',c.covered+' / '+c.target],
+      ['Units completed',live.filter(u=>u.done>=u.target).length+' / '+live.length],
+      ['Past target date',live.filter(u=>u.done<u.target&&u.due<data.today).length]]
+      .map(([label,n])=>'<div>'+label+'<strong>'+n+'</strong></div>').join('');
+    render();
+  }
+  const line=html=>'<div class="line">'+html+'</div>';
+  const card=(title,tag,body)=>'<section>'+line('<strong>'+esc(title)+'</strong><span class="badge">'+esc(tag)+'</span>')+body+'</section>';
+  const meter=(n,total)=>'<progress aria-label="Completion" style="width:100%;accent-color:var(--brand)" max="'+total+'" value="'+Math.min(n,total)+'"></progress>';
+  function render(){
+    const {access:x,units,lessons,teachers,progress,today}=data;
+    const tabs=x.manage||x.teach?['Syllabus','Lessons','Teacher progress']:['Syllabus'];
+    if(!tabs.includes(tab))tab='Syllabus';
+    $('bookTabs').innerHTML=tabs.map(t=>btn('tab:'+t,t).replace('<button','<button aria-pressed="'+(tab===t)+'"')).join('');
+    let tools='',cards=[],empty='';
+    if(tab==='Syllabus'){
+      if(x.manage)tools=btn('unit','Add unit',true);
+      empty=x.manage?'Add a unit with a learning objective and target date.':'No syllabus published yet.';
+      cards=units.map(u=>{
+        const tag=!u.published?'Draft':u.done>=u.target?'Covered':u.due<today?'Overdue':u.done?'In progress':'Not started';
+        const actions=!u.published&&x.manage?btn('unit:'+u.id,'Edit')+btn('publish:'+u.id,'Publish',true)+btn('remove:'+u.id,'Delete'):
+          u.published&&(x.teach||x.manage)&&teachers.length?btn('lesson:'+u.id,'Plan lesson'):'';
+        return card(u.title,tag,'<p>'+esc(u.objective)+'</p>'+meter(u.done,u.target)+
+          '<small>'+u.done+' taught / '+u.target+' target periods / '+u.planned+' planned</small><p>Target: '+esc(u.due)+'</p>'+line(actions));
+      });
+    }else if(tab==='Lessons'){
+      tools=['Active','Overdue','Completed','Cancelled'].map(k=>btn('filter:'+k,k,k===filter)).join('');
+      empty='No matching lessons. Start from a published syllabus unit.';
+      if(!teachers.length)tools+='<p>Assign a subject teacher to this section to plan lessons.</p>';
+      cards=lessons.filter(l=>filter==='Active'?l.state==='Planned':filter==='Overdue'?l.state==='Planned'&&l.day<today:l.state===filter)
+        .map(l=>card(l.topic,l.day+' / Period '+l.period,'<p>'+esc(units.find(u=>u.id===l.unit)?.title)+' / '+esc(l.name)+'</p><p>'+
+          esc(l.activity)+'</p>'+(l.reflection?'<p>Reflection: '+esc(l.reflection)+'</p>':'')+
+          (l.state==='Planned'?line((l.day<=today?btn('complete:'+l.id,'Record completion',true):'')+btn('cancel:'+l.id,'Cancel lesson')):'')));
+    }else{
+      tools='<p>All subjects and sections for this campus and academic year. Cancelled lessons are excluded.</p>';
+      empty='No teacher plans recorded yet.';
+      cards=progress.map(p=>p.total?card(p.name,Math.floor(p.completed*100/p.total)+'% delivered',
+        meter(p.completed,p.total)+'<p>'+p.completed+' of '+p.total+' lessons completed</p><p>'+p.overdue+' overdue</p><small>Last taught: '+esc(p.latest||'None')+'</small>'):
+        card(p.name,'No plans','<p>No active or completed lessons this year.</p>'));
+    }
+    page=Math.min(page,Math.max(0,Math.ceil(cards.length/18)-1));
+    content.hidden=false;
+    content.innerHTML='<h3>'+tab+'</h3>'+line(tools)+(cards.length>18?line((page?btn('prev','Previous'):'')+' Page '+(page+1)+
+      (cards.length>(page+1)*18?btn('next','Next'):'')):'')+'<div class="bookGrid">'+(cards.slice(page*18,page*18+18).join('')||'<p>'+empty+'</p>')+'</div>';
+  }
+  function modal(title,html,button,fn){
+    $('heading').textContent=title;$('scope').textContent=$('context').textContent;
+    $('bookFields').innerHTML=html;$('save').textContent=button;submit=fn;dialog.showModal();
+  }
+  async function save(action,p){
+    await api(action,p);
+    if(action==='lesson'){tab='Lessons';filter='Active';page=0;}
+    await load();$('bookStatus').textContent='Saved.';
+  }
+  function act(op,id){
+    if(op==='refresh')return load(data?'':'school');
+    if(op==='dismiss')return dialog.close();
+    if(op==='tab'||op==='filter'){
+      if(op==='tab')tab=id;else filter=id;
+      page=0;return render();
+    }
+    if(op==='prev'||op==='next'){page+=op==='prev'?-1:1;return render();}
+    const u=data.units.find(r=>r.id===id),l=data.lessons.find(r=>r.id===id);
+    const date='type="date" min="'+data.start+'" max="'+data.end+'"';
+    const change={id,version:(u||l)?.version};
+    if(op==='unit')return modal(u?'Edit unit':'Add syllabus unit',input('title','Unit title',u?.title)+
+      note('objective','Learning objective',u?.objective)+input('target','Target periods',u?.target||1,'type="number" min="1" max="500"')+
+      input('due','Target completion',u?.due,date),'Save draft',v=>save(op,{...v,...change,target:Number(v.target)}));
+    if(op==='lesson'){
+      const periods=(data.periods||[]).map(s=>['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][s.day]+' P'+s.period+' '+s.start);
+      return modal('Plan lesson / '+u.title,select('teacher','Teacher',data.teachers)+
+        '<p>'+esc(periods.length?'Weekly timetable: '+periods.join(', '):'Check the class timetable before saving.')+'</p>'+
+        input('day','Teaching date','',date)+input('period','Period',1,'type="number" min="1" max="20"')+
+        input('topic','Topic')+note('activity','Teaching activities and assessment'),'Plan lesson',
+        v=>save(op,{...v,unit:id,period:Number(v.period)}));
+    }
+    if(op==='complete')return modal('Complete / '+l.topic,note('reflection','Learning outcome and follow-up (staff only)'),
+      'Record completion',v=>save(op,{...change,...v}));
+    const title={publish:'Publish unit',remove:'Delete draft',cancel:'Cancel lesson'}[op];
+    modal(title,esc(u?.title||l.topic)+(op==='publish'?'<p>Publishing fixes the target and makes the unit visible to linked families.</p>':''),title,()=>save(op,change));
+  }
+  form.onsubmit=e=>{e.preventDefault();if(submit)run(()=>submit(Object.fromEntries(new FormData(form))));};
+  dialog.oncancel=e=>{if(busy)e.preventDefault();};
+  dialog.onclose=()=>{if(!dialog.open){submit=null;$('bookFields').replaceChildren();}};
+  $('books').onclick=e=>{const op=e.target.closest('[data-op]')?.dataset.op;if(op)run(()=>act(...op.split(':')));};
+  controls.forEach(k=>field(k).onchange=()=>{page=0;run(()=>load(k));});
+  window.addEventListener('gg:ward-changed',()=>{
+    if(!family||student===ward())return;
+    epoch++;busy=false;page=0;run(()=>load('school'));
+  });
+  await run(async()=>{
+    const out=await api('schools');family=out.family;
+    fill('school',out.schools,shell.getActiveProfile()?.tenantId);
+    await load('school');
+  });
+})();

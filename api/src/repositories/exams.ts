@@ -43,6 +43,11 @@ export async function recipients(c:Client,s:Scope,exam:Cycle) {
           (sp.mobile_number=a.mobile OR sp.mobile_lookup=contact_index(a.mobile))))))`,
     [s.institutionId,s.campusId,exam.students.map(x=>x.id)])).rows.map((r:{id:string})=>r.id) as string[];
 }
+export async function recordExport(c:Client,s:Scope,actor:TenantAccessProfile,e:Cycle,studentId?:string) {
+  await c.query(`INSERT INTO audit_logs(tenant_institution_id,actor_account_id,actor_profile_id,event_code,event_status,module_code,payload_json,created_at)
+    VALUES($1,$2,$3,'EXAM_EXPORT','SUCCESS','EXAMS',$4,now())`,[s.institutionId,actor.accountId,actor.profileId,
+    JSON.stringify({campusId:s.campusId,examId:e.id,version:e.version,studentId,section:!studentId})]);
+}
 export async function persist(c:Client,s:Scope,actor:TenantAccessProfile,e:Cycle,action:string,reason?:string) {
   e.version++;
   const args=[...keys(s),e.id,e.section,e.version,e.state,JSON.stringify(e)];

@@ -1,0 +1,48 @@
+import PDFDocument from 'pdfkit';
+import {readFile} from 'node:fs/promises';
+import {z} from 'zod';
+
+const receipt=z.object({
+  number:z.string().regex(/^GIV-\d+$/),school:z.string(),campus:z.string(),donor:z.string(),campaign:z.string(),
+  day:z.string(),kind:z.string(),amount:z.string().regex(/^\d+$/),method:z.string(),reference:z.string(),
+  logo:z.string().nullish(),refunded:z.string().nullish()
+});
+export async function receiptPdf(input:unknown){
+  const r=receipt.parse(input);
+  const doc=new PDFDocument({size:'A4',margin:44,info:{Title:'Contribution receipt '+r.number}});
+  const buffers:Buffer[]=[];
+  const done=new Promise<Buffer>((resolve,reject)=>{
+    doc.on('data',chunk=>buffers.push(chunk));
+    doc.on('end',()=>resolve(Buffer.concat(buffers)));
+    doc.on('error',reject);
+  });
+  doc.rect(0,0,596,136).fill('#123955');
+  doc.rect(0,136,596,5).fill('#17ad94');
+  let left=44;
+  if(r.logo&&/^\/uploads\/institution-logos\/[0-9a-f-]{36}\.png$/.test(r.logo)){
+    try{
+      const image=await readFile('.'+r.logo);
+      if(image.readUInt32BE(16)*image.readUInt32BE(20)<=4000000){
+        doc.image(image,44,36,{fit:[62,62]});
+        left=124;
+      }
+    }catch{ /* The institution name remains the fallback brand. */ }
+  }
+  doc.fillColor('white').font('Helvetica-Bold').fontSize(17).text(r.school,left,28,{width:550-left,height:60});
+  doc.font('Helvetica').fontSize(11).text(r.campus,left,94,{width:550-left,height:32});
+  doc.fillColor('#123955').font('Helvetica-Bold').fontSize(21).text('Contribution receipt',44,180);
+  doc.fontSize(13).text(r.number,345,185,{align:'right'});
+  const rows=[['Received on',r.day],['From',r.donor],['Campaign',r.campaign],['Purpose',r.kind],
+    ['Method',r.method],['Reference',r.reference]];
+  rows.forEach(([label,value],i)=>{
+    const y=244+54*i;
+    doc.font('Helvetica').fontSize(11).fillColor('#426980').text(label,44,y,{width:128});
+    doc.font('Helvetica-Bold').fillColor('#123955').text(value,175,y,{width:375,height:50});
+  });
+  doc.rect(44,580,507,60).fill('#e4f6f3');
+  doc.fillColor('#09594b').fontSize(16).text('INR '+(Number(r.amount)/100).toLocaleString('en-IN',{minimumFractionDigits:2}),60,600);
+  if(r.refunded)doc.fillColor('#962426').text('REFUNDED   /   '+r.refunded,44,674);
+  doc.font('Helvetica').fontSize(10).fillColor('#426980').text('Electronic acknowledgement only. Not a tax certificate.',44,754);
+  doc.end();
+  return done;
+}

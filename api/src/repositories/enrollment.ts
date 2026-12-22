@@ -36,14 +36,17 @@ export async function capacity(c:Client,s:Scope,section:string,seats:number) {
   await c.query(`INSERT INTO admission_limits(institution_id,campus_id,section_id,seats) VALUES($1,$2,$3,$4)
     ON CONFLICT(institution_id,campus_id,section_id) DO UPDATE SET seats=$4`,[...keys(s),section,seats]);
 }
-export async function list(c:Client,s:Scope,life:boolean,owner:string|null,q:string,page:number) {
+export async function list(c:Client,s:Scope,life:boolean,owner:string|null,q:string,page:number,stage?:string) {
   const args=[...keys(s),q,(page-1)*25];
   if (!life) return (await c.query(`SELECT id,applicant AS name,masked,source,status,section_id AS section,version,
     CASE WHEN $5::uuid IS NULL THEN documents END AS documents,
     CASE WHEN $5::uuid IS NULL AND status IN ('Reserved','Verified') THEN pgp_sym_decrypt(contact,$6)::jsonb->>'parent' END AS parent,
-    fee_plan AS plan,student_id AS student FROM admission_requests WHERE institution_id=$1 AND campus_id=$2
+    assessment,checks,decision_reason AS reason,created_at AS created,
+    (SELECT st.admission_number FROM students st WHERE st.institution_id=$1 AND st.campus_id=$2 AND st.id=ar.student_id) AS admission,
+    fee_plan AS plan,student_id AS student FROM admission_requests ar WHERE institution_id=$1 AND campus_id=$2
+    AND ($7::text IS NULL OR status=$7)
     AND strpos(lower(applicant),lower($3))>0 AND ($5::uuid IS NULL OR created_by=$5)
-    ORDER BY created_at DESC,id LIMIT 26 OFFSET $4`,[...args,owner,env.STUDENT_PII_SECRET])).rows;
+    ORDER BY created_at DESC,id LIMIT 26 OFFSET $4`,[...args,owner,env.STUDENT_PII_SECRET,stage])).rows;
   return (await c.query(`SELECT st.id,st.full_name AS name,st.admission_number AS admission,
     d.campus_course_section_id AS section,st.updated_at::text AS revision,
     coalesce(ex.kind,CASE WHEN st.is_active THEN 'Active' ELSE 'Inactive' END) AS status
@@ -65,13 +68,49 @@ export async function enquire(c:Client,s:Scope,section:string,actor:TenantAccess
   return result.rows[0].id as string;
 }
 export async function request(c:Client,s:Scope,id:string,approve:boolean) {
-  return (await c.query(`SELECT status,version,section_id AS section,CASE WHEN $4 THEN pgp_sym_decrypt(contact,$5)::jsonb END AS data
+  return (await c.query(`SELECT status,version,section_id AS section,created_by AS owner,assessment,
+    CASE WHEN $4 THEN pgp_sym_decrypt(application_cipher,$5)::jsonb END AS form,
+    CASE WHEN $4 THEN pgp_sym_decrypt(contact,$5)::jsonb END AS data
     FROM admission_requests WHERE institution_id=$1 AND campus_id=$2 AND id=$3 FOR UPDATE`,
     [...keys(s),id,approve,env.STUDENT_PII_SECRET])).rows[0];
+}
+export async function review(c:Client,s:Scope,id:string,status:string,fields:{
+  form?:object;assessment?:object;checks?:object;reason?:string
+}){
+  await c.query(`UPDATE admission_requests SET status=$4,version=version+1,
+    application_cipher=coalesce(pgp_sym_encrypt($5,$6),application_cipher),
+    assessment=coalesce($7,assessment),checks=coalesce($8,checks),decision_reason=coalesce($9,decision_reason)
+    WHERE institution_id=$1 AND campus_id=$2 AND id=$3`,[...keys(s),id,status,fields.form?JSON.stringify(fields.form):null,
+    env.STUDENT_PII_SECRET,fields.assessment,fields.checks,fields.reason]);
+}
+export async function completeProfile(c:Client,s:Scope,id:string,form:{dob:string;gender:string;previous:string}){
+  await c.query(`UPDATE students SET date_of_birth=$4,gender=$5 WHERE institution_id=$1 AND campus_id=$2 AND id=$3`,
+    [...keys(s),id,form.dob,form.gender]);
+  await c.query(`UPDATE student_academic_details SET previous_school_name=nullif($4,''),
+    admission_date=(now() AT TIME ZONE 'Asia/Kolkata')::date,admission_type=CASE WHEN $4='' THEN 'NEW' ELSE 'TRANSFER' END
+    WHERE institution_id=$1 AND campus_id=$2 AND student_id=$3 AND is_current AND is_active`,[...keys(s),id,form.previous]);
+}
+export async function verify(c:Client,s:Scope,id:string,documents:string,checks:object){
+  await c.query(`UPDATE admission_requests SET status='Verified',version=version+1,documents=$4,checks=$5
+    WHERE institution_id=$1 AND campus_id=$2 AND id=$3`,[...keys(s),id,documents,checks]);
 }
 export async function update(c:Client,s:Scope,id:string,status:string,docs?:string,student?:string,plan?:string) {
   await c.query(`UPDATE admission_requests SET status=$4,version=version+1,documents=coalesce($5,documents),student_id=$6,fee_plan=$7
     WHERE institution_id=$1 AND campus_id=$2 AND id=$3`,[...keys(s),id,status,docs,student,plan]);
+}
+export async function alreadyEnrolled(c:Client,s:Scope,id:string,year:string,dob?:string){
+  const result=await c.query(`SELECT 1 FROM admission_requests ar
+    JOIN students st ON st.institution_id=$1 AND NOT st.soft_deleted
+      AND lower(regexp_replace(trim(st.full_name),'[[:space:]]+',' ','g'))=
+          lower(regexp_replace(trim(ar.applicant),'[[:space:]]+',' ','g'))
+    JOIN student_academic_details d ON d.institution_id=$1 AND d.student_id=st.id AND d.academic_year_id=$4
+      AND d.is_active AND d.is_current
+    JOIN student_parents sp ON sp.student_id=st.id
+    WHERE ar.institution_id=$1 AND ar.campus_id=$2 AND ar.id=$3
+      AND (sp.mobile_lookup=ar.phone_key OR contact_index(sp.mobile_number)=ar.phone_key)
+      AND ($5::date IS NULL OR st.date_of_birth IS NULL OR st.date_of_birth=$5) LIMIT 1`,
+    [...keys(s),id,year,dob]);
+  return !!result.rowCount;
 }
 export async function admitted(c:Client,s:Scope,number:string) {
   return (await c.query('SELECT id FROM students WHERE institution_id=$1 AND campus_id=$2 AND admission_number=$3',

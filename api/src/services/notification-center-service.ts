@@ -493,6 +493,18 @@ async function dispatchNotificationById(notificationId: string): Promise<{ ok: b
       continue;
     }
 
+    const payload=safeJsonParseObject(row.payload_json);
+    let deliveredBody=cleanText(row.message_body);
+    if(channel==='EMAIL'&&row.notification_code==='GIVING_RECEIPT'&&process.env.GIVING_WEB_BASE_URL){
+      const path=String(payload.deep_link||'');
+      if(/^giving\.html\?receipt=[a-f0-9-]+&school=[a-f0-9-]+&campus=[a-f0-9-]+$/.test(path)){
+        const base=process.env.GIVING_WEB_BASE_URL;
+        if(URL.canParse(path,base)){
+          const url=new URL(path,base);
+          if(url.protocol==='https:'&&!url.username&&!url.password)deliveredBody+=' Sign in: '+url.href;
+        }
+      }
+    }
     const dispatch = await sendViaProvider({
       channel,
       notificationId,
@@ -504,8 +516,8 @@ async function dispatchNotificationById(notificationId: string): Promise<{ ok: b
         displayName: recipient.displayName
       },
       title: cleanText(row.title),
-      body: cleanText(row.message_body),
-      payloadJson: safeJsonParseObject(row.payload_json),
+      body: deliveredBody,
+      payloadJson: payload,
       priority: normalizePriority(row.priority)
     });
 

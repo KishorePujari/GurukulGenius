@@ -1,0 +1,159 @@
+import {z} from 'zod';
+import {transaction,SetupConflict} from '../repositories/onboarding.js';
+import {lock} from '../repositories/enrollment.js';
+import {AccessDenied} from './timetable.js';
+import {resolveTenantAccessFromToken,resolveFeatureFlag,type TenantAccessProfile as Actor} from './tenant-access-service.js';
+import {absent,effective,working,type Schedule,type Lesson} from './schedule-rules.js';
+import type {Client} from '../repositories/people-import.js';
+import * as school from '../repositories/timetable.js';
+import * as repo from '../repositories/planning.js';
+
+const uuid=z.string().uuid().transform(v=>v.toLowerCase());
+const actions=z.enum(['schools','wards','options','list','unit','publish','remove','lesson','complete','cancel']);
+const identity=z.object({id:uuid,version:z.number().int().positive()});
+const title=z.string().trim().min(1).max(120),note=z.string().trim().min(1).max(1500);
+const unit=z.object({title,objective:note,due:z.string().date(),target:z.number().int().min(1).max(500)});
+const lesson=z.object({unit:uuid,teacher:uuid,day:z.string().date(),period:z.number().int().min(1).max(20),topic:title,activity:note});
+function deny():never{throw new AccessDenied('Academic planning unavailable for this assignment.');}
+function check(ok:unknown,message:string):asserts ok{if(!ok)throw new SetupConflict(message);}
+export function rights(a:Actor){
+  if(!a.permissions.includes('planning.view')||a.disabledFeatures.has('ACADEMIC_PLANNING'))deny();
+  const family=['PARENT','STUDENT'].includes(a.roleCode);
+  const manage=!family&&a.roleCode!=='TEACHER'&&a.permissions.includes('planning.manage');
+  const teach=a.roleCode==='TEACHER'&&a.permissions.includes('planning.teach');
+  return {family,manage,teach};
+}
+export function coverage(rows:{target:number;done:number;published:boolean}[]){
+  const live=rows.filter(r=>r.published);
+  const target=live.reduce((n,r)=>n+r.target,0);
+  const covered=live.reduce((n,r)=>n+Math.min(r.target,r.done),0);
+  return {covered,target,percent:target?Math.floor(covered*100/target):0};
+}
+export async function academicScope(c:Client,s:school.Scope,a:Actor,body:unknown,child:string|undefined,write:boolean,includeCover=true){
+  const year=await school.load(c,s);
+  const schedule:Schedule|null=year.published;
+  const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Kolkata'}).format(new Date());
+  const refs=await school.references(c,s);
+  const personal=await school.personal(c,s,a,child);
+  const teacher=a.roleCode==='TEACHER';
+  const assignments=[...refs.assignments];
+  const slots=new Map<string,Lesson>();
+  for(const slot of schedule?.slots||[]){
+    if(slot.kind!=='Lesson')continue;
+    slots.set(slot.id,slot);
+    assignments.push({section:slot.section,subject:slot.subject,teacher:slot.teacher});
+  }
+  if(includeCover)for(const sub of schedule?.cover||[]){
+    const slot=slots.get(sub.slot);
+    if(slot)assignments.push({section:slot.section,subject:slot.subject,teacher:sub.teacher});
+  }
+  const staff=refs.teachers.filter(t=>!teacher||personal.staff.has(t.id));
+  const staffIds=new Set(staff.map(t=>t.id));
+  const mine=assignments.filter(m=>staffIds.has(m.teacher));
+  const sections=refs.sections.filter(r=>child?personal.sections.has(r.id):!teacher||mine.some(m=>m.section===r.id));
+  const selection=(write?z.object({section:uuid,subject:uuid}):z.object({section:uuid.optional(),subject:uuid.optional()})).parse(body);
+  const section=selection.section||sections[0]?.id;
+  const selected=sections.find(r=>r.id===section);
+  if(section&&!selected)deny();
+  const mapped=refs.subjects.filter(r=>r.course===selected?.course);
+  const subjects=selected?[...new Map((mapped.length?mapped:refs.subjects)
+    .filter(r=>!teacher||mine.some(m=>m.section===section&&m.subject===r.id)).map(r=>[r.id,r])).values()]:[];
+  const subject=selection.subject||subjects[0]?.id;
+  if(subject&&!subjects.some(r=>r.id===subject))deny();
+  return {year,schedule,today,personal,teacher,slots,staff,mine,sections,subjects,section,subject};
+}
+
+export async function execute(c:Client,s:school.Scope,a:Actor,action:z.infer<typeof actions>,body:unknown){
+  const x=rights(a);
+  const child=x.family?z.object({studentId:uuid}).parse(body).studentId:undefined;
+  if(child&&!(await school.wards(s.institutionId,a,c)).some(w=>w.studentId===child&&w.campusId===s.campusId))deny();
+  const write=action!=='list';
+  if(write){
+    if(!(x.manage||x.teach&&['lesson','complete','cancel'].includes(action)))deny();
+    await lock(c,s);
+  }
+  const {year,schedule,today,personal,teacher,slots,staff,mine,sections,subjects,section,subject}=await academicScope(c,s,a,body,child,write);
+  const base={sections,subjects,access:x,today,start:year.start,end:year.end,section,subject};
+  if(!section||!subject)return base;
+  const ctx={institutionId:s.institutionId,campusId:s.campusId,yearId:s.yearId,section,subject};
+  const teachers=staff.filter(t=>mine.some(m=>m.section===section&&m.subject===subject&&m.teacher===t.id));
+  const pattern=[...slots.values()].filter(slot=>slot.section===section);
+  if(!write){
+    const units=await repo.units(c,ctx,x.manage);
+    const ids=x.manage?null:staff.map(t=>t.id);
+    const internal=x.manage||teacher;
+    const progress=internal?await repo.progress(c,s,ids,today):[];
+    if(internal){
+      const planned=new Set(progress.map(t=>t.id)),assigned=new Set(mine.map(m=>m.teacher));
+      for(const t of staff)if(assigned.has(t.id)&&!planned.has(t.id))
+        progress.push({...t,total:0,completed:0,overdue:0,latest:null});
+    }
+    return {...base,units,coverage:coverage(units),teachers:internal?teachers:[],
+      periods:internal?pattern.filter(slot=>slot.subject===subject)
+        .map(slot=>({day:slot.day,period:slot.period,start:slot.start})):[],
+      lessons:internal?await repo.lessons(c,ctx,ids):[],
+      progress};
+  }
+  function inYear(day:string){check(day>=year.start&&day<=year.end,'Choose a date within the academic year.');}
+  async function verifySlot(p:{teacher:string;day:string;period:number}){
+    if(!teachers.some(t=>t.id===p.teacher))deny();
+    inYear(p.day);
+    if(!schedule)return;
+    check(working(schedule,p.day),'Not a working day on the published calendar.');
+    if(!pattern?.length)return;
+    const slot=effective(schedule,p.day).find(v=>v.kind==='Lesson'&&v.section===section&&v.period===p.period);
+    check(slot?.kind==='Lesson'&&slot.subject===subject&&slot.teacher===p.teacher,
+      'Check subject, teacher, period and substitutions in the published timetable.');
+    const {leave}=await school.availability(c,s,false);
+    check(!absent([...schedule.unavailable,...leave],slot,p.day),'Teacher unavailable for this period.');
+  }
+  let id:string|undefined;
+  if(action==='unit'){
+    const p=unit.parse(body);
+    inYear(p.due);
+    const prior=z.object({id:uuid.optional()}).parse(body).id?identity.parse(body):undefined;
+    id=await repo.saveUnit(c,ctx,p,prior?.id,prior?.version);
+  }else if(action==='publish'||action==='remove'){
+    const p=identity.parse(body);
+    id=await repo.draft(c,ctx,p.id,p.version,action==='publish');
+  }else if(action==='lesson'){
+    const p=lesson.parse(body);
+    await verifySlot(p);
+    id=await repo.plan(c,ctx,p);
+  }else{
+    const p=identity.parse(body);
+    const row=await repo.pending(c,ctx,p.id,p.version);
+    check(row,'Lesson changed. Refresh first.');
+    if(!x.manage&&!personal.staff.has(row.teacher))deny();
+    if(action==='complete'){
+      check(row.day<=today,'Future lessons cannot be completed.');
+      await verifySlot(row);
+      await repo.finish(c,ctx,p.id,z.object({reflection:note}).parse(body).reflection);
+    }else if(action==='cancel')await repo.finish(c,ctx,p.id);
+    else deny();
+    id=p.id;
+  }
+  check(id,'Record changed or not published. Refresh first.');
+  await repo.audit(c,ctx,a,action,id);
+  return {id};
+}
+export async function planning(token:string,raw:string,body:unknown){
+  const action=actions.parse(raw);
+  const target=action==='schools'?undefined:z.object({institutionId:uuid}).parse(body).institutionId;
+  const campus=!target||action==='options'||action==='wards'?undefined:z.object({campusId:uuid}).parse(body).campusId;
+  const auth=await resolveTenantAccessFromToken({token,targetInstitutionId:target,targetCampusId:campus,
+    linkedStudentCampus:target?async(a,id)=>(await school.wards(target,a)).some(w=>w.campusId===id):undefined});
+  if(!auth.ok)deny();
+  const a=auth.access,x=rights(a);
+  if(!target)return {schools:await school.schools(a),family:x.family};
+  if(action==='wards')return {wards:await school.wards(target,a)};
+  const student=x.family?z.object({studentId:uuid}).parse(body).studentId:undefined;
+  if(student&&!(await school.wards(target,a)).some(w=>w.studentId===student&&(!campus||w.campusId===campus)))deny();
+  const options=await school.options(target,a,student);
+  if(!campus)return {campuses:options.campuses,years:options.years};
+  const s={institutionId:target,campusId:campus};
+  if(!options.campuses.some((c:{id:string})=>c.id===campus)||
+    !(await resolveFeatureFlag({...s,featureCode:'ACADEMIC_PLANNING'})).isEnabled)deny();
+  const {yearId}=z.object({yearId:uuid}).parse(body);
+  return transaction(c=>execute(c,{...s,yearId},a,action,body));
+}

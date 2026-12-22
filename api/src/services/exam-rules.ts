@@ -24,6 +24,7 @@ export type Assessment=Paper & {
 };
 export type Cycle=Omit<Definition,'papers'> & {
   id:string;version:number;state:'Draft'|'Scheduled'|'Published';sectionName:string;
+  remarks?:Record<string,string>;publishedAt?:string;
   papers:Assessment[];students:{id:string;name:string;admission?:string}[];results:Record<string,ReturnType<typeof result>>;
 };
 export function validateCalendar(exam:Definition,year:Year,calendar:Schedule|null,others:(Paper & {section:string})[],leave:Absence[]) {
@@ -54,20 +55,30 @@ export function validateMarks(exam:Cycle,p:Assessment,values:Scores,complete:boo
 }
 export function result(exam:Pick<Definition,'scale'> & {papers:Assessment[]},student:string) {
   let total=0,max=0,weighted=0,weight=0,passed=true;
+  const subjects=new Map<string,{name:string;weighted:number;weight:number;passed:boolean}>();
+  const percent=(sum:number,w:number)=>w?Math.round(sum/w*10000)/100:null;
   const grade=(n:number)=>[...exam.scale].sort((a,b)=>b.min-a.min).find(g=>g.min<=n)!.grade;
   const rows=exam.papers.map(p=>{
     const value=p.marks[student];
     if (value===undefined) throw new SetupConflict('Missing marks.');
     const row={subject:p.subjectName,component:p.component,value,max:p.max,pass:p.pass};
+    const subject=subjects.get(p.subject)??{name:p.subjectName,weighted:0,weight:0,passed:true};
+    subjects.set(p.subject,subject);
     if (value==='Exempt') return {...row,grade:'-',status:'Exempt'};
     const points=value==='Absent'?0:value;
     const ok=value!=='Absent'&&points>=p.pass;
     passed=passed&&ok;
     total+=points;max+=p.max;
     weighted+=points/p.max*p.weight;weight+=p.weight;
-    return {...row,grade:grade(points/p.max*100),status:ok?'Pass':'Fail'};
+    subject.weighted+=points/p.max*p.weight;subject.weight+=p.weight;subject.passed&&=ok;
+    return {...row,grade:grade(percent(points,p.max)!),status:ok?'Pass':'Fail'};
   });
-  const percentage=weight?Math.round(weighted/weight*10000)/100:null;
-  return {rows,total:Number(total.toFixed(4)),max:Number(max.toFixed(4)),percentage,
+  const percentage=percent(weighted,weight);
+  const breakdown=Array.from(subjects.values(),s=>{
+    const percentage=percent(s.weighted,s.weight);
+    return {name:s.name,percentage,grade:percentage===null?'-':grade(percentage),
+      status:percentage===null?'Exempt':s.passed?'Pass':'Fail'};
+  });
+  return {rows,breakdown,total:Number(total.toFixed(4)),max:Number(max.toFixed(4)),percentage,
     grade:percentage===null?'-':grade(percentage),status:!weight?'Exempt':passed?'Pass':'Fail'};
 }

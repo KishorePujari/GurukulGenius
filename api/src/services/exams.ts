@@ -17,12 +17,13 @@ const institution=base.extend({institutionId:uuid});
 const command=institution.extend({
   campusId:uuid,yearId:uuid,id:uuid.optional(),version:z.number().int().nonnegative().optional(),
   paper:z.number().int().min(0).optional(),notify:z.boolean().default(false),
-  reason:z.string().trim().min(3).max(400).optional(),values:marks.optional(),definition:definition.optional()
+  reason:z.string().trim().min(3).max(400).optional(),values:marks.optional(),definition:definition.optional(),
+  remarks:z.record(uuid,z.string().trim().max(240)).optional(),wholeSection:z.boolean().optional()
 });
 export type Command=z.infer<typeof command>;
-const actions=z.enum(['schools','wards','options','list','detail','export','configure','schedule','draft','submit','approve','request','accept','reject','publish']);
+const actions=z.enum(['schools','wards','options','list','detail','export','configure','schedule','roster','draft','submit','approve','request','accept','reject','publish']);
 type Action=z.infer<typeof actions>;
-const changes=['configure','schedule','draft','submit','approve','request','accept','reject','publish'];
+const changes=['configure','schedule','roster','draft','submit','approve','request','accept','reject','publish'];
 const family=(a:Actor)=>['PARENT','STUDENT'].includes(a.roleCode);
 function deny():never { throw new AccessDenied('Exam access denied for this profile or assignment.'); }
 function check(ok:unknown,message:string):asserts ok { if (!ok) throw new SetupConflict(message); }
@@ -83,13 +84,21 @@ export async function execute(c:Client,a:Actor,s:Command,action:Action) {
   check(old,'Select an exam.');
   const e=old;
   if (!write) {
-    if (manage&&action==='detail') return {exam:e};
+    if (action==='export'&&s.version!==undefined) check(e.version===s.version,'Results changed. Refresh before printing.');
+    if (manage&&action==='detail') {
+      const roster=e.state==='Scheduled'?await repo.roster(c,s,e.section):[];
+      const ids=new Set(e.students.map(x=>x.id));
+      const current=new Set(roster.map(x=>x.id));
+      return {exam:e,additional:roster.filter(x=>!ids.has(x.id)).length,
+        departed:e.state==='Scheduled'?e.students.filter(x=>!current.has(x.id)):[]};
+    }
     const papers=e.papers.flatMap((p,index)=>{
       if (restricted&&!own(p.teacher)) return [];
       const {marks:values,status,request,...schedule}=p;
       return [{...schedule,index,...(entry?{marks:values,status,request}:{})}];
     });
-    const summary={id:e.id,version:e.version,name:e.name,sectionName:e.sectionName,type:e.type,term:e.term,state:e.state,papers};
+    const summary={id:e.id,version:e.version,name:e.name,sectionName:e.sectionName,type:e.type,term:e.term,state:e.state,papers,
+      publishedAt:e.state==='Published'?e.publishedAt:undefined,scale:e.scale};
     if (entry) {
       if (action==='export') deny();
       return {exam:{...summary,students:e.students}};
@@ -105,22 +114,56 @@ export async function execute(c:Client,a:Actor,s:Command,action:Action) {
           ...stats(cards.flatMap(r=>r.rows[i].value==='Exempt'?[]:[Number(r.rows[i].value)||0])),max:p.max,
           failed:cards.filter(r=>r.rows[i].status==='Fail').length}))}};
     }
+    const makeCard=(student:Cycle['students'][number])=>{
+      const frozen=e.results[student.id];
+      check(frozen,'Published result unavailable.');
+      return {name:student.name,admission:student.admission,remark:e.remarks?.[student.id],...frozen};
+    };
+    if (action==='export'&&s.wholeSection) {
+      if (!manage||s.studentId||e.state!=='Published') deny();
+      await repo.recordExport(c,s,a,e);
+      return {exam:summary,cards:e.students.map(makeCard)};
+    }
     const student=e.students.find(x=>x.id===s.studentId);
-    const card=student&&e.state==='Published'&&(family(a)||manage)?{name:student.name,...e.results[student.id]}:undefined;
-    if (action==='export'&&!card) deny();
+    const card=student&&e.state==='Published'&&(family(a)||manage)?makeCard(student):undefined;
+    if (action==='export') {
+      if (!card) deny();
+      await repo.recordExport(c,s,a,e,s.studentId);
+    }
     return {exam:summary,card};
   }
   const reason=s.reason;
   if (action==='schedule') {
     check(e.state==='Draft','Already scheduled.');
-    await build(c,{...s,definition:e},year,e);
+    const refreshed=await build(c,{...s,definition:e},year,e);
+    e.sectionName=refreshed.sectionName;
+    e.papers=refreshed.papers;
     e.students=await repo.roster(c,s,e.section);
     check(e.students.length,'No current students in this section.');
     e.state='Scheduled';
+  } else if (action==='roster') {
+    check(e.state==='Scheduled'&&!e.papers.some(p=>p.request),'Resolve pending corrections first.');
+    const current=await repo.roster(c,s,e.section);
+    const ids=new Set(e.students.map(x=>x.id));
+    const remaining=new Set(current.map(x=>x.id));
+    const departed=e.students.filter(x=>!remaining.has(x.id));
+    check(current.length,'No current students in this section.');
+    check(departed.length||current.some(x=>!ids.has(x.id)),'Roster already up to date.');
+    check(!departed.length||s.reason,'Give a reason before removing students from this exam.');
+    e.students=current;
+    for (const student of departed) {
+      for (const p of e.papers) delete p.marks[student.id];
+      if (e.remarks) delete e.remarks[student.id];
+    }
+    for (const p of e.papers) p.status='Draft';
   } else if (action==='publish') {
     check(e.state==='Scheduled'&&e.papers.every(p=>p.status==='Approved'&&!p.request),'Approve every paper and resolve corrections before publishing.');
     const current=new Set((await repo.roster(c,s,e.section)).map(x=>x.id));
-    check(e.students.every(x=>current.has(x.id)),'Roster changed; check student enrolment before publishing.');
+    check(current.size===e.students.length&&e.students.every(x=>current.has(x.id)),'Roster changed; check student enrolment before publishing.');
+    check(Object.keys(s.remarks||{}).every(id=>current.has(id)),'Remarks must belong to this section.');
+    if (s.remarks) e.remarks=s.remarks;
+    e.publishedAt=new Date().toISOString();
+    for (const p of e.papers) validateMarks(e,p,p.marks,true);
     e.results=Object.fromEntries(e.students.map(x=>[x.id,result(e,x.id)]));
     e.state='Published';
   } else {
@@ -140,6 +183,7 @@ export async function execute(c:Client,a:Actor,s:Command,action:Action) {
         p.marks[p.request.student]=p.request.value;
         p.status='Submitted';
         e.state='Scheduled';
+        delete e.publishedAt;
         e.results={};
       }
       delete p.request;

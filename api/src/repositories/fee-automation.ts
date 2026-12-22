@@ -23,7 +23,7 @@ export async function batch(c:Client,s:Campus) {
       AND id IN (SELECT id FROM work) RETURNING *
   )
   SELECT i.id,p.late_rule AS rule,p.remind_days AS reminder,${today}-p.due AS days,b.late,
-    b.balance>b.late AS principal, b.balance>0 AS unpaid,EXISTS(
+    b.balance>b.late AS principal, b.balance>0 AS unpaid,b.refunding OR EXISTS(
       SELECT FROM fee_payment_intents t WHERE t.institution_id=$1 AND t.campus_id=$2
         AND t.invoice_id=i.id AND t.status IN ('Pending','Review')) AS blocked
   FROM picked i JOIN fee_plans p ON p.institution_id=$1 AND p.campus_id=$2 AND p.id=i.plan_id

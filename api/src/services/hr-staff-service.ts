@@ -1,3 +1,5 @@
+import {campuses as staffCampuses} from '../repositories/people-import.js';
+import {changeLeave} from '../repositories/employee-leave.js';
 import { hrFeatures } from './feature-policy.js';
 import { db } from '../db.js';
 import { hasAnyPermission, resolveTenantAccessFromToken } from './tenant-access-service.js';
@@ -637,19 +639,11 @@ export async function listStaffProfiles(input: {
        sbd.ifsc_code AS bank_ifsc,
        sbd.bank_name,
        sbd.branch_name AS bank_branch,
-       ps.basic_pay AS salary_basic,
-       ps.da_amount AS salary_da,
-       ps.ta_amount AS salary_ta,
-       ps.hra_amount AS salary_hra,
-       ps.other_allowances AS salary_other_allowance,
-       ps.loan_deduction_amount AS salary_deduction_pf,
-       ps.other_deduction_amount AS salary_deduction_other,
        se.total_experience_years AS experience_years,
        se.employment_type,
        s.profile_photo_url,
        NULL::numeric AS location_latitude,
        NULL::numeric AS location_longitude,
-       (COALESCE(ps.basic_pay, 0) + COALESCE(ps.da_amount, 0) + COALESCE(ps.ta_amount, 0) + COALESCE(ps.hra_amount, 0) + COALESCE(ps.other_allowances, 0))::numeric(12,2) AS salary_gross,
        s.is_active,
        s.updated_at::text AS updated_at
      FROM staff s
@@ -690,7 +684,7 @@ export async function listStaffProfiles(input: {
       roleCode: row.role_code ? String(row.role_code) : null,
       roleName: row.role_name ? String(row.role_name) : null,
       joiningDate: row.joining_date ? String(row.joining_date) : null,
-      salaryGross: normalizeNum(row.salary_gross),
+      salaryGross: 0,
       isActive: Boolean(row.is_active),
       updatedAt: row.updated_at ? String(row.updated_at) : null
       ,
@@ -717,13 +711,6 @@ export async function listStaffProfiles(input: {
       bankIfsc: row.bank_ifsc ? String(row.bank_ifsc) : null,
       bankName: row.bank_name ? String(row.bank_name) : null,
       bankBranch: row.bank_branch ? String(row.bank_branch) : null,
-      salaryBasic: normalizeNum(row.salary_basic),
-      salaryDa: normalizeNum(row.salary_da),
-      salaryTa: normalizeNum(row.salary_ta),
-      salaryHra: normalizeNum(row.salary_hra),
-      salaryOtherAllowance: normalizeNum(row.salary_other_allowance),
-      salaryDeductionPf: normalizeNum(row.salary_deduction_pf),
-      salaryDeductionOther: normalizeNum(row.salary_deduction_other),
       experienceYears: normalizeNum(row.experience_years),
       employmentType: row.employment_type ? String(row.employment_type) : null,
       profilePhotoUrl: row.profile_photo_url ? String(row.profile_photo_url) : null,
@@ -1106,40 +1093,12 @@ export async function upsertStaffProfile(input: {
     }
 
     await client.query(
-      `INSERT INTO staff_payroll_structure (
-        staff_id, payroll_enabled, salary_type, pay_frequency,
-        basic_pay, da_amount, ta_amount, hra_amount, other_allowances,
-        loan_deduction_amount, other_deduction_amount, pf_uan, esi_number, updated_by
-      ) VALUES (
-        $1::uuid, TRUE, 'MONTHLY', 'MONTHLY',
-        $2, $3, $4, $5, $6,
-        $7, $8, $9, $10, NULLIF($11, '')::uuid
-      )
-      ON CONFLICT (staff_id) DO UPDATE
-      SET basic_pay = EXCLUDED.basic_pay,
-          da_amount = EXCLUDED.da_amount,
-          ta_amount = EXCLUDED.ta_amount,
-          hra_amount = EXCLUDED.hra_amount,
-          other_allowances = EXCLUDED.other_allowances,
-          loan_deduction_amount = EXCLUDED.loan_deduction_amount,
-          other_deduction_amount = EXCLUDED.other_deduction_amount,
-          pf_uan = COALESCE(NULLIF(EXCLUDED.pf_uan, ''), staff_payroll_structure.pf_uan),
-          esi_number = COALESCE(NULLIF(EXCLUDED.esi_number, ''), staff_payroll_structure.esi_number),
-          updated_by = EXCLUDED.updated_by,
-          updated_at = NOW()`,
-      [
-        persistedStaffId,
-        payload.salaryBasic,
-        payload.salaryDa,
-        payload.salaryTa,
-        payload.salaryHra,
-        payload.salaryOtherAllowance,
-        payload.salaryDeductionPf,
-        payload.salaryDeductionOther,
-        payload.pfNumber,
-        payload.esiNumber,
-        payload.updatedBy
-      ]
+      `INSERT INTO staff_payroll_structure(staff_id,pf_uan,esi_number,updated_by)
+       VALUES($1,$2,$3,NULLIF($4,'')::uuid) ON CONFLICT(staff_id) DO UPDATE SET
+         pf_uan=COALESCE(NULLIF(EXCLUDED.pf_uan,''),staff_payroll_structure.pf_uan),
+         esi_number=COALESCE(NULLIF(EXCLUDED.esi_number,''),staff_payroll_structure.esi_number),
+         updated_by=EXCLUDED.updated_by,updated_at=now()`,
+      [persistedStaffId,payload.pfNumber,payload.esiNumber,payload.updatedBy]
     );
 
     await client.query(
@@ -1873,7 +1832,9 @@ export async function listStaffWorkflowRequests(input: {
   const scoped = scopeForInstitution(resolved.access, input.institutionId);
   if (!scoped.ok) return scoped;
 
-  const params: unknown[] = [scoped.institutionId];
+  const a=resolved.access;
+  const allowed=await staffCampuses(scoped.institutionId,a.allowedCampusIds,a.roleCode==='CAMPUS_ADMIN'?a.profileId:undefined);
+  const params: unknown[] = [scoped.institutionId,allowed.map((x:{id:string})=>x.id)];
   let where = '';
   const staffId = cleanText(input.staffId);
   if (staffId) {
@@ -2277,60 +2238,12 @@ export async function applyStaffLeaveRequest(input: {
   totalDays: number;
   reason?: string;
 }): Promise<{ ok: true } | { ok: false; error: string }> {
-  const resolved = await resolveTenantAccessFromToken({
-    token: cleanText(input.token), targetInstitutionId: input.institutionId, hrScope: ['STAFF_MANAGEMENT']
-  });
-  if (!resolved.ok) return { ok: false, error: resolved.error };
-  if (!canView(resolved.access)) return { ok: false, error: 'Not authorized to apply leave' };
-  const scoped = scopeForInstitution(resolved.access, input.institutionId);
-  if (!scoped.ok) return scoped;
-  const leaveType = cleanText(input.leaveType).toUpperCase();
-  if (!leaveType) return { ok: false, error: 'leaveType is required' };
-  const totalDays = Number(input.totalDays || 0);
-  if (!(totalDays > 0)) return { ok: false, error: 'totalDays must be greater than 0' };
-
-  let staffId = cleanText(input.staffId);
-  if (!staffId) {
-    const ownStaffId = await resolveOwnStaffId({ access: resolved.access, institutionId: scoped.institutionId });
-    if (!ownStaffId) return { ok: false, error: 'staffId is required' };
-    staffId = ownStaffId;
-  }
-  const exists = await ensureStaffInInstitution({ staffId, institutionId: scoped.institutionId });
-  if (!exists.ok) return exists;
-  if (!canManage(resolved.access)) {
-    const isSelf = await isSelfStaffForRecord({ access: resolved.access, institutionId: scoped.institutionId, staffId });
-    if (!isSelf) return { ok: false, error: 'Not authorized to apply leave for this staff' };
-  }
-
-  const policyRes = await db.query(
-    `SELECT leave_type, annual_quota_days, is_active
-     FROM institution_leave_policies
-     WHERE institution_id = $1::uuid
-       AND leave_type = $2
-       AND is_active = TRUE
-     LIMIT 1`,
-    [scoped.institutionId, leaveType]
-  );
-  if (!policyRes.rowCount) return { ok: false, error: `Leave policy is not configured for ${leaveType}` };
-
-  await db.query(
-    `INSERT INTO staff_leave_requests (
-      institution_id, staff_id, leave_type, from_date, to_date, total_days, reason, status, created_by, updated_by
-    ) VALUES (
-      $1::uuid, $2::uuid, $3, $4::date, $5::date, $6, NULLIF($7, ''), 'PENDING', NULLIF($8, '')::uuid, NULLIF($8, '')::uuid
-    )`,
-    [
-      scoped.institutionId,
-      staffId,
-      leaveType,
-      cleanText(input.fromDate),
-      cleanText(input.toDate),
-      totalDays,
-      cleanText(input.reason),
-      cleanText(resolved.access.accountId)
-    ]
-  );
-  return { ok: true };
+  const resolved=await resolveTenantAccessFromToken({token:input.token,targetInstitutionId:input.institutionId,
+    hrScope:['STAFF_MANAGEMENT','LEAVE_POLICY_MANAGEMENT']});
+  if(!resolved.ok) return {ok:false,error:resolved.error};
+  const scoped=scopeForInstitution(resolved.access,input.institutionId);
+  if(!scoped.ok) return scoped;
+  return changeLeave(resolved.access,scoped.institutionId,input,canManage(resolved.access));
 }
 
 export async function reviewStaffLeaveRequest(input: {
@@ -2340,72 +2253,12 @@ export async function reviewStaffLeaveRequest(input: {
   decision: 'APPROVE' | 'REJECT' | 'CANCEL';
   note?: string;
 }): Promise<{ ok: true } | { ok: false; error: string }> {
-  const resolved = await resolveTenantAccessFromToken({
-    token: cleanText(input.token), targetInstitutionId: input.institutionId, hrScope: ['WORKFLOW_APPROVALS']
-  });
-  if (!resolved.ok) return { ok: false, error: resolved.error };
-  if (!canManage(resolved.access)) return { ok: false, error: 'Not authorized to review leave requests' };
-  const scoped = scopeForInstitution(resolved.access, input.institutionId);
-  if (!scoped.ok) return scoped;
-  const decision = cleanText(input.decision).toUpperCase();
-  const status = decision === 'REJECT' ? 'REJECTED' : decision === 'CANCEL' ? 'CANCELLED' : 'APPROVED';
-  const reqOut = await db.query(
-    `SELECT id::text AS id, staff_id::text AS staff_id, leave_type, total_days, status
-     FROM staff_leave_requests
-     WHERE id = $1::uuid
-       AND institution_id = $2::uuid
-     LIMIT 1`,
-    [cleanText(input.requestId), scoped.institutionId]
-  );
-  const row = (reqOut.rows[0] as Record<string, unknown> | undefined) || null;
-  if (!row) return { ok: false, error: 'Leave request not found' };
-  if (String(row.status || '') !== 'PENDING') return { ok: false, error: 'Only pending leave requests can be reviewed' };
-  if (status === 'APPROVED') {
-    const staffId = cleanText(row.staff_id);
-    const leaveType = cleanText(row.leave_type).toUpperCase();
-    const days = Number(row.total_days || 0);
-    const balRes = await db.query(
-      `SELECT balance_days
-       FROM staff_leave_balance
-       WHERE staff_id = $1::uuid
-         AND leave_type = $2
-       ORDER BY as_of_date DESC, updated_at DESC
-       LIMIT 1`,
-      [staffId, leaveType]
-    );
-    const currentBalance = Number(((balRes.rows[0] as { balance_days?: number } | undefined) || {}).balance_days || 0);
-    if (currentBalance < days) return { ok: false, error: `Insufficient ${leaveType} balance` };
-    await db.query(
-      `INSERT INTO staff_leave_balance (
-        staff_id, leave_type, balance_days, carry_forward_days, as_of_date, created_by, updated_by
-      ) VALUES (
-        $1::uuid, $2, $3, 0, CURRENT_DATE, NULLIF($4, '')::uuid, NULLIF($4, '')::uuid
-      )
-      ON CONFLICT (staff_id, leave_type, as_of_date) DO UPDATE
-      SET balance_days = staff_leave_balance.balance_days - $5,
-          updated_by = EXCLUDED.updated_by,
-          updated_at = NOW()`,
-      [
-        staffId,
-        leaveType,
-        currentBalance - days,
-        cleanText(resolved.access.accountId),
-        days
-      ]
-    );
-  }
-  await db.query(
-    `UPDATE staff_leave_requests
-     SET status = $2,
-         approved_by = NULLIF($3, '')::uuid,
-         approved_at = NOW(),
-         rejection_reason = CASE WHEN $2 IN ('REJECTED', 'CANCELLED') THEN NULLIF($4, '') ELSE NULL END,
-         updated_by = NULLIF($3, '')::uuid,
-         updated_at = NOW()
-     WHERE id = $1::uuid`,
-    [cleanText(input.requestId), status, cleanText(resolved.access.accountId), cleanText(input.note)]
-  );
-  return { ok: true };
+  const resolved=await resolveTenantAccessFromToken({token:input.token,targetInstitutionId:input.institutionId,
+    hrScope:['STAFF_MANAGEMENT','LEAVE_POLICY_MANAGEMENT',...(input.decision==='CANCEL'?[]:['WORKFLOW_APPROVALS' as const])]});
+  if(!resolved.ok) return {ok:false,error:resolved.error};
+  const scoped=scopeForInstitution(resolved.access,input.institutionId);
+  if(!scoped.ok) return scoped;
+  return changeLeave(resolved.access,scoped.institutionId,input,canManage(resolved.access));
 }
 
 export async function listStaffLeaveRequests(input: {
@@ -2442,8 +2295,8 @@ export async function listStaffLeaveRequests(input: {
     `SELECT lr.id::text AS id, lr.staff_id::text AS staff_id, s.full_name, lr.leave_type, lr.from_date::text AS from_date, lr.to_date::text AS to_date,
             lr.total_days, lr.reason, lr.status, lr.created_at::text AS created_at, lr.rejection_reason
      FROM staff_leave_requests lr
-     JOIN staff s ON s.id = lr.staff_id
-     WHERE lr.institution_id = $1::uuid${where}
+     JOIN staff s ON s.id = lr.staff_id AND s.institution_id=lr.institution_id
+     WHERE lr.institution_id = $1::uuid${where} AND s.primary_campus_id=ANY($2::uuid[])
      ORDER BY lr.created_at DESC
      LIMIT 500`,
     params
@@ -3169,24 +3022,22 @@ export async function getOwnLeaveSummary(input: {
 }): Promise<{ ok: true; staffId: string; balances: Array<Record<string, unknown>>; requests: Array<Record<string, unknown>> } | { ok: false; error: string }> {
   const own = await resolveOwnStaffIdentity(input);
   if (!own.ok) return own;
-  const staffId = await resolveOwnStaffId({ access: own.access, institutionId: own.institutionId });
-  if (!staffId) return { ok: false, error: 'Staff profile not found for current account' };
-  const [bal, req] = await Promise.all([
-    db.query(
-      `SELECT DISTINCT ON (leave_type) leave_type, balance_days, carry_forward_days, as_of_date::text AS as_of_date
-       FROM staff_leave_balance
-       WHERE staff_id = $1::uuid
-       ORDER BY leave_type ASC, as_of_date DESC, updated_at DESC`,
-      [staffId]
-    ),
-    db.query(
-      `SELECT id::text AS id, leave_type, from_date::text AS from_date, to_date::text AS to_date, total_days, reason, status, created_at::text AS created_at, rejection_reason
-       FROM staff_leave_requests
-       WHERE staff_id = $1::uuid
-       ORDER BY created_at DESC
-       LIMIT 200`,
-      [staffId]
-    )
+  const a=own.access;
+  if(!a.permissions.includes('staff.leave.self')||a.disabledFeatures.has('LEAVE_POLICY_MANAGEMENT')||
+    ['PARENT','STUDENT'].includes(a.roleCode)) return {ok:false,error:'Leave unavailable.'};
+  const matches=await db.query(`SELECT st.id,st.primary_campus_id FROM staff st JOIN staff_contacts sc ON sc.staff_id=st.id
+    JOIN auth_accounts aa ON aa.id=$2 AND (sc.mobile_primary=aa.mobile OR sc.mobile_lookup=contact_index(aa.mobile))
+    WHERE st.institution_id=$1 AND st.is_active AND NOT st.soft_deleted`,[own.institutionId,a.accountId]);
+  if(matches.rowCount!==1||!a.allowedCampusIds.includes(matches.rows[0].primary_campus_id))
+    return {ok:false,error:'A unique staff profile is required.'};
+  const staffId=matches.rows[0].id;
+  const [bal,req]=await Promise.all([
+    db.query(`SELECT p.leave_type,coalesce(b.balance_days,p.annual_quota_days) AS balance_days,b.carry_forward_days,b.as_of_date::text
+      FROM institution_leave_policies p LEFT JOIN LATERAL (SELECT * FROM staff_leave_balance WHERE staff_id=$1
+        AND leave_type=p.leave_type ORDER BY as_of_date DESC,updated_at DESC LIMIT 1) b ON true
+      WHERE p.institution_id=$2 AND p.is_active ORDER BY p.leave_type`,[staffId,own.institutionId]),
+    db.query(`SELECT id,leave_type,from_date::text,to_date::text,total_days,reason,status,created_at::text,rejection_reason
+      FROM staff_leave_requests WHERE staff_id=$1 AND institution_id=$2 ORDER BY created_at DESC LIMIT 200`,[staffId,own.institutionId])
   ]);
   return {
     ok: true,

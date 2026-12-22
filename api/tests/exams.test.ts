@@ -35,6 +35,17 @@ test('incomplete drafts are allowed but missing, out-of-range or unrelated marks
   for(const values of [{},{[id]:101},{[id]:-1},{[randomUUID()]:5}])
     assert.throws(()=>validateMarks(e,p,values,true));
 });
+test('subject grades group components by subject id and isolate exempt papers',()=>{
+  const e=cycle(),p=e.papers[0];
+  e.papers.push({...p,component:'Practical',weight:1,marks:{[id]:50}},
+    {...p,subject:randomUUID(),subjectName:'Art',marks:{[id]:'Exempt'}});
+  assert.deepEqual(result(e,id).breakdown,[
+    {name:'Math',percentage:80,grade:'A',status:'Pass'},
+    {name:'Art',percentage:null,grade:'-',status:'Exempt'}
+  ]);
+  p.marks[id]='Absent';
+  assert.equal(result(e,id).breakdown[0].status,'Fail');
+});
 test('exam calendar rejects closures, teacher leave, concurrent room bookings and other classes',()=>{
   const year={start:date,end:date},calendar=emptySchedule();
   validateCalendar(input,year,calendar,[],[]);

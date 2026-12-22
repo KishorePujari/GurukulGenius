@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.webkit.ConsoleMessage
+import android.webkit.GeolocationPermissions
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -44,6 +45,20 @@ class MainActivity : AppCompatActivity() {
     BiometricManager.Authenticators.BIOMETRIC_STRONG else BiometricManager.Authenticators.BIOMETRIC_WEAK) or
     BiometricManager.Authenticators.DEVICE_CREDENTIAL
   private var pendingDeepLink: String? = null
+  private var locationRequest: Pair<String, GeolocationPermissions.Callback>? = null
+  private fun transportOrigin(origin: String): Boolean {
+    val page = webView.url ?: return false
+    if (!biometricUnlocked || !trusted(page) || android.net.Uri.parse(page).lastPathSegment != "transport.html") return false
+    return if (page.startsWith("file:")) origin == "file://" || origin == "file:///"
+      else origin.startsWith("https://") && trusted(origin)
+  }
+  private val locationLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
+    val request = locationRequest
+    locationRequest = null
+    request?.let { (origin, callback) ->
+      callback.invoke(origin, transportOrigin(origin) && grants.values.any { it }, false)
+    }
+  }
 
   private val notificationPermissionLauncher = registerForActivityResult(
     ActivityResultContracts.RequestPermission()
@@ -70,6 +85,21 @@ class MainActivity : AppCompatActivity() {
     webView.addJavascriptInterface(NativeBridge(), "GGNative")
 
     webView.webChromeClient = object : WebChromeClient() {
+      override fun onGeolocationPermissionsShowPrompt(origin: String, callback: GeolocationPermissions.Callback) {
+        if (!transportOrigin(origin) || locationRequest != null) {
+          callback.invoke(origin, false, false)
+        } else if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
+          callback.invoke(origin, true, false)
+        } else {
+          locationRequest = origin to callback
+          locationLauncher.launch(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION))
+        }
+      }
+
+      override fun onGeolocationPermissionsHidePrompt() {
+        locationRequest = null
+      }
+
       override fun onJsPrompt(view: WebView, url: String, message: String, defaultValue: String?,
                               result: android.webkit.JsPromptResult): Boolean {
         if (message == "gg:session") {
@@ -410,6 +440,7 @@ class MainActivity : AppCompatActivity() {
   }
 
   override fun onDestroy() {
+    locationRequest = null
     webView.removeJavascriptInterface("GGNative")
     webView.destroy()
     super.onDestroy()

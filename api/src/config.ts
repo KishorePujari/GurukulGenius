@@ -1,6 +1,14 @@
 import dotenv from 'dotenv';
 
 dotenv.config();
+if (!process.env.STUDENT_PII_SECRET && (process.env.NODE_ENV || 'development') === 'development') {
+  const local = dotenv.config({path: '.env.students', processEnv: {}}).parsed;
+  if (local?.STUDENT_PII_SECRET) process.env.STUDENT_PII_SECRET = local.STUDENT_PII_SECRET;
+}
+if (!process.env.HEALTH_RECORD_SECRET && (process.env.NODE_ENV || 'development') === 'development') {
+  const local = dotenv.config({path: '.env.health', processEnv: {}}).parsed;
+  if (local?.HEALTH_RECORD_SECRET) process.env.HEALTH_RECORD_SECRET = local.HEALTH_RECORD_SECRET;
+}
 
 export const env = {
   NODE_ENV: process.env.NODE_ENV || 'development',

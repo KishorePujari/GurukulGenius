@@ -71,10 +71,10 @@
       '<article id="personalLeaveCard" class="dash-card hidden">' +
         '<div class="dash-card-head"><h3>My Leave</h3><div><button id="personalLeaveLoadBtn" type="button" class="pill">Refresh</button></div></div>' +
         '<div class="staff-workflow-form-grid">' +
-          '<label>Leave Type<input id="personalLeaveTypeInput" placeholder="CL / SL / EL" /></label>' +
+          '<label>Leave Type<select id="personalLeaveTypeInput"></select></label>' +
           '<label>From Date<input id="personalLeaveFromInput" type="date" /></label>' +
           '<label>To Date<input id="personalLeaveToInput" type="date" /></label>' +
-          '<label>Total Days<input id="personalLeaveDaysInput" type="number" min="0.5" step="0.5" /></label>' +
+          '<label>Calendar days<input id="personalLeaveDaysInput" type="number" readonly /></label>' +
           '<label class="span-2">Reason<input id="personalLeaveReasonInput" /></label>' +
           '<button id="personalLeaveApplyBtn" type="button" class="pill">Apply Leave</button>' +
         '</div>' +
@@ -433,14 +433,30 @@
     setWorkflowStatus('Experience submitted for admin approval.');
   }
 
+  function countDays(){
+    const days=(leaveToInput.valueAsNumber-leaveFromInput.valueAsNumber)/86400000+1;
+    leaveDaysInput.value=days>0?days:'';
+  }
+  leaveToInput.onchange=leaveFromInput.onchange=countDays;
+  leaveRequestsList.onclick=async event=>{
+    const requestId=event.target.dataset.cancelLeave;
+    if(!requestId) return;
+    const out=await window.GGShell.postJson(window.GGShell.api('/hr-staff/leave/requests/review'),{
+      token:window.GGShell.getSessionToken(),institutionId:window.GGShell.getActiveProfile().tenantId,
+      requestId,decision:'CANCEL'});
+    if(!out.ok) return setLeaveStatus(out.error,true);
+    await loadMyLeave();
+  };
   function renderLeaveSummary(out) {
+    const safe=v=>String(v||'-').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+    leaveTypeInput.replaceChildren(...(out.balances||[]).map(r=>new Option(r.leave_type,r.leave_type)));
     const balances = Array.isArray(out.balances) ? out.balances : [];
     const requests = Array.isArray(out.requests) ? out.requests : [];
     leaveSummaryList.innerHTML = '<table class="entity-table"><thead><tr><th>Leave Type</th><th>Balance</th><th>Carry</th><th>As Of</th></tr></thead><tbody>' +
-      (balances.map((row) => `<tr><td>${row.leave_type || '-'}</td><td>${row.balance_days || 0}</td><td>${row.carry_forward_days || 0}</td><td>${row.as_of_date || '-'}</td></tr>`).join('') || '<tr><td colspan="4">No leave balance found.</td></tr>') +
+      (balances.map((row) => `<tr><td>${safe(row.leave_type)}</td><td>${row.balance_days || 0}</td><td>${row.carry_forward_days || 0}</td><td>${row.as_of_date || '-'}</td></tr>`).join('') || '<tr><td colspan="4">No leave balance found.</td></tr>') +
       '</tbody></table>';
     leaveRequestsList.innerHTML = '<table class="entity-table"><thead><tr><th>Type</th><th>From</th><th>To</th><th>Days</th><th>Status</th><th>Reason</th></tr></thead><tbody>' +
-      (requests.map((row) => `<tr><td>${row.leave_type || '-'}</td><td>${row.from_date || '-'}</td><td>${row.to_date || '-'}</td><td>${row.total_days || 0}</td><td>${row.status || '-'}</td><td>${row.reason || '-'}</td></tr>`).join('') || '<tr><td colspan="6">No leave requests.</td></tr>') +
+      (requests.map((row) => `<tr><td>${safe(row.leave_type)}</td><td>${row.from_date || '-'}</td><td>${row.to_date || '-'}</td><td>${row.total_days || 0}</td><td>${safe(row.status)} ${row.status==='PENDING'?'<button type="button" class="pill" data-cancel-leave="'+safe(row.id)+'">Cancel</button>':''}</td><td>${safe(row.reason)}</td></tr>`).join('') || '<tr><td colspan="6">No leave requests.</td></tr>') +
       '</tbody></table>';
   }
 
@@ -481,7 +497,7 @@
     leaveDaysInput.value = '';
     leaveReasonInput.value = '';
     await loadMyLeave();
-    setLeaveStatus('Leave request submitted for manager approval.');
+    setLeaveStatus('Leave request submitted.');
   }
 
   async function uploadSelfPhotoData(dataBase64, fileName, mimeType) {

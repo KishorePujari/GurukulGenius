@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {rights,transition,movement} from '../src/services/enrollment.js';
+import {rights,transition,movement,assessment} from '../src/services/enrollment.js';
 import {feeRights} from '../src/services/manual-fees.js';
 import type {TenantAccessProfile} from '../src/services/tenant-access-service.js';
 import type {Section} from '../src/repositories/enrollment.js';
@@ -11,16 +11,33 @@ const actor=(permissions:string[],roleCode='FRONT_DESK',disabled:string[]=[]):Te
 });
 
 test('admission stages cannot skip verification or reserve a full section',()=>{
-  assert.equal(transition('Enquiry','reserve',true),'Waiting');
+  assert.throws(()=>transition('Enquiry','reserve',false));
+  assert.equal(transition('Enquiry','apply',false),'Applied');
+  assert.equal(transition('Applied','schedule',false),'Scheduled');
+  assert.equal(transition('Applied','exempt',false),'Qualified');
+  assert.throws(()=>transition('Unsuccessful','reserve',false));
+  assert.equal(transition('Unsuccessful','schedule',false),'Scheduled');
+  assert.equal(transition('Qualified','reserve',true),'Waiting');
+  assert.equal(transition('Reserved','reject',false),'Rejected');
+  assert.throws(()=>transition('Rejected','approve',false));
   assert.equal(transition('Waiting','reserve',false),'Reserved');
   assert.equal(transition('Reserved','verify',false),'Verified');
   assert.equal(transition('Verified','approve',true),'Admitted');
   assert.throws(()=>transition('Reserved','approve',false));
   assert.throws(()=>transition('Admitted','cancel',false));
 });
+test('assessment pass marks are bounded and exemptions need approval authority',()=>{
+  const exam={kind:'Written',venue:'Hall',maximum:50,pass:51,at:new Date().toISOString()};
+  assert.throws(()=>assessment.parse(exam));
+  assert.throws(()=>rights(actor(['admissions.manage']),'admissions','exempt'));
+  assert.throws(()=>rights(actor(['admissions.manage']),'admissions','reject'));
+});
 test('online applicants cannot reserve, approve or inspect staff history',()=>{
   const parent=actor(['admissions.view','admissions.manage','admissions.approve','students.promote'],'PARENT');
   rights(parent,'admissions','enquire');
+  rights(parent,'admissions','apply');
+  for(const action of ['score','schedule','exempt','reject','verify'] as const)
+    assert.throws(()=>rights(parent,'admissions',action));
   assert.throws(()=>rights(parent,'admissions','approve'));
   assert.throws(()=>rights(parent,'admissions','reserve'));
   assert.throws(()=>rights(parent,'lifecycle','history'));

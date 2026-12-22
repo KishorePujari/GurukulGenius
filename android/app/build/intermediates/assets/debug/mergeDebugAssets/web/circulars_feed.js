@@ -103,7 +103,9 @@
   }
 
   async function loadRows() {
+    const studentId=window.GGShell.getActiveWard()?.studentId;
     const params = new URLSearchParams({ token: window.GGShell.getSessionToken() });
+    if (studentId) params.set('studentId',studentId);
     if (state.institutionId) params.set('institutionId', state.institutionId);
     params.set('status', 'PUBLISHED');
     params.set('forMe', '1');
@@ -111,6 +113,7 @@
     params.set('page', String(state.page));
     params.set('pageSize', String(state.pageSize));
     const out = await window.GGShell.getJson(window.GGShell.api('/circulars?' + params.toString()));
+    if (studentId!==window.GGShell.getActiveWard()?.studentId) return;
     if (!out.ok) throw new Error(out.error || 'Unable to load circulars');
     state.institutionId = resolveInstitutionId(out.institutionId || out.contextInstitutionId);
 
@@ -212,6 +215,7 @@
             <div style="display:flex;justify-content:space-between;gap:12px;align-items:flex-end;flex-wrap:wrap;margin-top:12px;">
               <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-start;">
                 ${ackBtn}
+                ${r.collection?'<a class="pill primary" href="./fees_collections.html?collection='+encodeURIComponent(r.collection.id)+'&amp;year='+encodeURIComponent(r.collection.year)+'&amp;campus='+encodeURIComponent(r.campusId)+'">Review special collection</a>':''}
                 ${yesNoBtns}
                 ${singleSelectBtns}
                 ${multiSelectUi}
@@ -299,6 +303,7 @@
               institutionId: resolvedInstitutionId,
               circularId,
               responseMode: 'YES_NO',
+              studentId: window.GGShell.getActiveWard()?.studentId,
               yesNoValue: action === 'yes'
             });
             if (!out.ok) throw new Error(out.error || 'Unable to submit response');
@@ -312,6 +317,7 @@
               institutionId: resolvedInstitutionId,
               circularId,
               responseMode: 'SINGLE_SELECT',
+              studentId: window.GGShell.getActiveWard()?.studentId,
               selectedOptionId: optionId
             });
             if (!out.ok) throw new Error(out.error || 'Unable to submit response');
@@ -335,6 +341,7 @@
               institutionId: resolvedInstitutionId,
               circularId,
               responseMode: 'MULTI_SELECT',
+              studentId: window.GGShell.getActiveWard()?.studentId,
               multiSelectOptionIds: selected
             });
             if (!out.ok) throw new Error(out.error || 'Unable to submit response');
@@ -401,6 +408,12 @@
       }
       el.list = document.getElementById('cfList');
       el.msg = document.getElementById('cfMsg');
+      window.addEventListener('gg:ward-changed',()=>{
+        state.page=1;
+        state.multiDraftById={};
+        el.list.replaceChildren();
+        loadRows().catch(e=>setMsg(e.message,true));
+      });
       bind();
       await loadRows();
     } catch (err) {

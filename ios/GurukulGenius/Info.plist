@@ -12,6 +12,7 @@
     <key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
     <key>GGWebOrigin</key><string>$(GG_WEB_ORIGIN)</string>
     <key>NSFaceIDUsageDescription</key><string>Unlock your saved Gurukul Genius session.</string>
+    <key>NSLocationWhenInUseUsageDescription</key><string>Share bus location during an assigned trip with school transport staff and eligible families when you choose Start sharing.</string>
     <key>BGTaskSchedulerPermittedIdentifiers</key>
     <array><string>com.evervictus.gurukulgenius.offline</string></array>
     <key>UIBackgroundModes</key>

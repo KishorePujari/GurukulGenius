@@ -338,8 +338,8 @@ const leaveRequestApplySchema = z.object({
   institutionId: z.string().uuid().optional(),
   staffId: z.string().uuid().optional(),
   leaveType: z.string().min(1).max(40),
-  fromDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  toDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  fromDate: z.string().date(),
+  toDate: z.string().date(),
   totalDays: z.coerce.number().min(0.5).max(365),
   reason: z.string().max(500).optional()
 });
@@ -688,7 +688,7 @@ hr_staffRouter.post('/leave/requests/review', async (req, res) => {
   if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
   const capability = await enforceCapability({
     token: parsed.data.token,
-    featureCode: 'WORKFLOW_APPROVALS',
+    featureCode: parsed.data.decision==='CANCEL'?'STAFF_MANAGEMENT':'WORKFLOW_APPROVALS',
     targetInstitutionId: parsed.data.institutionId
   });
   if (!capability.ok) return res.status(statusFromError(capability.error)).json(capability);

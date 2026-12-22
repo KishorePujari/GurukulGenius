@@ -27,7 +27,7 @@
         '<button id="staffGalleryViewBtn" type="button" class="pill">Gallery View</button>' +
       '</div>' +
       '<article id="staffTableWrapCard" class="dash-card">' +
-        '<div class="table-wrap"><table class="entity-table"><thead><tr><th>Code</th><th>Name</th><th>Mobile</th><th>Type</th><th>Campus</th><th>Department</th><th>Designation</th><th>Gross</th><th>Active</th><th>Actions</th></tr></thead><tbody id="staffTableBody"></tbody></table></div>' +
+        '<div class="table-wrap"><table class="entity-table"><thead><tr><th>Code</th><th>Name</th><th>Mobile</th><th>Type</th><th>Campus</th><th>Department</th><th>Designation</th><th>Active</th><th>Actions</th></tr></thead><tbody id="staffTableBody"></tbody></table></div>' +
       '</article>' +
       '<article id="staffGalleryWrap" class="dash-card hidden">' +
         '<div class="dash-card-head"><h3>Staff Gallery</h3><span class="pill">Animated Cards</span></div>' +
@@ -148,8 +148,8 @@
               '</div>' +
             '</section>' +
             '<section id="staffStep5Pane" class="form-section staff-wizard-step hidden">' +
-              '<div class="form-section-title">Pay Details</div>' +
-              '<div class="admin-form-grid">' +
+              '<p>Use Salary Settings to configure monthly pay and deductions.</p>' +
+              '<div hidden>' +
                 '<label>Salary Basic<input id="staffSalaryBasicInput" type="number" min="0" step="0.01" /></label>' +
                 '<label>Salary DA<input id="staffSalaryDaInput" type="number" min="0" step="0.01" /></label>' +
                 '<label>Salary TA<input id="staffSalaryTaInput" type="number" min="0" step="0.01" /></label>' +
@@ -968,7 +968,6 @@
         `<div><span>Campus</span><strong>${escapeHtml(row.campusName || '-')}</strong></div>` +
         `<div><span>Type</span><strong>${escapeHtml(row.staffType || '-')}</strong></div>` +
         `<div><span>Role</span><strong>${escapeHtml(row.roleName || row.roleCode || '-')}</strong></div>` +
-        `<div><span>Gross Salary</span><strong>${escapeHtml(Number(row.salaryGross || 0).toFixed(2))}</strong></div>` +
       '</div>';
     detailModal.classList.remove('hidden');
     if (detailEditBtn) window.GGShell.applyReadOnlyState(detailEditBtn, !canManage, readOnlyReason);
@@ -1348,7 +1347,6 @@
         `<td>${escapeHtml(row.campusName || '-')}</td>` +
         `<td>${escapeHtml(row.departmentName || '-')}</td>` +
         `<td>${escapeHtml(row.designationName || '-')}</td>` +
-        `<td>${escapeHtml(Number(row.salaryGross || 0).toFixed(2))}</td>` +
         `<td>${row.isActive ? 'true' : 'false'}</td>` +
         `<td>${actionButtons}</td>` +
         '</tr>'

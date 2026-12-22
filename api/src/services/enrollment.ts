@@ -12,7 +12,18 @@ import {resolveTenantAccessFromToken,resolveFeatureFlag,type TenantAccessProfile
 const uuid=z.string().uuid(),name=z.string().trim().min(1).max(80).regex(/\p{L}/u);
 const base=z.object({mode:z.enum(['admissions','lifecycle'])});
 const scope=base.extend({institutionId:uuid,campusId:uuid});
-export const actions=z.enum(['wards','schools','options','list','capacity','enquire','reserve','verify','approve','cancel','history','move','exit','issue']);
+export const actions=z.enum(['wards','schools','options','list','capacity','enquire','apply','details','schedule','score','exempt','reject','reserve','verify','approve','cancel','history','move','exit','issue']);
+const stages=z.enum(['Enquiry','Applied','Scheduled','Qualified','Unsuccessful','Waiting','Reserved','Verified','Admitted','Rejected','Cancelled']);
+const application=z.object({
+  dob:z.string().date().refine(v=>v>='1900-01-01'&&Date.parse(v)<Date.now(),'Enter a valid birth date.'),
+  gender:z.enum(['MALE','FEMALE','OTHER','PREFER_NOT_TO_SAY']),
+  previous:z.string().trim().max(120),declared:z.literal(true)
+});
+export const assessment=z.object({kind:z.enum(['Written','Interview','Practical']),at:z.string().datetime(),
+  venue:name,maximum:z.number().int().min(1).max(1000),pass:z.number().int().min(1)})
+  .refine(v=>v.pass<=v.maximum,'Pass mark exceeds maximum marks.');
+const evidence=z.enum(['Verified','Missing','Resubmit']);
+const checklist=z.object({birth:evidence,guardian:evidence,school:evidence.or(z.literal('Not required'))});
 type Action=z.infer<typeof actions>;
 type Scope=z.infer<typeof scope>;
 const identity=z.object({id:uuid,version:z.number().int().positive()});
@@ -32,13 +43,18 @@ export function rights(a:Actor,mode:Scope['mode'],action:Action) {
   if (!['schools','options','list'].includes(action)) {
     if (life!==['history','move','exit','issue'].includes(action)) deny();
     if (life?(action==='issue'?!issue:action!=='history'&&!promote):
-      action==='approve'?!approve:!(manage||(parent(a)&&action==='enquire'))) deny();
+      ['approve','reject','exempt'].includes(action)?!approve:
+      action==='details'?!(manage||approve||parent(a)):!(manage||(parent(a)&&['enquire','apply'].includes(action)))) deny();
   }
   return life?{promote,issue}:{manage,approve,parent:parent(a)};
 }
 export function transition(status:string,action:Action,full:boolean) {
-  if (action==='cancel'&&['Enquiry','Waiting','Reserved','Verified'].includes(status)) return 'Cancelled';
-  if (action==='reserve'&&['Enquiry','Waiting'].includes(status)) return full?'Waiting':'Reserved';
+  if (['cancel','reject'].includes(action)&&stages.safeParse(status).success&&!['Cancelled','Rejected','Admitted'].includes(status))
+    return action==='cancel'?'Cancelled':'Rejected';
+  if (action==='apply'&&['Enquiry','Applied'].includes(status)) return 'Applied';
+  if (action==='schedule'&&['Applied','Scheduled','Unsuccessful'].includes(status)) return 'Scheduled';
+  if (action==='exempt'&&status==='Applied') return 'Qualified';
+  if (action==='reserve'&&['Qualified','Waiting'].includes(status)) return full?'Waiting':'Reserved';
   if (action==='verify'&&status==='Reserved') return 'Verified';
   if (action==='approve'&&status==='Verified') return 'Admitted';
   return fail('This action is not available at the current application stage.');
@@ -58,12 +74,13 @@ export async function execute(c:Client,a:Actor,s:Scope,action:Action,body:unknow
   const life=s.mode==='lifecycle';
   if (action==='list') {
     const {search,page}=z.object({search:z.string().trim().max(80).default(''),page:z.number().int().min(1).max(100000).default(1)}).parse(body);
-    const items=await repo.list(c,s,life,parent(a)?a.accountId:null,search,page);
+    const stage=life?undefined:z.object({stage:stages.optional()}).parse(body).stage;
+    const items=await repo.list(c,s,life,parent(a)?a.accountId:null,search,page,stage);
     const sections=(await repo.sections(c,s)).filter(x=>life||x.current);
     const inviteChannels=access.approve?await admissionChannels(c,s,a):[];
     return {items:items.slice(0,25),more:items.length>25,access,inviteChannels,sections:parent(a)?sections.map(({id,course,label,term})=>({id,course,label,term})):sections};
   }
-  if (action!=='history') await repo.lock(c,s);
+  if (!['history','details'].includes(action)) await repo.lock(c,s);
   if (life) {
     const {id}=z.object({id:uuid}).parse(body);
     const old=await repo.student(c,s,id);
@@ -118,20 +135,58 @@ export async function execute(c:Client,a:Actor,s:Scope,action:Action,body:unknow
     return {id};
   }
   const {id,version}=identity.parse(body);
-  const req=await repo.request(c,s,id,action==='approve'||action==='verify');
+  const req=await repo.request(c,s,id,['approve','verify','details'].includes(action));
+  if(parent(a)&&req?.owner!==a.accountId)deny();
   if (!req||req.version!==version) fail('Application changed. Refresh before continuing.');
-  const t=action==='cancel'?undefined:find(sections,req.section);
+  if(action==='details'){
+    await repo.audit(c,s,a,action,id);
+    return {form:req.form,parent:req.data.parent,relation:req.data.relation};
+  }
+  const t=['cancel','reject'].includes(action)?undefined:find(sections,req.section);
+  const review=async(status:string,fields:Parameters<typeof repo.review>[4])=>{
+    await repo.review(c,s,id,status,fields);
+    await repo.audit(c,s,a,action,id);
+    return {status};
+  };
+  if(action==='score'){
+    if(req.status!=='Scheduled'||!req.assessment)fail('Schedule an assessment first.');
+    const exam=assessment.parse(req.assessment);
+    if(Date.parse(exam.at)>Date.now())fail('The assessment has not started.');
+    const {marks}=z.object({marks:z.number().int().min(0).max(exam.maximum)}).parse(body);
+    return review(marks>=exam.pass?'Qualified':'Unsuccessful',{assessment:{...exam,marks}});
+  }
   const status=transition(req.status,action,!!t&&full(t));
+  if(action==='apply'){
+    if(env.STUDENT_PII_SECRET.trim().length<32)fail('Configure STUDENT_PII_SECRET before submitting applications.');
+    return review(status,{form:application.parse(body)});
+  }
+  if(action==='schedule')return review(status,{assessment:assessment.parse(body)});
+  if(action==='exempt'){
+    const {reason}=z.object({reason:z.enum(['Direct admission','Age-based intake','Transfer policy'])}).parse(body);
+    return review(status,{assessment:{kind:'Exempt',reason}});
+  }
+  if(action==='reject'){
+    const {reason}=z.object({reason:z.enum(['Eligibility','Assessment','Incomplete documents','No vacancy','Duplicate'])}).parse(body);
+    return review(status,{reason});
+  }
   let student:string|undefined,plan:string|undefined,documents:string|undefined,admission:string|undefined;
   if (action==='verify') {
-    const proof=z.object({documents:note,confirmed:z.literal(true),mobile:z.string().regex(/^\d{10}$/)}).parse(body);
+    const checks=checklist.parse(body);
+    if(checks.school==='Not required'&&req.form?.previous)fail('Verify previous school records for a transfer.');
+    if(Object.values(checks).some(v=>v==='Missing'||v==='Resubmit'))return review('Reserved',{checks});
+    const proof=z.object({confirmed:z.literal(true),mobile:z.string().regex(/^\d{10}$/)}).parse(body);
     if (proof.mobile!==req.data.mobile) fail('Verified parent mobile does not match the application.');
-    documents=proof.documents;
+    documents='Birth proof, guardian proof'+(checks.school==='Verified'?', previous school records':'');
+    await repo.verify(c,s,id,documents,checks);
+    await repo.audit(c,s,a,action,id);
+    return {status};
   }
   let invitation;
   if (action==='approve'&&t) {
     const {delivery}=z.object({delivery:z.enum(['MANUAL','SMS','NONE']).default('NONE')}).parse(body);
     if (t.seats!==null&&t.used>t.seats) fail('Capacity exceeded. Review reservations.');
+    if(await repo.alreadyEnrolled(c,s,id,t.year,req.form?.dob))
+      fail('A matching student is already enrolled this year. Review the existing enrollment before continuing.');
     const input=z.object({roll:placement.shape.roll,plan:z.string().trim().min(1).max(80)}).parse(body);
     plan=input.plan;
     admission='ADM-'+id.replaceAll('-','').slice(0,12).toUpperCase();
@@ -143,6 +198,7 @@ export async function execute(c:Client,a:Actor,s:Scope,action:Action,body:unknow
     if (!preview.jobId||rows[0].section!==t.id) fail(preview.preview?.[0].errors.join(' ')||'Check section assignment.');
     await processRows(c,ctx,rows,preview.jobId);
     student=await repo.admitted(c,s,admission);
+    if(req.form)await repo.completeProfile(c,s,student,req.form);
     if (delivery!=='NONE') invitation=await inviteAdmittedParent(c,s,a,student,delivery);
     await repo.event(c,s,student,a,status,{application:id,plan,section:t.id,term:t.term,course:t.course,label:t.label});
   }
@@ -164,7 +220,7 @@ export async function enrollment(token:string,raw:string,body:unknown) {
   const target=action==='schools'?undefined:z.object({institutionId:uuid}).parse(body).institutionId;
   const s=action==='schools'||action==='options'?undefined:scope.parse(body);
   const auth=await resolveTenantAccessFromToken({token,targetInstitutionId:target,targetCampusId:s?.campusId,
-    linkedStudentCampus:target&&mode==='admissions'&&['list','enquire'].includes(action)?
+    linkedStudentCampus:target&&mode==='admissions'&&['list','enquire','apply','details'].includes(action)?
       async(profile,id)=>profile.roleCode==='PARENT'&&(await school.wards(target,profile)).some(w=>w.campusId===id):undefined});
   if (!auth.ok) deny();
   const a=auth.access;

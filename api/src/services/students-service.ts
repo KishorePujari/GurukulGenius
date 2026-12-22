@@ -1,5 +1,6 @@
 import { db } from '../db.js';
 import { env } from '../config.js';
+import * as medical from '../repositories/school-health.js';
 import { assertTenantPermission, hasAnyPermission, resolveTenantAccessFromToken } from './tenant-access-service.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -632,7 +633,11 @@ export async function upsertStudent(input: {
   const contact = payload.contact || {};
   const academic = payload.academic || {};
   const transport = payload.transport || {};
-  const health = payload.health || {};
+  const health = Object.fromEntries(Object.entries(payload.health || {}).filter(([,v])=>v!=null && v!==''));
+  const hasHealth = Object.keys(health).length>0;
+  if(hasHealth && auth.access.disabledFeatures.has('HEALTH_RECORDS'))
+    return {ok:false,error:'Medical intake is disabled for this institution.'};
+  if(hasHealth && medical.secret().length<32)return {ok:false,error:'Configure HEALTH_RECORD_SECRET before saving medical intake.'};
   const hostel = payload.hostel || {};
   const consent = payload.consent || {};
   const actorAccountId = cleanText(auth.access.accountId) || null;
@@ -1055,44 +1060,7 @@ export async function upsertStudent(input: {
       ]
     );
 
-    await client.query(
-      `INSERT INTO student_health (
-        student_id, blood_group, allergies, chronic_illness, special_needs, disability_type, regular_medication,
-        doctor_name, emergency_contact, immunization_record_json, health_insurance_details_json,
-        created_by, updated_by, created_at, updated_at
-      ) VALUES (
-        $1::uuid, NULLIF($2, ''), NULLIF($3, ''), NULLIF($4, ''), NULLIF($5, ''), NULLIF($6, ''), NULLIF($7, ''),
-        NULLIF($8, ''), NULLIF($9, ''), COALESCE($10::jsonb, '{}'::jsonb), COALESCE($11::jsonb, '{}'::jsonb),
-        NULLIF($12, '')::uuid, NULLIF($12, '')::uuid, NOW(), NOW()
-      )
-      ON CONFLICT (student_id) DO UPDATE
-        SET blood_group = EXCLUDED.blood_group,
-            allergies = EXCLUDED.allergies,
-            chronic_illness = EXCLUDED.chronic_illness,
-            special_needs = EXCLUDED.special_needs,
-            disability_type = EXCLUDED.disability_type,
-            regular_medication = EXCLUDED.regular_medication,
-            doctor_name = EXCLUDED.doctor_name,
-            emergency_contact = EXCLUDED.emergency_contact,
-            immunization_record_json = EXCLUDED.immunization_record_json,
-            health_insurance_details_json = EXCLUDED.health_insurance_details_json,
-            updated_by = EXCLUDED.updated_by,
-            updated_at = NOW()`,
-      [
-        resolvedStudentId,
-        cleanText(health.bloodGroup),
-        cleanText(health.allergies),
-        cleanText(health.chronicIllness),
-        cleanText(health.specialNeeds),
-        cleanText(health.disabilityType),
-        cleanText(health.regularMedication),
-        cleanText(health.doctorName),
-        cleanText(health.emergencyContact),
-        health.immunizationRecord ? JSON.stringify(health.immunizationRecord) : '{}',
-        health.healthInsuranceDetails ? JSON.stringify(health.healthInsuranceDetails) : '{}',
-        actorAccountId
-      ]
-    );
+    if(hasHealth)await medical.intake(client,institutionId,resolvedStudentId,auth.access,health);
 
     await client.query(
       `INSERT INTO student_hostel (

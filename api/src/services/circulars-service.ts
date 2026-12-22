@@ -337,6 +337,8 @@ export async function listCirculars(input: {
   const rowsRes = await db.query(
     `SELECT
        c.id::text AS circular_id,
+       (SELECT json_build_object('id',x.plan_id,'year',x.year_id) FROM fee_special_collections x
+         WHERE x.circular_id=c.id AND x.institution_id=c.institution_id AND x.campus_id=c.campus_id) AS collection,
        c.circular_code,
        c.title,
        c.content_text,
@@ -492,6 +494,7 @@ export async function listCirculars(input: {
     totalPages: Math.max(1, Math.ceil(total / pageSize)),
     rows: (rowsRes.rows as Array<any>).map((row) => ({
       circularId: cleanText(row.circular_id),
+      collection: row.collection,
       circularCode: cleanText(row.circular_code),
       title: cleanText(row.title),
       contentText: cleanText(row.content_text),
@@ -625,6 +628,7 @@ export async function upsertCircular(input: {
      FROM circulars
      WHERE id = $1::uuid
        AND institution_id = $2::uuid
+       AND NOT EXISTS(SELECT FROM fee_special_collections WHERE circular_id=$1 AND institution_id=$2)
        AND soft_deleted = FALSE`,
     [circularId, scoped.institutionId]
   );

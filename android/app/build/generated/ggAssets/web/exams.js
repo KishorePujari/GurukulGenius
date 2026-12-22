@@ -100,7 +100,7 @@
       <p>${[exam.type,exam.term,exam.sectionName,selected(campus),selected(year)].map(esc).join(' / ')}</p>
       <div id="overview"></div></article><div id="papers"></div>`;
     if (data.analytics) return analytics(data.analytics);
-    if (entry||manage) return marking();
+    if (entry||manage) return marking(data.additional,data.departed);
     if (data.card) reportCard(data.card);
     $('papers').innerHTML='<article class="dash-card"><h3>Exam schedule</h3><div class="results">'+
       [...exam.papers].sort((a,b)=>(a.date+a.start).localeCompare(b.date+b.start)).map(p=>
@@ -113,24 +113,44 @@
     const out=await api(action,{id:exam?.id,version:exam?.version||0,...extra});
     dirty=false;
     await list(out.id);
+    if (extra.paper!==undefined) {
+      const picker=$('overview')?.querySelector('[name=paper]');
+      const index=exam.papers.findIndex((p,i)=>(p.index??i)===extra.paper);
+      if (picker&&index>=0) { picker.value=picker.dataset.current=String(index);picker.renderPaper(); }
+    }
     message(out.notification||({publish:'Results published.',schedule:'Schedule released.',submit:'Marks submitted for review.',approve:'Paper approved.',request:'Correction sent for review.'}[action]||'Changes saved.'));
   }
   function setup() {
     const e=exam||{};
-    const scale=e.scale?.map(g=>g.min+':'+g.grade).join(', ')||'90:A+, 80:A, 70:B, 60:C, 35:D, 0:F';
+    const scale=e.scale||[90,80,70,60,35,0].map((min,i)=>({min,grade:['A+','A','B','C','D','F'][i]}));
     body.innerHTML=`<form id="exSetup" class="dash-card">
       <h3>${exam?'Edit draft':'New exam'}</h3>
       <div class="fields">
        ${fields('Exam name','name',e.name)}${fields('Exam type','type',e.type||'Unit test')}
        ${fields('Term / semester','term',e.term||'Term 1')}${select('Section','section',refs.sections,e.section)}
       </div>
-      <div class="fields">${fields('Grade thresholds (minimum % : grade)','scale',scale)}</div>
+      <details class="ex-scale"><summary>Grading scale</summary>
+        <p>The highest minimum percentage reached determines the grade. Include a band starting at zero.</p>
+        <div id="gradeBands"></div>${button('Add grade','addGrade')}</details>
       <div class="line"><h3>Papers</h3>${button('Add paper','addPaper')}</div>
       <p>Weights are relative. A student must pass every non-exempt paper.</p>
       <div id="exRows"></div>
       <div class="line"><button class="pill primary">Save draft</button>${exam?button('Release schedule','release'):''}</div>
     </form>`;
     const form=$('exSetup'),section=form.elements.section;
+    function band(g={}) {
+      const row=document.createElement('div');
+      row.className='fields';
+      row.innerHTML=fields('Minimum %','minimum',g.min,'number','min="0" max="100" step="0.01"')+
+        fields('Grade','grade',g.grade,'text','maxlength="12"')+'<button type="button" class="pill">Remove</button>';
+      row.querySelector('button').onclick=()=>{row.remove();dirty=true;};
+      $('gradeBands').append(row);
+    }
+    scale.forEach(band);
+    $('addGrade').onclick=()=>{band();dirty=true;};
+    form.addEventListener('invalid',ev=>{
+      if (ev.target.closest('.ex-scale')) form.querySelector('.ex-scale').open=true;
+    },true);
     function add(p={}) {
       const row=document.createElement('section');
       row.className='paper';
@@ -163,12 +183,12 @@
     form.onsubmit=ev=>{
       ev.preventDefault();
       run(async()=>{
-        const {name,type,term,scale}=Object.fromEntries(new FormData(form));
-        const grades=scale.split(',').map(pair=>{
-          const [min,grade]=pair.split(':');
-          if (!min.trim()||!grade?.trim()||!Number.isFinite(Number(min))) throw new Error('Use grade thresholds such as 80:A, 0:B.');
-          return {min:Number(min),grade:grade.trim()};
-        });
+        const {name,type,term}=Object.fromEntries(new FormData(form));
+        const grades=[...$('gradeBands').children].map(row=>({
+          min:Number(row.querySelector('[name=minimum]').value),grade:row.querySelector('[name=grade]').value.trim()
+        }));
+        if (!grades.some(g=>g.min===0)||new Set(grades.map(g=>g.min)).size!==grades.length)
+          throw new Error('Use unique grade thresholds and include zero.');
         const papers=[...$('exRows').children].map(r=>Object.fromEntries([...r.querySelectorAll('input,select')].map(f=>[f.name,f.type==='number'?Number(f.value):f.value])));
         if (!papers.length) throw new Error('Add at least one paper.');
         await save('configure',{definition:{name,type,term,scale:grades,section:section.value,papers}});
@@ -179,25 +199,40 @@
       if (await confirmAction('Release this schedule and lock the papers and class roster?')) run(()=>save('schedule'));
     };
   }
-  function marking() {
+  function marking(additional=0,departed=[]) {
     const studentLabel=(s,i)=>s.name+' ('+(s.admission||'#'+(i+1))+')';
-    const ready=exam.papers.every(p=>p.status==='Approved'&&!p.request);
+    const ready=!additional&&!departed.length&&exam.papers.every(p=>p.status==='Approved'&&!p.request);
     $('overview').innerHTML=`<div class="fields">${select('Paper','paper',exam.papers.map((p,i)=>({id:i,name:p.subjectName+' / '+p.component+' / '+p.status+(p.request?' / Correction pending':'')})),0)}</div>
-      ${manage&&exam.state==='Scheduled'?(ready?`<label class="tick"><input id="notifyExam" type="checkbox">Notify students and parents</label>
+      <p>${exam.papers.filter(p=>p.status==='Approved').length} of ${exam.papers.length} papers approved &middot; ${exam.students.length} students</p>
+      ${departed.length?'<p>No longer enrolled: '+departed.map((s,i)=>esc(studentLabel(s,i))).join(', ')+'</p>'+
+        fields('Reason for roster change','rosterReason','','text','minlength="3" maxlength="400"'):''}
+      ${additional||departed.length?button('Update roster (add '+additional+', remove '+departed.length+')','addStudents'):''}
+      ${manage&&exam.state==='Scheduled'?(ready?`<details class="ex-scale"><summary>Report card remarks (optional)</summary>
+      ${exam.students.map((s,i)=>`<label>${esc(studentLabel(s,i))}<input data-remark="${esc(s.id)}" maxlength="240" value="${esc(exam.remarks?.[s.id])}"></label>`).join('')}</details>
+      <label class="tick"><input id="notifyExam" type="checkbox">Notify students and parents</label>
       ${button('Publish results','publishExam',true)}`:'<p>Approve all papers and resolve corrections to publish.</p>'):''}`;
+    if ($('addStudents')) $('addStudents').onclick=async()=>{
+      if (dirty) return message('Save your changes first.',true);
+      const reason=$('overview').querySelector('[name=rosterReason]');
+      if (reason&&!reason.reportValidity()) return;
+      if (await confirmAction('Reopen all papers for entry and approval? Current students keep their marks. Departed students will remain only in the audit history.'))
+        run(()=>save('roster',{reason:reason?.value}));
+    };
     if ($('publishExam')) $('publishExam').onclick=async()=>{
-      if (await confirmAction('Publish these results to students and families?')) run(()=>save('publish',{notify:$('notifyExam').checked}));
+      const remarks=Object.fromEntries([...body.querySelectorAll('[data-remark]')].filter(r=>r.value.trim()).map(r=>[r.dataset.remark,r.value.trim()]));
+      if (await confirmAction('Publish these results and remarks to students and families?')) run(()=>save('publish',{notify:$('notifyExam').checked,remarks}));
     };
     const picker=$('overview').querySelector('select');
     if (manage&&canExport&&exam.state==='Published') {
       $('overview').insertAdjacentHTML('beforeend','<div class="line">'+
         select('Report card','recipient',exam.students.map((s,i)=>({...s,name:studentLabel(s,i)})))+
-        button('Download PDF','downloadStudent')+'</div>');
-      $('downloadStudent').onclick=()=>run(async()=>{
-        const studentId=$('overview').querySelector('[name=recipient]').value;
-        const out=await api('export',{id:exam.id,studentId});
-        window.downloadExamCard(out,selected(school),selected(campus),selected(year));
-      });
+        button('Download PDF','downloadStudent')+button('Print card','printStudent')+button('Print section','printSection')+'</div>');
+      const student=()=>$('overview').querySelector('[name=recipient]').value;
+      $('downloadStudent').onclick=()=>exportCards(false,student());
+      $('printStudent').onclick=()=>exportCards(true,student());
+      $('printSection').onclick=async()=>{
+        if (await confirmAction('Print all '+exam.students.length+' report cards in this section?')) exportCards(true,undefined,true);
+      };
     }
     function render() {
       const p=exam.papers[Number(picker.value)],paper=p.index??Number(picker.value);
@@ -220,24 +255,41 @@
           ${button('Request correction','request')}</div></details>`;
       $('papers').innerHTML=`<article class="dash-card"><h3>${esc(p.subjectName)} / ${esc(p.component)}</h3>
         <p>${p.status} &middot; Maximum ${p.max} &middot; Pass ${p.pass} &middot; ${esc(p.teacherName)}</p>
-        <strong id="pendingCount"></strong><div id="scores">${rows}</div>
+        <div class="line"><strong id="pendingCount" role="status"></strong></div>
+        <div class="fields"><label>Find student<input id="markSearch" type="search" placeholder="Name or admission"></label>
+        <label>Show<select id="markFilter"><option>All</option><option>Missing</option><option>Below pass</option><option>Absent</option><option>Exempt</option></select></label></div>
+        <div id="scores">${rows}</div>
         <div class="line">${editable?button('Save draft','draft')+button('Submit marks','submit',true):
           manage&&p.status==='Submitted'&&!req?button('Approve and lock','approve',true):''}</div>
         ${p.status==='Draft'?'':correction}</article>`;
       const inputs=[...$('scores').children];
       function marks() {
         const values={};
+        let below=0,missing=0;
+        const filter=$('markFilter').value,query=$('markSearch').value.trim().toLowerCase();
         inputs.forEach((r,i)=>{
           const [kind,input]=r.querySelectorAll('select,input');
-          input.disabled=kind.value!=='Marks';
-          if (input.disabled||input.value!=='') values[exam.students[i].id]=input.disabled?kind.value:Number(input.value);
+          const id=exam.students[i].id;
+          let v=p.marks[id];
+          if (editable) {
+            input.disabled=kind.value!=='Marks';
+            v=input.disabled?kind.value:input.value===''?undefined:Number(input.value);
+          }
+          if (v!==undefined) values[id]=v;
+          else missing++;
+          const low=v==='Absent'||typeof v==='number'&&v<p.pass;
+          if (low) below++;
+          const matches=filter==='All'||filter==='Missing'&&v===undefined||filter==='Below pass'&&low||v===filter;
+          r.hidden=(!matches||!studentLabel(exam.students[i],i).toLowerCase().includes(query))&&!r.contains(document.activeElement);
         });
-        $('pendingCount').textContent=(inputs.length-Object.keys(values).length)+' missing of '+inputs.length;
+        $('pendingCount').textContent=missing+' missing of '+inputs.length+' / '+below+' below pass';
         return values;
       }
+      marks();
+      $('markSearch').oninput=$('markFilter').onchange=marks;
       if (editable) {
-        marks();
         $('scores').oninput=marks;
+        $('scores').onfocusout=()=>setTimeout(()=>{if ($('scores')?.firstElementChild===inputs[0]) marks();},0);
       }
       for (const action of ['draft','submit','approve','request','accept','reject']) {
         const el=$(action);
@@ -247,7 +299,14 @@
           if (editable) {
             values=marks();
             const invalid=$('scores').querySelector('input:invalid');
-            if (invalid) return invalid.reportValidity();
+            if (invalid) {
+              $('markSearch').value='';$('markFilter').value='All';marks();
+              return invalid.reportValidity();
+            }
+            if (action==='submit'&&Object.keys(values).length!==inputs.length) {
+              $('markSearch').value='';$('markFilter').value='Missing';marks();
+              return message('Complete the missing marks or choose Absent or Exempt.',true);
+            }
           }
           const read=name=>$('papers').querySelector('[name='+name+']')?.value.trim();
           if (action==='request') {
@@ -263,6 +322,7 @@
       }
     }
     picker.dataset.current='0';
+    picker.renderPaper=render;
     picker.onchange=()=>switchTo(picker,render);
     render();
   }
@@ -273,17 +333,28 @@
       <progress max="${p.max}" value="${p.average??0}" aria-label="Mean marks"></progress>
       Average ${p.average??'-'} / ${p.max} &middot; ${p.failed} below pass</div>`).join('')}</div>`;
   }
+  function exportCards(print,studentId=shell.getActiveWard()?.studentId,wholeSection=false) {
+    run(async()=>{
+      const out=await api('export',{id:exam.id,version:exam.version,studentId,wholeSection});
+      if (pending) return;
+      const render=print?window.printExamCards:window.downloadExamCard;
+      render(out,selected(school),selected(campus),selected(year));
+    });
+  }
   function reportCard(c) {
     $('overview').innerHTML=`<h3>${esc(c.name)}</h3>
       <div class="grade"><strong>${c.percentage===null?'-':c.percentage+'%'}</strong>
       <span>Weighted grade ${esc(c.grade)} / ${c.status}</span><span>Total ${c.total} / ${c.max}</span></div>
+      <div class="results">${(c.breakdown||[]).map(s=>`<div class="day"><strong>${esc(s.name)}</strong>
+      <span>${s.percentage===null?'-':s.percentage+'%'} / ${esc(s.grade)} / ${esc(s.status)}</span></div>`).join('')}</div>
+      ${c.remark?'<p class="history">Remarks: '+esc(c.remark)+'</p>':''}
       ${c.rows.map(r=>`<div class="mark"><strong>${esc(r.subject)} / ${esc(r.component)}</strong>
       <span>${esc(r.value)} / ${r.max}</span><span>${esc(r.grade)} / ${r.status}</span></div>`).join('')}
-      <div class="line">${canExport?button('Download PDF','downloadCard',true):''}</div>`;
-    if (canExport) $('downloadCard').onclick=()=>run(async()=>{
-      const out=await api('export',{id:exam.id});
-      if (!pending) window.downloadExamCard(out,selected(school),selected(campus),selected(year));
-    });
+      <div class="line">${canExport?button('Download PDF','downloadCard',true)+button('Print card','printCard'):''}</div>`;
+    if (canExport) {
+      $('downloadCard').onclick=()=>exportCards(false);
+      $('printCard').onclick=()=>exportCards(true);
+    }
   }
   async function switchTo(field,fn) {
     if (dirty&&!await confirmAction('Discard unsaved changes?')) {
@@ -295,7 +366,7 @@
     run(fn);
   }
   body.addEventListener('input',event=>{
-    if (event.target.closest('#exSetup,#papers')) dirty=true;
+    if (event.target.closest('#exSetup,#scores,[data-remark],#papers details,[name=reason]')) dirty=true;
   });
   window.addEventListener('beforeunload',ev=>{if (dirty) {ev.preventDefault();ev.returnValue='';}});
   school.onchange=()=>switchTo(school,loadOptions);

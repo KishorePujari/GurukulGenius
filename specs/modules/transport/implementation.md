@@ -22,3 +22,17 @@ transport.view receive one inbox entry per event and a queued push when a mobile
 token is active, subject to notification policies and preferences. Alerts link
 to transport.html and omit student identifiers, stops and location. Dispatch
 and retries use the communication delivery worker, not the trip request.
+
+Phase 14 (migration 119): POST arrive with route, trip and stop under the active
+institution and campus. Managers or assigned operators confirm the next stop by
+direction-specific time, using route order for ties. The append-only
+transport_stop_events record is unique per trip and stop. Confirmation does not
+mark passengers. Arrival targets only waiting pickup riders or boarded drop
+riders at that stop. Absent also queues a family update. Routes show aboard
+counts and progress; families only see their own arrival status.
+
+POST journeys with institutionId, campusId, studentId and 1-based page returns
+25 individual passenger events and a more flag for the selected linked student.
+My journeys survives removal of the route assignment. No GPS history is returned.
+Mobile location permission is foreground-only. Test on a secure origin with
+device location enabled; web views may restrict geolocation on file URLs.

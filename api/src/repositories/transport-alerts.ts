@@ -25,31 +25,32 @@ export async function audience(c:Client,s:Scope,students:string[]) {
   return result.rows as {id:string;preference:boolean|null}[];
 }
 
-export async function policy(c:Client,s:Scope) {
+export async function policy(c:Client,s:{institutionId:string;campusId:string|null},code='TRANSPORT_ALERT',role='PARENT') {
   return (await c.query(`SELECT to_jsonb(n) AS catalog,
     ARRAY(SELECT to_jsonb(d) FROM notification_role_policy_defaults d
-      WHERE d.notification_code=n.notification_code AND d.is_active AND d.role_code IN ('*','PARENT')) AS defaults,
+      WHERE d.notification_code=n.notification_code AND d.is_active AND d.role_code IN ('*',$4)) AS defaults,
     ARRAY(SELECT to_jsonb(i) FROM institution_notification_policies i
-      WHERE i.notification_code=n.notification_code AND i.institution_id=$1 AND i.is_active AND i.role_code IN ('*','PARENT')) AS policies,
+      WHERE i.notification_code=n.notification_code AND i.institution_id=$1 AND i.is_active AND i.role_code IN ('*',$4)) AS policies,
     ARRAY(SELECT to_jsonb(f) FROM feature_flags f WHERE f.feature_code=n.feature_code AND
       ((f.scope_type='PRODUCT' AND f.scope_ref_id IS NULL) OR (f.scope_type='INSTITUTION' AND f.scope_ref_id=$1))) AS flags
-    FROM notification_catalog n WHERE n.notification_code='TRANSPORT_ALERT' AND n.is_active
+    FROM notification_catalog n WHERE n.notification_code=$3 AND n.is_active
       AND NOT EXISTS(SELECT FROM feature_flags f WHERE f.feature_code=n.feature_code
-        AND f.scope_type='CAMPUS' AND f.scope_ref_id=$2 AND NOT f.is_enabled)`,[s.institutionId,s.campusId])).rows[0];
+        AND f.scope_type='CAMPUS' AND f.scope_ref_id=$2 AND NOT f.is_enabled)`,[s.institutionId,s.campusId,code,role])).rows[0];
 }
 
 // Keep system alerts separate from crew conversations. Only recipients join the thread.
-export async function enqueue(c:Client,s:Scope,profiles:string[],title:string,body:string) {
+export async function enqueue(c:Client,s:{institutionId:string;campusId:string|null},profiles:string[],title:string,body:string,
+  options={role:'PARENT',code:'TRANSPORT_ALERT',sender:'Transport',deepLink:'transport.html',priority:'HIGH'}) {
   await c.query(`WITH recipients AS (SELECT unnest($3::uuid[]) AS id),
     thread AS (
       INSERT INTO communication_threads(institution_id,campus_id,thread_type,target_scope,title,meta_json)
-      VALUES($1,$2,'SYSTEM','PROFILE',$4,'{"deepLink":"transport.html"}') RETURNING id
+      VALUES($1,$2,'SYSTEM','PROFILE',$4,$7::jsonb) RETURNING id
     ), message AS (
       INSERT INTO communication_messages(thread_id,institution_id,message_type,title,body,priority)
-      SELECT id,$1,'SYSTEM',$4,$5,'HIGH' FROM thread RETURNING id,thread_id
+      SELECT id,$1,'SYSTEM',$4,$5,$9 FROM thread RETURNING id,thread_id
     ), members AS (
       INSERT INTO communication_thread_participants(thread_id,profile_id,role_code)
-      SELECT thread.id,r.id,'PARENT' FROM thread CROSS JOIN recipients r
+      SELECT thread.id,r.id,$8 FROM thread CROSS JOIN recipients r
     ), inbox AS (
       INSERT INTO communication_inbox(institution_id,profile_id,thread_id,last_message_id,unread_count,is_unread)
       SELECT $1,r.id,m.thread_id,m.id,1,true FROM recipients r CROSS JOIN message m
@@ -59,6 +60,7 @@ export async function enqueue(c:Client,s:Scope,profiles:string[],title:string,bo
     FROM recipients r CROSS JOIN message m CROSS JOIN (VALUES ('IN_APP'),('PUSH')) ch(channel)
     WHERE ch.channel='IN_APP' OR EXISTS(SELECT FROM notification_device_tokens d
       WHERE d.institution_id=$1 AND d.profile_id=r.id AND d.is_active AND d.platform IN ('ANDROID','IOS'))`,
-    [s.institutionId,s.campusId,profiles,title,body,JSON.stringify({title,body,priority:'HIGH',notificationCode:'TRANSPORT_ALERT',
-      senderName:'Transport',threadType:'SYSTEM',messageType:'SYSTEM',metaJson:{deepLink:'transport.html'}})]);
+    [s.institutionId,s.campusId,profiles,title,body,JSON.stringify({title,body,priority:options.priority,notificationCode:options.code,
+      senderName:options.sender,threadType:'SYSTEM',messageType:'SYSTEM',metaJson:{deepLink:options.deepLink}}),
+      JSON.stringify({deepLink:options.deepLink}),options.role,options.priority]);
 }

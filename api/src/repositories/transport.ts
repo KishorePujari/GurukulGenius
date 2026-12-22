@@ -35,7 +35,12 @@ export async function route(c:Client,s:Scope,r:Route) {
 export async function routes(c:Client,s:Scope,profile?:string,child?:string) {
   return (await c.query(`SELECT r.id,r.name,r.vehicle,r.driver,r.attendant,r.licence::text,r.stops,
       v.registration,v.seats,v.documents,v.active,t.id AS trip,t.direction,t.started,t.delay,t.position,t.located,
-      d.display_name AS "driverName",a.display_name AS "attendantName",m.stop,m.direction AS usage
+      d.display_name AS "driverName",a.display_name AS "attendantName",m.stop,m.direction AS usage,
+      jsonb_array_length(t.roster) AS passengers,
+      (SELECT count(*) FILTER (WHERE mark='Boarded')::int-count(*) FILTER (WHERE mark='Alighted')::int
+        FROM transport_events WHERE institution_id=$1 AND campus_id=$2 AND trip_id=t.id) AS aboard,
+      ARRAY(SELECT stop_name FROM transport_stop_events WHERE institution_id=$1 AND campus_id=$2 AND trip_id=t.id
+        ORDER BY recorded) AS reached
     FROM transport_routes r JOIN transport_vehicles v ON v.id=r.vehicle AND v.institution_id=$1 AND v.campus_id=$2
     JOIN auth_profiles d ON d.id=r.driver AND d.institution_id=$1
     LEFT JOIN auth_profiles a ON a.id=r.attendant AND a.institution_id=$1
@@ -44,7 +49,7 @@ export async function routes(c:Client,s:Scope,profile?:string,child?:string) {
     WHERE r.institution_id=$1 AND r.campus_id=$2 AND r.active AND ($3::uuid IS NULL OR $3 IN (r.driver,r.attendant))
       AND ($4::uuid IS NULL OR m.student_id IS NOT NULL) ORDER BY r.name`,[...keys(s),profile,child])).rows as
     (Route&Vehicle&{id:string;trip:string|null;direction:Direction;started:string;delay:number;position:Position|null;located:string;
-      driverName:string;attendantName:string;stop:string;usage:string})[];
+      driverName:string;attendantName:string;stop:string;usage:string;passengers:number;aboard:number;reached:string[]})[];
 }
 export async function students(c:Client,s:Scope,q:string) {
   return (await c.query(`SELECT id,full_name AS name,admission_number AS code FROM students st
@@ -79,6 +84,17 @@ export async function trip(c:Client,s:Scope,id:string) {
     WHERE ${scope} AND trip_id=$3 ORDER BY recorded,mark DESC`,[...keys(s),id])).rows;
   return {...row,events} as {roster:Rider[];snapshot:Route;direction:Direction;started:string;ended:string;delay:number;
     events:{student:string;mark:string;recorded:string}[]};
+}
+export async function arrive(c:Client,s:Scope,trip:string,stop:string,actor:string) {
+  await c.query(`INSERT INTO transport_stop_events(institution_id,campus_id,trip_id,stop_name,actor)
+    VALUES($1,$2,$3,$4,$5)`,[...keys(s),trip,stop,actor]);
+}
+export async function journeys(c:Client,s:Scope,child:string,page:number) {
+  return (await c.query(`SELECT t.snapshot->>'name' AS route,t.direction,e.mark,e.recorded
+    FROM transport_events e JOIN transport_trips t ON t.institution_id=e.institution_id
+      AND t.campus_id=e.campus_id AND t.id=e.trip_id
+    WHERE e.institution_id=$1 AND e.campus_id=$2 AND e.student_id=$3
+    ORDER BY e.recorded DESC,e.trip_id,e.mark LIMIT 26 OFFSET $4`,[...keys(s),child,(page-1)*25])).rows;
 }
 export async function history(c:Client,s:Scope,page:number) {
   return (await c.query(`SELECT id,snapshot->>'name' AS name,snapshot->>'registration' AS registration,

@@ -19,6 +19,7 @@ export function paymentMode(e:NodeJS.ProcessEnv=process.env) {
 
 export function verifyLink(p:Payment,value:unknown) {
   const link = z.object({id:z.string().regex(/^plink_[a-zA-Z0-9]+$/),amount:z.number().int(),amount_paid:z.number().int(),
+    payments:z.array(z.object({payment_id:z.string(),status:z.string().optional()})).nullish().catch(null),
     currency:z.literal('INR'),reference_id:z.string(),status:z.enum(['created','paid','expired','cancelled','partially_paid']),
     short_url:z.string().url().regex(/^https:\/\/(rzp\.io|rzp\.ly|razorpay\.com)\//)}).safeParse(value);
   if (!link.success || link.data.reference_id!==p.reference || link.data.amount!==p.amount ||

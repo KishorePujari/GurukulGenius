@@ -10,9 +10,26 @@ import { studentsRouter } from './routes/students.js';
 import { academicsRouter } from './routes/academics.js';
 import { attendanceRouter } from './routes/attendance.js';
 import { feesRouter } from './routes/fees.js';
+import {storeRouter} from './routes/store.js';
+import {facilitiesRouter} from './routes/facilities.js';
+import {governanceRouter} from './routes/governance.js';
+import {accreditationRouter} from './routes/accreditation.js';
+import {surveysRouter} from './routes/surveys.js';
+import {givingRouter} from './routes/giving.js';
+import {publicGivingRouter} from './routes/public-giving.js';
+import {createSimpleRateLimiter} from './middleware/rate-limit.js';
+import {mode} from './services/routing.js';
+import {visitorRouter} from './routes/visitor.js';
+import {schoolHealthRouter} from './routes/school-health.js';
+import {hostelRouter} from './routes/hostel.js';
+import {planningRouter} from './routes/planning.js';
+import {lmsRouter} from './routes/lms.js';
+import { payrollRouter } from './routes/payroll.js';
 import { institutionRouter } from './routes/institution.js';
 import { mastersRouter } from './routes/masters.js';
 import { notificationsRouter } from './routes/notifications.js';
+import { executiveRouter } from './routes/executive.js';
+import { alumniRouter } from './routes/alumni.js';
 import { supportRouter } from './routes/support.js';
 import { securityRouter } from './routes/security.js';
 import { softwareCapabilitiesRouter } from './routes/software-capabilities.js';
@@ -44,6 +61,13 @@ app.use(
   })
 );
 app.use(cors({ origin: env.CORS_ORIGIN }));
+if(mode!=='worker'){
+  for(const file of ['donate.html','donate.js','donate.css']){
+    app.get('/'+file,(_req,res)=>res.sendFile(path.resolve(process.cwd(),'../web',file)));
+  }
+  app.use('/v1/public-giving',express.json({limit:'4kb'}),createSimpleRateLimiter({bucketKey:'guest',windowMs:60000,maxHits:60}));
+  app.use('/v1/public-giving/start',createSimpleRateLimiter({bucketKey:'guest-start',windowMs:60000,maxHits:6}));
+}
 app.use('/v1/fees/payment-callback',express.raw({type:'application/json',limit:'256kb'}));
 app.use(express.json({ limit: '12mb' }));
 app.use(createGateway());
@@ -67,11 +91,26 @@ app.use('/v1/students', studentsRouter);
 app.use('/v1/academics', academicsRouter);
 app.use('/v1/attendance', attendanceRouter);
 app.use('/v1/fees', feesRouter);
+app.use('/v1/store',storeRouter);
+app.use('/v1/facilities',facilitiesRouter);
+app.use('/v1/governance',governanceRouter);
+app.use('/v1/accreditation',accreditationRouter);
+app.use('/v1/surveys',surveysRouter);
+app.use('/v1/giving',givingRouter);
+app.use('/v1/public-giving',publicGivingRouter);
+app.use('/v1/visitor',visitorRouter);
+app.use('/v1/school-health',schoolHealthRouter);
+app.use('/v1/hostel',hostelRouter);
+app.use('/v1/planning',planningRouter);
+app.use('/v1/lms',lmsRouter);
+app.use('/v1/payroll', payrollRouter);
 app.use('/v1/institution', institutionRouter);
 app.use('/v1/masters', mastersRouter);
 app.use('/v1/notifications', notificationsRouter);
 app.use('/api/notifications', notificationsRouter);
 app.use('/v1/api/notifications', notificationsRouter);
+app.use('/v1/executive', executiveRouter);
+app.use('/v1/alumni', alumniRouter);
 app.use('/v1/support', supportRouter);
 app.use('/v1/security', securityRouter);
 app.use('/v1/software-capabilities', softwareCapabilitiesRouter);

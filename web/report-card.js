@@ -26,7 +26,7 @@ window.downloadExamCard = function ({exam,card},school,campus,year) {
     line(school,80,110,50);
     line(campus+' | '+year,80,165);
     line('REPORT CARD   /   '+exam.name+'   /   '+exam.term,80,260,36);
-    line(card.name+'   |   '+exam.sectionName,80,325,34);
+    line([card.name,card.admission,exam.sectionName].filter(Boolean).join('   |   '),80,325,34);
     const columns=[80,630,805,950];
     ['Subject / Component','Score','Grade','Status'].forEach((s,i)=>line(s,columns[i],420,28,510,'#0756a0'));
     card.rows.slice(page*15,page*15+15).forEach((row,i)=>{
@@ -37,6 +37,7 @@ window.downloadExamCard = function ({exam,card},school,campus,year) {
     });
     line('Total: '+card.total+' / '+card.max+'    Weighted: '+(card.percentage===null?'-':card.percentage+'%')+
       '    Grade: '+card.grade+'    '+card.status,80,1530,34);
+    if (card.remark) line('Remarks: '+card.remark,80,1580,24);
     line('Published result   |   Page '+(page+1)+' of '+count,80,1660,24);
     const image=Uint8Array.from(atob(canvas.toDataURL('image/jpeg',0.94).split(',')[1]),v=>v.charCodeAt(0));
     const id=3+page*3;
@@ -55,4 +56,47 @@ window.downloadExamCard = function ({exam,card},school,campus,year) {
   a.href=URL.createObjectURL(new Blob(chunks,{type:'application/pdf'}));
   a.download='report-card.pdf';a.click();
   setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+};
+
+window.printExamCards=function({exam,card,cards},school,campus,year) {
+  const root=document.createElement('div');
+  root.id='examPrint';
+  const add=(parent,tag,value)=>{
+    const el=document.createElement(tag);
+    if (value!=null) el.textContent=value;
+    parent.append(el);
+    return el;
+  };
+  function table(parent,head,rows) {
+    const grid=add(parent,'table');
+    const header=add(add(grid,'thead'),'tr');
+    head.forEach(v=>add(header,'th',v));
+    const body=add(grid,'tbody');
+    for (const values of rows) {
+      const tr=add(body,'tr');
+      values.forEach(v=>add(tr,'td',v));
+    }
+  }
+  const percent=v=>v===null?'-':v+'%';
+  for (const c of cards||[card]) {
+    const page=add(root,'article');
+    add(page,'h1',school);
+    add(page,'p',[campus,year,'Report card'].join('  /  '));
+    add(page,'h2',[exam.name,exam.term,exam.sectionName].join('  /  '));
+    add(page,'h3',[c.name,c.admission].filter(Boolean).join('  /  '));
+    table(page,['Subject','Component','Score','Max','Pass mark','Grade','Result'],
+      c.rows.map(r=>[r.subject,r.component,r.value,r.max,r.pass,r.grade,r.status]));
+    if (c.breakdown?.length) table(page,['Subject','Weighted %','Grade','Result'],
+      c.breakdown.map(s=>[s.name,percent(s.percentage),s.grade,s.status]));
+    const footer=add(page,'footer');
+    add(footer,'h3','Total '+c.total+' / '+c.max+'     Weighted '+percent(c.percentage)+'     Grade '+c.grade+'     '+c.status);
+    if (c.remark) add(footer,'p','Remarks: '+c.remark);
+    if (exam.publishedAt) add(footer,'small','Published '+new Date(exam.publishedAt).toLocaleDateString('en-IN'));
+    const signatures=add(footer,'div');
+    for (const role of ['Class teacher','Principal','Parent / guardian']) add(signatures,'span',role);
+  }
+  document.getElementById(root.id)?.remove();
+  document.body.append(root);
+  window.addEventListener('afterprint',()=>root.remove(),{once:true});
+  window.print();
 };

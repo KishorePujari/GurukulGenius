@@ -17,7 +17,7 @@
         <div class="fields">
           <label hidden>Institution<select id="busSchool"></select></label>
           <label hidden>Campus<select id="busCampus"></select></label>
-          <label hidden>View<select id="busView">${opts(choices(['Routes','Vehicles','History']))}</select></label>
+          <label hidden>View<select id="busView"></select></label>
         </div>
         <div id="busTools" class="line"></div>
         <div id="busSharing" class="watch" role="status"></div>
@@ -167,7 +167,7 @@
   document.addEventListener('visibilitychange',()=>{if(document.hidden&&session)stopSharing('Sharing paused. Start sharing again to resume.');});
 
   function locationLine(r) {
-    if (!r.position||!r.located) return '';
+    if (!r.position||!r.located) return r.trip&&!['Absent','Alighted'].includes(r.events?.at(-1)?.mark)?'<p>Location unavailable</p>':'';
     const {lat,lng,accuracy}=r.position;
     const old=Date.now()-Date.parse(r.located)>90000;
     return '<p>'+(old?'Last known location (stale)':'Location updated')+' / '+when(r.located)+
@@ -177,7 +177,10 @@
   function card(r,i) {
     const {manage,operate}=data.rights;
     let title=r.name||r.registration,tag=r.registration,body='',actions='';
-    if(view.value==='Vehicles'){
+    if(view.value==='My journeys'){
+      title=r.route;tag=r.direction;
+      body='<p>'+esc(r.mark==='Alighted'?'Dropped off':r.mark)+' / '+when(r.recorded)+'</p>';
+    }else if(view.value==='Vehicles'){
       tag=r.active?'Active':'Inactive';
       body='<p>'+r.seats+' student seats</p>'+warnings(r);
       actions=btn('vehicle','Edit vehicle');
@@ -187,11 +190,19 @@
     }else{
       body='<p>'+(r.trip?esc(r.direction)+' started '+when(r.started)+(r.delay?' / '+r.delay+' min late':''):'No active trip')+'</p>';
       if(r.driverName)body+='<p>'+esc([r.driverName,r.attendantName].filter(Boolean).join(' / '))+'</p>';
-      body+=warnings(r)+(r.stops||[]).map(s=>'<div class="rider"><strong>'+esc(s.name)+'</strong><small>'+
+      if(r.trip&&r.reached){
+        body+='<div class="trip-meter"><strong>'+r.aboard+' aboard / '+r.passengers+' assigned</strong><span>'+
+          r.reached.length+' of '+r.stops.length+' stops reached</span><progress class="progress" aria-label="Stops reached" value="'+
+          r.reached.length+'" max="'+r.stops.length+'"></progress></div>';
+      }
+      if(r.arrived)body+='<p class="badge">Bus reached your stop</p>';
+      const next=r.trip&&r.reached?r.stops.find(s=>!r.reached.includes(s.name)):null;
+      body+=warnings(r)+(r.stops||[]).map(s=>'<div class="rider"><strong>'+esc(s.name)+'</strong>'+
+        (s===next?' <span class="badge">Next stop</span>':r.reached?.includes(s.name)?' <span>Reached</span>':'')+'<small>'+
         [r.usage!=='Drop'?'Pickup '+esc(s.pickup):'',r.usage!=='Pickup'?'Drop '+esc(s.drop):''].filter(Boolean).join(' / ')+'</small></div>').join('');
       body+=(r.events||[]).map(e=>'<p>'+esc(e.mark)+' / '+when(e.recorded)+'</p>').join('')+locationLine(r);
       if(manage||operate){
-        if(r.trip)actions=btn('roster','Passengers',true)+btn('delay','Set delay')+
+        if(r.trip)actions=btn('roster','Passengers',true)+(next?btn('arrive','Confirm arrival at '+esc(next.name)):'')+btn('delay','Set delay')+
           (operate?btn('share','Share location'):'')+btn('finish','Finish trip');
         else actions=btn('start','Start trip',true)+(manage?btn('roster','Passengers')+btn('assign','Assign student')+
           btn('route','Edit route')+btn('retire','Retire route'):'');
@@ -207,17 +218,25 @@
     data=current;
     if(session&&!data.items.some(x=>x.trip===session.trip))stopSharing();
     const manage=data.rights.manage;
-    view.parentElement.hidden=!manage;
-    if(!manage)view.value='Routes';
+    const views=manage?['Routes','Vehicles','History']:data.rights.family?['Routes','My journeys']:['Routes'];
+    populate(view,choices(views),view.value);
     let buttons='';
-    if(view.value==='History'){
-      const result=await api('history',{page});
+    if(['History','My journeys'].includes(view.value)){
+      const result=await api(manage?'history':'journeys',{page});
       items=result.items;
       buttons=(page>1?btn('prev','Previous'):'')+' Page '+page+(result.more?btn('next','Next'):'');
     }else{
       const vehicles=view.value==='Vehicles';
       items=vehicles?data.vehicles:data.items;
-      if(manage)buttons=vehicles?btn('vehicle','Add vehicle',true):btn('route','Add route',true);
+      if(manage){
+        buttons=vehicles?btn('vehicle','Add vehicle',true):btn('route','Add route',true);
+        if(!vehicles){
+          const active=items.filter(x=>x.trip);
+          buttons+='<span class="badge">'+active.length+' running</span><span class="badge">'+
+            active.filter(x=>x.delay).length+' delayed</span><span class="badge">'+
+            active.reduce((n,x)=>n+x.aboard,0)+' aboard</span>';
+        }
+      }
     }
     if(pending)return;
     tools.innerHTML=buttons;
@@ -259,6 +278,11 @@
       }
       case 'start':return modal('Start '+r.name,select('direction','Trip',choices(['Pickup','Drop'])),'Start trip',
         v=>save(op,{route:r.id,direction:v.direction}));
+      case 'arrive':{
+        const stop=r.stops.find(s=>!r.reached.includes(s.name)).name;
+        return modal('Arrived at '+stop+'?', 'Confirm only when stopped. Eligible families will be notified. Mark each passenger separately.',
+          'Confirm arrival',()=>save('arrive',{...key(r),stop}));
+      }
       case 'delay':return modal('Delay / '+r.name,input('minutes','Minutes late',r.delay,'type="number" min="0" max="360"'),'Update',
         v=>save(op,{...key(r),minutes:Number(v.minutes)}));
       case 'finish':case 'retire':return modal(op==='finish'?'Finish trip?':'Retire route?',esc(r.name),'Confirm',()=>save(op,key(r)));

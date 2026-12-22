@@ -1,0 +1,9 @@
+# workflows
+
+Set GIVING_WEB_BASE_URL to the HTTPS directory serving donate.html, donate.js and donate.css with same-origin /v1 routes. Local API serves these files from ../web. Use a trusted proxy that replaces client forwarding headers. Configure the Giving merchant; enable Razorpay Subscriptions on the account before offering monthly gifts. Run the fee worker. Unpublishing revokes the campaign URL but not existing checkouts or mandates. Donors must retain their private link; lost access requires merchant assistance. Stop future payments separately from issuing refunds.
+
+Reserve full posted amount unless allocated. Independent approval queues a live gateway refund (FEE_ALLOW_LIVE_REFUNDS=true) or awaits manual payout reference. Worker uses the original live account and request UUID for retries. Unknown outcomes stay reserved in Review; retry with the same ID. A rejected or verified failed refund releases funds. A discrepancy recheck requires approval and returns the intent to the verification worker, never directly to Paid. Persistent mismatches require investigation with the merchant.
+
+Configure the Giving category under Payment Accounts, or use the normal campus/institution fallback. Checkout uses the full pledge (minimum INR 1), one pending intent and a 30-minute link. Fee worker retries by reference. Pending or Review blocks manual changes. Review requires investigation against the original merchant. Only a verified live paid link with a single captured payment settles. Test payments leave the pledge open.
+
+Create a campaign and register donors by display label without contact or tax identifiers. Record a pledge, including sponsorship terms where applicable. Confirm full offline receipt by unique institution reference. Cancel unpaid pledges. Close intake without blocking existing receipts or impact updates. Record dated outcomes and incremental beneficiaries.

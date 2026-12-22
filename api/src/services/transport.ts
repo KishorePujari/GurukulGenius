@@ -25,7 +25,7 @@ export type Route=z.infer<typeof route>;
 export type Position=z.infer<typeof position>;
 export type Rider={id:string;direction:Direction|'Both';name:string;code:string;stop:string;active:boolean};
 const actions=z.enum(['schools','wards','options','list','students','vehicle','route','retire','assign','remove','roster',
-  'start','mark','delay','finish','position','history','log']);
+  'start','mark','delay','finish','position','history','log','arrive','journeys']);
 type Action=z.infer<typeof actions>;
 function deny():never {throw new AccessDenied('Transport unavailable for this profile or assignment.');}
 function check(ok:unknown,error:string):asserts ok {if (!ok) throw new SetupConflict(error);}
@@ -35,7 +35,8 @@ export function access(a:Actor,action:Action) {
   const manage=!family&&!crew&&a.permissions.includes('transport.manage');
   const operate=crew&&a.permissions.includes('transport.operate');
   if (a.disabledFeatures.has('TRANSPORT_MANAGEMENT')||!manage&&!a.permissions.includes('transport.view')) deny();
-  if (!manage&&!['schools','wards','options','list'].includes(action)&&!(operate&&['roster','start','mark','finish','position','delay'].includes(action))) deny();
+  if (action==='journeys'&&!family) deny();
+  if (!manage&&!['schools','wards','options','list','journeys'].includes(action)&&!(operate&&['roster','start','mark','finish','position','delay','arrive'].includes(action))) deny();
   if (action==='position'&&!operate) deny();
   return {family,manage,operate,crew};
 }
@@ -53,7 +54,11 @@ export function validMark(previous:string|undefined,next:string) {
 function summary(t:NonNullable<Awaited<ReturnType<typeof repo.trip>>>) {
   return t.roster.map(x=>({...x,events:t.events.filter(e=>e.student===x.id)}));
 }
-async function notify(c:Client,s:Scope,students:string[],direction:Direction,event:'Boarded'|'Alighted'|number) {
+export function orderedStops(stops:Route['stops'],direction:Direction) {
+  const key=direction==='Pickup'?'pickup':'drop';
+  return [...stops].sort((a,b)=>a[key].localeCompare(b[key]));
+}
+async function notify(c:Client,s:Scope,students:string[],direction:Direction,event:'Boarded'|'Alighted'|'Absent'|'Arrival'|number) {
   if (!students.length) return;
   const policy=await alerts.policy(c,s);
   if (!policy) return;
@@ -64,7 +69,9 @@ async function notify(c:Client,s:Scope,students:string[],direction:Direction,eve
       policy.defaults,policy.policies,policy.flags,prefs).enabled;
   });
   if (!recipients.length) return;
-  const body=event==='Boarded'?'Your child has boarded the bus.':event==='Alighted'?'Your child has left the bus.':
+  const body=event==='Arrival'?'The bus has reached your assigned stop.':
+    event==='Absent'?'Your child was marked absent for this bus trip.':
+    event==='Boarded'?'Your child has boarded the bus.':event==='Alighted'?'Your child has left the bus.':
     event===0?'The bus is back on schedule.':`The bus is running ${event} minute${event===1?'':'s'} late.`;
   await alerts.enqueue(c,s,recipients.map(x=>x.id),direction==='Pickup'?'School bus pickup':'School bus drop-off',body);
 }
@@ -73,6 +80,12 @@ export async function execute(c:Client,s:Scope,a:Actor,op:Action,body:unknown) {
   const {family,manage,operate,crew}=rights;
   const child=family?z.object({studentId:uuid}).parse(body).studentId:undefined;
   if (child&&!(await school.wards(s.institutionId,a,c)).some(x=>x.studentId===child&&x.campusId===s.campusId)) deny();
+  if (op==='journeys') {
+    if(!child)deny();
+    const {page}=z.object({page:z.number().int().min(1).max(100000)}).parse(body);
+    const rows=await repo.journeys(c,s,child,page);
+    return {items:rows.slice(0,25),more:rows.length>25};
+  }
   if (!['list','students','roster','history','log'].includes(op)) await lock(c,s);
   if (op==='students') return {items:await repo.students(c,s,z.object({q:z.string().trim().max(80)}).parse(body).q)};
   if (op==='history') {
@@ -85,8 +98,8 @@ export async function execute(c:Client,s:Scope,a:Actor,op:Action,body:unknown) {
     return {rows:summary(trip)};
   }
   const routes=await repo.routes(c,s,crew?a.profileId:undefined,child);
-  const vehicles=manage?await repo.vehicles(c,s):[];
-  const people=manage||op==='start'?await repo.crew(c,s):[];
+  const vehicles=manage&&['list','route'].includes(op)?await repo.vehicles(c,s):[];
+  const people=manage&&['list','route'].includes(op)||op==='start'?await repo.crew(c,s):[];
   const assigned=(r:Route)=>people.some(p=>p.id===r.driver&&p.role==='DRIVER')&&
     (!r.attendant||people.some(p=>p.id===r.attendant&&p.role==='ATTENDANT'));
   if (op==='list') {
@@ -100,9 +113,10 @@ export async function execute(c:Client,s:Scope,a:Actor,op:Action,body:unknown) {
         const tracking=aboard&&!['Absent','Alighted'].includes(events.at(-1)?.mark??'');
         items.push({...base,trip:aboard?r.trip:null,direction:aboard?r.direction:null,started:aboard?r.started:null,
           delay:aboard?r.delay:0,usage:r.usage,stops:r.stops.filter(x=>x.name===r.stop),
+          arrived:!!aboard&&r.reached.includes(r.stop),
           events,position:tracking?r.position:null,located:tracking?r.located:null});
       } else if (manage||operate) {
-        items.push({...r,warnings:warnings({...r.documents,licence:r.licence})});
+        items.push({...r,stops:r.trip?orderedStops(r.stops,r.direction):r.stops,warnings:warnings({...r.documents,licence:r.licence})});
       } else items.push(base);
     }
     return {rights,items,vehicles:vehicles.map(v=>({...v,warnings:warnings(v.documents)})),crew:people};
@@ -169,13 +183,22 @@ export async function execute(c:Client,s:Scope,a:Actor,op:Action,body:unknown) {
     } else {
       check(t&&r.trip&&r.trip===z.object({trip:uuid}).parse(body).trip,'Trip changed. Refresh first.');
       id=r.trip;
-      if (op==='mark') {
+      if (op==='arrive') {
+        const {stop}=z.object({stop:name}).parse(body);
+        const next=orderedStops(t.snapshot.stops,t.direction).find(x=>!r.reached.includes(x.name));
+        check(next?.name===stop,'Stop changed. Refresh the route before confirming.');
+        await repo.arrive(c,s,id,stop,a.profileId);
+        const riders=summary(t).filter(x=>x.stop===stop&&
+          (t.direction==='Pickup'?!x.events.length:x.events.at(-1)?.mark==='Boarded'));
+        await notify(c,s,riders.map(x=>x.id),t.direction,'Arrival');
+        details={stop};
+      } else if (op==='mark') {
         const p=z.object({student:uuid,mark:z.enum(['Boarded','Alighted','Absent'])}).parse(body);
         const rider=summary(t).find(x=>x.id===p.student);
         if (!rider) deny();
         check(validMark(rider.events.at(-1)?.mark,p.mark),'Invalid boarding order. Refresh the roster.');
         await repo.mark(c,s,id,p.student,p.mark,a.profileId);
-        if (p.mark!=='Absent') await notify(c,s,[p.student],t.direction,p.mark);
+        await notify(c,s,[p.student],t.direction,p.mark);
         details=p;
       } else if (op==='position') {
         await repo.change(c,s,id,op,position.parse(body));
@@ -203,7 +226,7 @@ export async function transport(token:string,raw:string,body:unknown) {
   const target=op==='schools'?undefined:z.object({institutionId:uuid}).parse(body).institutionId;
   const s=['schools','options','wards'].includes(op)?undefined:z.object({institutionId:uuid,campusId:uuid}).parse(body);
   const auth=await resolveTenantAccessFromToken({token,targetInstitutionId:target,targetCampusId:s?.campusId,
-    linkedStudentCampus:target&&op==='list'?async(a,id)=>(await school.wards(target,a)).some(w=>w.campusId===id):undefined});
+    linkedStudentCampus:target&&['list','journeys'].includes(op)?async(a,id)=>(await school.wards(target,a)).some(w=>w.campusId===id):undefined});
   if (!auth.ok) deny();
   const a=auth.access;
   const rights=access(a,op);

@@ -215,6 +215,7 @@
             <div style="display:flex;justify-content:space-between;gap:12px;align-items:flex-end;flex-wrap:wrap;margin-top:12px;">
               <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-start;">
                 ${ackBtn}
+                ${r.collection?'<a class="pill primary" href="./fees_collections.html?collection='+encodeURIComponent(r.collection.id)+'&amp;year='+encodeURIComponent(r.collection.year)+'&amp;campus='+encodeURIComponent(r.campusId)+'">Review special collection</a>':''}
                 ${yesNoBtns}
                 ${singleSelectBtns}
                 ${multiSelectUi}

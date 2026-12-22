@@ -25,3 +25,22 @@ POST /v1/enrollment/wards takes only institutionId and a bearer session. It retu
 active children for the current parent or student profile in the active school
 and profile campus. Switch profiles before changing schools. This lookup does
 not depend on permission to view homework or admissions.
+
+Phase 16 (migration 121): list optionally filters by stage. All application
+mutations after enquiry require id and current version. details returns the
+decrypted form to managers, approvers or the submitting parent. apply records
+birth date, gender, previous school and declaration. Forms are editable until
+assessment scheduling. Staff schedule a written, interview or practical exam
+with time, venue, maximum and pass marks. score after the start time qualifies
+the applicant or allows a retest. Only approvers can exempt an applied candidate
+or reject an open request with a reason. Qualified applications can reserve
+or waitlist. Existing waiting, reserved and verified requests keep their stage.
+
+verify records original birth, guardian and previous-school proof checks.
+Missing or resubmission items keep the seat reserved. Transfers require school
+proof. Complete checks require guardian mobile re-entry and attestation.
+No scans or ID numbers are collected here. Approval copies form details to the
+student and academic record. A matching name, guardian contact and compatible
+birth date in an active enrollment for that year blocks duplicate conversion.
+Development only: back up the ignored api/.env.students file if initialized.
+Never generate a replacement for an existing STUDENT_PII_SECRET.

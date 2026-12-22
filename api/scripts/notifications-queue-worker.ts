@@ -1,4 +1,6 @@
 import { deliverInvitations } from '../src/services/invitation-delivery.js';
+import {processReports} from '../src/services/executive-reporting.js';
+import {processGovernance} from '../src/services/governance-reminders.js';
 import {listen} from '../src/repositories/notification-events.js';
 import { processNotificationQueue } from '../src/services/notification-center-service.js';
 import { processCommunicationDeliveryQueue } from '../src/services/notifications-service.js';
@@ -7,6 +9,26 @@ const intervalMs = Math.max(5000, Number(process.env.NOTIF_WORKER_INTERVAL_MS ||
 const limit = Math.max(1, Math.min(500, Number(process.env.NOTIF_WORKER_BATCH_LIMIT || 200)));
 
 let stopped = false;
+let checkingGovernance=false;
+async function reminders(){
+  if(stopped||checkingGovernance)return;
+  checkingGovernance=true;
+  try{
+    while(!stopped&&await processGovernance(20)===20)wake();
+  }catch(e){
+    console.error('governance_worker_unavailable',{code:(e as {code?:string}).code});
+  }finally{checkingGovernance=false;}
+}
+let reporting=false;
+async function reports(){
+  if(stopped||reporting)return;
+  reporting=true;
+  try{
+    while(!stopped&&await processReports(10)===10)wake();
+  }catch(e){
+    console.error('executive_worker_unavailable',{code:(e as {code?:string}).code});
+  }finally{reporting=false;}
+}
 let running = false;
 let pending = false;
 let wakeTimer:NodeJS.Timeout|undefined;
@@ -63,3 +85,7 @@ console.log(`[notifications-worker] started intervalMs=${intervalMs} batchLimit=
 const disconnect=listen('gg_delivery',wake,wake);
 wake();
 setInterval(wake, intervalMs);
+void reports();
+setInterval(reports,60000);
+void reminders();
+setInterval(reminders,60000);

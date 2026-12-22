@@ -1,11 +1,38 @@
 .registry .records {display:grid;gap:.85rem}
+#fin [hidden] {display:none!important}
+#finContent {display:grid;gap:1rem;min-width:0}
+#fin .fields,#finRows,#finStatus {margin-block:.85rem}
+#fin .record,#fin .day,#finFields {overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+#fin .day strong {display:block;font-size:1.15rem;margin-top:.35rem}
+#fin input,#fin select,#fin textarea {max-width:100%;min-width:0}
+#finFields label {display:grid;gap:.45rem;margin-block:.9rem}
+#finFields .tick {display:flex}
+#routeRoot .fields, #routeRules {margin-block:1rem}
+#routeRoot .record, #routePreview {overflow-wrap:anywhere}
+#routeRoot select {width:100%;min-width:0}
+#merchantHint {overflow-wrap:anywhere}
+#merchantAdd summary {cursor:pointer;width:fit-content}
+#merchantForm input {min-width:0;width:100%}
 .registry .record {display:flex;flex-wrap:wrap;align-items:center;gap:.65rem;padding:1rem;border:1px solid var(--line);border-radius:1rem;background:var(--panel)}
 .registry .identity {display:grid;gap:.35rem;flex:1 1 17rem;min-width:0}
 .registry .identity small {line-height:1.5}
+#payRoot summary {cursor:pointer;padding:.65rem 0}
+#payRoot .fields {margin-block:.85rem}
+#payRoot details {max-width:100%}
+#payRoot .record {overflow-wrap:anywhere}
+@media print {
+ body[data-nav="my_payslips"] * {visibility:hidden}
+ body[data-nav="my_payslips"] #payList,body[data-nav="my_payslips"] #payList * {visibility:visible;color:black;background:white;box-shadow:none}
+ #payList {position:absolute;top:0;left:0;width:100%}
+}
 .registry .record .line {margin:0}
 .registry .pill {min-height:44px}
 #feeCheckout {display:inline-flex;align-items:center;justify-content:center;text-decoration:none}
 #feeRoot .history {overflow-wrap:anywhere}
+#feeRoot .event-copy {white-space:pre-line;overflow-wrap:anywhere;line-height:1.5}
+#eventTargets {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(14rem,100%),1fr));max-height:12rem;overflow:auto}
+#eventTargets[hidden], #feeTabs[hidden] {display:none}
+#feeRoot #eventTargets .tick {min-height:44px}
 #feeRoot .fields {margin-block:.8rem}
 #feeSummary strong {display:block;font-size:1.2rem;font-variant-numeric:tabular-nums;margin-top:.3rem}
 #feePreview .fee-table {overflow:auto;max-height:42vh}

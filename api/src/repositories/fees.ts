@@ -16,7 +16,9 @@ export async function students(c:Client,s:Scope,query:string,id?:string) {
 }
 export async function plans(c:Client,s:Scope) {
   return (await c.query(`SELECT id,name,components,total,due::text,schedule FROM fee_plans
-    WHERE institution_id=$1 AND campus_id=$2 AND year_id=$3 AND parent_id IS NULL ORDER BY name`,keys(s))).rows;
+    WHERE institution_id=$1 AND campus_id=$2 AND year_id=$3 AND parent_id IS NULL AND NOT special
+    AND NOT EXISTS(SELECT FROM store_kits WHERE institution_id=$1 AND campus_id=$2 AND year_id=$3 AND plan_id=fee_plans.id)
+    ORDER BY name`,keys(s))).rows;
 }
 export async function create(c:Client,s:Scope,actor:string,name:string,due:string,components:{name:string;amount:number}[],rules?:Rules,parent?:string) {
   const total=components.reduce((sum,x)=>sum+x.amount,0);
@@ -24,19 +26,27 @@ export async function create(c:Client,s:Scope,actor:string,name:string,due:strin
     VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`,
     [...keys(s),name,due,JSON.stringify(components),total,actor,rules?.cycle||'Once',rules?.late,rules?.remind,parent])).rows[0].id as string;
 }
-export async function issue(c:Client,s:Scope,actor:string,plan:string,student:string) {
+export async function issue(c:Client,s:Scope,actor:string,plan:string,student:string,special=false) {
   const row=await c.query(`INSERT INTO fee_invoices(institution_id,campus_id,year_id,created_by,plan_id,student_id,next_fee_check)
     SELECT institution_id,campus_id,year_id,$4,id,$6,
       CASE WHEN remind_days IS NOT NULL OR late_rule IS NOT NULL THEN due-coalesce(remind_days,0) END FROM fee_plans
-    WHERE institution_id=$1 AND campus_id=$2 AND year_id=$3 AND (parent_id=$5 OR
+    WHERE institution_id=$1 AND campus_id=$2 AND year_id=$3 AND special=$7
+      AND NOT EXISTS(SELECT FROM store_kits WHERE institution_id=$1 AND campus_id=$2 AND year_id=$3 AND plan_id=$5)
+      AND (parent_id=$5 OR
       (id=$5 AND parent_id IS NULL AND schedule='Once')) ORDER BY due RETURNING id`,
-    [...keys(s),actor,plan,student]);
+    [...keys(s),actor,plan,student,special]);
   if (!row.rowCount) throw new SetupConflict('Plan unavailable for this campus and year.');
   return row.rows[0].id as string;
 }
 export async function invoices(c:Client,s:Scope,student:string|undefined,q:string,page:number,id?:string) {
   return (await c.query(`SELECT i.id,st.full_name AS name,st.admission_number AS admission,p.name AS plan,
-      p.due::text,p.total+b.late AS total,p.components,b.paid,b.balance,b.refunded,b.discount,b.pending,b.late,
+      i.student_id AS student,b.cancelled,b.refunding,p.special,p.due::text,p.total+b.late AS total,p.components,b.paid,b.balance,b.refunded,b.discount,b.pending,b.late,
+      (SELECT t.amount FROM fee_payment_intents t WHERE t.institution_id=$1 AND t.campus_id=$2 AND t.invoice_id=i.id
+        AND t.status='Pending') AS "checkoutAmount",
+      EXISTS(SELECT FROM fee_payment_intents t WHERE t.institution_id=$1 AND t.campus_id=$2 AND t.invoice_id=i.id
+        AND t.status='Pending' AND (t.family_id IS NOT NULL OR t.checkout_total IS NOT NULL)) AS combined,
+      (SELECT t.mode FROM fee_payment_intents t WHERE t.institution_id=i.institution_id
+        AND t.campus_id=i.campus_id AND t.invoice_id=i.id AND t.status IN ('Pending','Review')) AS "checkoutMode",
       (SELECT t.status FROM fee_payment_intents t WHERE t.institution_id=i.institution_id
         AND t.campus_id=i.campus_id AND t.invoice_id=i.id AND t.status IN ('Pending','Review')) AS checkout,
       (st.is_active AND NOT st.soft_deleted AND st.campus_id=i.campus_id) AS enrolled,
@@ -45,12 +55,13 @@ export async function invoices(c:Client,s:Scope,student:string|undefined,q:strin
     JOIN students st ON st.id=i.student_id AND st.institution_id=i.institution_id
     JOIN fee_balances b ON b.institution_id=i.institution_id AND b.campus_id=i.campus_id AND b.invoice_id=i.id
     WHERE i.institution_id=$1 AND i.campus_id=$2 AND i.year_id=$3 AND ($4::uuid IS NULL OR i.student_id=$4)
+      AND (NOT p.special OR b.paid>0 OR b.cancelled)
     AND strpos(lower(st.full_name||' '||coalesce(st.admission_number,'')||' '||p.name),lower($5))>0
     AND ($7::uuid IS NULL OR i.id=$7) ORDER BY (b.balance>0) DESC,p.due,i.id LIMIT 26 OFFSET $6`,
     [...keys(s),student,q,(page-1)*25,id])).rows;
 }
 export async function receipts(c:Client,s:Scope,id:string) {
-  return (await c.query(`SELECT id,method,reference,amount,created_at AS date FROM fee_collections
+  return (await c.query(`SELECT id,method,reference,amount,created_at AS date FROM fee_receipt_allocations
     WHERE institution_id=$1 AND campus_id=$2 AND invoice_id=$3 ORDER BY created_at DESC`,[s.institutionId,s.campusId,id])).rows;
 }
 const invoiceKeys=(s:Scope,id:string)=>[s.institutionId,s.campusId,id];
