@@ -6,10 +6,11 @@ import { SetupConflict } from '../repositories/onboarding.js';
 
 export const timetableRouter=Router();
 timetableRouter.post('/generate',createSimpleRateLimiter({bucketKey:'timetable-generate',windowMs:60000,maxHits:20}));
+timetableRouter.post('/recommend',createSimpleRateLimiter({bucketKey:'timetable-cover',windowMs:60000,maxHits:30}));
 timetableRouter.post('/:action',async(req,res)=>{
   res.set('Cache-Control','no-store');
   try {
-    const action=z.enum(['schools','options','wards','read','calendar','generate','save','publish']).parse(req.params.action);
+    const action=z.enum(['schools','options','wards','read','calendar','generate','recommend','save','publish']).parse(req.params.action);
     const result=await timetable(req.get('authorization')?.match(/^Bearer (.+)$/)?.[1]||'',action,req.body);
     return res.json({ok:true,...result});
   } catch(error) {

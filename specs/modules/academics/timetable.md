@@ -1,5 +1,21 @@
 # Academic calendar and timetable
 
+## Phase 58: teacher substitution
+Teacher Substitutions > Find cover. POST /v1/timetable/recommend with the
+manager context, draft, version and inclusive from/to (up to 31 days).
+Require TIMETABLE and timetable.manage. Preview only: use effective working
+lessons, approved leave, unavailable windows and published external commitments.
+Preserve available cover. Rank same-subject teachers first and distribute work
+within daily and Monday-Sunday limits from saved settings (default 6/25).
+Report gaps, allow manual correction and revalidate before publishing.
+
+Migration 164 registers TIMETABLE_COVER. On publish, compare previous and
+new dated cover; enqueue one preference-aware system notice per affected
+teacher profile in the publication transaction. No leave details, student data
+or profile identifiers in message text. Existing audit and revision history
+record changes. Verify replacements, removals, workload limits, isolation,
+draft silence and no duplicate alerts on unchanged publication.
+
 ## Phase 57: automatic allocation
 Manage Timetable > Generate weekly timetable. POST /v1/timetable/generate takes
 the manager context, version, working plan and generator settings. Return proposed

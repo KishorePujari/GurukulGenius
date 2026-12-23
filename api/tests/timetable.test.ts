@@ -3,10 +3,40 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { checkPlan, effective, emptySchedule, publicationIssues, working, type Lesson } from '../src/services/schedule-rules.js';
 import { allowed } from '../src/services/timetable.js';
+import {coverChanges,recommendCover} from '../src/services/teacher-cover.js';
 import {generate,generatorSchema} from '../src/services/timetable-generator.js';
 
 const date='2026-04-06';
 const year={start:date,end:'2026-04-12'};
+test('cover distributes lessons, honors limits, and excludes busy staff at another campus',()=>{
+  const {refs,teacher,section,subject}=fixture();
+  const a={...lesson(),teacher,section,subject};
+  const b={...a,id:randomUUID(),period:2,start:'10:00',end:'10:45'};
+  const c={...b,id:randomUUID(),period:3,start:'11:00',end:'11:45'};
+  const spare=randomUUID();
+  refs.teachers.push({id:spare,name:'Other'});
+  const plan={...emptySchedule(),slots:[a,b,c]};
+  const leave=[{teacher,from:date,to:date,start:'00:00',end:'24:00'}];
+  const others=[{...year,published:{...emptySchedule(),slots:[{...a,teacher:spare}]}}];
+  const out=recommendCover(plan,year,refs,{leave,others},date,date,{daily:2,weekly:2});
+  assert.deepEqual(out.changes.map(x=>x.teacher),[refs.teachers[1].id,refs.teachers[1].id,spare]);
+  const capped=recommendCover(plan,year,refs,{leave,others},date,date,{daily:1,weekly:1});
+  assert.equal(capped.gaps.length,2);
+  assert.equal(plan.cover.length,0);
+  assert.throws(()=>recommendCover(plan,year,refs,{leave,others},date,'2026-06-01'));
+});
+test('cover restores available regular teacher, preserves valid cover, and detects cancellation',()=>{
+  const {refs,teacher,section,subject}=fixture();
+  const a={...lesson(),teacher,section,subject},sub=refs.teachers[1].id;
+  const plan={...emptySchedule(),slots:[a],cover:[{date,slot:a.id,teacher:sub}]};
+  const leave=[{teacher:sub,from:date,to:date,start:'08:00',end:'12:00'}];
+  assert.equal(recommendCover(plan,year,refs,{leave,others:[]},date,date).changes[0].teacher,null);
+  assert.deepEqual(recommendCover(plan,year,refs,{leave:[],others:[]},date,date).changes,[]);
+  assert.deepEqual(coverChanges(plan,plan),[]);
+  assert.deepEqual(new Set(coverChanges(plan,{...plan,cover:[]})),new Set([teacher,sub]));
+  const replacement=randomUUID();
+  assert.deepEqual(new Set(coverChanges(plan,{...plan,cover:[{date,slot:a.id,teacher:replacement}]})),new Set([teacher,sub,replacement]));
+});
 function fixture(){
   const {section,subject,teacher}=lesson(),course=randomUUID();
   const teachers=[teacher,randomUUID()].map(id=>({id,name:id}));

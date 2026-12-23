@@ -144,6 +144,32 @@ export async function persist(c:Client,s:Scope,actor:TenantAccessProfile,plan:Sc
     publish?'TIMETABLE_PUBLISHED':'TIMETABLE_DRAFT',JSON.stringify({campusId:s.campusId,yearId:s.yearId,version})]);
 }
 
+export async function coverAudience(c:Client,s:Scope,teachers:string[]){
+  return (await c.query(`SELECT DISTINCT p.id,pref.is_enabled AS preference
+    FROM staff st JOIN staff_contacts sc ON sc.staff_id=st.id
+    JOIN auth_accounts a ON (sc.mobile_primary=a.mobile OR sc.mobile_lookup=contact_index(a.mobile))
+      AND a.is_active AND NOT a.is_locked
+    JOIN auth_profiles p ON p.account_id=a.id AND p.institution_id=$1 AND p.is_active AND p.profile_type='STAFF'
+      AND (p.campus_id=$2 OR p.campus_id IS NULL OR EXISTS(SELECT FROM auth_profile_campuses pc
+        WHERE pc.profile_id=p.id AND pc.campus_id=$2 AND pc.is_active))
+    JOIN auth_profile_roles pr ON pr.profile_id=p.id AND pr.is_active
+    JOIN roles r ON r.id=pr.role_id AND r.is_active AND r.role_code='TEACHER'
+    JOIN rbac_permissions perm ON perm.permission_code='timetable.view' AND perm.is_active
+    LEFT JOIN rbac_role_permissions rp ON rp.role_id=r.id AND rp.permission_id=perm.id AND rp.is_active
+    LEFT JOIN rbac_institution_role_permissions ip ON ip.institution_id=$1 AND ip.role_id=r.id
+      AND ip.permission_id=perm.id AND ip.is_active
+    LEFT JOIN user_notification_preferences pref ON pref.account_id=a.id AND pref.profile_id=p.id
+      AND pref.notification_code='TIMETABLE_COVER'
+    WHERE st.institution_id=$1 AND st.id=ANY($3::uuid[]) AND st.is_active AND NOT st.soft_deleted
+      AND (st.primary_campus_id=$2 OR EXISTS(SELECT FROM staff_campus_assignments m
+        WHERE m.staff_id=st.id AND m.campus_id=$2 AND m.is_active))
+      AND coalesce(ip.is_allowed,rp.is_active,false)
+      AND NOT EXISTS(SELECT FROM auth_account_permission_overrides o WHERE o.account_id=a.id
+        AND o.permission_id=perm.id AND upper(o.effect)='REVOKE' AND (o.institution_id IS NULL OR o.institution_id=$1)
+        AND (o.valid_from IS NULL OR o.valid_from<=now()) AND (o.valid_until IS NULL OR o.valid_until>=now()))`,
+    [s.institutionId,s.campusId,teachers])).rows as {id:string;preference:boolean|null}[];
+}
+
 export async function personal(c:Client,s:Scope,actor:TenantAccessProfile,student?:string) {
   const sections=(await c.query(`SELECT d.campus_course_section_id AS id FROM student_academic_details d
     JOIN students st ON st.id=d.student_id AND st.institution_id=d.institution_id AND st.is_active AND NOT st.soft_deleted

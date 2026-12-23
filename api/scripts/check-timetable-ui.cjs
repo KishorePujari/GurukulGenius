@@ -20,13 +20,15 @@ const path=require('node:path');
         if(!file.startsWith('v1/timetable/'))return route.abort();
         const action=file.split('/').pop(),body=route.request().postDataJSON();
         calls.push({action,body});
-        const saved=calls.find(call=>call.action==='save')?.body;
+        const saved=calls.filter(call=>call.action==='save').at(-1)?.body;
         const lesson={id:'1',kind:'Lesson',teacher:'t',section:'s',subject:'m',start:'09:00',end:'09:45',day:1,period:1,room:'Lab'};
         return route.fulfill({json:{ok:true,schools:[{id:'school',name:'Test'}],campuses:[{id:'main',name:'Campus'}],
           years:[{id:'year',name:'Test',start:'2027-04-01',end:'2028-03-31',current:true}],
           plan:saved?.plan??{days:[1,2],slots:[],cover:[],events:[],unavailable:[]},settings:saved?.settings,version:saved?1:0,
           history:[],issues:[],publishedVersion:null,refs:{sections:[{id:'s',course:'c',name:'Class A'}],subjects:[{id:'m',course:'c',name:'Math'}],
-          teachers:[{id:'t',name:'Teacher'}],assignments:[]},additions:[lesson],loads:[{teacher:'t',weekly:1,peak:1}],
+          teachers:[{id:'t',name:'Teacher'},{id:'sub',name:'Replacement'}],assignments:[]},additions:[lesson],loads:[{teacher:'t',weekly:1,peak:1}],
+          changes:[{slot:'1',date:'2027-04-05',previous:'t',teacher:'sub',reason:'Same subject',daily:2,weekly:10}],
+          limits:{daily:6,weekly:25},gaps:[],
           unplaced:[{section:'s',subject:'m',remaining:2,reason:'No free classroom'}]}});
       });
       try{
@@ -44,6 +46,15 @@ const path=require('node:path');
         await page.click('#savePlan');
         await page.waitForFunction(()=>document.getElementById('ttStatus').textContent.includes('Draft saved'));
         assert.equal(calls.find(x=>x.action==='save').body.plan.slots.length,1);
+        await page.goto('https://localhost/teacher_substitutions.html');
+        await page.click('#recommend button');
+        await page.waitForSelector('#coverPreview button');
+        assert.match(await page.textContent('#coverPreview'),/Same subject/);
+        await page.click('#coverPreview button');
+        assert.match(await page.textContent('#draftEntries'),/Replacement/);
+        await page.click('#savePlan');
+        await page.waitForFunction(()=>document.getElementById('ttStatus').textContent.includes('Draft saved'));
+        assert.deepEqual(calls.filter(x=>x.action==='save').at(-1).body.plan.cover,[{date:'2027-04-05',slot:'1',teacher:'sub'}]);
         assert.equal(calls.some(x=>x.action==='publish'),false);
         assert.deepEqual(errors,[]);
         console.log(width,'preview, invalidation, apply and draft passed');

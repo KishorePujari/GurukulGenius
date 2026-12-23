@@ -23,6 +23,8 @@
       input('Period','period','number','min="1" max="20" value="1"')+select('Section','section')+
       select('Subject','subject')+select('Teacher','teacher')+input('Room or lab','room','text','maxlength="80"')+
       input('Label','title','text','maxlength="80"'),'Add period'):
+    form('recommend','Find cover for approved leave and unavailable hours',range,'Find cover')+
+    '<div id="coverPreview" aria-live="polite"></div>'+
     form('cover','Assign a substitute',input('Date','date','date')+select('Lesson','slot')+select('Substitute','teacher'),'Assign cover')+
     '<details><summary>Record teacher unavailability</summary>'+
     form('unavailable','Unavailable hours',select('Teacher','teacher')+range+timeFields,'Add unavailable time')+'</details>';
@@ -77,6 +79,7 @@
         <dialog id="publishDialog" aria-labelledby="publishTitle">
           <h3 id="publishTitle">Publish campus schedule?</h3><p id="publishSummary"></p>
           <p>This replaces the published calendar, weekly periods and substitutions for this academic year.</p>
+          <p>Changed substitutions automatically notify affected teachers according to their preferences.</p>
           <label class="tick"><input type="checkbox" id="notifyPlan">Notify campus teachers and families</label>
           <form method="dialog" class="line"><button class="pill" value="cancel" autofocus>Cancel</button>
           <button class="pill primary" value="publish">Publish</button></form>
@@ -222,6 +225,50 @@
     fill(f.teacher,refs.teachers.filter(t=>t.id!==lessons.find(s=>s.id===f.slot.value)?.teacher),f.teacher.value);
     if (!lessons.length) f.slot.add(new Option('No lessons on this day',''));
   }
+  function renderCover(){
+    const preview=el('coverPreview'),form=el('recommend'),f=form.elements;
+    preview.replaceChildren();
+    const resetEnd=()=>{
+      const end=shift(f.from.value,6);
+      f.to.value=end>term.end?term.end:end;
+    };
+    resetEnd();
+    f.from.onchange=()=>{if(f.from.value)resetEnd();};
+    form.oninput=()=>preview.replaceChildren();
+    form.onsubmit=e=>{
+      e.preventDefault();
+      preview.replaceChildren();
+      run(async()=>{
+        const out=await api('recommend',{...context(),plan,version:data.version,from:f.from.value,to:f.to.value});
+        message('');
+        preview.append(node('h3',out.changes.length+' proposed | '+out.gaps.length+' unresolved'),
+          node('p','Limits: '+out.limits.daily+' periods daily, '+out.limits.weekly+' weekly. Existing cover is kept when available.'));
+        const slots=new Map(plan.slots.map(x=>[x.id,x]));
+        const title=x=>{
+          const s=slots.get(x.slot);
+          return x.date+' | '+s.start+' | P'+s.period+' | '+label('sections',s.section)+' / '+label('subjects',s.subject);
+        };
+        for(const x of out.gaps)preview.append(node('p',title(x)+': '+x.reason,'status error'));
+        for(const x of out.changes){
+          const row=node('div',undefined,'entry');
+          row.append(node('strong',title(x)),node('p',label('teachers',x.previous)+' to '+
+            label('teachers',x.teacher??slots.get(x.slot).teacher)),node('p',x.reason+' | After assignment: '+x.daily+' today, '+x.weekly+' this week'));
+          preview.append(row);
+        }
+        if(!out.changes.length)return;
+        const apply=node('button','Apply recommendations to draft','pill primary');
+        apply.onclick=()=>{
+          const updates=new Set(out.changes.map(x=>x.date+x.slot));
+          plan.cover=plan.cover.filter(x=>!updates.has(x.date+x.slot));
+          for(const {date,slot,teacher} of out.changes)if(teacher)plan.cover.push({date,slot,teacher});
+          changed();
+          el('conflicts').textContent=out.gaps.map(x=>title(x)+': '+x.reason).join(' ');
+          message('Applied locally. Teachers are notified only when changes are published.');
+        };
+        preview.append(apply);
+      });
+    };
+  }
   function lessonOptions() {
     const f=el('slots').elements;
     const lesson=f.kind.value==='Lesson';
@@ -327,6 +374,7 @@
     };
   }
   function changed() {
+    if(cover)el('coverPreview').replaceChildren();
     if(builder)el('proposal').replaceChildren();
     dirty=true;
     message('');
@@ -397,6 +445,7 @@
       const f=el('cover').elements;
       f.date.onchange=f.slot.onchange=coverOptions;
       fill(el('unavailable').elements.teacher,refs.teachers);
+      renderCover();
       coverOptions();
     }
     el('conflicts').textContent=data.issues.join(' ');
@@ -511,6 +560,8 @@
           item.day=Number(item.day);
           if (item.kind==='Lesson') item.period=Number(item.period);
         }
+        if(id==='cover'&&plan.cover.some(x=>x.date===item.date&&x.slot===item.slot))
+          return message('Remove the existing substitute for this lesson first.',true);
         plan[id].push(item);
         changed();
       };

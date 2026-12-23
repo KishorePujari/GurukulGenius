@@ -1,5 +1,6 @@
 import {setup} from '../src/services/year-setup.js';
 import {generate} from '../src/services/timetable-generator.js';
+import {recommendCover} from '../src/services/teacher-cover.js';
 import {emptySchedule} from '../src/services/schedule-rules.js';
 import {readPlan,savePlan} from '../src/services/timetable.js';
 import {availability,load,references} from '../src/repositories/timetable.js';
@@ -23,6 +24,8 @@ try{
   await c.query(sql);await c.query(sql);
   const migration=await readFile('sql/migrations/163_timetable_generation.sql','utf8');
   await c.query(migration);await c.query(migration);
+  const coverMigration=await readFile('sql/migrations/164_timetable_cover.sql','utf8');
+  await c.query(coverMigration);await c.query(coverMigration);
   const actor=(await c.query('SELECT account_id AS "accountId",id AS "profileId" FROM auth_profiles LIMIT 1')).rows[0];
   const requestId=randomUUID();
   const school=schoolSchema.parse({requestId,name:requestId,shortName:'Test',address:'Test',city:'Test',
@@ -91,6 +94,42 @@ try{
   assert.equal(saved.publishedVersion,null);
   assert.equal(await savePlan(c,manager,{...input,version:1},true),2);
   assert.ok(!('settings' in (await load(c,term)).published));
+  const substitute=(await c.query(`INSERT INTO staff(institution_id,primary_campus_id,first_name,full_name,staff_unique_id)
+    VALUES($1,$2,'Cover','Cover Teacher',gen_random_uuid()::text) RETURNING id`,[scope.institutionId,campusId])).rows[0].id;
+  await c.query("INSERT INTO staff_employment(staff_id,staff_category,employment_status) VALUES($1,'TEACHING','ACTIVE')",[substitute]);
+  const recipients:string[]=[];
+  for(const [i,teacher] of [staff,substitute].entries()){
+    const phone='999555228'+i;
+    await c.query('INSERT INTO staff_contacts(staff_id,mobile_primary) VALUES($1,$2)',[teacher,phone]);
+    const account=(await c.query("INSERT INTO auth_accounts(mobile,password_hash) VALUES($1,'test') RETURNING id",[phone])).rows[0].id;
+    const profile=(await c.query(`INSERT INTO auth_profiles(institution_id,campus_id,account_id,display_name,profile_type)
+      VALUES($1,$2,$3,'Teacher','STAFF') RETURNING id`,[scope.institutionId,campusId,account])).rows[0].id;
+    recipients.push(profile);
+    await c.query("INSERT INTO auth_profile_roles(profile_id,role_id,is_primary) SELECT $1,id,true FROM roles WHERE role_code='TEACHER'",[profile]);
+    await c.query(`INSERT INTO notification_device_tokens(institution_id,account_id,profile_id,platform,token)
+      VALUES($1,$2,$3,'ANDROID',$4)`,[scope.institutionId,account,profile,randomUUID()]);
+  }
+  const date='2027-04-05';
+  await c.query(`INSERT INTO staff_leave_requests(institution_id,staff_id,leave_type,from_date,to_date,total_days,reason,status,created_by,updated_by)
+    VALUES($1,$2,'CASUAL',$3,$3,1,'Test','APPROVED',$4,$4)`,[scope.institutionId,staff,date,actor.accountId]);
+  const previewCover=recommendCover(plan,row,await references(c,term),await availability(c,term),date,date,settings);
+  assert.equal(previewCover.changes[0].teacher,substitute);
+  plan.cover.push({date,slot:previewCover.changes[0].slot,teacher:substitute});
+  const queued=async()=> (await c.query(`SELECT channel FROM notification_delivery_queue WHERE institution_id=$1
+    AND payload_json->>'notificationCode'='TIMETABLE_COVER' ORDER BY channel`,[scope.institutionId])).rows.map(x=>x.channel);
+  await savePlan(c,manager,{...input,version:2},false);
+  assert.deepEqual(await queued(),[]);
+  await savePlan(c,manager,{...input,version:3},true);
+  assert.deepEqual(await queued(),['IN_APP','IN_APP','PUSH','PUSH']);
+  await savePlan(c,manager,{...input,version:4},true);
+  assert.equal((await queued()).length,4);
+  await c.query(`INSERT INTO user_notification_preferences(account_id,profile_id,notification_code,is_enabled)
+    SELECT account_id,id,'TIMETABLE_COVER',false FROM auth_profiles WHERE institution_id=$1 AND id=$2`,[scope.institutionId,recipients[0]]);
+  await c.query("UPDATE staff_leave_requests SET status='CANCELLED' WHERE institution_id=$1 AND staff_id=$2",[scope.institutionId,staff]);
+  await savePlan(c,manager,{...input,plan:{...plan,cover:[]},version:5},true);
+  assert.equal((await queued()).length,6);
+  assert.equal((await c.query('SELECT FROM communication_inbox WHERE institution_id=$1 AND profile_id=$2',[scope.institutionId,recipients[0]])).rowCount,1);
+  console.log('Leave, cover, draft silence, targeted notifications and repeat publication passed.');
   console.log('Year setup, scope, instalments, generation, versioning and independent publication passed.');
 }finally{await c.query('ROLLBACK');c.release();await db.end();}
 

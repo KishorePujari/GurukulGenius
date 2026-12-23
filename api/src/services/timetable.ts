@@ -3,7 +3,9 @@ import {generate,generatorSchema,validateTargets} from './timetable-generator.js
 import { db } from '../db.js';
 import { transaction,SetupConflict } from '../repositories/onboarding.js';
 import * as repo from '../repositories/timetable.js';
-import { sendCommunicationMessage } from './notifications-service.js';
+import { sendCommunicationMessage,resolvePreference } from './notifications-service.js';
+import {policy,enqueue} from '../repositories/transport-alerts.js';
+import {coverChanges,recommendCover} from './teacher-cover.js';
 import { resolveTenantAccessFromToken,resolveFeatureFlag,type TenantAccessProfile } from './tenant-access-service.js';
 import { scheduleSchema,checkPlan,publicationIssues,absent,effective,emptySchedule,plusDays,working,type Schedule } from './schedule-rules.js';
 
@@ -32,6 +34,22 @@ export function validateRefs(plan:Schedule,refs:Awaited<ReturnType<typeof repo.r
   }
 }
 
+async function alertCover(client:Parameters<typeof repo.load>[0],s:repo.Scope,teachers:string[]){
+  const code='TIMETABLE_COVER',role='TEACHER';
+  if(!teachers.length)return;
+  const rules=await policy(client,s,code,role);
+  if(!rules)return;
+  const profiles=(await repo.coverAudience(client,s,teachers)).filter(p=>{
+    const prefs=new Map<string,boolean>();
+    if(p.preference!==null)prefs.set(code,p.preference);
+    return resolvePreference(rules.catalog,{roleCode:role,institutionId:s.institutionId},
+      rules.defaults,rules.policies,rules.flags,prefs).enabled;
+  });
+  if(profiles.length)await enqueue(client,s,profiles.map(p=>p.id),'Teaching cover updated',
+    'A substitution affecting your schedule has changed. Check My Timetable.',
+    {role,code,sender:'Timetable',deepLink:'timetable.html',priority:'HIGH'});
+}
+
 export async function savePlan(client:Parameters<typeof repo.load>[0],actor:TenantAccessProfile,input:Write,publish:boolean) {
   const row=await repo.load(client,input,true);
   if (row.version!==input.version) throw new SetupConflict('Someone else changed this schedule. Refresh before editing.');
@@ -46,6 +64,7 @@ export async function savePlan(client:Parameters<typeof repo.load>[0],actor:Tena
     if (issues.length) throw new SetupConflict(issues.join(' '));
   }
   await repo.persist(client,input,actor,plan,publish,row.version+1,input.settings);
+  if(publish)await alertCover(client,input,coverChanges(row.published,plan));
   return row.version+1;
 }
 
@@ -100,7 +119,7 @@ export async function syncCalendar(s:repo.Scope,since:number,client:Parameters<t
 }
 
 export async function timetable(token:string,action:string,body:unknown) {
-  const mutation=['save','publish','generate'].includes(action);
+  const mutation=['save','publish','generate','recommend'].includes(action);
   const base=action==='schools'?z.object({manage:z.boolean()}).parse(body):common.parse(body);
   const target='institutionId' in base?String(base.institutionId):undefined;
   const campusId=['schools','options','wards'].includes(action)?undefined:scope.parse(body).campusId;
@@ -126,6 +145,15 @@ export async function timetable(token:string,action:string,body:unknown) {
   if (action==='calendar') {
     const {since}=scope.extend({manage:z.literal(false),since:z.number().int().min(0).max(2147483647).default(0)}).strict().parse(body);
     return syncCalendar(s,since);
+  }
+  if(action==='recommend'){
+    const input=write.extend({manage:z.literal(true),from:z.string().date(),to:z.string().date()}).parse(body);
+    const row=await repo.load(db,s);
+    if(row.version!==input.version)throw new SetupConflict('Schedule changed. Refresh before recommending cover.');
+    checkPlan(input.plan,row);
+    const refs=await repo.references(db,s);
+    validateRefs(input.plan,refs);
+    return recommendCover(input.plan,row,refs,await repo.availability(db,s),input.from,input.to,row.settings??undefined);
   }
   if(action==='generate'){
     const input=write.extend({manage:z.literal(true),settings:generatorSchema}).parse(body);
