@@ -1,5 +1,8 @@
 # Notification Architecture
 
+Phase 68 background recovery is a silent transport hint, never an inbox
+message. See architecture/offline_sync_strategy.md for outbox and scope.
+
 The Gurukul Genius platform includes a unified notification and communication system.
 
 This system must support:

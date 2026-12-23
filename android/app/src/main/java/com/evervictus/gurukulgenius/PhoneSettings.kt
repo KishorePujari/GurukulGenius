@@ -23,7 +23,8 @@ internal class PhoneSettings(private val host: AppCompatActivity, private val as
   private val banner = host.findViewById<View>(R.id.deviceReminder)
   private val prefs = host.getSharedPreferences("phone-guidance",0)
   private val brands = setOf(Build.BRAND.lowercase(),Build.MANUFACTURER.lowercase())
-  private val xiaomi = brands.any { it in setOf("xiaomi","redmi","poco") }
+  private val maker = DeviceCheck.maker(brands)
+  private val xiaomi = maker == "xiaomi"
   private val appUri = Uri.parse("package:" + host.packageName)
   private var dialog: AlertDialog? = null
   private var dismissed = false
@@ -50,8 +51,7 @@ internal class PhoneSettings(private val host: AppCompatActivity, private val as
   fun compatibility(): JSONObject = JSONObject().put("platform","android")
     .put("appId",BuildConfig.APPLICATION_ID)
     .put("os",Build.VERSION.SDK_INT).put("build",BuildConfig.VERSION_CODE)
-    .put("maker",if(xiaomi) "xiaomi" else
-      listOf("samsung","oppo","vivo","huawei","google").firstOrNull { it in brands } ?: "other")
+    .put("maker",maker)
 
   fun health(): JSONObject {
     val alerts = NotificationManagerCompat.from(host).areNotificationsEnabled()
@@ -63,7 +63,11 @@ internal class PhoneSettings(private val host: AppCompatActivity, private val as
           .filter { it.importance == NotificationManager.IMPORTANCE_NONE }.map { it.name.toString() }
       }
     } else emptyList()
-    val restricted = Build.VERSION.SDK_INT >= 28 && host.getSystemService(ActivityManager::class.java).isBackgroundRestricted
+    val standby = Build.VERSION.SDK_INT >= 28 && runCatching {
+      host.getSystemService(android.app.usage.UsageStatsManager::class.java).appStandbyBucket >=
+        android.app.usage.UsageStatsManager.STANDBY_BUCKET_RARE
+    }.getOrDefault(false)
+    val restricted = standby || Build.VERSION.SDK_INT >= 28 && host.getSystemService(ActivityManager::class.java).isBackgroundRestricted
     val saver = host.getSystemService(ConnectivityManager::class.java).restrictBackgroundStatus ==
       ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED
     return compatibility()
@@ -73,7 +77,7 @@ internal class PhoneSettings(private val host: AppCompatActivity, private val as
         androidx.biometric.BiometricManager.BIOMETRIC_ERROR_NO_HARDWARE)
       .put("alerts",if (!alerts) "off" else if (muted.isNotEmpty()) "partial" else "on")
       .put("background",if (Build.VERSION.SDK_INT < 28) "unknown" else if (restricted) "restricted" else "available")
-      .put("dataSaver",saver).put("autostartGuide",xiaomi)
+      .put("standbyLimited",standby).put("dataSaver",saver).put("autostartGuide",xiaomi)
       .put("lowPower",host.getSystemService(PowerManager::class.java).isPowerSaveMode)
   }
 
@@ -134,7 +138,7 @@ internal class PhoneSettings(private val host: AppCompatActivity, private val as
         if (issue == PhoneIssue.DELAY) add(host.getString(R.string.waiting_why))
         add(host.getString(R.string.battery_why))
         if ("samsung" in brands) add(host.getString(R.string.samsung_hint))
-        if (brands.any { it in setOf("huawei","honor","oppo","realme","vivo","oneplus") })
+        if (maker in setOf("huawei","oppo","vivo"))
           add(host.getString(R.string.launch_hint))
       }.joinToString("\n\n")
     }

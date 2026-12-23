@@ -1,5 +1,21 @@
 # Offline Sync Strategy
 
+## Phase 68: mobile recovery
+Migration 174 adds an institution-scoped recovery outbox. The regional
+notifications worker checks recent resolved API heartbeat/database outages
+from monitoring. Only active mobile registrations declaring syncRecovery=1
+via the authenticated device-token API qualify. Deduplicate across workers,
+exclude demo/suspended tenants, recheck ownership before dispatch, rate-limit
+per registration, retry transient failures and expire stale signals.
+Send normal-priority data-only Firebase messages with a single versioned
+constant. No URLs, tenant keys, credentials, student data or draft IDs.
+Signals are hints, not authorization. Each device checks local pending work,
+coalesces repeated hints and uses the existing authenticated upload path.
+Keep scheduled recovery if push is disabled, throttled or lost. Android
+reports standby limits and maker guidance in Device Health. Do not alter
+phone settings. Verify isolation, cooldown, boot recovery and duplicate
+signals. Test an interrupted device tunnel separately from a regional outage.
+
 ## Phase 48: online bandwidth
 
 Authenticated GET list refreshes may send X-GG-Rows: v1 followed by

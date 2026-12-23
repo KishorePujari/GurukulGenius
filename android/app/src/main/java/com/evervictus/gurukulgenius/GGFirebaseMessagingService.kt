@@ -12,6 +12,12 @@ class GGFirebaseMessagingService : FirebaseMessagingService() {
   override fun onMessageReceived(message: RemoteMessage) {
     super.onMessageReceived(message)
     val data = message.data
+    if ("gg_sync" in data) {
+      if (data["gg_sync"] == "recover-v1") OfflineJob.signal(applicationContext)
+      return
+    }
+    // A visible school update is also evidence that connectivity may have returned.
+    OfflineJob.signal(applicationContext)
     val title = message.notification?.title
       ?: data["title"]
       ?: "Gurukul Genius"
@@ -42,5 +48,9 @@ class GGFirebaseMessagingService : FirebaseMessagingService() {
       notificationCode = notificationCode,
       notificationType = notificationType
     )
+  }
+
+  override fun onDeletedMessages() {
+    OfflineJob.signal(applicationContext)
   }
 }

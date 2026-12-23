@@ -153,6 +153,12 @@ final class PushDelegate: NSObject, UIApplicationDelegate, ObservableObject,
     private var pendingPage: String?
     private var pendingThread: String?
 
+    func application(_ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable: Any],
+                     fetchCompletionHandler done: @escaping (UIBackgroundFetchResult) -> Void) {
+        guard userInfo["gg_sync"] as? String == "recover-v1" else { done(.noData); return }
+        store.recover(done)
+    }
+
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         OfflineJobs.shared.start(Self.webRoot)
@@ -447,7 +453,7 @@ final class PushDelegate: NSObject, UIApplicationDelegate, ObservableObject,
             if (location.origin !== new URL(origin).origin ||
                 new URL(window.GG_CONFIG.API_ROOT).origin !== location.origin) return false;
             if (token) {
-              window.GGNative = {getPushToken: () => token, platform:'IOS'};
+              window.GGNative = {getPushToken: () => token, platform:'IOS', supportsSyncRecovery: () => true};
               window.dispatchEvent(new Event('gg:nativeContext'));
             }
             if (thread && window.GGShell) {

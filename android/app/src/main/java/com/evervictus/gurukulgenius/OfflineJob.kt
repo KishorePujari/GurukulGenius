@@ -84,6 +84,23 @@ class OfflineJob : JobService() {
     private val reconnects = ScheduledThreadPoolExecutor(1).apply { removeOnCancelPolicy = true }
     private val timers = mutableMapOf<String,ScheduledFuture<*>>()
     private var watching = false
+    private var lastSignal = -1L
+
+    @Synchronized internal fun signal(app: Context) {
+      val now = android.os.SystemClock.elapsedRealtime()
+      if (!UploadPolicy.acceptSignal(lastSignal,now)) return
+      for ((slot,kind) in kinds.withIndex()) runCatching {
+        if (!pending(app,kind)) return@runCatching
+        // Keep the delayed fallback intact. The worker rechecks the encrypted
+        // slot under the same lock as reconnect, timer and foreground uploads.
+        if (SyncWorker.enqueue(app,slot,false,{ synchronized(this) {
+            if (pending(app,kind)) schedule(app,kind)
+          } },signal=true)) {
+          lastSignal = now
+          trace("$kind recovery signal queued")
+        }
+      }.onFailure { trace("$kind recovery deferred: " + it.javaClass.simpleName) }
+    }
 
     internal fun trace(event: String) {
       if (BuildConfig.DEBUG) android.util.Log.i("GGSync",event)

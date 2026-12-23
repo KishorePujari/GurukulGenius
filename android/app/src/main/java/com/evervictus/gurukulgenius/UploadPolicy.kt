@@ -1,6 +1,7 @@
 package com.evervictus.gurukulgenius
 
 internal object UploadPolicy {
+  fun acceptSignal(last: Long, now: Long) = last < 0 || now < last || now - last >= 300000L
   const val HOUR = 3600000L
   const val DRAFT_TTL = 7 * 24 * HOUR
   const val WARNING = 24 * HOUR

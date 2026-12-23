@@ -2593,7 +2593,8 @@
     if (!token || !pushToken || !profileInstitutionId) return;
 
     const platform=window.GGNative?.platform==='IOS'?'IOS':'ANDROID';
-    const dedupeKey = [window.GGSession?'native':token, pushToken, platform, activeProfile.profileId, profileCampusId || '-', profileInstitutionId].join('|');
+    const syncRecovery=window.GGNative?.supportsSyncRecovery?.()===true?1:0;
+    const dedupeKey = [window.GGSession?'native':token, pushToken, platform, activeProfile.profileId, profileCampusId || '-', profileInstitutionId,syncRecovery].join('|');
     if (String(localStorage.getItem('gg_push_registration_key') || '') === dedupeKey) return;
 
     pushRegistrationState.inFlight = true;
@@ -2605,6 +2606,7 @@
         appVersion: platform.toLowerCase()+'-webview',
         deviceMetaJson: {
           source: platform.toLowerCase()+'_native_bridge',
+          syncRecovery,
           campusId: profileCampusId || null
         }
       });

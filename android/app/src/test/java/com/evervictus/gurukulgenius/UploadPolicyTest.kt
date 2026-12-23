@@ -5,6 +5,11 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class UploadPolicyTest {
+  @Test fun coalescesRecoveryHints() {
+    assertEquals(true,UploadPolicy.acceptSignal(-1,0))
+    assertEquals(false,UploadPolicy.acceptSignal(100,300099))
+    assertEquals(true,UploadPolicy.acceptSignal(100,300100))
+  }
   @Test fun sevenDaysOnlyForPrivateSaves() {
     for (kind in listOf("homework","message")) {
       assertEquals(604800000L,UploadPolicy.retention(kind,"save"))

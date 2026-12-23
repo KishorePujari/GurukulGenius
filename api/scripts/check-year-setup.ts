@@ -1,4 +1,6 @@
 import {setup} from '../src/services/year-setup.js';
+import {claimRecovery,queueRecovery,settleRecovery} from '../src/repositories/sync-recovery.js';
+import {recoveryMessage} from '../src/services/sync-recovery.js';
 import {meetings} from '../src/services/parent-meetings.js';
 import {claim as claimMeeting} from '../src/repositories/meeting-jobs.js';
 import {deliverMeeting,timeline} from '../src/services/meeting-reminders.js';
@@ -52,6 +54,8 @@ try{
   await c.query(ptmSql);await c.query(ptmSql);
   const clockSql=await readFile('sql/migrations/173_meeting_automation.sql','utf8');
   await c.query(clockSql);await c.query(clockSql);
+  const signals=await readFile('sql/migrations/174_sync_recovery.sql','utf8');
+  await c.query(signals);await c.query(signals);
   const actor=(await c.query('SELECT account_id AS "accountId",id AS "profileId" FROM auth_profiles LIMIT 1')).rows[0];
   const requestId=randomUUID();
   const school=schoolSchema.parse({requestId,name:requestId,shortName:'Test',address:'Test',city:'Test',
@@ -485,6 +489,32 @@ try{
   assert.equal((await runClock()).id,repl);
   assert.equal(await claimMeeting(c,jobScope),undefined);
   console.log('Reminders, missed confirmation, retry, restricted replacement and deadline milestones passed.');
+  const tenant=scope.institutionId;
+  await c.query(`UPDATE notification_device_tokens SET device_meta_json='{"syncRecovery":1}'
+    WHERE institution_id=$1 AND profile_id=$2`,[tenant,recipients[0]]);
+  const signalAt=new Date();
+  assert.equal(await queueRecovery('OTHER',signalAt,c,tenant),0);
+  assert.equal(await queueRecovery('LOCAL',signalAt,c,tenant),1);
+  assert.equal(await queueRecovery('LOCAL',signalAt,c,tenant),0);
+  const dueNow=()=>c.query('UPDATE sync_recovery_outbox SET due=now() WHERE institution_id=$1',[tenant]);
+  await dueNow();
+  assert.deepEqual(await claimRecovery('LOCAL',c,randomUUID()),[]);
+  const batch=await claimRecovery('LOCAL',c,tenant);
+  assert.equal(batch.length,1);
+  assert.deepEqual(await claimRecovery('LOCAL',c,tenant),[]);
+  const payload=recoveryMessage(batch.map(b=>b.token));
+  assert.deepEqual(payload.data,{gg_sync:'recover-v1'});
+  assert.equal(payload.notification,undefined);
+  assert.equal(payload.apns?.payload.aps.contentAvailable,true);
+  assert.equal(payload.android?.priority,'normal');
+  await settleRecovery(batch,[false],c);
+  await dueNow();
+  const retryBatch=await claimRecovery('LOCAL',c,tenant);
+  assert.equal(retryBatch[0].attempts,2);
+  await settleRecovery(retryBatch,[true],c);
+  await dueNow();
+  assert.deepEqual(await claimRecovery('LOCAL',c,tenant),[]);
+  console.log('Silent recovery routing, legacy exclusion, deduplication, retry and settlement passed.');
   console.log('Private intervention invitations, booking, agreement and ordinary calendar passed.');
   console.log('Engagement, teacher follow-up, muted alerts, parent isolation and late practice passed.');
   }

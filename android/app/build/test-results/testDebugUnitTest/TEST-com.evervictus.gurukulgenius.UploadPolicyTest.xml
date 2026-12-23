@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="com.evervictus.gurukulgenius.UploadPolicyTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-12-23T10:54:57" hostname="kp020987-mac" time="0.003">
+<testsuite name="com.evervictus.gurukulgenius.UploadPolicyTest" tests="6" skipped="0" failures="0" errors="0" timestamp="2026-12-23T11:31:12" hostname="kp020987-mac" time="0.002">
   <properties/>
-  <testcase name="onlyExplicitRepliesStopRetries" classname="com.evervictus.gurukulgenius.UploadPolicyTest" time="0.001"/>
+  <testcase name="coalescesRecoveryHints" classname="com.evervictus.gurukulgenius.UploadPolicyTest" time="0.0"/>
+  <testcase name="onlyExplicitRepliesStopRetries" classname="com.evervictus.gurukulgenius.UploadPolicyTest" time="0.0"/>
   <testcase name="processTimerStopsAfterShortBurst" classname="com.evervictus.gurukulgenius.UploadPolicyTest" time="0.001"/>
   <testcase name="sevenDaysOnlyForPrivateSaves" classname="com.evervictus.gurukulgenius.UploadPolicyTest" time="0.0"/>
   <testcase name="authenticationIsNotPermissionDenial" classname="com.evervictus.gurukulgenius.UploadPolicyTest" time="0.0"/>

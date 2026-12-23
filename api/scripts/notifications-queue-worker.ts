@@ -4,6 +4,7 @@ import {processReports} from '../src/services/executive-reporting.js';
 import {processGovernance} from '../src/services/governance-reminders.js';
 import {processSupport} from '../src/services/support-reminders.js';
 import {processMeetings} from '../src/services/meeting-reminders.js';
+import {processRecovery} from '../src/services/sync-recovery.js';
 import {listen} from '../src/repositories/notification-events.js';
 import { processNotificationQueue } from '../src/services/notification-center-service.js';
 import { processCommunicationDeliveryQueue } from '../src/services/notifications-service.js';
@@ -12,6 +13,17 @@ const intervalMs = Math.max(5000, Number(process.env.NOTIF_WORKER_INTERVAL_MS ||
 const limit = Math.max(1, Math.min(500, Number(process.env.NOTIF_WORKER_BATCH_LIMIT || 200)));
 
 let stopped = false;
+let recovering=false;
+async function recovery(){
+  if(stopped||recovering)return;
+  recovering=true;
+  try{
+    for(let i=0;i<10&&!stopped;i++){
+      if(await tracked('sync_recovery',processRecovery)<100)break;
+    }
+  }catch{console.error('sync_recovery_worker_failed');}
+  finally{recovering=false;}
+}
 let checkingSupport=false;
 async function support(){
   if(stopped||checkingSupport)return;
@@ -107,3 +119,5 @@ void reminders();
 setInterval(reminders,60000);
 void support();
 setInterval(support,60000);
+void recovery();
+setInterval(recovery,30000);

@@ -589,6 +589,9 @@ class MainActivity : AppCompatActivity() {
     fun supportsOfflineJobs(): Boolean = true
 
     @JavascriptInterface
+    fun supportsSyncRecovery(): Boolean = true
+
+    @JavascriptInterface
     fun ping(value: String): String = "android:$value"
 
     @JavascriptInterface

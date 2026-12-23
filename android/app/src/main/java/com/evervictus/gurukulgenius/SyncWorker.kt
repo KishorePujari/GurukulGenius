@@ -50,13 +50,16 @@ class SyncWorker(app: Context, params: WorkerParameters) : CoroutineWorker(app,p
       return UploadPolicy.backgroundDelay(attempt,low,kotlin.random.Random.nextInt(61))
     }
 
-    fun enqueue(app: Context, slot: Int, replace: Boolean, failure: () -> Unit): Boolean = runCatching {
+    fun enqueue(app: Context, slot: Int, replace: Boolean, failure: () -> Unit): Boolean =
+      enqueue(app,slot,replace,failure,false)
+
+    fun enqueue(app: Context, slot: Int, replace: Boolean, failure: () -> Unit, signal: Boolean): Boolean = runCatching {
       val manager = WorkManager.getInstance(app)
       if (replace) cancelRetries(manager,slot)
       val request = OneTimeWorkRequestBuilder<SyncWorker>()
         .setInputData(workDataOf("slot" to slot))
         .setConstraints(connected)
-        .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+        .apply { if (!signal) setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST) }
         .setBackoffCriteria(BackoffPolicy.LINEAR,30,TimeUnit.SECONDS)
         .build()
       val policy = if (replace) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP

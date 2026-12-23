@@ -20,6 +20,10 @@ final class OfflineJobs: NSObject, WKScriptMessageHandlerWithReply {
     private var registered = false
     private var active: [String: URLSessionDataTask] = [:]
     private var running: BGTask?
+    private var signal: ((UIBackgroundFetchResult) -> Void)?
+    private var lastSignal = Date.distantPast
+    private var processing: Bool { running != nil || signal != nil }
+    private var changed = false
     private var runID = UUID()
     private var refreshed = false
     private(set) var renewing = false
@@ -98,7 +102,7 @@ final class OfflineJobs: NSObject, WKScriptMessageHandlerWithReply {
         try save("calendar",nil)
         runID = UUID()
         active.values.forEach { $0.cancel() }
-        if running != nil { complete(false) }
+        if processing { complete(false) }
         for kind in kinds {
             guard kind != "attendance", var job = try read(kind),
                   var body = job["body"] as? Record, body["action"] as? String == "save" else {
@@ -200,7 +204,33 @@ final class OfflineJobs: NSObject, WKScriptMessageHandlerWithReply {
 
     private var now: Double { Date().timeIntervalSince1970 * 1000 }
 
+    func recover(_ done: @escaping (UIBackgroundFetchResult) -> Void) {
+        guard !processing, gateway != nil, Date().timeIntervalSince(lastSignal) >= 300 else {
+            done(.noData); return
+        }
+        do {
+            guard try kinds.contains(where: { try (read($0)?["body"] as? Record)?["token"] != nil }) else {
+                done(.noData); return
+            }
+        } catch { done(.failed); return }
+        lastSignal = Date()
+        signal = done
+        refreshed = false
+        changed = false
+        runID = UUID()
+        let attempt = runID
+        try? schedule(delay: 300)
+        DispatchQueue.main.asyncAfter(deadline: .now()+22) { [weak self] in
+            guard let self, self.runID == attempt, self.signal != nil else { return }
+            self.active.values.forEach { $0.cancel() }
+            self.complete(false)
+        }
+        next()
+    }
+
     private func run(_ task: BGTask) {
+        guard !processing else { task.setTaskCompleted(success: false); return }
+        changed = false
         refreshed = false
         runID = UUID()
         running = task
@@ -217,7 +247,7 @@ final class OfflineJobs: NSObject, WKScriptMessageHandlerWithReply {
     }
 
     private func next() {
-        guard let root = gateway, running != nil else { return }
+        guard let root = gateway, processing else { return }
         do {
             for kind in kinds where active[kind] == nil {
                 guard let record = try read(kind), let body = record["body"] as? Record, body["token"] is String,
@@ -240,7 +270,7 @@ final class OfflineJobs: NSObject, WKScriptMessageHandlerWithReply {
                     let ok = result?["ok"] as? Bool == true
                     let transient = error != nil || code == 0 || code >= 500 || code == 408 || code == 429 || code == 401
                     Task { @MainActor in
-                        guard let self, self.running != nil, self.runID == attempt else { return }
+                        guard let self, self.processing, self.runID == attempt else { return }
                         guard let current = try? self.read(kind), current["id"] as? String == id,
                               let currentBody = current["body"] as? Record,
                               currentBody["token"] as? String == body["token"] as? String else {
@@ -256,7 +286,10 @@ final class OfflineJobs: NSObject, WKScriptMessageHandlerWithReply {
                             }
                         } else if !transient && (ok || result?["ok"] as? Bool == false) {
                             let status = code == 409 ? "conflict" : ((200...299).contains(code) && ok ? "ok" : "blocked")
-                            try? self.save(kind, ["id":id,"status":status,"expires":expires])
+                            do {
+                                try self.save(kind, ["id":id,"status":status,"expires":expires])
+                                self.changed = true
+                            } catch { self.complete(false); return }
                         }
                         self.next()
                     }
@@ -284,7 +317,7 @@ final class OfflineJobs: NSObject, WKScriptMessageHandlerWithReply {
         request.setValue("application/json",forHTTPHeaderField:"Content-Type")
         request.httpBody = try JSONSerialization.data(withJSONObject:["refreshToken":credential])
         let (data,response) = try await session.data(for:request)
-        guard runID == attempt, running != nil, (response as? HTTPURLResponse)?.statusCode == 200,
+        guard runID == attempt, processing, (response as? HTTPURLResponse)?.statusCode == 200,
               let out = try JSONSerialization.jsonObject(with:data) as? Record,
               out["ok"] as? Bool == true, out["requiresPasswordChange"] as? Bool == false,
               let profile = out["activeProfile"] as? Record,
@@ -310,10 +343,14 @@ final class OfflineJobs: NSObject, WKScriptMessageHandlerWithReply {
     }
 
     private func complete(_ success: Bool) {
+        runID = UUID()
+        let done = signal
+        signal = nil
         active.removeAll()
         let task = running
         running = nil
         try? schedule(delay: 300)
         task?.setTaskCompleted(success: success)
+        done?(success ? (changed ? .newData : .noData) : .failed)
     }
 }

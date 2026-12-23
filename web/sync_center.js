@@ -59,10 +59,18 @@
     check('Notifications',alertLabels[state.alerts]||'Unknown',state.alerts==='on'?null:
       'Allow alerts for school updates and reminders before unsynced drafts expire.',state.alerts==='on'?null:'alerts');
     const available=state.background==='available';
+    const guidance={
+      xiaomi:'Check Battery saver > No restrictions and Background autostart.',
+      samsung:'Check Battery > Background usage limits and remove the app from Sleeping apps.',
+      oppo:'Check App battery management and allow background activity and auto-launch.',
+      huawei:'Check App launch and allow automatic launch and background activity.',
+      vivo:'Check Autostart and background power consumption settings.'
+    };
     check(ios?'Background App Refresh':'Background activity',
       ({available:ios?'On':'No reported limit',restricted:'Restricted',off:'Off'})[state.background]||'Check manually',
       available?null:ios?'Check Settings > General > Background App Refresh. If locked, ask your device administrator.':
-      'Allow background activity so work can upload while the app is closed.',available?null:'background');
+      (state.standbyLimited?'Android standby may delay uploads even on Wi-Fi. ':'')+
+      (guidance[state.maker]||'Allow background activity so work can upload while the app is closed.'),available?null:'background');
     check(ios?'Low Power Mode':'Battery Saver',state.lowPower?'On':'Off',
       state.lowPower?'Power saving may delay uploads. Charge your phone or retry here while the app is open.':null);
     if (!ios) check('Background data',state.dataSaver?'Limited':'No reported limit',

@@ -3,6 +3,13 @@ package com.evervictus.gurukulgenius
 internal enum class PhoneIssue { BATTERY, DATA, DELAY, AUTOSTART, ALERTS, CHANNELS }
 
 internal object DeviceCheck {
+  fun maker(brands: Set<String>) = when {
+    brands.any { it in setOf("xiaomi","redmi","poco") } -> "xiaomi"
+    brands.any { it in setOf("oppo","oneplus","realme") } -> "oppo"
+    brands.any { it in setOf("huawei","honor") } -> "huawei"
+    brands.any { it in setOf("vivo","iqoo") } -> "vivo"
+    else -> listOf("google","samsung").firstOrNull { it in brands } ?: "other"
+  }
   fun requestInApp(sdk: Int, granted: Boolean, asked: Boolean, rationale: Boolean) =
     sdk >= 33 && !granted && (!asked || rationale)
 
