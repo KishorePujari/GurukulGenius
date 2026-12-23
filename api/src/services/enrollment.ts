@@ -2,6 +2,7 @@ import {z} from 'zod';
 import {env} from '../config.js';
 import {SetupConflict,transaction} from '../repositories/onboarding.js';
 import * as repo from '../repositories/enrollment.js';
+import {yearActions,yearTransition} from './year-transition.js';
 import * as school from '../repositories/timetable.js';
 import type {Client,Row} from '../repositories/people-import.js';
 import {processRows} from './people-import.js';
@@ -12,7 +13,7 @@ import {resolveTenantAccessFromToken,resolveFeatureFlag,type TenantAccessProfile
 const uuid=z.string().uuid(),name=z.string().trim().min(1).max(80).regex(/\p{L}/u);
 const base=z.object({mode:z.enum(['admissions','lifecycle'])});
 const scope=base.extend({institutionId:uuid,campusId:uuid});
-export const actions=z.enum(['wards','schools','options','list','capacity','enquire','apply','details','schedule','score','exempt','reject','reserve','verify','approve','cancel','history','move','exit','issue']);
+export const actions=z.enum(['wards','schools','options','list','capacity','enquire','apply','details','schedule','score','exempt','reject','reserve','verify','approve','cancel','history','move','exit','issue',...yearActions]);
 const stages=z.enum(['Enquiry','Applied','Scheduled','Qualified','Unsuccessful','Waiting','Reserved','Verified','Admitted','Rejected','Cancelled']);
 const application=z.object({
   dob:z.string().date().refine(v=>v>='1900-01-01'&&Date.parse(v)<Date.now(),'Enter a valid birth date.'),
@@ -41,7 +42,7 @@ export function rights(a:Actor,mode:Scope['mode'],action:Action) {
   const promote=has('students.promote'),issue=has('certificates.manage');
   if (life?(parent(a)||!(promote||issue)):!(manage||approve||has('admissions.view'))) deny();
   if (!['schools','options','list'].includes(action)) {
-    if (life!==['history','move','exit','issue'].includes(action)) deny();
+    if (life!==['history','move','exit','issue',...yearActions].includes(action)) deny();
     if (life?(action==='issue'?!issue:action!=='history'&&!promote):
       ['approve','reject','exempt'].includes(action)?!approve:
       action==='details'?!(manage||approve||parent(a)):!(manage||(parent(a)&&['enquire','apply'].includes(action)))) deny();
@@ -72,6 +73,7 @@ const find=(rows:repo.Section[],id:string)=>rows.find(x=>x.id===id)??fail('Choos
 export async function execute(c:Client,a:Actor,s:Scope,action:Action,body:unknown) {
   const access=rights(a,s.mode,action);
   const life=s.mode==='lifecycle';
+  if(yearActions.some(op=>op===action))return yearTransition(c,a,s,action,body);
   if (action==='list') {
     const {search,page}=z.object({search:z.string().trim().max(80).default(''),page:z.number().int().min(1).max(100000).default(1)}).parse(body);
     const stage=life?undefined:z.object({stage:stages.optional()}).parse(body).stage;

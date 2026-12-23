@@ -1,4 +1,10 @@
 .registry .records {display:grid;gap:.85rem}
+#yearRoster {display:grid;gap:.6rem;margin-block:1rem}
+#yearRoster label {flex:1 1 9rem;min-width:0}
+#yearRoster :is(input,select) {width:100%;min-width:0;max-width:100%}
+#yearClearance[hidden] {display:none}
+#enrollDialog:has(#yearRoster) {width:min(96vw,72rem);max-width:96vw}
+#regFields .history {overflow-wrap:anywhere}
 #fin [hidden] {display:none!important}
 #finContent {display:grid;gap:1rem;min-width:0}
 #fin .fields,#finRows,#finStatus {margin-block:.85rem}

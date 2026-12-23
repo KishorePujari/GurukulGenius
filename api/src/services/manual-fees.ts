@@ -86,7 +86,8 @@ export async function feeAction(c:Client,a:Actor,s:school.Scope,action:Action,bo
       const directory=await merchantDirectory(c,s.institutionId);
       for(const item of items) item.mode=item.checkoutMode||destination(rules,directory,item.components)?.mode;
     }
-    return {access,credit:student?await ledger.credit(c,s,student):undefined,summary:student?await summary(c,s,student):undefined,
+    return {access,priorDues:await repo.priorDues(c,s,student),
+      credit:student?await ledger.credit(c,s,student):undefined,summary:student?await summary(c,s,student):undefined,
       items:items.slice(0,25),more:items.length>25,plans:access.manage?await repo.plans(c,s):[]};
   }
   if (action==='students') return {students:await repo.students(c,s,q)};

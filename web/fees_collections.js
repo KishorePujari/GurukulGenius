@@ -533,6 +533,13 @@
     if(data.access.pay) tools.insertAdjacentHTML('beforeend',button('family','Family payment'));
     if(data.access.advance||data.access.family) tools.insertAdjacentHTML('beforeend',button('credit','Student credit'));
     if (data.access.report) tools.insertAdjacentHTML('beforeend',button('reports','Reports'));
+    for(const due of data.priorDues||[]){
+      const link=document.createElement('button');
+      link.type='button';link.className='pill';
+      link.textContent=(data.access.family?'Prior dues':'Campus prior dues')+' / '+due.name+' / '+money(due.amount)+' / Open year';
+      link.onclick=()=>{year.value=due.id;q=$('feeSearch').value='';year.onchange();};
+      tools.append(link);
+    }
     if (data.summary) {
       const s=data.summary;
       $('feeSummary').innerHTML=[['Net fees',money(s.total)],['Paid',money(s.paid)],['Outstanding',money(s.outstanding)],['Available credit',money(data.credit||0)],

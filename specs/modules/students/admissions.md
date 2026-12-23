@@ -1,4 +1,22 @@
 # Admissions and lifecycle
+
+## Phase 55: academic year transition
+
+Student Lifecycle > Academic year transition. Under STUDENT_MANAGEMENT
+and students.promote use enrollment POST roster, previewYear, commitYear,
+yearHistory. Use an existing active source section and later active target
+year within the same school and campus. Set up offerings in Academics first.
+Graduation needs no destination. The current-year switch is a separate
+institution-wide operation. No automatic grade decisions or new invoices.
+
+Preview at most 200 decisions. Validate current placements, roll uniqueness,
+section reservations, offering caps and graduation clearance. Persist only
+valid batches (161), bound to actor and scope. Recheck under enrollment
+lock within 30 minutes. Commit atomically; repeated confirmation returns
+the same result. Preserve prior enrollments, student event snapshots and
+batch references. Graduation records Alumni, not public alumni registration.
+Fees retain original invoice IDs and campus credit ledger. Show live prior
+dues in Fees under fee permissions, never disclose amounts in lifecycle.
 POST /v1/enrollment/:action with Bearer session. schools, options, list and history
 resolve institution, campus and section options. Admissions uses admissions.view,
 admissions.manage and admissions.approve under ADMISSIONS and STUDENT_MANAGEMENT.

@@ -16,7 +16,7 @@ export async function lock(c:Client,s:Scope) {
 export async function sections(c:Client,s:Scope) {
   return (await c.query(`SELECT cs.id,k.course_name AS course,cs.section_name AS label,k.id AS "courseId",
     o.id AS offering,y.id AS year,y.display_name AS term,y.is_current AS current,y.start_date::text AS start,
-    l.seats,coalesce(d.n,0)+coalesce(a.n,0) AS used
+    o.seats_planned AS planned,l.seats,coalesce(d.n,0)+coalesce(a.n,0) AS used
     FROM campus_course_offerings o JOIN institution_courses k ON k.id=o.course_id AND k.institution_id=$1 AND k.is_active
     JOIN campus_course_sections cs ON cs.campus_course_offering_id=o.id AND cs.campus_id=$2 AND cs.course_id=k.id AND cs.is_active
     JOIN institution_academic_years y ON y.id=o.academic_year_id AND y.institution_id=$1 AND y.is_active
@@ -28,7 +28,7 @@ export async function sections(c:Client,s:Scope) {
     WHERE o.institution_id=$1 AND o.campus_id=$2 AND o.is_active AND o.is_enabled
     ORDER BY y.start_date,k.course_name,cs.section_name`,keys(s))).rows as Array<{
     id:string;course:string;label:string;courseId:string;offering:string;year:string;term:string;start:string;
-    current:boolean;seats:number|null;used:number}>;
+    current:boolean;seats:number|null;used:number;planned?:number|null}>;
 }
 export type Section=Awaited<ReturnType<typeof sections>>[number];
 

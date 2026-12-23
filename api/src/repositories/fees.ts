@@ -4,6 +4,20 @@ import {SetupConflict} from './onboarding.js';
 import type {Rules} from '../services/fee-schedule.js';
 
 const keys=(s:Scope)=>[s.institutionId,s.campusId,s.yearId];
+// Keep the original invoice as the only collectible record across years.
+export async function priorDues(c:Client,s:Scope,student?:string){
+  return (await c.query(`SELECT y.id,y.display_name AS name,sum(b.balance)::text AS amount
+    FROM institution_academic_years current_year
+    JOIN institution_academic_years y ON y.institution_id=$1 AND y.start_date<current_year.start_date AND y.is_active
+    JOIN fee_invoices i ON i.institution_id=$1 AND i.campus_id=$2 AND i.year_id=y.id
+    JOIN fee_plans p ON p.institution_id=$1 AND p.campus_id=$2 AND p.id=i.plan_id
+    JOIN fee_balances b ON b.institution_id=$1 AND b.campus_id=$2 AND b.invoice_id=i.id
+    JOIN student_academic_details d ON d.institution_id=$1 AND d.campus_id=$2 AND d.student_id=i.student_id
+      AND d.academic_year_id=$3 AND d.is_active
+    WHERE current_year.institution_id=$1 AND current_year.id=$3 AND ($4::uuid IS NULL OR i.student_id=$4)
+      AND b.balance>0 AND (NOT p.special OR b.paid>0)
+    GROUP BY y.id ORDER BY y.start_date DESC`,[...keys(s),student??null])).rows;
+}
 export async function students(c:Client,s:Scope,query:string,id?:string) {
   return (await c.query(`SELECT st.id,st.full_name AS name,st.admission_number AS admission,r.fee_plan AS plan
     FROM students st JOIN student_academic_details d ON d.student_id=st.id AND d.institution_id=$1 AND d.campus_id=$2
