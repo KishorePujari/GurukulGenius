@@ -75,7 +75,7 @@ export async function load(c:Client,s:Scope,lock=false,optional=false) {
   const params=keys(s);
   if (lock) await c.query('SELECT id FROM institutions WHERE id=$1 FOR UPDATE',[s.institutionId]);
   const row=(await c.query(`SELECT y.start_date::text AS start,y.end_date::text AS end,coalesce(a.version,0) AS version,
-      a.draft,a.published,a.published_version AS "publishedVersion"
+      a.draft,a.published,a.published_version AS "publishedVersion",a.generator_settings AS settings
     FROM institution_academic_years y JOIN campuses cp ON cp.institution_id=y.institution_id AND cp.id=$2 AND cp.is_active
     LEFT JOIN academic_schedules a ON a.institution_id=y.institution_id AND a.campus_id=cp.id AND a.academic_year_id=y.id
     WHERE y.institution_id=$1 AND y.id=$3 AND y.is_active`,params)).rows[0];
@@ -98,7 +98,11 @@ export async function references(c:Client,s:Scope) {
     WHERE sub.institution_id=$1 AND sub.is_active ORDER BY name`,[s.institutionId])).rows;
   const assignments=(await c.query(`SELECT a.campus_course_section_id AS section,a.staff_id AS teacher,a.institution_subject_id AS subject
     FROM class_section_staff_assignments a WHERE a.institution_id=$1 AND a.campus_course_section_id=ANY($2::uuid[])
-    AND a.is_active AND a.institution_subject_id IS NOT NULL`,[s.institutionId,sections.map((r:{id:string})=>r.id)])).rows;
+    AND a.is_active AND a.institution_subject_id IS NOT NULL
+    UNION SELECT a.campus_course_section_id,a.staff_id,a.institution_subject_id
+    FROM staff_teaching_assignments a JOIN staff st ON st.id=a.staff_id AND st.institution_id=$1
+    WHERE a.campus_course_section_id=ANY($2::uuid[]) AND a.is_active AND a.institution_subject_id IS NOT NULL`,
+    [s.institutionId,sections.map((r:{id:string})=>r.id)])).rows;
   return {sections,teachers,subjects,assignments} as {
     sections:{id:string;name:string;course:string}[];teachers:{id:string;name:string}[];
     subjects:{id:string;name:string;course:string|null}[];assignments:{section:string;teacher:string;subject:string}[]};
@@ -124,13 +128,15 @@ export async function history(s:Scope,client:Client=db) {
     WHERE a.institution_id=$1 AND a.campus_id=$2 AND a.academic_year_id=$3 ORDER BY version DESC LIMIT 20`,keys(s))).rows;
 }
 
-export async function persist(c:Client,s:Scope,actor:TenantAccessProfile,plan:Schedule,publish:boolean,version:number) {
+export async function persist(c:Client,s:Scope,actor:TenantAccessProfile,plan:Schedule,publish:boolean,version:number,settings?:object) {
   const data=[...keys(s),version,JSON.stringify(plan),actor.profileId];
   await c.query(`INSERT INTO academic_schedules(institution_id,campus_id,academic_year_id,version,draft,updated_by,published_version,published)
     VALUES($1,$2,$3,$4,$5,$6,CASE WHEN $7 THEN $4::int END,CASE WHEN $7 THEN $5::jsonb END)
     ON CONFLICT(institution_id,campus_id,academic_year_id) DO UPDATE SET version=$4,draft=$5,updated_by=$6,updated_at=now(),
     published_version=CASE WHEN $7 THEN $4 ELSE academic_schedules.published_version END,
     published=CASE WHEN $7 THEN $5 ELSE academic_schedules.published END`,[...data,publish]);
+  if(settings)await c.query(`UPDATE academic_schedules SET generator_settings=$4
+    WHERE institution_id=$1 AND campus_id=$2 AND academic_year_id=$3`,[...keys(s),settings]);
   if (publish) await c.query(`INSERT INTO academic_schedule_revisions(institution_id,campus_id,academic_year_id,version,snapshot,published_by)
     VALUES($1,$2,$3,$4,$5,$6)`,data);
   await c.query(`INSERT INTO audit_logs(tenant_institution_id,actor_account_id,actor_profile_id,event_code,event_status,module_code,payload_json,created_at)

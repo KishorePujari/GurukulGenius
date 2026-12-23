@@ -1,5 +1,21 @@
 # Academic calendar and timetable
 
+## Phase 57: automatic allocation
+Manage Timetable > Generate weekly timetable. POST /v1/timetable/generate takes
+the manager context, version, working plan and generator settings. Return proposed
+lessons, campus weekly teaching loads, unmet targets and publication issues.
+Require timetable.manage and TIMETABLE for this campus. No publication or
+schedule writes on preview. Apply locally, then use versioned save/publish.
+Migration 163 stores settings on academic_schedules, not in family snapshots.
+
+Keep existing periods and count them towards weekly section/subject targets.
+Allocate constrained subjects first, spreading lessons over working days. Use
+assigned teachers only and a named room pool. Respect campus weekly/daily
+period limits for new lessons. Avoid dated absence and published cross-campus
+conflicts. Report partial solutions; this is not an optimality guarantee.
+Verify conflict handling, isolation, workload distribution, retries, and manual
+editing before independent publication.
+
 Root: My Timetable and Academic Calendar require timetable.view. Operations:
 Manage Academic Calendar, Manage Timetable and Teacher Substitutions require
 timetable.manage. All require TIMETABLE. Exams are independent.

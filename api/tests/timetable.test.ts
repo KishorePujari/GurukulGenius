@@ -3,9 +3,50 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { checkPlan, effective, emptySchedule, publicationIssues, working, type Lesson } from '../src/services/schedule-rules.js';
 import { allowed } from '../src/services/timetable.js';
+import {generate,generatorSchema} from '../src/services/timetable-generator.js';
 
 const date='2026-04-06';
 const year={start:date,end:'2026-04-12'};
+function fixture(){
+  const {section,subject,teacher}=lesson(),course=randomUUID();
+  const teachers=[teacher,randomUUID()].map(id=>({id,name:id}));
+  const refs={sections:[{id:section,name:'A',course}],subjects:[{id:subject,name:'Math',course}],teachers,
+    assignments:teachers.map(t=>({teacher:t.id,section,subject}))};
+  const settings={rooms:['Lab'],periods:[{start:'09:00',end:'09:45'}],daily:1,weekly:2,targets:[{section,subject,count:5}]};
+  return {refs,settings,section,subject,teacher};
+}
+test('generator balances existing and new lessons, counts limits and avoids duplicates',()=>{
+  const {refs,settings}=fixture();
+  const plan=emptySchedule();
+  const first=generate(plan,year,refs,{leave:[],others:[]},settings);
+  assert.deepEqual(first.loads.map(t=>t.weekly),[2,2]);
+  assert.equal(first.unplaced[0].remaining,1);
+  assert.equal(plan.slots.length,0);
+  plan.slots=first.additions;
+  assert.equal(generate(plan,year,refs,{leave:[],others:[]},settings).additions.length,0);
+});
+test('generator avoids occupied rooms, assemblies, leave and published conflicts',()=>{
+  const {refs,settings,teacher}=fixture();
+  refs.assignments=refs.assignments.slice(0,1);
+  const plan=emptySchedule();
+  plan.slots=[{...lesson(),room:'LAB'},{kind:'Assembly',id:randomUUID(),title:'Meet',day:2,...settings.periods[0]}];
+  const leave=[{teacher,from:'2026-04-08',to:'2026-04-08',...settings.periods[0]}];
+  const others=[{...year,published:{...emptySchedule(),slots:[{...lesson(),day:4,teacher}]}}];
+  const out=generate(plan,year,refs,{leave,others},settings);
+  assert.deepEqual(out.additions.map(x=>x.day),[5]);
+  assert.deepEqual(out.issues,[]);
+  settings.rooms.push('Other');
+  assert.deepEqual(generate(plan,year,refs,{leave,others},settings).additions.map(x=>x.day),[1,5]);
+});
+test('generator rejects foreign targets and invalid settings, never substitutes an unassigned teacher',()=>{
+  const {refs,settings}=fixture();
+  refs.assignments=[];
+  assert.match(generate(emptySchedule(),year,refs,{leave:[],others:[]},settings).unplaced[0].reason,/assigned/);
+  assert.throws(()=>generatorSchema.parse({...settings,rooms:['Lab','lab']}));
+  assert.throws(()=>generatorSchema.parse({...settings,periods:[...settings.periods,...settings.periods]}));
+  settings.targets[0].section=randomUUID();
+  assert.throws(()=>generate(emptySchedule(),year,refs,{leave:[],others:[]},settings),/mapped/);
+});
 function lesson():Lesson {
   return {id:randomUUID(),section:randomUUID(),teacher:randomUUID(),subject:randomUUID(),room:'Lab',
     kind:'Lesson',period:1,day:1,start:'09:00',end:'09:45'};

@@ -11,7 +11,9 @@ require fees.reminder.manage.
 Plan: validate years and preview counts, shared course subjects, staff eligibility
 and shifted fee dates. Recheck the same snapshot in one transaction. Copy active
 offerings, section limits and optional staffing (both assignment formats), then
-ordinary plans and their instalments. Retain existing empty offerings with matching
+ordinary plans and their instalments. Staff must be active teaching staff with
+ACTIVE or ON_LEAVE employment status, as required for timetable scheduling.
+Retain existing empty offerings with matching
 capacity. Stop on conflicts. Record preview and completion in academic_year_setups
 and audit logs. One completion per campus/target. Never copy balances, invoices,
 special collections or enrolments. Keep current-year switching and promotion separate.

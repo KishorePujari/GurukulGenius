@@ -37,7 +37,8 @@ export async function snapshot(c:Client,s:Selection){
     SELECT id,campus_course_section_id,staff_id,institution_subject_id,NULL,is_class_teacher,is_coordinator
     FROM staff_teaching_assignments WHERE is_active AND campus_course_section_id=ANY($3::uuid[]))
     SELECT a.*, EXISTS(SELECT FROM staff st JOIN staff_employment e ON e.staff_id=st.id AND e.staff_category='TEACHING'
-      WHERE st.institution_id=$1 AND st.is_active AND NOT st.soft_deleted AND st.id=a.staff_id AND
+      WHERE st.institution_id=$1 AND st.is_active AND NOT st.soft_deleted AND st.id=a.staff_id
+      AND e.employment_status IN ('ACTIVE','ON_LEAVE') AND
       (st.primary_campus_id=$2 OR EXISTS(SELECT FROM staff_campus_assignments ca WHERE ca.staff_id=st.id
       AND ca.campus_id=$2 AND ca.is_active))) AND (a.role IS NULL OR EXISTS(
       SELECT FROM software_class_assignment_roles r LEFT JOIN institution_class_assignment_roles i

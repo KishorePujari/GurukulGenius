@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import {generate,generatorSchema,validateTargets} from './timetable-generator.js';
 import { db } from '../db.js';
 import { transaction,SetupConflict } from '../repositories/onboarding.js';
 import * as repo from '../repositories/timetable.js';
@@ -9,7 +10,7 @@ import { scheduleSchema,checkPlan,publicationIssues,absent,effective,emptySchedu
 const uuid=z.string().uuid();
 const common=z.object({institutionId:uuid,studentId:uuid.optional(),manage:z.boolean()});
 const scope=common.extend({campusId:uuid,yearId:uuid});
-const write=scope.extend({version:z.number().int().nonnegative(),plan:scheduleSchema,notify:z.boolean().default(false)}).strict();
+const write=scope.extend({version:z.number().int().nonnegative(),plan:scheduleSchema,settings:generatorSchema.optional(),notify:z.boolean().default(false)}).strict();
 type Write=z.infer<typeof write>;
 export function allowed(actor:Pick<TenantAccessProfile,'permissions'|'disabledFeatures'>,manage:boolean) {
   return !actor.disabledFeatures.has('TIMETABLE') && actor.permissions.includes(manage?'timetable.manage':'timetable.view');
@@ -36,13 +37,15 @@ export async function savePlan(client:Parameters<typeof repo.load>[0],actor:Tena
   if (row.version!==input.version) throw new SetupConflict('Someone else changed this schedule. Refresh before editing.');
   const plan=input.plan;
   checkPlan(plan,row);
-  validateRefs(plan,await repo.references(client,input));
+  const refs=await repo.references(client,input);
+  validateRefs(plan,refs);
+  if(input.settings)validateTargets(input.settings,refs);
   if (publish) {
     const {leave,others}=await repo.availability(client,input);
     const issues=publicationIssues(plan,row,leave,others);
     if (issues.length) throw new SetupConflict(issues.join(' '));
   }
-  await repo.persist(client,input,actor,plan,publish,row.version+1);
+  await repo.persist(client,input,actor,plan,publish,row.version+1,input.settings);
   return row.version+1;
 }
 
@@ -51,7 +54,7 @@ export async function readPlan(s:repo.Scope,actor:TenantAccessProfile,manage:boo
   const refs=await repo.references(client,s);
   const {leave,others}=await repo.availability(client,s,manage);
   const plan:Schedule=(manage?row.draft:row.published)??emptySchedule();
-  if (manage) return {plan,version:row.version,publishedVersion:row.publishedVersion,refs,
+  if (manage) return {plan,version:row.version,publishedVersion:row.publishedVersion,refs,settings:row.settings,
     issues:publicationIssues(plan,row,leave,others),history:await repo.history(s,client)};
   const family=['STUDENT','PARENT'].includes(actor.roleCode);
   const personal=await repo.personal(client,s,actor,student);
@@ -97,7 +100,7 @@ export async function syncCalendar(s:repo.Scope,since:number,client:Parameters<t
 }
 
 export async function timetable(token:string,action:string,body:unknown) {
-  const mutation=['save','publish'].includes(action);
+  const mutation=['save','publish','generate'].includes(action);
   const base=action==='schools'?z.object({manage:z.boolean()}).parse(body):common.parse(body);
   const target='institutionId' in base?String(base.institutionId):undefined;
   const campusId=['schools','options','wards'].includes(action)?undefined:scope.parse(body).campusId;
@@ -123,6 +126,14 @@ export async function timetable(token:string,action:string,body:unknown) {
   if (action==='calendar') {
     const {since}=scope.extend({manage:z.literal(false),since:z.number().int().min(0).max(2147483647).default(0)}).strict().parse(body);
     return syncCalendar(s,since);
+  }
+  if(action==='generate'){
+    const input=write.extend({manage:z.literal(true),settings:generatorSchema}).parse(body);
+    const row=await repo.load(db,s);
+    if(row.version!==input.version)throw new SetupConflict('Schedule changed. Refresh before generating.');
+    const refs=await repo.references(db,s);
+    validateRefs(input.plan,refs);
+    return generate(input.plan,row,refs,await repo.availability(db,s),input.settings);
   }
   if (!mutation) return readPlan(s,actor,s.manage,scope.extend({start:z.string().date()}).parse(body).start,student);
   const input=write.parse(body);

@@ -41,6 +41,26 @@
       </article>
       <div id="ttContent" hidden>
         ${manage?`<article class="dash-card">
+          ${builder?`<details id="generator">
+            <summary>Generate weekly timetable</summary>
+            <p>Existing lessons stay in place and count toward weekly targets. Add breaks and assemblies first.</p>
+            <form id="generateForm">
+              <div class="fields">
+                <label>Rooms, separated by commas<input required id="roomPool" placeholder="101, 102, Lab"></label>
+                <label>Daily limit per teacher<input required id="dayLimit" type="number" min="1" max="20"></label>
+                <label>Weekly limit per teacher<input required id="weekLimit" type="number" min="1" max="140"></label>
+              </div>
+              <div class="line"><h3>Period times</h3><button type="button" class="pill" id="addWindow">Add period</button></div>
+              <div id="bellTimes"></div>
+              <h3>Weekly targets</h3>
+              <p>Use 0 to skip a subject. Only assigned teachers are considered.</p>
+              <div class="line"><input type="number" id="allCount" min="0" max="140" value="3" aria-label="Periods per subject">
+                <button type="button" id="setAll" class="pill">Apply to all subjects</button></div>
+              <div id="targetList"></div>
+              <button class="pill primary">Preview timetable</button>
+            </form>
+            <div id="proposal" aria-live="polite"></div>
+          </details>`:''}
           ${editor}
           <div class="status error" id="conflicts"></div>
           <div class="line"><span id="draftState"></span><button class="pill" id="savePlan">Save draft</button>
@@ -214,7 +234,100 @@
     const assigned=refs.assignments.filter(a=>a.section===section?.id&&a.subject===f.subject.value);
     fill(f.teacher,refs.teachers.filter(t=>!assigned.length||assigned.some(a=>a.teacher===t.id)),f.teacher.value);
   }
+  let appliedSettings;
+  function renderGenerator(){
+    appliedSettings=undefined;
+    const settings=data.settings;
+    const form=el('generateForm'),review=el('proposal'),times=el('bellTimes'),list=el('targetList');
+    const clear=()=>review.replaceChildren();
+    clear();
+    form.oninput=clear;
+    el('roomPool').value=settings?.rooms.join(', ')??[...new Set(plan.slots.filter(x=>x.kind==='Lesson').map(x=>x.room))].join(', ');
+    el('dayLimit').value=settings?.daily??6;
+    el('weekLimit').value=settings?.weekly??25;
+    times.replaceChildren();
+    const addWindow=(start,end)=>{
+      clear();
+      const row=node('div',undefined,'fields');
+      row.innerHTML=timeFields+'<button type="button" class="pill">Remove last</button>';
+      row.querySelector('[name=start]').value=start;
+      row.querySelector('[name=end]').value=end;
+      const update=()=>{
+        [...times.children].forEach((r,i)=>{
+          r.firstChild.firstChild.textContent='Period '+(i+1)+' start';
+          r.lastChild.hidden=i!==times.children.length-1||i===0;
+        });
+        el('addWindow').disabled=times.children.length>=20;
+      };
+      row.lastChild.onclick=()=>{clear();row.remove();update();};
+      times.append(row);
+      update();
+    };
+    for(const p of settings?.periods??[{start:'09:00',end:'09:45'},{start:'09:45',end:'10:30'},
+      {start:'10:45',end:'11:30'},{start:'11:30',end:'12:15'}])addWindow(p.start,p.end);
+    el('addWindow').onclick=()=>addWindow(times.lastChild.querySelector('[name=end]').value,'');
+    list.replaceChildren();
+    const targets=[];
+    const saved=new Map(settings?.targets.map(t=>[t.section+t.subject,t.count]));
+    for(const section of refs.sections){
+      const group=node('details'),fields=node('div',undefined,'fields');
+      group.append(node('summary',section.name),fields);
+      for(const subject of refs.subjects.filter(x=>x.course===section.course)){
+        const label=node('label',subject.name),field=node('input');
+        field.type='number';field.min=0;field.max=140;field.required=true;
+        field.value=saved.get(section.id+subject.id)??(settings?0:3);
+        field.oninvalid=()=>{group.open=true;};
+        label.append(field);fields.append(label);
+        targets.push({section:section.id,subject:subject.id,field});
+      }
+      if(fields.children.length)list.append(group);
+    }
+    if(!targets.length)list.append(node('p','Map subjects to active courses before generating.'));
+    el('setAll').onclick=()=>{
+      const value=el('allCount');
+      if(!value.value||!value.reportValidity())return;
+      clear();
+      targets.forEach(t=>t.field.value=value.value);
+    };
+    form.onsubmit=e=>{
+      e.preventDefault();
+      clear();
+      const settings={
+        rooms:el('roomPool').value.split(',').map(r=>r.trim()).filter(Boolean),
+        daily:Number(el('dayLimit').value),weekly:Number(el('weekLimit').value),
+        periods:[...times.children].map(row=>({start:row.querySelector('[name=start]').value,end:row.querySelector('[name=end]').value})),
+        targets:targets.map(({section,subject,field})=>({section,subject,count:Number(field.value)})).filter(t=>t.count)
+      };
+      if(!settings.targets.length)return message('Set at least one weekly target.',true);
+      run(async()=>{
+        const out=await api('generate',{...context(),version:data.version,plan,settings});
+        message('');
+        const missing=out.unplaced.reduce((n,t)=>n+t.remaining,0);
+        review.append(node('h3',out.additions.length+' proposed | '+missing+' unplaced'));
+        for(const t of out.unplaced)review.append(node('p',label('sections',t.section)+' / '+label('subjects',t.subject)+
+          ': '+t.remaining+' unplaced. '+t.reason+'.','status error'));
+        for(const issue of out.issues)review.append(node('p',issue,'status error'));
+        const loads=node('details'),lessons=node('details');
+        loads.append(node('summary','Teacher workload at this campus'));
+        for(const t of out.loads)loads.append(node('p',label('teachers',t.teacher)+' | '+t.weekly+' weekly, '+t.peak+' busiest day',
+          t.weekly>settings.weekly||t.peak>settings.daily?'status error':'entry'));
+        lessons.append(node('summary','Proposed lessons'));
+        for(const s of out.additions)lessons.append(node('p',describe(s),'entry'));
+        const apply=node('button',missing?'Apply partial draft':'Apply to draft','pill primary');
+        apply.onclick=()=>{
+          appliedSettings=settings;
+          plan.slots.push(...out.additions);
+          changed();
+          el('conflicts').textContent=out.issues.join(' ');
+          message('Applied locally. Save the draft to keep these lessons and settings.');
+        };
+        review.append(loads,lessons,apply);
+        review.scrollIntoView({block:'nearest'});
+      });
+    };
+  }
   function changed() {
+    if(builder)el('proposal').replaceChildren();
     dirty=true;
     message('');
     for (const field of [school,campus,year,el('ttRefresh')]) field.disabled=true;
@@ -272,6 +385,7 @@
       f.kind.replaceChildren(...['Holiday','Vacation','Working','Event'].map(t=>new Option(t,t)));
       f.from.onchange=()=>{if(f.to.value<f.from.value) f.to.value=f.from.value;};
     } else if (builder) {
+      renderGenerator();
       const f=el('slots').elements;
       f.kind.replaceChildren(...['Lesson','Break','Assembly'].map(t=>new Option(t,t)));
       fill(f.day,[1,2,3,4,5,6,0].map(d=>({id:d,name:names[d]})),1);
@@ -402,7 +516,7 @@
       };
     }
     async function commit(publish) {
-      const out=await api(publish?'publish':'save',{...context(),plan,version:data.version,notify:publish&&el('notifyPlan').checked});
+      const out=await api(publish?'publish':'save',{...context(),plan,settings:appliedSettings,version:data.version,notify:publish&&el('notifyPlan').checked});
       dirty=false;
       await read();
       message((publish?'Published revision '+out.version+'. ':'Draft saved. ')+(out.notification||''));

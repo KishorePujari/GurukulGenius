@@ -1,4 +1,8 @@
 import {setup} from '../src/services/year-setup.js';
+import {generate} from '../src/services/timetable-generator.js';
+import {emptySchedule} from '../src/services/schedule-rules.js';
+import {readPlan,savePlan} from '../src/services/timetable.js';
+import {availability,load,references} from '../src/repositories/timetable.js';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
@@ -17,6 +21,8 @@ try{
   await c.query('BEGIN');
   const sql=await readFile('sql/migrations/162_academic_year_setup.sql','utf8');
   await c.query(sql);await c.query(sql);
+  const migration=await readFile('sql/migrations/163_timetable_generation.sql','utf8');
+  await c.query(migration);await c.query(migration);
   const actor=(await c.query('SELECT account_id AS "accountId",id AS "profileId" FROM auth_profiles LIMIT 1')).rows[0];
   const requestId=randomUUID();
   const school=schoolSchema.parse({requestId,name:requestId,shortName:'Test',address:'Test',city:'Test',
@@ -46,6 +52,8 @@ try{
     SELECT $1,$2,$3,$4,id,'2026-04-01' FROM software_class_assignment_roles WHERE role_code='SUBJECT_TEACHER'`,[scope.institutionId,from.id,staff,subject]);
   await c.query(`INSERT INTO staff_teaching_assignments(campus_course_section_id,staff_id,institution_subject_id,valid_from)
     VALUES($1,$2,$3,'2026-04-01')`,[from.id,staff,subject]);
+  await assert.rejects(setup(c,a,s),/Ineligible teacher/);
+  await c.query("UPDATE staff_employment SET employment_status='ACTIVE' WHERE staff_id=$1",[staff]);
   await feeAction(c,a,{...scope,yearId:from.year},'plan',{name:'Tuition',cycle:'Monthly',count:3,
     due:'2026-06-01',components:[{name:'Tuition',amount:15000}]});
   await assert.rejects(setup(c,a,s,stale.id),/changed/);
@@ -65,6 +73,24 @@ try{
   }
   assert.equal((await c.query(`SELECT p.id FROM fee_plans p JOIN fee_plans root ON root.id=p.parent_id AND root.year_id=p.year_id
     WHERE p.institution_id=$1 AND p.campus_id=$2 AND p.year_id=$3`,[scope.institutionId,campusId,year])).rowCount,3);
-  console.log('Year setup, scope, stale review, retry and instalment linkage passed.');
+  const term={institutionId:scope.institutionId,campusId,yearId:year};
+  const manager={...a,permissions:['timetable.manage']};
+  const settings={targets:[{section:section.id,subject,count:4}],rooms:['Room 1'],daily:1,weekly:5,
+    periods:[{start:'09:00',end:'09:45'}]};
+  const plan=emptySchedule();
+  const row=await load(c,term);
+  const result=generate(plan,row,await references(c,term),await availability(c,term),settings);
+  assert.equal(result.additions.length,4);
+  assert.ok(result.additions.every(x=>x.teacher===staff));
+  plan.slots=result.additions;
+  const input={...term,manage:true,notify:false,plan,version:0,settings};
+  assert.equal(await savePlan(c,manager,input,false),1);
+  await assert.rejects(savePlan(c,manager,input,false),/changed/);
+  const saved=await readPlan(term,manager,true,row.start,undefined,c);
+  assert.deepEqual(saved.settings,settings);
+  assert.equal(saved.publishedVersion,null);
+  assert.equal(await savePlan(c,manager,{...input,version:1},true),2);
+  assert.ok(!('settings' in (await load(c,term)).published));
+  console.log('Year setup, scope, instalments, generation, versioning and independent publication passed.');
 }finally{await c.query('ROLLBACK');c.release();await db.end();}
 
