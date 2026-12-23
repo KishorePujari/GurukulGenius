@@ -3,7 +3,8 @@ import type {Client} from '../repositories/people-import.js';
 import {transaction} from '../repositories/onboarding.js';
 import * as jobs from '../repositories/support-jobs.js';
 import {recipient} from '../repositories/executive-reporting.js';
-import {policy,enqueue} from '../repositories/transport-alerts.js';
+import {policy,enqueue,audience} from '../repositories/transport-alerts.js';
+import {references,load} from '../repositories/timetable.js';
 import {counsellors} from '../repositories/student-support.js';
 import {resolvePreference} from './notifications-service.js';
 import {resolveFeatureFlag,resolveProfileAccess} from './tenant-access-service.js';
@@ -20,13 +21,17 @@ export function milestone(j:jobs.Job){
 }
 
 export async function notifySupport(c:Client,j:jobs.Job,management:boolean,stage:string|null,
-  resolve:typeof resolveProfileAccess=resolveProfileAccess){
-  const code=management?'SUPPORT_ESCALATION':'SUPPORT_FOLLOWUP';
-  const body=management?'A student support case requires management review.':
+  resolve:typeof resolveProfileAccess=resolveProfileAccess,teachers?:Set<string>){
+  const code=teachers?'HOME_FOLLOWUP':management?'SUPPORT_ESCALATION':'SUPPORT_FOLLOWUP';
+  const body=teachers?'Review outstanding family actions.':management?'A student support case requires management review.':
     stage==='assigned'?'A support follow-up has been scheduled for you.':
     stage==='overdue'?'A support follow-up is overdue.':'A support follow-up is due '+stage+'.';
   let sent=0;
-  for(const {id} of await jobs.profiles(c,j,management?null:j.owner)){
+  const ids=new Set<string>();
+  for(const owner of teachers??[management?null:j.owner]){
+    for(const {id} of await jobs.profiles(c,j,owner))ids.add(id);
+  }
+  for(const id of ids){
     const p=await recipient(c,{institutionId:j.institutionId,profileId:id},code);
     if(!p||['STUDENT','PARENT'].includes(p.roleCode))continue;
     const auth=await resolve({targetInstitutionId:j.institutionId,targetCampusId:j.campusId},
@@ -35,12 +40,14 @@ export async function notifySupport(c:Client,j:jobs.Job,management:boolean,stage
     const a=auth.access;
     if(!a.allowedCampusIds.includes(j.campusId)||a.disabledFeatures.has('ACADEMIC_PLANNING')||
       !a.permissions.includes('planning.view')||!communicationActions(a.permissions,a.disabledFeatures).inbox)continue;
-    if(management?(a.roleCode==='TEACHER'||!a.permissions.includes('planning.manage')):
+    if(teachers?(a.roleCode!=='TEACHER'||!a.permissions.includes('planning.teach')):
+      management?(a.roleCode==='TEACHER'||!a.permissions.includes('planning.manage')):
       !(await counsellors(c,j,id)).some(st=>st.id===j.owner))continue;
     const rule=await policy(c,j,code,p.roleCode);
     if(!rule||!resolvePreference(rule.catalog,{roleCode:p.roleCode,institutionId:j.institutionId},
       rule.defaults,rule.policies,rule.flags,p.preference==null?new Map():new Map([[code,p.preference]])).enabled)continue;
-    await enqueue(c,j,[id],management?'Support escalation':'Support follow-up',body+' Open Academic Planning > Student Support.',
+    await enqueue(c,j,[id],teachers?'Parent follow-up':management?'Support escalation':'Support follow-up',
+      body+' Open Academic Planning > '+(teachers?'Interventions.':'Student Support.'),
       {role:p.roleCode,code,sender:'Student Support',deepLink:'academic_planning.html',priority:management?'HIGH':'NORMAL'});
     sent++;
   }
@@ -66,17 +73,33 @@ export async function deliverHome(c:Client,j:jobs.Job & import('../repositories/
   return exclude?notify(c,j,exclude):0;
 }
 
-export async function processSupport(limit:number,family=false){
+export async function deliverTeacher(c:Client,j:jobs.Job & import('../repositories/interventions.js').Context,
+  resolve:typeof resolveProfileAccess=resolveProfileAccess){
+  const parents=await audience(c,j,[j.student],'learning');
+  if(!await home.flag(c,j,parents.map(p=>p.id)))return 0;
+  const refs=await references(c,j),year=await load(c,j);
+  const active=new Set(refs.teachers.map(t=>t.id));
+  const teachers=new Set<string>();
+  for(const row of [...refs.assignments,...(year.published?.slots||[]).filter((r:{kind:string})=>r.kind==='Lesson')]){
+    if(row.section===j.section&&row.subject===j.subject&&active.has(row.teacher))teachers.add(row.teacher);
+  }
+  const sent=await notifySupport(c,j,false,null,resolve,teachers);
+  await home.logFlag(c,j,sent);
+  return sent;
+}
+
+export async function processSupport(limit:number,family:boolean|'teacher'=false){
   let count=0;
   while(count<limit){
     const handled=await transaction(async c=>{
       const j=await jobs.claim(c,undefined,family);
       if(!j)return false;
-      const retry=()=>family?home.retry(c,j):jobs.retry(c,j);
+      const retry=()=>family==='teacher'?home.teacherRetry(c,j):family?home.retry(c,j):jobs.retry(c,j);
       await c.query('SAVEPOINT support_delivery');
       try{
         const flag=await resolveFeatureFlag({featureCode:'ACADEMIC_PLANNING',institutionId:j.institutionId,campusId:j.campusId});
         if(!flag.isEnabled)await retry();
+        else if(family==='teacher')await deliverTeacher(c,j);
         else if(family)await deliverHome(c,j);
         else await deliverSupport(c,j);
       }catch(e){

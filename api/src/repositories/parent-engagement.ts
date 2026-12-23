@@ -34,7 +34,7 @@ export async function finish(c:Client,s:Context,id:string,task:string,actor:stri
 export async function close(c:Client,s:Context,id:string){
   const args=[...keys(s),id];
   if((await c.query(`SELECT 1 FROM intervention_home WHERE ${where} AND kind='practice' AND finished_at IS NULL LIMIT 1`,args)).rowCount)return false;
-  await c.query(`UPDATE intervention_home SET next_check=NULL WHERE ${where} AND next_check IS NOT NULL`,args);
+  await c.query(`UPDATE intervention_home SET next_check=NULL,teacher_check=NULL WHERE ${where} AND (next_check IS NOT NULL OR teacher_check IS NOT NULL)`,args);
   return true;
 }
 
@@ -52,4 +52,49 @@ export async function reminders(c:Client,j:Reminder){
 }
 export async function retry(c:Client,j:Reminder){
   await c.query(`UPDATE intervention_home SET next_check=now()+interval '30 minutes' WHERE ${where} AND next_check<=now()`,[...keys(j),j.id]);
+}
+
+export async function monitoring(c:Client,s:Omit<Context,'student'>,students:string[],parents:{id:string;student:string}[],today:string){
+  const result=await c.query(`WITH links AS (SELECT * FROM unnest($7::uuid[],$8::uuid[]) AS l(student,actor)),
+    items AS (SELECT h.*, (finished_at AT TIME ZONE 'Asia/Kolkata')::date AS completed,
+      (SELECT count(*) FROM links l WHERE l.student=h.student) AS expected,
+      (SELECT count(*) FROM links l WHERE l.student=h.student AND EXISTS (
+        SELECT FROM intervention_home a WHERE a.institution_id=$1 AND a.plan=h.plan AND a.actor=l.actor AND a.kind='ack')) AS received
+      FROM intervention_home h JOIN planning_interventions p ON p.institution_id=h.institution_id AND p.id=h.plan
+      WHERE h.institution_id=$1 AND h.campus_id=$2 AND h.year_id=$3 AND h.section=$4 AND h.subject=$5
+        AND h.student=ANY($6::uuid[]) AND p.closed_at IS NULL AND NOT h.withdrawn AND h.kind IN ('request','practice'))
+    SELECT student,plan,coalesce(max(expected) FILTER(WHERE kind='request'),0)::int AS expected,
+      coalesce(max(received) FILTER(WHERE kind='request'),0)::int AS received,
+      bool_or(kind='request' AND expected=0) AS unlinked,
+      count(*) FILTER(WHERE kind='practice' AND due<$9)::int AS due,
+      count(*) FILTER(WHERE kind='practice' AND due<$9 AND completed<=due)::int AS timely,
+      count(*) FILTER(WHERE kind='practice' AND due<$9 AND completed>due)::int AS late,
+      count(*) FILTER(WHERE kind='practice' AND due<$9 AND completed IS NULL)::int AS overdue,
+      bool_or(flagged_at IS NOT NULL AND contacted_at IS NULL AND finished_at IS NULL AND
+        (kind='practice' OR expected=0 OR received<expected)) AS pending,
+      max(contacted_at) AS contacted
+    FROM items GROUP BY student,plan`,[s.institutionId,s.campusId,s.yearId,s.section,s.subject,students,
+      parents.map(p=>p.student),parents.map(p=>p.id),today]);
+  return result.rows as {student:string;plan:string;pending:boolean}[];
+}
+
+export async function contact(c:Client,s:Context,id:string,actor:string){
+  return (await c.query(`UPDATE intervention_home SET contacted_by=$8,contacted_at=now()
+    WHERE ${where} AND flagged_at IS NOT NULL AND contacted_at IS NULL AND finished_at IS NULL`,[...keys(s),id,actor])).rowCount;
+}
+
+export async function flag(c:Client,j:Reminder,parents:string[]){
+  const result=await c.query(`UPDATE intervention_home h SET teacher_check=NULL,flagged_at=CASE WHEN
+    kind='practice' OR cardinality($8::uuid[])=0 OR EXISTS(SELECT FROM unnest($8::uuid[]) l(actor) WHERE NOT EXISTS(
+      SELECT FROM intervention_home a WHERE a.institution_id=$1 AND a.plan=h.plan AND a.actor=l.actor AND a.kind='ack'))
+    THEN now() END WHERE ${where} AND teacher_check<=now() AND finished_at IS NULL AND flagged_at IS NULL RETURNING flagged_at`,
+    [...keys(j),j.id,parents]);
+  return result.rows.some((r:{flagged_at:Date|null})=>!!r.flagged_at);
+}
+export async function teacherRetry(c:Client,j:Reminder){
+  await c.query(`UPDATE intervention_home SET teacher_check=now()+interval '30 minutes' WHERE ${where} AND teacher_check<=now()`,[...keys(j),j.id]);
+}
+export async function logFlag(c:Client,j:Reminder,sent:number){
+  await c.query(`INSERT INTO audit_logs(tenant_institution_id,event_code,event_status,module_code,payload_json,created_at)
+    VALUES($1,'HOME_FOLLOWUP','SUCCESS','ACADEMICS',$2,now())`,[j.institutionId,{campusId:j.campusId,plan:j.id,sent}]);
 }

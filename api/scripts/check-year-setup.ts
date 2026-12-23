@@ -1,6 +1,6 @@
 import {setup} from '../src/services/year-setup.js';
 import {claim as claimSupport} from '../src/repositories/support-jobs.js';
-import {deliverSupport,notifySupport,deliverHome} from '../src/services/support-reminders.js';
+import {deliverSupport,notifySupport,deliverHome,deliverTeacher} from '../src/services/support-reminders.js';
 import {evidence as supportEvidence} from '../src/repositories/early-support.js';
 import {execute as planning} from '../src/services/planning.js';
 import {plusDays} from '../src/services/schedule-rules.js';
@@ -43,6 +43,8 @@ try{
   await c.query(automationSql);await c.query(automationSql);
   const homeSql=await readFile('sql/migrations/170_parent_engagement.sql','utf8');
   await c.query(homeSql);await c.query(homeSql);
+  const monitoringSql=await readFile('sql/migrations/171_engagement_monitoring.sql','utf8');
+  await c.query(monitoringSql);await c.query(monitoringSql);
   const actor=(await c.query('SELECT account_id AS "accountId",id AS "profileId" FROM auth_profiles LIMIT 1')).rows[0];
   const requestId=randomUUID();
   const school=schoolSchema.parse({requestId,name:requestId,shortName:'Test',address:'Test',city:'Test',
@@ -368,6 +370,41 @@ try{
   await teach('withdrawPractice',{student,id:homeId,version:6,task:pendingTask.id});
   assert.ok((await homeRead()).practice.some((t:any)=>t.withdrawn));
   console.log('Parent acknowledgement, home practice, reminders, feedback and withdrawal passed.');
+  {
+  const teacherAccess=async()=>({ok:true as const,access:{...planner,roleCode:'TEACHER',
+    permissions:['planning.view','planning.teach','notifications.view']}});
+  const triggerTeacher=async(id:string)=>{
+    await c.query('UPDATE intervention_home SET teacher_check=now() WHERE institution_id=$1 AND plan=$2 AND teacher_check IS NOT NULL',[scope.institutionId,id]);
+    const j=await claimSupport(c,jobScope,'teacher');
+    assert.ok(j&&j.id===id);
+    const sent=await deliverTeacher(c,j,teacherAccess);
+    assert.equal(await claimSupport(c,jobScope,'teacher'),undefined);
+    return sent;
+  };
+  assert.equal(await triggerTeacher(homeId),0);
+  const watch=(await teach('intervene',{...support,topic:'Monitor'})).id;
+  const metrics=async()=> (await teach('interventions',{})).monitoring.find((r:any)=>r.plan===watch);
+  assert.equal((await metrics()).expected,1);
+  assert.equal(await triggerTeacher(watch),1);
+  assert.equal((await metrics()).pending,true);
+  await assert.rejects(teach('contacted',{studentId:student,id:watch,version:1},parent));
+  await teach('contacted',{student,id:watch,version:1});
+  assert.equal((await metrics()).pending,false);
+  assert.equal((await metrics()).received,0);
+  await teach('homePractice',{...assign,id:watch,version:2});
+  await c.query("UPDATE intervention_home SET due=$3 WHERE institution_id=$1 AND plan=$2 AND kind='practice'",[scope.institutionId,watch,yesterday]);
+  assert.equal((await metrics()).overdue,1);
+  await c.query(`INSERT INTO user_notification_preferences(account_id,profile_id,notification_code,is_enabled)
+    SELECT account_id,id,'HOME_FOLLOWUP',false FROM auth_profiles WHERE institution_id=$1 AND id=$2`,[scope.institutionId,recipients[0]]);
+  assert.equal(await triggerTeacher(watch),0);
+  assert.equal((await metrics()).pending,true);
+  const view=await teach('interventions',{studentId:student},parent);
+  assert.equal(view.monitoring,undefined);
+  await teach('practiceDone',{studentId:student,id:watch,version:3,task:view.plans.find((p:any)=>p.id===watch).practice[0].id},parent);
+  assert.equal((await metrics()).late,1);
+  assert.equal((await metrics()).pending,false);
+  console.log('Engagement, teacher follow-up, muted alerts, parent isolation and late practice passed.');
+  }
   console.log('Year setup, scope, instalments, generation, versioning and independent publication passed.');
 }finally{await c.query('ROLLBACK');c.release();await db.end();}
 

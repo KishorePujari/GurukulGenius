@@ -16,7 +16,7 @@ import * as home from '../repositories/parent-engagement.js';
 import {plusDays} from './schedule-rules.js';
 export const parentActions=['acknowledge','practiceDone','parentFeedback'] as const;
 export const interventionActions=['interventions','intervene','remedial','review','cancelRemedial','resolve',
-  'homePractice','withdrawPractice',...parentActions] as const;
+  'homePractice','withdrawPractice','contacted',...parentActions] as const;
 const uuid=z.string().uuid().toLowerCase(),percent=z.number().int().min(0).max(100);
 const text=z.string().trim().min(1).max(1000);
 const create=z.object({topic:text.max(120),goal:text,baseline:percent,target:percent,due:z.string().date()});
@@ -48,7 +48,13 @@ export async function interventions(c:Client,ctx:Omit<repo.Context,'student'>,a:
   const parent=a.roleCode==='PARENT',respond=parentActions.some(k=>k===action);
   if((respond&&(!parent||!child))||(child&&((!read&&!respond)||(requested&&requested!==child))))throw new AccessDenied('Only the selected student is available.');
   const student=child||requested;
-  if(!student&&read)return {roster:(await roster(c,ctx)).map(({id,name}:{id:string;name:string})=>({id,name}))};
+  if(!student&&read){
+    const list=(await roster(c,ctx)).map(({id,name}:{id:string;name:string})=>({id,name}));
+    const ids=list.map((r:{id:string})=>r.id);
+    const parents=await audience(c,ctx,ids,'learning',true);
+    await audit(c,ctx,a,'engagement_read',ctx.section);
+    return {roster:list,monitoring:await home.monitoring(c,ctx,ids,parents,today)};
+  }
   if(!student||!await enrollment(c,ctx,student,!read))throw new AccessDenied('Choose a currently enrolled student.');
   const s={...ctx,student},key=env.STUDENT_PII_SECRET;
   check(key.trim().length>=32,'Configure student data protection before using interventions.');
@@ -74,7 +80,11 @@ export async function interventions(c:Client,ctx:Omit<repo.Context,'student'>,a:
     id=change.id;
     const [plan]=await repo.plans(c,s,key,id);
     check(plan&&!plan.closed&&plan.version===change.version,'Plan changed or closed. Refresh first.');
-    if(action==='acknowledge'){
+    if(action==='contacted'){
+      const parents=await audience(c,s,[student],'learning',true);
+      const metrics=await home.monitoring(c,s,[student],parents,today);
+      check(metrics.some(m=>m.plan===id&&m.pending)&&await home.contact(c,s,id,a.profileId),'No outstanding follow-up. Refresh first.');
+    }else if(action==='acknowledge'){
       check(await home.record(c,s,id,a.profileId,key,'ack'),'Already acknowledged.');
     }else if(action==='parentFeedback'){
       await home.record(c,s,id,a.profileId,key,'feedback',z.object({feedback:text}).parse(body).feedback);
@@ -112,5 +122,5 @@ export async function interventions(c:Client,ctx:Omit<repo.Context,'student'>,a:
       'Settle pending follow-ups and escalations in Student Support before closing.':'Plan changed. Refresh first.');
   }
   await audit(c,ctx,a,action,id);
-  return {id,notified:respond?0:await notify(c,s)};
+  return {id,notified:respond||action==='contacted'?0:await notify(c,s)};
 }

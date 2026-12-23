@@ -4,8 +4,8 @@ import {env} from '../config.js';
 
 export type Job=Scope & {id:string;owner:string|null;due:string|null;last:string|null;escalated:boolean;notified:boolean;today:string};
 
-export async function claim(c:Client,scope?:Scope,home=false){
-  const clock=home?'h.next_check':'p.support_check';
+export async function claim(c:Client,scope?:Scope,home:boolean|'teacher'=false){
+  const clock=home==='teacher'?'h.teacher_check':home?'h.next_check':'p.support_check';
   const row=(await c.query(`SELECT p.id,p.section,p.subject,p.student,p.institution_id AS "institutionId",p.campus_id AS "campusId",p.year_id AS "yearId",
     p.counsellor AS owner,p.next_followup::text AS due,p.support_milestone AS last,
     p.escalated_at IS NOT NULL AS escalated,p.support_notified AS notified,

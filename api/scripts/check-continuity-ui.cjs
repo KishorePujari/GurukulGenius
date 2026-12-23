@@ -36,6 +36,8 @@ const path=require('node:path');
           const created=calls.find(c=>c.op==='intervene')?.body,session=calls.find(c=>c.op==='remedial')?.body;
           const reviewed=calls.some(c=>c.op==='review');
           return route.fulfill({json:{ok:true,roster:[{id:'child',name:'Test learner'}],
+            monitoring:created?[{student:'child',plan:'plan',expected:1,received:0,due:2,timely:1,late:0,overdue:1,
+              pending:!calls.some(c=>c.op==='contacted')}]:[],
             gaps:[{topic:'Halves',percent:40,total:5,level:'Review'}],plans:created?[{id:'plan',details:created,
               due:created.due,closed:calls.some(c=>c.op==='resolve'),version:reviewed?3:session?2:1,
               lessons:session?[{...session,id:'class',name:'Teacher',state:reviewed?'Completed':'Planned'}]:[],
@@ -99,6 +101,12 @@ const path=require('node:path');
         await page.click('#bookContent summary');
         await click('intervene:0');
         await fill('goal','Compare fractions');await fill('due','2026-12-26');await page.click('#save');
+        await page.click('summary:has-text("Parent engagement")');
+        await page.waitForSelector('text=1 of 2 on time');
+        await click('engagement:child');
+        await click('contacted:plan');await page.click('#save');
+        await page.waitForSelector('[data-op="contacted:plan"]',{state:'detached'});
+        assert.equal(calls.find(c=>c.op==='contacted').body.student,'child');
         await click('remedial:plan');
         await fill('day','2026-12-23');await fill('period','2');await fill('activity','Fold paper');
         await page.click('#save');

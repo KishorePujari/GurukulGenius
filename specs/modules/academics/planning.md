@@ -1,4 +1,19 @@
 # Academic planning
+## Phase 65: parent engagement monitoring
+Migration 171 adds indexed teacher checks, escalation and follow-up timestamps
+to intervention_home. After the final family reminder, at 08:00 India time
+on day five from sharing or four days after practice falls due, flag remaining
+items once per plan batch. Notify current regular subject teachers with planning
+and inbox access, subject to preferences. No family details in alerts.
+POST /v1/planning/interventions without a student returns staff roster metrics
+for open plans: current eligible parent acknowledgements vs expected, missing
+links, overdue tasks, late completions and on-time completions / tasks due
+before today (excluding withdrawals). Select a learner to review flagged items.
+POST /v1/planning/contacted requires student, plan id and version; planning
+managers and regular assigned teachers can log contact for outstanding flags.
+Do not alter parent responses or scores. Test isolation, late completion,
+idempotence, muted delivery and closed or withdrawn items.
+
 ## Phase 64: parent engagement
 Interventions includes per-parent acknowledgement of the shared plan, a
 shared home practice checklist, and feedback visible only to its author and

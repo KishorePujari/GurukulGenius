@@ -28,7 +28,7 @@
   let data,student,family=false,busy=false,epoch=0,submit,tab='Syllabus',page=0,filter='Active';
   const ward=()=>shell.getActiveWard()?.studentId;
   let continuity='Missed lessons';
-  let support,selectedStudent,roster=[];
+  let support,selectedStudent,roster=[],monitoring=[];
   let early,onlyFlagged=true;
   let board,caseFilter='Open',casePage=1;
   const campusLabel=()=>controls.slice(0,3).map(k=>field(k).selectedOptions[0]?.text).filter(Boolean).join(' / ');
@@ -94,7 +94,8 @@
   async function loadSupport(){
     support=null;
     if(!family){
-      roster=(await api('interventions')).roster;
+      const overview=await api('interventions');
+      roster=overview.roster;monitoring=overview.monitoring||[];
       if(!roster.some(r=>r.id===selectedStudent))selectedStudent=roster[0]?.id;
       if(!selectedStudent)return;
     }
@@ -203,7 +204,7 @@
       empty=family?'No shared plans for this subject.':support?'No improvement plans yet.':'No students enrolled.';
       if(!family&&support){
         tools='<label>Student<select id="supportStudent">'+options(roster,selectedStudent)+'</select></label>'+
-          btn('intervene','New improvement plan',true);
+          btn('intervene','New improvement plan',true)+engagementOverview();
         if(support.gaps.length)tools+='<details><summary>Assessment topics to review</summary>'+
           support.gaps.map((g,i)=>line('<span>'+esc(g.topic)+' / '+g.percent+'% across '+g.total+' questions / '+esc(g.level)+'</span>'+
             btn('intervene:'+i,'Plan support'))).join('')+'</details>';
@@ -298,14 +299,35 @@
     content.innerHTML='<h3>'+tab+'</h3>'+line(tools)+(cards.length>18?line((page?btn('prev','Previous'):'')+' Page '+(page+1)+
       (cards.length>(page+1)*18?btn('next','Next'):'')):'')+'<div class="bookGrid">'+(cards.slice(page*18,page*18+18).join('')||'<p>'+empty+'</p>')+'</div>';
   }
+  function engagementOverview(){
+    if(!monitoring.length)return '';
+    const sum=k=>monitoring.reduce((n,r)=>n+r[k],0);
+    const attention=new Set(monitoring.filter(r=>r.pending||r.unlinked||r.overdue||r.received<r.expected).map(r=>r.student));
+    const due=sum('due'),timely=sum('timely');
+    return '<details class="entry"><summary>Parent engagement / '+attention.size+' students to review</summary>'+
+      '<p>Open plans: '+sum('received')+' of '+sum('expected')+' parent acknowledgements. '+
+      monitoring.filter(r=>r.unlinked).length+' plans without an eligible parent.</p>'+
+      '<p>Practice due before today: '+(due?timely+' of '+due+' on time ('+Math.round(100*timely/due)+'%)':'None')+
+      ' / '+sum('late')+' late / '+sum('overdue')+' overdue</p>'+
+      roster.filter(r=>attention.has(r.id)).map(r=>{
+        const rows=monitoring.filter(m=>m.student===r.id);
+        return line(btn('engagement:'+r.id,r.name)+'<span>'+[rows.some(m=>m.pending)&&'Follow-up due',
+          rows.some(m=>m.unlinked)&&'Check parent link',rows.some(m=>m.received<m.expected)&&'Awaiting acknowledgement',
+          rows.some(m=>m.overdue)&&'Practice overdue'].filter(Boolean).join(' / ')+'</span>');
+      }).join('')+'</details>';
+  }
   function homePanel(p){
     const {ack=[],practice=[],feedback=[]}=p,parent=support.parent;
     const active=practice.filter(t=>!t.withdrawn),done=active.filter(t=>t.finished).length;
     const date=v=>esc(new Date(v).toLocaleDateString());
     if(family&&!parent&&!practice.length)return '';
+    const m=!family&&monitoring.find(r=>r.plan===p.id);
     return '<h4>Home practice</h4>'+
+      (m?'<p>'+(m.unlinked?'Check parent link':m.received+' of '+m.expected+' parent acknowledgements')+
+        (m.contacted?' / Last contact: '+date(m.contacted):'')+'</p>'+
+        (m.pending?line('<strong>Follow-up due</strong>'+btn('contacted:'+p.id,'Log follow-up')):''):'')+
       (parent?(ack.length?'<p>Acknowledged on '+date(ack[0].at)+'</p>':p.closed?'<p>Not acknowledged</p>':btn('acknowledge:'+p.id,'Acknowledge plan',true)):
-        family?'':'<p>Parent acknowledgements: '+ack.length+'</p>')+
+        family||m?'':'<p>Parent acknowledgements: '+ack.length+'</p>')+
       (active.length?'<p>'+done+' of '+active.length+' completed</p>'+meter(done,active.length):'<p>No active practice assigned.</p>')+
       practice.map(t=>'<div class="entry"><strong>'+esc(t.due)+' / '+
         (t.withdrawn?'Withdrawn':t.finished?'Completed '+date(t.finished):t.due<data.today?'Overdue':'Pending')+
@@ -334,8 +356,9 @@
     const commit=async values=>{
       const result=await api(op,{...values,student:selectedStudent,id:p?.id,version:p?.version,lesson});
       await load();
-      $('bookStatus').textContent=family?'Saved.':result.notified?'Saved. Parent updates queued: '+result.notified+'.':'Saved. No eligible parent alerts queued.';
+      $('bookStatus').textContent=family||op==='contacted'?'Saved.':result.notified?'Saved. Parent updates queued: '+result.notified+'.':'Saved. No eligible parent alerts queued.';
     };
+    if(op==='contacted')return modal('Log follow-up',esc(p.details.topic)+'<p>Confirm you followed up on the flagged items. Parent responses and practice status will not change.</p>','Confirm',()=>commit({}));
     if(op==='acknowledge')return modal('Acknowledge plan',esc(p.details.topic)+'<p>I have read this improvement plan.</p>','Confirm',()=>commit({}));
     if(op==='parentFeedback')return modal('Parent feedback','<p>Only you and authorized planning staff can read this.</p>'+
       note('feedback','What helped or was difficult?','',1000),'Send feedback',commit);
@@ -362,6 +385,11 @@
     modal(title,esc(p.details.topic)+shared,title,()=>commit({}));
   }
   function act(op,id,lesson){
+    if(op==='contacted')return intervention(op,id);
+    if(op==='engagement'){
+      selectedStudent=id;page=0;
+      return loadSupport().then(render);
+    }
     if(op==='balance'){
       const min=data.today>data.start?data.today:data.start;
       return modal('Balance unassigned cases','<p>Assign up to 50 cases, starting with escalations and earlier review dates. Existing assignments will not change.</p>'+

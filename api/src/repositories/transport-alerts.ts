@@ -1,8 +1,8 @@
 import type {Client} from './people-import.js';
 import type {Scope} from './enrollment.js';
 
-export async function audience(c:Client,s:Scope,students:string[],kind:'transport'|'learning'='transport') {
-  const result=await c.query(`SELECT DISTINCT p.id,pref.is_enabled AS preference
+export async function audience(c:Client,s:Scope,students:string[],kind:'transport'|'learning'='transport',byStudent=false) {
+  const result=await c.query(`SELECT DISTINCT p.id,pref.is_enabled AS preference,${byStudent?'st.id':'NULL::uuid'} AS student
     FROM students st JOIN student_parents sp ON sp.student_id=st.id
     JOIN auth_accounts a ON (sp.mobile_number=a.mobile OR sp.mobile_lookup=contact_index(a.mobile))
       AND a.is_active AND NOT a.is_locked
@@ -23,7 +23,7 @@ export async function audience(c:Client,s:Scope,students:string[],kind:'transpor
         AND (o.valid_from IS NULL OR o.valid_from<=now()) AND (o.valid_until IS NULL OR o.valid_until>=now()))`,
     [s.institutionId,s.campusId,students,kind==='learning'?'planning.view':'transport.view',
       kind==='learning'?'LEARNING_SUPPORT':'TRANSPORT_ALERT']);
-  return result.rows as {id:string;preference:boolean|null}[];
+  return result.rows as {id:string;preference:boolean|null;student:string}[];
 }
 
 export async function policy(c:Client,s:{institutionId:string;campusId:string|null},code='TRANSPORT_ALERT',role='PARENT') {
