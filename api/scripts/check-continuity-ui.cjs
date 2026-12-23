@@ -20,6 +20,13 @@ const path=require('node:path');
         if(!file.startsWith('v1/planning/'))return route.abort();
         const op=file.split('/').pop(),body=route.request().postDataJSON();
         calls.push({op,body});
+        const details={topic:'Attendance',baseline:60,target:90,goal:'Discuss barriers'};
+        const assigned=calls.some(c=>c.op==='coordinate');
+        if(op==='supportBoard')return route.fulfill({json:{ok:true,board:{open:1,unassigned:assigned?0:1,overdue:0,
+          escalated:0,reviewed:1,improved:1,reached:0,achieved:0,total:1,matches:1,items:[{id:'case1',name:'Test learner',details,
+            section:'Grade 1',subject:'Math',owner:assigned?'Test counsellor':null,due:'2026-12-26',latest:75}]}}});
+        if(op==='supportCase')return route.fulfill({json:{ok:true,plan:{details,lessons:[],reviews:[],version:1,due:'2026-12-26'},
+          name:'Test learner',history:[],counsellors:[{id:'advisor',name:'Test counsellor'}]}});
         if(op==='risk')return route.fulfill({json:{ok:true,from:'2026-10-29',split:'2026-11-26',end:'2026-12-23',
           reviews:[{id:'child',name:'Test learner',open:0,count:1,signals:[{source:'Attendance',score:60,total:10,
             previous:90,previousTotal:10,reason:'Below 85%',target:90,goal:'Discuss barriers'}]}]}});
@@ -37,7 +44,7 @@ const path=require('node:path');
           state:missed?'Cancelled':'Planned',reason:missed?'Closure':null,day:'2026-12-22',period:1,version:missed?2:1};
         return route.fulfill({json:{ok:true,schools:[{id:'school',name:'School'}],campuses:[{id:'main',name:'Main'}],
           years:[{id:'year',name:'Year',current:true}],section:'s',subject:'m',sections:[{id:'s',name:'A'}],subjects:[{id:'m',name:'Math'}],
-          access:{manage:true,canSupport:true},today:'2026-12-23',start:'2026-06-01',end:'2027-05-31',periods:[],progress:[],
+          access:{manage:true,canSupport:true,canCoordinate:true},today:'2026-12-23',start:'2026-06-01',end:'2027-05-31',periods:[],progress:[],
           teachers:[{id:'staff',name:'Teacher'}],coverage:{covered:1,target:3,percent:33},
           units:[{id:'unit',title:'Math',published:true,target:3,done:1,planned:0,due:'2026-12-21'}],
           lessons:[lesson,{...lesson,id:'done',state:'Completed',checks:checked?[{at:'2026-12-23',support:2,assessed:12,note:'Review'}]:[]}]}});
@@ -46,6 +53,16 @@ const path=require('node:path');
         await page.goto('https://localhost/academic_planning.html');
         const click=op=>page.click('[data-op="'+op+'"]');
         const fill=(name,value)=>page.fill('#planForm [name='+name+']',value);
+        await click('tab:Student Support');
+        await click('queue:All');
+        assert.match(await page.innerText('#bookContent'),/\+15 points/);
+        await click('case:case1');
+        await fill('due','2026-12-25');await fill('note','Private note');await page.click('#save');
+        await page.waitForSelector('text=Counsellor: Test counsellor');
+        const assignedCase=calls.find(c=>c.op==='coordinate').body;
+        assert.equal(assignedCase.owner,'advisor');
+        assert.equal(assignedCase.operation,'assign');
+        console.log(width,'dashboard, progress and counsellor assignment passed');
         await click('tab:Continuity');
         await click('continuity:Syllabus gaps');
         assert.match(await page.innerText('#bookContent'),/2 still to schedule/);

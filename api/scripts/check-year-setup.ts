@@ -35,6 +35,8 @@ try{
   await c.query(interventions);await c.query(interventions);
   const riskSql=await readFile('sql/migrations/167_early_support.sql','utf8');
   await c.query(riskSql);await c.query(riskSql);
+  const supportSql=await readFile('sql/migrations/168_student_support.sql','utf8');
+  await c.query(supportSql);await c.query(supportSql);
   const actor=(await c.query('SELECT account_id AS "accountId",id AS "profileId" FROM auth_profiles LIMIT 1')).rows[0];
   const requestId=randomUUID();
   const school=schoolSchema.parse({requestId,name:requestId,shortName:'Test',address:'Test',city:'Test',
@@ -207,9 +209,38 @@ try{
   const shared=await familyPlan();
   assert.equal(shared.details.goal,support.goal);
   await teach('review',{...change,version:2,lesson:shared.lessons[0].id,score:85,feedback:'Ready'});
-  await teach('resolve',{...change,version:3});
+  await c.query(`UPDATE staff_employment SET designation_id=(SELECT id FROM product_designations WHERE designation_code='COUNSELOR')
+    WHERE staff_id=ANY($1::uuid[])`,[[staff,substitute]]);
+  const advisor={...planner,permissions:['planning.view'],roleCode:'TEACHER',profileId:recipients[0]};
+  const nextAdvisor={...advisor,profileId:recipients[1]};
+  const task={id:created.id,note:'Confidential context'};
+  const board=async(user=planner)=> (await teach('supportBoard',{filter:'All'},user)).board;
+  await assert.rejects(board(parent),/unavailable/);
+  assert.equal((await board()).unassigned,1);
+  assert.equal((await board()).improved,1);
+  assert.equal((await board()).reached,1);
+  assert.equal((await board(advisor)).total,0);
+  await assert.rejects(teach('supportCase',task,advisor),/unavailable/);
+  await assert.rejects(teach('coordinate',{...task,version:3,operation:'assign',owner:randomUUID(),due:today}),/counsellor/);
+  await teach('coordinate',{...task,version:3,operation:'assign',owner:staff,due:today});
+  assert.equal((await board(advisor)).items[0].latest,85);
+  await assert.rejects(teach('resolve',{...change,version:4}),/follow-ups/);
+  await teach('coordinate',{...task,version:4,operation:'escalate'},advisor);
+  assert.equal((await board()).escalated,1);
+  await assert.rejects(teach('coordinate',{...task,version:5,operation:'clear'},advisor),/unavailable/);
+  await teach('coordinate',{...task,version:5,operation:'assign',owner:substitute,due:today});
+  await assert.rejects(teach('supportCase',task,advisor),/unavailable/);
+  await assert.rejects(teach('coordinate',{...task,version:5,operation:'followup'},nextAdvisor),/changed/);
+  await teach('coordinate',{...task,version:6,operation:'followup'},nextAdvisor);
+  await assert.rejects(teach('resolve',{...change,version:7}),/follow-ups/);
+  await teach('coordinate',{...task,version:7,operation:'clear'});
+  assert.equal((await teach('supportCase',task,nextAdvisor)).history.length,5);
+  await teach('resolve',{...change,version:8});
+  assert.equal((await board()).achieved,1);
+  console.log('Support dashboard, reassignment, escalation, follow-up and closure passed.');
   const resultPlan=await familyPlan();
   assert.ok(resultPlan.closed);
+  assert.doesNotMatch(JSON.stringify(resultPlan),/Confidential context/);
   assert.equal(resultPlan.reviews[0].score,85);
   assert.equal(resultPlan.lessons[0].state,'Completed');
   const notices=await c.query(`SELECT payload_json FROM notification_delivery_queue WHERE institution_id=$1 AND profile_id=$2

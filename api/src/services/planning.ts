@@ -9,9 +9,11 @@ import * as school from '../repositories/timetable.js';
 import * as repo from '../repositories/planning.js';
 import {interventionActions,interventions} from './interventions.js';
 import {earlySupport} from './early-support.js';
+import {studentSupport} from './student-support.js';
+import {counsellors} from '../repositories/student-support.js';
 
 const uuid=z.string().uuid().transform(v=>v.toLowerCase());
-const actions=z.enum(['schools','wards','options','list','unit','publish','remove','lesson','complete','cancel','miss','recover','checkpoint','risk','observe',...interventionActions]);
+const actions=z.enum(['schools','wards','options','list','unit','publish','remove','lesson','complete','cancel','miss','recover','checkpoint','risk','observe','supportBoard','supportCase','coordinate',...interventionActions]);
 const identity=z.object({id:uuid,version:z.number().int().positive()});
 const title=z.string().trim().min(1).max(120),note=z.string().trim().min(1).max(1500);
 const unit=z.object({title,objective:note,due:z.string().date(),target:z.number().int().min(1).max(500)});
@@ -72,6 +74,7 @@ export async function academicScope(c:Client,s:school.Scope,a:Actor,body:unknown
 
 export async function execute(c:Client,s:school.Scope,a:Actor,action:z.infer<typeof actions>,body:unknown){
   const x=rights(a);
+  if(['supportBoard','supportCase','coordinate'].includes(action))return studentSupport(c,s,a,x.manage,action,body);
   const early=action==='risk'||action==='observe';
   if(early&&!x.manage&&!x.teach)deny();
   const child=x.family?z.object({studentId:uuid}).parse(body).studentId:undefined;
@@ -85,7 +88,8 @@ export async function execute(c:Client,s:school.Scope,a:Actor,action:z.infer<typ
   const {year,schedule,today,personal,assigned,slots,staff,mine,sections,subjects,section,subject}=await academicScope(c,s,a,body,child,write||intervention||early);
   const canSupport=x.manage||x.family||x.teach&&assigned;
   if((intervention||early)&&!canSupport)deny();
-  const base={sections,subjects,access:{...x,canSupport},today,start:year.start,end:year.end,section,subject};
+  const canCoordinate=action==='list'&&!x.family&&(x.manage||(await counsellors(c,s,a.profileId)).length>0);
+  const base={sections,subjects,access:{...x,canSupport,canCoordinate},today,start:year.start,end:year.end,section,subject};
   if(!section||!subject)return base;
   const ctx={institutionId:s.institutionId,campusId:s.campusId,yearId:s.yearId,section,subject};
   if(early)return earlySupport(c,ctx,a,body,action==='observe',today,year);

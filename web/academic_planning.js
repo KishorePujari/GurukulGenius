@@ -30,6 +30,8 @@
   let continuity='Missed lessons';
   let support,selectedStudent,roster=[];
   let early,onlyFlagged=true;
+  let board,caseFilter='Open',casePage=1;
+  const campusLabel=()=>controls.slice(0,3).map(k=>field(k).selectedOptions[0]?.text).filter(Boolean).join(' / ');
   function fill(key,rows,value){
     const el=field(key);el.innerHTML=options(rows,value);
     el.parentElement.hidden=rows.length<2;
@@ -75,7 +77,10 @@
     data=await api('list');
     fill('section',data.sections,data.section);fill('subject',data.subjects,data.subject);
     $('context').textContent=controls.map(k=>field(k).selectedOptions[0]?.text).filter(Boolean).join(' / ');
-    if(!data.subject)throw Error('No assigned section and subject for this academic year.');
+    if(!data.subject){
+      if(data.access.canCoordinate)return loadBoard('Open',1);
+      throw Error('No assigned section and subject for this academic year.');
+    }
     const live=data.units.filter(u=>u.published),c=data.coverage;
     $('bookStats').innerHTML=[['Coverage',c.target?c.percent+'%':'Not set'],['Periods covered',c.covered+' / '+c.target],
       ['Units completed',live.filter(u=>u.done>=u.target).length+' / '+live.length],
@@ -83,6 +88,7 @@
       .map(([label,n])=>'<div>'+label+'<strong>'+n+'</strong></div>').join('');
     if(tab==='Interventions'&&data.access.canSupport)await loadSupport();
     if(tab==='Early support'&&data.access.canSupport&&!family)early=await api('risk');
+    if(tab==='Student Support'&&data.access.canCoordinate)return loadBoard(reset?'Open':caseFilter,reset?1:casePage);
     render();
   }
   async function loadSupport(){
@@ -97,13 +103,80 @@
   const line=html=>'<div class="line">'+html+'</div>';
   const card=(title,tag,body)=>'<section>'+line('<strong>'+esc(title)+'</strong><span class="badge">'+esc(tag)+'</span>')+body+'</section>';
   const meter=(n,total)=>'<progress aria-label="Completion" style="width:100%;accent-color:var(--brand)" max="'+total+'" value="'+Math.min(n,total)+'"></progress>';
+  async function loadBoard(filter,number){
+    const result=await api('supportBoard',{filter,page:number});
+    if(!result.board.items.length&&number>1)return loadBoard(filter,1);
+    board=result.board;caseFilter=filter;casePage=number;tab='Student Support';
+    render();
+  }
+  function showBoard(){
+    const filters=['Open','Unassigned','Overdue','Escalated','Reviewed','Achieved','All'];
+    const items=board.items.map(r=>{
+      const score=r.latest===null?'Not reviewed':r.latest+'% ('+(r.latest>=r.details.baseline?'+':'')+
+        (r.latest-r.details.baseline)+' points)';
+      const status=r.achieved?'Achieved':[r.escalated?'Escalated':'',r.overdue?'Overdue':''].filter(Boolean).join(' / ')||'Open';
+      return card(r.name,status,'<p>'+esc(r.section)+' / '+esc(r.subject)+'</p><strong>'+esc(r.details.topic)+'</strong>'+
+        '<p>Counsellor: '+esc(r.owner||'Unassigned')+'</p><p>Review by '+esc(r.due)+' / Follow-up: '+esc(r.next||'None')+'</p>'+
+        '<p>Baseline '+r.details.baseline+'% / Target '+r.details.target+'%</p><p>Latest: '+esc(score)+'</p>'+
+        btn('case:'+r.id,'Open case',true));
+    });
+    content.hidden=false;
+    content.innerHTML='<h3>'+(data.access.manage?'Campus student support':'My assigned cases')+'</h3>'+
+      '<p>Current enrolments across all subjects. Overdue includes missed review or follow-up dates.</p>'+
+      '<p>'+(board.reviewed?board.reviewed+' reviewed plans: '+board.improved+' improved from baseline, '+board.reached+
+        ' met their target.':'No progress reviews yet.')+'</p>'+
+      line(filters.map(k=>btn('queue:'+k,k+' ('+board[k==='All'?'total':k.toLowerCase()]+')',caseFilter===k)).join(''))+
+      (board.matches>18?line((casePage>1?btn('queuePrev','Previous'):'')+' Page '+casePage+' of '+Math.ceil(board.matches/18)+
+        (casePage*18<board.matches?btn('queueNext','Next'):'')):'')+
+      '<div class="bookGrid">'+(items.join('')||'<p>No matching cases.</p>')+'</div>';
+  }
+  async function openCase(id){
+    const current=await api('supportCase',{id}),p=current.plan;
+    const actions=[];
+    if(!p.closed){
+      if(data.access.manage&&current.counsellors.length)actions.push({id:'assign',name:current.owner?'Reassign counsellor':'Assign counsellor'});
+      if(current.next)actions.push({id:'followup',name:'Record completed follow-up'});
+      if(current.owner)actions.push({id:'schedule',name:current.next?'Reschedule follow-up':'Schedule follow-up'});
+      if(!current.escalated)actions.push({id:'escalate',name:'Escalate to management'});
+      else if(data.access.manage)actions.push({id:'clear',name:'Clear escalation'});
+    }
+    const history=current.history.map(h=>'<p class="entry">'+esc(new Date(h.at).toLocaleDateString())+' / '+esc(h.actor||'Manager')+
+      ' / '+esc(h.operation)+' / '+esc(h.owner||'Unassigned')+(h.due?' / Next: '+esc(h.due):'')+'<br>'+esc(h.note)+'</p>').join('');
+    const needsOwner=data.access.manage&&!current.counsellors.length&&!p.closed;
+    modal(current.name+' / '+p.details.topic,'<p>'+esc(p.details.goal)+'</p><p>Baseline '+p.details.baseline+'% / Target '+p.details.target+
+      '% / Review by '+esc(p.due)+'</p><p>Next follow-up: '+esc(current.next||'None')+(current.escalated?' / Escalated':'')+'</p>'+
+      '<details><summary>Progress and lessons</summary>'+p.reviews.map(r=>'<p>'+esc(new Date(r.recorded).toLocaleDateString())+
+      ' / '+r.score+'% / '+esc(r.feedback)+'</p>').join('')+p.lessons.map(l=>'<p>'+esc(l.day)+' / '+esc(l.state)+' / '+esc(l.activity)+'</p>').join('')+'</details>'+
+      '<details open><summary>Staff-only history</summary>'+(history||'<p>No coordination notes yet.</p>')+'</details>'+
+      (needsOwner?'<p>No active campus counsellor with a linked staff profile. Check the Counselor designation in Staff.</p>':'')+
+      (actions.length?select('operation','Action',actions)+select('owner','Counsellor',current.counsellors,current.owner)+
+        input('due','Next follow-up (optional after completion)','','type="date" min="'+(data.start>data.today?data.start:data.today)+'" max="'+data.end+'"')+
+        note('note','Coordination note (staff only)'):''),'Save update',v=>save('coordinate',{...v,due:v.due||undefined,id,version:p.version}));
+    $('save').hidden=!actions.length;
+    if(!actions.length){submit=null;return;}
+    const f=form.elements;
+    f.operation.onchange=()=>{
+      const op=f.operation.value;
+      f.owner.disabled=f.owner.parentElement.hidden=op!=='assign';
+      f.due.disabled=f.due.parentElement.hidden=['escalate','clear'].includes(op);
+      f.due.required=['schedule','assign'].includes(op);
+      f.due.value='';
+    };
+    f.operation.onchange();
+  }
   function render(){
     const {access:x,units,lessons,teachers,progress,today}=data;
-    const tabs=x.manage||x.teach?['Syllabus','Lessons','Continuity','Teacher progress']:['Syllabus'];
-    if(x.canSupport)tabs.push('Interventions');
-    if(x.canSupport&&!family)tabs.push('Early support');
+    const tabs=!data.subject?[]:x.manage||x.teach?['Syllabus','Lessons','Continuity','Teacher progress']:['Syllabus'];
+    if(x.canCoordinate)tabs.push('Student Support');
+    if(data.subject&&x.canSupport)tabs.push('Interventions');
+    if(data.subject&&x.canSupport&&!family)tabs.push('Early support');
     if(!tabs.includes(tab))tab='Syllabus';
     $('bookTabs').innerHTML=tabs.map(t=>btn('tab:'+t,t).replace('<button','<button aria-pressed="'+(tab===t)+'"')).join('');
+    const dashboard=tab==='Student Support';
+    $('bookStats').hidden=dashboard;
+    for(const k of ['section','subject'])field(k).parentElement.hidden=dashboard||field(k).options.length<2;
+    $('context').textContent=dashboard?campusLabel():controls.map(k=>field(k).selectedOptions[0]?.text).filter(Boolean).join(' / ');
+    if(dashboard)return showBoard();
     let tools='',cards=[],empty='';
     if(tab==='Early support'){
       const count=early.reviews.filter(r=>r.count).length;
@@ -220,6 +293,7 @@
       (cards.length>(page+1)*18?btn('next','Next'):'')):'')+'<div class="bookGrid">'+(cards.slice(page*18,page*18+18).join('')||'<p>'+empty+'</p>')+'</div>';
   }
   function modal(title,html,button,fn){
+    $('save').hidden=false;
     $('heading').textContent=title;$('scope').textContent=$('context').textContent;
     if(tab==='Interventions')$('scope').textContent+=' / '+$('supportStudent').selectedOptions[0].text;
     $('bookFields').innerHTML=html;$('save').textContent=button;submit=fn;dialog.showModal();
@@ -259,6 +333,10 @@
     modal(title,esc(p.details.topic)+shared,title,()=>commit({}));
   }
   function act(op,id,lesson){
+    if(op==='tab'&&id==='Student Support')return loadBoard('Open',1);
+    if(op==='queue')return loadBoard(id,1);
+    if(op==='queuePrev'||op==='queueNext')return loadBoard(caseFilter,casePage+(op==='queueNext'?1:-1));
+    if(op==='case')return openCase(id);
     if(op==='tab'&&id==='Early support')return api('risk').then(result=>{
       early=result;tab=id;page=0;onlyFlagged=early.reviews.some(r=>r.count);render();
     });

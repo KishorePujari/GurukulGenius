@@ -47,5 +47,6 @@ export async function review(c:Client,s:Context,id:string,key:string,actor:strin
 }
 export async function advance(c:Client,s:Context,id:string,version:number,close:boolean){
   return (await c.query(`UPDATE planning_interventions SET version=version+1,closed_at=CASE WHEN $9 THEN now() END
-    WHERE ${scope} AND id=$7 AND version=$8 AND closed_at IS NULL`,[...keys(s),id,version,close])).rowCount;
+    WHERE ${scope} AND id=$7 AND version=$8 AND closed_at IS NULL
+      AND (NOT $9 OR (next_followup IS NULL AND escalated_at IS NULL))`,[...keys(s),id,version,close])).rowCount;
 }

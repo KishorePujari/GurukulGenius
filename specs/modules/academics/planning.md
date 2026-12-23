@@ -1,4 +1,21 @@
 # Academic planning
+## Phase 62: Student Support
+Academic Planning > Student Support spans a campus and academic year regardless
+of subject selector. POST /v1/planning/supportBoard takes filter and page.
+Managers see all current cases; active campus counsellors (COUNSELOR staff
+designation, linked active staff profile and planning.view) see assigned cases
+only. Families are excluded. POST supportCase reads the private timeline.
+POST coordinate takes id, version, operation and private note. Assign/reassign
+and clear escalation as manager; schedule, record follow-up and escalate as
+manager or assigned counsellor. Require a due date on assignment and scheduling.
+Escalation enters the manager queue; no automatic family messages. Block
+closure until outstanding follow-ups and escalation are settled.
+
+Migration 168 adds owner, next date and escalation to the existing plan and
+a scoped encrypted staff-only event log. Audit reads and changes. Show open,
+unassigned, overdue, escalated, reviewed and achieved totals, and score change
+from baseline for reviewed plans. No review is not zero progress. Test scope,
+reassignment, concurrency, confidentiality, due dates and resolution.
 ## Phase 61: early support review
 Academic Planning > Early support compares the last 28 days (including today)
 with the preceding 28, limited to the selected year, section and subject.

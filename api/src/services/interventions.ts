@@ -88,7 +88,8 @@ export async function interventions(c:Client,ctx:Omit<repo.Context,'student'>,a:
       check(plan.reviews.length&&plan.reviews[0].score>=plan.details.target,'Latest check must meet the improvement target.');
       check(!plan.lessons.some(l=>l.state==='Planned'),'Complete or cancel pending sessions first.');
     }else throw new AccessDenied('Invalid plan action.');
-    check(await repo.advance(c,s,id,plan.version,action==='resolve'),'Plan changed. Refresh first.');
+    check(await repo.advance(c,s,id,plan.version,action==='resolve'),action==='resolve'?
+      'Settle pending follow-ups and escalations in Student Support before closing.':'Plan changed. Refresh first.');
   }
   await audit(c,ctx,a,action,id);
   return {id,notified:await notify(c,s)};
