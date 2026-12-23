@@ -1,5 +1,23 @@
 # Platform Settings Module — Technical Spec
 
+## Phase 51: staged increases
+
+Apply 156 centrally and 157 to monitoring after 154/155. Company operators
+explicitly opt in when increasing one existing Android or iOS restriction
+to the next rung (10,25,50,75,100). Diagnostics cannot self-monitor.
+The signed Staged: revision authorizes only this progression. A stop
+is permanent for that revision and leaves rollback running. Any replacement
+policy, restore, expiry or reversal ends the plan. Never auto-resume.
+
+Every 30 seconds the central worker evaluates the Phase 50 matched sample.
+Require >=20 profiles with explicit outcomes, >=98% successful profiles,
+>=98% without current serious health issues, two reporting schools for
+global rules, and a successful report within 10 minutes. Require 30 minutes
+continuous qualification (reset on gaps >90s). Count one outcome per
+profile per revision, failures sticky. No outcome is not success. Advance
+one rung under the publication lock, audit, start a fresh observation.
+Watch the final 100% stage for rollback too. No automatic changes to RBAC.
+
 ## Phase 50: rollout guard
 
 1. Apply 154_rollout_guard.sql centrally and 155_rollout_samples.sql on

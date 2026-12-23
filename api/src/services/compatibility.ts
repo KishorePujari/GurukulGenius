@@ -22,7 +22,18 @@ const rule=z.object({
 const rules=z.array(rule).max(64);
 export type Policy={version:number;rules:z.infer<typeof rules>;published?:string;reason?:string};
 const edit=z.object({version:z.number().int().nonnegative(),reason:z.string().trim().min(4).max(180)});
-export const change=z.union([edit.extend({rules}).strict(),edit.extend({restore:z.number().int().nonnegative()}).strict()]);
+export const change=z.union([edit.extend({rules,automatic:z.boolean().optional()}).strict(),
+  edit.extend({stop:z.literal(true)}).strict(),edit.extend({restore:z.number().int().nonnegative()}).strict()]);
+export const nextStage=(percent:number)=>[10,25,50,75,100].find(step=>step>percent);
+export function stagedRule(before:Policy,next:Policy['rules']){
+  if(before.rules.length!==next.length)return;
+  const diff=next.filter((rule,i)=>JSON.stringify(rule)!==JSON.stringify(before.rules[i]));
+  if(diff.length!==1)return;
+  const rule=diff[0], prior=before.rules[next.indexOf(rule)];
+  if(!['ios','android'].includes(rule.platform)||rule.feature==='diagnostics'||
+    nextStage(prior.percent)!==rule.percent||JSON.stringify({...prior,percent:rule.percent})!==JSON.stringify(rule))return;
+  return rule;
+}
 const secret=process.env.COMPATIBILITY_SIGNING_SECRET||env.JWT_ACCESS_SECRET;
 const key=secret.length>=32?createHmac('sha256',secret).update('gg/compatibility/v1').digest():
   env.NODE_ENV==='test'?randomBytes(32):null;
@@ -64,19 +75,49 @@ export function restrictions(policy:Policy,institution:string,profile:string){
     return bucket>=r.percent/100;
   }).map(({institutionId,percent,...condition})=>condition);
 }
+let previous:Promise<Policy>|undefined,forVersion=0;
+export function predecessor(active:Policy){
+  if(!previous||forVersion!==active.version){
+    forVersion=active.version;
+    previous=read(active.version-1).catch(error=>{previous=undefined;throw error;});
+  }
+  return previous;
+}
 export async function runtime(institution:string,profile:string){
   const policy=await current();
-  return {version:policy.version,disabled:restrictions(policy,institution,profile)};
+  let monitored;
+  if(policy.reason?.startsWith('Staged: ')&&policy.published&&Date.now()-Date.parse(policy.published)<86400000){
+    const before=await predecessor(policy);
+    const rule=stagedRule(before,policy.rules);
+    if(rule){
+      const prior=before.rules[policy.rules.indexOf(rule)];
+      const blocked=(r:typeof rule)=>restrictions({version:policy.version,rules:[r]},institution,profile).length>0;
+      if(blocked(prior)&&!blocked(rule)){
+        const {institutionId,percent,...condition}=rule;
+        monitored=condition;
+      }
+    }
+  }
+  return {version:policy.version,disabled:restrictions(policy,institution,profile),monitored};
 }
 export async function manage(actor:TenantAccessProfile,input?:z.infer<typeof change>){
   if(!canRoute(actor))throw Error('Company access required');
-  if(input){
+  if(input && 'stop' in input){
+    await repo.stop(actor,input.version,input.reason);
+  }else if(input){
     const next='rules' in input?input.rules:(await read(input.restore)).rules;
+    const automatic='automatic' in input && input.automatic;
+    const target=automatic?stagedRule(await read(input.version),next):undefined;
+    if(automatic&&(!target||target.percent===100))throw new SetupConflict('Increase one mobile rule to the next stage below 100%.');
     const row={version:input.version+1,policy:JSON.stringify(next),
-      reason:('restore' in input?'Restore v'+input.restore+': ':'Edit: ')+input.reason};
+      reason:('restore' in input?'Restore v'+input.restore+': ':target?'Staged: '+target.feature+' ':'Edit: ')+input.reason};
     await repo.append(actor,{...row,signature:sign(row)},[...new Set(next.flatMap(r=>r.institutionId?[r.institutionId]:[]))]);
-    last={version:row.version,rules:next};
+    last={version:row.version,rules:next,reason:row.reason};
     cache=undefined;
   }
-  return {...await read(),...await repo.options(),configured:!!key};
+  const active=await read();
+  const automatic=!!active.reason?.startsWith('Staged: ')&&!!active.published&&
+    Date.now()-Date.parse(active.published)<86400000&&
+    (stagedRule(await predecessor(active),active.rules)?.percent??100)<100&&!await repo.stopped(active.version);
+  return {...active,automatic,...await repo.options(),configured:!!key};
 }

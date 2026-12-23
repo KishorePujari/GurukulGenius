@@ -26,6 +26,7 @@ try {
   await store.ops.query('ALTER TABLE ops_samples ADD COLUMN pool_stats jsonb');
   await store.ops.query(await readFile('sql/migrations/151_device_intelligence.sql','utf8'));
   await store.ops.query(await readFile('sql/migrations/155_rollout_samples.sql','utf8'));
+  await store.ops.query(await readFile('sql/migrations/157_rollout_outcomes.sql','utf8'));
   const repo=await import('../src/repositories/device-intelligence.js');
   const devices=await import('../src/services/device-intelligence.js');
   const report=devices.reportSchema.parse({institutionId:randomUUID(),profileId:randomUUID(),

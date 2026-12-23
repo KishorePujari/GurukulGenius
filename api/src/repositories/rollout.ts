@@ -3,23 +3,40 @@ import {transaction} from './onboarding.js';
 import type {Revision} from './compatibility.js';
 
 export async function observe(version:number,feature:string,school:string|null,
-  counts:{samples:number;failures:number;schools:number},breach:boolean,rollback:Revision){
+  counts:{samples:number;failures:number;schools:number},breach:boolean,rollback:Revision,
+  plan?:{percent:number;next?:number;hold:string|null;advance:Revision}){
   return transaction(async c=>{
     await c.query('LOCK TABLE compatibility_revisions IN SHARE ROW EXCLUSIVE MODE');
     const latest=(await c.query(`SELECT version,published_at<now()-interval '24 hours' expired
       FROM compatibility_revisions ORDER BY version DESC LIMIT 1`)).rows[0];
     if(latest?.version!==version)return;
-    const prior=(await c.query(`SELECT breached_at,checked_at>=now()-interval '90 seconds' continuous,
+    const prior=(await c.query(`SELECT breached_at,stable_since,stable_since<=now()-interval '30 minutes' ready,
+      checked_at BETWEEN now()-interval '90 seconds' AND now() continuous,
       breached_at<=now()-interval '120 seconds' sustained,state FROM compatibility_checks WHERE version=$1`,[version])).rows[0];
     if(prior?.state==='expired')return;
     const since=breach&&prior?.continuous?prior.breached_at:null;
     const state=latest.expired?'expired':breach?(since&&prior.sustained?'rolled_back':'warning'):
       counts.samples<20?'collecting':'healthy';
-    await c.query(`INSERT INTO compatibility_checks(version,feature,samples,failures,state,breached_at)
-      VALUES($1,$2,$3,$4,$5,CASE WHEN $6 THEN coalesce($7::timestamptz,now()) END)
+    const stopped=plan && (await c.query('SELECT 1 FROM compatibility_stops WHERE version=$1',[version])).rowCount;
+    const eligible=!!plan?.next&&!stopped&&!plan.hold&&state==='healthy';
+    const stable=eligible&&prior?.continuous?prior.stable_since:null;
+    const progression=plan?{...counts,percent:plan.percent,next:plan.next,hold:plan.hold}:null;
+    await c.query(`INSERT INTO compatibility_checks(version,feature,samples,failures,state,breached_at,stable_since,progression)
+      VALUES($1,$2,$3,$4,$5,CASE WHEN $6 THEN coalesce($7::timestamptz,now()) END,
+        CASE WHEN $8 THEN coalesce($9::timestamptz,now()) END,$10)
       ON CONFLICT(version) DO UPDATE SET samples=excluded.samples,failures=excluded.failures,
-      state=excluded.state,breached_at=excluded.breached_at,checked_at=now()`,
-      [version,feature,counts.samples,counts.failures,state,breach,since]);
+      state=excluded.state,breached_at=excluded.breached_at,checked_at=now(),
+      stable_since=excluded.stable_since,progression=excluded.progression`,
+      [version,feature,counts.samples,counts.failures,state,breach,since,eligible,stable,progression]);
+    if(plan&&stable&&prior.ready){
+      if(school&&!(await c.query('SELECT 1 FROM institutions WHERE id=$1 AND is_active',[school])).rowCount)return;
+      const row=plan.advance;
+      await c.query('INSERT INTO compatibility_revisions(version,policy,signature,reason) VALUES($1,$2,$3,$4)',
+        [row.version,row.policy,row.signature,row.reason]);
+      await c.query(`INSERT INTO audit_logs(tenant_institution_id,event_code,module_code,payload_json)
+        VALUES($1,'COMPATIBILITY_ADVANCED','PLATFORM_SETTINGS',$2)`,
+        [school,JSON.stringify({version,feature,published:row.version,...progression})]);
+    }
     if(state==='rolled_back'){
       await c.query('INSERT INTO compatibility_revisions(version,policy,signature,reason) VALUES($1,$2,$3,$4)',
         [rollback.version,rollback.policy,rollback.signature,rollback.reason]);
@@ -33,8 +50,10 @@ export async function observe(version:number,feature:string,school:string|null,
 
 export async function rolloutStatus(){
   const {rows}=await db.query(`SELECT r.version AS current,c.version,c.feature,c.state,c.samples,
-    c.failures,c.checked_at,now()-c.checked_at>interval '90 seconds' stale
+    c.failures,c.checked_at,c.progression,c.stable_since,s.version IS NOT NULL stopped,
+    now()-c.checked_at>interval '90 seconds' stale
     FROM (SELECT version FROM compatibility_revisions ORDER BY version DESC LIMIT 1) r
+    LEFT JOIN compatibility_stops s ON s.version=r.version
     LEFT JOIN compatibility_checks c ON c.version=r.version OR
       (c.version=r.version-1 AND c.state='rolled_back')`);
   return rows[0]??null;

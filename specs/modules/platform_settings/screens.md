@@ -1,6 +1,9 @@
 # Platform Settings Module — Screens
 
 ## Implemented screens
+- Platform Health: opt in to the displayed schedule at publication. Inspect
+  success, health, stability and next percentage; stop further increases
+  with a reason. Reload stale edits after a worker publication.
 - Platform Health: live rollout guard status independent of staged edits.
 - platform_health.html: Compatibility & rollouts. Stage restrictions, review
   the audience and percentage, publish with a reason, or restore a revision.

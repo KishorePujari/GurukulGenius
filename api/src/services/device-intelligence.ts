@@ -7,6 +7,7 @@ import type {TenantAccessProfile} from './tenant-access-service.js';
 export const reportSchema=z.object({
   institutionId:z.string().uuid(),profileId:z.string().uuid(),
   revision:z.number().int().min(0).max(2147483647).optional(),
+  outcome:z.object({feature:z.enum(['liveInbox','liveTransport','nativeGps','rowSync']),success:z.boolean()}).strict().optional(),
   platform:z.enum(['android','ios']),os:z.number().int().min(1).max(200),
   maker:z.enum(['apple','xiaomi','samsung','oppo','vivo','huawei','google','other']),
   build:z.number().int().positive().max(2147483647),
@@ -20,7 +21,8 @@ export async function submitDevice(access:TenantAccessProfile,r:DeviceReport){
   if(access.tenantId!==r.institutionId || access.profileId!==r.profileId ||
     !await repo.eligible(access.tenantId)) return false;
   const key=createHash('sha256').update('device:'+access.tenantId+':'+access.profileId).digest('hex');
-  await repo.record(r,access.campusId,key,await exposed(r));
+  const target=await exposed(r);
+  await repo.record(r,access.campusId,key,!!target,target===r.outcome?.feature?r.outcome?.success:undefined);
   return true;
 }
 

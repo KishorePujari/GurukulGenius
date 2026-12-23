@@ -4,11 +4,26 @@
   const apiRoot = (window.GG_CONFIG && window.GG_CONFIG.API_V1_ROOT) || '/v1';
   const ENABLE_UI_MODE_TOGGLE = true;
   let paused=new Set();
-  let appliedRevision;
+  let appliedRevision,monitored;
+  function recordOutcome(feature,success){
+    if(feature!==monitored||!runtimeEnabled(feature)||!runtimeEnabled('diagnostics'))return;
+    try{
+      const key=window.GGDevice?.key?.();
+      if(!key||!localStorage.getItem(key))return;
+      const name=key+':outcome';
+      const prior=JSON.parse(sessionStorage.getItem(name)||'null');
+      if(prior?.revision===appliedRevision&&(!prior.success||success))return;
+      sessionStorage.setItem(name,JSON.stringify({revision:appliedRevision,feature,success,at:Date.now()}));
+      window.dispatchEvent(new Event('gg:issue'));
+    }catch{ /* Diagnostics must not block a workflow. */ }
+  }
   const runtimeEnabled=feature=>!paused.has(feature);
   async function applyCompatibility(policy,version){
-    if(version===contextVersion)appliedRevision=policy?.version;
-    if(!policy?.disabled?.length){
+    if(version===contextVersion){
+      appliedRevision=policy?.version;
+      monitored=undefined;
+    }
+    if(!policy?.disabled?.length&&!policy?.monitored){
       if(version===contextVersion)paused=new Set(policy===null?
         ['nativeGps','diagnostics','liveTransport','liveInbox','rowSync']:[]);
       return;
@@ -23,9 +38,12 @@
     }
     if(version!==contextVersion)return;
     const within=(value,min,max)=>(!min||value>=min)&&(!max||value<=max);
-    paused=new Set(policy.disabled.filter(r=>
+    const matches=r=>
       (r.platform==='all'||r.platform===device.platform) && (r.maker==='all'||r.maker===device.maker) &&
-      within(device.os,r.minOS,r.maxOS) && within(device.build,r.minBuild,r.maxBuild)).map(r=>r.feature));
+      within(device.os,r.minOS,r.maxOS) && within(device.build,r.minBuild,r.maxBuild);
+    paused=new Set(policy.disabled.filter(matches).map(r=>r.feature));
+    if(policy.monitored&&matches(policy.monitored)&&runtimeEnabled(policy.monitored.feature))
+      monitored=policy.monitored.feature;
   }
 
   const COMPANY_ROLES = new Set(['COMPANY_CEO', 'COMPANY_ASSOCIATE']);
@@ -1836,6 +1854,7 @@
       const entry=rowPages.get(key);
       const baseline=entry && Date.now()<entry.until?entry:null;
       const promise=readJson(url,baseline?.versions||[]).then(async out=>{
+        let invalidDelta=false;
         if(out?.ok && out.ggDelta){
           try {
             const rows=[],versions=[];
@@ -1847,10 +1866,11 @@
             }
             delete out.ggDelta;
             Object.assign(out,{rows,ggVersions:versions});
-          } catch {out=await readJson(url);}
+          } catch {invalidDelta=true;out=await readJson(url);}
         }
         if(context!==readContext())return {ok:false,error:'Profile changed. Refresh this screen.'};
         const versions=out?.ggVersions;
+        recordOutcome('rowSync',!invalidDelta&&!!out?.ok&&Array.isArray(versions)&&versions.length===out.rows?.length);
         if(out)delete out.ggVersions;
         if(epoch===readEpoch && activeReads.get(key)===promise){
           rowPages.delete(key);
@@ -2265,7 +2285,7 @@
     syncDemoSessionBanner();
     await registerNativePushToken(out.activeProfile);
     if (window.GGSession && window.GGDevice && !state.isDemo && state.permissionsLoaded &&
-        /\/(dashboard|sync_center)\.html$/.test(location.pathname)) {
+        (/\/(dashboard|sync_center)\.html$/.test(location.pathname)||monitored)) {
       void startDiagnostics().catch(()=>{});
     }
     await consumeNotificationTap();
@@ -2343,6 +2363,7 @@
         cache:'no-store',signal:controller.signal
       });
       if(response.status===403)backoff=30000;
+      if(streamController===controller&&!response.ok)recordOutcome('liveInbox',false);
       if (!response.ok || !response.headers.get('content-type')?.includes('text/event-stream') ||
           !response.body?.getReader) return;
       const reader=response.body.getReader();
@@ -2357,6 +2378,7 @@
         pending=events.pop();
         for (const event of events) {
           if (event!=='data: ready' && event!=='data: changed') continue;
+          recordOutcome('liveInbox',true);
           clearTimeout(initialBadge);
           if(event==='data: changed')activeReads.clear();
           streamOnline=true;
@@ -2372,6 +2394,7 @@
       // When suspended or offline, the next connection reconciles missed changes.
     } finally {
       if (streamController===controller) {
+        if(!streamOnline&&!document.hidden&&navigator.onLine)recordOutcome('liveInbox',false);
         clearTimeout(streamWatch);
         streamOnline=false;
         streamRetry=setTimeout(connectInbox,backoff+Math.random()*500);
@@ -3147,6 +3170,7 @@
     canSync,
     runtimeEnabled,
     compatibilityRevision:()=>appliedRevision,
+    recordOutcome,
     refreshNotificationInboxSummary,
     api,
     postJson,

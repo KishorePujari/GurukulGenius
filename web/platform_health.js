@@ -32,9 +32,15 @@
           </form>
         </details>
         <form id="publishRules" class="rulePublish">
+          <label>Progression<select id="progression" name="progression">
+            <option value="manual">Manual only</option>
+            <option value="auto">Automatic to 100% if healthy</option>
+          </select></label>
+          <p>Automatic: increase one Android or iOS rule to the next step: 10%, 25%, 50%, 75%, 100%. Each step requires 30 stable minutes, 20 outcomes and at least 98% health and success. Diagnostics are excluded.</p>
           <label>Change reason<input name="reason" required minlength="4" maxlength="180" placeholder="Why is this change needed?"></label>
           <div class="ruleActions">
             <button id="publishPolicy" class="pill primary" disabled>Publish staged changes</button>
+            <button id="stopPlan" class="pill" hidden>Stop automatic increases</button>
             <button type="button" id="reloadRules" class="pill">Discard &amp; reload</button>
           </div>
           <details><summary>Restore a previous version</summary>
@@ -94,6 +100,8 @@
     const dirty=JSON.stringify(policy.rules)!==JSON.stringify(staged);
     byId('revision').textContent='Version '+policy.version+(dirty?' / Unpublished changes':'');
     byId('publishPolicy').disabled=!dirty||!policy.configured;
+    byId('stopPlan').hidden=!policy.automatic;
+    byId('stopPlan').disabled=dirty;
     byId('restorePolicy').disabled=dirty||!policy.version||!policy.configured;
     if(!staged.length)list.textContent='No restrictions. Standard feature settings apply.';
     staged.forEach((r,i)=>{
@@ -173,7 +181,10 @@
     const restore=event.submitter===byId('restorePolicy');
     const reason=publish.elements.reason.value.trim();
     if(reason.length<4)return feedback.textContent='Provide a change reason.';
-    void loadRules({version:policy.version,reason,...(restore?{restore:Number(publish.elements.restore.value)}:{rules:staged})});
+    const stop=event.submitter===byId('stopPlan');
+    const automatic=byId('progression').value==='auto';
+    void loadRules({version:policy.version,reason,...(stop?{stop:true}:restore?
+      {restore:Number(publish.elements.restore.value)}:{rules:staged,...(automatic?{automatic:true}:{})})});
   };
   byId('reloadRules').onclick=()=>loadRules();
   const escape=value=>String(value).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
@@ -204,13 +215,24 @@
     const labels={collecting:'Collecting reports',healthy:'Below rollback threshold',warning:'Failure spike under review',
       rolled_back:'Automatically rolled back',expired:'Observation ended'};
     const message=overdue?'Check overdue':labels[g.state];
+    const p=g.progression;
+    let progress='';
+    if(p){
+      const status=g.state==='rolled_back'||g.state==='expired'||overdue||g.state==='warning'?message:
+        g.stopped?'Stopped by operator':!p.next?'Final stage':p.hold||'Stable since '+time(g.stable_since);
+      progress='<p>'+escape(p.percent)+'% enabled'+(p.next?' / Next: '+escape(p.next)+'%':'')+
+        ' / '+escape(status)+'</p><p>'+escape(p.successes)+' of '+escape(p.attempts)+
+        ' successful profiles / '+escape(p.unhealthy)+' reporting serious issues.</p>';
+    }
     return title+'<div class="event '+(overdue||['warning','rolled_back'].includes(g.state)?'warn':'')+'"><b>'+
       escape(message)+' / '+escape(features[g.feature])+'</b><span>Evaluated v'+escape(g.version)+
       ' / Active v'+escape(g.current)+' / '+time(g.checked_at)+'</span></div><p>'+
-      escape(g.failures)+' of '+escape(g.samples)+' comparable profiles reported new serious issues.</p>'+
+      escape(g.failures)+' of '+escape(g.samples)+' comparable profiles reported new serious issues.</p>'+progress+
       '<p>Requires 20 profiles and at least 5 failures affecting 20% or more for 2 minutes. Global rules require failures at two schools. Observation lasts 24 hours.</p>';
   }
   function render(data){
+    if(policy&&data.rollout?.current>policy.version)
+      feedback.textContent='A newer policy is active. Discard and reload before editing or stopping progression.';
     const open=data.incidents.filter(e=>!e.resolved);
     const expanded=new Set([...panel.querySelectorAll('details[open]')].map(el=>el.id));
     const regionCards=data.regions.map(({region,metrics:m,check:c,jobs},i)=>{

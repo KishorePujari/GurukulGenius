@@ -78,6 +78,7 @@ export async function delivered(id:string){
 export async function cleanup(){
   await ops.query("DELETE FROM ops_devices WHERE seen<now()-interval '7 days'");
   await ops.query("UPDATE ops_devices SET baseline=NULL,baseline_seen=NULL WHERE baseline_seen<now()-interval '7 days'");
+  await ops.query("UPDATE ops_devices SET succeeded=NULL,outcome_seen=NULL WHERE outcome_seen<now()-interval '7 days'");
   await ops.query("DELETE FROM ops_samples WHERE recorded<now()-interval '24 hours'");
   await ops.query("DELETE FROM ops_incidents WHERE resolved<now()-interval '30 days' AND NOT EXISTS(SELECT FROM ops_alerts WHERE incident=ops_incidents.id AND delivered IS NULL)");
 }

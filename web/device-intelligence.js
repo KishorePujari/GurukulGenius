@@ -60,8 +60,11 @@
       const state=await device.health();
       if(!state?.build || !state.os){say('Update the app to share diagnostics.');return;}
       const {platform,maker,os,build}=state;
-      const snapshot=JSON.stringify({platform,maker,os,build,issues:await inspect(state,key),
-        revision:shell.compatibilityRevision?.()});
+      const revision=shell.compatibilityRevision?.();
+      const result=JSON.parse(sessionStorage.getItem(key+':outcome')||'null');
+      const outcome=result&&result.revision===revision&&Date.now()-result.at<600000?
+        {feature:result.feature,success:result.success}:undefined;
+      const snapshot=JSON.stringify({platform,maker,os,build,issues:await inspect(state,key),revision,outcome});
       if(!current()) return;
       const due=last.at+(snapshot===last.snapshot?day/2:60000);
       if(due>Date.now()){
@@ -109,6 +112,7 @@
         } else {
           clearTimeout(timer);controller?.abort();
           localStorage.removeItem(key);
+          sessionStorage.removeItem(key+':outcome');
           for(const name of ['last',...events])localStorage.removeItem(key+':'+name);
           say('Automatic sharing off.');
         }

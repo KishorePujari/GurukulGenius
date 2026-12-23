@@ -1,5 +1,11 @@
 # Platform Settings — API Contracts
 
+PUT /v1/monitoring/compatibility accepts automatic:true with rules to
+authorize the next staged increase, or stop:true with version and reason
+instead of rules. Stale changes conflict. Bootstrap compatibility may
+identify a monitored feature. Opt-in diagnostics may include outcome
+{feature,success:boolean}; only server-matched exposures count.
+
 Optional integer revision on mobile diagnostic reports identifies the
 applied bootstrap version. Missing or stale revisions cannot trigger rollback.
 Company monitoring returns rollout status, version, feature, counts and

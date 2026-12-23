@@ -29,7 +29,7 @@ try{
     const migration=await readFile('sql/migrations/153_compatibility.sql','utf8');
     await db.query(migration);
     await db.query(migration);
-    for(const file of ['151_device_intelligence','154_rollout_guard','155_rollout_samples']){
+    for(const file of ['151_device_intelligence','154_rollout_guard','155_rollout_samples','156_staged_rollouts','157_rollout_outcomes']){
       const sql=await readFile('sql/migrations/'+file+'.sql','utf8');
       await db.query(sql);
       await db.query(sql);
@@ -137,7 +137,7 @@ try{
       for(const r of across){
         const sample=reportSchema.parse({...r,revision:9,issues:['sync_failed']});
         assert.ok(await exposed(sample));
-        await record(sample,null,r.profileId,await exposed(sample));
+        await record(sample,null,r.profileId,!!await exposed(sample));
         if(r===across[20]){
           assert.deepEqual(await watchRollout(),[]);
           assert.equal((await rolloutStatus()).failures,21);
@@ -153,9 +153,67 @@ try{
       await manage(actor,{version:10,reason:'Manual restore',restore:9});
       assert.deepEqual(await watchRollout(),[]);
       assert.equal((await rolloutStatus()).state,null);
+      await manage(actor,change.parse({...input,version:11}));
+      const start=(percent:number)=>change.parse({...input,automatic:true,version:12,rules:[{...rule,percent}]});
+      await assert.rejects(manage(actor,start(50)),/next stage/);
+      await assert.rejects(manage({...actor,isCompanyRole:false},start(10)));
+      const initial=await manage(actor,start(10));
+      assert.equal(initial.automatic,true);
+      const rows=Array.from({length:1500},(_,i)=>String(i)).filter(id=>!restrictions(initial,school,id).length).slice(0,22);
+      assert.equal(rows.length,22);
+      assert.equal((await runtime(school,rows[0])).monitored?.feature,'nativeGps');
+      assert.equal((await runtime(other,rows[0])).monitored,undefined);
+      for(const id of rows)assert.equal(await exposed({...reports[0],profileId:id,revision:13}),'nativeGps');
+      const seed=async(version:number)=>{
+        await db.query(`INSERT INTO ops_devices(institution_id,reporter,region,platform,maker,os,build,issues,
+            baseline,baseline_seen,revision,exposed,succeeded,outcome_seen)
+          SELECT $1,'stage'||$2::int||i,'test','android','xiaomi',34,1,'{}','{}',now()-interval '1 minute',
+            $2,true,i<>1,now() FROM generate_series(1,20) i`,[school,version]);
+      };
+      const fastForward=async(version:number)=>db.query("UPDATE compatibility_checks SET stable_since=now()-interval '31 minutes' WHERE version=$1",[version]);
+      await seed(13);
+      await watchRollout();
+      assert.match((await rolloutStatus()).progression.hold,/Success/);
+      await db.query("UPDATE ops_devices SET succeeded=true,issues='{runtime_error}' WHERE revision=13");
+      await watchRollout();
+      assert.equal((await rolloutStatus()).state,'warning');
+      await db.query("UPDATE ops_devices SET issues='{}',outcome_seen=now()-interval '15 minutes' WHERE revision=13");
+      await watchRollout();
+      assert.match((await rolloutStatus()).progression.hold,/fresh/);
+      await db.query("UPDATE ops_devices SET outcome_seen=now() WHERE revision=13");
+      await watchRollout();
+      assert.ok((await rolloutStatus()).stable_since);
+      await fastForward(13);
+      await db.query("UPDATE compatibility_checks SET checked_at=now()-interval '100 seconds' WHERE version=13");
+      await watchRollout();
+      assert.equal((await manage(actor)).version,13);
+      await fastForward(13);
+      await Promise.all([watchRollout(),watchRollout()]);
+      const promoted=await manage(actor);
+      assert.equal(promoted.version,14);
+      assert.equal(promoted.rules[0].percent,25);
+      assert.equal((await db.query("SELECT * FROM audit_logs WHERE event_code='COMPATIBILITY_ADVANCED'")).rowCount,1);
+      await watchRollout();
+      assert.equal((await rolloutStatus()).samples,0);
+      await assert.rejects(manage(actor,{version:13,stop:true,reason:'Old revision'}),/changed/);
+      await seed(14);
+      await db.query('UPDATE ops_devices SET succeeded=true WHERE revision=14');
+      await watchRollout();
+      await fastForward(14);
+      await manage(actor,{version:14,stop:true,reason:'Operator stops plan'});
+      await watchRollout();
+      assert.equal((await rolloutStatus()).stopped,true);
+      assert.equal((await manage(actor)).version,14);
+      await db.query("UPDATE ops_devices SET issues='{runtime_error}' WHERE revision=14");
+      await watchRollout();
+      await db.query("UPDATE compatibility_checks SET breached_at=now()-interval '3 minutes' WHERE version=14");
+      await watchRollout();
+      assert.equal((await manage(actor)).rules[0].percent,10);
+      assert.equal((await manage(actor)).automatic,false);
+      console.log('Staged opt-in, eligibility, freshness, stability, promotion race, stop and rollback passed');
       console.log('Rollout scope, matched baseline, duplicate, sparse sample, recovery, gap, sustained breach and single reversal passed');
     }finally{await ops.end();}
-    await db.query("UPDATE compatibility_revisions SET policy='[]' WHERE version=11");
+    await db.query("UPDATE compatibility_revisions SET policy='[]' WHERE version=15");
     await assert.rejects(manage(actor),/signature/);
     console.log('Compatibility validation, permissions, scope, cohorts, concurrency, restore and integrity passed');
   }finally{await db.end();}
