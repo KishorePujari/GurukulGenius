@@ -328,14 +328,102 @@
         v=>send(op,{...v,confirmed:v.confirmed==='on',id:r.id,version:r.version}));
     }
   }
-  function certificate(x) {
+  const docNumber=x=>'GG-'+String(x.serial).padStart(7,'0');
+  window.addEventListener('beforeprint',()=>{
+    const sheets=dialog.open&&form.querySelector('.docSheets');
+    if(sheets)document.body.append(sheets);
+  });
+  window.addEventListener('afterprint',()=>{
+    const sheets=document.querySelector('body>.docSheets');
+    if(sheets)$('regFields').append(sheets);
+  });
+  const docDate=v=>new Date(v).toLocaleDateString('en-IN',{timeZone:'Asia/Kolkata'});
+  function documentMarkup(x){
     const d=x.details;
+    const qr='<img class="docQr" alt="Verification reference" src="'+esc(x.qr)+'">';
+    if(x.kind==='ID Card')return `<article class="studentCard">
+      <header><strong>${esc(d.school)}</strong><small>${esc(d.campus)} | Student ID</small></header>
+      <div class="cardDetails"><div class="portrait">Photo</div><div><strong>${esc(d.name)}</strong>
+        <div>${esc(d.admission)}</div><div>${esc([d.course,d.label,d.roll&&'Roll '+d.roll].filter(Boolean).join(' / '))}</div></div>${qr}</div>
+      <footer>${docNumber(x)} &middot; ${esc(d.term)} &middot; Until ${docDate(d.expiry)}</footer></article>`;
     const line=x.kind==='Transfer'?'has left this institution':x.kind==='Study'?'studied at this institution':'is enrolled at this institution';
-    modal('Certificate preview',`<section class="certificate"><h2>${esc(d.school)}</h2><p>${esc(d.campus)}</p>
-      <h3>${esc(x.kind)} Certificate</h3>
+    return `<article class="studentCert"><header><h2>${esc(d.school)}</h2>${esc(d.campus)}</header>
+      <p>${docNumber(x)} &middot; Issued ${docDate(x.date)}</p><h3>${esc(x.kind)} Certificate</h3>
       <p>This is to certify that <strong>${esc(d.name)}</strong>, admission number ${esc(d.admission)}, ${line}.</p>
-      <p>${esc(sectionName(d))}</p><p>Issued ${new Date(x.date).toLocaleDateString('en-IN')}</p>
-      <p>Reference: ${esc(x.id)}</p><br><br><p>Authorised signatory</p></section>`,'Print / Save PDF',()=>window.print());
+      <p>${esc(sectionName(d))}</p><footer>${qr}<strong>${esc(d.signer||'Authorised signatory')}</strong></footer>
+      <small>Reference: ${esc(x.id)}</small></article>`;
+  }
+  async function previewDocuments(docs){
+    modal('Document preview','<p id="docHint"></p><div class="docSheets">'+docs.map(documentMarkup).join('')+'</div>',
+      'Print / Save PDF',()=>window.print());
+    const cards=Array.from(document.querySelectorAll('.studentCard'));
+    const hint=$('docHint');
+    if(!cards.length)return;
+    hint.textContent='Loading photos...';
+    let missing=0,next=0;
+    async function photos(){
+      while(next<cards.length&&dialog.open){
+        const i=next++,path=docs[i].photo;
+        if(!path){missing++;continue;}
+        try{
+          const res=await fetch(shell.api('/files/read'),{method:'POST',cache:'no-store',redirect:'error',
+            headers:{Authorization:'Bearer '+shell.getSessionToken(),'Content-Type':'application/json'},
+            body:JSON.stringify({institutionId:school.value,path})});
+          if(!res.ok)throw Error();
+          const blob=await res.blob();
+          if(!/^image\/(jpeg|png|webp)$/.test(blob.type))throw Error();
+          const img=new Image();img.alt='Student photo';
+          img.src=URL.createObjectURL(blob);
+          try{await img.decode();cards[i].querySelector('.portrait').replaceChildren(img);}
+          finally{URL.revokeObjectURL(img.src);}
+        }catch{missing++;}
+      }
+    }
+    await Promise.all(Array.from({length:4},photos));
+    const outside=docs.filter(x=>x.state!=='Valid').length;
+    hint.textContent=[missing&&missing+' photo(s) unavailable. Check student records and photo access.',
+      outside&&outside+' card(s) outside their valid placement or year.','Print at 100% scale.'].filter(Boolean).join(' ');
+  }
+  async function openDocument(reference){
+    const out=await api('documentRead',{reference});
+    await previewDocuments([out.document]);
+  }
+  async function documentTools(){
+    const {config}=await api('documentSettings');
+    const toggle=(key,text)=>'<label class="tick"><input type="checkbox" name="'+key+'" '+(config[key]?'checked':'')+'>'+text+'</label>';
+    modal('Student documents','<div class="line"><button type="button" class="pill" id="docBatch">Section batch</button>'+
+      '<button type="button" class="pill" id="docVerify">Verify reference</button></div>'+
+      '<h4>Automatic issuance for this campus</h4><p>Applies to future events. Issued documents appear in student history.</p>'+
+      toggle('cards','ID card on admission or placement change')+toggle('bonafide','Bonafide certificate on admission')+
+      toggle('transfer','Transfer certificate after cleared exit or graduation')+
+      input('signer','Certificate signature title','required maxlength="65" value="'+esc(config.signer)+'"'),
+      'Save settings',v=>send('documentSettings',{config:{signer:v.signer,cards:!!v.cards,transfer:!!v.transfer,bonafide:!!v.bonafide}}));
+    $('docVerify').onclick=()=>modal('Verify document',input('reference','Scan or paste the QR reference','required maxlength="36"'),
+      'Verify',async v=>{
+        const {document:x}=await api('documentVerify',v);
+        modal('Verification: '+x.state,'<p>'+esc([docNumber(x),x.kind,x.name,x.admission,x.term,docDate(x.date)].filter(Boolean).join(' | '))+'</p>');
+      });
+    $('docBatch').disabled=!data.sections.length;
+    $('docBatch').onclick=()=>modal('Section batch','<div class="fields">'+select('section','Section',sections(data.sections))+
+      select('kind','Document',choices(['ID Card','Bonafide','Study']))+'</div>','Choose students',v=>documentRoster(v,1));
+  }
+  async function documentRoster(v,page){
+    const {rows,more}=await api('documentRoster',{section:v.section,page});
+    modal(v.kind+' / Page '+page,'<p>Generate up to 50 at a time. Matching documents are reused. Changing pages resets selection.</p>'+
+      '<div class="line"><button type="button" id="docPrev" class="pill">Prev</button><button type="button" id="docNext" class="pill">Next</button></div>'+
+      '<label class="tick"><input type="checkbox" id="docAll">Select this page</label>'+
+      (rows.map(x=>'<label class="tick"><input type="checkbox" name="pupil" value="'+esc(x.id)+'">'+
+        esc([x.roll,x.name,x.admission].filter(Boolean).join(' | '))+'</label>').join('')||'No active placements.'),
+      rows.length?'Generate selected':'',async()=>{
+        const ids=new FormData(form).getAll('pupil');
+        if(!ids.length)throw Error('Select at least one student.');
+        const out=await api('documentBatch',{...v,ids});
+        await previewDocuments(out.documents);
+      });
+    $('docPrev').disabled=page===1;$('docNext').disabled=!more;
+    $('docPrev').onclick=()=>run(()=>documentRoster(v,page-1));
+    $('docNext').onclick=()=>run(()=>documentRoster(v,page+1));
+    $('docAll').onchange=e=>form.querySelectorAll('[name=pupil]').forEach(x=>x.checked=e.target.checked);
   }
   async function batchHistory(page=1){
     const {batches,more}=await api('yearHistory',{page});
@@ -457,6 +545,7 @@
     }
   }
   async function lifecycle(op,r) {
+    if(op==='documents')return documentTools();
     if(op==='transition')return transitionStart();
     if(op==='batches')return batchHistory();
     const key={id:r.id,revision:r.revision};
@@ -467,13 +556,20 @@
         <small>${esc(sectionName(x.details.snapshot||x.details))} ${x.details.next?' to '+esc(sectionName(x.details.next)):''}</small>
         <p>${esc(x.details.reason||x.details.plan||'')}</p>
         ${x.details.batch?'<small>Roll '+esc(x.details.snapshot.roll)+' / '+esc(x.details.next?.roll||'Graduated')+' / Batch '+esc(x.details.batch)+'</small>':''}
-        ${data.access.issue&&['Transfer','Study','Bonafide'].includes(x.kind)?btn('print'+i,'Open certificate'):''}</section>`).join('')||'No recorded events.');
-      form.querySelectorAll('[data-op^=print]').forEach(b=>b.onclick=()=>certificate(history[Number(b.dataset.op.slice(5))]));
+        ${data.access.issue&&x.serial?docNumber(x)+' '+(x.revoked?'Revoked':btn('print'+i,'Open document')+btn('printRevoke'+i,'Revoke')):''}</section>`).join('')||'No recorded events.');
+      form.querySelectorAll('[data-op^=print]').forEach(b=>b.onclick=()=>{
+        const revoke=b.dataset.op.startsWith('printRevoke');
+        const x=history[Number(b.dataset.op.slice(revoke?11:5))];
+        if(!revoke)return run(()=>openDocument(x.id));
+        modal('Revoke '+docNumber(x)+'?','<p>This permanently invalidates the reference.</p>'+
+          select('reason','Reason',choices(['Lost','Incorrect details','Damaged','Issued in error'])),
+          'Revoke document',v=>send('documentRevoke',{...v,reference:x.id}));
+      });
     } else if (op==='issue') {
-      modal('Issue certificate: '+r.name,select('kind','Certificate',choices(r.status==='Active'?['Bonafide','Study']:['Transfer','Study'])),
+      modal('Issue document: '+r.name,select('kind','Document',choices(r.status==='Active'?['ID Card','Bonafide','Study']:['Transfer','Study'])),
         'Issue',async v=>{
           const out=await api('issue',{...key,...v});
-          certificate(out.history[0]);
+          await openDocument(out.reference);
         });
     } else if (op==='exit') {
       modal('Close enrolment: '+r.name,select('kind','Exit type',choices(['Withdrawn','Alumni']))+reason+clearance,
@@ -498,7 +594,7 @@
     const a=data.access,stage=r.status;
     if (life) return btn('history','History')+
       (a.promote&&stage==='Active'?btn('move','Move')+btn('exit','Exit'):'')+
-      (a.issue&&stage!=='Inactive'?btn('issue','Certificate'):'');
+      (a.issue&&stage!=='Inactive'?btn('issue','Issue document'):'');
     const details=a.manage||a.approve||a.parent?btn('details','View form'):'';
     if (['Cancelled','Admitted','Rejected'].includes(stage)) return details;
     if(r.intake?.amount&&!r.intake.paid)return details+(a.manage?btn('cancel','Cancel'):'');
@@ -519,6 +615,7 @@
     const a=data.access;
     if(life&&a.promote)tools.innerHTML=btn('batches','Transition history')+
       (data.sections.length?btn('transition','Academic year transition',true):'');
+    if(life&&a.issue)tools.insertAdjacentHTML('beforeend',btn('documents','Documents'));
     if (!life&&data.sections.length) tools.innerHTML=(a.manage?btn('crm','Admissions CRM')+btn('portal','Public applications')+btn('capacity','Seat limits'):'')+
       (a.manage||a.approve?btn('merit','Merit list'):'')+
       (a.manage||a.parent?btn('enquire','New enquiry',true):'');

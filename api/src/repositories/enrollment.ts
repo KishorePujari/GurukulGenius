@@ -122,6 +122,7 @@ export async function student(c:Client,s:Scope,id:string) {
   return (await c.query(`SELECT st.full_name AS name,st.admission_number AS admission,st.is_active AS active,
     st.updated_at::text AS revision,d.id AS enrollment,d.academic_year_id AS year,y.start_date::text AS start,
     d.campus_course_section_id AS section,k.course_name AS course,cs.section_name AS label,y.display_name AS term,
+    d.roll_number AS roll,y.end_date::text AS expiry,
     i.name AS school,cp.name AS campus FROM students st JOIN institutions i ON i.id=st.institution_id
     JOIN campuses cp ON cp.id=st.campus_id AND cp.institution_id=i.id
     LEFT JOIN student_academic_details d ON d.institution_id=i.id AND d.campus_id=cp.id AND d.student_id=st.id AND d.is_current AND d.is_active
@@ -132,7 +133,7 @@ export async function student(c:Client,s:Scope,id:string) {
     [...keys(s),id])).rows[0];
 }
 export async function history(c:Client,s:Scope,id:string) {
-  return (await c.query(`SELECT id,kind,details,created_at AS date FROM student_events
+  return (await c.query(`SELECT id,kind,details,created_at AS date,document_no AS serial,revoked_at AS revoked FROM student_events
     WHERE institution_id=$1 AND campus_id=$2 AND student_id=$3 ORDER BY created_at DESC`,[...keys(s),id])).rows;
 }
 export async function event(c:Client,s:Scope,id:string,actor:TenantAccessProfile,kind:string,details:object) {

@@ -8,6 +8,7 @@ import {front,policy,wake} from '../repositories/admissions-crm.js';
 import {application,contact,configure,feesEnabled} from './admission-portal.js';
 import {issue,plans} from '../repositories/fees.js';
 import {yearActions,yearTransition} from './year-transition.js';
+import {automatic,documentAction,documentActions,issueDocument,kindSchema} from './student-documents.js';
 import * as school from '../repositories/timetable.js';
 import type {Client,Row} from '../repositories/people-import.js';
 import {processRows} from './people-import.js';
@@ -18,7 +19,7 @@ import {resolveTenantAccessFromToken,resolveFeatureFlag,type TenantAccessProfile
 const uuid=z.string().uuid(),name=z.string().trim().min(1).max(80).regex(/\p{L}/u);
 const base=z.object({mode:z.enum(['admissions','lifecycle'])});
 const scope=base.extend({institutionId:uuid,campusId:uuid});
-export const actions=z.enum(['portal','publish','merit','proofs','offer','wards','schools','options','list','capacity','enquire','apply','details','schedule','score','exempt','reject','reserve','verify','approve','cancel','history','move','exit','issue',...crmActions,...yearActions]);
+export const actions=z.enum(['portal','publish','merit','proofs','offer','wards','schools','options','list','capacity','enquire','apply','details','schedule','score','exempt','reject','reserve','verify','approve','cancel','history','move','exit','issue',...crmActions,...yearActions,...documentActions]);
 const stages=z.enum(['Enquiry','Applied','Scheduled','Qualified','Unsuccessful','Waiting','Reserved','Verified','Admitted','Rejected','Cancelled']);
 export const assessment=z.object({kind:z.enum(['Written','Interview','Practical']),at:z.string().datetime(),
   venue:name,maximum:z.number().int().min(1).max(1000),pass:z.number().int().min(1)})
@@ -42,8 +43,8 @@ export function rights(a:Actor,mode:Scope['mode'],action:Action) {
   const promote=has('students.promote'),issue=has('certificates.manage');
   if (life?(parent(a)||!(promote||issue)):!(manage||approve||has('admissions.view'))) deny();
   if (!['schools','options','list'].includes(action)) {
-    if (life!==['history','move','exit','issue',...yearActions].includes(action)) deny();
-    if (life?(action==='issue'?!issue:action!=='history'&&!promote):
+    if (life!==['history','move','exit','issue',...yearActions,...documentActions].includes(action)) deny();
+    if (life?(action==='issue'||documentActions.some(op=>op===action)?!issue:action!=='history'&&!promote):
       ['approve','reject','exempt','offer'].includes(action)?!approve:
       action==='merit'?!(manage||approve):
       action==='details'?!(manage||approve||parent(a)):!(manage||(parent(a)&&['enquire','apply'].includes(action)))) deny();
@@ -84,6 +85,7 @@ export async function execute(c:Client,a:Actor,s:Scope,action:Action,body:unknow
     return {items:items.slice(0,25),more:items.length>25,access,inviteChannels,sections:parent(a)?sections.map(({id,course,label,term})=>({id,course,label,term})):sections};
   }
   if (!['history','details'].includes(action)) await repo.lock(c,s);
+  if(documentActions.some(op=>op===action))return documentAction(c,s,a,action,body);
   if (life) {
     const {id}=z.object({id:uuid}).parse(body);
     const old=await repo.student(c,s,id);
@@ -96,16 +98,16 @@ export async function execute(c:Client,a:Actor,s:Scope,action:Action,body:unknow
     const snapshot={school:old.school,campus:old.campus,name:old.name,admission:old.admission,
       course:old.course,label:old.label,term:old.term,section:old.section};
     if (action==='issue') {
-      const {kind}=z.object({kind:z.enum(['Transfer','Bonafide','Study'])}).parse(body);
-      if (kind==='Transfer'&&!prior||kind==='Bonafide'&&!old.active||!old.active&&!prior) fail('Check student exit status for this certificate.');
-      if (kind==='Transfer'&&history.some((x:{kind:string})=>x.kind==='Transfer')) fail('Transfer certificate already issued. Reprint it from history.');
-      await repo.event(c,s,id,a,kind,old.active?snapshot:prior.details.snapshot);
+      const {kind}=kindSchema.parse(body);
+      const reference=await issueDocument(c,s,a,id,kind,prior?.details.snapshot);
+      return {reference,history:await repo.history(c,s,id)};
     } else {
       if (!old.active||!old.enrollment) fail('An active enrollment is required.');
       if (action==='exit') {
         const {kind,reason}=z.object({kind:z.enum(['Withdrawn','Alumni']),reason:note,cleared:z.literal(true)}).parse(body);
         await repo.place(c,s,id,a,false);
         await repo.event(c,s,id,a,kind,{snapshot,reason,cleared:true});
+        await automatic(c,s,a,id,'exit',snapshot);
       } else {
         const input=move.parse(body);
         const dest={...s,campusId:input.destination};
@@ -116,6 +118,7 @@ export async function execute(c:Client,a:Actor,s:Scope,action:Action,body:unknow
         const next={course:t.course,label:t.label,term:t.term,section:t.id};
         await repo.event(c,s,id,a,input.kind,{snapshot,reason:input.reason,next});
         if (dest.campusId!==s.campusId) await repo.event(c,dest,id,a,'Received',{next});
+        await automatic(c,dest,a,id,'placement');
       }
     }
     await repo.audit(c,s,a,action,id);
@@ -239,6 +242,7 @@ export async function execute(c:Client,a:Actor,s:Scope,action:Action,body:unknow
     }
     if (delivery!=='NONE') invitation=await inviteAdmittedParent(c,s,a,student,delivery);
     await repo.event(c,s,student,a,status,{application:id,plan,section:t.id,term:t.term,course:t.course,label:t.label});
+    await automatic(c,s,a,student,'admission');
   }
   await repo.update(c,s,id,status,documents,student,plan);
   if(action==='cancel'||action==='reserve')await wake(c,s,req.section);

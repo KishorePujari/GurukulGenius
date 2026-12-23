@@ -97,3 +97,20 @@ explicitly enabled, cancel expired unaccepted offers, then reserve vacancies
 in waiting order. No automatic approval, payment changes or refunds.
 Verify scope, roles, callback conflicts, resume, expiry, acceptance protection,
 seat limits, repeat delivery and conversion using rollback-only fixtures.
+
+## Phase 71: Student documents
+
+Student Lifecycle > Documents requires STUDENT_MANAGEMENT and certificates.manage
+for the selected campus. POST enrollment/{documentSettings,documentBatch,
+documentRead,documentRevoke,documentVerify} with lifecycle context. Existing
+issue/history continue to support legacy certificates. Print or save as PDF
+from the authenticated web preview. QR contains the event UUID only; staff
+verify that reference inside the same campus. No public student directory.
+
+Migration 177 numbers certificate events, records revocations and adds
+campus settings for issuer title, automatic ID cards on enrollment/placement,
+Bonafide on admission and Transfer on cleared exit. All default off.
+Freeze printed fields at issue. ID validity depends on active placement and
+year. Reuse matching live documents in a batch of up to 50; revoke before
+replacing a lost card. Check scope, roles, snapshots, reprint, revocation,
+duplicate transfer protection and automatic generation in rollback tests.

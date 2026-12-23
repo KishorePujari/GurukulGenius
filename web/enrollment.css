@@ -57,15 +57,34 @@
 .registry dialog {max-width:min(42rem,95vw);max-height:88dvh;overflow:auto;background:var(--surface);color:var(--text)}
 .registry .history {padding:1rem 0;border-top:1px solid var(--line)}
 .registry .history small {display:block;margin:.5rem 0}
-.registry .certificate {border:3px double currentColor;padding:1rem;text-align:center;line-height:1.7}
-.registry .certificate h3 {margin:1.2rem 0}
+#enrollDialog:has(.docSheets) {width:min(96vw,55rem);max-width:96vw}
+.docSheets {display:flex;flex-wrap:wrap;justify-content:center;gap:4mm;color:#11374b;overflow-wrap:anywhere}
+.docSheets article {background:#fff;color:#11374b;box-sizing:border-box;break-inside:avoid;max-width:100%}
+.docSheets .studentCard {display:grid;grid-template-rows:auto 1fr auto;width:85.6mm;min-height:54mm;
+  border:.3mm solid #316586;border-radius:3mm;overflow:hidden;font:9pt/1.25 "Avenir Next","Segoe UI",sans-serif}
+.studentCard header {background:#123954;color:#fff;display:grid;padding:2.5mm 3mm;font-size:11pt}
+.studentCard header small {font-size:8pt;color:#d8f5ff}
+.studentCard footer {padding:2mm 3mm;font-size:8pt;border-top:.3mm solid #c9ddea}
+.cardDetails {display:grid;grid-template-columns:17mm minmax(0,1fr) 17mm;align-items:center;padding:2mm;gap:2mm}
+.cardDetails strong {font-size:10pt}
+.portrait {background:#e8f0f6;display:grid;place-items:center;width:17mm;height:21mm;font-size:8pt}
+.portrait img {width:100%;height:21mm;object-fit:cover}
+.docQr {display:block;width:17mm;height:17mm}
+.studentCert {width:100%;padding:6%;border:1mm double #22526f;line-height:1.75;text-align:center}
+.studentCert :is(h2,h3,strong) {color:#123954}
+.studentCert h3 {font-size:1.5em;margin:2em auto}
+.studentCert footer {display:flex;align-items:end;justify-content:space-between;gap:1rem;margin:3rem 0 1rem}
+.studentCert .docQr {width:26mm;height:26mm}
 @media(max-width:600px){
  .registry .record .line {width:100%}
  .registry .pill {flex:1 1 7rem}
 }
 @media print {
- body:has(#enrollDialog[open]) * {visibility:hidden}
- #enrollDialog[open]:has(.certificate) {position:absolute;inset:0;width:100%;max-width:none;max-height:none;border:none;margin:0;background:white;color:black}
- #enrollDialog[open] .certificate,#enrollDialog[open] .certificate * {visibility:visible;color:black;background:white}
- #enrollDialog::backdrop {background:white}
+ body:has(>.docSheets)>:not(.docSheets) {display:none!important}
+ body:has(>.docSheets) #enrollDialog,body:has(>.docSheets) #enrollDialog::backdrop {display:none!important;background:transparent!important}
+ html:has(body>.docSheets),body:has(>.docSheets) {display:block!important;overflow:visible!important;height:auto!important;background:white!important;margin:0!important;padding:0!important}
+ body>.docSheets {print-color-adjust:exact;-webkit-print-color-adjust:exact;display:block;text-align:center}
+ body>.docSheets .studentCard {display:inline-grid;vertical-align:top;margin:1mm}
+ body>.docSheets .studentCert {min-height:240mm;break-after:page;font-size:13pt}
+ body>.docSheets .studentCert:last-child {break-after:auto}
 }

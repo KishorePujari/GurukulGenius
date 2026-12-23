@@ -58,6 +58,8 @@ try {
   }
   const actor = (await client.query('SELECT account_id AS "accountId",id AS "profileId" FROM auth_profiles LIMIT 1')).rows[0];
   await client.query(await readFile('sql/migrations/175_admission_portal.sql','utf8'));
+  await client.query(await readFile('sql/migrations/176_admissions_crm.sql','utf8'));
+  await client.query(await readFile('sql/migrations/177_student_documents.sql','utf8'));
   await client.query('SAVEPOINT security_checks');
   await client.query(`CREATE TEMP TABLE attendance_sessions(
     institution_id uuid,campus_id uuid,attendance_date date,is_active boolean,
@@ -1277,6 +1279,14 @@ try {
       await assert.rejects(go(manager,'list',{view:'Timeline'}),AccessDenied);
     }
     await client.query('ROLLBACK TO SAVEPOINT alumni_test');
+    await client.query('SAVEPOINT auto_transfer');
+    await run('documentSettings',{config:{cards:false,bonafide:false,transfer:true,signer:'Principal'}},true);
+    const autoExit=await run('exit',{...key,kind:'Withdrawn',reason:'Leaving school',cleared:true},true);
+    const issuedTransfers=autoExit.history.filter((event:{kind:string})=>event.kind==='Transfer');
+    assert.equal(issuedTransfers.length,1);
+    assert.ok(issuedTransfers[0].serial);
+    assert.equal(issuedTransfers[0].details.name,row.name);
+    await client.query('ROLLBACK TO SAVEPOINT auto_transfer');
     await run('exit',{...key,kind:'Withdrawn',reason:'Leaving school',cleared:true},true);
     await assert.rejects(career(client,term,{...family,roleCode:'STUDENT',permissions:['alumni.view']},'list',{}),AccessDenied);
     const closed=(await run('list',{search:admitted.admission},true)).items[0];

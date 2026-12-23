@@ -1,6 +1,7 @@
 import {z} from 'zod';
 import * as repo from '../repositories/year-transition.js';
 import * as enrollment from '../repositories/enrollment.js';
+import {automatic} from './student-documents.js';
 import {SetupConflict} from '../repositories/onboarding.js';
 import type {Client} from '../repositories/people-import.js';
 import type {TenantAccessProfile} from './tenant-access-service.js';
@@ -86,11 +87,13 @@ export async function yearTransition(c:Client,a:TenantAccessProfile,s:enrollment
     if(d.kind==='Alumni'){
       await enrollment.place(c,s,d.id,a,false);
       await enrollment.event(c,s,d.id,a,'Alumni',{batch:id,snapshot,reason,cleared:true});
+      await automatic(c,s,a,d.id,'exit',snapshot);
     }else{
       const t=targets.find(x=>x.id===d.section)!;
       await enrollment.place(c,s,d.id,a,false,s.campusId,t,d.roll);
       const next={course:t.course,label:t.label,term:t.term,section:t.id,year:t.year,roll:d.roll};
       await enrollment.event(c,s,d.id,a,d.kind,{batch:id,snapshot,reason,next});
+      await automatic(c,s,a,d.id,'placement');
     }
   }
   await repo.finish(c,s,id);
