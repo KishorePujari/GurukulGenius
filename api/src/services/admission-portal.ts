@@ -70,13 +70,13 @@ export async function guest(c:Client,op:string,body:unknown){
   }
   const key=z.object({key:z.string().regex(/^[a-f0-9]{64}$/)}).parse(body).key;
   const digest=createHash('sha256').update(key).digest('hex');
-  if(op==='apply'){
+  if(op==='apply'||op==='save'){
     const amount=z.object({amount:z.number().int()}).parse(body).amount;
     if(!p.enabled||!t.current||amount!==p.amount)fail('Intake changed. Reload before applying.');
     if((amount||p.plan)&&!await feesEnabled(c,s))fail();
     if(amount)await route(c,s);
     const id=await reg.enquire(c,s,t.id,null,contact.parse(body));
-    await reg.review(c,s,id,'Applied',{form:application.parse(body)});
+    if(op==='apply')await reg.review(c,s,id,'Applied',{form:application.parse(body)});
     await repo.attach(c,s,id,p.id,digest);
     await repo.audit(c,s,id,op);
     return {submitted:true};
@@ -91,7 +91,12 @@ export async function guest(c:Client,op:string,body:unknown){
       offer,checks:x.checks,invoiced:!!x.invoice,files:(await repo.files(c,s,id)).map((f:{kind:string})=>f.kind)};
   }
   if(!t.current)fail('Intake ended.');
-  if(op==='upload'){
+  if(op==='resume'){
+    if(x.status!=='Enquiry')fail('Application already submitted.');
+    if((x.amount||x.plan)&&!await feesEnabled(c,s))fail();
+    if(x.amount)await route(c,s);
+    await reg.review(c,s,id,'Applied',{form:application.parse(body)});
+  }else if(op==='upload'){
     const {kind,image}=z.object({kind:z.enum(['birth','guardian','school']),image:z.string().max(500000).regex(/^\/9j\/[A-Za-z0-9+/]+={0,2}$/)}).parse(body);
     const bytes=Buffer.from(image,'base64');
     if(bytes.length<32||bytes.readUInt16BE(bytes.length-2)!==0xffd9)fail('Invalid JPEG.');

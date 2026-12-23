@@ -44,6 +44,7 @@
     const summary=$('summary'),letter=$('letter');
     summary.replaceChildren();letter.replaceChildren();
     line(summary,d.status,'h2');
+    $('resume').hidden=d.status!=='Enquiry';
     line(summary,'Reference: '+d.id);
     if(d.amount)line(summary,'Application fee: '+money(d.amount)+(d.paid?' received '+date(d.paid):' not received'));
     $('pay').hidden=!d.amount||!!d.paid||d.status!=='Applied';
@@ -74,11 +75,26 @@
       else $('accept').hidden=false;
     }
   }
-  $('apply').onsubmit=e=>{
+  $('apply').onsubmit=e=>{e.preventDefault();submit('apply');};
+  $('resume').onsubmit=e=>{
     e.preventDefault();
     run(async()=>{
+      await api('resume',{...Object.fromEntries(new FormData($('resume'))),declared:true});
+      $('resume').reset();await load();
+    });
+  };
+  $('save').onclick=()=>{
+    for(const el of $('apply').elements){
+      if(el.name!=='dob'&&!el.reportValidity())return;
+    }
+    submit('save');
+  };
+  function submit(op){
+    run(async()=>{
       if(!key)key=Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,'0')).join('');
-      try{await api('apply',{...Object.fromEntries(new FormData($('apply'))),declared:true,amount});}
+      const fields=new FormData($('apply'));
+      if(op==='save')for(const name of ['dob','gender','previous'])fields.delete(name);
+      try{await api(op,{...Object.fromEntries(fields),declared:true,amount});}
       catch(e){
         // Recover a submitted application if its response was lost.
         try{await api('status');}catch{throw e;}

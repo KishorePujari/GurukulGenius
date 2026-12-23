@@ -3,6 +3,8 @@ import {env} from '../config.js';
 import {SetupConflict,transaction} from '../repositories/onboarding.js';
 import * as repo from '../repositories/enrollment.js';
 import * as portal from '../repositories/admission-portal.js';
+import {crmActions,crmAction} from './admissions-crm.js';
+import {front,policy,wake} from '../repositories/admissions-crm.js';
 import {application,contact,configure,feesEnabled} from './admission-portal.js';
 import {issue,plans} from '../repositories/fees.js';
 import {yearActions,yearTransition} from './year-transition.js';
@@ -16,7 +18,7 @@ import {resolveTenantAccessFromToken,resolveFeatureFlag,type TenantAccessProfile
 const uuid=z.string().uuid(),name=z.string().trim().min(1).max(80).regex(/\p{L}/u);
 const base=z.object({mode:z.enum(['admissions','lifecycle'])});
 const scope=base.extend({institutionId:uuid,campusId:uuid});
-export const actions=z.enum(['portal','publish','merit','proofs','offer','wards','schools','options','list','capacity','enquire','apply','details','schedule','score','exempt','reject','reserve','verify','approve','cancel','history','move','exit','issue',...yearActions]);
+export const actions=z.enum(['portal','publish','merit','proofs','offer','wards','schools','options','list','capacity','enquire','apply','details','schedule','score','exempt','reject','reserve','verify','approve','cancel','history','move','exit','issue',...crmActions,...yearActions]);
 const stages=z.enum(['Enquiry','Applied','Scheduled','Qualified','Unsuccessful','Waiting','Reserved','Verified','Admitted','Rejected','Cancelled']);
 export const assessment=z.object({kind:z.enum(['Written','Interview','Practical']),at:z.string().datetime(),
   venue:name,maximum:z.number().int().min(1).max(1000),pass:z.number().int().min(1)})
@@ -119,6 +121,7 @@ export async function execute(c:Client,a:Actor,s:Scope,action:Action,body:unknow
     await repo.audit(c,s,a,action,id);
     return {history:await repo.history(c,s,id)};
   }
+  if(crmActions.some(op=>op===action))return crmAction(c,s,a,action,body);
   const sections=(await repo.sections(c,s)).filter(t=>t.current);
   if(['portal','publish','merit'].includes(action)){
     const section=find(sections,z.object({section:uuid}).parse(body).section);
@@ -130,12 +133,14 @@ export async function execute(c:Client,a:Actor,s:Scope,action:Action,body:unknow
       const seats=z.object({seats:z.number().int().min(1).max(10000)}).parse(body).seats;
       if (seats<t.used) fail('Capacity is below enrolled and reserved seats.');
       await repo.capacity(c,s,t.id,seats);
+      await wake(c,s,t.id);
       await repo.audit(c,s,a,action,t.id);
       return {};
     }
     if (env.STUDENT_PII_SECRET.trim().length<32) fail('Configure STUDENT_PII_SECRET before accepting applications.');
     const data=contact.parse(body);
-    const id=await repo.enquire(c,s,t.id,a,data);
+    const source=z.object({source:z.enum(['Walk-in','Telephone','Referral','Website']).default('Walk-in')}).parse(body).source;
+    const id=await repo.enquire(c,s,t.id,a,data,source);
     await repo.audit(c,s,a,action,id);
     return {id};
   }
@@ -174,7 +179,8 @@ export async function execute(c:Client,a:Actor,s:Scope,action:Action,body:unknow
     const {marks}=z.object({marks:z.number().int().min(0).max(exam.maximum)}).parse(body);
     return review(marks>=exam.pass?'Qualified':'Unsuccessful',{assessment:{...exam,marks}});
   }
-  const status=transition(req.status,action,!!t&&full(t));
+  const first=action==='reserve'&&t&&await policy(c,s)?await front(c,s,t.id):null;
+  const status=transition(req.status,action,!!t&&full(t)||!!first&&first!==id);
   if(action==='apply'){
     if(env.STUDENT_PII_SECRET.trim().length<32)fail('Configure STUDENT_PII_SECRET before submitting applications.');
     return review(status,{form:application.parse(body)});
@@ -186,7 +192,9 @@ export async function execute(c:Client,a:Actor,s:Scope,action:Action,body:unknow
   }
   if(action==='reject'){
     const {reason}=z.object({reason:z.enum(['Eligibility','Assessment','Incomplete documents','No vacancy','Duplicate'])}).parse(body);
-    return review(status,{reason});
+    const result=await review(status,{reason});
+    await wake(c,s,req.section);
+    return result;
   }
   let student:string|undefined,plan:string|undefined,documents:string|undefined,admission:string|undefined;
   if (action==='verify') {
@@ -233,6 +241,7 @@ export async function execute(c:Client,a:Actor,s:Scope,action:Action,body:unknow
     await repo.event(c,s,student,a,status,{application:id,plan,section:t.id,term:t.term,course:t.course,label:t.label});
   }
   await repo.update(c,s,id,status,documents,student,plan);
+  if(action==='cancel'||action==='reserve')await wake(c,s,req.section);
   await repo.audit(c,s,a,action,id);
   return {status,admission,invitation};
 }

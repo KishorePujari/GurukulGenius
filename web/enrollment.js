@@ -149,7 +149,71 @@
     if(e.kind==='Exempt')return 'Exempt: '+e.reason;
     return [e.kind,dateTime(e.at),e.venue,e.marks==null?'Pass: '+e.pass+'/'+e.maximum:'Score: '+e.marks+'/'+e.maximum].join(' / ');
   }
+  const when=value=>value?new Date(value).toLocaleString():'Not scheduled';
+  const localTime=value=>{
+    const date=new Date(value);
+    return new Date(date.getTime()-date.getTimezoneOffset()*60000).toISOString().slice(0,16);
+  };
+  async function crm(filter='Open',page=1){
+    const d=await api('crm',{filter,page}),m=d.metrics;
+    const queues=['Open','Mine','Due','Unassigned','Escalated','Incomplete','Payment','Documents','Offer','Accepted','Waiting'];
+    const metrics={'Enquiries':m.total,'Enrolled':m.admitted,'Conversion':(m.total>0?100*m.admitted/m.total:0).toFixed(1)+'%',
+      'Callbacks due':m.due,'Incomplete':m.incomplete,'Unpaid':m.unpaid,'Offers pending':m.offers,'Waitlisted':m.waiting};
+    if(m.collected!=null)metrics['Fees received']='INR '+(m.collected/100).toLocaleString('en-IN');
+    const action=(id,text)=>'<button class="pill" type="button" id="'+id+'">'+text+'</button>';
+    modal('Admissions CRM','<div id="crmBoard"><div class="metrics">'+Object.entries(metrics).map(([k,v])=>
+      '<div>'+k+'<strong>'+esc(v)+'</strong></div>').join('')+'</div>'+
+      '<details><summary>Sources, seats and counsellor workload</summary>'+
+      d.sources.map(x=>'<p>'+esc(x.source)+': '+esc(x.admitted)+' enrolled of '+esc(x.total)+'</p>').join('')+
+      data.sections.map(t=>'<p>'+esc(sectionName(t))+': '+t.used+' occupied or reserved / '+(t.seats??'unlimited')+'</p>').join('')+
+      d.team.map(t=>'<p>'+esc(t.name)+': '+t.workload+' open, '+t.admitted+' enrolled</p>').join('')+'</details>'+
+      (!d.team.length?'<p>No counsellors on rotation. School admissions managers can join to receive assignments and reminders.</p>':'')+
+      '<div class="line">'+(d.local?action('joinTeam',d.joined?'Leave rotation':'Join rotation'):'')+
+      (data.access.approve?action('seatAuto','Seat automation: '+(d.automate?'On':'Off')):'')+'</div>'+
+      '<div class="line">'+select('queue','Queue',choices(queues))+action('crmPrev','Prev')+' Page '+page+' '+action('crmNext','Next')+'</div>'+
+      (d.items.map((x,i)=>'<section class="record"><div class="identity"><strong>'+esc(x.applicant)+'</strong><small>'+
+        esc([x.masked,x.source,x.status,x.task,d.team.find(t=>t.id===x.advisor)?.name||'Unassigned'].filter(Boolean).join(' | '))+
+        '</small><small>'+esc((x.escalated?'Escalated | ':'')+'Callback: '+when(x.callback)+(x.task==='Offer'?' | Expires: '+when(x.expires):''))+
+        '</small></div>'+action('follow'+i,'Follow up')+action('viewCase'+i,'Open case')+'</section>').join('')||'<p>No matching applications.</p>')+'</div>');
+    const back=()=>crm(filter,page);
+    form.elements.queue.value=filter;
+    form.elements.queue.onchange=e=>run(()=>crm(e.target.value));
+    $('crmPrev').disabled=page===1;$('crmNext').disabled=!d.more;
+    $('crmPrev').onclick=()=>run(()=>crm(filter,page-1));$('crmNext').onclick=()=>run(()=>crm(filter,page+1));
+    if(d.local)$('joinTeam').onclick=()=>run(async()=>{await api('crmSettings',{join:!d.joined});await back();});
+    if(data.access.approve)$('seatAuto').onclick=()=>modal('Seat automation',
+      '<p>When enabled, expired, unaccepted offers in this campus are cancelled, including existing offers. Vacancies go to waiting applicants in queue order. No automatic refunds or approvals.</p>',
+      d.automate?'Disable automation':'Enable automation',async()=>{await api('crmSettings',{automate:!d.automate});await back();});
+    d.items.forEach((x,i)=>{
+      $('viewCase'+i).onclick=()=>run(async()=>{
+        dialog.close();query=$('regQuery').value=x.applicant.slice(0,80);$('regStage').value=x.status;number=1;await load();
+      });
+      $('follow'+i).onclick=()=>run(async()=>{
+        const ref={id:x.id,version:x.version};
+        const {history}=await api('crmHistory',ref);
+        modal('Follow up: '+x.applicant,'<div id="crmBoard"><div class="line">'+esc(x.masked)+action('crmCall','Call guardian')+action('crmBack','Back to queue')+'</div>'+
+          '<div class="fields"><label>Counsellor<select name="advisor"><option value="">Automatic</option>'+opts(d.team)+'</select></label>'+
+          select('outcome','Outcome',choices(['Assigned','Called','No answer','Visit planned','Interested','Documents requested','Payment reminder','Completed']))+
+          input('callback','Next callback (local time)','type="datetime-local" value="'+localTime(x.callback&&Date.parse(x.callback)>Date.now()?x.callback:Date.now()+86400000)+'"')+
+          '</div><label>Internal note<textarea name="note" maxlength="500" rows="3"></textarea></label>'+
+          '<small>Completed closes the callback, not the application.</small>'+
+          history.map(h=>'<div class="record">'+esc([when(h.created),h.actor||'System',h.outcome,h.advisor,h.note,h.callback&&when(h.callback)].filter(Boolean).join(' | '))+'</div>').join('')+'</div>',
+          'Save follow-up',async v=>{
+            await api('followUp',{...ref,...v,advisor:v.advisor||null,callback:v.callback?new Date(v.callback).toISOString():null});
+            await load();await back();
+          });
+        form.elements.advisor.value=x.advisor||'';
+        form.elements.outcome.onchange=()=>{form.elements.callback.disabled=form.elements.outcome.value==='Completed';};
+        $('crmBack').onclick=()=>run(back);
+        $('crmCall').onclick=()=>run(async()=>{
+          const {mobile}=await api('crmCall',ref);
+          if(/^\d{10}$/.test(mobile))location.href='tel:'+mobile;
+        });
+      });
+    });
+  }
   async function admission(op,r) {
+    if(op==='crm')return crm();
     const available=sections(data.sections);
     const section=select('section','Section',available);
     const submit=v=>send(op,{...v,id:r.id,version:r.version});
@@ -233,6 +297,7 @@
     }
     if (op==='enquire') {
       modal('New enquiry',`<div class="fields">${section}
+        ${data.access.manage?select('source','Source',choices(['Walk-in','Telephone','Referral','Website'])):''}
         ${input('first','First name','required maxlength="80"')}${input('last','Last name','maxlength="80"')}
         ${select('relation','Relationship',choices(['Father','Mother']))}
         ${input('parent','Parent name','required maxlength="80"')}
@@ -454,7 +519,7 @@
     const a=data.access;
     if(life&&a.promote)tools.innerHTML=btn('batches','Transition history')+
       (data.sections.length?btn('transition','Academic year transition',true):'');
-    if (!life&&data.sections.length) tools.innerHTML=(a.manage?btn('portal','Public applications')+btn('capacity','Seat limits'):'')+
+    if (!life&&data.sections.length) tools.innerHTML=(a.manage?btn('crm','Admissions CRM')+btn('portal','Public applications')+btn('capacity','Seat limits'):'')+
       (a.manage||a.approve?btn('merit','Merit list'):'')+
       (a.manage||a.parent?btn('enquire','New enquiry',true):'');
     $('regCount').textContent='Page '+number+' | '+data.items.length+' shown';

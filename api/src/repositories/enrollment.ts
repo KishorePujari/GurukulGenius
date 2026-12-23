@@ -61,11 +61,11 @@ export async function list(c:Client,s:Scope,life:boolean,owner:string|null,q:str
     ORDER BY st.full_name,st.id LIMIT 26 OFFSET $4`,args)).rows;
 }
 export type Contact={first:string;last:string;parent:string;relation:'Mother'|'Father';mobile:string};
-export async function enquire(c:Client,s:Scope,section:string,actor:TenantAccessProfile|null,data:Contact) {
+export async function enquire(c:Client,s:Scope,section:string,actor:TenantAccessProfile|null,data:Contact,source='Walk-in') {
   const result=await c.query(`INSERT INTO admission_requests(institution_id,campus_id,section_id,applicant,contact,phone_key,masked,source,created_by)
     VALUES($1,$2,$3,$4,pgp_sym_encrypt($5,$6),contact_index($7),'******'||right($7,4),$8,$9)
     ON CONFLICT DO NOTHING RETURNING id`,[...keys(s),section,(data.first+' '+data.last).trim(),JSON.stringify(data),
-    env.STUDENT_PII_SECRET,data.mobile,!actor||actor.roleCode==='PARENT'?'Online':'Walk-in',actor?.accountId]);
+    env.STUDENT_PII_SECRET,data.mobile,!actor||actor.roleCode==='PARENT'?'Online':source,actor?.accountId]);
   if (!result.rowCount) throw new SetupConflict('This application already exists.');
   return result.rows[0].id as string;
 }

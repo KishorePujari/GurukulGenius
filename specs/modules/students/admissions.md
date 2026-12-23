@@ -77,3 +77,23 @@ are unranked. Approvers issue time-limited letters after verification. Acceptanc
 allows final approval with automatic enrollment and configured fee invoices.
 Check isolation, duplicate applications, unpaid/expired offers, acceptance,
 document access, ranking, and atomic enrollment. Never log tracking keys.
+
+## Phase 70: Admissions CRM
+
+Admissions > CRM uses admissions.manage at the current institution and campus.
+POST enrollment/crm (dashboard, sources, workloads, paged recovery queues),
+crmSettings (join/leave assignment rotation, seat automation), crmHistory and
+followUp (versioned assignment, callback, encrypted interaction notes).
+Only active admissions managers may join their campus rotation. Assign open
+cases to the least loaded eligible member. Track telephone, referral, web
+and walk-in enquiries. Public-admissions/save and resume require the existing
+portal and private key; save contact only on explicit request, never expose it
+on resume. Staff may initiate audited calls. No guest notification guessing.
+
+Migration 176 adds campus policy, rotation, follow-up fields and history.
+Notification worker checks due cases, reminds the owner and escalates overdue
+work to opted-in managers. No personal details in alerts. With seat automation
+explicitly enabled, cancel expired unaccepted offers, then reserve vacancies
+in waiting order. No automatic approval, payment changes or refunds.
+Verify scope, roles, callback conflicts, resume, expiry, acceptance protection,
+seat limits, repeat delivery and conversion using rollback-only fixtures.

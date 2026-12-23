@@ -36,7 +36,7 @@ export function createGateway(config = { mode, secret, workerCode, targets, plac
     const bearer = req.get('authorization')?.replace(/^Bearer\s+/i,'');
     const token = single([bearer,req.query.token,req.body?.token]);
     const guest=req.method==='POST'&&(/^\/v1\/public-giving\/(campaign|start|status|cancel|pdf|impact|certificate)$/.test(req.path)||
-      /^\/v1\/public-admissions\/(info|apply|status|upload|pay|accept)$/.test(req.path));
+      /^\/v1\/public-admissions\/(info|apply|save|resume|status|upload|pay|accept)$/.test(req.path));
     if (!guest&&!token) return fail(401,'A single session token is required');
     const school = single([req.query.institutionId,req.body?.institutionId,req.query.tenantId,req.body?.tenantId]);
     if (school === null || (school && !z.string().uuid().safeParse(school).success)) return fail(400,'Invalid school context');

@@ -23,6 +23,8 @@ import {provision} from '../src/repositories/onboarding.js';
 import {schoolSchema,starters} from '../src/services/onboarding.js';
 import {execute} from '../src/services/enrollment.js';
 import {guest} from '../src/services/admission-portal.js';
+import {claim as claimCRM} from '../src/repositories/admissions-crm.js';
+import {handle as handleCRM} from '../src/services/admissions-crm.js';
 import {feeAction} from '../src/services/manual-fees.js';
 import type {TenantAccessProfile} from '../src/services/tenant-access-service.js';
 
@@ -59,6 +61,8 @@ try{
   await c.query(signals);await c.query(signals);
   const intakeSql=await readFile('sql/migrations/175_admission_portal.sql','utf8');
   await c.query(intakeSql);await c.query(intakeSql);
+  const crmSql=await readFile('sql/migrations/176_admissions_crm.sql','utf8');
+  await c.query(crmSql);await c.query(crmSql);
   const actor=(await c.query('SELECT account_id AS "accountId",id AS "profileId" FROM auth_profiles LIMIT 1')).rows[0];
   const requestId=randomUUID();
   const school=schoolSchema.parse({requestId,name:requestId,shortName:'Test',address:'Test',city:'Test',
@@ -558,6 +562,70 @@ try{
   assert.equal((await state()).invoiced,true);
   assert.equal((await state()).status,'Admitted');
   console.log('Public intake, isolation, merit, offer acceptance, enrollment and billing passed.');
+  await assert.rejects(execute(c,{...registrar,roleCode:'PARENT'},admissions,'crm',{}),/unavailable/);
+  const crmBoard=(filter='Open')=>staffAction('crm',{filter});
+  const saved={...applicant,first:'Saved',key:'c'.repeat(64)};
+  await guest(c,'save',saved);
+  const incomplete=(await crmBoard('Incomplete')).items[0];
+  assert.equal(incomplete.status,'Enquiry');
+  const call={id:incomplete.id,version:incomplete.version,advisor:null,callback:new Date(Date.now()+3600000).toISOString(),outcome:'Called',note:'Call again'};
+  await staffAction('followUp',call);
+  await assert.rejects(staffAction('followUp',call),/changed/);
+  assert.equal((await staffAction('crmHistory',{...call,version:2})).history[0].note,'Call again');
+  await guest(c,'resume',saved);
+  await assert.rejects(guest(c,'resume',saved),/already/);
+  assert.equal((await crmBoard('Incomplete')).items.length,0);
+  const usedSeats=(await staffAction('list',{})).sections.find((x:{id:string})=>x.id===from.id).used;
+  await staffAction('capacity',{...targetSection,seats:usedSeats+1});
+  const savedAction=(op:Parameters<typeof execute>[3],version:number,fields={})=>staffAction(op,{id:incomplete.id,version,...fields});
+  await savedAction('exempt',3,{reason:'Direct admission'});
+  await savedAction('reserve',4);
+  await savedAction('verify',5,{birth:'Verified',guardian:'Verified',school:'Not required',confirmed:true,mobile:saved.mobile});
+  await savedAction('offer',6,{days:2});
+  for(const firstName of ['Alpha','Beta']){
+    const {id}=await staffAction('enquire',{...targetSection,...applicant,first:firstName,source:'Telephone'});
+    await staffAction('apply',{...applicant,id,version:1});
+    await staffAction('exempt',{id,version:2,reason:'Direct admission'});
+    assert.equal((await staffAction('reserve',{id,version:3})).status,'Waiting');
+  }
+  const drainCRM=async()=>{
+    for(let n=0;n<15;n++){
+      const j=await claimCRM(c,scope);
+      if(!j)return;
+      await handleCRM(c,j);
+    }
+    assert.fail('CRM worker did not settle');
+  };
+  await staffAction('crmSettings',{automate:true});
+  const expireOffer=()=>c.query("UPDATE admission_intakes SET expires=now()-interval '1 minute' WHERE institution_id=$1 AND campus_id=$2 AND request_id=$3",
+    [scope.institutionId,campusId,incomplete.id]);
+  await c.query('SAVEPOINT accepted_offer');
+  await guest(c,'accept',saved);
+  await expireOffer();await drainCRM();
+  assert.equal((await crmBoard('Accepted')).items.length,1);
+  await c.query('ROLLBACK TO SAVEPOINT accepted_offer');
+  await expireOffer();await drainCRM();await drainCRM();
+  assert.equal((await guest(c,'status',saved) as {status:string}).status,'Cancelled');
+  assert.equal((await crmBoard('Waiting')).items.length,1);
+  assert.equal((await crmBoard('Documents')).items.length,1);
+  assert.equal((await crmBoard()).metrics.admitted,'1');
+  await execute(c,{...registrar,profileId:leadProfile,accountId:leadAccount},admissions,'crmSettings',{join:true});
+  const crmAccess=async()=>({ok:true as const,access:{...registrar,profileId:leadProfile,permissions:['admissions.manage','notifications.view']}});
+  const callbackId=(await staffAction('enquire',{...targetSection,...applicant,first:'Callback',source:'Referral'})).id;
+  await c.query(`UPDATE admission_requests SET callback=now()-interval '25 hours',crm_check=now()-interval '1 day'
+    WHERE institution_id=$1 AND campus_id=$2 AND id=$3`,[scope.institutionId,campusId,callbackId]);
+  const dueJob=await claimCRM(c,scope);
+  assert.ok(dueJob&&dueJob.id===callbackId);
+  await handleCRM(c,dueJob,crmAccess);
+  const escalations=await crmBoard('Escalated');
+  assert.equal(escalations.items[0].advisor,leadProfile);
+  await handleCRM(c,{...dueJob,advisor:leadProfile,reminded:true,escalated:true},crmAccess);
+  const reminders=await c.query(`SELECT payload_json FROM notification_delivery_queue WHERE institution_id=$1
+    AND profile_id=$2 AND channel='IN_APP' AND payload_json->>'notificationCode'='ADMISSIONS_CRM'`,[scope.institutionId,leadProfile]);
+  assert.equal(reminders.rowCount,2);
+  assert.ok(!JSON.stringify(reminders.rows).includes(applicant.mobile));
+  console.log('Counsellor assignment, due reminder and escalation deduplication passed.');
+  console.log('CRM save/resume, callbacks, access, expiry, acceptance protection and limited waitlist promotion passed.');
   console.log('Private intervention invitations, booking, agreement and ordinary calendar passed.');
   console.log('Engagement, teacher follow-up, muted alerts, parent isolation and late practice passed.');
   }

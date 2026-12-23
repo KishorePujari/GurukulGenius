@@ -103,7 +103,7 @@ if(mode!=='worker'){
   app.use('/v1/public-giving',express.json({limit:'4kb'}),createSimpleRateLimiter({bucketKey:'guest',windowMs:60000,maxHits:60}));
   app.use('/v1/public-giving/start',createSimpleRateLimiter({bucketKey:'guest-start',windowMs:60000,maxHits:6}));
   app.use('/v1/public-admissions',createSimpleRateLimiter({bucketKey:'intake',windowMs:60000,maxHits:50}));
-  app.use('/v1/public-admissions/apply',createSimpleRateLimiter({bucketKey:'intake-start',windowMs:60000,maxHits:5}));
+  app.use(['/v1/public-admissions/apply','/v1/public-admissions/save'],createSimpleRateLimiter({bucketKey:'intake-start',windowMs:60000,maxHits:5}));
   app.use('/v1/public-admissions/upload',express.json({limit:'500kb'}));
   app.use('/v1/public-admissions',express.json({limit:'6kb'}));
 }

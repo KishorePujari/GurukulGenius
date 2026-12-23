@@ -30,11 +30,23 @@
 <p id="fee"></p>
 <label><input type="checkbox" required> I confirm these details are correct and agree to their use for admission.</label>
 <button>Submit application</button>
+<button type="button" id="save">Save contact details and finish later</button>
+<p>Saving creates an enquiry for the admissions team. You will receive a private link to finish your application.</p>
 </form>
 <section id="tracking" hidden>
 <div class="private"><label>Keep this private link to check your application. Do not share it.<input id="link" readonly></label>
 <button id="copy">Copy link</button> <button id="refresh">Refresh status</button></div>
 <div id="summary"></div>
+<form id="resume" hidden>
+<h2>Finish application</h2>
+<div class="fields">
+<label>Date of birth<input name="dob" type="date" required></label>
+<label>Gender<select name="gender"><option value="PREFER_NOT_TO_SAY">Prefer not to say</option><option value="FEMALE">Female</option><option value="MALE">Male</option><option value="OTHER">Other</option></select></label>
+<label>Previous school (if transferring)<input name="previous" maxlength="120"></label>
+</div>
+<label><input type="checkbox" required> I confirm these details are correct.</label>
+<button>Complete and submit</button>
+</form>
 <button hidden id="pay">Pay or check payment</button>
 <form id="upload" hidden>
 <h2>Document copies</h2>
