@@ -1,5 +1,5 @@
 // Scan locally. A decoded value is data, never a link or an instruction.
-window.storeScan=function(label,apply){
+window.storeScan=function(label,apply,root=document.getElementById('books')){
   const box=document.createElement('dialog');
   box.setAttribute('aria-label',label);
   box.innerHTML='<form><h3></h3><video muted playsinline hidden style="width:100%;max-height:40vh"></video>'+
@@ -7,7 +7,6 @@ window.storeScan=function(label,apply){
     '<label>Code<input maxlength="80" required autofocus autocomplete="off"></label>'+
     '<div class="line"><button class="pill" type="button">Cancel</button>'+
     '<button class="pill" type="button">Camera</button><button class="pill">Use code</button></div></form>';
-  const root=document.getElementById('books');
   root.append(box);
   const [cancel,camera]=box.querySelectorAll('button');
   const video=box.querySelector('video'),input=box.querySelector('input'),message=box.querySelector('p');
@@ -22,7 +21,8 @@ window.storeScan=function(label,apply){
   box.querySelector('form').onsubmit=e=>{
     e.preventDefault();
     const code=input.value.trim();
-    if(!/^[A-Za-z0-9._/-]{1,80}$/.test(code)){message.textContent='Enter a valid code, not a URL.';return;}
+    const valid=root.id==='libRoot'?/^[^\x00-\x1f]{1,64}$/:/^[A-Za-z0-9._/-]{1,80}$/;
+    if(!valid.test(code)){message.textContent='Enter a valid barcode.';return;}
     box.close();apply(code);
   };
   camera.onclick=async()=>{

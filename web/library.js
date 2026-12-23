@@ -19,6 +19,7 @@
             <label hidden>Institution<select id="libSchool"></select></label>
             <label hidden>Campus<select id="libCampus"></select></label>
             <label>View<select id="libTab"><option>Catalog</option></select></label>
+            <label hidden>Resource format<select id="libFormat"><option>All</option><option>PDF</option><option>Link</option></select></label>
             <label>Search<input id="libSearch" type="search" maxlength="100" placeholder="Title, author or ISBN"></label>
           </div>
           <div class="line"><button class="pill">Load</button><span id="libCount"></span>
@@ -64,11 +65,12 @@
     $('libFields').innerHTML=html;
     $('libSubmit').textContent=label;
     commit=fn;
-    dialog.showModal();
+    $('libSubmit').hidden=!fn;
+    if(!dialog.open)dialog.showModal();
   }
   form.onsubmit=e=>{
     e.preventDefault();
-    run(()=>commit(Object.fromEntries(new FormData(form))));
+    if(commit)run(()=>commit(Object.fromEntries(new FormData(form))));
   };
   dialog.oncancel=e=>{if(busy)e.preventDefault();};
   dialog.onclose=()=>{$('libFields').replaceChildren();people=[];studentsOnly=false;commit=null;};
@@ -88,9 +90,9 @@
       progress+(manage&&tab.value==='Digital'?btn('resource','Replace')+btn('hide','Withdraw')+btn('recommend','Recommend'):'');
     if (tab.value==='Copies') return x.status==='Issued'?'':btn('status','Condition')+
       (x.status==='Active'?btn('issue','Issue',true):'');
-    if (tab.value==='Waiting') return (data.access.reserve?btn('cancel','Cancel'):'')+(manage?btn('fulfill','Issue',true):'');
+    if (tab.value==='Waiting') return (data.access.reserve?btn('cancel','Cancel'):'')+(manage&&Number(x.position)===1?btn('fulfill','Issue',true):'');
+    if (x.state==='Issued') return (data.access.reserve&&x.canRenew?btn('renew','Renew'):'')+(manage?btn('return','Return',true):'');
     if (!manage) return '';
-    if (x.state==='Issued') return (!x.overdue?btn('renew','Renew'):'')+btn('return','Return',true);
     return Number(x.fine)>0&&!x.settlement?btn('settle','Settle fine'):'';
   }
   function render(x,i) {
@@ -109,7 +111,8 @@
       info=[x.barcode,x.shelf];badge=x.status;
     } else {
       info=[x.name,x.code,x.barcode,x.due&&'Due '+x.due,x.returned&&'Returned '+x.returned];
-      badge=x.overdue?'Overdue':Number(x.fine)>0?money(x.fine)+' / '+(x.settlement||'Unpaid'):x.state;
+      if(x.state==='Issued')info.push('Renewed '+x.renewals+' time(s)');
+      badge=x.position?'Queue #'+x.position:x.overdue?'Overdue | Estimate '+money(x.estimate):Number(x.fine)>0?money(x.fine)+' / '+(x.settlement||'Unpaid'):x.state;
     }
     return `<section class="record" data-index="${i}"><div class="identity"><strong>${esc(x.title)}</strong>
       <small>${info.filter(Boolean).map(esc).join(' / ')}</small></div><strong class="badge">${esc(badge)}</strong>
@@ -119,7 +122,8 @@
     list.replaceChildren();tools.replaceChildren();$('libCount').textContent=$('libRules').textContent='';
     if (!campus.value) throw new Error('No accessible campus.');
     const view=tab.value;
-    data=await api('list',{q,page:number,tab:view});
+    $('libFormat').parentElement.hidden=view!=='Digital';
+    data=await api('list',{q,page:number,tab:view,format:$('libFormat').value});
     if (pending) return;
     tab.innerHTML=values(['Catalog','Digital',...(data.access.reading?['Reading','Recommended']:[]),
       ...(manage?['Copies','Reports']:[]),...(data.access.loans?['Issued','Waiting','Overdue','Returned','Fines']:[])]);
@@ -128,6 +132,7 @@
     $('libRules').textContent=[p.days+' days per loan',p.limit+' books maximum',p.renewals+' renewals',
       money(p.rate)+' per late day after '+p.grace+' grace days'].join(' | ');
     if (manage) tools.innerHTML=view==='Reports'?btn('csv','Export this page',true):btn('policy','Loan policy')+btn('title','Add title',true);
+    if(manage)tools.insertAdjacentHTML('afterbegin',btn('scan','Scan copy',true)+btn('counts','Stock verification'));
     if (view==='Reports') $('libRules').textContent='Campus totals by title. Export includes the current page only.';
     if (view==='Digital') $('libRules').textContent=manage?'Use Digital edition on a catalogue title to publish a link or PDF.':'Resources available to you.';
     $('libCount').textContent='Page '+number+' | '+data.items.length+' shown';
@@ -202,7 +207,68 @@
     f.audience.onchange=f.source.onchange=sync;
     sync();
   }
+  const scanCode=fn=>window.storeScan('Scan library copy',code=>run(()=>fn(code)),$('libRoot'));
+  async function scanCopy(code){
+    const {item}=await api('scan',{barcode:code});
+    const issued=!!item.loan;
+    const line=[item.title,item.barcode,item.shelf,item.status,item.due&&'Due '+item.due,
+      item.overdue&&'Estimated fine: '+money(item.estimate),item.waiting&&'Reservation queue active'].filter(Boolean);
+    modal('Copy lookup','<p>'+line.map(esc).join(' / ')+'</p><div class="line" id="scanActions"></div>');
+    const actions=issued?(item.canRenew&&!item.waiting?['renew','return']:['return']):
+      item.status==='Active'?['issue','status']:['status'];
+    for(const action of actions){
+      const b=document.createElement('button');
+      b.type='button';b.className='pill';b.textContent=({issue:'Issue',status:'Condition',renew:'Renew',return:'Return'})[action];
+      b.onclick=()=>run(()=>act(action,{...item,id:item.loan||item.id}));
+      $('scanActions').append(b);
+    }
+  }
+  const countButton=(id,label)=>'<button type="button" class="pill" id="'+id+'">'+label+'</button>';
+  function paginate(page,more,show){
+    $('countPrev').disabled=page===1;$('countNext').disabled=!more;
+    $('countPrev').onclick=()=>run(()=>show(page-1));$('countNext').onclick=()=>run(()=>show(page+1));
+  }
+  const countPages=page=>'<div class="line">'+countButton('countPrev','Prev')+' Page '+page+' '+countButton('countNext','Next')+'</div>';
+  async function counts(page=1){
+    const out=await api('stockList',{page});
+    modal('Stock verification','<p>Count copies against a campus snapshot. Books on loan are not expected on the shelf.</p>'+
+      (page===1&&!out.items.some(x=>!x.closed)?countButton('beginCount','Start stock count'):'')+
+      countPages(page)+out.items.map((x,i)=>'<div class="line">'+esc(new Date(x.started).toLocaleString())+
+        countButton('count'+i,x.closed?'View report':'Continue count')+'</div>').join(''));
+    if($('beginCount'))$('beginCount').onclick=()=>run(async()=>review((await api('stockStart')).id));
+    out.items.forEach((x,i)=>$('count'+i).onclick=()=>run(()=>review(x.id)));
+    paginate(page,out.more,counts);
+  }
+  async function review(id,page=1,filter='All',msg=''){
+    const d=await api('stockReview',{id,page,filter}),t=d.totals;
+    const summary=t.scanned+' / '+t.total+' scanned | '+t.issued+' on loan | '+t.missing+' unaccounted for | '+t.discrepancies+' to review';
+    modal(d.session.closed?'Stock report':'Stock count','<p>'+esc(summary)+'</p>'+
+      (d.session.closed?'':'<div class="fields">'+input('barcode','Scan or type barcode','','maxlength="64" required autocomplete="off"')+
+        '<label>Observed condition<select name="observed">'+values(['Found','Damaged'])+'</select></label></div>'+
+        '<div class="line"><button class="pill primary">Record</button>'+countButton('cameraCode','Camera')+countButton('finishCount','Finish count')+'</div>')+
+      '<p role="status">'+esc(msg)+'</p><label>Show<select id="countFilter">'+values(['All','Missing','Review'])+'</select></label>'+
+      countPages(page)+d.items.map(x=>'<div class="history"><strong>'+esc(x.title)+'</strong><p>'+
+        esc([x.barcode,x.shelf,'Expected: '+x.expected,x.observed||'Not scanned'].join(' / '))+'</p></div>').join('')+
+      countButton('backCounts','All counts'),d.session.closed?null:async v=>{
+        const out=await api('stockScan',{id,...v});
+        await review(id,page,filter,out.item.title+' recorded as '+v.observed+'. Expected: '+out.item.expected);
+      });
+    $('libSubmit').hidden=true;
+    $('backCounts').onclick=()=>run(()=>counts());
+    $('countFilter').value=filter;
+    $('countFilter').onchange=e=>run(()=>review(id,1,e.target.value));
+    paginate(page,d.more,n=>review(id,n,filter));
+    if(!d.session.closed){
+      setTimeout(()=>form.elements.barcode?.focus(),0);
+      $('cameraCode').onclick=()=>scanCode(code=>commit({barcode:code,observed:form.elements.observed.value}));
+      $('finishCount').onclick=()=>modal('Close stock count','<p>'+esc(summary)+'</p><p>This freezes the report. Copy conditions and loans are not changed.</p>',
+        async()=>{await api('stockClose',{id,confirmed:true});await review(id,1,'Review');});
+    }
+  }
   async function act(op,x) {
+    if(op==='scan')return scanCode(scanCopy);
+    if(op==='counts')return counts();
+    if(op==='fillCode')return scanCode(code=>{form.elements.barcode.value=code;});
     if (op==='close') return dialog.close();
     if (op==='prev'||op==='next') {number+=op==='prev'?-1:1;return load();}
     if (op==='csv') return exportRows((await api('report',{q,page:number})).items);
@@ -251,7 +317,7 @@
     if (op==='title') return modal(x?'Save title':'Add title',input('title','Title',x?.title)+input('author','Author',x?.author)+
       input('isbn','ISBN (optional)',x?.isbn,'maxlength="30"'),v=>save(op,{...v,id:x?.id}));
     const heading='<p>'+[x.title,x.barcode,x.name,x.code,x.due].filter(Boolean).map(esc).join(' / ')+'</p>';
-    const barcode=input('barcode','Copy barcode','','required maxlength="64"');
+    const barcode=input('barcode','Copy barcode','','required maxlength="64"')+btn('fillCode','Scan barcode');
     if (op==='copy') return modal('Add copy',heading+barcode+input('shelf','Shelf'),v=>save(op,{...v,book:x.id}));
     if (op==='status') return modal('Update condition',heading+'<label>Condition<select required name="status"><option value="">Choose</option>'+
       values(['Active','Damaged','Lost'])+'</select></label>',v=>save(op,{...v,id:x.id}));
@@ -267,13 +333,15 @@
       if (manage) form.elements.lookup.oninput=()=>form.elements.person.replaceChildren();
       return;
     }
-    modal({cancel:'Cancel reservation',renew:'Renew loan',return:'Return book'}[op],heading,()=>save(op,{id:x.id,due:x.due}));
+    modal({cancel:'Cancel reservation',renew:'Renew loan',return:'Return book'}[op],heading+
+      (op==='return'?'<p>Estimated fine: '+money(x.estimate)+'</p>':''),()=>save(op,{id:x.id,due:x.due}));
   }
   $('libRoot').onclick=e=>{
     const b=e.target.closest('[data-lib]');
     if (b) run(()=>act(b.dataset.lib,data?.items[b.closest('[data-index]')?.dataset.index]));
   };
   school.onchange=()=>run(options);
+  $('libFormat').onchange=()=>{number=1;run(load);};
   campus.onchange=()=>{reset();run(load);};
   tab.onchange=()=>{
     reset();

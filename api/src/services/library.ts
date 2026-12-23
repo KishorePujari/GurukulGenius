@@ -1,5 +1,7 @@
 import {z} from 'zod';
 import * as repo from '../repositories/library.js';
+import * as stock from '../repositories/library-stock.js';
+import {wake} from '../repositories/library-reminders.js';
 import * as school from '../repositories/timetable.js';
 import {lock,sections,type Scope} from '../repositories/enrollment.js';
 import {reading} from './library-reading.js';
@@ -16,6 +18,7 @@ const policy=z.object({days:z.number().int().min(1).max(365),limit:z.number().in
   renewals:z.number().int().min(0).max(20),grace:z.number().int().min(0).max(90),rate:z.number().int().min(0).max(100000)});
 export type Policy=z.infer<typeof policy>;
 const actions=z.enum(['schools','options','wards','list','borrowers','policy','title','copy','status','reserve','cancel','issue','renew','return','settle',
+  'scan','stockStart','stockList','stockScan','stockReview','stockClose',
   'resource','hide','open','current','progress','recommend','report','sections']);
 type Action=z.infer<typeof actions>;
 const query=z.object({tab:z.enum(['Catalog','Copies','Issued','Waiting','Returned','Overdue','Fines','Digital','Reading','Recommended','Reports']).default('Catalog'),
@@ -30,7 +33,7 @@ export function allowed(a:Actor,manage:boolean,action:Action) {
   if (a.disabledFeatures.has('LIBRARY_MANAGEMENT')||!a.permissions.includes(manage?'library.manage':'library.view')) deny();
   if (manage&&family(a)) deny();
   const self=['STUDENT','TEACHER'].includes(a.roleCode);
-  if (!manage&&!['schools','options','wards','list','open'].includes(action)&&!(self&&['reserve','cancel'].includes(action))
+  if (!manage&&!['schools','options','wards','list','open'].includes(action)&&!(self&&['reserve','cancel','renew'].includes(action))
       &&!(a.roleCode==='STUDENT'&&['progress','current'].includes(action))) deny();
   return {manage,reserve:manage||self};
 }
@@ -39,7 +42,8 @@ export async function circulate(c:Client,s:Scope,a:Actor,action:Action,body:unkn
   const {manage,studentId}=base.parse(body);
   const access=allowed(a,manage,action);
   const {tab,q,page}=query.parse(body);
-  if (!['list','borrowers','current','open','sections','report'].includes(action)) await lock(c,s);
+  const {format}=z.object({format:z.enum(['All','PDF','Link']).default('All')}).parse(body);
+  if (!['list','borrowers','current','open','sections','report','stockList','stockReview','scan'].includes(action)) await lock(c,s);
   let own:Member|undefined;
   if (!manage&&family(a)) {
     if (!studentId||!(await school.wards(s.institutionId,a,c)).some(x=>x.studentId===studentId&&x.campusId===s.campusId)) deny();
@@ -50,6 +54,41 @@ export async function circulate(c:Client,s:Scope,a:Actor,action:Action,body:unkn
   }
   if (!manage&&!own) access.reserve=false;
   const reader={manage,student:own?.kind==='Student'?own.borrower:undefined,staff:own?.kind==='Staff'?own.borrower:undefined};
+  if(action==='scan'){
+    const copy=await stock.scan(c,s,z.object({barcode}).parse(body).barcode);
+    check(copy,'No matching copy in this campus.');
+    const {rules,late,...item}=copy;
+    return {item:{...item,estimate:rules?fine(rules,late):0,overdue:late>0,
+      waiting:!!await repo.queue(c,s,item.book),canRenew:!!rules&&late<=0&&item.renewals<rules.renewals}};
+  }
+  if(action==='stockList'){
+    const rows=await stock.sessions(c,s,page);
+    return {items:rows.slice(0,25),more:rows.length>25};
+  }
+  if(action==='stockStart'){
+    const id=await stock.start(c,s,a.profileId);
+    check(id,'Finish the open stock count first.');
+    await repo.audit(c,s,a,action,id,{});
+    return {id};
+  }
+  if(['stockReview','stockScan','stockClose'].includes(action)){
+    const {id,filter}=z.object({id:uuid,filter:z.enum(['All','Missing','Review']).default('All')}).parse(body);
+    const session=await stock.session(c,s,id);
+    check(session,'Stock count unavailable.');
+    if(action==='stockReview')return {session,...await stock.review(c,s,id,page,filter)};
+    check(!session.closed,'Stock count already closed.');
+    if(action==='stockScan'){
+      const p=z.object({barcode,observed:z.enum(['Found','Damaged'])}).parse(body);
+      const item=await stock.mark(c,s,id,a.profileId,p.barcode,p.observed);
+      check(item,'Barcode not in the original campus snapshot.');
+      await repo.audit(c,s,a,action,id,p);
+      return {item};
+    }
+    z.object({confirmed:z.literal(true)}).parse(body);
+    await stock.close(c,s,id,a.profileId);
+    await repo.audit(c,s,a,action,id,{});
+    return {id};
+  }
   if (action==='sections') return {sections:(await sections(c,s)).filter(x=>x.current)};
   if (['resource','hide','open','current','progress','recommend'].includes(action)) return reading(c,s,a,reader,action,body);
   if (action==='report') {
@@ -62,7 +101,7 @@ export async function circulate(c:Client,s:Scope,a:Actor,action:Action,body:unkn
     if (['Copies','Reports'].includes(tab)&&!manage||['Reading','Recommended'].includes(tab)&&!manage&&!reader.student) deny();
     if (!['Catalog','Digital'].includes(tab)&&!manage&&!own) deny();
     const rows=tab==='Reports'?await digital.report(c,s,q,page):
-      ['Digital','Reading','Recommended'].includes(tab)?await digital.list(c,s,reader,tab,q,page):
+      ['Digital','Reading','Recommended'].includes(tab)?await digital.list(c,s,reader,tab,q,page,tab==='Digital'?format:'All'):
       ['Copies','Catalog'].includes(tab)?await repo.inventory(c,s,tab==='Copies',q,page):await repo.loans(c,s,tab,q,page,own);
     return {items:rows.slice(0,25),more:rows.length>25,rules,access:{...access,loans:manage||!!own,
       reading:manage||!!reader.student,progress:!!reader.student&&a.roleCode==='STUDENT'}};
@@ -82,9 +121,12 @@ export async function circulate(c:Client,s:Scope,a:Actor,action:Action,body:unkn
   } else if (action==='copy') {
     const p=z.object({book:uuid,barcode,shelf:label}).parse(body);
     id=await repo.copy(c,s,p.book,p.barcode,p.shelf);
+    if(id)await wake(c,s,p.book);
   } else if (action==='status') {
     const p=z.object({id:uuid,status:z.enum(['Active','Lost','Damaged'])}).parse(body);
-    id=await repo.status(c,s,p.id,p.status);details={status:p.status};
+    const updated=await repo.status(c,s,p.id,p.status);
+    if(updated&&p.status==='Active')await wake(c,s,updated.book);
+    id=updated?.id;details={status:p.status};
   } else if (action==='reserve'||action==='issue') {
     const {book}=z.object({book:uuid}).parse(body);
     const m=manage?member.parse(body):own;
@@ -94,6 +136,7 @@ export async function circulate(c:Client,s:Scope,a:Actor,action:Action,body:unkn
       const next=await repo.queue(c,s,book);
       check(!next||same(next,m),'Issue to the first borrower in the reservation queue.');
       id=await repo.issue(c,s,book,z.object({barcode}).parse(body).barcode,m,rules,next?.id);
+      if(next)await wake(c,s,book);
     }
   } else {
     id=z.object({id:uuid}).parse(body).id;
@@ -115,6 +158,7 @@ export async function circulate(c:Client,s:Scope,a:Actor,action:Action,body:unkn
       details={due:row.due,charge};
     }
     await repo.change(c,s,id,action,charge,settlement,note);
+    if(action==='return'||action==='cancel')await wake(c,s,row.book);
   }
   check(id,'Record unavailable or copy currently on loan.');
   await repo.audit(c,s,a,action,id,details);

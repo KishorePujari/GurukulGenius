@@ -51,10 +51,16 @@ export async function inventory(c:Client,s:Scope,copies:boolean,q:string,page:nu
 export async function loans(c:Client,s:Scope,tab:string,q:string,page:number,member?:Member) {
   return (await c.query(`SELECT l.id,l.state,l.borrower,l.kind,l.title_id AS book,t.title,b.barcode,
     coalesce(st.full_name,f.full_name) AS name,coalesce(st.admission_number,f.employee_code) AS code,
-    l.due::text,l.issued::text,l.returned::text,l.fine,l.settlement,l.renewals,l.due<${today} AND l.state='Issued' AS overdue
+    l.due::text,l.issued::text,l.returned::text,l.fine,l.settlement,l.renewals,l.due<${today} AND l.state='Issued' AS overdue,
+    CASE WHEN l.state='Waiting' THEN (SELECT count(*) FROM library_loans w WHERE w.institution_id=$1 AND w.campus_id=$2
+      AND w.title_id=l.title_id AND w.state='Waiting' AND (w.created_at,w.id)<=(l.created_at,l.id)) END AS position,
+    CASE WHEN l.state='Issued' THEN greatest(0,${today}-l.due-(l.rules->>'grace')::int)::bigint*(l.rules->>'rate')::int END AS estimate,
+    l.state='Issued' AND l.due>=${today} AND l.renewals<(l.rules->>'renewals')::int
+      AND NOT EXISTS(SELECT FROM library_loans w WHERE w.institution_id=$1 AND w.campus_id=$2
+        AND w.title_id=l.title_id AND w.state='Waiting') AS "canRenew"
     FROM library_loans l JOIN library_titles t ON t.id=l.title_id AND t.institution_id=$1 AND t.campus_id=$2
     LEFT JOIN library_copies b ON b.id=l.copy_id AND b.institution_id=$1 AND b.campus_id=$2
-    LEFT JOIN students st ON st.id=l.borrower AND st.institution_id=$1 AND l.kind='Student'
+    LEFT JOIN students st ON st.id=l.borrower AND st.institution_id=$1 AND st.campus_id=$2 AND l.kind='Student'
     LEFT JOIN staff f ON f.id=l.borrower AND f.institution_id=$1 AND l.kind='Staff'
     WHERE l.institution_id=$1 AND l.campus_id=$2 AND ($3::uuid IS NULL OR (l.borrower=$3 AND l.kind=$4))
     AND CASE $5 WHEN 'Overdue' THEN l.state='Issued' AND l.due<${today}
@@ -75,8 +81,8 @@ export async function copy(c:Client,s:Scope,book:string,barcode:string,shelf:str
 }
 export async function status(c:Client,s:Scope,id:string,status:string) {
   return (await c.query(`UPDATE library_copies SET status=$4 WHERE ${where} AND id=$3
-    AND NOT EXISTS(SELECT FROM library_loans WHERE ${where} AND copy_id=$3 AND state='Issued') RETURNING id`,
-    [...keys(s),id,status])).rows[0]?.id;
+    AND NOT EXISTS(SELECT FROM library_loans WHERE ${where} AND copy_id=$3 AND state='Issued') RETURNING id,title_id AS book`,
+    [...keys(s),id,status])).rows[0];
 }
 export async function queue(c:Client,s:Scope,book:string) {
   return (await c.query(`SELECT id,kind,borrower FROM library_loans WHERE ${where} AND title_id=$3 AND state='Waiting'

@@ -5,6 +5,7 @@ import {processGovernance} from '../src/services/governance-reminders.js';
 import {processSupport} from '../src/services/support-reminders.js';
 import {processMeetings} from '../src/services/meeting-reminders.js';
 import {processAdmissions} from '../src/services/admissions-crm.js';
+import {processLibrary} from '../src/services/library-reminders.js';
 import {processRecovery} from '../src/services/sync-recovery.js';
 import {listen} from '../src/repositories/notification-events.js';
 import { processNotificationQueue } from '../src/services/notification-center-service.js';
@@ -27,6 +28,19 @@ async function recovery(){
 }
 let checkingSupport=false;
 let checkingAdmissions=false;
+let checkingLibrary=false;
+async function library(){
+  if(stopped||checkingLibrary)return;
+  checkingLibrary=true;
+  try{
+    for(let i=0;i<10&&!stopped;i++){
+      const n=await processLibrary(50);
+      if(n)wake();
+      if(n<50)break;
+    }
+  }catch{console.error('library_worker_unavailable');}
+  finally{checkingLibrary=false;}
+}
 async function admissions(){
   if(stopped||checkingAdmissions)return;
   checkingAdmissions=true;
@@ -130,5 +144,7 @@ void support();
 setInterval(support,60000);
 void admissions();
 setInterval(admissions,30000);
+void library();
+setInterval(library,30000);
 void recovery();
 setInterval(recovery,30000);

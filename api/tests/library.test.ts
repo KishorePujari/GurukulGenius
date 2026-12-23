@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {allowed,fine} from '../src/services/library.js';
+import {milestone} from '../src/services/library-reminders.js';
 import {resourceSchema} from '../src/services/library-reading.js';
 import {randomUUID} from 'node:crypto';
 import type {TenantAccessProfile} from '../src/services/tenant-access-service.js';
@@ -12,16 +13,26 @@ function actor(roleCode:string,permissions:string[]):TenantAccessProfile {
 test('library roles do not inherit circulation from read access',()=>{
   const reader=actor('STUDENT',['library.view']);
   allowed(reader,false,'reserve');
+  allowed(reader,false,'renew');
+  assert.throws(()=>allowed(reader,false,'scan'));
+  assert.throws(()=>allowed(reader,false,'stockReview'));
   assert.throws(()=>allowed(reader,false,'return'));
   assert.throws(()=>allowed(reader,true,'issue'));
   const parent=actor('PARENT',['library.view','library.manage']);
   allowed(parent,false,'list');
   assert.throws(()=>allowed(parent,true,'borrowers'));
   assert.throws(()=>allowed(parent,false,'cancel'));
+  assert.throws(()=>allowed(parent,false,'renew'));
   const operator=actor('LIBRARIAN',['library.manage']);
   allowed(operator,true,'issue');
   operator.disabledFeatures.add('LIBRARY_MANAGEMENT');
   assert.throws(()=>allowed(operator,true,'issue'));
+});
+test('library reminder cadence skips missed milestones and avoids daily overdue spam',()=>{
+  assert.equal(milestone(-1).next,0);
+  assert.equal(milestone(0).next,1);
+  assert.equal(milestone(1).next,7);
+  assert.equal(milestone(16).next,21);
 });
 test('daily fines start after grace, never before the due date',()=>{
   const rule={days:14,grace:2,rate:125,renewals:1,limit:3};

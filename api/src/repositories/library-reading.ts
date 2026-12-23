@@ -16,7 +16,7 @@ const visible=`r.active AND ($3::boolean OR r.audience='Campus'
     JOIN campus_course_sections cs ON cs.id=d.campus_course_section_id AND cs.campus_id=$2 AND cs.is_active
     WHERE d.student_id=$4 AND d.institution_id=$1 AND d.campus_id=$2 AND d.is_current AND d.is_active
       AND d.campus_course_section_id=r.section_id)))`;
-export async function list(c:Client,s:Scope,r:Reader,tab:string,q:string,page:number) {
+export async function list(c:Client,s:Scope,r:Reader,tab:string,q:string,page:number,format='All') {
   const digital=tab==='Digital';
   const source=digital?'library_titles t':`library_reading a
     JOIN library_titles t ON t.id=a.title_id AND t.institution_id=a.institution_id AND t.campus_id=a.campus_id
@@ -32,9 +32,10 @@ export async function list(c:Client,s:Scope,r:Reader,tab:string,q:string,page:nu
     FROM ${source} ${reading}
     LEFT JOIN library_resources r ON r.institution_id=$1 AND r.campus_id=$2 AND r.title_id=t.id AND ${visible}
     WHERE t.institution_id=$1 AND t.campus_id=$2 AND ${where}
+      AND ($8='All' OR ($8='PDF' AND r.document IS NOT NULL) OR ($8='Link' AND r.url IS NOT NULL))
       AND strpos(lower(concat_ws(' ',t.title,t.author${digital?'':',st.full_name,st.admission_number'})),lower($6))>0
     ORDER BY ${digital?'lower(t.title)':'a.updated_at DESC,a.student_id'},t.id LIMIT 26 OFFSET $7`,
-    [...params(s,r),q,(page-1)*25])).rows;
+    [...params(s,r),q,(page-1)*25,format])).rows;
 }
 export async function open(c:Client,s:Scope,r:Reader,book:string) {
   const item=(await c.query(`SELECT r.url,encode(r.document,'base64') AS pdf FROM library_resources r

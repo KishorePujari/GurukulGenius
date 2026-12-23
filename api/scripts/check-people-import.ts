@@ -17,6 +17,8 @@ import { execute, type Command } from '../src/services/exams.js';
 import { execute as enroll } from '../src/services/enrollment.js';
 import { feeAction } from '../src/services/manual-fees.js';
 import { circulate } from '../src/services/library.js';
+import {claim as claimLoan,profiles as loanProfiles} from '../src/repositories/library-reminders.js';
+import {deliver as deliverLoan,notify as notifyLoan} from '../src/services/library-reminders.js';
 import { execute as transport } from '../src/services/transport.js';
 import { AccessDenied } from '../src/services/timetable.js';
 import {perform as governance} from '../src/services/governance.js';
@@ -60,6 +62,7 @@ try {
   await client.query(await readFile('sql/migrations/175_admission_portal.sql','utf8'));
   await client.query(await readFile('sql/migrations/176_admissions_crm.sql','utf8'));
   await client.query(await readFile('sql/migrations/177_student_documents.sql','utf8'));
+  await client.query(await readFile('sql/migrations/178_advanced_library.sql','utf8'));
   await client.query('SAVEPOINT security_checks');
   await client.query(`CREATE TEMP TABLE attendance_sessions(
     institution_id uuid,campus_id uuid,attendance_date date,is_active boolean,
@@ -492,6 +495,8 @@ try {
     const pdf=Buffer.from('%PDF-1.4\n%%EOF').toString('base64');
     await lib('resource',{book,audience:'Section',section,pdf});
     assert.equal((await reader(row.id,'Digital')).items.length,1);
+    assert.equal((await lib('list',{tab:'Digital',format:'Link'})).items.length,0);
+    assert.equal((await lib('list',{tab:'Digital',format:'PDF'})).items.length,1);
     assert.equal((await open()).pdf,pdf);
     await lib('recommend',{book,student:row.id,reason:'Explore the ocean'});
     assert.equal((await reader(row.id,'Recommended')).items.length,1);
@@ -806,9 +811,27 @@ try {
     await assert.rejects(open(),AccessDenied);
     assert.equal((await reader(row.id,'Recommended')).items[0].format,null);
     const copy=(await lib('copy',{book,barcode:'A1',shelf:'East'})).id;
+    assert.equal((await lib('scan',{barcode:'a1'})).item.id,copy);
+    await assert.rejects(circulate(client,{...term,campusId:randomUUID()},librarian,'scan',{manage:true,barcode:'A1'}),SetupConflict);
+    await assert.rejects(circulate(client,term,family,'stockStart',{manage:true}),AccessDenied);
+    const countId=(await lib('stockStart',{})).id;
+    await assert.rejects(lib('stockStart',{}),SetupConflict);
+    const countReport=()=>lib('stockReview',{id:countId});
+    assert.equal((await countReport()).totals.missing,'1');
+    await assert.rejects(lib('stockScan',{id:countId,barcode:'Other',observed:'Found'}),SetupConflict);
+    await lib('stockScan',{id:countId,barcode:'a1',observed:'Found'});
+    await lib('stockScan',{id:countId,barcode:'a1',observed:'Damaged'});
+    assert.equal((await countReport()).totals.scanned,'1');
+    assert.equal((await countReport()).totals.discrepancies,'1');
+    await lib('stockClose',{id:countId,confirmed:true});
+    await assert.rejects(lib('stockScan',{id:countId,barcode:'a1',observed:'Found'}),SetupConflict);
     await lib('policy',{days:7,limit:2,renewals:2,grace:1,rate:100});
     const issue={book,barcode:'A1',kind:'Student',borrower:row.id};
     const loan=(await lib('issue',issue)).id;
+    assert.equal((await lib('scan',{barcode:'A1'})).item.loan,loan);
+    const issuedCount=(await lib('stockStart',{})).id;
+    assert.equal((await lib('stockReview',{id:issuedCount})).totals.missing,'0');
+    await lib('stockClose',{id:issuedCount,confirmed:true});
     assert.equal((await lib('list',{tab:'Copies'})).items[0].status,'Issued');
     assert.equal((await reader(row.id,'Catalog')).items[0].available,0);
     assert.equal((await reader(studentIds[0],'Issued')).items.length,0);
@@ -816,6 +839,12 @@ try {
     await lib('renew',{id:loan,due:(await reader(row.id,'Issued')).items[0].due});
     const second={...issue,borrower:studentIds[0]};
     const hold=(await lib('reserve',second)).id;
+    assert.equal((await lib('list',{tab:'Waiting'})).items[0].position,'1');
+    await client.query("UPDATE feature_flags SET is_enabled=true WHERE scope_type='PRODUCT' AND feature_code='LIBRARY_MANAGEMENT'");
+    const waitingJob=await claimLoan(client,term);
+    assert.ok(waitingJob&&waitingJob.id===hold);
+    await deliverLoan(client,waitingJob,async()=>assert.fail('Copy still issued'));
+    assert.equal(await claimLoan(client,term),undefined);
     await assert.rejects(lib('renew',{id:loan,due:(await reader(row.id,'Issued')).items[0].due}),/waiting/);
     await lib('policy',{days:14,limit:2,renewals:1,grace:0,rate:0});
     await assert.rejects(lib('issue',{...issue,borrower:studentIds[1]}),SetupConflict);
@@ -824,7 +853,36 @@ try {
     await client.query(`UPDATE library_loans SET due=(now() AT TIME ZONE 'Asia/Kolkata')::date-4
       WHERE institution_id=$1 AND campus_id=$2 AND id=$3`,[term.institutionId,campusId,loan]);
     const overdue=(await lib('list',{tab:'Overdue'})).items[0];
+    assert.equal(Number(overdue.estimate),300);
+    const lateJob=await claimLoan(client,term);
+    assert.ok(lateJob&&lateJob.id===loan);
+    await client.query('SAVEPOINT library_disabled');
+    await client.query("UPDATE feature_flags SET is_enabled=false WHERE scope_type='PRODUCT' AND feature_code='LIBRARY_MANAGEMENT'");
+    await deliverLoan(client,lateJob,async()=>assert.fail('Library disabled'));
+    await client.query('ROLLBACK TO SAVEPOINT library_disabled');
+    await client.query(`UPDATE auth_accounts SET force_password_change=false WHERE id=$1`,[family.accountId]);
+    const targets=await loanProfiles(client,lateJob);
+    assert.ok(targets.length,'No library profiles');
+    const candidates=await Promise.all(targets.map(t=>recipient(client,{institutionId:term.institutionId,profileId:t.id},'LIBRARY_REMINDER')));
+    assert.ok(candidates.some(x=>x?.roleCode==='PARENT'),'No eligible parent: '+candidates.map(x=>x?.roleCode));
+    assert.ok((await schedules.wards(term.institutionId,family,client)).some(w=>w.studentId===lateJob.borrower),'No linked ward');
+    await deliverLoan(client,lateJob,(c,j,message)=>notifyLoan(c,j,message,async()=>({ok:true as const,
+      access:{...family,permissions:['library.view','notifications.view']}})));
+    assert.equal(await claimLoan(client,term),undefined);
+    const reminders=await client.query(`SELECT payload_json FROM notification_delivery_queue WHERE institution_id=$1
+      AND channel='IN_APP' AND payload_json->>'notificationCode'='LIBRARY_REMINDER'`,[term.institutionId]);
+    assert.ok(reminders.rowCount,'Library reminder not queued');
+    assert.ok((await client.query(`SELECT 1 FROM notification_delivery_queue WHERE institution_id=$1 AND channel='PUSH'
+      AND payload_json->>'notificationCode'='LIBRARY_REMINDER'`,[term.institutionId])).rowCount);
+    assert.ok(!JSON.stringify(reminders.rows).includes(row.name));
     await lib('return',{id:loan,due:overdue.due});
+    const readyJob=await claimLoan(client,term);
+    assert.ok(readyJob&&readyJob.id===hold);
+    const notices:string[]=[];
+    await deliverLoan(client,readyJob,async(_c,_j,message)=>{notices.push(message);});
+    assert.match(notices[0],/pickup/);
+    assert.equal(await claimLoan(client,term),undefined);
+    console.log('Library scans, count closure, resource filters, overdue and pickup reminders passed.');
     assert.equal(Number((await reader(row.id,'Fines')).items[0].fine),300);
     await assert.rejects(run('exit',exit,true),/Return library/);
     await lib('settle',{id:loan,settlement:'Waived',note:'Approved by principal'});
