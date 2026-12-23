@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import {runtime} from '../services/compatibility.js';
+import {client as mobileClient,checkRelease} from '../services/mobile-releases.js';
 import { z } from 'zod';
 import { sendBadRequest, sendZodValidationError } from '../utils/http-errors.js';
 import { statusFromAccessError } from './_status.js';
@@ -157,7 +158,16 @@ authRouter.get('/me/bootstrap',async(req,res)=>{
     const out=await shellBootstrap(token);
     if(out.ok && out.activeProfile && !out.requiresPasswordChange){
       const {tenantId,profileId}=out.activeProfile;
-      return res.json({...out,compatibility:await runtime(tenantId,profileId).catch(()=>null)});
+      let update;
+      const header=req.get('X-GG-App');
+      if(header){
+        const [platform,appId,build,...extra]=header.split(':');
+        const device=mobileClient.safeParse({platform,appId,build:Number(build)});
+        if(extra.length||!device.success)return res.status(400).json({ok:false,error:'Invalid mobile build.'});
+        update=await checkRelease(device.data,tenantId,profileId);
+        if(update?.required)return res.status(426).json({ok:false,code:'UPDATE_REQUIRED',update});
+      }
+      return res.json({...out,update,compatibility:await runtime(tenantId,profileId).catch(()=>null)});
     }
     return res.status(out.ok?200:401).json(out);
   } catch {

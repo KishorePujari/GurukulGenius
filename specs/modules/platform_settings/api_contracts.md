@@ -1,5 +1,12 @@
 # Platform Settings — API Contracts
 
+GET/PUT /v1/monitoring/releases: company capability.software.manage;
+PUT requires expected version, platform, appId, institutionId or null,
+minimum/latest positive build integers, percent, storeId (iOS only),
+enabled, availability confirmation and change reason. GET /auth/me/bootstrap
+accepts X-GG-App: platform:appId:build. Required update returns 426 with
+update, no context; optional update accompanies normal bootstrap.
+
 Bootstrap recovery entries contain device predicates and an opaque round
 UUID only. Opt-in POST /sync-telemetry/device can echo recoveryId. Only
 server-verified current round reports contribute to the recovery decision.

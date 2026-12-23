@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import {change,manage} from '../services/compatibility.js';
+import {release as releaseInput,manageReleases} from '../services/mobile-releases.js';
 import {SetupConflict} from '../repositories/onboarding.js';
 import {readFileSync,existsSync} from 'node:fs';
 import { probe } from '../repositories/monitoring.js';
@@ -8,7 +9,7 @@ import { canRoute } from '../services/routing.js';
 import { resolveTenantAccessFromToken } from '../services/tenant-access-service.js';
 
 export const healthRouter = Router();
-healthRouter.route('/monitoring/compatibility').all(async(req,res)=>{
+healthRouter.route(['/monitoring/compatibility','/monitoring/releases']).all(async(req,res)=>{
   res.set('Cache-Control','no-store');
   if(!['GET','PUT'].includes(req.method))return res.sendStatus(405);
   const token=req.get('authorization')?.match(/^Bearer (\S+)$/i)?.[1];
@@ -17,6 +18,11 @@ healthRouter.route('/monitoring/compatibility').all(async(req,res)=>{
     const auth=await resolveTenantAccessFromToken({token});
     if(!auth.ok)return res.sendStatus(401);
     if(!canRoute(auth.access))return res.sendStatus(403);
+    if(/\/releases\/?$/i.test(req.path)){
+      const edit=req.method==='PUT'?releaseInput.safeParse(req.body):null;
+      if(edit&&!edit.success)return res.status(400).json({error:'Check app ID, store availability, builds and percentage.'});
+      return res.json({ok:true,...await manageReleases(auth.access,edit?.data)});
+    }
     const edit=req.method==='PUT'?change.safeParse(req.body):null;
     if(edit&&!edit.success)return res.status(400).json({error:'Check the platform, version ranges and percentage.'});
     return res.json({ok:true,...await manage(auth.access,edit?.data)});

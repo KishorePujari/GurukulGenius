@@ -152,6 +152,8 @@
     if (state.trip) {
       session={native:true,trip:state.trip};
       if(!native)return stopSharing('Background sharing paused. Use this page to share in the foreground.');
+      if(state.state==='Sharing bus location'||state.state==='Waiting for school service')
+        shell.recordOutcome?.('nativeGps',state.state==='Sharing bus location');
       sharing.innerHTML=esc(state.state)+' '+btn('stopSharing','Stop sharing');
     } else if(session?.native && !state.asking){
       session=null;
@@ -214,6 +216,7 @@
     if(document.hidden || view.value!=='Routes')return;
     if(!shell.runtimeEnabled('liveTransport') || !items.some(x=>x.trip) || !window.ReadableStream)return later(60000);
     const controller=live=new AbortController();
+    let received=false;
     let retry=30000,watch;
     try{
       const guard=()=>{clearTimeout(watch);watch=setTimeout(()=>controller.abort(),40000);};
@@ -228,6 +231,7 @@
         const {value,done}=await reader.read();
         if(done){retry=1200;break;}
         if(live!==controller)return;
+        if(value.length&&!received){received=true;shell.recordOutcome?.('liveTransport',true);}
         guard();
         buffer+=decoder.decode(value,{stream:true});
         const frames=buffer.split('\n\n');
@@ -246,7 +250,10 @@
     }catch { /* Retry with a fresh authorization and route snapshot. */ }
     finally{
       clearTimeout(watch);controller.abort();
-      if(live===controller){live=null;later(retry+Math.random()*1500);}
+      if(live===controller){
+        if(!received&&!document.hidden&&navigator.onLine)shell.recordOutcome?.('liveTransport',false);
+        live=null;later(retry+Math.random()*1500);
+      }
     }
   }
   window.addEventListener('pagehide',()=>{disconnect();if(!session?.native)stopSharing();});

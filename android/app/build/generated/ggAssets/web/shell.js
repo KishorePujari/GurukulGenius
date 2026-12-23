@@ -4,9 +4,27 @@
   const apiRoot = (window.GG_CONFIG && window.GG_CONFIG.API_V1_ROOT) || '/v1';
   const ENABLE_UI_MODE_TOGGLE = true;
   let paused=new Set();
+  let appliedRevision,monitored,recoveryId;
+  function recordOutcome(feature,success){
+    if(feature!==monitored||!runtimeEnabled(feature)||!runtimeEnabled('diagnostics'))return;
+    try{
+      const key=window.GGDevice?.key?.();
+      if(!key||!localStorage.getItem(key))return;
+      const name=key+':outcome';
+      const prior=JSON.parse(sessionStorage.getItem(name)||'null');
+      if(prior?.revision===appliedRevision&&prior?.recoveryId===recoveryId&&(!prior.success||success))return;
+      sessionStorage.setItem(name,JSON.stringify({revision:appliedRevision,recoveryId,feature,success,at:Date.now()}));
+      window.dispatchEvent(new Event('gg:issue'));
+    }catch{ /* Diagnostics must not block a workflow. */ }
+  }
   const runtimeEnabled=feature=>!paused.has(feature);
   async function applyCompatibility(policy,version){
-    if(!policy?.disabled?.length){
+    if(version===contextVersion){
+      appliedRevision=policy?.version;
+      monitored=undefined;
+      recoveryId=undefined;
+    }
+    if(!policy?.disabled?.length&&!policy?.monitored){
       if(version===contextVersion)paused=new Set(policy===null?
         ['nativeGps','diagnostics','liveTransport','liveInbox','rowSync']:[]);
       return;
@@ -21,9 +39,13 @@
     }
     if(version!==contextVersion)return;
     const within=(value,min,max)=>(!min||value>=min)&&(!max||value<=max);
-    paused=new Set(policy.disabled.filter(r=>
+    const matches=r=>
       (r.platform==='all'||r.platform===device.platform) && (r.maker==='all'||r.maker===device.maker) &&
-      within(device.os,r.minOS,r.maxOS) && within(device.build,r.minBuild,r.maxBuild)).map(r=>r.feature));
+      within(device.os,r.minOS,r.maxOS) && within(device.build,r.minBuild,r.maxBuild);
+    paused=new Set(policy.disabled.filter(matches).map(r=>r.feature));
+    recoveryId=policy.recovery?.find(matches)?.id;
+    if(policy.monitored&&matches(policy.monitored)&&runtimeEnabled(policy.monitored.feature))
+      monitored=policy.monitored.feature;
   }
 
   const COMPANY_ROLES = new Set(['COMPANY_CEO', 'COMPANY_ASSOCIATE']);
@@ -1834,6 +1856,7 @@
       const entry=rowPages.get(key);
       const baseline=entry && Date.now()<entry.until?entry:null;
       const promise=readJson(url,baseline?.versions||[]).then(async out=>{
+        let invalidDelta=false;
         if(out?.ok && out.ggDelta){
           try {
             const rows=[],versions=[];
@@ -1845,10 +1868,11 @@
             }
             delete out.ggDelta;
             Object.assign(out,{rows,ggVersions:versions});
-          } catch {out=await readJson(url);}
+          } catch {invalidDelta=true;out=await readJson(url);}
         }
         if(context!==readContext())return {ok:false,error:'Profile changed. Refresh this screen.'};
         const versions=out?.ggVersions;
+        recordOutcome('rowSync',!invalidDelta&&!!out?.ok&&Array.isArray(versions)&&versions.length===out.rows?.length);
         if(out)delete out.ggVersions;
         if(epoch===readEpoch && activeReads.get(key)===promise){
           rowPages.delete(key);
@@ -2074,7 +2098,7 @@
       const opt = document.createElement('option');
       opt.value = p.profileId;
       const campus = p.campusName || p.campusId || '-';
-      opt.textContent = `${roleLabel(p)} • ${campus}`;
+      opt.textContent = [p.tenantName,roleLabel(p),campus].filter(Boolean).join(' / ');
       if (p.profileId === activeProfile.profileId) opt.selected = true;
       el.profileSelect.appendChild(opt);
     });
@@ -2106,16 +2130,92 @@
 
   // Concurrent requests share the same verification, never a previous permission grant.
   const startupRequests = new Map();
+  function showUpdate(update,auth){
+    const key='gg_update_later:'+update.url+':'+update.latest;
+    if(!update.required&&Number(localStorage.getItem(key))>Date.now())return;
+    document.getElementById('mobileUpdate')?.remove();
+    const layer=document.createElement('section');
+    layer.id='mobileUpdate';
+    layer.dataset.required=String(update.required);
+    layer.setAttribute('role','dialog');
+    layer.setAttribute('aria-modal','true');
+    layer.setAttribute('aria-labelledby','updateTitle');
+    layer.innerHTML='<div><h2 id="updateTitle"></h2><p></p><a class="pill primary">Update in store</a> <button class="pill"></button></div>';
+    layer.querySelector('h2').textContent=update.required?'Update required':'An update is available';
+    layer.querySelector('p').textContent='Installed build '+update.build+' / Latest build '+update.latest+'. '+
+      (update.required?'Build '+update.minimum+' or newer is needed to continue. Update without uninstalling to keep saved work.':
+        'Update now or choose Later to be reminded tomorrow.');
+    const link=layer.querySelector('a'),button=layer.querySelector('button');
+    link.href=update.url;
+    link.rel='noreferrer';
+    button.textContent=update.required?'Check again':'Later';
+    if(update.required){
+      const others=(auth.profiles||[]).filter(p=>p.tenantId!==auth.activeProfile?.tenantId);
+      if(others.length){
+        const select=document.createElement('select');
+        select.setAttribute('aria-label','Switch school');
+        select.add(new Option('Switch school...', ''));
+        for(const p of others)select.add(new Option([p.tenantName,roleLabel(p),p.campusName].filter(Boolean).join(' / '),p.profileId));
+        select.onchange=async()=>{
+          if(!select.value)return;
+          select.disabled=true;
+          try{
+            const out=await postJson(api('/auth/profile/select'),{token:state.sessionToken,profileId:select.value});
+            if(!out.ok||out.activeProfile?.profileId!==select.value)throw Error();
+            await storeAuth({...auth,activeProfile:out.activeProfile});
+            location.replace('./dashboard.html');
+          }catch{
+            select.disabled=false;select.value='';
+            layer.querySelector('p').textContent='School switch failed. Please try again.';
+          }
+        };
+        button.after(select);
+      }
+    }
+    const previous=document.activeElement;
+    const siblings=Array.from(document.body.children).filter(node=>!node.inert);
+    siblings.forEach(node=>node.inert=true);
+    button.onclick=()=>{
+      if(update.required)return location.reload();
+      localStorage.setItem(key,String(Date.now()+86400000));
+      siblings.forEach(node=>node.inert=false);
+      layer.remove();previous?.focus();
+    };
+    layer.onkeydown=e=>{
+      if(e.key==='Escape'&&!update.required)button.click();
+      if(e.key==='Tab'){
+        const last=layer.querySelector('select:not(:disabled)')||button;
+        if(e.shiftKey&&document.activeElement===link){e.preventDefault();last.focus();}
+        else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();link.focus();}
+      }
+    };
+    document.body.append(layer);
+    link.focus();
+  }
   function bootstrap(token) {
     if (!navigator.onLine) return Promise.resolve({ok:false,offline:true,error:'Offline. Reconnect to verify access.'});
     if (!startupRequests.has(token)) {
       const request = (async()=>{
         try {
+          const headers={Authorization:'Bearer '+token};
+          let device;
+          if(window.GG_CONFIG?.nativeApp){
+            try{device=await window.GGDevice?.compatibility?.();}catch{ /* Legacy bridge. */ }
+            if(device?.platform&&device.appId&&device.build)
+              headers['X-GG-App']=[device.platform,device.appId,device.build].join(':');
+          }
           const response=await fetch(api('/auth/me/bootstrap'),{
-            headers:{Authorization:'Bearer '+token},cache:'no-store'
+            headers,cache:'no-store'
           });
           if (response.status>=500) return {ok:false,offline:true,error:'School server unavailable. Retry later.'};
           const payload=await response.json();
+          if(payload.update){
+            const valid=device?.platform==='android'?
+              payload.update.url==='https://play.google.com/store/apps/details?id='+device.appId:
+              device?.platform==='ios'&&/^https:\/\/apps\.apple\.com\/app\/id[1-9][0-9]{4,17}$/.test(payload.update.url);
+            if(!valid)return {ok:false,offline:true,error:'Unable to verify the update.'};
+            if(response.status===426&&payload.update.required)return payload;
+          }
           return response.ok ? payload : {ok:false,error:payload.error||'Unable to verify access.'};
         } catch (error) {
           return {ok:false,offline:error instanceof TypeError,error:'Unable to reach the server.'};
@@ -2159,12 +2259,24 @@
     }
 
     let out = await bootstrap(state.sessionToken);
-    if (!out.ok && !out.offline && window.GGSession && !auth.isDemo && !auth.requiresPasswordChange) {
+    if (!out.ok && !out.update && !out.offline && window.GGSession && !auth.isDemo && !auth.requiresPasswordChange) {
       try { if (await window.GGSession.renew()) out=await bootstrap(state.sessionToken); }
       catch {out={ok:false,offline:true,error:'Reconnect to verify your session.'};}
     }
     if (version !== contextVersion) return;
     networkUnavailable=out.offline===true;
+    if(out.update?.required){
+      closeInbox();
+      state.permissionsLoaded=false;
+      setBusy(false);
+      showUpdate(out.update,auth);
+      // Do not run the page's post-boot loaders or treat this as a logout.
+      return new Promise(()=>{});
+    }
+    if(document.getElementById('mobileUpdate')?.dataset.required==='true'){
+      if(out.ok)location.reload();
+      return;
+    }
     if (!out.ok) {
       if (networkUnavailable && window.GGSession && state.activeNavKey==='dashboard') {
         await window.GGSession.offline();
@@ -2191,6 +2303,7 @@
 
     await applyCompatibility(out.compatibility,version);
     if(version!==contextVersion)return;
+    if(out.update&&!document.getElementById('mobileUpdate'))showUpdate(out.update);
     window.dispatchEvent(new Event('gg:compatibility'));
     state.activePermissions = [];
     state.activeFeatureFlags = {};
@@ -2263,7 +2376,7 @@
     syncDemoSessionBanner();
     await registerNativePushToken(out.activeProfile);
     if (window.GGSession && window.GGDevice && !state.isDemo && state.permissionsLoaded &&
-        /\/(dashboard|sync_center)\.html$/.test(location.pathname)) {
+        (/\/(dashboard|sync_center)\.html$/.test(location.pathname)||monitored||recoveryId)) {
       void startDiagnostics().catch(()=>{});
     }
     await consumeNotificationTap();
@@ -2341,6 +2454,7 @@
         cache:'no-store',signal:controller.signal
       });
       if(response.status===403)backoff=30000;
+      if(streamController===controller&&!response.ok)recordOutcome('liveInbox',false);
       if (!response.ok || !response.headers.get('content-type')?.includes('text/event-stream') ||
           !response.body?.getReader) return;
       const reader=response.body.getReader();
@@ -2355,6 +2469,7 @@
         pending=events.pop();
         for (const event of events) {
           if (event!=='data: ready' && event!=='data: changed') continue;
+          recordOutcome('liveInbox',true);
           clearTimeout(initialBadge);
           if(event==='data: changed')activeReads.clear();
           streamOnline=true;
@@ -2370,6 +2485,7 @@
       // When suspended or offline, the next connection reconciles missed changes.
     } finally {
       if (streamController===controller) {
+        if(!streamOnline&&!document.hidden&&navigator.onLine)recordOutcome('liveInbox',false);
         clearTimeout(streamWatch);
         streamOnline=false;
         streamRetry=setTimeout(connectInbox,backoff+Math.random()*500);
@@ -3144,6 +3260,9 @@
     canOpen:key=>isItemAllowedByPermission({key}),
     canSync,
     runtimeEnabled,
+    compatibilityRevision:()=>appliedRevision,
+    recoveryId:()=>recoveryId,
+    recordOutcome,
     refreshNotificationInboxSummary,
     api,
     postJson,

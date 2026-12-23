@@ -275,6 +275,7 @@ final class PushDelegate: NSObject, UIApplicationDelegate, ObservableObject,
             switch input["op"] as? String {
             case "compatibility":
                 result = ["platform":"ios","maker":"apple",
+                          "appId":Bundle.main.bundleIdentifier ?? "",
                           "os":ProcessInfo.processInfo.operatingSystemVersion.majorVersion,
                           "build":Int(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "") ?? 0]
             case "tripLocation":
@@ -409,7 +410,8 @@ final class PushDelegate: NSObject, UIApplicationDelegate, ObservableObject,
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         if navigationAction.navigationType == .linkActivated, navigationAction.sourceFrame.isMainFrame,
            let url = navigationAction.request.url, url.scheme == "https", url.port == nil, url.user == nil,
-           ["rzp.io", "rzp.ly", "razorpay.com"].contains(url.host ?? "") {
+           (["rzp.io", "rzp.ly", "razorpay.com"].contains(url.host ?? "") ||
+            url.absoluteString.range(of: #"^https://apps\.apple\.com/app/id[1-9][0-9]{4,17}$"#, options: .regularExpression) != nil) {
             decisionHandler(.cancel)
             UIApplication.shared.open(url)
             return

@@ -1,5 +1,19 @@
 # Platform Settings Module — Technical Spec
 
+## Phase 54: mobile release policies
+
+Apply 160 centrally. Company software managers publish versioned policies
+per platform, package/bundle ID and optional institution. No policy by
+default. A global minimum is a floor; a school can raise it. The school
+offer overrides the global offer. Below minimum always require the store
+update; otherwise target a stable percentage of profiles below latest.
+Require confirmation that the build is already available before publishing.
+Release offers do not distribute binaries or modify store eligibility.
+Only the authenticated active school is used. Client metadata is a UX
+compatibility hint, never authentication or attestation. Web, untagged
+legacy clients and offline work are unaffected. Verify isolation, stale
+writes, disable, store links and optional versus mandatory thresholds.
+
 ## Phase 53: excluded cohort recovery
 
 Apply 159 to monitoring storage after 157. Central state lives inside the

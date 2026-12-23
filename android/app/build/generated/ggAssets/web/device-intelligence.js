@@ -60,9 +60,14 @@
       const state=await device.health();
       if(!state?.build || !state.os){say('Update the app to share diagnostics.');return;}
       const {platform,maker,os,build}=state;
-      const snapshot=JSON.stringify({platform,maker,os,build,issues:await inspect(state,key)});
+      const revision=shell.compatibilityRevision?.();
+      const recoveryId=shell.recoveryId?.();
+      const result=JSON.parse(sessionStorage.getItem(key+':outcome')||'null');
+      const outcome=result&&result.revision===revision&&result.recoveryId===recoveryId&&Date.now()-result.at<600000?
+        {feature:result.feature,success:result.success}:undefined;
+      const snapshot=JSON.stringify({platform,maker,os,build,issues:await inspect(state,key),revision,recoveryId,outcome});
       if(!current()) return;
-      const due=last.at+(snapshot===last.snapshot?day/2:60000);
+      const due=last.at+(snapshot===last.snapshot?(recoveryId?300000:day/2):60000);
       if(due>Date.now()){
         say('Last shared '+new Date(last.at).toLocaleString());
         schedule(Math.min(3600000,due-Date.now()));
@@ -78,7 +83,7 @@
       if(response.status!==204) throw Error();
       if(!current()) return;
       localStorage.setItem(key+':last',JSON.stringify({at:Date.now(),snapshot}));
-      say('Diagnostics shared.');schedule(3600000);
+      say('Diagnostics shared.');schedule(recoveryId?300000:3600000);
     } catch {
       if(!current())return;
       const delay=Math.min(3600000,(last.delay||30000)*2);
@@ -108,6 +113,7 @@
         } else {
           clearTimeout(timer);controller?.abort();
           localStorage.removeItem(key);
+          sessionStorage.removeItem(key+':outcome');
           for(const name of ['last',...events])localStorage.removeItem(key+':'+name);
           say('Automatic sharing off.');
         }

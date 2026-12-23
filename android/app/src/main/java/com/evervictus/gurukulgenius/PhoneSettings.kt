@@ -48,6 +48,7 @@ internal class PhoneSettings(private val host: AppCompatActivity, private val as
   }
 
   fun compatibility(): JSONObject = JSONObject().put("platform","android")
+    .put("appId",BuildConfig.APPLICATION_ID)
     .put("os",Build.VERSION.SDK_INT).put("build",BuildConfig.VERSION_CODE)
     .put("maker",if(xiaomi) "xiaomi" else
       listOf("samsung","oppo","vivo","huawei","google").firstOrNull { it in brands } ?: "other")

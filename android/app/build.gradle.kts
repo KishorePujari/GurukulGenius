@@ -25,6 +25,7 @@ android {
 
   defaultConfig {
     applicationId = "com.evervictus.gurukulgenius"
+    manifestPlaceholders["launcherName"] = providers.gradleProperty("GG_APP_NAME").orElse("@string/app_name").get()
     minSdk = 24
     targetSdk = 34
     versionCode = providers.gradleProperty("PILOT_BUILD").orElse("1").get().toInt()

@@ -9643,3 +9643,14 @@ body[data-theme='dark'] :focus-visible { outline-color: #84c8ff; }
   .login-links { justify-content: center; }
   .login-links .demo-cta { width: 100%; }
 }
+#mobileUpdate {
+  position:fixed; inset:0; z-index:2147483647; display:grid; place-items:center;
+  padding:1rem; background:rgba(10,25,47,.68); overflow:auto;
+}
+#mobileUpdate > div {
+  width:min(100%,26rem); box-sizing:border-box; padding:1.5rem; border-radius:1rem;
+  color:var(--text); background:var(--surface); box-shadow:0 12px 40px rgba(0,0,0,.22);
+}
+#mobileUpdate h2 { margin:0; }
+#mobileUpdate select { width:100%; min-height:44px; margin-top:1rem; }
+#mobileUpdate .pill { display:inline-flex; align-items:center; min-height:44px; margin-top:.5rem; text-decoration:none; }

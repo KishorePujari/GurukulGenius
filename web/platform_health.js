@@ -7,6 +7,28 @@
         <header><h2>Platform Health</h2><button class="pill" id="opsRefresh">Refresh</button></header>
         <p id="opsStatus" role="status">Checking services...</p>
       </article>
+      <article id="releases" class="dash-card" hidden>
+        <details><summary>Mobile releases</summary>
+          <p>Choose a published store build. Below the minimum, everyone must update regardless of the optional percentage. A school cannot lower the global minimum.</p>
+          <form id="releaseForm">
+            <label>Platform<select name="platform"><option value="android">Android</option><option value="ios">iOS</option></select></label>
+            <label>Package or bundle ID<input name="appId" value="com.evervictus.gurukulgenius" required maxlength="180"></label>
+            <label>Audience<select name="institutionId"></select></label>
+            <label id="storeField" hidden>Numeric Apple App Store ID<input name="storeId" inputmode="numeric" pattern="[1-9][0-9]{4,17}"></label>
+            <label>Minimum supported build<input name="minimum" type="number" min="1" required></label>
+            <label>Latest store build<input name="latest" type="number" min="1" required></label>
+            <label>Optional offer (%)<input name="percent" type="number" min="0" max="100" required></label>
+            <label>Policy<select name="enabled"><option value="yes">Active</option><option value="no">Disabled (inherit global)</option></select></label>
+            <label>Change reason<input name="reason" required minlength="4" maxlength="180"></label>
+            <label>Store availability<select name="available"><option value="no">Not confirmed</option><option value="yes">Available to all targeted users</option></select></label>
+            <p id="releasePreview"></p>
+            <button class="pill primary" id="saveRelease">Publish release policy</button>
+            <button class="pill" type="button" id="reloadRelease">Reload policies</button>
+          </form>
+          <p id="releaseStatus" role="status"></p>
+          <h3>Recent changes</h3><ul id="releaseHistory"></ul>
+        </details>
+      </article>
       <article id="rollout" class="dash-card" hidden>
         <header><h2>Compatibility &amp; rollouts</h2><strong id="revision"></strong></header>
         <p>Limit a feature without changing school permissions. Zero pauses it. The lowest matching percentage wins.</p>
@@ -64,8 +86,72 @@
   const makers={all:'All manufacturers',apple:'Apple',xiaomi:'Xiaomi / Redmi / Poco',samsung:'Samsung',
     google:'Google',oppo:'Oppo',vivo:'Vivo',huawei:'Huawei',other:'Other Android'};
   let policy,staged=[],editing=-1,loading=false,generation=0;
+  const releases=byId('releases'),form=byId('releaseForm'),f=form.elements;
+  let registry,releaseBusy=false;
+  function selected(){
+    return registry?.policies.find(p=>p.platform===f.platform.value&&p.appId===f.appId.value.trim()&&
+      p.institutionId===(f.institutionId.value||null));
+  }
+  function preview(){
+    const item=selected();
+    byId('releasePreview').textContent=(item?'Editing v'+item.version:'New policy')+
+      (f.enabled.value==='no'?' / Remove this update policy.':' / Required below '+(f.minimum.value||'?')+
+        ' / Offer build '+(f.latest.value||'?')+' to '+(f.percent.value||'0')+'% of supported older builds.');
+  }
+  function chooseRelease(){
+    const item=selected();
+    const ios=f.platform.value==='ios';
+    byId('storeField').hidden=!ios;f.storeId.required=ios;
+    for(const key of ['minimum','latest','percent','storeId'])f[key].value=item?.[key]??'';
+    f.enabled.value=item?.enabled===false?'no':'yes';
+    f.reason.value='';f.available.value='no';preview();
+  }
+  for(const field of [f.appId,f.platform,f.institutionId])field.onchange=chooseRelease;
+  form.oninput=preview;
+  async function loadReleases(input){
+    if(releaseBusy)return;
+    const start=generation;
+    releaseBusy=true;form.inert=true;
+    try{
+      const res=await fetch(shell.api('/monitoring/releases'),{method:input?'PUT':'GET',redirect:'error',
+        cache:'no-store',signal:AbortSignal.timeout(12000),body:input?JSON.stringify(input):undefined,
+        headers:{Authorization:'Bearer '+shell.getSessionToken(),'Content-Type':'application/json'}});
+      if(start!==generation)return;
+      if([401,403].includes(res.status)){clearPolicy();return;}
+      const data=await res.json();
+      if(start!==generation)return;
+      if(!res.ok||!data.ok)throw Error(data.error||'Release policies unavailable.');
+      registry=data;
+      const school=f.institutionId.value;
+      const names=Object.fromEntries(data.schools.map(s=>[s.id,s.name]));
+      options(f.institutionId,{'':'All schools',...names});
+      if(names[school])f.institutionId.value=school;
+      byId('releaseHistory').replaceChildren(...data.history.map(p=>{
+        const li=document.createElement('li');
+        li.textContent='v'+p.version+' / '+p.platform+' / '+p.appId+' / '+(p.institutionId?names[p.institutionId]||'Inactive school':'All schools')+
+          ' / '+(p.enabled?'Minimum '+p.minimum+', latest '+p.latest+', '+p.percent+'%':'Disabled')+' / '+p.reason;
+        return li;
+      }));
+      chooseRelease();releases.hidden=false;
+      byId('releaseStatus').textContent=input?'Release policy saved.':'';
+    }catch(error){
+      if(start===generation&&registry)byId('releaseStatus').textContent=error.message;
+    }finally{releaseBusy=false;form.inert=false;}
+  }
+  byId('reloadRelease').onclick=()=>loadReleases();
+  form.onsubmit=event=>{
+    event.preventDefault();
+    if(!registry)return;
+    const enabled=f.enabled.value==='yes',available=f.available.value==='yes';
+    if(enabled&&!available)return byId('releaseStatus').textContent='Confirm store availability first.';
+    void loadReleases({version:selected()?.version||0,platform:f.platform.value,appId:f.appId.value.trim(),
+      institutionId:f.institutionId.value||null,minimum:Number(f.minimum.value),latest:Number(f.latest.value),
+      percent:Number(f.percent.value),storeId:f.platform.value==='ios'?f.storeId.value.trim():null,
+      reason:f.reason.value,enabled,available});
+  };
   function clearPolicy(){
     generation++;
+    releases.hidden=true;registry=null;form.reset();f.institutionId.replaceChildren();byId('releaseHistory').replaceChildren();
     rollout.hidden=true;
     policy=null;staged=[];
     resetEditor();publish.reset();
@@ -307,6 +393,7 @@
       if(!res.ok)throw Error();
       render(await res.json());
       if(!policy && !loading)void loadRules();
+      if(!registry&&!releaseBusy)void loadReleases();
       status.textContent='Updated '+new Date().toLocaleTimeString()+' / Refreshes every 30 seconds';
     }catch{
       panel.replaceChildren();

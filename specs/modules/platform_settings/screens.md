@@ -1,6 +1,9 @@
 # Platform Settings Module — Screens
 
 ## Implemented screens
+- Platform Health > Mobile releases: create, adjust, pause and review
+  policy history. Native startup: update in store, retry, or later when
+  optional. Never sign out or clear pending work to enforce a version.
 - Rollout guard: recovery percentage, evidence, cooldown and manual review.
   Stop automatic increases also stops recovery, including the final stage.
 - Platform Health: review estimated failures, uncertainty, device cohorts,

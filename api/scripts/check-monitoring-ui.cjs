@@ -11,17 +11,27 @@ const path=require('node:path');
       let reject=false,recovering=false;
       page.setDefaultTimeout(5000);
       page.on('pageerror',e=>errors.push(e.message));
-      const changes=[];
+      const changes=[],releases=[];
+      let required=false;
       await page.addInitScript(p=>{
-        localStorage.gg_auth=JSON.stringify({token:'mock',activeProfile:p});
+        localStorage.gg_auth=JSON.stringify({token:'mock',activeProfile:p,
+          profiles:[p,{...p,tenantId:'second',tenantName:'Second School',profileId:'second-profile'}]});
         window.GGNative={supportsOfflineJobs:()=>true};
-        window.GGDevice={compatibility:async()=>({platform:'android',maker:innerWidth===390?'xiaomi':'samsung',os:34,build:5})};
+        window.GGDevice={compatibility:async()=>({platform:innerWidth===390?'android':'ios',appId:'com.example.app',maker:innerWidth===390?'xiaomi':'apple',os:34,build:5})};
       },profile);
       await page.route('**/*',r=>{
         const file=new URL(r.request().url()).pathname.slice(1);
         if (/^(platform_health.html|platform_health.js|shell.js|config.js|styles.css)$/.test(file))
           return r.fulfill({path:path.resolve(__dirname,'../../web',file)});
-        if(file.endsWith('/bootstrap'))return r.fulfill({json:{ok:true,activeProfile:profile,profiles:[profile],
+        const update={required,minimum:required?6:1,latest:7,build:5,url:width===390?
+          'https://play.google.com/store/apps/details?id=com.example.app':'https://apps.apple.com/app/id123456789'};
+        if(file.endsWith('/bootstrap'))assert.equal(r.request().headers()['x-gg-app'],(width===390?'android':'ios')+':com.example.app:5');
+        if(file.endsWith('/bootstrap')&&required)return r.fulfill({status:426,json:{ok:false,update}});
+        if(file==='v1/monitoring/releases'){
+          if(r.request().method()==='PUT')releases.push(r.request().postDataJSON());
+          return r.fulfill({json:{ok:true,policies:releases,schools:[],history:releases}});
+        }
+        if(file.endsWith('/bootstrap'))return r.fulfill({json:{ok:true,update,activeProfile:profile,profiles:[profile],
           compatibility:{version:1,disabled:[
             {feature:'nativeGps',platform:'android',maker:'xiaomi',minOS:34,maxBuild:5},
             {feature:'rowSync',platform:'android',maker:'all',minBuild:6}]},
@@ -48,6 +58,16 @@ const path=require('node:path');
         return r.abort();
       });
       await page.goto('https://localhost/platform_health.html');
+      await page.getByRole('button',{name:'Later'}).click();
+      await page.locator('#releases summary').click();
+      await page.fill('#releaseForm [name=minimum]','3');
+      await page.fill('#releaseForm [name=latest]','9');
+      await page.fill('#releaseForm [name=percent]','25');
+      await page.fill('#releaseForm [name=reason]','Test build');
+      await page.selectOption('#releaseForm [name=available]','yes');
+      await page.click('#saveRelease');
+      await page.getByText('Release policy saved.').waitFor();
+      assert.equal(releases[0].percent,25);
       await page.getByText('LOCAL / payments job failed').waitFor();
       await page.getByText(/Draft expires within 24 hours/).waitFor();
       await page.getByText(/Automatically rolled back/).waitFor();
@@ -91,6 +111,13 @@ const path=require('node:path');
       await page.locator('#opsStatus').filter({hasText:'unavailable'}).waitFor();
       assert.equal(await page.locator('#opsPanel').innerText(),'');
       assert.ok(await page.locator('#rollout').isHidden());
+      assert.ok(await page.locator('#releases').isHidden());
+      required=true;
+      await page.reload();
+      await page.getByText('Update required',{exact:true}).waitFor();
+      assert.equal(await page.locator('#mobileUpdate select option').count(),2);
+      assert.ok(await page.evaluate(()=>!!localStorage.gg_auth));
+      assert.equal(await page.locator('#mobileUpdate button').innerText(),'Check again');
       assert.deepEqual(errors,[]);
       await page.close();
       console.log(width,'monitoring layout, jobs and denial cleanup passed');

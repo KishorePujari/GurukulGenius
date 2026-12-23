@@ -29,7 +29,7 @@ try{
     const migration=await readFile('sql/migrations/153_compatibility.sql','utf8');
     await db.query(migration);
     await db.query(migration);
-    for(const file of ['151_device_intelligence','154_rollout_guard','155_rollout_samples','156_staged_rollouts','157_rollout_outcomes','158_rollout_risk','159_rollout_recovery']){
+    for(const file of ['151_device_intelligence','154_rollout_guard','155_rollout_samples','156_staged_rollouts','157_rollout_outcomes','158_rollout_risk','159_rollout_recovery','160_mobile_releases']){
       const sql=await readFile('sql/migrations/'+file+'.sql','utf8');
       await db.query(sql);
       await db.query(sql);
@@ -296,6 +296,38 @@ try{
     }finally{await ops.end();}
     await db.query("UPDATE compatibility_revisions SET policy='[]' WHERE version=15");
     await assert.rejects(manage(actor),/signature/);
+    const {manageReleases,checkRelease,release}=await import('../src/services/mobile-releases.js');
+    const device={platform:'android' as const,appId:'com.example.school',build:5};
+    const policy=release.parse({version:0,platform:device.platform,appId:device.appId,institutionId:null,
+      minimum:4,latest:10,percent:0,enabled:true,available:true,storeId:null,reason:'Pilot release'});
+    assert.equal(await checkRelease(device,school,'p'),undefined);
+    await assert.rejects(manageReleases({...actor,isCompanyRole:false},policy));
+    await assert.rejects(manageReleases({...actor,permissions:[]}));
+    await assert.rejects(manageReleases(actor,{...policy,institutionId:other}));
+    for(const bad of [{minimum:11},{available:false},{percent:101},{appId:'https://invalid'},{platform:'ios'}])
+      assert.ok(!release.safeParse({...policy,...bad}).success);
+    await manageReleases(actor,policy);
+    await assert.rejects(manageReleases(actor,policy),/changed/);
+    assert.equal(await checkRelease(device,school,'p'),undefined);
+    assert.ok((await checkRelease({...device,build:3},school,'p'))?.required);
+    const scoped=await manageReleases(actor,{...policy,institutionId:school,minimum:6,percent:100});
+    assert.ok((await checkRelease(device,school,'p'))?.required);
+    assert.equal((await checkRelease({...device,build:6},school,'p'))?.required,false);
+    assert.equal(await checkRelease({...device,build:10},school,'p'),undefined);
+    assert.equal(await checkRelease(device,other,'p'),undefined);
+    assert.equal(await checkRelease({...device,appId:'com.example.other'},school,'p'),undefined);
+    const local={...policy,institutionId:school,version:scoped.history[0].version,minimum:1,percent:25};
+    const partial=await manageReleases(actor,local);
+    assert.equal((await checkRelease({...device,build:2},school,'p'))?.minimum,4);
+    const offers=await Promise.all(Array.from({length:40},(_,i)=>checkRelease(device,school,String(i))));
+    assert.ok(offers.some(Boolean)&&offers.some(o=>!o));
+    assert.deepEqual(offers[0],await checkRelease(device,school,'0'));
+    await manageReleases(actor,{...local,version:partial.history[0].version,enabled:false});
+    assert.equal(await checkRelease(device,school,'p'),undefined);
+    await manageReleases(actor,{...policy,platform:'ios',storeId:'123456789',percent:100});
+    assert.equal((await checkRelease({...device,platform:'ios'},school,'p'))?.url,'https://apps.apple.com/app/id123456789');
+    assert.equal((await db.query("SELECT * FROM audit_logs WHERE event_code='MOBILE_RELEASE_PUBLISHED'")).rowCount,5);
+    console.log('Mobile release permissions, store targeting, cohorts, mandatory floor, disabling and isolation passed');
     console.log('Compatibility validation, permissions, scope, cohorts, concurrency, restore and integrity passed');
   }finally{await db.end();}
 }finally{
