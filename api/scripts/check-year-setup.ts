@@ -30,6 +30,8 @@ try{
   await c.query(coverMigration);await c.query(coverMigration);
   const continuity=await readFile('sql/migrations/165_academic_continuity.sql','utf8');
   await c.query(continuity);await c.query(continuity);
+  const interventions=await readFile('sql/migrations/166_student_interventions.sql','utf8');
+  await c.query(interventions);await c.query(interventions);
   const actor=(await c.query('SELECT account_id AS "accountId",id AS "profileId" FROM auth_profiles LIMIT 1')).rows[0];
   const requestId=randomUUID();
   const school=schoolSchema.parse({requestId,name:requestId,shortName:'Test',address:'Test',city:'Test',
@@ -172,6 +174,46 @@ try{
   assert.deepEqual(view.lessons.find((l:any)=>l.id===second).checks.map((x:any)=>x.support),[0,3]);
   assert.deepEqual((await teach('list',{},{...planner,permissions:['planning.view']})).lessons,[]);
   console.log('Continuity scope, missed lessons, cancelled recovery, coverage and learning checks passed.');
+  env.STUDENT_PII_SECRET=randomUUID();
+  const student=(await c.query(`INSERT INTO students(institution_id,campus_id,student_unique_id,first_name,full_name,admission_number)
+    VALUES($1,$2,gen_random_uuid()::text,'Test','Test Learner','GG60') RETURNING id`,[scope.institutionId,campusId])).rows[0].id;
+  await c.query(`INSERT INTO student_academic_details(student_id,institution_id,campus_id,academic_year_id,course_id,
+    campus_course_offering_id,campus_course_section_id,roll_number,is_current,is_active)
+    VALUES($1,$2,$3,$4,$5,$6,$7,'60',true,true)`,[student,scope.institutionId,campusId,from.year,from.courseId,from.offering,from.id]);
+  const accountId=(await c.query("INSERT INTO auth_accounts(mobile,password_hash) VALUES('9995552241','test') RETURNING id")).rows[0].id;
+  await c.query(`INSERT INTO student_parents(student_id,parent_type,first_name,full_name,mobile_number)
+    VALUES($1,'FATHER','Parent','Test Parent','9995552241')`,[student]);
+  const profileId=(await c.query(`INSERT INTO auth_profiles(institution_id,campus_id,account_id,display_name,profile_type)
+    VALUES($1,$2,$3,'Parent','PARENT') RETURNING id`,[scope.institutionId,campusId,accountId])).rows[0].id;
+  await c.query("INSERT INTO auth_profile_roles(profile_id,role_id,is_primary) SELECT $1,id,true FROM roles WHERE role_code='PARENT'",[profileId]);
+  const parent={...planner,roleCode:'PARENT',permissions:['planning.view'],accountId,profileId};
+  const support={student,topic:'Halves',goal:'Compare fractions',baseline:40,target:80,due:today};
+  await assert.rejects(teach('intervene',{...support,studentId:student},parent),/unavailable/);
+  await assert.rejects(teach('interventions',{student:randomUUID()}),/enrolled/);
+  const created=await teach('intervene',support);
+  assert.equal(created.notified,1);
+  const change={student,id:created.id,version:1};
+  await c.query('SAVEPOINT duplicate_topic');
+  await assert.rejects(teach('intervene',support),{code:'23505',constraint:'intervention_open_topic'});
+  await c.query('ROLLBACK TO duplicate_topic');
+  await assert.rejects(teach('resolve',change),/target/);
+  await teach('remedial',{...change,teacher:staff,period:2,day:today,activity:'Fold paper'});
+  await assert.rejects(teach('review',{...change,score:85,feedback:'Ready'}),/changed/);
+  const familyPlan=async()=> (await teach('interventions',{studentId:student},parent)).plans[0];
+  await assert.rejects(teach('interventions',{studentId:student,student:randomUUID()},parent),/selected/);
+  const shared=await familyPlan();
+  assert.equal(shared.details.goal,support.goal);
+  await teach('review',{...change,version:2,lesson:shared.lessons[0].id,score:85,feedback:'Ready'});
+  await teach('resolve',{...change,version:3});
+  const resultPlan=await familyPlan();
+  assert.ok(resultPlan.closed);
+  assert.equal(resultPlan.reviews[0].score,85);
+  assert.equal(resultPlan.lessons[0].state,'Completed');
+  const notices=await c.query(`SELECT payload_json FROM notification_delivery_queue WHERE institution_id=$1 AND profile_id=$2
+    AND payload_json->>'notificationCode'='LEARNING_SUPPORT'`,[scope.institutionId,profileId]);
+  assert.equal(notices.rowCount,4);
+  assert.doesNotMatch(JSON.stringify(notices.rows),/Halves|Learner|85%/);
+  console.log('Student interventions, linked parent, version, closure and notification checks passed.');
   console.log('Year setup, scope, instalments, generation, versioning and independent publication passed.');
 }finally{await c.query('ROLLBACK');c.release();await db.end();}
 

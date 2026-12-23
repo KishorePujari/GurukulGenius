@@ -7,9 +7,10 @@ import {absent,effective,working,type Schedule,type Lesson} from './schedule-rul
 import type {Client} from '../repositories/people-import.js';
 import * as school from '../repositories/timetable.js';
 import * as repo from '../repositories/planning.js';
+import {interventionActions,interventions} from './interventions.js';
 
 const uuid=z.string().uuid().transform(v=>v.toLowerCase());
-const actions=z.enum(['schools','wards','options','list','unit','publish','remove','lesson','complete','cancel','miss','recover','checkpoint']);
+const actions=z.enum(['schools','wards','options','list','unit','publish','remove','lesson','complete','cancel','miss','recover','checkpoint',...interventionActions]);
 const identity=z.object({id:uuid,version:z.number().int().positive()});
 const title=z.string().trim().min(1).max(120),note=z.string().trim().min(1).max(1500);
 const unit=z.object({title,objective:note,due:z.string().date(),target:z.number().int().min(1).max(500)});
@@ -46,6 +47,7 @@ export async function academicScope(c:Client,s:school.Scope,a:Actor,body:unknown
     slots.set(slot.id,slot);
     assignments.push({section:slot.section,subject:slot.subject,teacher:slot.teacher});
   }
+  const regular=assignments.length;
   if(includeCover)for(const sub of schedule?.cover||[]){
     const slot=slots.get(sub.slot);
     if(slot)assignments.push({section:slot.section,subject:slot.subject,teacher:sub.teacher});
@@ -63,24 +65,29 @@ export async function academicScope(c:Client,s:school.Scope,a:Actor,body:unknown
     .filter(r=>!teacher||mine.some(m=>m.section===section&&m.subject===r.id)).map(r=>[r.id,r])).values()]:[];
   const subject=selection.subject||subjects[0]?.id;
   if(subject&&!subjects.some(r=>r.id===subject))deny();
-  return {year,schedule,today,personal,teacher,slots,staff,mine,sections,subjects,section,subject};
+  const assigned=assignments.slice(0,regular).some(m=>m.section===section&&m.subject===subject&&staffIds.has(m.teacher));
+  return {year,schedule,today,personal,teacher,slots,staff,mine,sections,subjects,section,subject,assigned};
 }
 
 export async function execute(c:Client,s:school.Scope,a:Actor,action:z.infer<typeof actions>,body:unknown){
   const x=rights(a);
   const child=x.family?z.object({studentId:uuid}).parse(body).studentId:undefined;
   if(child&&!(await school.wards(s.institutionId,a,c)).some(w=>w.studentId===child&&w.campusId===s.campusId))deny();
-  const write=action!=='list';
+  const intervention=interventionActions.some(k=>k===action);
+  const write=action!=='list'&&action!=='interventions';
   if(write){
-    if(!(x.manage||x.teach&&['lesson','complete','cancel','miss','recover','checkpoint'].includes(action)))deny();
+    if(!(x.manage||x.teach&&(intervention||['lesson','complete','cancel','miss','recover','checkpoint'].includes(action))))deny();
     await lock(c,s);
   }
-  const {year,schedule,today,personal,teacher,slots,staff,mine,sections,subjects,section,subject}=await academicScope(c,s,a,body,child,write);
-  const base={sections,subjects,access:x,today,start:year.start,end:year.end,section,subject};
+  const {year,schedule,today,personal,assigned,slots,staff,mine,sections,subjects,section,subject}=await academicScope(c,s,a,body,child,write||intervention);
+  const canSupport=x.manage||x.family||x.teach&&assigned;
+  if(intervention&&!canSupport)deny();
+  const base={sections,subjects,access:{...x,canSupport},today,start:year.start,end:year.end,section,subject};
   if(!section||!subject)return base;
   const ctx={institutionId:s.institutionId,campusId:s.campusId,yearId:s.yearId,section,subject};
   const teachers=staff.filter(t=>mine.some(m=>m.section===section&&m.subject===subject&&m.teacher===t.id));
   const pattern=[...slots.values()].filter(slot=>slot.section===section);
+  if(intervention)return interventions(c,ctx,a,action,body,child,today,year.end,verifySlot);
   if(!write){
     const units=await repo.units(c,ctx,x.manage);
     const ids=x.manage?null:staff.map(t=>t.id);

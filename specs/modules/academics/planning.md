@@ -1,4 +1,22 @@
 # Academic planning
+## Phase 60: student interventions
+Academic Planning > Interventions. POST /v1/planning/interventions reads a
+current section roster for managers and regular assigned teaching staff, or
+only the linked ward for a family. A selected student returns plans, lessons
+and progress. LMS topic scores require separate LMS report and feature access.
+Use observed gaps as well as assessment evidence. Never infer individual gaps
+from class-level checkpoints.
+
+POST /v1/planning/intervene creates a shared plan (topic, goal, baseline,
+target, due); remedial schedules a guided lesson in a subject period;
+review records a dated percentage and feedback, optionally completing a
+session; cancelRemedial cancels a session; resolve closes a plan once the latest
+check meets the target and sessions are settled. Require the selected student,
+plan ID and revision for changes. All text is family-visible. Migration 166
+stores encrypted details, scoped sessions and append-only progress, and
+registers parent alerts. Reuse planning access, timetable validation, audit
+and transactional queue. Verify scope, linked wards, opt-outs, versioning,
+lesson conflicts, progress and closure in rollback-only tests.
 ## Phase 59: continuity
 Academic Planning > Continuity is for managers and assigned teaching staff.
 POST /v1/planning/miss (id, version, reason), recover (id, version, teacher,

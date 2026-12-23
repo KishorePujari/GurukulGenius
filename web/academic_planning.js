@@ -28,6 +28,7 @@
   let data,student,family=false,busy=false,epoch=0,submit,tab='Syllabus',page=0,filter='Active';
   const ward=()=>shell.getActiveWard()?.studentId;
   let continuity='Missed lessons';
+  let support,selectedStudent,roster=[];
   function fill(key,rows,value){
     const el=field(key);el.innerHTML=options(rows,value);
     el.parentElement.hidden=rows.length<2;
@@ -59,6 +60,7 @@
   }
   async function load(reset=''){
     clear();
+    if(reset){selectedStudent=undefined;roster=[];support=null;}
     if(reset&&reset!=='subject')fill('subject',[]);
     if(['school','campus','year'].includes(reset))fill('section',[]);
     if(reset==='school'){
@@ -78,7 +80,17 @@
       ['Units completed',live.filter(u=>u.done>=u.target).length+' / '+live.length],
       ['Past target date',live.filter(u=>u.done<u.target&&u.due<data.today).length]]
       .map(([label,n])=>'<div>'+label+'<strong>'+n+'</strong></div>').join('');
+    if(tab==='Interventions'&&data.access.canSupport)await loadSupport();
     render();
+  }
+  async function loadSupport(){
+    support=null;
+    if(!family){
+      roster=(await api('interventions')).roster;
+      if(!roster.some(r=>r.id===selectedStudent))selectedStudent=roster[0]?.id;
+      if(!selectedStudent)return;
+    }
+    support=await api('interventions',{student:family?undefined:selectedStudent});
   }
   const line=html=>'<div class="line">'+html+'</div>';
   const card=(title,tag,body)=>'<section>'+line('<strong>'+esc(title)+'</strong><span class="badge">'+esc(tag)+'</span>')+body+'</section>';
@@ -86,10 +98,37 @@
   function render(){
     const {access:x,units,lessons,teachers,progress,today}=data;
     const tabs=x.manage||x.teach?['Syllabus','Lessons','Continuity','Teacher progress']:['Syllabus'];
+    if(x.canSupport)tabs.push('Interventions');
     if(!tabs.includes(tab))tab='Syllabus';
     $('bookTabs').innerHTML=tabs.map(t=>btn('tab:'+t,t).replace('<button','<button aria-pressed="'+(tab===t)+'"')).join('');
     let tools='',cards=[],empty='';
-    if(tab==='Syllabus'){
+    if(tab==='Interventions'){
+      empty=family?'No shared plans for this subject.':support?'No improvement plans yet.':'No students enrolled.';
+      if(!family&&support){
+        tools='<label>Student<select id="supportStudent">'+options(roster,selectedStudent)+'</select></label>'+
+          btn('intervene','New improvement plan',true);
+        if(support.gaps.length)tools+='<details><summary>Assessment topics to review</summary>'+
+          support.gaps.map((g,i)=>line('<span>'+esc(g.topic)+' / '+g.percent+'% across '+g.total+' questions / '+esc(g.level)+'</span>'+
+            btn('intervene:'+i,'Plan support'))).join('')+'</details>';
+      }
+      cards=(support?.plans||[]).map(p=>{
+        const {topic,baseline,target,goal}=p.details;
+        const latest=p.reviews[0]?.score??baseline;
+        const tag=p.closed?'Achieved':latest>=target?'Target met':p.due<today?'Review overdue':'In progress';
+        const pending=p.lessons.some(l=>l.state==='Planned');
+        return card(topic,tag,'<p>'+esc(goal)+'</p><p>Review by '+esc(p.due)+'</p>'+meter(latest,100)+
+          '<p>Baseline '+baseline+'% / Latest '+latest+'% / Target '+target+'%</p>'+
+          (p.lessons.length?'<h4>Remedial lessons</h4>':'')+
+          p.lessons.map(l=>'<div class="entry"><strong>'+esc(l.day)+' / P'+l.period+' / '+esc(l.state)+'</strong><p>'+
+            esc(l.name)+' / '+esc(l.activity)+'</p>'+(!family&&!p.closed&&l.state==='Planned'?line(
+              (l.day<=today?btn('review:'+p.id+':'+l.id,'Complete and assess',true):'')+
+              btn('cancelRemedial:'+p.id+':'+l.id,'Cancel session')):'')+'</div>').join('')+
+          (p.reviews.length?'<h4>Progress history</h4>':'')+
+          p.reviews.map(r=>'<p>'+esc(new Date(r.recorded).toLocaleDateString())+' / '+r.score+'% / '+esc(r.feedback)+'</p>').join('')+
+          (!family&&!p.closed?line((teachers.length?btn('remedial:'+p.id,'Schedule lesson'):'')+
+            btn('review:'+p.id,'Record progress')+(latest>=target&&!pending?btn('resolve:'+p.id,'Close as achieved',true):'')):''));
+      });
+    }else if(tab==='Syllabus'){
       if(x.manage)tools=btn('unit','Add unit',true);
       empty=x.manage?'Add a unit with a learning objective and target date.':'No syllabus published yet.';
       cards=units.map(u=>{
@@ -163,6 +202,7 @@
   }
   function modal(title,html,button,fn){
     $('heading').textContent=title;$('scope').textContent=$('context').textContent;
+    if(tab==='Interventions')$('scope').textContent+=' / '+$('supportStudent').selectedOptions[0].text;
     $('bookFields').innerHTML=html;$('save').textContent=button;submit=fn;dialog.showModal();
   }
   async function save(action,p){
@@ -171,7 +211,37 @@
     if(action==='miss'){tab='Continuity';continuity='Missed lessons';page=0;}
     await load();$('bookStatus').textContent='Saved.';
   }
-  function act(op,id){
+  function intervention(op,id,lesson){
+    const p=support.plans.find(r=>r.id===id);
+    const numeric='type="number" min="0" max="100"';
+    const dates='type="date" min="'+(data.start>data.today?data.start:data.today)+'" max="'+data.end+'"';
+    const shared='<p>Shared with the student and linked parents. Do not include private notes.</p>';
+    const commit=async values=>{
+      const result=await api(op,{...values,student:selectedStudent,id:p?.id,version:p?.version,lesson});
+      await load();
+      $('bookStatus').textContent=result.notified?'Saved. Parent updates queued: '+result.notified+'.':'Saved. No eligible parent alerts queued.';
+    };
+    if(op==='intervene'){
+      const gap=support.gaps[id];
+      return modal('New improvement plan',shared+input('topic','Learning gap',gap?.topic)+note('goal','Improvement goal and practice plan')+
+        input('baseline','Baseline (%)',gap?.percent,numeric)+input('target','Target (%)',Math.max(80,(gap?.percent||0)+1),numeric)+
+        input('due','Review by','',dates),'Share plan',v=>commit({...v,baseline:Number(v.baseline),target:Number(v.target)}));
+    }
+    if(op==='remedial'){
+      const periods=data.periods.map(s=>['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][s.day]+' P'+s.period+' '+s.start);
+      return modal('Remedial lesson / '+p.details.topic,shared+'<p>'+esc(periods.join(', ')||'Check class availability.')+'</p>'+
+        select('teacher','Teacher',data.teachers)+input('day','Date','',dates)+
+        input('period','Period','','type="number" min="1" max="20"')+note('activity','Guided activity'),
+        'Schedule lesson',v=>commit({...v,period:Number(v.period)}));
+    }
+    if(op==='review')return modal('Progress / '+p.details.topic,shared+input('score','Score (%)','',numeric)+
+      note('feedback','Feedback and next steps'),lesson?'Complete and assess':'Share progress',v=>commit({...v,score:Number(v.score)}));
+    const title=op==='resolve'?'Close as achieved':'Cancel remedial lesson';
+    modal(title,esc(p.details.topic)+shared,title,()=>commit({}));
+  }
+  function act(op,id,lesson){
+    if(['intervene','review','remedial','cancelRemedial','resolve'].includes(op))return intervention(op,id,lesson);
+    if(op==='tab'&&id==='Interventions')return loadSupport().then(()=>{tab=id;page=0;render();});
     if(op==='refresh')return load(data?'':'school');
     if(op==='dismiss')return dialog.close();
     if(op==='continuity'){continuity=id;page=0;return render();}
@@ -218,6 +288,15 @@
   dialog.oncancel=e=>{if(busy)e.preventDefault();};
   dialog.onclose=()=>{if(!dialog.open){submit=null;$('bookFields').replaceChildren();}};
   $('books').onclick=e=>{const op=e.target.closest('[data-op]')?.dataset.op;if(op)run(()=>act(...op.split(':')));};
+  content.onchange=e=>{
+    if(e.target.id!=='supportStudent')return;
+    const next=e.target.value;
+    e.target.value=selectedStudent;
+    run(async()=>{
+      const result=await api('interventions',{student:next});
+      selectedStudent=next;support=result;page=0;render();
+    });
+  };
   controls.forEach(k=>field(k).onchange=()=>{page=0;run(()=>load(k));});
   window.addEventListener('gg:ward-changed',()=>{
     if(!family||student===ward())return;

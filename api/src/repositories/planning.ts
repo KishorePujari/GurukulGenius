@@ -1,4 +1,5 @@
 import type {Client} from './people-import.js';
+import {SetupConflict} from './onboarding.js';
 import type {Scope} from './timetable.js';
 import type {TenantAccessProfile} from '../services/tenant-access-service.js';
 
@@ -54,6 +55,10 @@ export async function draft(c:Client,s:Class,id:string,version:number,publish:bo
     [...keys(s),id,version])).rows[0]?.id;
 }
 export async function plan(c:Client,s:Class,p:Lesson,original?:string){
+  const conflict=await c.query(`SELECT FROM intervention_lessons WHERE institution_id=$1 AND day=$7 AND period=$8
+    AND state<>'Cancelled' AND ((teacher=$6 AND (campus_id<>$2 OR year_id<>$3 OR section<>$4 OR subject<>$5))
+      OR (campus_id=$2 AND section=$4 AND (teacher<>$6 OR subject<>$5))) LIMIT 1`,[...keys(s),p.teacher,p.day,p.period]);
+  if(conflict.rowCount)throw new SetupConflict('A remedial lesson is already scheduled for this period.');
   return (await c.query(`INSERT INTO planning_lessons(institution_id,campus_id,year_id,section,subject,unit,teacher,day,period,topic,activity,recovery_of)
     SELECT $1,$2,$3,$4,$5,id,$7,$8,$9,$10,$11,$12 FROM planning_units WHERE ${scope} AND id=$6 AND published RETURNING id`,
     [...keys(s),p.unit,p.teacher,p.day,p.period,p.topic,p.activity,original])).rows[0]?.id;

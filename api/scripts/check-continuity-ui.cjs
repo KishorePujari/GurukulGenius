@@ -20,12 +20,21 @@ const path=require('node:path');
         if(!file.startsWith('v1/planning/'))return route.abort();
         const op=file.split('/').pop(),body=route.request().postDataJSON();
         calls.push({op,body});
+        if(op==='interventions'){
+          const created=calls.find(c=>c.op==='intervene')?.body,session=calls.find(c=>c.op==='remedial')?.body;
+          const reviewed=calls.some(c=>c.op==='review');
+          return route.fulfill({json:{ok:true,roster:[{id:'child',name:'Test learner'}],
+            gaps:[{topic:'Halves',percent:40,total:5,level:'Review'}],plans:created?[{id:'plan',details:created,
+              due:created.due,closed:calls.some(c=>c.op==='resolve'),version:reviewed?3:session?2:1,
+              lessons:session?[{...session,id:'class',name:'Teacher',state:reviewed?'Completed':'Planned'}]:[],
+              reviews:reviewed?[{recorded:'2026-12-23',feedback:'Ready',score:85}]:[]}]:[]}});
+        }
         const missed=calls.some(c=>c.op==='miss'),checked=calls.some(c=>c.op==='checkpoint');
         const lesson={id:'original',unit:'unit',teacher:'staff',name:'Teacher',topic:'Fractions',activity:'Halves',
           state:missed?'Cancelled':'Planned',reason:missed?'Closure':null,day:'2026-12-22',period:1,version:missed?2:1};
         return route.fulfill({json:{ok:true,schools:[{id:'school',name:'School'}],campuses:[{id:'main',name:'Main'}],
           years:[{id:'year',name:'Year',current:true}],section:'s',subject:'m',sections:[{id:'s',name:'A'}],subjects:[{id:'m',name:'Math'}],
-          access:{manage:true},today:'2026-12-23',start:'2026-06-01',end:'2027-05-31',periods:[],progress:[],
+          access:{manage:true,canSupport:true},today:'2026-12-23',start:'2026-06-01',end:'2027-05-31',periods:[],progress:[],
           teachers:[{id:'staff',name:'Teacher'}],coverage:{covered:1,target:3,percent:33},
           units:[{id:'unit',title:'Math',published:true,target:3,done:1,planned:0,due:'2026-12-21'}],
           lessons:[lesson,{...lesson,id:'done',state:'Completed',checks:checked?[{at:'2026-12-23',support:2,assessed:12,note:'Review'}]:[]}]}});
@@ -50,6 +59,20 @@ const path=require('node:path');
         await page.waitForSelector('#bookContent h3:text("Lessons")');
         const recovery=calls.find(c=>c.op==='recover').body;
         assert.equal(recovery.period,3);assert.equal(recovery.version,2);
+        await click('tab:Interventions');
+        await page.click('#bookContent summary');
+        await click('intervene:0');
+        await fill('goal','Compare fractions');await fill('due','2026-12-26');await page.click('#save');
+        await click('remedial:plan');
+        await fill('day','2026-12-23');await fill('period','2');await fill('activity','Fold paper');
+        await page.click('#save');
+        await click('review:plan:class');
+        await fill('score','85');await fill('feedback','Ready');await page.click('#save');
+        await click('resolve:plan');await page.click('#save');
+        await page.waitForSelector('text=Achieved');
+        assert.equal(calls.find(x=>x.op==='review').body.student,'child');
+        assert.equal(calls.find(x=>x.op==='review').body.lesson,'class');
+        console.log(width,'intervention, lesson, progress and closure passed');
         assert.deepEqual(errors,[]);
         console.log(width,'syllabus gaps, learning checks, miss and recovery passed');
       }catch(e){console.log(errors,(await page.innerText('body')).slice(-420));throw e;}
