@@ -9,11 +9,14 @@ import * as school from '../repositories/timetable.js';
 import * as repo from '../repositories/planning.js';
 
 const uuid=z.string().uuid().transform(v=>v.toLowerCase());
-const actions=z.enum(['schools','wards','options','list','unit','publish','remove','lesson','complete','cancel']);
+const actions=z.enum(['schools','wards','options','list','unit','publish','remove','lesson','complete','cancel','miss','recover','checkpoint']);
 const identity=z.object({id:uuid,version:z.number().int().positive()});
 const title=z.string().trim().min(1).max(120),note=z.string().trim().min(1).max(1500);
 const unit=z.object({title,objective:note,due:z.string().date(),target:z.number().int().min(1).max(500)});
 const lesson=z.object({unit:uuid,teacher:uuid,day:z.string().date(),period:z.number().int().min(1).max(20),topic:title,activity:note});
+const recovery=lesson.pick({teacher:true,day:true,period:true,activity:true});
+const checkpoint=z.object({assessed:z.number().int().min(1).max(5000),support:z.number().int().min(0),note})
+  .refine(x=>x.support<=x.assessed,'Support count cannot exceed the number assessed.');
 function deny():never{throw new AccessDenied('Academic planning unavailable for this assignment.');}
 function check(ok:unknown,message:string):asserts ok{if(!ok)throw new SetupConflict(message);}
 export function rights(a:Actor){
@@ -69,7 +72,7 @@ export async function execute(c:Client,s:school.Scope,a:Actor,action:z.infer<typ
   if(child&&!(await school.wards(s.institutionId,a,c)).some(w=>w.studentId===child&&w.campusId===s.campusId))deny();
   const write=action!=='list';
   if(write){
-    if(!(x.manage||x.teach&&['lesson','complete','cancel'].includes(action)))deny();
+    if(!(x.manage||x.teach&&['lesson','complete','cancel','miss','recover','checkpoint'].includes(action)))deny();
     await lock(c,s);
   }
   const {year,schedule,today,personal,teacher,slots,staff,mine,sections,subjects,section,subject}=await academicScope(c,s,a,body,child,write);
@@ -81,7 +84,7 @@ export async function execute(c:Client,s:school.Scope,a:Actor,action:z.infer<typ
   if(!write){
     const units=await repo.units(c,ctx,x.manage);
     const ids=x.manage?null:staff.map(t=>t.id);
-    const internal=x.manage||teacher;
+    const internal=x.manage||x.teach;
     const progress=internal?await repo.progress(c,s,ids,today):[];
     if(internal){
       const planned=new Set(progress.map(t=>t.id)),assigned=new Set(mine.map(m=>m.teacher));
@@ -98,14 +101,15 @@ export async function execute(c:Client,s:school.Scope,a:Actor,action:z.infer<typ
   async function verifySlot(p:{teacher:string;day:string;period:number}){
     if(!teachers.some(t=>t.id===p.teacher))deny();
     inYear(p.day);
+    const {leave}=await school.availability(c,s,false);
+    check(!leave.some(a=>a.teacher===p.teacher&&a.from<=p.day&&a.to>=p.day),'Teacher on approved leave.');
     if(!schedule)return;
     check(working(schedule,p.day),'Not a working day on the published calendar.');
     if(!pattern?.length)return;
     const slot=effective(schedule,p.day).find(v=>v.kind==='Lesson'&&v.section===section&&v.period===p.period);
     check(slot?.kind==='Lesson'&&slot.subject===subject&&slot.teacher===p.teacher,
       'Check subject, teacher, period and substitutions in the published timetable.');
-    const {leave}=await school.availability(c,s,false);
-    check(!absent([...schedule.unavailable,...leave],slot,p.day),'Teacher unavailable for this period.');
+    check(!absent(schedule.unavailable,slot,p.day),'Teacher unavailable for this period.');
   }
   let id:string|undefined;
   if(action==='unit'){
@@ -122,16 +126,33 @@ export async function execute(c:Client,s:school.Scope,a:Actor,action:z.infer<typ
     id=await repo.plan(c,ctx,p);
   }else{
     const p=identity.parse(body);
-    const row=await repo.pending(c,ctx,p.id,p.version);
+    const row=await repo.currentLesson(c,ctx,p.id,p.version);
     check(row,'Lesson changed. Refresh first.');
     if(!x.manage&&!personal.staff.has(row.teacher))deny();
-    if(action==='complete'){
-      check(row.day<=today,'Future lessons cannot be completed.');
-      await verifySlot(row);
-      await repo.finish(c,ctx,p.id,z.object({reflection:note}).parse(body).reflection);
-    }else if(action==='cancel')await repo.finish(c,ctx,p.id);
-    else deny();
     id=p.id;
+    if(action==='recover'){
+      const replacement=recovery.parse(body);
+      check(row.state==='Cancelled'&&!row.recovery_of&&row.day<=today,'Select an original missed or cancelled lesson.');
+      check(replacement.day>=today&&(replacement.day>row.day||replacement.day===row.day&&replacement.period>row.period),
+        'Choose a later period today or a future date.');
+      await verifySlot(replacement);
+      id=await repo.plan(c,ctx,{...replacement,unit:row.unit,topic:row.topic},p.id);
+      await repo.revise(c,ctx,p.id);
+    }else if(action==='checkpoint'){
+      check(row.state==='Completed','Record teaching before checking learning.');
+      await repo.checkpoint(c,ctx,a,p.id,checkpoint.parse(body));
+    }else{
+      check(row.state==='Planned','Lesson changed. Refresh first.');
+      if(action==='complete'){
+        check(row.day<=today,'Future lessons cannot be completed.');
+        await verifySlot(row);
+        await repo.finish(c,ctx,p.id,z.object({reflection:note}).parse(body).reflection);
+      }else if(action==='miss'){
+        check(row.day<=today,'Future lessons cannot be marked missed.');
+        await repo.finish(c,ctx,p.id,undefined,z.object({reason:note}).parse(body).reason);
+      }else if(action==='cancel')await repo.finish(c,ctx,p.id);
+      else deny();
+    }
   }
   check(id,'Record changed or not published. Refresh first.');
   await repo.audit(c,ctx,a,action,id);

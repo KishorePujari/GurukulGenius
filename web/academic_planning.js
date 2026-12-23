@@ -27,6 +27,7 @@
   const select=(key,label,rows,value)=>'<label>'+label+'<select name="'+key+'" required>'+options(rows,value)+'</select></label>';
   let data,student,family=false,busy=false,epoch=0,submit,tab='Syllabus',page=0,filter='Active';
   const ward=()=>shell.getActiveWard()?.studentId;
+  let continuity='Missed lessons';
   function fill(key,rows,value){
     const el=field(key);el.innerHTML=options(rows,value);
     el.parentElement.hidden=rows.length<2;
@@ -84,7 +85,7 @@
   const meter=(n,total)=>'<progress aria-label="Completion" style="width:100%;accent-color:var(--brand)" max="'+total+'" value="'+Math.min(n,total)+'"></progress>';
   function render(){
     const {access:x,units,lessons,teachers,progress,today}=data;
-    const tabs=x.manage||x.teach?['Syllabus','Lessons','Teacher progress']:['Syllabus'];
+    const tabs=x.manage||x.teach?['Syllabus','Lessons','Continuity','Teacher progress']:['Syllabus'];
     if(!tabs.includes(tab))tab='Syllabus';
     $('bookTabs').innerHTML=tabs.map(t=>btn('tab:'+t,t).replace('<button','<button aria-pressed="'+(tab===t)+'"')).join('');
     let tools='',cards=[],empty='';
@@ -98,14 +99,56 @@
         return card(u.title,tag,'<p>'+esc(u.objective)+'</p>'+meter(u.done,u.target)+
           '<small>'+u.done+' taught / '+u.target+' target periods / '+u.planned+' planned</small><p>Target: '+esc(u.due)+'</p>'+line(actions));
       });
+    }else if(tab==='Continuity'){
+      const missed=lessons.filter(l=>l.day<=today&&(l.state==='Planned'&&l.day<today||l.state==='Cancelled'&&!l.original));
+      const gaps=units.filter(u=>u.published&&u.done<u.target);
+      const taught=lessons.filter(l=>l.state==='Completed');
+      tools=['Missed lessons','Syllabus gaps','Learning checks'].map(k=>btn('continuity:'+k,k,k===continuity)).join('');
+      if(continuity==='Missed lessons'){
+        tools+='<p>Overdue lessons need confirmation. A substitute may have taught the class.</p>';
+        empty='No overdue lessons or past cancellations.';
+        cards=missed.map(l=>{
+          const pending=l.state==='Planned',done=l.recovery==='Completed';
+          const tag=pending?'Verify delivery':done?'Recovered':l.recovery?'Recovery planned':l.reason?'Missed':'Cancelled';
+          return card(l.topic,tag,'<p>'+esc(l.day)+' / P'+l.period+' / '+esc(l.name)+'</p>'+
+            (l.reason?'<p>'+esc(l.reason)+'</p>':'')+
+            (l.recovery?'<p>Compensatory class: '+esc(l.recoveryDay)+'</p>':line(pending?
+              btn('complete:'+l.id,'Record completion')+btn('miss:'+l.id,'Mark missed',true):
+              data.today>data.end?'Academic year ended':btn('recover:'+l.id,'Plan compensatory class',true))));
+        });
+      }else if(continuity==='Syllabus gaps'){
+        empty='No remaining periods in published units.';
+        cards=gaps.map(u=>{
+          const remaining=u.target-u.done;
+          const scheduled=lessons.filter(l=>l.unit===u.id&&l.state==='Planned'&&l.day>=today).length;
+          return card(u.title,u.due<today?'Overdue':'Due '+u.due,meter(u.done,u.target)+
+            '<p>'+remaining+' periods remaining / '+u.planned+' planned (including overdue)</p>'+
+            (x.manage?'<p>'+Math.max(0,remaining-scheduled)+' still to schedule</p>':'')+
+            line(btn('continuity:Missed lessons','Review misses')+(teachers.length?btn('lesson:'+u.id,'Plan lesson',true):'')));
+        });
+      }else{
+        empty='Record a completed lesson before checking learning.';
+        tools+='<p>Latest check per lesson. '+taught.filter(l=>l.checks?.[0]?.support>0).length+' need follow-up; '+
+          taught.filter(l=>!l.checks?.length).length+' not yet checked.</p>';
+        cards=taught.map(l=>{
+          const latest=l.checks?.[0];
+          return card(l.topic,!latest?'Not checked':latest.support?'Follow-up needed':'No gaps reported',
+            '<p>'+esc(l.day)+' / '+esc(l.name)+'</p>'+
+            (latest?'<p>'+latest.support+' of '+latest.assessed+' need support</p><p>'+esc(latest.note)+'</p>'+
+              '<details><summary>Check history</summary>'+l.checks.map(v=>'<p>'+esc(new Date(v.at).toLocaleDateString())+
+              ': '+v.support+' / '+v.assessed+' need support. '+esc(v.note)+'</p>').join('')+'</details>':'')+
+            line(btn('checkpoint:'+l.id,latest?'Record follow-up':'Check learning',true)));
+        });
+      }
     }else if(tab==='Lessons'){
       tools=['Active','Overdue','Completed','Cancelled'].map(k=>btn('filter:'+k,k,k===filter)).join('');
       empty='No matching lessons. Start from a published syllabus unit.';
       if(!teachers.length)tools+='<p>Assign a subject teacher to this section to plan lessons.</p>';
       cards=lessons.filter(l=>filter==='Active'?l.state==='Planned':filter==='Overdue'?l.state==='Planned'&&l.day<today:l.state===filter)
         .map(l=>card(l.topic,l.day+' / Period '+l.period,'<p>'+esc(units.find(u=>u.id===l.unit)?.title)+' / '+esc(l.name)+'</p><p>'+
-          esc(l.activity)+'</p>'+(l.reflection?'<p>Reflection: '+esc(l.reflection)+'</p>':'')+
-          (l.state==='Planned'?line((l.day<=today?btn('complete:'+l.id,'Record completion',true):'')+btn('cancel:'+l.id,'Cancel lesson')):'')));
+          esc(l.activity)+'</p>'+(l.original?'<p>Compensatory class</p>':'')+(l.reflection?'<p>Reflection: '+esc(l.reflection)+'</p>':'')+
+          (l.reason?'<p>Missed: '+esc(l.reason)+'</p>':'')+
+          (l.state==='Planned'?line((l.day<=today?btn('complete:'+l.id,'Record completion',true)+btn('miss:'+l.id,'Mark missed'):'')+btn('cancel:'+l.id,'Cancel lesson')):'')));
     }else{
       tools='<p>All subjects and sections for this campus and academic year. Cancelled lessons are excluded.</p>';
       empty='No teacher plans recorded yet.';
@@ -124,12 +167,14 @@
   }
   async function save(action,p){
     await api(action,p);
-    if(action==='lesson'){tab='Lessons';filter='Active';page=0;}
+    if(action==='lesson'||action==='recover'){tab='Lessons';filter='Active';page=0;}
+    if(action==='miss'){tab='Continuity';continuity='Missed lessons';page=0;}
     await load();$('bookStatus').textContent='Saved.';
   }
   function act(op,id){
     if(op==='refresh')return load(data?'':'school');
     if(op==='dismiss')return dialog.close();
+    if(op==='continuity'){continuity=id;page=0;return render();}
     if(op==='tab'||op==='filter'){
       if(op==='tab')tab=id;else filter=id;
       page=0;return render();
@@ -138,6 +183,21 @@
     const u=data.units.find(r=>r.id===id),l=data.lessons.find(r=>r.id===id);
     const date='type="date" min="'+data.start+'" max="'+data.end+'"';
     const change={id,version:(u||l)?.version};
+    if(op==='miss')return modal('Missed / '+l.topic,note('reason','Why was the lesson missed? Do not include personal details.'),
+      'Mark missed',v=>save(op,{...change,...v}));
+    if(op==='checkpoint')return modal('Learning check / '+l.topic,
+      input('assessed','Students assessed',l.checks?.[0]?.assessed,'type="number" min="1" max="5000"')+
+      input('support','Students needing support','','type="number" min="0" max="5000"')+
+      note('note','Evidence and next steps (no student names)'),'Record check',
+      v=>save(op,{...change,note:v.note,assessed:Number(v.assessed),support:Number(v.support)}));
+    if(op==='recover'){
+      const periods=data.periods.map(s=>['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][s.day]+' P'+s.period+' '+s.start);
+      return modal('Compensatory class / '+l.topic,'<p>Original: '+esc(l.day)+' / P'+l.period+'</p>'+
+        '<p>'+esc(periods.length?'Use an available subject period: '+periods.join(', '):'Check class availability before scheduling.')+'</p>'+
+        select('teacher','Teacher',data.teachers,l.teacher)+input('day','Recovery date','','type="date" min="'+data.today+'" max="'+data.end+'"')+
+        input('period','Period','','type="number" min="1" max="20"')+note('activity','Recovery activities and assessment',l.activity),
+        'Schedule class',v=>save(op,{...change,...v,period:Number(v.period)}));
+    }
     if(op==='unit')return modal(u?'Edit unit':'Add syllabus unit',input('title','Unit title',u?.title)+
       note('objective','Learning objective',u?.objective)+input('target','Target periods',u?.target||1,'type="number" min="1" max="500"')+
       input('due','Target completion',u?.due,date),'Save draft',v=>save(op,{...v,...change,target:Number(v.target)}));

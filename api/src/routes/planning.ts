@@ -16,6 +16,8 @@ planningRouter.post('/:action',async(req,res)=>{
     if(e instanceof SetupConflict)return fail(409,e.message);
     if(e instanceof ZodError)return fail(400,e.issues[0].path.join('.')+': '+e.issues[0].message);
     const code=(e as {code?:string}).code;
+    if(code==='23505'&&(e as {constraint?:string}).constraint==='planning_one_recovery')
+      return fail(409,'A compensatory class already exists. Refresh to review it.');
     if(code==='23505')return fail(409,'Duplicate unit title or period conflict. Refresh and retry.');
     console.error('planning_action_failed',{code});
     return fail(503,'Academic planning unavailable. Refresh before retrying.');

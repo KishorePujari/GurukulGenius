@@ -1,4 +1,21 @@
 # Academic planning
+## Phase 59: continuity
+Academic Planning > Continuity is for managers and assigned teaching staff.
+POST /v1/planning/miss (id, version, reason), recover (id, version, teacher,
+day, period, activity), and checkpoint (id, version, assessed, support, note)
+use the same scoped context and permissions as lesson changes. List includes
+staff-only missed reasons, compensatory lesson links and learning checks.
+Overdue means not yet recorded, not proof of absence. Past cancellations
+may also be recovered. Review the published timetable and substitutions;
+schedule additional teaching via an available subject period, without changing
+the published timetable. Only completed teaching contributes to coverage.
+
+Migration 165 adds a scoped link to the original lesson, one live recovery
+per original, and append-only aggregate checks for completed lessons.
+Show remaining and unplanned periods, late units, unresolved misses and
+the latest assessed/support counts. No individual performance inference.
+Verify isolation, version checks, cancelled recovery retry, duplicate prevention,
+gap history and complete-only credit. Never disclose checks to families.
 Operations > Academic Planning; teachers and families get a direct entry.
 ACADEMIC_PLANNING controls planning.view, planning.manage (syllabus and campus
 oversight), planning.teach (assigned classes only). Family views are read-only

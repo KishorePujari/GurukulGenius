@@ -1,0 +1,59 @@
+const {chromium}=require('playwright-core');
+const assert=require('node:assert/strict');
+const path=require('node:path');
+(async()=>{
+  const browser=await chromium.launch({channel:'chrome'});
+  try{
+    for(const width of [390,1366]){
+      const page=await browser.newPage({viewport:{width,height:800}});
+      page.setDefaultTimeout(5000);
+      const profile={tenantId:'school',profileId:'admin',roleCode:'PRINCIPAL',campusId:'main'};
+      const errors=[],calls=[];
+      page.on('pageerror',e=>errors.push(e.message));
+      await page.addInitScript(p=>localStorage.gg_auth=JSON.stringify({token:'mock',activeProfile:p}),profile);
+      await page.route('**/*',route=>{
+        const file=new URL(route.request().url()).pathname.slice(1);
+        if(/^[a-z_.-]+\.(js|html|css)$/.test(file))return route.fulfill({path:path.resolve(__dirname,'../../web',file)});
+        if(file.endsWith('/bootstrap'))return route.fulfill({json:{ok:true,profiles:[profile],activeProfile:profile,
+          snapshot:{...profile,effectivePermissions:['planning.view','planning.manage'],effectiveFeatureFlags:[]}}});
+
+        if(!file.startsWith('v1/planning/'))return route.abort();
+        const op=file.split('/').pop(),body=route.request().postDataJSON();
+        calls.push({op,body});
+        const missed=calls.some(c=>c.op==='miss'),checked=calls.some(c=>c.op==='checkpoint');
+        const lesson={id:'original',unit:'unit',teacher:'staff',name:'Teacher',topic:'Fractions',activity:'Halves',
+          state:missed?'Cancelled':'Planned',reason:missed?'Closure':null,day:'2026-12-22',period:1,version:missed?2:1};
+        return route.fulfill({json:{ok:true,schools:[{id:'school',name:'School'}],campuses:[{id:'main',name:'Main'}],
+          years:[{id:'year',name:'Year',current:true}],section:'s',subject:'m',sections:[{id:'s',name:'A'}],subjects:[{id:'m',name:'Math'}],
+          access:{manage:true},today:'2026-12-23',start:'2026-06-01',end:'2027-05-31',periods:[],progress:[],
+          teachers:[{id:'staff',name:'Teacher'}],coverage:{covered:1,target:3,percent:33},
+          units:[{id:'unit',title:'Math',published:true,target:3,done:1,planned:0,due:'2026-12-21'}],
+          lessons:[lesson,{...lesson,id:'done',state:'Completed',checks:checked?[{at:'2026-12-23',support:2,assessed:12,note:'Review'}]:[]}]}});
+      });
+      try{
+        await page.goto('https://localhost/academic_planning.html');
+        const click=op=>page.click('[data-op="'+op+'"]');
+        const fill=(name,value)=>page.fill('#planForm [name='+name+']',value);
+        await click('tab:Continuity');
+        await click('continuity:Syllabus gaps');
+        assert.match(await page.innerText('#bookContent'),/2 still to schedule/);
+        await click('continuity:Learning checks');
+        await click('checkpoint:done');
+        await fill('assessed','12');await fill('support','2');await fill('note','Review');
+        await page.click('#save');
+        await page.waitForSelector('text=2 of 12 need support');
+        await click('continuity:Missed lessons');
+        await click('miss:original');
+        await fill('reason','Closure');await page.click('#save');
+        await click('recover:original');
+        await fill('day','2026-12-24');await fill('period','3');await page.click('#save');
+        await page.waitForSelector('#bookContent h3:text("Lessons")');
+        const recovery=calls.find(c=>c.op==='recover').body;
+        assert.equal(recovery.period,3);assert.equal(recovery.version,2);
+        assert.deepEqual(errors,[]);
+        console.log(width,'syllabus gaps, learning checks, miss and recovery passed');
+      }catch(e){console.log(errors,(await page.innerText('body')).slice(-420));throw e;}
+      await page.close();
+    }
+  }finally{await browser.close();}
+})();

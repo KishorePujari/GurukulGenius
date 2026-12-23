@@ -1,4 +1,6 @@
 import {setup} from '../src/services/year-setup.js';
+import {execute as planning} from '../src/services/planning.js';
+import {plusDays} from '../src/services/schedule-rules.js';
 import {generate} from '../src/services/timetable-generator.js';
 import {recommendCover} from '../src/services/teacher-cover.js';
 import {emptySchedule} from '../src/services/schedule-rules.js';
@@ -26,6 +28,8 @@ try{
   await c.query(migration);await c.query(migration);
   const coverMigration=await readFile('sql/migrations/164_timetable_cover.sql','utf8');
   await c.query(coverMigration);await c.query(coverMigration);
+  const continuity=await readFile('sql/migrations/165_academic_continuity.sql','utf8');
+  await c.query(continuity);await c.query(continuity);
   const actor=(await c.query('SELECT account_id AS "accountId",id AS "profileId" FROM auth_profiles LIMIT 1')).rows[0];
   const requestId=randomUUID();
   const school=schoolSchema.parse({requestId,name:requestId,shortName:'Test',address:'Test',city:'Test',
@@ -130,6 +134,44 @@ try{
   assert.equal((await queued()).length,6);
   assert.equal((await c.query('SELECT FROM communication_inbox WHERE institution_id=$1 AND profile_id=$2',[scope.institutionId,recipients[0]])).rowCount,1);
   console.log('Leave, cover, draft silence, targeted notifications and repeat publication passed.');
+  const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Kolkata'}).format(new Date());
+  const yesterday=plusDays(today,-1);
+  await c.query(`UPDATE institution_academic_years SET start_date=$3,end_date=$4 WHERE institution_id=$1 AND id=$2`,
+    [scope.institutionId,from.year,plusDays(today,-30),plusDays(today,30)]);
+  const planner={...a,permissions:['planning.view','planning.manage']};
+  const teach=(op:Parameters<typeof planning>[3],body:object,user=planner):Promise<any>=>
+    planning(c,{...scope,yearId:from.year},user,op,{section:from.id,subject,...body});
+  const unit=(await teach('unit',{title:'Fractions',objective:'Halves',target:1,due:yesterday})).id;
+  await teach('publish',{id:unit,version:1});
+  const lesson={unit,teacher:staff,topic:'Halves',activity:'Compare',day:yesterday,period:1};
+  const id=(await teach('lesson',lesson)).id;
+  const miss={id,version:1,reason:'Closure'};
+  await assert.rejects(teach('miss',miss,{...planner,permissions:['planning.view']}),/unavailable/);
+  await assert.rejects(teach('miss',{...miss,section:randomUUID()}),/unavailable/);
+  await teach('miss',miss);
+  await assert.rejects(teach('miss',miss),/changed/);
+  const retry={id,version:2,teacher:staff,day:today,period:2,activity:'Fold paper'};
+  await assert.rejects(teach('recover',{...retry,day:yesterday}),/later period/);
+  const first=(await teach('recover',retry)).id;
+  await assert.rejects(teach('recover',retry),/changed/);
+  await c.query('SAVEPOINT duplicate_recovery');
+  await assert.rejects(teach('recover',{...retry,version:3,period:3}),{code:'23505',constraint:'planning_one_recovery'});
+  await c.query('ROLLBACK TO duplicate_recovery');
+  assert.equal((await teach('list',{})).coverage.percent,0);
+  await teach('cancel',{id:first,version:1});
+  const second=(await teach('recover',{...retry,version:3})).id;
+  await teach('complete',{id:second,version:1,reflection:'Taught'});
+  const learning={id:second,version:2,assessed:10,support:3,note:'Practise halves'};
+  await assert.rejects(teach('checkpoint',{...learning,support:11}));
+  await teach('checkpoint',learning);
+  await assert.rejects(teach('checkpoint',learning),/changed/);
+  await teach('checkpoint',{...learning,version:3,support:0,note:'Follow-up complete'});
+  const view=await teach('list',{});
+  assert.equal(view.coverage.percent,100);
+  assert.equal(view.lessons.find((l:any)=>l.id===id).recovery,'Completed');
+  assert.deepEqual(view.lessons.find((l:any)=>l.id===second).checks.map((x:any)=>x.support),[0,3]);
+  assert.deepEqual((await teach('list',{},{...planner,permissions:['planning.view']})).lessons,[]);
+  console.log('Continuity scope, missed lessons, cancelled recovery, coverage and learning checks passed.');
   console.log('Year setup, scope, instalments, generation, versioning and independent publication passed.');
 }finally{await c.query('ROLLBACK');c.release();await db.end();}
 
