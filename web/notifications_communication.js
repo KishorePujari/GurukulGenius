@@ -820,6 +820,7 @@
     fillCampusSelect(reminderCampusSelect, campuses);
 
     if (!await loadStatus()) return;
+    if (['PARENT','TEACHER'].includes(currentRoleCode())) window.GGFamily(inboxCard);
     if (!commSendBtn.disabled) privateDraft=window.GGWork.draft('message',commStatus,null,[
       commTitle,commBody,commPriority,commThreadType,commMessageType,commCampusSelect,
       commNotificationCode,commTargetProfileIds,...commRolesWrap.querySelectorAll('input[name="comm_role"]')

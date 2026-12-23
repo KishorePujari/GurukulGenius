@@ -17,6 +17,7 @@ import {availability,load,references} from '../src/repositories/timetable.js';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
+import {converse} from '../src/services/family.js';
 import {env} from '../src/config.js';
 import {db} from '../src/db.js';
 import {provision} from '../src/repositories/onboarding.js';
@@ -654,6 +655,48 @@ try{
   assert.ok(!JSON.stringify(reminders.rows).includes(applicant.mobile));
   console.log('Counsellor assignment, due reminder and escalation deduplication passed.');
   console.log('CRM save/resume, callbacks, access, expiry, acceptance protection and limited waitlist promotion passed.');
+  {
+    const permissions=['communication.view','communication.family','communication.family.group'];
+    const teacher={...parent,roleCode:'TEACHER',profileId:recipients[0],accountId:teacherAccount,permissions};
+    const guardian={...parent,permissions};
+    const chat=(user:typeof guardian,op:Parameters<typeof converse>[3],args:object={}):Promise<any>=>converse(c,scope,user,op,args);
+    const {rooms}=await chat(guardian,'rooms');
+    const room=rooms.find((r:any)=>!r.group).room;
+    const group=rooms.find((r:any)=>r.group).room;
+    await assert.rejects(chat(parent,'rooms'),/unavailable/);
+    await assert.rejects(chat({...guardian,tenantId:randomUUID()},'rooms'),/unavailable/);
+    await assert.rejects(chat({...teacher,profileId:recipients[1]},'history',{room}),/unavailable/);
+    await assert.rejects(chat(guardian,'send',{room:group,text:'blocked'}),/unavailable/);
+    await chat(teacher,'discussion',{room:group,replies:true});
+    await chat(guardian,'send',{room:group,text:'Thank you'});
+    const file={mime:'application/pdf',data:Buffer.from('%PDF-1.7').toString('base64')};
+    await assert.rejects(chat(teacher,'send',{room,text:'invalid',file:{...file,data:'AAAA'}}));
+    await chat(guardian,'preferences',{direct:false,groups:true});
+    const count=async()=> (await c.query('SELECT count(*) FROM notification_delivery_queue WHERE institution_id=$1 AND profile_id=$2',[scope.institutionId,profileId])).rows[0].count;
+    const previous=await count();
+    const {id}=await chat(teacher,'send',{room,text:'Private',file});
+    assert.equal(await count(),previous);
+    assert.deepEqual((await chat(guardian,'file',{room,id})).file,file);
+    await chat(guardian,'read',{room,ids:[id]});
+    await chat(guardian,'read',{room,ids:[id]});
+    assert.equal((await chat(teacher,'history',{room})).messages[0].seen,1);
+    await chat(guardian,'preferences',{direct:true,groups:true});
+    await chat(teacher,'send',{room,text:'Follow up'});
+    assert.ok(Number(await count())>Number(previous));
+    const secondAccount=(await c.query("INSERT INTO auth_accounts(mobile,password_hash) VALUES('9995552242','test') RETURNING id")).rows[0].id;
+    await c.query("INSERT INTO student_parents(student_id,parent_type,mobile_number) VALUES($1,'MOTHER','9995552242')",[student]);
+    const secondProfile=(await c.query(`INSERT INTO auth_profiles(institution_id,campus_id,account_id,display_name,profile_type)
+      VALUES($1,$2,$3,'Second parent','PARENT') RETURNING id`,[scope.institutionId,campusId,secondAccount])).rows[0].id;
+    await c.query("INSERT INTO auth_profile_roles(profile_id,role_id,is_primary) SELECT $1,id,true FROM roles WHERE role_code='PARENT'",[secondProfile]);
+    const second={...guardian,profileId:secondProfile,accountId:secondAccount};
+    assert.equal((await chat(second,'history',{room:group})).messages.length,0);
+    await assert.rejects(chat(second,'history',{room}),/unavailable/);
+    await chat(teacher,'send',{room:group,text:'Welcome'});
+    assert.equal((await chat(second,'history',{room:group})).messages.length,1);
+    await c.query('DELETE FROM student_parents WHERE student_id=$1',[student]);
+    await assert.rejects(chat(guardian,'file',{room,id}),/unavailable/);
+    console.log('Family messages, group policy, permissions, mute, attachment revocation and receipts passed.');
+  }
   console.log('Private intervention invitations, booking, agreement and ordinary calendar passed.');
   console.log('Engagement, teacher follow-up, muted alerts, parent isolation and late practice passed.');
   }
