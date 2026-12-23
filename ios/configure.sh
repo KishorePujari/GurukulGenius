@@ -1,8 +1,8 @@
 #!/bin/sh
 set -eu
 if [ "$CONFIGURATION" != Debug ]; then
-  if ! printf '%s\n' "$GG_WEB_ORIGIN" | /usr/bin/grep -Eq '^https://[A-Za-z0-9][A-Za-z0-9.-]*(:[0-9]{1,5})?/?$'; then
-    echo "error: Set GG_WEB_ORIGIN to the school's HTTPS gateway origin without a path."
+  if [ "$APS_ENVIRONMENT" != production ] || printf '%s\n' "${SWIFT_ACTIVE_COMPILATION_CONDITIONS:-} ${OTHER_SWIFT_FLAGS:-}" | grep -Eq '(^|[[:space:]])(-D)?DEBUG([[:space:]]|$)'; then
+    echo "error: Release requires production APNs and no DEBUG compilation condition."
     exit 1
   fi
 fi
@@ -21,4 +21,8 @@ elif [ -f "$output" ]; then
   exit 1
 else
   echo "note: No iOS Firebase configuration; push disabled."
+fi
+
+if [ "$CONFIGURATION" != Debug ]; then
+  /bin/sh "$SRCROOT/check-release.sh" "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH" "$GG_WEB_ORIGIN" --resources-only
 fi

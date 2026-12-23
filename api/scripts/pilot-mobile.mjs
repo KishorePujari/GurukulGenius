@@ -1,9 +1,11 @@
 import {execFileSync} from 'node:child_process';
 import {resolve,join} from 'node:path';
+import {fileURLToPath} from 'node:url';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import assert from 'node:assert/strict';
 import {androidPath} from './pilot-sdk.mjs';
+import {verifyAndroidAssets} from './check-android-assets.mjs';
 
 process.env.PATH=androidPath(process.env);
 
@@ -23,6 +25,9 @@ if(!origin || !apk || !app || !URL.canParse(origin) || new URL(origin).origin!==
   process.exit(1);
 }
 const android=resolve(apk),ios=resolve(app);
+check('iOS production resources and hosted gateway',()=>run('/bin/sh',
+  fileURLToPath(new URL('../../ios/check-release.sh',import.meta.url)),ios,origin));
+check('Android production web assets',()=>verifyAndroidAssets(android));
 check('Android signature and production signer fingerprint',()=>{
   const cert=run('apksigner','verify','--print-certs',android);
   const fingerprint=process.env.PILOT_ANDROID_CERT_SHA256?.toLowerCase();

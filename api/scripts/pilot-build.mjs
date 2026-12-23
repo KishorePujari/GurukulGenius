@@ -55,6 +55,7 @@ console.log('Candidate workspace (not approved for installation):',out);
 run('./gradlew',[':app:assembleRelease',':app:testReleaseUnitTest','-PAPI_ROOT='+origin,
   '-PWEB_BASE_URL='+origin+'/index.html','-PPILOT_BUILD='+build],android);
 const unsigned=join(android,'app/build/outputs/apk/release/app-release-unsigned.apk');
+run(process.execPath,[join(root,'api/scripts/check-android-assets.mjs'),unsigned]);
 const apk=join(out,'pilot.apk');
 run('zipalign',['-c','4',unsigned]);
 run('apksigner',['sign','--ks',ks,'--ks-key-alias',alias,'--ks-pass','env:PILOT_STORE_PASSWORD',
@@ -63,6 +64,7 @@ const archive=join(out,'Pilot.xcarchive'),dest=join(out,'export');
 run('xcodebuild',['-project','GurukulGenius.xcodeproj','-scheme','GurukulGenius','-configuration','Release',
   '-destination','generic/platform=iOS','-archivePath',archive,'DEVELOPMENT_TEAM='+team,
   'CURRENT_PROJECT_VERSION='+build,'GG_WEB_ORIGIN='+origin,'archive'],ios);
+run('/bin/sh',['check-release.sh',join(archive,'Products/Applications/GurukulGenius.app'),origin],ios);
 run('xcodebuild',['-exportArchive','-archivePath',archive,'-exportOptionsPlist','PilotExport.plist','-exportPath',dest],ios);
 const ipa=readdirSync(dest).find(name=>name.endsWith('.ipa'));
 if(!ipa) throw Error('Expected a locally exported signed IPA.');

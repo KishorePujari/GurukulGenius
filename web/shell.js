@@ -217,7 +217,9 @@
             { key: 'users', href: './users.html', label: 'Users', roleClass: 'admin-access-only', icon: '<path d="M16 13c2 0 3.5-1.6 3.5-3.5S18 6 16 6s-3.5 1.6-3.5 3.5S14 13 16 13zm-8 0c2 0 3.5-1.6 3.5-3.5S10 6 8 6 4.5 7.6 4.5 9.5 6 13 8 13zm0 2c-2.8 0-5 1.7-5 3.8V21h10v-2.2C13 16.7 10.8 15 8 15zm8 0c-.9 0-1.8.2-2.5.5 1.2.8 2 2 2 3.3V21H21v-2.2c0-2.1-2.2-3.8-5-3.8z"/>' },
             { key: 'user_access_overrides', href: './user_access_overrides.html', label: 'User Overrides', roleClass: 'admin-access-only', icon: '<path d="M12 4a4 4 0 1 1-4 4 4 4 0 0 1 4-4zm-7 14c0-3.3 3.1-5 7-5s7 1.7 7 5v2H5z"/>' },
             { key: 'access_audit', href: './access_audit.html', label: 'Access Audit', roleClass: 'admin-access-only', icon: '<path d="M12 3a9 9 0 1 0 9 9 9 9 0 0 0-9-9zm1 5v5.2l3.2 1.9-1 1.7-4.2-2.5V8z"/>' },
+            // DEV_ONLY
             { key: 'access_debug', href: './access_debug.html', label: 'Access Debug', roleClass: 'admin-access-only', icon: '<path d="M7 3h10v3h3v15H4V6h3zm1 5v2h8V8zm0 4v2h8v-2z"/>' }
+            // END_DEV_ONLY
           ]
         },
         { key: 'courses_master', href: './courses_master.html', label: 'Courses', roleClass: 'admin-access-only', icon: '<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15.5a2.5 2.5 0 0 0-2.5-2.5H6.5A2.5 2.5 0 0 0 4 18.5zm2.5-.5A.5.5 0 0 0 6 5.5V16a3.9 3.9 0 0 1 1.5-.3H18V5z"/>' },
@@ -275,7 +277,11 @@
 
   const CHILD_ITEM_ORDER = {
     masters_data_platform: ['boards_master', 'countries_master', 'states_master', 'academic_years_master', 'qualifications_master', 'departments_master', 'designations_master', 'roles_master'],
-    access_control: ['users', 'user_access_overrides', 'rbac_matrix_institution', 'class_assignment_roles_institution', 'access_audit', 'access_debug'],
+    access_control: ['users', 'user_access_overrides', 'rbac_matrix_institution', 'class_assignment_roles_institution', 'access_audit',
+      // DEV_ONLY
+      'access_debug'
+      // END_DEV_ONLY
+    ],
     attendance_suite: ['attendance_take', 'attendance_review', 'attendance_leaves'],
     finance_payroll: ['finance_dashboard','expense_books','payment_accounts','salary_settings', 'payroll_processing']
   };
@@ -348,7 +354,9 @@
     rbac_matrix_institution: { anyOf: ['rbac.manage'] },
     class_assignment_roles_institution: { anyOf: ['class_roles.institution.manage', 'academics.manage'] },
     access_audit: { anyOf: ['access.audit.view', 'audit.view'] },
+    // DEV_ONLY
     access_debug: { anyOf: ['access.debug.view', 'users.manage', 'rbac.manage'] },
+    // END_DEV_ONLY
 
     courses_master: { anyOf: ['courses.manage', 'academics.manage', 'academics.view'] },
     subjects_master: { anyOf: ['subjects.manage', 'academics.manage', 'academics.view'] },
@@ -941,8 +949,10 @@
     if(key==='visitor'&&['STUDENT','VENDOR'].includes(role))return false;
     if(key==='school_store'&&role==='VENDOR'&&!getCurrentPermissionSet().has('store.fulfil'))return false;
     if (['my_payslips','payroll_processing','salary_settings','staff_attendance','manage_library','manage_exams','marks_entry','exam_reports'].includes(key) && ['PARENT','STUDENT'].includes(role)) return false;
+    // DEV_ONLY
     const navDebug = String(localStorage.getItem('gg_nav_debug') || '').toLowerCase() === '1';
     const shouldDebug = navDebug && (key === 'circulars_feed' || key === 'manage_circulars' || key === 'attendance_suite');
+    // END_DEV_ONLY
     const featureRule = NAV_FEATURE_RULES[key];
     if (Array.isArray(featureRule) && featureRule.length) {
       const featureFlags = state.activeFeatureFlags && typeof state.activeFeatureFlags === 'object'
@@ -963,6 +973,7 @@
     if (key === 'payment_accounts' && ['PARENT','STUDENT'].includes(role)) return false;
     if (key === 'onboarding') return COMPANY_ROLES.has(role) && anyOf.every(p => current.has(p));
     const permissionOk = anyOf.some((permission) => current.has(normalizePermissionCode(permission)));
+    // DEV_ONLY
     if (shouldDebug) {
       console.log('[GG NAV DEBUG] permission check', {
         key,
@@ -971,6 +982,7 @@
         currentPermissions: Array.from(current)
       });
     }
+    // END_DEV_ONLY
     if (permissionOk) return true;
     return false;
   }
@@ -1488,6 +1500,7 @@
             <strong role="status"></strong><a href="./notifications_communication.html#inboxCard">View inbox</a>
             <button type="button" class="pill">Dismiss</button>
           </aside>
+          <!-- DEV_ONLY -->
           <div id="demoSessionBanner" class="demo-session-banner hidden">
             <div class="demo-session-meta">
               <strong>Demo Mode</strong>
@@ -1500,6 +1513,7 @@
               <button id="demoExitBtn" type="button" class="pill">Exit Demo</button>
             </div>
           </div>
+          <!-- END_DEV_ONLY -->
           <div class="dash-topbar"><h1 class="dash-top-title">${safeTitle}</h1></div>
           <p id="pageAccessStatus" role="status">Checking access...</p>
           <section class="dash-grid" style="grid-template-columns:1fr;display:none;">
@@ -3161,6 +3175,7 @@
       });
     }
 
+    // DEV_ONLY
     if (el.demoSwitchRoleBtn) {
       el.demoSwitchRoleBtn.addEventListener('click', () => {
         window.location.href = './demo_login.html';
@@ -3185,6 +3200,7 @@
         goToLogin('logged-out');
       });
     }
+    // END_DEV_ONLY
 
     if (el.dashSidebar) {
       el.dashSidebar.addEventListener('mouseenter', () => {

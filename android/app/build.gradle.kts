@@ -66,19 +66,39 @@ android {
     buildConfig = true
   }
 
-  sourceSets.getByName("main").assets.setSrcDirs(listOf(layout.buildDirectory.dir("generated/ggAssets")))
+  // Never merge the legacy src/main/assets/web snapshot into any variant.
+  sourceSets.getByName("main").assets.setSrcDirs(emptyList<String>())
+  sourceSets.getByName("debug").assets.setSrcDirs(listOf(layout.buildDirectory.dir("generated/debugAssets")))
+  sourceSets.getByName("release").assets.setSrcDirs(listOf(layout.buildDirectory.dir("generated/releaseAssets")))
 }
 
 val syncWebAssets by tasks.registering(Sync::class) {
   val webSourceDir = rootProject.layout.projectDirectory.dir("../web")
   from(webSourceDir)
-  into(layout.buildDirectory.dir("generated/ggAssets/web"))
+  into(layout.buildDirectory.dir("generated/debugAssets/web"))
   include("**/*")
   exclude("**/.DS_Store", "**/*.map")
 }
 
-tasks.named("preBuild") {
+val releaseAssets = layout.buildDirectory.dir("generated/releaseAssets")
+val packageReleaseWeb by tasks.registering(Exec::class) {
+  val repo = rootProject.layout.projectDirectory.dir("..")
+  inputs.dir(repo.dir("web"))
+  inputs.files(repo.file("shared/release-web.mjs"), repo.file("shared/release-web.txt"))
+  outputs.dir(releaseAssets)
+  outputs.upToDateWhen { false }
+  doFirst {
+    val dir = releaseAssets.get().asFile
+    check(dir.deleteRecursively() && dir.mkdirs()) { "Cannot prepare release assets" }
+  }
+  commandLine("node", repo.file("shared/release-web.mjs").asFile, releaseAssets.get().dir("web").asFile)
+}
+
+tasks.matching { it.name == "preDebugBuild" }.configureEach {
   dependsOn(syncWebAssets)
+}
+tasks.matching { it.name == "preReleaseBuild" }.configureEach {
+  dependsOn(packageReleaseWeb)
 }
 
 dependencies {

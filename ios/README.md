@@ -5,6 +5,29 @@ targets iPhone and iPad on iOS 15+. Allow Swift Package Manager to fetch
 FirebaseCore and FirebaseMessaging. The app loads the hosted web UI.
 It does not bundle the web folder.
 
+## Release safeguards
+
+Deploy the hosted UI from `npm --prefix api run release:pack`, not a raw checkout
+or the simulator server. [The production asset list](../shared/release-web.txt)
+excludes developer logins, demo credentials and access debugging. The iOS bundle
+check cannot verify what a remote server actually serves.
+
+Use a lowercase public HTTPS origin without a port, path or trailing slash.
+Non-Debug builds require production APNs settings and reject DEBUG compilation
+conditions. After Copy Bundle Resources, [the release check](check-release.sh)
+rejects unexpected files and known development credential markers. Review new
+SDK resources before explicitly allowing them. Clean Build Folder if stale files
+remain. The pilot scripts repeat the check on the archive and exported app.
+
+To check a completed app from the repository root:
+
+```sh
+/bin/sh ios/check-release.sh "/path/to/GurukulGenius.app" "$PILOT_ORIGIN"
+```
+
+This verifies the bundle and configured gateway, not signing, APNs registration
+or device delivery. Run the signed pilot checks before distribution.
+
 ## Run in Simulator
 
 From the repository root, with API dependencies installed and the database

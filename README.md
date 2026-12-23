@@ -247,14 +247,19 @@ or clear app data while testing pending drafts. Put the Firebase Android client 
 in `android/app/google-services.json` for package `com.evervictus.gurukulgenius`.
 See [Android notes](android/README.md) and [Gradle settings](android/app/build.gradle.kts).
 
-**Release check:** the Android `syncWebAssets` task copies the web tree, including
-`dev_test_users.js` if present. Exclude fixture credentials from distribution and
-inspect the final APK or bundle before sharing it. Mock provider mode does not remove files.
+**Release check:** debug builds sync the development tree. Release builds require Node
+on PATH and use the same [reviewed asset list](shared/release-web.txt) as the hosted web
+package. Add production files explicitly and keep development-only sections inside paired
+`DEV_ONLY` and `END_DEV_ONLY` comments. Never distribute a debug APK or an old build from Git.
+From the root, inspect a freshly built APK against the same checkout with
+`node api/scripts/check-android-assets.mjs android/app/build/outputs/apk/release/app-release-unsigned.apk`.
+The pilot check also verifies the signed APK.
 
 **iOS:** open `ios/GurukulGenius.xcodeproj` in Xcode, resolve Swift packages and run
 the GurukulGenius scheme on iOS 15+. The simulator uses the hosted UI on localhost:8080
 from local setup. Devices need signing and `GG_WEB_ORIGIN` set to the HTTPS gateway.
-For push, configure APNs in Firebase, enable Push Notifications and place
+Release builds reject unexpected bundled resources. Use the packaged production
+web UI on the gateway, never the raw web folder. For push, configure APNs in Firebase, enable Push Notifications and place
 `GoogleService-Info.plist` in `ios/`. See [iOS setup](ios/README.md).
 
 **Device smoke test:** send a non-sensitive test event to a linked test profile, verify

@@ -5,6 +5,7 @@ import {createHash} from 'node:crypto';
 import {join,resolve} from 'node:path';
 import {tmpdir} from 'node:os';
 import assert from 'node:assert/strict';
+import {packageWeb} from '../../shared/release-web.mjs';
 
 const sha=execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim();
 assert.match(sha,/^[a-f0-9]{40}$/);
@@ -18,7 +19,8 @@ try {
     assert.ok(!info.isSymbolicLink(),'Unexpected release symlink');
     return info.isDirectory() || (!file.split('/').pop().startsWith('.') && /\.(?:ts|mjs|json|sql|css|js|html|png|jpg|jpeg|svg|webp|woff2?|ico|gif|webmanifest)$/i.test(file));
   }});
-  for(const file of ['package.json','package-lock.json','tsconfig.json','src','sql/migrations','../web'])await copy(file);
+  for(const file of ['package.json','package-lock.json','tsconfig.json','src','sql/migrations'])await copy(file);
+  packageWeb(join(work,'web'));
   for(const name of ['monitor.ts','notifications-queue-worker.ts','billing-worker.ts','fee-payments.ts','recovery.mjs','migrate.ts'])
     await copy('scripts/'+name);
   execFileSync(process.execPath,['node_modules/typescript/bin/tsc','-p','tsconfig.json','--outDir',join(work,'api/dist')],{stdio:'inherit'});
