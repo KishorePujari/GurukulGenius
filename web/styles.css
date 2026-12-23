@@ -1202,6 +1202,19 @@ select:focus {
   position: relative;
 }
 
+.dashboard-page .gg-single-context,
+.dashboard-page .profile-combo.hidden,
+.dashboard-page #findPage[hidden],
+.dash-shell:not(.nav-open) .dash-sidebar:not(:hover):not(:focus-within) #findPage { display:none !important; }
+#findPage { width:100%; min-height:40px; }
+#pageFinder { margin:auto; width:min(92vw,30rem); max-height:80dvh; color:inherit; }
+#pageFinder:not([open]) { display:none; }
+#pageFinder::backdrop { background:rgb(10 29 55 / 45%); }
+#pageFinder input { width:100%; min-height:44px; box-sizing:border-box; }
+#pageFinder .finder-results { overflow:auto; max-height:48dvh; }
+#pageFinder .finder-results > div { display:flex; align-items:center; gap:.5rem; border-top:1px solid #7899ba45; }
+#pageFinder .finder-results a { flex:1; color:inherit; padding:.9rem .3rem; }
+#pageFinder .finder-results button { min-width:4rem; min-height:42px; }
 .dash-sidebar {
   position: fixed;
   left: 0;

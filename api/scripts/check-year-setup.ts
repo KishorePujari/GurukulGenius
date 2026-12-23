@@ -17,6 +17,8 @@ import {availability,load,references} from '../src/repositories/timetable.js';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
+import {pins,savePins} from '../src/repositories/navigation.js';
+import {navigationInput} from '../src/services/navigation.js';
 import {converse} from '../src/services/family.js';
 import {env} from '../src/config.js';
 import {db} from '../src/db.js';
@@ -221,6 +223,22 @@ try{
     VALUES($1,$2,$3,'Parent','PARENT') RETURNING id`,[scope.institutionId,campusId,accountId])).rows[0].id;
   await c.query("INSERT INTO auth_profile_roles(profile_id,role_id,is_primary) SELECT $1,id,true FROM roles WHERE role_code='PARENT'",[profileId]);
   const parent={...planner,roleCode:'PARENT',permissions:['planning.view'],accountId,profileId};
+  {
+    const owner={tenantId:scope.institutionId,campusId,accountId,profileId};
+    const keys=['homework_parent','attendance_parent'];
+    assert.ok(await savePins(c,owner,keys));
+    assert.deepEqual(await pins(owner,c),keys);
+    for(const field of ['accountId','profileId','campusId','tenantId']){
+      const other={...owner,[field]:randomUUID()};
+      assert.deepEqual(await pins(other,c),[]);
+      assert.equal(await savePins(c,other,[]),false);
+    }
+    assert.deepEqual(await pins(owner,c),keys);
+    for(const invalid of [['home','home'],['../outside'],['a','b','c','d','e','f']]){
+      assert.equal(navigationInput.safeParse({institutionId:scope.institutionId,campusId,profileId,pins:invalid}).success,false);
+    }
+    console.log('Navigation persistence, validation and scope isolation passed.');
+  }
   const support={student,topic:'Halves',goal:'Compare fractions',baseline:40,target:80,due:today};
   await assert.rejects(teach('intervene',{...support,studentId:student},parent),/unavailable/);
   await assert.rejects(teach('interventions',{student:randomUUID()}),/enrolled/);

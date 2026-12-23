@@ -1798,6 +1798,8 @@
       el.institution.value = requested;
     }
     fillSelect(el.campus, state.campuses, (x) => x.id, (x) => x.name, true);
+    window.GGShell.selectContext(el.institution);
+    window.GGShell.selectContext(el.campus);
     fillSelect(el.course, state.courses, (x) => x.id, (x) => x.name, true);
     fillSelect(el.subject, state.subjects, (x) => x.id, (x) => x.name, true);
     fillSelect(el.ward, state.wards, (x) => x.studentId, (x) => `${x.fullName} (${x.admissionNumber || '-'})`, true);
@@ -1878,10 +1880,14 @@
     const preferredCampus = el.campus?.value || window.GGShell.getActiveProfile()?.campusId;
     const defaultCampus = state.campuses.find(c => c.id === preferredCampus) || state.campuses[0];
     if (el.modalCampus) el.modalCampus.value = isEdit ? String(row.campusId || '') : String(defaultCampus?.id || '');
-    if (el.modalCourse) el.modalCourse.value = isEdit ? String(row.courseId || '') : String((state.courses[0] && state.courses[0].id) || '');
+    if(!isEdit)window.GGShell.selectContext(el.modalCampus);
+    else el.modalCampus.closest('label').classList.remove('gg-single-context');
+    if (el.modalCourse) el.modalCourse.value = isEdit ? String(row.courseId || '') : el.course.value || state.courses[0]?.id || '';
     refreshModalSections();
-    if (el.modalSection) el.modalSection.value = isEdit ? String(row.sectionId || '') : String((el.modalSection.options[0] && el.modalSection.options[0].value) || '');
-    if (el.modalSubject) el.modalSubject.value = isEdit ? String(row.subjectId || '') : '';
+    if (el.modalSection && isEdit) el.modalSection.value=String(row.sectionId||'');
+    else if(el.section.value&&Array.from(el.modalSection.options).some(o=>o.value===el.section.value))el.modalSection.value=el.section.value;
+    if (el.modalSubject) el.modalSubject.value = isEdit ? String(row.subjectId || '') : el.subject.value;
+    if(!isEdit)window.GGShell.selectContext(el.modalSubject,{hideSingle:false});
     if (el.modalAcademicYear) {
       const defaultYear = state.academicYears.find((y) => y.isCurrent);
       el.modalAcademicYear.value = isEdit ? String(row.academicYearId || '') : String((defaultYear && defaultYear.id) || '');

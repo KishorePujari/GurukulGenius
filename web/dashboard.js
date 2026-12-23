@@ -439,11 +439,10 @@
       attendanceState.institutionId = String(out.institutionId || institutionId || '');
 
       populateSelect(adInstitutionInput, attendanceState.institutions, attendanceState.institutionId, 'All Institutions');
+      attendanceState.institutionId=window.GGShell.selectContext(adInstitutionInput);
       const previousCampus = attendanceState.campusId;
       populateSelect(adCampusInput, attendanceState.campuses, previousCampus, 'All Campuses');
-      if (previousCampus && !attendanceState.campuses.some((x) => x.id === previousCampus)) {
-        attendanceState.campusId = '';
-      }
+      attendanceState.campusId=window.GGShell.selectContext(adCampusInput);
       return { ok: true };
     }
 

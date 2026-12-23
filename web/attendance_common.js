@@ -53,6 +53,7 @@
       options.push(`<option value="${escapeHtml(toValue(item))}">${escapeHtml(toLabel(item))}</option>`);
     });
     node.innerHTML = options.join('');
+    if (/^(at|ar|arpt|ac|ap)(Institution|Campus)$/.test(node.id)) window.GGShell.selectContext(node);
   }
 
   async function loadLookups(input) {

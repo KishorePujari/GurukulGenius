@@ -1819,6 +1819,11 @@ export async function upsertStaffLeaveBalance(input: {
   return { ok: true };
 }
 
+async function requestCampuses(institution:string,a:TenantAccessProfile):Promise<string[]> {
+  const allowed=await staffCampuses(institution,a.allowedCampusIds,a.roleCode==='CAMPUS_ADMIN'?a.profileId:undefined);
+  return allowed.map((x:{id:string})=>x.id);
+}
+
 export async function listStaffWorkflowRequests(input: {
   token: string;
   institutionId?: string;
@@ -1833,10 +1838,8 @@ export async function listStaffWorkflowRequests(input: {
   const scoped = scopeForInstitution(resolved.access, input.institutionId);
   if (!scoped.ok) return scoped;
 
-  const a=resolved.access;
-  const allowed=await staffCampuses(scoped.institutionId,a.allowedCampusIds,a.roleCode==='CAMPUS_ADMIN'?a.profileId:undefined);
-  const params: unknown[] = [scoped.institutionId,allowed.map((x:{id:string})=>x.id)];
-  let where = '';
+  const params: unknown[] = [scoped.institutionId,await requestCampuses(scoped.institutionId,resolved.access)];
+  let where = ' AND s.primary_campus_id=ANY($2::uuid[])';
   const staffId = cleanText(input.staffId);
   if (staffId) {
     params.push(staffId);
@@ -1904,6 +1907,7 @@ export async function reviewStaffWorkflowRequest(input: {
   const decision = cleanText(input.decision).toUpperCase() === 'REJECT' ? 'REJECT' : 'APPROVE';
   const requestId = cleanText(input.requestId);
   if (!requestId) return { ok: false, error: 'requestId is required' };
+  const campuses=await requestCampuses(scoped.institutionId,resolved.access);
 
   if (requestType === 'QUALIFICATION') {
     const reqRes = await db.query(
@@ -1913,8 +1917,9 @@ export async function reviewStaffWorkflowRequest(input: {
        JOIN staff s ON s.id = req.staff_id
        WHERE req.id = $1::uuid
          AND s.institution_id = $2::uuid
+         AND s.primary_campus_id=ANY($3::uuid[])
        LIMIT 1`,
-      [requestId, scoped.institutionId]
+      [requestId, scoped.institutionId, campuses]
     );
     const row = (reqRes.rows[0] as Record<string, unknown> | undefined) || null;
     if (!row) return { ok: false, error: 'Workflow request not found' };
@@ -2055,8 +2060,9 @@ export async function reviewStaffWorkflowRequest(input: {
      JOIN staff s ON s.id = req.staff_id
      WHERE req.id = $1::uuid
        AND s.institution_id = $2::uuid
+       AND s.primary_campus_id=ANY($3::uuid[])
      LIMIT 1`,
-    [requestId, scoped.institutionId]
+    [requestId, scoped.institutionId, campuses]
   );
   const row = (reqRes.rows[0] as Record<string, unknown> | undefined) || null;
   if (!row) return { ok: false, error: 'Workflow request not found' };
@@ -2275,7 +2281,7 @@ export async function listStaffLeaveRequests(input: {
   if (!canView(resolved.access)) return { ok: false, error: 'Not allowed to view leave requests' };
   const scoped = scopeForInstitution(resolved.access, input.institutionId);
   if (!scoped.ok) return scoped;
-  const params: unknown[] = [scoped.institutionId];
+  const params: unknown[] = [scoped.institutionId,await requestCampuses(scoped.institutionId,resolved.access)];
   let where = '';
   const status = cleanText(input.status).toUpperCase();
   if (status) {

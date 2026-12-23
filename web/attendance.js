@@ -264,6 +264,8 @@
     }
 
     fillSelect(el.campus, lookups.campuses, (x) => x.id, (x) => x.name, true, 'All Campuses');
+    window.GGShell.selectContext(el.institution);
+    window.GGShell.selectContext(el.campus);
     fillSelect(el.course, lookups.courses, (x) => x.id, (x) => x.name, true, 'All Courses');
     fillSelect(el.academicYear, lookups.academicYears, (x) => x.id, (x) => x.name, true, 'All Academic Years');
     const currentYear = (lookups.academicYears || []).find((x) => x.isCurrent);

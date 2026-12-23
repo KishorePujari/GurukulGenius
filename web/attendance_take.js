@@ -415,7 +415,7 @@
       return true;
     });
     C.fillSelect(el.section, rows, (x) => x.id, (x) => x.name, true, 'Select Section');
-    if (rows.length === 1) el.section.value = String(rows[0].id || '');
+    window.GGShell.selectContext(el.section,{hideSingle:false});
   }
 
   function monthBounds(dateIso) {
@@ -556,6 +556,7 @@
     if (targetInstitutionId) el.institution.value = targetInstitutionId;
     C.fillSelect(el.campus, state.lookups.campuses, (x) => x.id, (x) => x.name, true, 'All Campuses');
     C.fillSelect(el.course, state.lookups.courses, (x) => x.id, (x) => x.name, true, 'All Courses');
+    window.GGShell.selectContext(el.course,{hideSingle:false});
     C.fillSelect(el.academicYear, state.lookups.academicYears, (x) => x.id, (x) => x.name, true, 'All Academic Years');
 
     const currentYear = (state.lookups.academicYears || []).find((x) => x.isCurrent);

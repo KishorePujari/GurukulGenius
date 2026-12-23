@@ -161,6 +161,8 @@
     fillSelect(el.subject, state.subjects, 'id', 'name', true);
     refreshSections();
     applyInitialSelections();
+    window.GGShell.selectContext(el.institution);
+    window.GGShell.selectContext(el.campus);
     refreshSections();
     return true;
   }

@@ -1,4 +1,6 @@
 import { Router } from 'express';
+import {navigationInput,updateNavigation} from '../services/navigation.js';
+import {pins} from '../repositories/navigation.js';
 import {runtime} from '../services/compatibility.js';
 import {client as mobileClient,checkRelease} from '../services/mobile-releases.js';
 import { z } from 'zod';
@@ -150,6 +152,19 @@ authRouter.post('/profile/select', async (req, res) => {
   return res.json(out);
 });
 
+authRouter.post('/me/navigation',async(req,res)=>{
+  const token=req.get('authorization')?.match(/^Bearer (.+)$/i)?.[1];
+  if(!token)return res.sendStatus(401);
+  const parsed=navigationInput.safeParse(req.body);
+  if(!parsed.success)return sendZodValidationError(res,parsed.error,'body');
+  try {
+    if(!await updateNavigation(token,parsed.data))return res.sendStatus(403);
+    return res.json({ok:true});
+  } catch {
+    return res.status(503).json({ok:false,error:'Unable to save shortcuts.'});
+  }
+});
+
 authRouter.get('/me/bootstrap',async(req,res)=>{
   res.set('Cache-Control','no-store');
   const token=req.get('authorization')?.match(/^Bearer (.+)$/i)?.[1];
@@ -167,7 +182,11 @@ authRouter.get('/me/bootstrap',async(req,res)=>{
         update=await checkRelease(device.data,tenantId,profileId);
         if(update?.required)return res.status(426).json({ok:false,code:'UPDATE_REQUIRED',update});
       }
-      return res.json({...out,update,compatibility:await runtime(tenantId,profileId).catch(()=>null)});
+      const [compatibility,shortcuts]=await Promise.all([
+        runtime(tenantId,profileId).catch(()=>null),
+        pins({...out.activeProfile,accountId:out.accountId}).catch(()=>null)
+      ]);
+      return res.json({...out,update,compatibility,navigation:shortcuts && {pins:shortcuts}});
     }
     return res.status(out.ok?200:401).json(out);
   } catch {

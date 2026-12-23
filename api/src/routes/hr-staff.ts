@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router, type RequestHandler } from 'express';
 import { z } from 'zod';
 import { sendBadRequest, sendZodValidationError } from '../utils/http-errors.js';
 import { requireModuleAccess } from './_authz.js';
@@ -580,7 +580,15 @@ hr_staffRouter.post('/staff/workflow/leave/upsert', async (req, res) => {
   return res.json(out);
 });
 
-hr_staffRouter.get('/staff/workflow/requests', async (req, res) => {
+function guardedRequest(handler:RequestHandler):RequestHandler {
+  return (req,res,next)=>Promise.resolve(handler(req,res,next)).catch(error=>{
+    console.error('staff_request_failed',{route:req.route.path,code:error?.code});
+    if(res.headersSent)return next(error);
+    res.status(503).json({ok:false,error:'Staff requests are temporarily unavailable. Please retry.'});
+  });
+}
+
+hr_staffRouter.get('/staff/workflow/requests', guardedRequest(async (req, res) => {
   const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
   if (!token) return sendBadRequest(res, 'Token is required', 'token');
   const parsed = workflowRequestsQuerySchema.safeParse(req.query);
@@ -599,9 +607,9 @@ hr_staffRouter.get('/staff/workflow/requests', async (req, res) => {
   });
   if (!out.ok) return res.status(statusFromError(out.error)).json(out);
   return res.json(out);
-});
+}));
 
-hr_staffRouter.post('/staff/workflow/request/review', async (req, res) => {
+hr_staffRouter.post('/staff/workflow/request/review', guardedRequest(async (req, res) => {
   const parsed = workflowRequestReviewSchema.safeParse(req.body);
   if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
   const capability = await enforceCapability({
@@ -613,7 +621,7 @@ hr_staffRouter.post('/staff/workflow/request/review', async (req, res) => {
   const out = await reviewStaffWorkflowRequest(parsed.data);
   if (!out.ok) return res.status(statusFromError(out.error)).json(out);
   return res.json(out);
-});
+}));
 
 hr_staffRouter.get('/leave/policies', async (req, res) => {
   const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
@@ -648,7 +656,7 @@ hr_staffRouter.post('/leave/policies/upsert', async (req, res) => {
   return res.json(out);
 });
 
-hr_staffRouter.get('/leave/requests', async (req, res) => {
+hr_staffRouter.get('/leave/requests', guardedRequest(async (req, res) => {
   const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
   if (!token) return sendBadRequest(res, 'Token is required', 'token');
   const parsed = leaveRequestsQuerySchema.safeParse(req.query);
@@ -667,7 +675,7 @@ hr_staffRouter.get('/leave/requests', async (req, res) => {
   });
   if (!out.ok) return res.status(statusFromError(out.error)).json(out);
   return res.json(out);
-});
+}));
 
 hr_staffRouter.post('/leave/requests/apply', async (req, res) => {
   const parsed = leaveRequestApplySchema.safeParse(req.body);
