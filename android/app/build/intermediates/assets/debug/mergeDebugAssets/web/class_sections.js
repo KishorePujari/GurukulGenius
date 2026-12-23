@@ -18,6 +18,7 @@
           '<input id="classSearchInput" placeholder="Search course/section" />' +
           '<select id="classPageSizeInput"><option value="10" selected>10</option><option value="20">20</option><option value="50">50</option></select>' +
           '<button id="loadClassSectionsBtn" type="button" class="pill">Load</button>' +
+          '<button id="setupOpen" type="button" class="pill hidden">Set up year</button>' +
           '<button id="classSectionsPrevBtn" type="button" class="pill">Prev</button>' +
           '<button id="classSectionsNextBtn" type="button" class="pill">Next</button>',
         pageMetaId: 'classSectionsPageMeta',
@@ -32,6 +33,7 @@
       '<article id="classSectionsCardWrap" class="dash-card hidden">' +
         '<div id="classSectionsCardList" class="responsive-card-grid"></div>' +
       '</article>' +
+      window.GGYearSetup.modal() +
       window.GGShell.templates.adminModal({
         id: 'sectionEditorModal',
         titleId: 'sectionEditorTitle',
@@ -253,7 +255,9 @@
     if (!institutionSelect.value && institutions.length) institutionSelect.value = String(institutions[0].institutionId || '');
   }
 
+  const refreshSetup=window.GGYearSetup.bind(selectedInstitutionId,setStatus);
   async function loadCampuses() {
+    refreshSetup();
     const tk = token();
     if (!tk) return;
     const institutionId = selectedInstitutionId();
@@ -807,6 +811,7 @@
   }
 
   async function init() {
+    await window.GGShell.boot();
     pageSize = Number(pageSizeSelect.value || 10);
     await refreshAllLookups();
     await loadRows();

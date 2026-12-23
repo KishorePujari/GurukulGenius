@@ -16,12 +16,14 @@
         filtersHtml:
           '<label class="masters-field"><span>Institution</span><select id="academicYearInstitutionSelect"></select></label>' +
           '<label class="masters-field"><span>Status</span><select id="academicYearStatusFilter"><option value="">All</option><option value="true">Active</option><option value="false">Inactive</option></select></label>' +
-          '<button id="academicYearLoadBtn" type="button" class="pill">Load</button>',
+          '<button id="academicYearLoadBtn" type="button" class="pill">Load</button>'+
+          '<button id="setupOpen" type="button" class="pill hidden">Set up year</button>',
         pageMetaId: 'academicYearsMeta',
         tableHeadHtml: '<tr><th>Year Code</th><th>Display Name</th><th>Start Date</th><th>End Date</th><th>Current</th><th>Active</th><th>Actions</th></tr>',
         tableBodyId: 'academicYearsBody',
         statusId: 'academicYearsStatus'
       }) +
+      window.GGYearSetup.modal() +
       window.GGShell.templates.adminModal({
         id: 'academicYearModal',
         titleId: 'academicYearModalTitle',
@@ -68,6 +70,8 @@
   let institutions = [];
   let canManage = false;
   let canForceCurrent = false;
+
+  const refreshSetup=window.GGYearSetup.bind(selectedInstitutionId,setStatus);
 
   function yearCodeForIndex(startYear) {
     return String(startYear) + '-' + String(startYear + 1);
@@ -193,6 +197,7 @@
   }
 
   async function loadAcademicYears() {
+    refreshSetup();
     const institutionId = selectedInstitutionId();
     if (!institutionId) {
       rows = [];
@@ -221,6 +226,7 @@
     }
 
     canManage = Boolean(out.canManage);
+
     window.GGShell.applyReadOnlyState(addBtn, !canManage, READ_ONLY_REASON);
     rows = Array.isArray(out.academicYears) ? out.academicYears : [];
     if (statusFilter.value === 'true') rows = rows.filter((x) => x.isActive);

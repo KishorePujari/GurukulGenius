@@ -229,7 +229,128 @@
       <p>${esc(sectionName(d))}</p><p>Issued ${new Date(x.date).toLocaleDateString('en-IN')}</p>
       <p>Reference: ${esc(x.id)}</p><br><br><p>Authorised signatory</p></section>`,'Print / Save PDF',()=>window.print());
   }
+  async function batchHistory(page=1){
+    const {batches,more}=await api('yearHistory',{page});
+    modal('Transition history',batches.map(b=>'<section class="history"><strong>'+esc(b.source)+' to '+
+      esc(b.target||'Graduation')+'</strong><p>'+b.total+' students / '+new Date(b.date).toLocaleString()+
+      '</p><small>'+esc(b.reason)+' / '+esc(b.id)+'</small></section>').join('')||'No completed transitions.');
+    for(const n of [page-1,page+1]){
+      if(!n||n>page&&!more)continue;
+      const button=document.createElement('button');
+      button.type='button';button.className='pill';button.textContent=n<page?'Previous':'Next';
+      button.onclick=()=>run(()=>batchHistory(n));$('regFields').append(button);
+    }
+  }
+  function transitionStart(){
+    modal('Academic year transition','<p>Move up to 200 students at a time within this campus. Set up the next year and its sections in Academics first. This does not change the school-wide current year.</p>'+
+      select('source','From class and section',data.sections.map(t=>({id:t.id,name:sectionName(t)})))+
+      select('year','Destination year',[]),'Load roster',v=>transitionRoster(v,1));
+    const f=form.elements;
+    f.source.onchange=()=>{
+      const source=data.sections.find(t=>t.id===f.source.value);
+      const years=new Map(data.sections.filter(t=>source.start&&t.start>source.start).map(t=>[t.year,t.term]));
+      f.year.innerHTML=opts([...years].map(([id,name])=>({id,name})))+'<option value="graduate">Graduation only</option>';
+    };
+    f.source.onchange();
+  }
+  async function transitionRoster(scope,page){
+    const {students,more}=await api('roster',{source:scope.source,page});
+    if(!students.length)throw Error('No active students in this section.');
+    const source=data.sections.find(t=>t.id===scope.source);
+    const grad=scope.year==='graduate';
+    const targets=data.sections.filter(t=>t.year===scope.year);
+    const kinds=[{id:'skip',name:'Leave unchanged'},...(!grad?choices(['Promoted','Detained']):[]),{id:'Alumni',name:'Graduate'}];
+    modal(sectionName(source)+' / '+students.length+' students',
+      '<p>Choose a group decision or edit individual rows. Existing invoices and credits stay on the student account.</p>'+
+      '<div class="line"><button class="pill" type="button" id="earlier">Prev</button> Page '+page+
+      ' <button class="pill" type="button" id="later">Next</button></div>'+
+      '<div class="fields">'+select('allKind','Group decision',kinds)+
+      '<label>Allocate to<select name="allSection"></select></label>'+
+      '<label>First roll (blank keeps existing)<input type="number" name="first" min="1" max="9999999"></label></div>'+
+      '<button class="pill" id="applyGroup" type="button">Apply to this page</button>'+
+      '<div id="yearRoster">'+students.map((st,i)=>'<section class="record"><div class="identity"><strong>'+esc(st.name)+
+        '</strong><small>'+esc(st.admission)+' / Roll '+esc(st.roll)+'</small></div>'+
+        select('k'+i,'Decision',kinds)+'<label>Section<select name="s'+i+'"></select></label>'+
+        input('r'+i,'Roll','maxlength="40" value="'+esc(st.roll)+'"')+'</section>').join('')+'</div>'+
+      reason+'<div id="yearClearance" hidden>'+clearance+'</div>',
+      'Preview changes',async v=>{
+        const decisions=students.flatMap((st,i)=>{
+          const kind=v['k'+i];
+          if(kind==='skip')return [];
+          return [{id:st.id,revision:st.revision,kind,...(kind==='Alumni'?{cleared:v.cleared==='on'}:
+            {section:v['s'+i],roll:v['r'+i]})}];
+        });
+        if(!decisions.length)throw Error('Choose at least one student to move or graduate.');
+        const onlyGraduates=decisions.every(d=>d.kind==='Alumni');
+        const out=await api('previewYear',{source:scope.source,year:onlyGraduates?null:scope.year,reason:v.reason,decisions});
+        const draft=document.createDocumentFragment(),restore=commit,label=$('regTitle').textContent;
+        draft.append(...$('regFields').childNodes);
+        modal('Review '+decisions.length+' changes','<p>'+esc(sectionName(source))+' / '+esc(onlyGraduates?'Graduation':targets[0].term)+
+          ' / '+(students.length-decisions.length)+' unchanged on this page.</p><p>'+esc(v.reason)+'</p>'+
+          '<button type="button" class="pill" id="yearBack">Edit allocation</button>'+
+          out.review.map(x=>'<section class="history"><strong>'+esc(x.name)+' / '+esc(x.admission)+'</strong><p>'+
+            esc(x.kind==='Alumni'?'Graduate':x.kind+' / '+x.destination)+'</p></section>').join('')+
+          '<label class="tick"><input name="approveTransition" type="checkbox" required> I approve these immediate changes.</label>',
+          'Confirm transition',async()=>{
+            const result=await api('commitYear',{batch:out.batch,confirmed:true});
+            dialog.close();number=1;await load();
+            status.textContent=result.completed+' students processed. Batch '+result.batch;
+          });
+        $('yearBack').onclick=()=>{
+          modal(label,'','Preview changes',restore);
+          $('regFields').append(draft);
+        };
+      });
+    const f=form.elements;
+    function setSection(kind,section,roll){
+      const placement=['Promoted','Detained'].includes(kind);
+      section.disabled=!placement;section.required=placement;
+      if(roll){roll.disabled=!placement;roll.required=placement;}
+      const eligible=targets.filter(t=>(t.courseId===source.courseId)===(kind==='Detained'));
+      section.innerHTML=placement?opts(sections(eligible)):'';
+      if(placement&&!eligible.length)section.add(new Option('No matching section',''));
+    }
+    function clearanceRequired(){
+      const needed=students.some((_,i)=>f['k'+i].value==='Alumni');
+      $('yearClearance').hidden=!needed;f.cleared.disabled=!needed;f.cleared.checked=false;
+    }
+    f.allKind.onchange=()=>{
+      setSection(f.allKind.value,f.allSection,f.first);
+      f.allSection.required=f.first.required=false;
+    };
+    f.allKind.onchange();
+    students.forEach((_,i)=>{
+      const kind=f['k'+i];
+      kind.onchange=()=>{setSection(kind.value,f['s'+i],f['r'+i]);clearanceRequired();};
+      setSection(kind.value,f['s'+i],f['r'+i]);
+    });
+    clearanceRequired();
+    $('applyGroup').onclick=()=>{
+      f.allSection.required=!f.allSection.disabled;
+      const valid=f.allSection.reportValidity()&&f.first.reportValidity();
+      f.allSection.required=false;
+      if(!valid)return;
+      students.forEach((st,i)=>{
+        f['k'+i].value=f.allKind.value;
+        setSection(f.allKind.value,f['s'+i],f['r'+i]);
+        f['s'+i].value=f.allSection.value;
+        f['r'+i].value=f.first.value?Number(f.first.value)+i:st.roll||'';
+      });
+      clearanceRequired();
+      f.allKind.value='skip';
+      f.allKind.onchange();
+    };
+    $('earlier').disabled=page===1;$('later').disabled=!more;
+    for(const [id,n] of [['earlier',page-1],['later',page+1]]){
+      $(id).onclick=()=>{
+        if(students.some((_,i)=>f['k'+i].value!=='skip'))return $('regError').textContent='Finish this page or reset the group to Leave unchanged first.';
+        run(()=>transitionRoster(scope,n));
+      };
+    }
+  }
   async function lifecycle(op,r) {
+    if(op==='transition')return transitionStart();
+    if(op==='batches')return batchHistory();
     const key={id:r.id,revision:r.revision};
     if (op==='history') {
       const {history}=await api('history',key);
@@ -237,6 +358,7 @@
         <strong>${esc(x.kind)}</strong> &middot; ${new Date(x.date).toLocaleDateString('en-IN')}
         <small>${esc(sectionName(x.details.snapshot||x.details))} ${x.details.next?' to '+esc(sectionName(x.details.next)):''}</small>
         <p>${esc(x.details.reason||x.details.plan||'')}</p>
+        ${x.details.batch?'<small>Roll '+esc(x.details.snapshot.roll)+' / '+esc(x.details.next?.roll||'Graduated')+' / Batch '+esc(x.details.batch)+'</small>':''}
         ${data.access.issue&&['Transfer','Study','Bonafide'].includes(x.kind)?btn('print'+i,'Open certificate'):''}</section>`).join('')||'No recorded events.');
       form.querySelectorAll('[data-op^=print]').forEach(b=>b.onclick=()=>certificate(history[Number(b.dataset.op.slice(5))]));
     } else if (op==='issue') {
@@ -285,6 +407,8 @@
     if (!campus.value) throw new Error('No accessible campus.');
     data=await api('list',{page:number,search:query,stage:$('regStage')?.value||undefined});
     const a=data.access;
+    if(life&&a.promote)tools.innerHTML=btn('batches','Transition history')+
+      (data.sections.length?btn('transition','Academic year transition',true):'');
     if (!life&&data.sections.length) tools.innerHTML=(a.manage?btn('capacity','Seat limits'):'')+
       (a.manage||a.parent?btn('enquire','New enquiry',true):'');
     $('regCount').textContent='Page '+number+' | '+data.items.length+' shown';

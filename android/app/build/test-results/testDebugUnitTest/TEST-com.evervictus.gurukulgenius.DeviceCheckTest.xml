@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="com.evervictus.gurukulgenius.DeviceCheckTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-12-23T05:36:27" hostname="kp020987-mac" time="0.013">
+<testsuite name="com.evervictus.gurukulgenius.DeviceCheckTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-12-23T10:54:57" hostname="kp020987-mac" time="0.012">
   <properties/>
-  <testcase name="settingsAreReevaluatedWithoutDuplicateNotificationWarnings" classname="com.evervictus.gurukulgenius.DeviceCheckTest" time="0.012"/>
-  <testcase name="noManufacturerWarningJustForOwningAPhone" classname="com.evervictus.gurukulgenius.DeviceCheckTest" time="0.001"/>
+  <testcase name="settingsAreReevaluatedWithoutDuplicateNotificationWarnings" classname="com.evervictus.gurukulgenius.DeviceCheckTest" time="0.011"/>
+  <testcase name="noManufacturerWarningJustForOwningAPhone" classname="com.evervictus.gurukulgenius.DeviceCheckTest" time="0.0"/>
   <testcase name="notificationRequestOnlyWhenAvailable" classname="com.evervictus.gurukulgenius.DeviceCheckTest" time="0.0"/>
   <system-out><![CDATA[]]></system-out>
   <system-err><![CDATA[]]></system-err>

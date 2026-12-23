@@ -30,7 +30,16 @@ class UploadPolicyTest {
     assertEquals("blocked",UploadPolicy.receipt(403,false))
   }
 
-  @Test fun waitsIncreaseAndRemainBounded() {
-    assertEquals(listOf(10L,20L,40L,80L,160L,300L,300L),(0..6).map(UploadPolicy::delaySeconds))
+  @Test fun processTimerStopsAfterShortBurst() {
+    assertEquals(listOf(10L,20L,40L,80L,null,null),(0..5).map(UploadPolicy::quickDelay))
+  }
+  @Test fun overnightRetriesStayBoundedAndStaggered() {
+    assertEquals(listOf(60L,180L,300L,900L,900L),(0..4).map { UploadPolicy.backgroundDelay(it,false,0) })
+    for (attempt in listOf(3,11,1000,Int.MAX_VALUE)) {
+      assertEquals(960L,UploadPolicy.backgroundDelay(attempt,false,100))
+      assertEquals(1800L,UploadPolicy.backgroundDelay(attempt,true,-1))
+      assertEquals(1860L,UploadPolicy.backgroundDelay(attempt,true,60))
+    }
+    assertEquals(120L,UploadPolicy.backgroundDelay(0,true,60))
   }
 }

@@ -51,7 +51,7 @@ class OfflineJob : JobService() {
 
     internal fun runWorker(app: Context, slot: Int): Boolean {
       val kind = kinds.getOrNull(slot) ?: return false
-      return tryUpload(app,kind,Run()).also { if (it) retryLater(app,kind) }
+      return tryUpload(app,kind,Run())
     }
 
     @Synchronized internal fun workerStored(app: Context, slot: Int) {
@@ -75,7 +75,8 @@ class OfflineJob : JobService() {
         val item = JSONObject(raw)
         if (item.has("status") || item.optString("root") != root) return@runCatching
         trace("$kind recovery: pending")
-        enqueue(app,kind,false)
+        // Replace legacy exponential backoff left behind by an older app version.
+        enqueue(app,kind,true)
         retryLater(app,kind)
       }.onFailure { trace("$kind recovery failed: " + it.javaClass.simpleName) }
     }
@@ -129,26 +130,30 @@ class OfflineJob : JobService() {
       if (timers.containsKey(kind)) return
       val raw = DeviceStore.prefs(app).getString(PREFIX + kind,null) ?: return
       if (JSONObject(raw).has("status")) return
-      val delay = UploadPolicy.delaySeconds(failures)
+      val delay = UploadPolicy.quickDelay(failures) ?: return
       trace("$kind retry armed: $delay seconds")
       timers[kind] = reconnects.schedule({
         synchronized(this) { timers.remove(kind) }
-        // A temporarily unavailable activeNetwork must not end the retry chain.
-        attempt(app,kind,failures + 1)
+        // The connected worker and network callback cover prolonged disconnection.
+        if (app.getSystemService(ConnectivityManager::class.java).activeNetwork != null)
+          attempt(app,kind,failures + 1)
       },delay,TimeUnit.SECONDS)
     }
 
     @Synchronized private fun cancelCompletedJob(context: Context, kind: String) {
       val current = DeviceStore.prefs(context).getString(PREFIX + kind,null) ?: return
-      if (JSONObject(current).has("status")) cancelJobs(context.getSystemService(JobScheduler::class.java),kind)
+      if (JSONObject(current).has("status")) {
+        cancelJobs(context.getSystemService(JobScheduler::class.java),kind)
+        SyncWorker.cancel(context,kinds.indexOf(kind))
+      }
     }
 
     private fun schedule(context: Context, kind: String, id: Int = number(kind), failures: Int = 0): Boolean {
       val job = JobInfo.Builder(id,ComponentName(context,OfflineJob::class.java))
         .setExtras(PersistableBundle().apply { putInt("failures",failures) })
-        .apply { if (failures > 0) setMinimumLatency(UploadPolicy.delaySeconds(failures)*1000L) }
+        .apply { if (failures > 0) setMinimumLatency(SyncWorker.retryDelay(context,failures-1)*1000L) }
         .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPersisted(true)
-        .setBackoffCriteria(30000L,JobInfo.BACKOFF_POLICY_EXPONENTIAL).build()
+        .setBackoffCriteria(30000L,JobInfo.BACKOFF_POLICY_LINEAR).build()
       return runCatching {
         context.getSystemService(JobScheduler::class.java).schedule(job) == JobScheduler.RESULT_SUCCESS
       }.getOrDefault(false).also { trace("$kind persisted job scheduled=$it") }
@@ -159,7 +164,6 @@ class OfflineJob : JobService() {
       return runCatching {
         val raw = DeviceStore.prefs(app).getString(PREFIX + kind,null) ?: return true
         if (JSONObject(raw).has("status")) return true
-        retryLater(app,kind)
         val next = jobs(kind).single { it != params.jobId }
         val failures = (params.extras.getInt("failures",0)+1).coerceAtMost(6)
         val scheduler = app.getSystemService(JobScheduler::class.java)

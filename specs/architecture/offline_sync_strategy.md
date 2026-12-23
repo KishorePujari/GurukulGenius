@@ -77,9 +77,13 @@ Android watches the default network while the app process is alive, including
 when the activity is minimized. Each newly validated network triggers a best-effort
 upload of pending slots. Repeated validation events are ignored. Native attempts
 serialize per slot and re-read the encrypted payload before submitting it.
-Android requests expedited, connected WorkManager work per slot. Only a slot
-number is passed to WorkManager. Quota exhaustion permits ordinary scheduling;
-transient failures request exponential backoff. Boot and in-place updates
+Android requests expedited, connected WorkManager work per slot. Only slot,
+retry stage and scheduling lane numbers enter WorkManager. Quota exhaustion
+permits ordinary scheduling. A transient failure persists an ordinary connected
+successor on alternating unique lanes before returning success. Retry targets
+are 1, 3, 5 and then 15 minutes, doubled when not charging at 20% or below.
+From the third delay, add up to 60 seconds of jitter. If scheduling fails,
+request WorkManager linear backoff. Boot and in-place updates
 recheck the encrypted slots. Legacy JobScheduler jobs are retired after
 WorkManager confirms enqueue, and remain a fallback on enqueue failure.
 An explicit visible save may start a dataSync foreground service with a
@@ -93,8 +97,9 @@ versions. Doze, quota and manufacturer limits can delay background work;
 no exemption, permanent service or exact alarm is required.
 Neither recovery nor background retries start this service directly.
 No scheduling path replaces the original revision or extends its expiry.
-While Android can run the app, an unconfirmed attempt also arms one retry per
-slot after 10, 20, 40, 80, 160 and then 300 seconds, capped at five minutes.
+While Android can run the app, a save or reconnect also arms a short burst per
+slot with delays of 10, 20, 40 and 80 seconds. Stop the timer when disconnected
+or after four attempts. Background workers do not restart the burst.
 This covers a gateway returning without another connectivity change. No
 continuous reachability probe is needed. Retries keep the original revision
 and expiry. A successful HTTP response must include JSON ok=true. An explicit

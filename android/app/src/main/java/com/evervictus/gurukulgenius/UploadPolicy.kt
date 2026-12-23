@@ -19,5 +19,18 @@ internal object UploadPolicy {
     else -> null
   }
 
-  fun delaySeconds(attempt: Int) = (10L shl attempt.coerceIn(0,5)).coerceAtMost(300L)
+  // Fast retries are process-local only. Never poll indefinitely alongside WorkManager.
+  fun quickDelay(attempt: Int): Long? = if (attempt in 0..3) 10L shl attempt else null
+
+  fun backgroundDelay(attempt: Int, lowBattery: Boolean, jitter: Int): Long {
+    val base = when (attempt) {
+      0 -> 60L
+      1 -> 180L
+      2 -> 300L
+      else -> 900L
+    }
+    // Spread recovery traffic across schools without delaying short outages.
+    return (if (lowBattery) base * 2 else base) +
+      if (attempt >= 2) jitter.coerceIn(0,60) else 0
+  }
 }

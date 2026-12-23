@@ -56,6 +56,39 @@ class OfflineRecoveryTest {
   @Test fun longOutage() = outage(false,120000L)
   @Test fun automaticRetryAfterServiceStops() = outage(false,12500L,true)
 
+  @Test fun workerPersistsConnectedSuccessorWithoutTimer() {
+    assertTrue(Build.FINGERPRINT.contains("generic") || Build.MODEL.contains("sdk"))
+    assertEquals("http://localhost:18371",BuildConfig.API_ROOT)
+    val app=InstrumentationRegistry.getInstrumentation().targetContext
+    val prefs=DeviceStore.prefs(app)
+    val manager=WorkManager.getInstance(app)
+    val key="offline:homework"
+    val id=UUID.randomUUID().toString()
+    val body=JSONObject().put("kind","homework").put("action","save").put("revision",id).put("token","fixture")
+    val raw=JSONObject().put("kind","homework").put("id",id).put("root",BuildConfig.API_ROOT)
+      .put("expires",System.currentTimeMillis()+600000L).put("body",body).toString()
+    assertFalse(prefs.contains(key))
+    try {
+      // Seed directly so no quick retry timer can rescue a failed worker handoff.
+      assertTrue(prefs.edit().putString(key,raw).commit())
+      assertTrue(SyncWorker.enqueue(app,1,true) {})
+      for (i in 1..100) {
+        val children=manager.getWorkInfosForUniqueWork("offline-1-retry-0").get().filterNot { it.state.isFinished }
+        if (children.isNotEmpty()) {
+          val child=children.single()
+          assertEquals(androidx.work.NetworkType.CONNECTED,child.constraints.requiredNetworkType)
+          assertTrue(child.nextScheduleTimeMillis > System.currentTimeMillis())
+          assertEquals(raw,prefs.getString(key,null))
+          return
+        }
+        Thread.sleep(250)
+      }
+      fail("Missing persisted worker retry")
+    } finally {
+      OfflineJob.command(app,JSONObject().put("op","cancel").put("kind","homework").put("id",id))
+    }
+  }
+
   private fun outage(recover: Boolean, duration: Long = 12500L, stop: Boolean = false) {
     // Do not touch real app slots or send a test token outside the emulator.
     assertTrue(Build.FINGERPRINT.contains("generic") || Build.MODEL.contains("sdk"))
@@ -82,10 +115,10 @@ class OfflineRecoveryTest {
         Thread.sleep(500)
         assertFalse(serviceRunning())
       }
-      val name="offline-1"
-      assertTrue(work.getWorkInfosForUniqueWork(name).get().any { !it.state.isFinished })
+      val names=listOf("offline-1","offline-1-retry-0","offline-1-retry-1")
+      assertTrue(names.any { name -> work.getWorkInfosForUniqueWork(name).get().any { !it.state.isFinished } })
       if (recover) {
-        work.cancelUniqueWork(name).result.get()
+        names.forEach { work.cancelUniqueWork(it).result.get() }
         OfflineJob.recover(app)
       }
       ServerSocket().use { server ->
