@@ -6,8 +6,9 @@ export async function audiencePolicy(institution:string,code:string,profiles:str
   const rule=(await c.query(`SELECT to_jsonb(n) AS catalog,
     ARRAY(SELECT to_jsonb(d) FROM notification_role_policy_defaults d WHERE d.notification_code=$2 AND d.is_active) AS defaults,
     ARRAY(SELECT to_jsonb(i) FROM institution_notification_policies i WHERE i.institution_id=$1 AND i.notification_code=$2 AND i.is_active) AS policies
-    FROM notification_catalog n WHERE n.notification_code=$2 AND n.is_active`,[institution,code])).rows[0];
+    FROM notification_catalog n WHERE n.notification_code=$2`,[institution,code])).rows[0];
   if(!rule)return null;
+  if(!rule.catalog.is_active)return {rule,flags:[],rows:[]};
   const features=[rule.catalog.feature_code,...rule.catalog.audience_features];
   const flags=(await c.query(`SELECT feature_code,is_enabled,scope_type,scope_ref_id FROM feature_flags
     WHERE feature_code=ANY($2::text[]) AND ((scope_type='PRODUCT' AND scope_ref_id IS NULL)
@@ -25,12 +26,13 @@ export async function audiencePolicy(institution:string,code:string,profiles:str
         LEFT JOIN LATERAL (SELECT bool_and(o.effect='ALLOW') AS allowed FROM auth_account_permission_overrides o
           WHERE o.permission_id=perm.id AND o.account_id=p.account_id AND (o.institution_id=$1 OR o.institution_id IS NULL)
           AND (o.valid_from IS NULL OR o.valid_from<=now()) AND (o.valid_until IS NULL OR o.valid_until>=now())) ov ON true
-        WHERE perm.permission_code=ANY($5::text[]) AND perm.is_active AND coalesce(ov.allowed,(
-          SELECT coalesce(bool_and(ip.is_allowed),bool_or(rp.is_active),false)
+        WHERE perm.permission_code=ANY($5::text[]) AND perm.is_active AND (
+          SELECT coalesce(bool_and(ip.is_allowed),true) AND
+            coalesce(ov.allowed,bool_or(ip.is_allowed),bool_or(rp.is_active),false)
           FROM auth_profile_roles m JOIN roles rr ON rr.id=m.role_id AND rr.is_active
           LEFT JOIN rbac_role_permissions rp ON rp.role_id=rr.id AND rp.permission_id=perm.id AND rp.is_active
           LEFT JOIN rbac_institution_role_permissions ip ON ip.institution_id=$1 AND ip.role_id=rr.id AND ip.permission_id=perm.id AND ip.is_active
-          WHERE m.profile_id=p.id AND m.is_active))))
+          WHERE m.profile_id=p.id AND m.is_active)))
     GROUP BY p.id,u.is_enabled`,[institution,code,profiles,campus,rule.catalog.audience_permissions])).rows as
     {id:string;campus:string|null;preference:boolean|null;role:string}[];
   return {rule,flags,rows};

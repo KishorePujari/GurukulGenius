@@ -221,10 +221,16 @@ Check the active recipient, event audience, feature access, preferences, queue, 
 device registration and OS permissions separately. An inbox item is not proof of push delivery.
 Never put sensitive student or staff identifiers in push payloads or logs.
 
-[Phase 77 eligibility](specs/modules/notifications/eligibility.md) describes the intended
-policy. [Migration 184](api/sql/migrations/184_notification_eligibility.sql) adds catalog
-rules; the migration alone does not enforce them in every producer or settings screen.
-Verify the service and UI integration before relying on mandatory delivery.
+[Notification eligibility](specs/modules/notifications/eligibility.md) uses the catalog
+rules in [migration 184](api/sql/migrations/184_notification_eligibility.sql). Personal
+settings separate required notices from optional choices. Delivery still depends on
+event-specific recipients, active modules, channel availability and device permissions.
+
+[Role dashboards](specs/modules/dashboards/role_layouts.md) and [Today's Work](specs/modules/dashboards/daily_work.md)
+share the active profile. Check teacher timetable cover, parent ward switches and
+campus-scoped approvals with `node --import tsx scripts/check-year-setup.ts` from
+`api/` on a development database. Run `npm run test:ui` for browser checks. Verify
+keyboard, screen reader, push and background behaviour separately on target devices.
 
 ## Mobile
 

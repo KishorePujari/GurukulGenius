@@ -48,7 +48,9 @@ async function alert(c:Client,s:Scope,a:Actor,r:Room){
     if(!ids.length)continue;
     const rule=await policy(c,s,code,role);
     if(!rule)continue;
-    const audience=(await repo.recipients(c,s,ids,r.group)).filter(x=>resolvePreference(rule.catalog,
+    const locked=!resolvePreference(rule.catalog,{roleCode:role,institutionId:s.institutionId},
+      rule.defaults,rule.policies,rule.flags,new Map()).isEditable;
+    const audience=(await repo.recipients(c,s,ids,r.group,locked)).filter(x=>resolvePreference(rule.catalog,
       {roleCode:role,institutionId:s.institutionId},rule.defaults,rule.policies,rule.flags,
       x.preference==null?new Map():new Map([[code,x.preference]])).enabled).map(x=>x.id);
     if(audience.length)await enqueue(c,s,audience,'New school message','Open Family conversations to read it.',
@@ -58,7 +60,11 @@ async function alert(c:Client,s:Scope,a:Actor,r:Room){
 export async function converse(c:Client,s:Scope,a:Actor,action:z.infer<typeof actions>,body:unknown){
   access(a,s.institutionId);
   if(!env.STUDENT_PII_SECRET)throw new SetupConflict('Private messaging is not configured.');
+  const rule=['rooms','preferences'].includes(action)?await policy(c,s,code,a.roleCode):null;
+  const alertsEditable=!!rule && resolvePreference(rule.catalog,{roleCode:a.roleCode,institutionId:s.institutionId},
+    rule.defaults,rule.policies,rule.flags,new Map()).isEditable;
   if(action==='preferences'){
+    if(!alertsEditable)deny();
     const {direct,groups}=z.object({direct:z.boolean(),groups:z.boolean()}).parse(body);
     await repo.preferences(c,s,a,direct,groups);
     await repo.audit(c,s,a,action);
@@ -67,7 +73,7 @@ export async function converse(c:Client,s:Scope,a:Actor,action:z.infer<typeof ac
   const rooms=directory(a,await repo.pairs(c,s,a));
   if(action==='rooms'){
     const {prefs,states}=await repo.settings(c,s,a,[...rooms.keys()]);
-    return {prefs,rooms:states.map(({room,unread})=>{
+    return {prefs,alertsEditable,rooms:states.map(({room,unread})=>{
       const {label,group}=rooms.get(room)!;
       return {room,label,group,unread};
     })};

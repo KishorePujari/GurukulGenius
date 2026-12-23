@@ -80,5 +80,5 @@ export async function notify(c:Client,s:Scope,ids:string[],message:string){
     AND NOT EXISTS(SELECT FROM notification_role_policy_defaults WHERE notification_code='STORE_UPDATE'
       AND role_code IN ('*','PARENT') AND is_active AND (policy_mode='MANDATORY_OFF' OR default_enabled_override=false))
     AND NOT EXISTS(SELECT FROM user_notification_preferences WHERE account_id=a.id AND profile_id=p.id
-      AND notification_code='STORE_UPDATE' AND NOT is_enabled)`,[s.institutionId,s.campusId,ids,message]);
+      AND notification_code='STORE_UPDATE' AND NOT is_enabled AND NOT notification_required('STORE_UPDATE','PARENT',$1))`,[s.institutionId,s.campusId,ids,message]);
 }

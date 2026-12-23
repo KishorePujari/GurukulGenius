@@ -1,4 +1,5 @@
 import {campuses as staffCampuses} from '../repositories/people-import.js';
+import {approvalCounts} from '../repositories/daily-work.js';
 import {changeLeave} from '../repositories/employee-leave.js';
 import { hrFeatures } from './feature-policy.js';
 import { randomUUID } from 'node:crypto';
@@ -3075,43 +3076,18 @@ export async function listMyActionTasks(input: {
     institutionId: scoped.institutionId
   });
 
-  if (canManage(resolved.access)) {
-    const [qPending, ePending, leavePending] = await Promise.all([
-      db.query(
-        `SELECT COUNT(*)::int AS total
-         FROM staff_qualification_change_requests req
-         JOIN staff s ON s.id = req.staff_id
-         WHERE s.institution_id = $1::uuid
-           AND req.status = 'PENDING'`,
-        [scoped.institutionId]
-      ),
-      db.query(
-        `SELECT COUNT(*)::int AS total
-         FROM staff_experience_change_requests req
-         JOIN staff s ON s.id = req.staff_id
-         WHERE s.institution_id = $1::uuid
-           AND req.status = 'PENDING'`,
-        [scoped.institutionId]
-      ),
-      db.query(
-        `SELECT COUNT(*)::int AS total
-         FROM staff_leave_requests
-         WHERE institution_id = $1::uuid
-           AND status = 'PENDING'`,
-        [scoped.institutionId]
-      )
-    ]);
-    const qCount = Number(((qPending.rows[0] as { total?: number } | undefined) || {}).total || 0);
-    const eCount = Number(((ePending.rows[0] as { total?: number } | undefined) || {}).total || 0);
-    const lCount = Number(((leavePending.rows[0] as { total?: number } | undefined) || {}).total || 0);
+  if (['PARENT','STUDENT','VENDOR','ALUMNI_USER'].includes(resolved.access.roleCode)) return {ok:true,rows};
+  if (canManage(resolved.access) && !resolved.access.disabledFeatures.has('WORKFLOW_APPROVALS')) {
+    const {qCount,eCount,lCount}=await approvalCounts(db,scoped.institutionId,resolved.access.allowedCampusIds,
+      !resolved.access.disabledFeatures.has('LEAVE_POLICY_MANAGEMENT'));
     if (qCount > 0) rows.push(buildTaskRow({ taskType: 'QUALIFICATION_APPROVALS', count: qCount, label: `${qCount} qualification approval(s) pending`, now, state: taskStateMap.get('QUALIFICATION_APPROVALS') }));
     if (eCount > 0) rows.push(buildTaskRow({ taskType: 'EXPERIENCE_APPROVALS', count: eCount, label: `${eCount} experience approval(s) pending`, now, state: taskStateMap.get('EXPERIENCE_APPROVALS') }));
     if (lCount > 0) rows.push(buildTaskRow({ taskType: 'LEAVE_APPROVALS', count: lCount, label: `${lCount} leave request(s) pending`, now, state: taskStateMap.get('LEAVE_APPROVALS') }));
-    return { ok: true, rows };
   }
+  if(resolved.access.disabledFeatures.has('STAFF_MANAGEMENT'))return {ok:true,rows};
 
   const ownStaffId = await resolveOwnStaffId({ access: resolved.access, institutionId: scoped.institutionId });
-  if (!ownStaffId) return { ok: true, rows: [] };
+  if (!ownStaffId) return { ok: true, rows };
   const [pendingQ, pendingE, pendingL] = await Promise.all([
     db.query(
       `SELECT COUNT(*)::int AS total

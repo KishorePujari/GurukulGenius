@@ -1,4 +1,5 @@
 import { db } from '../db.js';
+import {notificationDecisions} from './notifications-service.js';
 import { getAuthContext } from './auth-service.js';
 import { hasAnyPermission, resolveTenantAccessFromToken } from './tenant-access-service.js';
 import { sendViaProvider } from './notification-providers-service.js';
@@ -435,7 +436,16 @@ async function dispatchNotificationById(notificationId: string): Promise<{ ok: b
     notificationCode: cleanText(row.notification_code)
   });
 
-  const sortedChannels = (channels.length ? channels : DEFAULT_CHANNELS)
+  const decisions=await notificationDecisions(row.institution_id,row.notification_code,[recipient.profileId],recipient.campusId);
+  const choice=decisions?.get(recipient.profileId);
+  // Legacy transactional events have no catalog entry. Only catalog events use these preferences.
+  const required=choice?.enabled && !choice.isEditable;
+  if(required){
+    prefs.delete('IN_APP');
+    prefs.delete('PUSH');
+  }
+  const requested=channels.length ? channels : DEFAULT_CHANNELS;
+  const sortedChannels = (decisions && !choice?.enabled ? [] : requested)
     .filter(channel=>channel!=='WHATSAPP')
     .map((channel, idx) => ({
       channel,
@@ -1086,6 +1096,14 @@ export async function upsertRecipientPreferences(input: {
 
   const prefs = Array.isArray(input.preferences) ? input.preferences : [];
   if (!prefs.length) return { ok: false, error: 'preferences are required' };
+
+  const target=await db.query('SELECT id FROM auth_profiles WHERE institution_id=$1 AND id=$2 AND is_active',
+    [actor.institutionId,input.profileId]);
+  if(!target.rowCount)return {ok:false,error:'Unavailable profile'};
+  for(const code of new Set(prefs.map(p=>cleanText(p.notificationCode).toUpperCase()).filter(c=>c && c!=='*'))){
+    const choices=await notificationDecisions(actor.institutionId,code,[input.profileId],null);
+    if(!choices?.get(input.profileId)?.isEditable)return {ok:false,error:'This preference is not editable'};
+  }
 
   let updated = 0;
   for (const pref of prefs) {

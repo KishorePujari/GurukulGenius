@@ -1024,9 +1024,12 @@
   function mobileTabsForRole(roleCode) {
     const role=normalizeRoleCode(roleCode);
     const allowed=new Set(navigationFor(role).destinations.map(x=>x.key));
-    const aliases={tasks:'workflow_approvals',notifications:'notifications_communication'};
-    return (MOBILE_PROFILE_TABS[role]||MOBILE_PROFILE_TABS.DEFAULT)
-      .filter(key=>key==='more'||key==='guru'||allowed.has(aliases[key]||key));
+    const primary=(MOBILE_PROFILE_TABS[role]||MOBILE_PROFILE_TABS.DEFAULT)[1];
+    const tabs=allowed.has('dashboard')?['dashboard','tasks']:[];
+    if(primary!=='tasks'&&allowed.has(primary))tabs.push(primary);
+    if(allowed.has('notifications_communication'))tabs.push('notifications');
+    if(tabs.length<4)tabs.push('guru');
+    return [...tabs,'more'];
   }
 
   function mobileTabMeta(tabKey) {
@@ -1034,8 +1037,8 @@
     if (key === 'tasks') {
       return {
         key,
-        label: 'Tasks',
-        route: './workflow_approvals.html',
+        label: 'Today',
+        route: './dashboard.html#tasks',
         icon: '<path d="M4 4h16v4H4zm0 6h16v10H4zm3 2v2h4v-2zm0 4v2h7v-2z"/>'
       };
     }
@@ -1112,6 +1115,14 @@
   }
 
   function selectTopTab(mode) {
+    if(mode==='tasks'||mode==='dashboard'){
+      for(const btn of document.querySelectorAll('#mobileBottomNav [data-mobile-route^="./dashboard.html"]')){
+        const active=btn.dataset.mobileRoute.endsWith('#tasks')===(mode==='tasks');
+        btn.classList.toggle('active',active);
+        if(active)btn.setAttribute('aria-current','page');
+        else btn.removeAttribute('aria-current');
+      }
+    }
     const bar=document.querySelector('.dashboard-top-tabs-shell .dashboard-tabbar');
     if (!bar) return;
     for (const tab of bar.querySelectorAll('.dashboard-tab-btn')) {
@@ -1162,7 +1173,7 @@
       const meta = mobileTabMeta(tabKey);
       const isMore = meta.key === 'more';
       const isGuru = meta.key === 'guru';
-      const isActive = !isMore && (meta.key === activeKey || meta.route === window.location.pathname.split('/').pop());
+      const isActive = !isMore && meta.key === (activeKey==='dashboard'&&location.hash==='#tasks'?'tasks':activeKey);
       const cls = ['mobile-bottom-btn'];
       if (isActive) cls.push('active');
       const attr = isMore
@@ -1171,7 +1182,7 @@
           ? ' data-mobile-action="guru"'
           : ` data-mobile-route="${escapeAttr(meta.route)}"`;
       const labelAttr = escapeAttr(meta.label);
-      return `<button type="button" class="${cls.join(' ')}" title="${labelAttr}" aria-label="${labelAttr}"${attr}>${iconSvg(meta.icon)}<span>${meta.label}</span></button>`;
+      return `<button type="button" class="${cls.join(' ')}" title="${labelAttr}" aria-label="${labelAttr}"${isActive?' aria-current="page"':''}${attr}>${iconSvg(meta.icon)}<span>${labelAttr}</span></button>`;
     }).join('');
     return `<div id="mobileBottomNav" class="mobile-bottom-nav-shell"><nav class="mobile-bottom-nav" aria-label="Mobile quick navigation">${html}</nav></div>`;
   }
@@ -1403,8 +1414,8 @@
     personalPreferencesCard() {
       return `
         <article class="dash-card">
-          <div class="dash-card-head"><h3>My Notification Preferences</h3><div><button id="personalPrefsRefreshBtn" type="button" class="pill">Refresh</button><button id="personalPrefsSaveBtn" type="button" class="pill">Save</button></div></div>
-          <p id="personalStatus" class="msg"></p>
+          <div class="dash-card-head"><h3>Notifications</h3><div><button id="personalPrefsRefreshBtn" type="button" class="pill">Refresh</button><button id="personalPrefsSaveBtn" type="button" class="pill" disabled>Save</button></div></div>
+          <p id="personalStatus" role="status" class="msg"></p>
           <div id="personalPreferencesPane" class="notification-list"></div>
         </article>
       `;
@@ -3302,6 +3313,11 @@
     fileAttributes,setPhoto,
     selectTopTab,
     canOpen:key=>isItemAllowedByPermission({key}),
+    canUse:(permission,feature)=>{
+      const flag=state.activeFeatureFlags?.[normalizeFeatureCode(feature)];
+      return state.permissionsLoaded&&(!permission||getCurrentPermissionSet().has(normalizePermissionCode(permission)))&&
+        (flag==null||isFeatureEnabled(flag));
+    },
     canSync,
     runtimeEnabled,
     compatibilityRevision:()=>appliedRevision,

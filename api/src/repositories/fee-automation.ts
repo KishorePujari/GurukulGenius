@@ -61,7 +61,7 @@ export async function remind(c:Client,s:Campus,id:string,stage:string) {
     AND NOT EXISTS(SELECT FROM notification_role_policy_defaults WHERE notification_code='FEE_REMINDER'
       AND role_code IN ('*','PARENT') AND is_active AND (policy_mode='MANDATORY_OFF' OR default_enabled_override=false))
     AND NOT EXISTS(SELECT FROM user_notification_preferences WHERE account_id=a.id AND profile_id=ap.id
-      AND notification_code='FEE_REMINDER' AND NOT is_enabled)
+      AND notification_code='FEE_REMINDER' AND NOT is_enabled AND NOT notification_required('FEE_REMINDER','PARENT',$1))
   ), claimed AS (
     INSERT INTO fee_reminder_logs(institution_id,campus_id,invoice_id,profile_id,stage,notification_id)
     SELECT $1,$2,$3,id,$4,gen_random_uuid() FROM eligible ON CONFLICT DO NOTHING RETURNING *

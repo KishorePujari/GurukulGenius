@@ -147,6 +147,7 @@ window.GGFamily=async function(inbox){
     remember();room.replaceChildren();
     const out=await api('rooms');
     rooms=out.rooms;
+    get('#fcDirect').closest('details').hidden=!out.alertsEditable;
     get('#fcDirect').checked=out.prefs.direct;get('#fcGroups').checked=out.prefs.groups;
     room.add(new Option(rooms.length?'Choose a conversation':'No linked conversations on this campus',''));
     for(const x of rooms)room.add(new Option((x.unread?'Unread · ':'')+label(x),x.room));

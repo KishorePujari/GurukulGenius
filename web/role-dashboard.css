@@ -1,10 +1,10 @@
-#roleHome,#rhEditor{
+#roleHome,#rhEditor,#tasksTabPane{
   --rh-line:color-mix(in srgb,currentColor 18%,transparent);
   --rh-ink:#254f95;
   --rh-tint:#377af411;
   min-width:0;
 }
-[data-theme="dark"] :is(#roleHome,#rhEditor){--rh-ink:#b2d4ff;--rh-tint:#70aaff14}
+[data-theme="dark"] :is(#roleHome,#rhEditor,#tasksTabPane){--rh-ink:#b2d4ff;--rh-tint:#70aaff14}
 #roleHome{display:grid;gap:16px}
 #roleHome .rh-head{background-image:linear-gradient(110deg,var(--rh-tint),transparent 70%);padding:clamp(14px,2vw,26px)}
 #roleHome :is(h2,h3),#rhEditor h2{margin:0;line-height:1.25}

@@ -123,7 +123,7 @@ export async function notify(c:Client,s:Store,mode:string,student?:string,recipi
     AND NOT EXISTS(SELECT FROM notification_role_policy_defaults n WHERE notification_code=$3
       AND n.role_code IN ('*',r.role_code) AND n.is_active AND (policy_mode='MANDATORY_OFF' OR default_enabled_override=false))
     AND NOT EXISTS(SELECT FROM user_notification_preferences WHERE account_id=a.id AND profile_id=p.id
-      AND notification_code=$3 AND NOT is_enabled)`,
+      AND notification_code=$3 AND NOT is_enabled AND NOT notification_required($3,r.role_code,$1))`,
     [...keys(s),emergency?'CAMPUS_EMERGENCY':'GATE_UPDATE',emergency?'Campus emergency':'Gate activity',
       emergency?'Urgent campus incident. Open Campus Security for details.':'Gate status: '+mode+'. Open Campus Security.',
       emergency?'URGENT':'NORMAL',recipient,roles,student])).rowCount;

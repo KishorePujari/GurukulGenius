@@ -25,7 +25,7 @@ window.GGDashboard=function(root,attendance,loadAttendance){
     if(!response.ok||!out?.ok)throw Error(out?.error||'Unable to load the dashboard. Please retry.');
     return out;
   }
-  function metric(key){
+  function metric(key,prefix='metric'){
     const item=links.get(targets[key]);
     if(!item)return '';
     const data=model.data[key];
@@ -39,11 +39,22 @@ window.GGDashboard=function(root,attendance,loadAttendance){
     else if(key==='fees'||key==='library')detail=data.overdue+' overdue';
     else if(key==='homework')detail=data.next?'Next due '+new Date(data.next).toLocaleDateString(undefined,{month:'short',day:'numeric'}):'Next seven days';
     return `<a class="dash-card rh-metric" href="${esc(item.href)}"><span>${esc(names[key])}</span>
-      <strong id="metric-${key}">${esc(value??'–')}</strong><span>${esc(detail)}</span></a>`;
+      <strong id="${prefix}-${key}">${esc(value??'–')}</strong><span>${esc(detail)}</span></a>`;
   }
   function render(){
     const profile=shell.getActiveProfile();
     const actions=model.current.actions.map(link).join('');
+    const periods=(model.periods||[]).map(p=>{
+      const key=encodeURIComponent([p.day,p.sectionId,p.subjectId,p.period].join(':'));
+      const title=[p.start,'Period '+p.period,p.topic,p.substitute?'Cover':''].filter(Boolean).join(' / ');
+      const add=links.has('manage_homework')&&model.current.actions.includes('manage_homework')?
+        '<a class="pill" href="./manage_homework.html?new=1&amp;period='+key+'">Add homework</a>':'';
+      return '<div class="work-line"><strong>'+esc(title)+'</strong><span>'+esc(p.phase)+'</span>'+add+'</div>';
+    }).join('');
+    $('dailyActions').innerHTML=(actions?'<div class="rh-actions">'+actions+'</div>':'')+
+      (periods?'<h3>Today’s lessons</h3>'+periods:'')+
+      '<div class="rh-grid">'+model.current.widgets.filter(k=>['fees','homework','routes','library'].includes(k))
+        .map(k=>metric(k,'daily')).join('')+'</div>';
     const pinned=[...document.querySelectorAll('[data-nav-parent="group::Pinned"] a')].map(a=>
       '<a class="pill" href="'+esc(a.getAttribute('href'))+'">'+esc(a.textContent.trim())+'</a>').join('');
     const cards=model.current.widgets.map(key=>{
@@ -165,6 +176,7 @@ window.GGDashboard=function(root,attendance,loadAttendance){
     select();d.showModal();
   }
   async function load(){
+    $('dailyActions').replaceChildren();
     const v=++generation;
     dialog?.remove();attendance.classList.add('hidden');
     root.innerHTML='<p role="status">Loading dashboard...</p>';
@@ -180,6 +192,7 @@ window.GGDashboard=function(root,attendance,loadAttendance){
       $('rhRetry').onclick=()=>{campus=undefined;load();};
     }
   }
+  $('tasksLoadBtn').addEventListener('click',load);
   window.addEventListener('gg:ward-changed',()=>{campus=undefined;unread=undefined;load();});
   window.addEventListener('gg:inbox-count',e=>{
     if(e.detail.profileId!==shell.getActiveProfile()?.profileId)return;

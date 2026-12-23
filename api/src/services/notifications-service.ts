@@ -1,7 +1,8 @@
 import { communicationActions, featureEnabled } from './feature-policy.js';
 import {inboxSql} from '../repositories/frequent-reads.js';
 import { db } from '../db.js';
-import { getAuthContext } from './auth-service.js';
+import { audiencePolicy, saveOptional } from '../repositories/notification-eligibility.js';
+import { transaction } from '../repositories/onboarding.js';
 import { authenticatedAccess } from './tenant-access-service.js';
 import { sendViaProvider } from './notification-providers-service.js';
 import {detachDevice} from '../repositories/push-devices.js';
@@ -9,6 +10,10 @@ import {detachDevice} from '../repositories/push-devices.js';
 type PolicyMode = 'INHERIT' | 'MANDATORY_ON' | 'MANDATORY_OFF' | 'USER_CONTROLLED';
 
 type NotificationCatalogRow = {
+  audience_roles?: string[];
+  audience_permissions?: string[];
+  audience_features?: string[];
+  employee_required?: boolean;
   notification_code: string;
   notification_name: string;
   description: string | null;
@@ -50,6 +55,9 @@ type ResolvedPreference = {
 };
 
 type ActiveContext = {
+  permissions?: string[];
+  disabledFeatures?: Set<string>;
+  campusId?: string | null;
   accountId: string;
   profileId: string;
   institutionId: string;
@@ -107,13 +115,16 @@ function roleDisplayName(roleCode: string): string {
 async function resolveActiveContext(
   token: string
 ): Promise<{ ok: true; context: ActiveContext; activeProfile: ActiveProfileView } | { ok: false; error: string }> {
-  const out = await getAuthContext({ token });
+  const out = await authenticatedAccess({ token });
   if (!out.ok) return out;
   if (!out.activeProfile) return { ok: false, error: 'No active profile found' };
   return {
     ok: true,
     context: {
-      accountId: out.accountId,
+      accountId: out.access.accountId,
+      permissions: out.access.permissions,
+      disabledFeatures: out.access.disabledFeatures,
+      campusId: out.activeProfile.campusId,
       profileId: out.activeProfile.profileId,
       institutionId: out.activeProfile.tenantId,
       roleCode: normalizeRoleCode(out.activeProfile.roleCode)
@@ -178,7 +189,7 @@ async function fetchCatalogRows(): Promise<NotificationCatalogRow[]> {
        feature_code,
        default_enabled,
        default_user_editable,
-       sort_order
+       audience_roles, audience_permissions, audience_features, employee_required, sort_order
      FROM notification_catalog
      WHERE is_active = TRUE
      ORDER BY sort_order ASC, notification_name ASC`
@@ -209,12 +220,12 @@ async function fetchInstitutionPolicies(institutionId: string, roleCode: string)
   return result.rows as PolicyRow[];
 }
 
-async function fetchUserPreferences(profileId: string): Promise<Map<string, boolean>> {
+async function fetchUserPreferences(profileId: string, accountId:string): Promise<Map<string, boolean>> {
   const result = await db.query(
     `SELECT notification_code, is_enabled
      FROM user_notification_preferences
-     WHERE profile_id = $1`,
-    [profileId]
+     WHERE profile_id = $1 AND account_id=$2`,
+    [profileId, accountId]
   );
   return new Map((result.rows as PrefRow[]).map((row: PrefRow) => [row.notification_code, Boolean(row.is_enabled)]));
 }
@@ -228,6 +239,7 @@ async function fetchFeatureFlags(featureCodes: string[], institutionId: string):
        AND (
          (scope_type = 'PRODUCT' AND scope_ref_id IS NULL)
          OR (scope_type = 'INSTITUTION' AND scope_ref_id = $2::uuid)
+         OR (scope_type='CAMPUS' AND scope_ref_id IN (SELECT id FROM campuses WHERE institution_id=$2))
        )`,
     [featureCodes, institutionId]
   );
@@ -239,15 +251,16 @@ async function resolvePreferences(context: ActiveContext): Promise<ResolvedPrefe
     fetchCatalogRows(),
     fetchSoftwareRolePolicies(context.roleCode),
     fetchInstitutionPolicies(context.institutionId, context.roleCode),
-    fetchUserPreferences(context.profileId)
+    fetchUserPreferences(context.profileId,context.accountId)
   ]);
-  const featureCodes = Array.from(new Set(catalogRows.map((row) => row.feature_code)));
+  const featureCodes = [...new Set(catalogRows.flatMap(row=>[row.feature_code,...(row.audience_features||[])]))];
   const featureFlags = await fetchFeatureFlags(featureCodes, context.institutionId);
 
-  return catalogRows.map(row=>resolvePreference(row,context,softwarePolicies,institutionPolicies,featureFlags,userPrefs));
+  return catalogRows.map(row=>resolvePreference(row,context,softwarePolicies,institutionPolicies,featureFlags,userPrefs))
+    .filter(item=>item.featureEnabled && (item.enabled || item.isEditable));
 }
 
-export function resolvePreference(row:NotificationCatalogRow,context:Pick<ActiveContext,'roleCode'|'institutionId'>,
+export function resolvePreference(row:NotificationCatalogRow,context:Omit<ActiveContext,'accountId'|'profileId'>,
   softwarePolicies:PolicyRow[],institutionPolicies:PolicyRow[],featureFlags:FeatureFlagRow[],userPrefs:Map<string,boolean>):ResolvedPreference {
   let enabled = Boolean(row.default_enabled);
   let editable = Boolean(row.default_user_editable);
@@ -277,7 +290,26 @@ export function resolvePreference(row:NotificationCatalogRow,context:Pick<Active
     if (softwarePolicy.policy_mode === 'MANDATORY_OFF') lockReason = 'Disabled by software policy';
   }
 
-  const featureEnabled = effectiveFeatureEnabled(row.feature_code, context.institutionId, featureFlags);
+  const role=normalizeRoleCode(context.roleCode);
+  const employee=!['PARENT','STUDENT','USER','VENDOR','ALUMNI_USER'].includes(role);
+  const modes=[softwarePolicy?.policy_mode,institutionPolicy?.policy_mode];
+  if(modes.includes('MANDATORY_OFF')){
+    enabled=false;
+    editable=false;
+    lockReason='Disabled by policy';
+  }else if(modes.includes('MANDATORY_ON') || (employee && row.employee_required)){
+    enabled=true;
+    editable=false;
+    lockReason='Required for your role';
+  }
+  const featureEnabled = (!row.audience_roles || row.audience_roles.some(r=>r==='*'||r===role))
+    && (!row.notification_code.startsWith('SUPPORT_') || employee)
+    && (!context.permissions || !row.audience_permissions?.length ||
+      row.audience_permissions.some(p=>context.permissions!.includes(p)))
+    && [row.feature_code,...(row.audience_features||[])].every(code=>
+      !context.disabledFeatures?.has(code) && effectiveFeatureEnabled(code,context.institutionId,featureFlags)
+      && !featureFlags.some(f=>f.feature_code===code && f.scope_type==='CAMPUS' &&
+        f.scope_ref_id===context.campusId && !f.is_enabled));
   if (!featureEnabled) {
     enabled = false;
     editable = false;
@@ -352,7 +384,7 @@ export async function updateUserNotificationPreferences(input: {
   const resolvedBefore = await resolvePreferences(ctx.context);
   const resolvedMap = new Map(resolvedBefore.map((row) => [row.notificationCode, row]));
 
-  const updated: string[] = [];
+  const changes = new Map<string,boolean>();
   const skipped: Array<{ notificationCode: string; reason: string }> = [];
 
   for (const patch of updates) {
@@ -377,16 +409,10 @@ export async function updateUserNotificationPreferences(input: {
       continue;
     }
 
-    await db.query(
-      `INSERT INTO user_notification_preferences (account_id, profile_id, notification_code, is_enabled, created_at, updated_at)
-       VALUES ($1, $2, $3, $4, NOW(), NOW())
-       ON CONFLICT (profile_id, notification_code) DO UPDATE
-         SET is_enabled = EXCLUDED.is_enabled,
-             updated_at = NOW()`,
-      [ctx.context.accountId, ctx.context.profileId, code, desired]
-    );
-    updated.push(code);
+    changes.set(code,desired);
   }
+  await transaction(c=>saveOptional(c,ctx.context,changes));
+  const updated = [...changes.keys()];
 
   const resolvedAfter = await resolvePreferences(ctx.context);
   return { ok: true, updated, skipped, preferences: resolvedAfter };
@@ -802,22 +828,12 @@ async function resolveCommunicationRecipients(input: {
   }));
 }
 
-async function isNotificationEnabledForProfile(input: {
-  accountId: string;
-  profileId: string;
-  institutionId: string;
-  roleCode: string;
-  notificationCode: string;
-}): Promise<boolean> {
-  const prefs = await resolvePreferences({
-    accountId: input.accountId,
-    profileId: input.profileId,
-    institutionId: input.institutionId,
-    roleCode: input.roleCode
-  });
-  const row = prefs.find((x) => x.notificationCode === input.notificationCode);
-  if (!row) return true;
-  return Boolean(row.featureEnabled && row.enabled);
+export async function notificationDecisions(institutionId:string,code:string,profiles:string[],campus:string|null){
+  const policy=await audiencePolicy(institutionId,code,profiles,campus);
+  if(!policy)return null;
+  const {rule,rows,flags}=policy;
+  return new Map(rows.map(r=>[r.id,resolvePreference(rule.catalog,{institutionId,roleCode:r.role,campusId:r.campus},
+    rule.defaults,rule.policies,flags,new Map(r.preference===null?[]:[[code,r.preference]]))]));
 }
 
 async function sendCommunicationMessageInternal(input: {
@@ -861,30 +877,13 @@ async function sendCommunicationMessageInternal(input: {
   const uniqueRecipients = recipientsAll.filter((r) => r.profileId !== selfProfileId);
   if (!uniqueRecipients.length) return { ok: false, error: 'No matching recipients found' };
 
-  const notificationCode = String(input.notificationCode || '').trim().toUpperCase();
-  const preferenceCache = new Map<string, boolean>();
-  const recipients: CommunicationRecipient[] = [];
-  let skippedByPreference = 0;
-
-  for (const recipient of uniqueRecipients) {
-    if (!notificationCode) {
-      recipients.push(recipient);
-      continue;
-    }
-    const cacheKey = `${recipient.profileId}:${notificationCode}`;
-    if (!preferenceCache.has(cacheKey)) {
-      const enabled = await isNotificationEnabledForProfile({
-        accountId: recipient.accountId,
-        profileId: recipient.profileId,
-        institutionId: input.actor.institutionId,
-        roleCode: recipient.roleCode,
-        notificationCode
-      });
-      preferenceCache.set(cacheKey, enabled);
-    }
-    if (preferenceCache.get(cacheKey)) recipients.push(recipient);
-    else skippedByPreference += 1;
-  }
+  const notificationCode = input.threadType==='CIRCULAR'?'CIRCULAR_POSTED':
+    input.threadType==='HOMEWORK'?'HOMEWORK_POSTED':input.threadType==='DIRECT'?'DIRECT_MESSAGE':
+    String(input.notificationCode || 'DIRECT_MESSAGE').trim().toUpperCase();
+  const decisions=await notificationDecisions(input.actor.institutionId,notificationCode,
+    uniqueRecipients.map(r=>r.profileId),input.campusId||null);
+  const recipients=uniqueRecipients.filter(r=>decisions?.get(r.profileId)?.enabled);
+  const skippedByPreference=uniqueRecipients.length-recipients.length;
 
   if (!recipients.length) {
     return { ok: false, error: 'All recipients are filtered by notification preferences/policies' };

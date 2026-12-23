@@ -9667,3 +9667,39 @@ body[data-theme='dark'] :focus-visible { outline-color: #84c8ff; }
 #mobileUpdate h2 { margin:0; }
 #mobileUpdate select { width:100%; min-height:44px; margin-top:1rem; }
 #mobileUpdate .pill { display:inline-flex; align-items:center; min-height:44px; margin-top:.5rem; text-decoration:none; }
+
+.dashboard-page :is(button,a,input,select,textarea,summary,[tabindex]):focus-visible {
+  outline:3px solid #1762ca; outline-offset:3px;
+}
+.dashboard-page[data-theme="dark"] :focus-visible { outline-color:#90d4ff; }
+.dashboard-page :is(button,a,input,select,textarea,summary) {scroll-margin-block:6rem;}
+.gg-pref-line,.work-line {
+  display:flex; flex-wrap:wrap; gap:.7rem; align-items:center; min-height:44px;
+  padding:.65rem 0; border-bottom:1px solid color-mix(in srgb,currentColor 18%,transparent);
+  overflow-wrap:anywhere;
+}
+#personalPreferencesPane .gg-pref-line {justify-content:space-between;flex-direction:row;}
+#personalPreferencesPane label.gg-pref-line {cursor:pointer;}
+#personalPreferencesPane .gg-pref-line input[type=checkbox] {
+  width:22px; height:22px; min-height:22px; flex:none; margin:0; accent-color:#2163ce;
+}
+#tasksTabPane .work-line strong {flex:1 1 14rem;}
+#tasksTabPane :is(.pill,.rh-link,summary) {display:inline-flex;align-items:center;min-height:44px;text-decoration:none;}
+#tasksTabPane .rh-link {gap:.6rem;padding:.7rem;border:1px solid var(--rh-line);color:var(--rh-ink);border-radius:14px;}
+#tasksTabPane .rh-link svg {width:22px;height:22px;fill:currentColor;flex:none;}
+#tasksTabPane :is(.rh-actions,.rh-grid):not(:empty) {margin-block:1rem;}
+.profile-group > summary {cursor:pointer;font-weight:650;min-height:44px;line-height:2.75;}
+#hwPeriodRow:not([hidden]) {display:grid;gap:.35rem;min-width:0;}
+#hwPeriod {width:100%;min-width:0;max-width:100%;min-height:44px;}
+@media(max-width:760px){
+  .dashboard-page :is(.pill,.mobile-bottom-btn,select,input:not([type=checkbox],[type=radio],[type=hidden])) {min-height:44px;}
+  .dashboard-page :is(input,select,textarea){font-size:max(1rem,16px);}
+  .hw-modal-layout .admin-form-grid {grid-template-columns:minmax(0,1fr);}
+  #tasksTabPane .work-line strong {flex-basis:100%;}
+}
+@media(prefers-reduced-motion:reduce){
+  .dashboard-page *,.dashboard-page *::before,.dashboard-page *::after {
+    animation-duration:.01ms!important;animation-iteration-count:1!important;
+    transition-duration:.01ms!important;scroll-behavior:auto!important;
+  }
+}

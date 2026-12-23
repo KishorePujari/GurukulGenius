@@ -1,4 +1,5 @@
 import { familyWards } from '../repositories/timetable.js';
+import {dailyWork} from './daily-work.js';
 import { requestedScope } from './tenant-access-service.js';
 import { db } from '../db.js';
 import fs from 'node:fs/promises';
@@ -365,6 +366,7 @@ export async function listHomeworkLookups(input: {
       sections: Array<{ id: string; name: string; campusId: string; courseId: string; academicYearId: string }>;
       subjects: Array<{ id: string; name: string }>;
       wards: LinkedWard[];
+      periods?: Awaited<ReturnType<typeof dailyWork>>;
     }
   | { ok: false; error: string }
 > {
@@ -466,6 +468,7 @@ export async function listHomeworkLookups(input: {
   return {
     ok: true,
     canCreate: canCreate(resolved.access),
+    periods: canCreate(resolved.access)?await dailyWork(db,resolved.access,scoped.institutionId,campusId):[],
     canEvaluate: canEvaluate(resolved.access),
     canManage: canManage(resolved.access),
     viewerType,

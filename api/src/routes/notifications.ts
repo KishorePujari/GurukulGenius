@@ -122,7 +122,8 @@ notificationsRouter.get('/preferences', async (req, res) => {
   const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
   if (!token) return sendBadRequest(res, 'Token is required', 'token');
 
-  const out = await listResolvedNotificationPreferences({ token });
+  const out = await listResolvedNotificationPreferences({ token }).catch(()=>null);
+  if(!out)return res.status(503).json({ok:false,error:'Unable to load preferences.'});
   if (!out.ok) return res.status(401).json(out);
   return res.json(out);
 });
@@ -134,14 +135,15 @@ const preferencePatchSchema = z.object({
 
 const preferenceUpdateSchema = z.object({
   token: z.string().min(10),
-  updates: z.array(preferencePatchSchema).min(1)
+  updates: z.array(preferencePatchSchema).min(1).max(100)
 });
 
 notificationsRouter.patch('/preferences', async (req, res) => {
   const parsed = preferenceUpdateSchema.safeParse(req.body);
   if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
 
-  const out = await updateUserNotificationPreferences(parsed.data);
+  const out = await updateUserNotificationPreferences(parsed.data).catch(()=>null);
+  if(!out)return res.status(503).json({ok:false,error:'Unable to save preferences.'});
   if (!out.ok) return res.status(401).json(out);
   return res.json(out);
 });

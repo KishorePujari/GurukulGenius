@@ -1,4 +1,7 @@
 import {setup} from '../src/services/year-setup.js';
+import {dailyWork} from '../src/services/daily-work.js';
+import {approvalCounts} from '../src/repositories/daily-work.js';
+import {audiencePolicy,saveOptional} from '../src/repositories/notification-eligibility.js';
 import {claimRecovery,queueRecovery,settleRecovery} from '../src/repositories/sync-recovery.js';
 import {recoveryMessage} from '../src/services/sync-recovery.js';
 import {meetings} from '../src/services/parent-meetings.js';
@@ -170,8 +173,8 @@ try{
     SELECT account_id,id,'TIMETABLE_COVER',false FROM auth_profiles WHERE institution_id=$1 AND id=$2`,[scope.institutionId,recipients[0]]);
   await c.query("UPDATE staff_leave_requests SET status='CANCELLED' WHERE institution_id=$1 AND staff_id=$2",[scope.institutionId,staff]);
   await savePlan(c,manager,{...input,plan:{...plan,cover:[]},version:5},true);
-  assert.equal((await queued()).length,6);
-  assert.equal((await c.query('SELECT FROM communication_inbox WHERE institution_id=$1 AND profile_id=$2',[scope.institutionId,recipients[0]])).rowCount,1);
+  assert.equal((await queued()).length,8);
+  assert.equal((await c.query('SELECT FROM communication_inbox WHERE institution_id=$1 AND profile_id=$2',[scope.institutionId,recipients[0]])).rowCount,2);
   console.log('Leave, cover, draft silence, targeted notifications and repeat publication passed.');
   const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Kolkata'}).format(new Date());
   const yesterday=plusDays(today,-1);
@@ -200,6 +203,29 @@ try{
   await teach('cancel',{id:first,version:1});
   const second=(await teach('recover',{...retry,version:3})).id;
   await teach('complete',{id:second,version:1,reflection:'Taught'});
+  const teacherAccount=(await c.query('SELECT account_id FROM auth_profiles WHERE institution_id=$1 AND id=$2',
+    [scope.institutionId,recipients[0]])).rows[0].account_id;
+  const instructor={...a,accountId:teacherAccount,profileId:recipients[0],roleCode:'TEACHER',permissions:['planning.teach','planning.view']};
+  assert.equal((await dailyWork(c,instructor,scope.institutionId,campusId))[0]?.topic,'Halves');
+  assert.deepEqual(await dailyWork(c,instructor,scope.institutionId,randomUUID()),[]);
+  assert.deepEqual(await dailyWork(c,{...instructor,roleCode:'DRIVER'},scope.institutionId),[]);
+  await approvalCounts(c,scope.institutionId,[campusId],true);
+  const owner={institutionId:scope.institutionId,profileId:recipients[0],accountId:teacherAccount};
+  await saveOptional(c,owner,new Map([['CIRCULAR_POSTED',false]]));
+  const eligible=await audiencePolicy(scope.institutionId,'SOS_ALERT',recipients,campusId,c);
+  assert.equal(eligible?.rows.length,2);
+  assert.equal((await audiencePolicy(randomUUID(),'SOS_ALERT',recipients,null,c))?.rows.length,0);
+  await c.query('SAVEPOINT notification_denial');
+  await c.query(`INSERT INTO auth_account_permission_overrides(institution_id,account_id,permission_id,effect)
+    SELECT $1,$2,id,'ALLOW' FROM rbac_permissions WHERE permission_code='timetable.view'`,[scope.institutionId,teacherAccount]);
+  assert.equal((await audiencePolicy(scope.institutionId,'TIMETABLE_COVER',[owner.profileId],campusId,c))?.rows.length,1);
+  await c.query(`INSERT INTO rbac_institution_role_permissions(institution_id,role_id,permission_id,is_allowed)
+    SELECT $1,r.id,p.id,false FROM roles r CROSS JOIN rbac_permissions p
+    WHERE r.role_code='TEACHER' AND p.permission_code='timetable.view'
+    ON CONFLICT(institution_id,role_id,permission_id) DO UPDATE SET is_allowed=false,is_active=true`,[scope.institutionId]);
+  assert.equal((await audiencePolicy(scope.institutionId,'TIMETABLE_COVER',[owner.profileId],campusId,c))?.rows.length,0);
+  await c.query('ROLLBACK TO notification_denial');
+  console.log('Daily lesson, campus isolation and notification audience checks passed.');
   const learning={id:second,version:2,assessed:10,support:3,note:'Practise halves'};
   await assert.rejects(teach('checkpoint',{...learning,support:11}));
   await teach('checkpoint',learning);
@@ -469,7 +495,7 @@ try{
   assert.equal((await metrics()).overdue,1);
   await c.query(`INSERT INTO user_notification_preferences(account_id,profile_id,notification_code,is_enabled)
     SELECT account_id,id,'HOME_FOLLOWUP',false FROM auth_profiles WHERE institution_id=$1 AND id=$2`,[scope.institutionId,recipients[0]]);
-  assert.equal(await triggerTeacher(watch),0);
+  assert.equal(await triggerTeacher(watch),1);
   assert.equal((await metrics()).pending,true);
   const view=await teach('interventions',{studentId:student},parent);
   assert.equal(view.monitoring,undefined);

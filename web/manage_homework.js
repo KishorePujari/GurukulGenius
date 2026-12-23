@@ -48,6 +48,7 @@
         bodyHtml:
           '<input id="hwHomeworkId" type="hidden" />' +
           '<div class="hw-modal-layout">' +
+            '<label id="hwPeriodRow" hidden>Today\'s lesson<select id="hwPeriod"></select></label>' +
             '<div class="admin-form-grid masters-form-grid">' +
             '<label><span>Campus *</span><select id="hwModalCampus"></select></label>' +
             '<label><span>Course *</span><select id="hwModalCourse"></select></label>' +
@@ -1781,6 +1782,7 @@
     }
 
     state.canCreate = Boolean(out.canCreate ?? out.canManage);
+    state.periods=out.periods||[];
     state.canEvaluate = Boolean(out.canEvaluate ?? out.canManage);
     state.canManage = Boolean(out.canManage ?? (state.canCreate || state.canEvaluate));
     state.viewerType = String(out.viewerType || 'GENERAL').toUpperCase();
@@ -1865,7 +1867,48 @@
   }
 
   let privateDraft;
-  function openModal(row) {
+  function preparePeriods(editing,requested){
+    const row=document.getElementById('hwPeriodRow'),picker=document.getElementById('hwPeriod');
+    row.hidden=true;
+    picker.onchange=null;
+    if(editing)return;
+    const day=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Kolkata'}).format(new Date());
+    const choices=state.periods.filter(p=>p.day===day && state.sections.some(s=>s.id===p.sectionId &&
+      s.academicYearId===p.yearId && s.campusId===p.campusId) && state.subjects.some(x=>x.id===p.subjectId));
+    if(!choices.length)return;
+    row.hidden=false;
+    picker.replaceChildren(new Option('Choose manually',''));
+    for(const [i,p] of choices.entries()){
+      const section=state.sections.find(x=>x.id===p.sectionId);
+      const course=state.courses.find(x=>x.id===section.courseId);
+      const subject=state.subjects.find(x=>x.id===p.subjectId);
+      picker.add(new Option([p.phase,'Period '+p.period,course?.name,section.name,subject.name,p.topic].filter(Boolean).join(' / '),String(i)));
+    }
+    let lastTitle='';
+    picker.onchange=()=>{
+      const p=choices[picker.value];
+      if(!p)return;
+      const section=state.sections.find(x=>x.id===p.sectionId);
+      el.modalCampus.value=p.campusId;
+      el.modalCourse.value=section.courseId;
+      el.modalAcademicYear.value=p.yearId;
+      refreshModalSections();
+      el.modalSection.value=p.sectionId;
+      el.modalSubject.value=p.subjectId;
+      if(!el.modalTitleField.value || el.modalTitleField.value===lastTitle){
+        lastTitle=p.topic;
+        el.modalTitleField.value=lastTitle;
+      }
+      refreshAdvancedSummary();
+    };
+    const index=choices.findIndex(p=>requested?periodKey(p)===requested:
+      (!el.campus.value||p.campusId===el.campus.value)&&(!el.course.value||state.sections.some(s=>s.id===p.sectionId&&s.courseId===el.course.value))&&
+      (!el.section.value||p.sectionId===el.section.value)&&(!el.subject.value||p.subjectId===el.subject.value));
+    if(index>=0){picker.value=String(index);picker.onchange();}
+  }
+
+  function periodKey(p){return [p.day,p.sectionId,p.subjectId,p.period].join(':');}
+  function openModal(row,requested) {
     if (window.GGShell.denyIfReadOnly(!state.canCreate, (msg) => setStatus(msg, true), READ_ONLY_REASON)) return;
     const isEdit = Boolean(row);
     privateDraft?.dispose();
@@ -1906,6 +1949,7 @@
     }
     if (el.modalTypingHelper) el.modalTypingHelper.value = 'true';
     if (el.modalTitleField) el.modalTitleField.value = isEdit ? String(row.title || '') : '';
+    preparePeriods(isEdit,requested);
     if (el.modalDescription) el.modalDescription.value = isEdit ? String(row.description || '') : '';
     if (el.advancedDetails instanceof HTMLDetailsElement) el.advancedDetails.open = false;
     if (el.languageDetails instanceof HTMLDetailsElement) el.languageDetails.open = false;
@@ -2033,6 +2077,9 @@
     }
     if (el.modalCampus) el.modalCampus.addEventListener('change', refreshModalSections);
     if (el.modalCourse) el.modalCourse.addEventListener('change', refreshModalSections);
+    for(const control of [el.modalCampus,el.modalCourse,el.modalSection,el.modalSubject,el.modalAcademicYear]){
+      control.addEventListener('change',()=>{document.getElementById('hwPeriod').value='';});
+    }
     [el.modalAcademicYear, el.modalType, el.modalDifficulty, el.modalEstimated, el.modalMaxMarks, el.modalAllowResubmission, el.modalLanguage, el.modalLanguageSecondary, el.modalTypingMode, el.modalTypingHelper]
       .forEach((field) => {
         if (field instanceof HTMLInputElement || field instanceof HTMLSelectElement) {
@@ -2161,6 +2208,8 @@
     bind();
     const ok = await loadLookups();
     if (!ok) return;
+    const query=new URLSearchParams(location.search);
+    if(query.get('new')==='1'&&state.canCreate)openModal(null,query.get('period'));
     await loadRows();
   }
 

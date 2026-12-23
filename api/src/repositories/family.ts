@@ -100,12 +100,12 @@ export async function post(c:Client,s:Scope,a:Actor,room:string,members:string[]
     VALUES($1,$2,$3,$4,$5,pgp_sym_encrypt($6,$9),$7,pgp_sym_encrypt($8,$9)) RETURNING id`,
     [...keys(s),room,a.profileId,members,body,mime,data,env.STUDENT_PII_SECRET])).rows[0].id;
 }
-export async function recipients(c:Client,s:Scope,ids:string[],group:boolean):Promise<{id:string;preference:boolean|null}[]>{
+export async function recipients(c:Client,s:Scope,ids:string[],group:boolean,locked:boolean):Promise<{id:string;preference:boolean|null}[]>{
   return (await c.query(`SELECT p.id,n.is_enabled AS preference FROM auth_profiles p
     LEFT JOIN family_preferences f ON f.institution_id=$1 AND f.campus_id=$2 AND f.profile_id=p.id
     LEFT JOIN user_notification_preferences n ON n.account_id=p.account_id AND n.profile_id=p.id AND n.notification_code='DIRECT_MESSAGE'
-    WHERE p.institution_id=$1 AND p.id=ANY($3::uuid[]) AND coalesce(CASE WHEN $4 THEN f.group_alerts ELSE f.direct_alerts END,true)`,
-    [...keys(s),ids,group])).rows;
+    WHERE p.institution_id=$1 AND p.id=ANY($3::uuid[]) AND ($5 OR coalesce(CASE WHEN $4 THEN f.group_alerts ELSE f.direct_alerts END,true))`,
+    [...keys(s),ids,group,locked])).rows;
 }
 export async function audit(c:Client,s:Scope,a:Actor,action:string,id?:string){
   await c.query(`INSERT INTO audit_logs(tenant_institution_id,actor_account_id,actor_profile_id,event_code,event_status,module_code,payload_json,created_at)

@@ -137,7 +137,7 @@ export async function remind(c:Client,s:Store,day:string){
     AND NOT EXISTS(SELECT FROM notification_role_policy_defaults n WHERE notification_code='FACILITIES_UPDATE'
       AND n.role_code IN ('*',r.role_code) AND n.is_active AND (policy_mode='MANDATORY_OFF' OR default_enabled_override=false))
     AND NOT EXISTS(SELECT FROM user_notification_preferences WHERE account_id=a.id AND profile_id=p.id
-      AND notification_code='FACILITIES_UPDATE' AND NOT is_enabled)
+      AND notification_code='FACILITIES_UPDATE' AND NOT is_enabled AND NOT notification_required('FACILITIES_UPDATE',r.role_code,$1))
   ), claimed AS (
     INSERT INTO facility_reminders(institution_id,campus_id,subject,stage,recipient)
     SELECT $1,$2,id,stage,recipient FROM eligible ON CONFLICT DO NOTHING RETURNING subject,stage,recipient

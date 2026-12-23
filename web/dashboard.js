@@ -88,9 +88,10 @@
       </section>
 
       <section id="tasksTabPane" class="dash-card hidden">
-        <div class="dash-card-head"><h3>Action Tasks</h3><button id="tasksLoadBtn" type="button" class="pill">Refresh</button></div>
-        <div id="tasksListWrap" class="table-wrap"></div>
-        <p id="tasksStatus" class="msg"></p>
+        <div class="dash-card-head"><h2>Today's Work</h2><button id="tasksLoadBtn" type="button" class="pill">Refresh</button></div>
+        <div id="dailyActions"></div>
+        <div id="tasksListWrap"></div>
+        <p id="tasksStatus" class="msg" role="status"></p>
       </section>
     `
   });
@@ -171,6 +172,8 @@
     }
 
     function taskActionHref(taskType) {
+      if(taskType==='STUDENT_LEAVE_APPROVALS')return './attendance_leaves.html?status=PENDING';
+      if(taskType==='MY_PROFILE_COMPLETION')return './personal_settings.html?source=tasks&focus=profile';
       const key = String(taskType || '').trim().toUpperCase();
       if (key === 'QUALIFICATION_APPROVALS' || key === 'EXPERIENCE_APPROVALS') {
         return './workflow_approvals.html?source=tasks&status=PENDING';
@@ -484,22 +487,32 @@
       });
     }
 
+    let taskGeneration=0;
     async function loadTasks() {
-      const active = window.GGShell.getActiveProfile() || {};
-      const q = new URLSearchParams({
-        token: window.GGShell.getSessionToken(),
-        institutionId: String(active.tenantId || '')
-      });
+      const generation=++taskGeneration;
+      const shell=window.GGShell;
+      const active=shell.getActiveProfile();
+      const family=['PARENT','STUDENT','VENDOR','ALUMNI_USER'].includes(active.roleCode);
+      tasksListWrap.replaceChildren();
       setTasksStatus('Loading tasks...');
-      const out = await window.GGShell.getJson(window.GGShell.api('/hr-staff/tasks?' + q.toString()));
-      if (!out.ok) return setTasksStatus(out.error || 'Unable to load tasks', true);
-      const rows = Array.isArray(out.rows) ? out.rows : [];
-      tasksListWrap.innerHTML = '<table class="entity-table"><thead><tr><th>Task</th><th>Priority</th><th>Due</th><th>Count</th><th>Open</th><th>Task Action</th></tr></thead><tbody>' +
-        (rows.map((row) => {
+      if(family){setTasksStatus('');return;}
+      const read=async(path,filters={})=>{
+        const query=new URLSearchParams({institutionId:active.tenantId,...filters});
+        return fetch(shell.api(path+'?'+query),{cache:'no-store',headers:{Authorization:'Bearer '+shell.getSessionToken()}})
+          .then(r=>r.json()).catch(()=>({ok:false}));
+      };
+      const [out,leaves]=await Promise.all([read('/hr-staff/tasks'),
+        shell.canOpen('attendance_leaves')?read('/attendance/leaves',{status:'PENDING',pageSize:'5'}):null]);
+      if(generation!==taskGeneration||active.profileId!==shell.getActiveProfile()?.profileId)return;
+      const rows=(out.ok&&Array.isArray(out.rows)?out.rows:[]).filter(row=>!row.isApprovalTask||
+        shell.canOpen(row.taskType==='LEAVE_APPROVALS'?'leave_policy':'workflow_approvals'));
+      if(leaves?.ok&&leaves.canReview&&leaves.total>0)rows.unshift({taskType:'STUDENT_LEAVE_APPROVALS',
+        label:leaves.total+' student leave requests',priority:'HIGH',isApprovalTask:true});
+      const card=row=>{
           const href = taskActionHref(row.taskType);
           const taskType = String(row.taskType || '');
           const isDone = Boolean(row.done);
-          const isSnoozed = Boolean(row.snoozedUntil);
+          const isSnoozed = Date.parse(row.snoozedUntil)>Date.now();
           const taskAction = isDone || isSnoozed
             ? `<button type="button" class="pill" data-task-action="reset" data-task-type="${escapeHtml(taskType)}">Reset</button>`
             : (Boolean(row.canMarkDone) || Boolean(row.canSnooze)
@@ -507,11 +520,19 @@
                 `${row.canSnooze ? `<button type="button" class="pill" data-task-action="snooze" data-task-type="${escapeHtml(taskType)}">Snooze 2d</button>` : ''}`
               : '<span class="task-muted">Auto</span>');
           const taskLabel = `${escapeHtml(row.label || row.taskType || '-')}${isDone ? ' <span class="task-muted">(Done)</span>' : ''}${isSnoozed ? ` <span class="task-muted">(Snoozed until ${escapeHtml(formatDate(row.snoozedUntil))})</span>` : ''}`;
-          return `<tr><td>${taskLabel}</td><td>${priorityChip(row.priority)}</td><td>${escapeHtml(formatDate(row.dueDate))}</td><td>${escapeHtml(row.count || 0)}</td><td><a class="pill" href="${href}">Open</a></td><td>${taskAction}</td></tr>`;
-        }).join('') || '<tr><td colspan="6">No pending tasks.</td></tr>') +
-        '</tbody></table>';
+          return `<article class="work-line"><strong>${taskLabel}</strong>${priorityChip(row.priority)}
+            <a class="pill" href="${href}" aria-label="Open ${escapeHtml(row.label)}">${row.isApprovalTask?'Review':'Open'}</a>
+            ${row.isApprovalTask?'':taskAction}</article>`;
+      };
+      const approvals=rows.filter(x=>x.isApprovalTask);
+      const pending=rows.filter(x=>!x.isApprovalTask&&x.visible!==false);
+      const later=rows.filter(x=>!x.isApprovalTask&&x.visible===false);
+      tasksListWrap.innerHTML=(approvals.length?'<h3>Approvals</h3>'+approvals.map(card).join(''):'')+
+        (pending.length?'<h3>My tasks</h3>'+pending.map(card).join(''):'')+
+        (later.length?'<details><summary>Done or snoozed ('+later.length+')</summary>'+later.map(card).join('')+'</details>':'');
       bindTaskActions();
-      setTasksStatus('Loaded.');
+      const failed=!out.ok||(leaves&&!leaves.ok);
+      setTasksStatus(failed?'Some tasks could not be loaded. Refresh to retry.':pending.length||approvals.length?'':'No pending tasks.',!!failed);
     }
 
     function bindAttendanceEvents() {

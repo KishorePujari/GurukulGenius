@@ -56,6 +56,7 @@
     body: document.getElementById('alBody'),
     status: document.getElementById('alStatus')
   };
+  if(preferredMode==='reviewer'&&params.get('status')==='PENDING')el.statusFilter.value='PENDING';
 
   const state = {
     mode: preferredMode,

@@ -311,7 +311,7 @@
     reminderCard.hidden = !canManageReminders;
     templateCard.hidden = reportCard.hidden = !canManage;
     if (inboxCard) inboxCard.classList.toggle('dash-card-primary', !canManage);
-    if (prefCard) prefCard.hidden = false;
+    if (prefCard) prefCard.hidden = !canManage;
   }
 
   async function markThreadReadSilently(threadId) {
@@ -834,8 +834,6 @@
     }
     if (!canManage) {
       setStatus(inboxStatus, `Loaded ${currentInboxRows.length} thread(s). Tap Open Homework to jump into the assignment.`, false);
-      if (prefProfileIdInput) prefProfileIdInput.closest('.admin-filters')?.classList.add('notification-pref-self');
-      await loadPreferences();
     }
   })();
 })();

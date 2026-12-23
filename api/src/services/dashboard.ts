@@ -5,6 +5,7 @@ import {campuses as staffCampuses} from '../repositories/people-import.js';
 import {wards} from '../repositories/timetable.js';
 import * as repo from '../repositories/dashboard.js';
 import {resolveTenantAccessFromToken,type TenantAccessProfile as Actor} from './tenant-access-service.js';
+import {dailyWork} from './daily-work.js';
 import {AccessDenied} from './timetable.js';
 import {SummaryCache} from './summary-cache.js';
 
@@ -155,7 +156,8 @@ export async function workspace(c:Client,a:Actor,action:keyof typeof requests,bo
     data[key]=!isFamily&&['library','students','fees'].includes(key)
       ?await cache.read(JSON.stringify([a.tenantId,campusId,key]),load):await load();
   }
-  return {canManage,available,current,data,revision,campuses,campusId,studentId:child?.studentId,student:child?.fullName,
+  const periods=campusId?await dailyWork(c,a,a.tenantId,campusId):[];
+  return {canManage,available,current,data,periods,revision,campuses,campusId,studentId:child?.studentId,student:child?.fullName,
     title:template(a.roleCode),personal:!!saved.personal};
 }
 export async function dashboard(token:string,raw:string,body:unknown){

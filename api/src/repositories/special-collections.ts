@@ -52,7 +52,7 @@ export async function publish(c:Client,s:Scope,profile:string,p:Publication,noti
     AND NOT EXISTS(SELECT FROM notification_role_policy_defaults WHERE notification_code='CIRCULAR_POSTED'
       AND role_code IN ('*','PARENT') AND is_active AND (policy_mode='MANDATORY_OFF' OR default_enabled_override=false))
     AND NOT EXISTS(SELECT FROM user_notification_preferences WHERE account_id=p.account_id AND profile_id=p.id
-      AND notification_code='CIRCULAR_POSTED' AND NOT is_enabled)`,[s.institutionId,s.campusId,circular]);
+      AND notification_code='CIRCULAR_POSTED' AND NOT is_enabled AND NOT notification_required('CIRCULAR_POSTED','PARENT',$1))`,[s.institutionId,s.campusId,circular]);
   return {id,recipients:recipients.rowCount};
 }
 
