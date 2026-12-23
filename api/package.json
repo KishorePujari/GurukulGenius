@@ -35,6 +35,7 @@
     "test:release": "node scripts/release-test.mjs",
     "pilot:mobile": "node scripts/pilot-mobile.mjs",
     "pilot:build": "node scripts/pilot-build.mjs",
+    "pilot:verify": "node ../infra/rollout.mjs review",
     "pilot:check": "node scripts/pilot-build.mjs --check",
     "test:infra": "node --test ../infra/rollout.test.mjs",
     "release:pack": "node scripts/release-pack.mjs",

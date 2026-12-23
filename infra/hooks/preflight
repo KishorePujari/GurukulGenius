@@ -4,6 +4,10 @@ environment=$1
 candidate=$2
 current=$3
 region=$4
+public_host=${5:-$(node -p 'require("./site.json").publicHost')}
+mode=${6:-$(node -p 'require("./site.json").mode')}
+worker_code=""
+if [[ "$mode" == worker ]]; then worker_code=$region; fi
 test -d uploads
 test -f uploads/.gg-storage
 test "$(cat uploads/.gg-storage)" = "$environment"
@@ -22,6 +26,9 @@ node --input-type=module -e '
 for version in "$candidate" "$current"; do
   if [[ "$version" == initial ]]; then continue; fi
   docker run --rm --read-only --cap-drop ALL --env-file runtime.env \
+    -e NODE_ENV=production -e GG_EDGE=true -e AUTH_DEBUG_HINTS=false -e DEMO_MODE_ENABLED=false \
+    -e "CORS_ORIGIN=https://$public_host" -e "ROUTING_MODE=$mode" -e "ROUTING_WORKER_CODE=$worker_code" \
+    -e "MONITOR_REGION=$region" \
     -v "$PWD/uploads:/srv/api/uploads" "gg-runtime:$version" node --input-type=module -e '
       import {Client} from "pg";
       import {readdirSync,accessSync,constants} from "node:fs";

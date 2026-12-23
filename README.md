@@ -321,7 +321,19 @@ and checks requiring manual review. See the [screen-by-screen report](docs/phase
 From `api/`, use `PAGES='^attendance' npm run test:pages` for a subset or
 `REVIEW_SHOTS='^index\.' npm run test:pages` to also capture login screenshots.
 
-### Pilot launch checklist
+### Phase 82: pilot launch checklist
+
+Use the [operator runbook](api/docs/PILOT_RUNBOOK.md) for prerequisites, evidence
+and recovery. On a configured deployment host, from the repository root:
+
+```bash
+GG_ROOT=/srv/gg/staging npm --prefix api run pilot:verify -- staging
+```
+
+This checks the site files and Compose configuration without deploying. After
+deployment append the exact CI build ID to also check HTTPS, database readiness,
+release identity and anonymous monitoring denial. For production, change both
+the host directory and environment. Mobile signing has a separate check below.
 
 Follow the [pilot launch guide](specs/modules/instituion_onboarding/pilot.md) and
 record approval in **Platform Settings > Institution Readiness**. A clean page
