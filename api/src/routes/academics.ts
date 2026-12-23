@@ -1,4 +1,8 @@
 import { Router } from 'express';
+import {yearSetup} from '../services/year-setup.js';
+import {AccessDenied} from '../services/timetable.js';
+import {SetupConflict} from '../repositories/onboarding.js';
+import {createSimpleRateLimiter} from '../middleware/rate-limit.js';
 import { z } from 'zod';
 import { sendBadRequest, sendZodValidationError } from '../utils/http-errors.js';
 import { statusFromAccessError } from './_status.js';
@@ -25,6 +29,22 @@ import {
 } from '../services/academics-service.js';
 
 export const academicsRouter = Router();
+
+academicsRouter.post('/year-setup/:action',createSimpleRateLimiter({bucketKey:'year-setup',windowMs:60000,maxHits:40}),async(req,res)=>{
+  res.set('Cache-Control','no-store');
+  try{
+    const result=await yearSetup(req.get('authorization')?.match(/^Bearer (.+)$/)?.[1]||'',req.params.action,req.body);
+    return res.json({ok:true,...result});
+  }catch(e){
+    if(e instanceof AccessDenied)return res.status(403).json({ok:false,error:e.message});
+    if(e instanceof z.ZodError)return res.status(400).json({ok:false,error:'Check the year setup selection.'});
+    if(e instanceof SetupConflict)return res.status(409).json({ok:false,error:e.message});
+    const code=(e as {code?:string}).code;
+    if(code==='23505')return res.status(409).json({ok:false,error:'Destination already configured. Review the year.'});
+    console.error('year_setup_failed',{code});
+    return res.status(503).json({ok:false,error:'Year setup unavailable. Try again.'});
+  }
+});
 
 academicsRouter.get('/', async (req, res) => {
   const gate = await requireModuleAccess(req, res, {
