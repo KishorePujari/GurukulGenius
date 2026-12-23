@@ -13,6 +13,7 @@ import { takeDelivery,finishDelivery } from '../src/repositories/invitation-deli
 import { saveRates, generate, reserve, reconcile } from '../src/repositories/billing.js';
 import {alreadyEnrolled} from '../src/repositories/enrollment.js';
 import { readPlan, savePlan, syncCalendar } from '../src/services/timetable.js';
+import {attendanceDay} from '../src/services/attendance-service.js';
 import { execute, type Command } from '../src/services/exams.js';
 import { execute as enroll } from '../src/services/enrollment.js';
 import { feeAction } from '../src/services/manual-fees.js';
@@ -63,6 +64,7 @@ try {
   await client.query(await readFile('sql/migrations/176_admissions_crm.sql','utf8'));
   await client.query(await readFile('sql/migrations/177_student_documents.sql','utf8'));
   await client.query(await readFile('sql/migrations/178_advanced_library.sql','utf8'));
+  await client.query(await readFile('sql/migrations/179_school_calendar.sql','utf8'));
   await client.query('SAVEPOINT security_checks');
   await client.query(`CREATE TEMP TABLE attendance_sessions(
     institution_id uuid,campus_id uuid,attendance_date date,is_active boolean,
@@ -197,6 +199,39 @@ try {
   assert.equal((await schedules.wards(term.institutionId,family,client)).length,2);
   assert.equal((await schedules.options(term.institutionId,parent,undefined,client)).campuses[0].id,campusId);
   const monday='2026-04-06';
+  await client.query('SAVEPOINT calendar_test');
+  await client.query("UPDATE feature_flags SET is_enabled=true WHERE feature_code='TIMETABLE' AND scope_type='PRODUCT'");
+  const saturday='2026-04-11';
+  const calendarPlan={...draft,events:[
+    {kind:'Holiday' as const,title:'Closed',from:monday,to:monday,id:randomUUID()},
+    {kind:'Working' as const,title:'Make-up',from:saturday,to:saturday,pattern:1,id:randomUUID()},
+    {kind:'Event' as const,title:'Exhibition',from:saturday,to:saturday,id:randomUUID()},
+    {kind:'Vacation' as const,title:'Break',from:'2026-04-07',to:'2026-04-08',id:randomUUID()}
+  ]};
+  const sectionId=refs.sections[0].id;
+  const classTeacher=refs.teachers[0].id;
+  await client.query(`INSERT INTO class_section_staff_assignments(institution_id,campus_course_section_id,software_role_id,staff_id,valid_from,valid_to)
+    SELECT $1,$2,id,$3,'2026-04-06','2026-04-12' FROM software_class_assignment_roles WHERE role_type='GENERAL' AND is_active LIMIT 1`,
+    [term.institutionId,sectionId,classTeacher]);
+  const expected=async()=> (await compliance(term.institutionId,[campusId],{fromDate:monday,toDate:'2026-04-12',dayCount:7},client))
+    .rows.find(x=>x.staff_id===classTeacher)?.expected_periods;
+  assert.equal(await expected(),5);
+  assert.equal(await savePlan(client,actor,{...input,version:2,plan:calendarPlan},false),3);
+  assert.equal(await expected(),5);
+  assert.equal(await savePlan(client,actor,{...input,version:3,plan:calendarPlan},true),4);
+  assert.equal(await expected(),3);
+  const week=await readPlan(term,family,false,monday,undefined,client);
+  assert.equal(week.days?.[0].working,false);
+  assert.equal(week.days?.[5].working,true);
+  assert.equal(week.days?.[5].slots.length,1);
+  assert.deepEqual(attendanceDay(calendarPlan,sectionId,monday,'EVERY_PERIOD').summary.periods,[]);
+  assert.deepEqual(attendanceDay(calendarPlan,sectionId,saturday,'EVERY_PERIOD').summary.periods,[1]);
+  assert.equal(attendanceDay(calendarPlan,sectionId,saturday,'ONCE_DAILY').summary.events.length,2);
+  const projection=await client.query(`SELECT working,pattern,published_version FROM school_calendar_days
+    WHERE institution_id=$1 AND campus_id=$2 AND academic_year_id=$3 AND school_date=$4`,[term.institutionId,campusId,yearId,saturday]);
+  assert.deepEqual(projection.rows,[{working:true,pattern:1,published_version:4}]);
+  await client.query('ROLLBACK TO SAVEPOINT calendar_test');
+  console.log('Published school days, draft isolation, closures, make-up timetable and compliance passed.');
   for (const roleCode of ['PARENT','TEACHER']) {
     const week=await readPlan(term,{...parent,roleCode},false,monday,undefined,client);
     assert.equal(week.days?.[0].slots.length,1,roleCode);

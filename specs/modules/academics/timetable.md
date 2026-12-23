@@ -1,5 +1,17 @@
 # Academic calendar and timetable
 
+## Phase 73: School calendar
+
+Use the existing scoped calendar and timetable permissions, editor, read,
+calendar delta and publication APIs. Working exceptions may specify pattern
+(0 Sunday through 6 Saturday); otherwise use the actual weekday. Event is
+informational and may overlap a closure. Holiday and Vacation close attendance.
+Show draft annual impact and published monthly totals. Revalidate cover and
+lesson conflicts with the effective weekday. Migration 179 projects published
+days by institution, campus, year and date for attendance compliance. No draft
+projection or retrospective rewriting of marked sessions. Test draft isolation,
+make-up days, closures, informational events, published revisions and overlap.
+
 ## Phase 58: teacher substitution
 Teacher Substitutions > Find cover. POST /v1/timetable/recommend with the
 manager context, draft, version and inclusive from/to (up to 31 days).

@@ -18,7 +18,10 @@
     '<button class="pill primary">'+button+'</button></div></form>';
   const editor=dates?
     '<h3>Weekly working days</h3><div class="line" id="workdays"></div>'+
-    form('events','Calendar exception',select('Type','kind')+input('Title','title','text','maxlength="80"')+range,'Add dates'):
+    '<p id="yearImpact" role="status"></p><p>Holidays and vacations close classes and attendance. Events do not change the school day. Use Working for make-up classes.</p>'+
+    form('events','Calendar entry',select('Type','kind')+input('Title','title','text','maxlength="80"')+range+
+      '<label hidden>Timetable to follow<select name="pattern"></select></label>','Add dates')+
+    '<button class="pill" id="cancelEvent" hidden type="button">Cancel edit</button>':
     builder?form('slots','Weekly periods',select('Type','kind')+select('Day','day')+timeFields+
       input('Period','period','number','min="1" max="20" value="1"')+select('Section','section')+
       select('Subject','subject')+select('Teacher','teacher')+input('Room or lab','room','text','maxlength="80"')+
@@ -154,6 +157,22 @@
       }
     }
   }
+  const eventLabel=e=>e.title+(e.pattern==null?'':' | '+names[e.pattern]+' timetable');
+  const countLabel=(n,label)=>n+' '+label+(n===1?'':'s');
+  function dayRule(schedule,date){
+    const exception=schedule.events.find(e=>e.kind!=='Event'&&e.from<=date&&date<=e.to);
+    return {working:exception?exception.kind==='Working':(schedule.workingDays||schedule.days).includes(weekday(date)),
+      pattern:exception?.pattern??weekday(date)};
+  }
+  function impact(){
+    let open=0,closed=0,lessons=0;
+    const counts=names.map((_,i)=>plan.slots.filter(s=>s.kind==='Lesson'&&s.day===i).length);
+    for(let date=term.start;date<=term.end;date=shift(date,1)){
+      const rule=dayRule(plan,date);
+      if(rule.working){open++;lessons+=counts[rule.pattern];}else closed++;
+    }
+    return [countLabel(open,'working day'),countLabel(closed,'closed day'),countLabel(lessons,'lesson')+' across campus'].join(' | ');
+  }
   function renderMonth() {
     const start=first(),next=dateOf(start);
     next.setUTCMonth(next.getUTCMonth()+1);
@@ -163,24 +182,26 @@
     for (const name of [...names.slice(1),names[0]]) grid.append(node('strong',name.slice(0,3)));
     for (let n=0;n<(weekday(start)+6)%7;n++) grid.append(node('span'));
     const events=data.events.filter(e=>e.from<end&&e.to>=start).sort((a,b)=>a.from.localeCompare(b.from));
+    let workingCount=0,closedCount=0;
     for (let date=start;date<end;date=shift(date,1)) {
       const cell=node('div',undefined,'cell');
       cell.append(node('strong',String(Number(date.slice(-2)))));
       if (date===today) cell.classList.add('today');
       if (date>=term.start&&date<=term.end) {
         const entries=events.filter(e=>e.from<=date&&e.to>=date);
-        const exception=entries.find(e=>e.kind!=='Event');
-        const work=exception?exception.kind==='Working':data.workingDays.includes(weekday(date));
+        const work=dayRule(data,date).working;
+        if(work)workingCount++;else closedCount++;
         if (!work) cell.classList.add('closed');
         if (entries.length) cell.classList.add('event');
-        entries.forEach(e=>cell.append(node('small',e.title)));
+        entries.forEach(e=>cell.append(node('small',eventLabel(e))));
         cell.setAttribute('aria-label',date+(work?' working':' closed')+' '+entries.map(e=>e.title).join(', '));
       }
       grid.append(cell);
     }
     const area=el('ttAgenda');
-    area.replaceChildren(grid,node('p','Striped dates are non-working days. Events for this month:'));
-    for (const event of events) area.append(node('p',pretty(event.from)+(event.to!==event.from?' to '+pretty(event.to):'')+' | '+event.kind+': '+event.title,'entry'));
+    area.replaceChildren(node('p',[countLabel(workingCount,'working day'),countLabel(closedCount,'closed day'),
+      countLabel(events.length,'calendar event')].join(' | ')),grid,node('p','Striped dates are non-working days. Events for this month:'));
+    for (const event of events) area.append(node('p',pretty(event.from)+(event.to!==event.from?' to '+pretty(event.to):'')+' | '+event.kind+': '+eventLabel(event),'entry'));
     if (!events.length) area.append(node('p','No calendar exceptions this month.'));
   }
   function renderWeek() {
@@ -191,7 +212,7 @@
     for (const day of data.days) {
       const card=node('section',undefined,'day'+(day.date===today?' today':''));
       card.append(node('h3',names[weekday(day.date)]+' | '+pretty(day.date)));
-      data.events.filter(e=>e.from<=day.date&&e.to>=day.date).forEach(e=>card.append(node('p',e.title,'badge')));
+      data.events.filter(e=>e.from<=day.date&&e.to>=day.date).forEach(e=>card.append(node('p',eventLabel(e),'badge')));
       const section=el('ttSection').value,teacher=el('ttTeacher').value;
       const slots=day.slots.filter(s=>s.kind!=='Lesson' ||
         ((!section||section===s.section) && (!teacher||teacher===s.teacherId)));
@@ -220,7 +241,8 @@
   function coverOptions() {
     const f=el('cover').elements;
     const date=f.date.value;
-    const lessons=plan.slots.filter(s=>date&&s.kind==='Lesson'&&s.day===weekday(date)).sort((a,b)=>a.start.localeCompare(b.start));
+    const rule=date&&dayRule(plan,date);
+    const lessons=plan.slots.filter(s=>rule?.working&&s.kind==='Lesson'&&s.day===rule.pattern).sort((a,b)=>a.start.localeCompare(b.start));
     fill(f.slot,lessons.map(s=>({id:s.id,name:describe(s)})),f.slot.value);
     fill(f.teacher,refs.teachers.filter(t=>t.id!==lessons.find(s=>s.id===f.slot.value)?.teacher),f.teacher.value);
     if (!lessons.length) f.slot.add(new Option('No lessons on this day',''));
@@ -373,6 +395,19 @@
       });
     };
   }
+  function editEvent(item){
+    const form=el('events'),f=form.elements;
+    form.dataset.edit=item?.id||'';
+    f.kind.value=item?.kind||'Holiday';
+    f.title.value=item?.title||'';
+    f.from.value=item?.from||(today<term.start||today>term.end?term.start:today);
+    f.to.value=item?.to||f.from.value;
+    f.pattern.value=item?.pattern??'';
+    f.kind.onchange();
+    form.querySelector('button').textContent=item?'Update dates':'Add dates';
+    el('cancelEvent').hidden=!item;
+    if(item)f.title.focus();
+  }
   function changed() {
     if(cover)el('coverPreview').replaceChildren();
     if(builder)el('proposal').replaceChildren();
@@ -393,14 +428,21 @@
       const remove=node('button','Remove','pill');
       remove.onclick=()=>{
         if (group==='slots' && plan.cover.some(c=>c.slot===item.id)) return message('Remove the dated substitution first.',true);
+        if(group==='events'&&el('events').dataset.edit===item.id)editEvent(null);
         plan[group]=plan[group].filter(v=>v!==item);
         changed();
       };
       row.append(node('span',text),remove);
+      if(group==='events'){
+        const edit=node('button','Edit','pill');
+        edit.onclick=()=>editEvent(item);
+        row.insertBefore(edit,remove);
+      }
       box.append(row);
     }
     if (dates) {
-      for (const e of [...plan.events].sort((a,b)=>a.from.localeCompare(b.from))) entry(e.from+' to '+e.to+' | '+e.kind+' | '+e.title,'events',e);
+      el('yearImpact').textContent=impact();
+      for (const e of [...plan.events].sort((a,b)=>a.from.localeCompare(b.from))) entry(e.from+' to '+e.to+' | '+e.kind+' | '+eventLabel(e),'events',e);
     } else if (builder) {
       for (const s of [...plan.slots].sort((a,b)=>(a.day||7)-(b.day||7)||a.start.localeCompare(b.start))) entry(describe(s),'slots',s);
     } else {
@@ -431,6 +473,10 @@
       });
       const f=el('events').elements;
       f.kind.replaceChildren(...['Holiday','Vacation','Working','Event'].map(t=>new Option(t,t)));
+      f.pattern.replaceChildren(new Option('Actual weekday',''),...names.map((name,i)=>new Option(name,String(i))));
+      f.kind.onchange=()=>{f.pattern.disabled=f.pattern.parentElement.hidden=f.kind.value!=='Working';};
+      el('cancelEvent').onclick=()=>editEvent(null);
+      editEvent(null);
       f.from.onchange=()=>{if(f.to.value<f.from.value) f.to.value=f.from.value;};
     } else if (builder) {
       renderGenerator();
@@ -555,7 +601,15 @@
       form.onsubmit=event=>{
         event.preventDefault();
         const item=Object.fromEntries(new FormData(form));
-        if (id!=='cover') item.id=crypto.randomUUID();
+        if (id!=='cover') item.id=form.dataset.edit||crypto.randomUUID();
+        if(id==='events'){
+          if(item.from>item.to)return message('End date must be on or after the start date.',true);
+          if(item.kind!=='Event'&&plan.events.some(e=>e.id!==item.id&&e.kind!=='Event'&&item.from<=e.to&&item.to>=e.from))
+            return message('A closure or working override already covers these dates.',true);
+          if(item.pattern) item.pattern=Number(item.pattern);else delete item.pattern;
+          plan.events=plan.events.filter(e=>e.id!==item.id);
+          editEvent(null);
+        }
         if (id==='slots') {
           item.day=Number(item.day);
           if (item.kind==='Lesson') item.period=Number(item.period);
@@ -580,7 +634,8 @@
     };
     const dialog=el('publishDialog');
     el('reviewPlan').onclick=()=>{
-      el('publishSummary').textContent=el('ttScope').textContent+' | '+plan.slots.length+' periods, '+plan.events.length+' events, '+plan.cover.length+' substitutions.';
+      el('publishSummary').textContent=el('ttScope').textContent+' | '+[countLabel(plan.slots.length,'period'),
+        countLabel(plan.events.length,'event'),countLabel(plan.cover.length,'substitution')].join(', ')+'. '+impact()+'. This updates attendance expectations.';
       el('notifyPlan').checked=false;
       dialog.returnValue='';
       dialog.showModal();

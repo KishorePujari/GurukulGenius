@@ -1,5 +1,13 @@
 # Attendance Module Acceptance Criteria
 
+Phase 73: GET policies/effective for a scoped section and date returns calendar
+state, event labels and eligible period numbers when TIMETABLE is published.
+Show closure before marking; never restrict viewing historical sessions.
+Enforce the same calendar at save. Expected entries use published working days
+and period counts where scheduled, with policy fallback for unscheduled sections.
+Keep recorded sessions for audit. No calendar restrictions for disabled or
+unpublished timetables.
+
 The module is complete when:
 
 1. Attendance policies can be created and updated by authorized users.

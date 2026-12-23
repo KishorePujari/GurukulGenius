@@ -9,7 +9,7 @@ const range={from:z.string().date(),to:z.string().date()};
 const slot={id,day,start:time,end:time};
 export const scheduleSchema=z.object({
   days:z.array(day).min(1).max(7),
-  events:z.array(z.object({id,...range,title:label,kind:z.enum(['Holiday','Vacation','Working','Event'])}).strict()).max(500),
+  events:z.array(z.object({id,...range,title:label,kind:z.enum(['Holiday','Vacation','Working','Event']),pattern:day.optional()}).strict()).max(500),
   slots:z.array(z.discriminatedUnion('kind',[
     z.object({...slot,kind:z.literal('Lesson'),section:id,subject:id,teacher:id,room:label,period:z.number().int().min(1).max(20)}).strict(),
     z.object({...slot,kind:z.enum(['Break','Assembly']),title:label}).strict()
@@ -31,16 +31,22 @@ export function working(plan:Schedule,date:string) {
   const special=plan.events.find(e=>e.kind!=='Event' && contains(e,date));
   return special?special.kind==='Working':plan.days.includes(weekday(date));
 }
+export function patternDay(plan:Schedule,date:string){
+  return plan.events.find(e=>e.kind==='Working'&&contains(e,date))?.pattern??weekday(date);
+}
 export function effective(plan:Schedule,date:string) {
   if (!working(plan,date)) return [];
+  const day=patternDay(plan,date);
   const cover=new Map(plan.cover.filter(c=>c.date===date).map(c=>[c.slot,c.teacher]));
-  return plan.slots.filter(s=>s.day===weekday(date)).map(s=>s.kind==='Lesson'?
+  return plan.slots.filter(s=>s.day===day).map(s=>s.kind==='Lesson'?
     {...s,teacher:cover.get(s.id)??s.teacher,substitute:cover.has(s.id)}:s).sort((a,b)=>a.start.localeCompare(b.start));
 }
 export function absent(absences:Absence[],s:Lesson,date:string) {
   return absences.some(a=>a.teacher===s.teacher && contains(a,date) && overlaps(a,s));
 }
 export function checkPlan(plan:Schedule,year:Year) {
+  if(plan.events.some(e=>e.pattern!==undefined&&e.kind!=='Working'))
+    throw new SetupConflict('Only working days can use another weekday timetable.');
   const ids=new Set<string>();
   for (const entry of [...plan.slots,...plan.events,...plan.unavailable]) {
     if (ids.has(entry.id)) throw new SetupConflict('Duplicate schedule entry.');
@@ -57,7 +63,7 @@ export function checkPlan(plan:Schedule,year:Year) {
     const lesson=plan.slots.find(s=>s.id===c.slot);
     const key=c.date+c.slot;
     if (coverKeys.has(key) || c.date<year.start || c.date>year.end || !working(plan,c.date) ||
-        lesson?.kind!=='Lesson' || lesson.day!==weekday(c.date) || lesson.teacher===c.teacher) {
+        lesson?.kind!=='Lesson' || lesson.day!==patternDay(plan,c.date) || lesson.teacher===c.teacher) {
       throw new SetupConflict('Choose one different substitute per lesson on a working date.');
     }
     coverKeys.add(key);

@@ -8,6 +8,18 @@ import {generate,generatorSchema} from '../src/services/timetable-generator.js';
 
 const date='2026-04-06';
 const year={start:date,end:'2026-04-12'};
+test('a working Saturday can follow Monday lessons with cover on the actual date',()=>{
+  const saturday='2026-04-11',slot=lesson(),teacher=randomUUID();
+  const plan=emptySchedule();
+  plan.slots.push(slot);
+  plan.events.push({id:randomUUID(),kind:'Working',title:'Make-up',from:saturday,to:saturday,pattern:1});
+  plan.cover.push({date:saturday,slot:slot.id,teacher});
+  checkPlan(plan,year);
+  assert.equal((effective(plan,saturday)[0] as Lesson).teacher,teacher);
+  assert.equal((effective(plan,date)[0] as Lesson).teacher,slot.teacher);
+  plan.events[0].kind='Event';
+  assert.throws(()=>checkPlan(plan,year),/working days/);
+});
 test('cover distributes lessons, honors limits, and excludes busy staff at another campus',()=>{
   const {refs,teacher,section,subject}=fixture();
   const a={...lesson(),teacher,section,subject};

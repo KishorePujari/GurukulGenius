@@ -39,6 +39,7 @@
           '<label class="masters-field">Period<input id="atPeriod" type="number" min="1" max="20" value="1" /></label>' +
           '<label class="masters-field">Academic year<select id="atAcademicYear"></select></label>' +
         '</div>' +
+        '<p class="msg" id="atCalendar" role="status" hidden></p>' +
         '<div class="at-filters-actions">' +
           '<button id="atLoadBtn" type="button" class="pill">Load Students</button>' +
           '<select id="atSessionSelect" title="Previous attendance sessions"></select>' +
@@ -473,7 +474,7 @@
       .trim()
       .toUpperCase();
     const isOnceDaily = modeRaw === 'ONCE_DAILY' || modeRaw === 'ONCE_A_DAY' || modeRaw === 'DAILY' || modeRaw === 'DIALY';
-    if (isOnceDaily) {
+    if (!effectiveModeRaw && isOnceDaily) {
       el.period.value = '1';
       el.period.disabled = true;
       el.period.readOnly = true;
@@ -485,11 +486,34 @@
     }
   }
 
+  function calendarNotice(){
+    const day=state.effectivePolicy?.calendar;
+    const notice=document.getElementById('atCalendar');
+    const reasons=[];
+    let blocked='';
+    if(day){
+      if(!day.working)blocked='Non-working day. Attendance is closed.';
+      else if(day.periods&&!day.periods.includes(Number(el.period.value)))
+        blocked=day.periods.length?'Choose a scheduled period and reload.':'No lessons scheduled for this section.';
+      if(day.working&&day.pattern!==new Date(el.date.value+'T00:00:00Z').getUTCDay())
+        reasons.push(['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'][day.pattern]+' timetable');
+      if(day.periods?.length)reasons.push('Scheduled periods: '+day.periods.join(', '));
+      for(const event of day.events)reasons.push(event.kind+': '+event.title);
+    }
+    notice.textContent=[blocked,...reasons].filter(Boolean).join(' | ');
+    notice.hidden=!notice.textContent;
+    window.GGShell.applyReadOnlyState(el.saveBtn,!canManage||!!blocked,blocked||READ_ONLY_REASON);
+    if(canManage&&!blocked)el.saveBtn.removeAttribute('title');
+    return blocked;
+  }
+  let policyRequest=0;
   async function refreshEffectivePolicy() {
+    const request=++policyRequest;
     state.effectivePolicy = null;
     const inst = institutionId();
     if (!inst) {
       syncPeriodFieldByPolicy();
+      calendarNotice();
       return;
     }
     const out = await window.GGShell.getJson(
@@ -502,14 +526,17 @@
         attendanceDate: String(el.date.value || '').trim() || undefined
       }))
     );
+    if(request!==policyRequest)return;
     if (out && out.ok) {
       state.effectivePolicy = {
+        calendar:out.calendar,
         attendanceMode: String(out.attendanceMode || ''),
         policyName: String(out.policyName || ''),
         source: String(out.source || '')
       };
     }
     syncPeriodFieldByPolicy();
+    calendarNotice();
   }
 
   async function loadContext(preferredInstitutionId) {
@@ -536,7 +563,6 @@
 
     renderSections();
     await refreshEffectivePolicy();
-    window.GGShell.applyReadOnlyState(el.saveBtn, !canManage, READ_ONLY_REASON);
     C.setStatus(el.status, 'Context loaded.');
   }
 
@@ -1180,7 +1206,7 @@
       C.setStatus(el.status, 'Demo data loaded. Save disabled for demo rows.', true);
     } else {
       el.meta.textContent = `${state.students.length} student(s) ready in ${el.section.options[el.section.selectedIndex]?.textContent || 'section'}.`;
-      C.setStatus(el.status, state.sessionId ? 'Loaded existing attendance session. Update and save.' : 'Loaded. Mark and save attendance.');
+      C.setStatus(el.status,calendarNotice()||(state.sessionId ? 'Loaded existing attendance session. Update and save.' : 'Loaded. Mark and save attendance.'));
     }
   }
 
@@ -1220,6 +1246,8 @@
   }
 
   async function saveAttendance() {
+    const closure=calendarNotice();
+    if(closure)return C.setStatus(el.status,closure,true);
     if (window.GGShell.denyIfReadOnly(!canManage, (msg) => C.setStatus(el.status, msg, true), READ_ONLY_REASON)) return;
     const issue = validateBeforeSave();
     if (issue) return C.setStatus(el.status, issue, true);
@@ -1316,6 +1344,7 @@
       await refreshEffectivePolicy();
       await refreshSessionOptions();
     });
+    el.period.addEventListener('input', calendarNotice);
     el.loadBtn.addEventListener('click', loadStudents);
     el.loadSessionBtn.addEventListener('click', loadSelectedSession);
     el.saveBtn.addEventListener('click', saveAttendance);

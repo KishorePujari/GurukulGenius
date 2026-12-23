@@ -4,7 +4,7 @@ import {wardTrend} from './ward-trends.js';
 import {SummaryCache} from './summary-cache.js';
 import { linkedStudentIdsForProfile } from '../repositories/timetable.js';
 import { load as loadSchedule } from '../repositories/timetable.js';
-import { effective, working, type Schedule } from './schedule-rules.js';
+import { effective, working, patternDay, type Schedule } from './schedule-rules.js';
 import { resolveFeatureFlag } from './tenant-access-service.js';
 import { featureEnabled } from './feature-policy.js';
 import { requestedScope } from './tenant-access-service.js';
@@ -782,6 +782,24 @@ export async function listAttendancePolicies(input: {
   };
 }
 
+export function attendanceDay(plan:Schedule,section:string,date:string,mode:AttendancePolicyMode){
+  const events=plan.events.filter(e=>e.from<=date&&e.to>=date);
+  const scheduled=mode==='EVERY_PERIOD'&&plan.slots.some(s=>s.kind==='Lesson'&&s.section===section);
+  const lessons=scheduled?effective(plan,date).flatMap(s=>s.kind==='Lesson'&&s.section===section?
+    [{period:s.period,teacher:s.teacher}]:[]):null;
+  return {lessons,summary:{working:working(plan,date),pattern:patternDay(plan,date),
+    events:events.map(e=>({kind:e.kind,title:e.title})),periods:lessons?.map(l=>l.period)??null}};
+}
+
+async function publishedDay(s:{institutionId:string;campusId:string;yearId:string},section:string,date:string,mode:AttendancePolicyMode){
+  if(!s.yearId||!(await resolveFeatureFlag({...s,featureCode:'TIMETABLE'})).isEnabled)return null;
+  const row=await loadSchedule(db,s,false,true);
+  if(!row?.published)return null;
+  if(date<row.start||date>row.end)return {lessons:null,summary:{working:false,pattern:null,
+    events:[{kind:'Closed',title:'Outside the selected academic year'}],periods:null}};
+  return attendanceDay(row.published,section,date,mode);
+}
+
 export async function getEffectiveAttendancePolicy(input: {
   token: string;
   institutionId?: string;
@@ -801,6 +819,7 @@ export async function getEffectiveAttendancePolicy(input: {
       allowLeaveMarking: boolean;
       allowedStatuses: string[];
       sectionId: string | null;
+      calendar:NonNullable<Awaited<ReturnType<typeof publishedDay>>>['summary']|null;
       courseId: string | null;
       campusId: string | null;
       attendanceDate: string;
@@ -817,6 +836,7 @@ export async function getEffectiveAttendancePolicy(input: {
   let sectionId = cleanText(input.campusCourseSectionId);
   let sectionCourseId = cleanText(input.courseId);
   let sectionCampusId = cleanText(input.campusId);
+  let yearId='';
   if (sectionId) {
     const scope = await resolveSectionScope({
       institutionId: scoped.institutionId,
@@ -825,6 +845,8 @@ export async function getEffectiveAttendancePolicy(input: {
     if (!scope.ok) return scope;
     sectionCourseId = scope.row.courseId;
     sectionCampusId = scope.row.campusId;
+    yearId=scope.row.academicYearId;
+    if(!resolved.access.allowedCampusIds.includes(sectionCampusId))return {ok:false,error:'Not authorized for this campus.'};
   } else {
     sectionId = '';
   }
@@ -838,8 +860,10 @@ export async function getEffectiveAttendancePolicy(input: {
     attendanceDate
   });
 
+  const day=await publishedDay({institutionId:scoped.institutionId,campusId:sectionCampusId,yearId},sectionId,attendanceDate,policy.attendanceMode);
   return {
     ok: true,
+    calendar:day?.summary??null,
     canManage: canManage(resolved.access),
     source: policy.source,
     policyId: policy.policyId,
@@ -1136,20 +1160,13 @@ export async function upsertAttendanceSession(input: {
   });
   if (!manageCheck.ok) return manageCheck;
   const scheduleScope={institutionId:scoped.institutionId,campusId:sectionScope.row.campusId,yearId:sectionScope.row.academicYearId};
-  if ((await resolveFeatureFlag({...scheduleScope,featureCode:'TIMETABLE'})).isEnabled) {
-    const timetable=await loadSchedule(db,scheduleScope,false,true);
-    const plan:Schedule|null=timetable?.published;
-    if (plan && date>=timetable.start && date<=timetable.end) {
-      if (!working(plan,date)) return {ok:false,error:'Attendance is closed for this non-working day.'};
-      if (effectivePolicy.attendanceMode==='EVERY_PERIOD' &&
-          plan.slots.some(s=>s.kind==='Lesson' && s.section===sectionScope.row.sectionId)) {
-        const lesson=effective(plan,date).find(s=>s.kind==='Lesson' && s.section===sectionScope.row.sectionId && s.period===periodNo);
-        if (!lesson || lesson.kind!=='Lesson') return {ok:false,error:'No published lesson for this period.'};
-        if (resolved.access.roleCode==='TEACHER' && lesson.teacher!==manageCheck.staffId) {
-          return {ok:false,error:'This period is assigned to another teacher.'};
-        }
-      }
-    }
+  const day=await publishedDay(scheduleScope,sectionScope.row.sectionId,date,effectivePolicy.attendanceMode);
+  if(day&&!day.summary.working)return {ok:false,error:'Attendance is closed for this non-working day.'};
+  if(day?.lessons){
+    const lesson=day.lessons.find(l=>l.period===periodNo);
+    if(!lesson)return {ok:false,error:'No published lesson for this period.'};
+    if(resolved.access.roleCode==='TEACHER'&&lesson.teacher!==manageCheck.staffId)
+      return {ok:false,error:'This period is assigned to another teacher.'};
   }
 
   const studentsOut = await db.query(
@@ -1422,6 +1439,7 @@ export async function getAttendanceCompliance(input: {
   const monthInfo = monthsBounds(cleanText(input.month));
 
   const campusIds=campusId?[campusId]:[...resolved.access.allowedCampusIds].sort();
+  if(campusId&&!resolved.access.allowedCampusIds.includes(campusId))return {ok:false,error:'Not authorized for this campus.'};
   const key=JSON.stringify([scoped.institutionId,campusIds,monthInfo.month]);
   const data=await complianceCache.read(key,()=>compliance(scoped.institutionId,campusIds,monthInfo),input.refresh);
   return {ok:true,month:monthInfo.month,...data};

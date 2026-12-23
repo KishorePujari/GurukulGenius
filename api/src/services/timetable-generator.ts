@@ -2,7 +2,7 @@ import {randomUUID} from 'node:crypto';
 import {z} from 'zod';
 import {SetupConflict} from '../repositories/onboarding.js';
 import type {references,availability} from '../repositories/timetable.js';
-import {checkPlan,effective,plusDays,publicationIssues,weekday,working,type Schedule,type Year,type Lesson} from './schedule-rules.js';
+import {checkPlan,effective,plusDays,publicationIssues,patternDay,working,type Schedule,type Year,type Lesson} from './schedule-rules.js';
 
 const time=z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 const key=(s:{section:string;subject:string})=>s.section+':'+s.subject;
@@ -51,7 +51,8 @@ export function generate(plan:Schedule,year:Year,refs:Refs,availability:Availabi
   const absences=[...plan.unavailable,...availability.leave];
   for(let date=year.start;date<=year.end;date=plusDays(date,1)){
     if(!working(plan,date))continue;
-    const today=windows.filter(w=>w.day===weekday(date));
+    const pattern=patternDay(plan,date);
+    const today=windows.filter(w=>w.day===pattern);
     if(!today.length)continue;
     const block=(x:{teacher:string;start:string;end:string})=>{
       for(const w of today)if(overlap(w,x))w.teachers.add(x.teacher);
