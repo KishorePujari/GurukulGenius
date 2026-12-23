@@ -1,4 +1,6 @@
 import {setup} from '../src/services/year-setup.js';
+import {claim as claimSupport} from '../src/repositories/support-jobs.js';
+import {deliverSupport,notifySupport} from '../src/services/support-reminders.js';
 import {evidence as supportEvidence} from '../src/repositories/early-support.js';
 import {execute as planning} from '../src/services/planning.js';
 import {plusDays} from '../src/services/schedule-rules.js';
@@ -37,6 +39,8 @@ try{
   await c.query(riskSql);await c.query(riskSql);
   const supportSql=await readFile('sql/migrations/168_student_support.sql','utf8');
   await c.query(supportSql);await c.query(supportSql);
+  const automationSql=await readFile('sql/migrations/169_support_automation.sql','utf8');
+  await c.query(automationSql);await c.query(automationSql);
   const actor=(await c.query('SELECT account_id AS "accountId",id AS "profileId" FROM auth_profiles LIMIT 1')).rows[0];
   const requestId=randomUUID();
   const school=schoolSchema.parse({requestId,name:requestId,shortName:'Test',address:'Test',city:'Test',
@@ -282,6 +286,52 @@ try{
   assert.deepEqual(metrics.map(m=>[m.source,m.score,m.total]),[['Attendance',0,5],['Exams',50,1],['Assessments',40,1],
     ['Homework',100,1],['Behaviour',33,3]]);
   console.log('Early support sources, staff scope, limited permissions and observations passed.');
+  await assert.rejects(teach('balance',{due:today},advisor),/unavailable/);
+  const open=(await teach('intervene',{...support,topic:'Review halves'})).id;
+  const previewBalance=await teach('balance',{due:today});
+  assert.equal(previewBalance.assignments[0].id,open);
+  await assert.rejects(teach('balance',{due:today,confirm:'0'.repeat(64)}),/changed/);
+  await teach('balance',{due:today,confirm:previewBalance.fingerprint});
+  const messages:string[]=[];
+  const simulate:NonNullable<Parameters<typeof deliverSupport>[2]>=async(_c,_j,management,stage)=>{
+    messages.push(management?'management':String(stage));return 1;
+  };
+  const jobScope={...scope,yearId:from.year};
+  const processCase=async()=>{
+    const job=await claimSupport(c,jobScope);
+    assert.equal(job?.id,open);
+    await deliverSupport(c,job!,simulate);
+  };
+  await processCase();
+  assert.deepEqual(messages,['today']);
+  assert.equal(await claimSupport(c,jobScope),undefined);
+  await c.query('UPDATE planning_interventions SET next_followup=$3 WHERE institution_id=$1 AND id=$2',[scope.institutionId,open,yesterday]);
+  await processCase();
+  assert.deepEqual(messages,['today','overdue','management']);
+  assert.equal((await board()).escalated,1);
+  assert.equal((await teach('supportCase',{id:open})).history[0].actor,'Automatic escalation');
+  await teach('coordinate',{...task,id:open,operation:'clear',version:3});
+  assert.equal(await claimSupport(c,jobScope),undefined);
+  await teach('coordinate',{...task,id:open,operation:'schedule',version:4,due:plusDays(today,1)});
+  await processCase();
+  assert.deepEqual(messages,['today','overdue','management','tomorrow']);
+  const leadAccount=(await c.query(`INSERT INTO auth_accounts(mobile,password_hash,force_password_change)
+    VALUES('9995552288','test',false) RETURNING id`)).rows[0].id;
+  const leadProfile=(await c.query(`INSERT INTO auth_profiles(institution_id,campus_id,account_id,display_name,profile_type)
+    VALUES($1,$2,$3,'Lead','STAFF') RETURNING id`,[scope.institutionId,campusId,leadAccount])).rows[0].id;
+  await c.query("INSERT INTO auth_profile_roles(profile_id,role_id,is_primary) SELECT $1,id,true FROM roles WHERE role_code='PRINCIPAL'",[leadProfile]);
+  await c.query(`UPDATE auth_accounts SET force_password_change=false WHERE id IN
+    (SELECT account_id FROM auth_profiles WHERE institution_id=$1 AND id=ANY($2::uuid[]))`,[scope.institutionId,recipients]);
+  const syntheticJob={...jobScope,id:open,owner:staff,due:today,last:null,escalated:false,notified:false,today};
+  const mockAccess=async()=>({ok:true as const,access:{...planner,permissions:[...planner.permissions,'notifications.view']}});
+  assert.equal(await notifySupport(c,syntheticJob,false,'today',mockAccess),1);
+  assert.ok(await notifySupport(c,syntheticJob,true,'overdue',mockAccess));
+  const alerts=await c.query(`SELECT profile_id,channel FROM notification_delivery_queue WHERE institution_id=$1
+    AND payload_json->>'notificationCode' IN ('SUPPORT_FOLLOWUP','SUPPORT_ESCALATION')`,[scope.institutionId]);
+  assert.ok(alerts.rows.some(x=>x.profile_id===leadProfile&&x.channel==='IN_APP'));
+  assert.ok(alerts.rows.some(x=>x.profile_id===recipients[0]&&x.channel==='PUSH'));
+  assert.ok(!alerts.rows.some(x=>x.profile_id===profileId));
+  console.log('Balancing, scheduling, automatic escalation, acknowledgement and reminder deduplication passed.');
   console.log('Year setup, scope, instalments, generation, versioning and independent publication passed.');
 }finally{await c.query('ROLLBACK');c.release();await db.end();}
 

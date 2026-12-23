@@ -13,7 +13,7 @@ import {studentSupport} from './student-support.js';
 import {counsellors} from '../repositories/student-support.js';
 
 const uuid=z.string().uuid().transform(v=>v.toLowerCase());
-const actions=z.enum(['schools','wards','options','list','unit','publish','remove','lesson','complete','cancel','miss','recover','checkpoint','risk','observe','supportBoard','supportCase','coordinate',...interventionActions]);
+const actions=z.enum(['schools','wards','options','list','unit','publish','remove','lesson','complete','cancel','miss','recover','checkpoint','risk','observe','supportBoard','supportCase','coordinate','balance',...interventionActions]);
 const identity=z.object({id:uuid,version:z.number().int().positive()});
 const title=z.string().trim().min(1).max(120),note=z.string().trim().min(1).max(1500);
 const unit=z.object({title,objective:note,due:z.string().date(),target:z.number().int().min(1).max(500)});
@@ -74,7 +74,7 @@ export async function academicScope(c:Client,s:school.Scope,a:Actor,body:unknown
 
 export async function execute(c:Client,s:school.Scope,a:Actor,action:z.infer<typeof actions>,body:unknown){
   const x=rights(a);
-  if(['supportBoard','supportCase','coordinate'].includes(action))return studentSupport(c,s,a,x.manage,action,body);
+  if(['supportBoard','supportCase','coordinate','balance'].includes(action))return studentSupport(c,s,a,x.manage,action,body);
   const early=action==='risk'||action==='observe';
   if(early&&!x.manage&&!x.teach)deny();
   const child=x.family?z.object({studentId:uuid}).parse(body).studentId:undefined;

@@ -2,6 +2,7 @@ import {tracked} from '../src/services/monitoring.js';
 import { deliverInvitations } from '../src/services/invitation-delivery.js';
 import {processReports} from '../src/services/executive-reporting.js';
 import {processGovernance} from '../src/services/governance-reminders.js';
+import {processSupport} from '../src/services/support-reminders.js';
 import {listen} from '../src/repositories/notification-events.js';
 import { processNotificationQueue } from '../src/services/notification-center-service.js';
 import { processCommunicationDeliveryQueue } from '../src/services/notifications-service.js';
@@ -10,6 +11,16 @@ const intervalMs = Math.max(5000, Number(process.env.NOTIF_WORKER_INTERVAL_MS ||
 const limit = Math.max(1, Math.min(500, Number(process.env.NOTIF_WORKER_BATCH_LIMIT || 200)));
 
 let stopped = false;
+let checkingSupport=false;
+async function support(){
+  if(stopped||checkingSupport)return;
+  checkingSupport=true;
+  try{
+    while(!stopped&&await tracked('support',()=>processSupport(20))===20)wake();
+  }catch(e){
+    console.error('support_worker_unavailable',{code:(e as {code?:string}).code});
+  }finally{checkingSupport=false;}
+}
 let checkingGovernance=false;
 async function reminders(){
   if(stopped||checkingGovernance)return;
@@ -90,3 +101,5 @@ void reports();
 setInterval(reports,60000);
 void reminders();
 setInterval(reminders,60000);
+void support();
+setInterval(support,60000);

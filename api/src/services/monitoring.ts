@@ -54,7 +54,7 @@ export async function tracked<T>(name:string,task:()=>Promise<T>,ok:(value:T)=>b
   }
 }
 const workers:Record<string,Record<string,number>>={
-  notifications:{notifications:120,communication:120,invitations:120,governance:240,reports:240},
+  notifications:{notifications:120,communication:120,invitations:120,governance:240,reports:240,support:240},
   fees:{payments:180,refunds:180,giving:180,givingRefunds:180,subscriptions:180,automation:180,accounting:720,facilities:720},
   billing:{billing:1320}
 };

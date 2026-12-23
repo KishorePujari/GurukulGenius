@@ -106,7 +106,7 @@
   async function loadBoard(filter,number){
     const result=await api('supportBoard',{filter,page:number});
     if(!result.board.items.length&&number>1)return loadBoard(filter,1);
-    board=result.board;caseFilter=filter;casePage=number;tab='Student Support';
+    board=result.board;board.workload=result.workload||[];caseFilter=filter;casePage=number;tab='Student Support';
     render();
   }
   function showBoard(){
@@ -122,6 +122,11 @@
     });
     content.hidden=false;
     content.innerHTML='<h3>'+(data.access.manage?'Campus student support':'My assigned cases')+'</h3>'+
+      '<p>Follow-up reminders go out the day before and on the due date. Overdue follow-ups escalate to management the next day.</p>'+
+      (data.access.manage?'<details><summary>Counsellor workload ('+board.workload.length+')</summary>'+
+        (board.workload.map(w=>'<p>'+esc(w.name)+' / '+w.total+' open / '+w.overdue+' overdue</p>').join('')||
+        '<p>No eligible campus counsellors.</p>')+'</details>'+
+        (board.unassigned&&board.workload.length?line(btn('balance','Balance unassigned cases',true)):''):'')+
       '<p>Current enrolments across all subjects. Overdue includes missed review or follow-up dates.</p>'+
       '<p>'+(board.reviewed?board.reviewed+' reviewed plans: '+board.improved+' improved from baseline, '+board.reached+
         ' met their target.':'No progress reviews yet.')+'</p>'+
@@ -333,6 +338,21 @@
     modal(title,esc(p.details.topic)+shared,title,()=>commit({}));
   }
   function act(op,id,lesson){
+    if(op==='balance'){
+      const min=data.today>data.start?data.today:data.start;
+      return modal('Balance unassigned cases','<p>Assign up to 50 cases, starting with escalations and earlier review dates. Existing assignments will not change.</p>'+
+        input('due','First follow-up date','','type="date" min="'+min+'" max="'+data.end+'"'),'Preview assignments',async ({due})=>{
+          const {assignments,fingerprint}=await api('balance',{due});
+          modal('Confirm '+assignments.length+' assignments','<p>First follow-up: '+esc(due)+'</p>'+
+            assignments.map(r=>'<p class="entry">'+esc(r.name)+' to '+esc(r.counsellor)+'</p>').join(''),
+            'Confirm assignments',async()=>{
+              const result=await api('balance',{due,confirm:fingerprint});
+              dialog.close();
+              await loadBoard('Open',1);
+              $('bookStatus').textContent=result.assigned+' cases assigned.';
+            });
+        });
+    }
     if(op==='tab'&&id==='Student Support')return loadBoard('Open',1);
     if(op==='queue')return loadBoard(id,1);
     if(op==='queuePrev'||op==='queueNext')return loadBoard(caseFilter,casePage+(op==='queueNext'?1:-1));

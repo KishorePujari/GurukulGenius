@@ -22,7 +22,9 @@ const path=require('node:path');
         calls.push({op,body});
         const details={topic:'Attendance',baseline:60,target:90,goal:'Discuss barriers'};
         const assigned=calls.some(c=>c.op==='coordinate');
-        if(op==='supportBoard')return route.fulfill({json:{ok:true,board:{open:1,unassigned:assigned?0:1,overdue:0,
+        if(op==='balance')return route.fulfill({json:{ok:true,assigned:1,fingerprint:'preview',
+          assignments:[{name:'Student',counsellor:'Test counsellor'}]}});
+        if(op==='supportBoard')return route.fulfill({json:{ok:true,workload:[{name:'Test counsellor',total:0,overdue:0}],board:{open:1,unassigned:assigned?0:1,overdue:0,
           escalated:0,reviewed:1,improved:1,reached:0,achieved:0,total:1,matches:1,items:[{id:'case1',name:'Test learner',details,
             section:'Grade 1',subject:'Math',owner:assigned?'Test counsellor':null,due:'2026-12-26',latest:75}]}}});
         if(op==='supportCase')return route.fulfill({json:{ok:true,plan:{details,lessons:[],reviews:[],version:1,due:'2026-12-26'},
@@ -54,6 +56,13 @@ const path=require('node:path');
         const click=op=>page.click('[data-op="'+op+'"]');
         const fill=(name,value)=>page.fill('#planForm [name='+name+']',value);
         await click('tab:Student Support');
+        await click('balance');
+        await fill('due','2026-12-25');
+        await page.click('#save');
+        await page.waitForSelector('text=Student to Test counsellor');
+        await page.click('#save');
+        await page.waitForSelector('text=1 cases assigned.');
+        assert.equal(calls.filter(c=>c.op==='balance')[1].body.confirm,'preview');
         await click('queue:All');
         assert.match(await page.innerText('#bookContent'),/\+15 points/);
         await click('case:case1');

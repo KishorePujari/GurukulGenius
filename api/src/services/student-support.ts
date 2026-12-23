@@ -1,4 +1,5 @@
 import {z} from 'zod';
+import {createHash} from 'node:crypto';
 import {env} from '../config.js';
 import type {Client} from '../repositories/people-import.js';
 import type {TenantAccessProfile as Actor} from './tenant-access-service.js';
@@ -18,20 +19,51 @@ const command=z.object({id:uuid,version:z.number().int().positive(),note:z.strin
 function deny():never{throw new AccessDenied('Student support case unavailable.');}
 function check(value:unknown,message:string):asserts value{if(!value)throw new SetupConflict(message);}
 
+export function allocate(staff:Awaited<ReturnType<typeof repo.workload>>,cases:Awaited<ReturnType<typeof repo.unassigned>>){
+  const loads=staff.map(x=>({...x}));
+  check(loads.length,'No eligible campus counsellors.');
+  return cases.map(row=>{
+    loads.sort((a,b)=>a.total-b.total||a.overdue-b.overdue||a.id.localeCompare(b.id));
+    const owner=loads[0];
+    owner.total++;
+    return {...row,owner:owner.id,counsellor:owner.name};
+  });
+}
+
 export async function studentSupport(c:Client,s:school.Scope,a:Actor,manage:boolean,action:string,body:unknown){
   if(['STUDENT','PARENT'].includes(a.roleCode))deny();
-  if(action==='coordinate')await lock(c,s);
+  if(action==='balance'&&!manage)deny();
+  if(action==='coordinate'||action==='balance')await lock(c,s);
   const owners=manage?null:(await repo.counsellors(c,s,a.profileId)).map(x=>x.id);
   if(owners&&!owners.length)deny();
   const key=env.STUDENT_PII_SECRET;
   check(key.trim().length>=32,'Configure student data protection before opening support cases.');
   const year=await school.load(c,s);
   const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Kolkata'}).format(new Date());
+  if(action==='balance'){
+    const {due,confirm}=z.object({due:z.string().date(),confirm:z.string().regex(/^[a-f0-9]{64}$/).optional()}).parse(body);
+    check(due>=today&&due>=year.start&&due<=year.end,'Choose a future or current follow-up date in this year.');
+    const staff=await repo.workload(c,s,today);
+    const assignments=allocate(staff,await repo.unassigned(c,s));
+    check(assignments.length,'No unassigned cases remaining.');
+    const fingerprint=createHash('sha256').update(JSON.stringify([a.profileId,s,due,staff,assignments])).digest('hex');
+    if(!confirm){
+      await repo.auditBoard(c,s,a);
+      return {assignments,fingerprint};
+    }
+    check(confirm===fingerprint,'Workload changed. Preview again.');
+    for(const row of assignments){
+      check(await repo.update(c,s,a,key,{...row,due,operation:'assign',note:'Assigned by campus workload balancing.'}),
+        'Assignment changed. Preview again.');
+      await audit(c,{...s,section:row.section,subject:row.subject},a,'support_balance',row.id);
+    }
+    return {assigned:assignments.length};
+  }
   if(action==='supportBoard'){
     const {filter,page}=query.parse(body);
     const board=await repo.board(c,s,owners,today,filter,page,key);
     await repo.auditBoard(c,s,a);
-    return {board,manage,today,end:year.end};
+    return {board,manage,today,end:year.end,workload:manage?await repo.workload(c,s,today):[]};
   }
   const {id}=z.object({id:uuid}).parse(body);
   const row=await repo.find(c,s,owners,id);

@@ -16,7 +16,19 @@ export async function counsellors(c:Client,s:Scope,profile?:string){
     JOIN auth_accounts a ON (sc.mobile_primary=a.mobile OR sc.mobile_lookup=contact_index(a.mobile))
       AND a.is_active AND NOT a.is_locked
     JOIN auth_profiles p ON p.account_id=a.id AND p.institution_id=$1 AND p.is_active AND p.profile_type='STAFF'
+    JOIN rbac_permissions perm ON perm.permission_code='planning.view' AND perm.is_active
     WHERE st.institution_id=$1 AND st.is_active AND NOT st.soft_deleted AND ($3::uuid IS NULL OR p.id=$3)
+      AND NOT EXISTS(SELECT FROM auth_account_permission_overrides o WHERE o.account_id=a.id
+        AND o.permission_id=perm.id AND upper(o.effect)='REVOKE' AND (o.institution_id IS NULL OR o.institution_id=$1)
+        AND (o.valid_from IS NULL OR o.valid_from<=now()) AND (o.valid_until IS NULL OR o.valid_until>=now()))
+      AND (EXISTS(SELECT FROM auth_profile_roles pr JOIN roles r ON r.id=pr.role_id AND r.is_active
+        LEFT JOIN rbac_role_permissions rp ON rp.role_id=r.id AND rp.permission_id=perm.id AND rp.is_active
+        LEFT JOIN rbac_institution_role_permissions ip ON ip.institution_id=$1 AND ip.role_id=r.id
+          AND ip.permission_id=perm.id AND ip.is_active
+        WHERE pr.profile_id=p.id AND pr.is_active AND coalesce(ip.is_allowed,rp.is_active,false))
+        OR EXISTS(SELECT FROM auth_account_permission_overrides o WHERE o.account_id=a.id
+          AND o.permission_id=perm.id AND upper(o.effect)='GRANT' AND (o.institution_id IS NULL OR o.institution_id=$1)
+          AND (o.valid_from IS NULL OR o.valid_from<=now()) AND (o.valid_until IS NULL OR o.valid_until>=now())))
       AND (st.primary_campus_id=$2 OR EXISTS(SELECT FROM staff_campus_assignments m
         WHERE m.staff_id=st.id AND m.campus_id=$2 AND m.is_active))
       AND (p.campus_id=$2 OR p.campus_id IS NULL OR EXISTS(SELECT FROM auth_profile_campuses pc
@@ -84,7 +96,7 @@ export async function find(c:Client,s:Scope,owners:string[]|null,id:string){
 
 export async function history(c:Client,s:Scope,id:string,key:string){
   return (await c.query(`SELECT e.operation,e.recorded_at AS at,e.due::text,owner.full_name AS owner,
-    a.display_name AS actor,pgp_sym_decrypt(e.note,$5) AS note
+    CASE WHEN e.actor IS NULL THEN 'Automatic escalation' ELSE a.display_name END AS actor,pgp_sym_decrypt(e.note,$5) AS note
     FROM planning_support_events e LEFT JOIN staff owner ON owner.institution_id=$1 AND owner.id=e.owner
     LEFT JOIN auth_profiles a ON a.id=e.actor AND a.institution_id=$1
     WHERE e.institution_id=$1 AND e.campus_id=$2 AND e.year_id=$3 AND e.plan=$4 ORDER BY e.revision DESC`,
@@ -101,4 +113,21 @@ export async function update(c:Client,s:Scope,a:Actor,key:string,p:{id:string;ve
   ) INSERT INTO planning_support_events(institution_id,campus_id,year_id,section,subject,student,plan,revision,actor,operation,owner,due,note)
     SELECT $1,$2,$3,section,subject,student,id,version,$9,$6,counsellor,next_followup,pgp_sym_encrypt($10,$11) FROM changed`,
     [...keys(s),p.id,p.version,p.operation,p.owner,p.due,a.profileId,p.note,key])).rowCount;
+}
+
+export async function workload(c:Client,s:Scope,today:string){
+  const staff=await counsellors(c,s);
+  const counts=(await c.query(`SELECT p.counsellor,count(*)::int AS total,
+    count(*) FILTER(WHERE p.next_followup<$5 OR p.due<$5)::int AS overdue
+    ${cases} AND p.closed_at IS NULL GROUP BY p.counsellor`,[...keys(s),null,today])).rows;
+  return staff.map(person=>{
+    const load=counts.find((r:{counsellor:string})=>r.counsellor===person.id);
+    return {...person,total:Number(load?.total??0),overdue:Number(load?.overdue??0)};
+  });
+}
+export async function unassigned(c:Client,s:Scope){
+  return (await c.query(`SELECT p.id,p.version,st.full_name AS name,p.section,p.subject
+    ${cases} AND p.closed_at IS NULL AND p.counsellor IS NULL
+    ORDER BY p.escalated_at NULLS LAST,p.due,p.id LIMIT 50`,[...keys(s),null])).rows as
+    {id:string;version:number;name:string;section:string;subject:string}[];
 }

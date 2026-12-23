@@ -1,4 +1,20 @@
 # Academic planning
+## Phase 63: support automation
+POST /v1/planning/balance (manager only) previews up to 50 unassigned
+current cases in the selected campus/year. Confirm with the returned
+fingerprint and due date. Recheck ownership, workload and version under
+the institution lock. Prefer lower open counts, breaking ties by overdue
+count. Never transfer an existing assignment automatically.
+
+Migration 169 schedules work on ownership, follow-up and escalation changes.
+The notification worker processes due rows each minute. Asia/Kolkata dates:
+notify assignees, remind the day before and on the due day, escalate the
+next day, and notify authorised campus managers on manual or automatic
+escalation. Collapse missed reminder milestones after downtime. A manager
+clearing an escalation acknowledges that deadline; a new date resets it.
+No student details in messages. Respect feature, campus, role and preference
+checks; ignore closed cases. Test repeat delivery, rescheduling, rollback,
+manager-only balancing, cross-campus access and encrypted system history.
 ## Phase 62: Student Support
 Academic Planning > Student Support spans a campus and academic year regardless
 of subject selector. POST /v1/planning/supportBoard takes filter and page.
