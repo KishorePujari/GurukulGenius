@@ -4,7 +4,7 @@
   const apiRoot = (window.GG_CONFIG && window.GG_CONFIG.API_V1_ROOT) || '/v1';
   const ENABLE_UI_MODE_TOGGLE = true;
   let paused=new Set();
-  let appliedRevision,monitored;
+  let appliedRevision,monitored,recoveryId;
   function recordOutcome(feature,success){
     if(feature!==monitored||!runtimeEnabled(feature)||!runtimeEnabled('diagnostics'))return;
     try{
@@ -12,8 +12,8 @@
       if(!key||!localStorage.getItem(key))return;
       const name=key+':outcome';
       const prior=JSON.parse(sessionStorage.getItem(name)||'null');
-      if(prior?.revision===appliedRevision&&(!prior.success||success))return;
-      sessionStorage.setItem(name,JSON.stringify({revision:appliedRevision,feature,success,at:Date.now()}));
+      if(prior?.revision===appliedRevision&&prior?.recoveryId===recoveryId&&(!prior.success||success))return;
+      sessionStorage.setItem(name,JSON.stringify({revision:appliedRevision,recoveryId,feature,success,at:Date.now()}));
       window.dispatchEvent(new Event('gg:issue'));
     }catch{ /* Diagnostics must not block a workflow. */ }
   }
@@ -22,6 +22,7 @@
     if(version===contextVersion){
       appliedRevision=policy?.version;
       monitored=undefined;
+      recoveryId=undefined;
     }
     if(!policy?.disabled?.length&&!policy?.monitored){
       if(version===contextVersion)paused=new Set(policy===null?
@@ -42,6 +43,7 @@
       (r.platform==='all'||r.platform===device.platform) && (r.maker==='all'||r.maker===device.maker) &&
       within(device.os,r.minOS,r.maxOS) && within(device.build,r.minBuild,r.maxBuild);
     paused=new Set(policy.disabled.filter(matches).map(r=>r.feature));
+    recoveryId=policy.recovery?.find(matches)?.id;
     if(policy.monitored&&matches(policy.monitored)&&runtimeEnabled(policy.monitored.feature))
       monitored=policy.monitored.feature;
   }
@@ -2285,7 +2287,7 @@
     syncDemoSessionBanner();
     await registerNativePushToken(out.activeProfile);
     if (window.GGSession && window.GGDevice && !state.isDemo && state.permissionsLoaded &&
-        (/\/(dashboard|sync_center)\.html$/.test(location.pathname)||monitored)) {
+        (/\/(dashboard|sync_center)\.html$/.test(location.pathname)||monitored||recoveryId)) {
       void startDiagnostics().catch(()=>{});
     }
     await consumeNotificationTap();
@@ -3170,6 +3172,7 @@
     canSync,
     runtimeEnabled,
     compatibilityRevision:()=>appliedRevision,
+    recoveryId:()=>recoveryId,
     recordOutcome,
     refreshNotificationInboxSummary,
     api,

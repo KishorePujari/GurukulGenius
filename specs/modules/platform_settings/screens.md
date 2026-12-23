@@ -1,6 +1,8 @@
 # Platform Settings Module — Screens
 
 ## Implemented screens
+- Rollout guard: recovery percentage, evidence, cooldown and manual review.
+  Stop automatic increases also stops recovery, including the final stage.
 - Platform Health: review estimated failures, uncertainty, device cohorts,
   active exclusions and suggested next action under Rollout guard.
 - Platform Health: opt in to the displayed schedule at publication. Inspect

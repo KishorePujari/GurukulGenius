@@ -2,10 +2,11 @@ import {db} from '../db.js';
 import {transaction} from './onboarding.js';
 import type {Revision} from './compatibility.js';
 import {mergeExclusions,type assess} from '../services/rollout-risk.js';
+import {evaluate,type Group,type Sample} from '../services/rollout-recovery.js';
 
 export async function observe(version:number,feature:string,school:string|null,
   counts:{samples:number;failures:number;schools:number},breach:boolean,rollback:Revision,
-  risk:ReturnType<typeof assess>,plan?:{percent:number;next?:number;hold:string|null;advance:Revision}){
+  risk:ReturnType<typeof assess>,samples:Sample[],plan?:{percent:number;next?:number;hold:string|null;advance:Revision}){
   return transaction(async c=>{
     await c.query('LOCK TABLE compatibility_revisions IN SHARE ROW EXCLUSIVE MODE');
     const latest=(await c.query(`SELECT version,published_at<now()-interval '24 hours' expired
@@ -20,13 +21,25 @@ export async function observe(version:number,feature:string,school:string|null,
       counts.samples<20?'collecting':'healthy';
     const stopped=plan && (await c.query('SELECT 1 FROM compatibility_stops WHERE version=$1',[version])).rowCount;
     const existing=prior?.exclusions??[];
-    const exclusions=mergeExclusions(existing,plan&&!latest.expired&&state!=='rolled_back'?risk.incompatible:[]);
-    if(exclusions.length>existing.length){
+    const groups:Group[]=mergeExclusions(existing,plan&&!latest.expired&&state!=='rolled_back'?risk.incompatible:[]);
+    if(groups.length>existing.length){
       await c.query(`INSERT INTO audit_logs(tenant_institution_id,event_code,module_code,payload_json)
         VALUES($1,'COMPATIBILITY_COHORT_EXCLUDED','PLATFORM_SETTINGS',$2)`,
-        [school,JSON.stringify({version,feature,added:exclusions.slice(existing.length)})]);
+        [school,JSON.stringify({version,feature,added:groups.slice(existing.length)})]);
     }
-    const hold=exclusions.length?'Review excluded devices':plan?.hold||
+    const exclusions:Group[]=[];
+    const now=Date.now();
+    for(const group of groups){
+      const next=evaluate(group,samples,now,!!prior?.continuous,!school,
+        !!stopped||!plan||breach||latest.expired||state==='rolled_back');
+      if(next)exclusions.push(next);
+      if(group.recovery&&group.recovery.id!==next?.recovery?.id){
+        await c.query(`INSERT INTO audit_logs(tenant_institution_id,event_code,module_code,payload_json)
+          VALUES($1,'COMPATIBILITY_RECOVERY','PLATFORM_SETTINGS',$2)`,
+          [school,JSON.stringify({version,feature,group,after:next?.recovery??'restored'})]);
+      }
+    }
+    const hold=exclusions.length?'Re-evaluating excluded devices':plan?.hold||
       (risk.level==='Low'?null:risk.advice);
     const eligible=!!plan?.next&&!stopped&&!hold&&state==='healthy';
     const stable=eligible&&prior?.continuous?prior.stable_since:null;

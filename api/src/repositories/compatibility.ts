@@ -20,8 +20,11 @@ export async function stopped(version:number){
 }
 export async function revision(version?:number):Promise<(Revision & {published_at:string;exclusions:unknown})|undefined>{
   // Preserve microseconds when comparing reports on either side of publication.
-  const out=await db.query(`SELECT r.version,policy,signature,reason,published_at::text,c.exclusions
+  const out=await db.query(`SELECT r.version,policy,signature,reason,published_at::text,
+    CASE WHEN s.version IS NULL THEN c.exclusions ELSE
+      (SELECT jsonb_agg(item-'recovery') FROM jsonb_array_elements(c.exclusions) item) END exclusions
     FROM compatibility_revisions r LEFT JOIN compatibility_checks c ON c.version=r.version
+    LEFT JOIN compatibility_stops s ON s.version=r.version
     WHERE ($1::int IS NULL OR r.version=$1) ORDER BY r.version DESC LIMIT 1`,[version??null]);
   return out.rows[0];
 }

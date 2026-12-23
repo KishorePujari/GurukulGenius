@@ -1,12 +1,15 @@
 import {createHash} from 'node:crypto';
 import {z} from 'zod';
 import {exposed,serious} from './rollout.js';
+import {current} from './compatibility.js';
+import {admitted} from './rollout-recovery.js';
 import * as repo from '../repositories/device-intelligence.js';
 import type {TenantAccessProfile} from './tenant-access-service.js';
 
 export const reportSchema=z.object({
   institutionId:z.string().uuid(),profileId:z.string().uuid(),
   revision:z.number().int().min(0).max(2147483647).optional(),
+  recoveryId:z.string().uuid().optional(),
   outcome:z.object({feature:z.enum(['liveInbox','liveTransport','nativeGps','rowSync']),success:z.boolean()}).strict().optional(),
   platform:z.enum(['android','ios']),os:z.number().int().min(1).max(200),
   maker:z.enum(['apple','xiaomi','samsung','oppo','vivo','huawei','google','other']),
@@ -22,7 +25,18 @@ export async function submitDevice(access:TenantAccessProfile,r:DeviceReport){
     !await repo.eligible(access.tenantId)) return false;
   const key=createHash('sha256').update('device:'+access.tenantId+':'+access.profileId).digest('hex');
   const target=await exposed(r);
-  await repo.record(r,access.campusId,key,!!target,target===r.outcome?.feature?r.outcome?.success:undefined);
+  let success=target===r.outcome?.feature?r.outcome?.success:undefined;
+  let recoveryId;
+  if(target){
+    const policy=await current();
+    const group=policy.exclusions?.find(c=>c.platform===r.platform&&c.maker===r.maker&&c.os===r.os&&c.build===r.build);
+    if(group){
+      if(policy.version!==r.revision||!group.recovery||group.recovery.id!==r.recoveryId)return true;
+      recoveryId=group.recovery.id;
+      if(!admitted(group.recovery,policy.version,r.institutionId,r.profileId))success=undefined;
+    }else if(r.recoveryId)return true;
+  }
+  await repo.record(r,access.campusId,key,!!target,success,recoveryId);
   return true;
 }
 

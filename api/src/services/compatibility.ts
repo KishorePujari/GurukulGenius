@@ -4,6 +4,7 @@ import {env} from '../config.js';
 import * as repo from '../repositories/compatibility.js';
 import {SetupConflict} from '../repositories/onboarding.js';
 import {canRoute} from './routing.js';
+import {admitted,roundSchema} from './rollout-recovery.js';
 import type {TenantAccessProfile} from './tenant-access-service.js';
 
 const feature=z.enum(['liveInbox','liveTransport','nativeGps','diagnostics','rowSync']);
@@ -22,7 +23,7 @@ const rule=z.object({
 const rules=z.array(rule).max(64);
 const excluded=z.array(z.object({platform:z.enum(['android','ios']),maker:z.enum([
   'apple','xiaomi','samsung','oppo','huawei','vivo','google','other']),
-  os:z.number().int().positive(),build:z.number().int().positive()})).max(32);
+  os:z.number().int().positive(),build:z.number().int().positive(),recovery:roundSchema.optional()})).max(32);
 export type Policy={version:number;rules:z.infer<typeof rules>;published?:string;reason?:string;exclusions?:z.infer<typeof excluded>};
 const edit=z.object({version:z.number().int().nonnegative(),reason:z.string().trim().min(4).max(180)});
 export const change=z.union([edit.extend({rules,automatic:z.boolean().optional()}).strict(),
@@ -89,6 +90,7 @@ export function predecessor(active:Policy){
 export async function runtime(institution:string,profile:string){
   const policy=await current();
   const disabled=restrictions(policy,institution,profile);
+  const recovery=[];
   let monitored;
   if(policy.reason?.startsWith('Staged: ')&&policy.published){
     const before=await predecessor(policy);
@@ -103,13 +105,15 @@ export async function runtime(institution:string,profile:string){
           if(c.platform!==rule.platform||rule.maker!=='all'&&c.maker!==rule.maker||
             rule.minOS&&c.os<rule.minOS||rule.maxOS&&c.os>rule.maxOS||
             rule.minBuild&&c.build<rule.minBuild||rule.maxBuild&&c.build>rule.maxBuild)continue;
-          disabled.push({feature:rule.feature,platform:c.platform,maker:c.maker,
-            minOS:c.os,maxOS:c.os,minBuild:c.build,maxBuild:c.build});
+          const match={feature:rule.feature,platform:c.platform,maker:c.maker,
+            minOS:c.os,maxOS:c.os,minBuild:c.build,maxBuild:c.build};
+          if(monitored&&c.recovery)recovery.push({...match,id:c.recovery.id});
+          if(!monitored||!admitted(c.recovery,policy.version,institution,profile))disabled.push(match);
         }
       }
     }
   }
-  return {version:policy.version,disabled,monitored};
+  return {version:policy.version,disabled,monitored,recovery};
 }
 export async function manage(actor:TenantAccessProfile,input?:z.infer<typeof change>){
   if(!canRoute(actor))throw Error('Company access required');
@@ -129,6 +133,6 @@ export async function manage(actor:TenantAccessProfile,input?:z.infer<typeof cha
   const active=await read();
   const automatic=!!active.reason?.startsWith('Staged: ')&&!!active.published&&
     Date.now()-Date.parse(active.published)<86400000&&
-    (stagedRule(await predecessor(active),active.rules)?.percent??100)<100&&!await repo.stopped(active.version);
+    !await repo.stopped(active.version);
   return {...active,automatic,...await repo.options(),configured:!!key};
 }

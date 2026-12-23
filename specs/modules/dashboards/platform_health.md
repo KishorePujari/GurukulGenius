@@ -1,5 +1,15 @@
 # Platform Health (Phase 40)
 
+## Phase 53: recovery
+
+Apply migration 159 on monitoring storage. Deploy updated clients for round
+reporting. Only consenting profiles in the affected device group refresh
+diagnostics at five-minute intervals while visible. Eligibility is refreshed
+on authenticated bootstrap. Different builds remain independent. A trial
+requires fresh successful outcomes throughout observation. If there is
+insufficient evidence, access remains restricted. See the Platform Settings
+technical spec for recovery thresholds, stopping and expiry.
+
 ## Phase 50: automated rollout monitoring
 
 Run monitor:worker in local or gateway mode with the same signing key as

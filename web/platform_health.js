@@ -216,16 +216,21 @@
     const forecast=projection?'Estimated failures per 100 similar profiles: '+escape(projection.expected)+
       ' (95% upper estimate: '+escape(projection.upper)+').':'Fewer than 20 outcomes. No reliable estimate yet.';
     const action=historical?'Test the affected builds before starting another rollout.':
-      exclusions.length?'Review the excluded builds. Publish a replacement policy to change these exclusions.':
       g.stale&&g.state!=='expired'?'Restore monitoring before expanding.':
-      g.stopped||g.state==='expired'?'Review results before starting a new rollout.':advice;
+      g.stopped||g.state==='expired'?'Review results before starting a new rollout.':
+      exclusions.some(c=>c.recovery?.failures>=2)?'Test the failed build before publishing a replacement policy.':
+      exclusions.length?'Keep the wider rollout on hold during automatic recovery.':advice;
     const groups=exclusions.length?exclusions:flagged;
     return '<h4>'+escape(level)+' risk'+(historical?' before rollback':'')+'</h4><p>'+forecast+
       '</p><p><b>Recommendation:</b> '+escape(action)+'</p>'+
       (groups.length?'<p>'+ (exclusions.length?(historical?'Previously excluded':'Excluded from this increase'):'Flagged for review')+
         '</p>'+groups.map(c=>'<div class="event warn"><b>'+escape(c.maker)+' / '+
         (c.platform==='ios'?'iOS ':'Android API ')+escape(c.os)+' / Build '+escape(c.build)+
-        '</b><span>'+escape(c.errors)+' of '+escape(c.attempts)+' failed</span></div>').join(''):'');
+        '</b><span>'+escape(c.errors)+' of '+escape(c.attempts)+' failed</span>'+
+        (!historical&&c.recovery?'<span>Recovery: '+escape(g.stopped||g.state==='expired'?'Stopped':c.recovery.status)+
+          ' / '+escape(g.stopped?0:c.recovery.percent)+'% enabled / '+escape(c.recovery.reports)+' reports / '+
+          escape(c.recovery.successes)+' successful / '+escape(c.recovery.failures)+' failed trials</span>':'')+
+        '</div>').join(''):'');
   }
   function guard(g){
     const title='<h3>Rollout guard</h3>';

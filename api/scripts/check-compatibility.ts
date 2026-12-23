@@ -29,7 +29,7 @@ try{
     const migration=await readFile('sql/migrations/153_compatibility.sql','utf8');
     await db.query(migration);
     await db.query(migration);
-    for(const file of ['151_device_intelligence','154_rollout_guard','155_rollout_samples','156_staged_rollouts','157_rollout_outcomes','158_rollout_risk']){
+    for(const file of ['151_device_intelligence','154_rollout_guard','155_rollout_samples','156_staged_rollouts','157_rollout_outcomes','158_rollout_risk','159_rollout_recovery']){
       const sql=await readFile('sql/migrations/'+file+'.sql','utf8');
       await db.query(sql);
       await db.query(sql);
@@ -174,6 +174,49 @@ try{
       await seed(13);
       await watchRollout();
       assert.match((await rolloutStatus()).progression.hold,/Success/);
+      const {evaluate,admitted}=await import('../src/services/rollout-recovery.js');
+      await db.query("UPDATE ops_devices SET succeeded=false WHERE revision=13");
+      await watchRollout();
+      const group=async()=> (await rolloutStatus()).exclusions[0];
+      const cooldown=await group();
+      assert.equal(cooldown.recovery.percent,0);
+      const hoursAgo=async(field:string,minutes:number)=>db.query(`UPDATE compatibility_checks
+        SET exclusions=jsonb_set(exclusions,$1::text[],to_jsonb($2::bigint)) WHERE version=13`,
+        [['0','recovery',field],Date.now()-minutes*60000]);
+      await hoursAgo('started',61);
+      await watchRollout();
+      assert.equal((await group()).recovery.percent,0);
+      await db.query('UPDATE ops_devices SET recovery_id=$1,succeeded=null WHERE revision=13',[cooldown.recovery.id]);
+      await Promise.all([watchRollout(),watchRollout()]);
+      const trial=await group();
+      assert.equal(trial.recovery.percent,10);
+      const ids=Array.from({length:1000},(_,i)=>String(i));
+      const active=ids.filter(id=>admitted(trial.recovery,13,school,id));
+      assert.ok(active.length>0&&active.length<ids.length);
+      const now=Date.now();
+      const failure={id:trial.recovery.id,reports:10,schools:2,successfulSchools:1,successes:8,failed:true,fresh:true,freshSuccess:true};
+      const retry=evaluate(trial,[failure],now,true,false,false)!;
+      assert.equal(retry.recovery?.percent,0);
+      const second=evaluate({...trial,recovery:{...trial.recovery,failures:1}},[failure],now,true,false,false)!;
+      assert.equal(second.recovery?.status,'Manual review');
+      assert.equal(evaluate(trial,[{...failure,failed:false}],now,true,true,false)?.recovery?.stable,null);
+      assert.equal(evaluate(trial,[],now+7200001,true,false,false)?.recovery?.percent,0);
+      for(const percent of [10,25,50,100]){
+        const r=(await group()).recovery;
+        assert.equal(r.percent,percent);
+        assert.ok(active.every(id=>admitted(r,13,school,id)));
+        await watchRollout();
+        assert.equal((await group()).recovery.stable,null);
+        await db.query('UPDATE ops_devices SET recovery_id=$1,succeeded=true,outcome_seen=now() WHERE revision=13',[r.id]);
+        await watchRollout();
+        assert.ok((await group()).recovery.stable);
+        await hoursAgo('started',35);
+        await hoursAgo('stable',31);
+        await Promise.all([watchRollout(),watchRollout()]);
+      }
+      assert.equal(await group(),undefined);
+      assert.equal((await db.query("SELECT * FROM audit_logs WHERE event_code='COMPATIBILITY_RECOVERY'")).rowCount,5);
+      console.log('Recovery cooldown, stale rounds, nested admission, retries, timeout, scope, restoration and audit passed');
       await db.query("UPDATE ops_devices SET succeeded=true,issues='{runtime_error}' WHERE revision=13");
       await watchRollout();
       assert.equal((await rolloutStatus()).state,'warning');
@@ -220,7 +263,7 @@ try{
       assert.equal(guarded.risk.level,'High');
       assert.equal(guarded.exclusions.length,1);
       assert.equal(guarded.exclusions[0].build,1);
-      assert.equal((await db.query("SELECT * FROM audit_logs WHERE event_code='COMPATIBILITY_COHORT_EXCLUDED'")).rowCount,1);
+      assert.equal((await db.query("SELECT * FROM audit_logs WHERE event_code='COMPATIBILITY_COHORT_EXCLUDED' AND payload_json->>'version'='14'")).rowCount,1);
       const newcomer=Array.from({length:1500},(_,i)=>String(i)).find(id=>
         restrictions(initial,school,id).length&&!restrictions(promoted,school,id).length)!;
       const clock=Date.now;

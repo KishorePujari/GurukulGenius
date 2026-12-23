@@ -8,7 +8,7 @@ const path=require('node:path');
       const page=await browser.newPage({viewport:{width,height:820}});
       const profile={tenantId:'school',profileId:'ceo',roleCode:'COMPANY_CEO',campusId:'main'};
       const errors=[];
-      let reject=false;
+      let reject=false,recovering=false;
       page.setDefaultTimeout(5000);
       page.on('pageerror',e=>errors.push(e.message));
       const changes=[];
@@ -35,9 +35,10 @@ const path=require('node:path');
         if(file==='v1/monitoring'){
           assert.equal(r.request().headers().authorization,'Bearer mock');
           return reject?r.fulfill({status:reject,body:''}):r.fulfill({json:{ok:true,
-            rollout:{version:4,current:5,state:'rolled_back',feature:'nativeGps',samples:21,failures:6,checked_at:new Date().toISOString(),
+            rollout:{version:4,current:5,state:recovering?'healthy':'rolled_back',feature:'nativeGps',samples:21,failures:6,checked_at:new Date().toISOString(),
               risk:{level:'High',projection:{expected:25,upper:47},flagged:[]},
-              exclusions:[{maker:'xiaomi',platform:'android',os:34,build:5,attempts:20,errors:5}]},
+              exclusions:[{maker:'xiaomi',platform:'android',os:34,build:5,attempts:20,errors:5,
+                recovery:{status:'Checking stability',percent:25,reports:14,successes:7,failures:0}}]},
             devices:{reporting:12,affected:4,groups:[{issue:'expiry_risk',platform:'android',
               maker:'xiaomi',os:34,build:5,affected:4,schools:2,region:'LOCAL'}]},
             regions:[{region:'LOCAL',check:{age:3,db_ms:5,backlog:10},metrics:{age:2,failed:4,p95:500,count:200,rss:132,errors:{'fees 502':4}},
@@ -67,7 +68,9 @@ const path=require('node:path');
       await page.locator('#opsStatus').filter({hasText:'unavailable'}).waitFor();
       await page.locator('#ruleList').filter({hasText:'10% enabled'}).waitFor();
       reject=false;
+      recovering=true;
       await page.locator('#opsRefresh').click();
+      await page.getByText(/Recovery: Checking stability.*25% enabled/).waitFor();
       await page.fill('#publishRules [name=reason]','Test rollout');
       await page.selectOption('#progression','auto');
       await page.click('#publishPolicy');

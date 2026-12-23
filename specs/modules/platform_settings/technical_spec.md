@@ -1,5 +1,21 @@
 # Platform Settings Module — Technical Spec
 
+## Phase 53: excluded cohort recovery
+
+Apply 159 to monitoring storage after 157. Central state lives inside the
+existing revision-locked exclusions JSON. Only current staged exclusions
+qualify. Use a new random round ID for each transition; match reports to
+the revision, school, device family, exact build and server-assigned bucket.
+Never use old outcomes or unreported devices as proof of recovery.
+
+After one hour require 10 recent clean health reports. Reopen stable
+nested buckets at 10/25/50/100% of excluded profiles. Require 5 distinct
+successful profiles per round, fresh evidence and 30 continuous minutes
+before each increase or removal. Global rules need two schools. A failed
+trial, serious issue or two-hour timeout closes the cohort. Two failed
+trials require review. Operator stop, expiry and rollback take precedence;
+no recovery past the 24-hour revision window. Other rules remain binding.
+
 ## Phase 52: predictive rollout risk
 
 Apply 158 centrally. Use the existing opt-in matched reports, not additional
@@ -13,7 +29,7 @@ outcomes, 5 failed profiles and 20% failures are required for exclusion.
 Global exclusions require failures at two schools. Only staged increases
 may exclude, only within the newly enabled cohort of that revision.
 Persist the bounded exclusion set with the check and system audit under
-the publication lock. Hold promotion until operator review. A replacement
+the publication lock. Hold promotion until recovery or operator review. A replacement
 revision or rollback supersedes the set. Preserve Phase 50 rollback evidence.
 Test small samples, school scope, outliers masked by aggregate success,
 repeated checks, exact version matching and restoration.

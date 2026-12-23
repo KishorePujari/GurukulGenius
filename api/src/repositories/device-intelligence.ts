@@ -10,12 +10,13 @@ export async function eligible(institution:string){
     [institution,env.DEMO_INSTITUTION_CODE])).rowCount===1;
 }
 
-export async function record(report:DeviceReport, campus:string|null, reporter:string,exposed=false,success?:boolean){
-  await ops.query(`INSERT INTO ops_devices AS d(institution_id,campus_id,reporter,region,platform,maker,os,build,issues,revision,exposed,succeeded,outcome_seen)
-    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,CASE WHEN $12::boolean IS NOT NULL THEN now() END)
+export async function record(report:DeviceReport, campus:string|null, reporter:string,exposed=false,success?:boolean,recoveryId?:string){
+  await ops.query(`INSERT INTO ops_devices AS d(institution_id,campus_id,reporter,region,platform,maker,os,build,issues,revision,exposed,succeeded,outcome_seen,recovery_id)
+    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,CASE WHEN $12::boolean IS NOT NULL THEN now() END,$13)
     ON CONFLICT(institution_id,reporter) DO UPDATE SET
-    succeeded=CASE WHEN d.revision=excluded.revision THEN least(d.succeeded,excluded.succeeded) ELSE excluded.succeeded END,
-    outcome_seen=CASE WHEN d.revision=excluded.revision AND d.succeeded IS NOT NULL THEN d.outcome_seen ELSE excluded.outcome_seen END,
+    recovery_id=excluded.recovery_id,
+    succeeded=CASE WHEN d.revision=excluded.revision AND d.recovery_id IS NOT DISTINCT FROM excluded.recovery_id THEN least(d.succeeded,excluded.succeeded) ELSE excluded.succeeded END,
+    outcome_seen=CASE WHEN d.revision=excluded.revision AND d.recovery_id IS NOT DISTINCT FROM excluded.recovery_id AND d.succeeded IS NOT NULL THEN d.outcome_seen ELSE excluded.outcome_seen END,
     (baseline,baseline_seen)=(SELECT
       CASE WHEN d.revision=excluded.revision THEN d.baseline ELSE d.issues END,
       CASE WHEN d.revision=excluded.revision THEN d.baseline_seen ELSE d.seen END
@@ -25,7 +26,22 @@ export async function record(report:DeviceReport, campus:string|null, reporter:s
     (campus_id,region,platform,maker,os,build,issues,seen)=
     (excluded.campus_id,excluded.region,excluded.platform,excluded.maker,excluded.os,excluded.build,excluded.issues,now())`,
     [report.institutionId,campus,reporter,region,report.platform,report.maker,report.os,report.build,report.issues,
-      report.revision??null,exposed,exposed?success??null:null]);
+      report.revision??null,exposed,exposed?success??null:null,recoveryId??null]);
+}
+
+export async function recoverySamples(version:number,school:string|null,signals:readonly string[],ids:string[]){
+  if(!ids.length)return [];
+  const {rows}=await ops.query(`SELECT recovery_id id,count(*)::int reports,
+    count(*) FILTER(WHERE succeeded AND outcome_seen BETWEEN now()-interval '1 hour' AND now())::int successes,
+    count(DISTINCT institution_id)::int schools,
+    count(DISTINCT institution_id) FILTER(WHERE succeeded AND outcome_seen BETWEEN now()-interval '1 hour' AND now())::int "successfulSchools",
+    bool_or(succeeded IS FALSE OR issues && $3::text[]) failed,
+    bool_or(seen>=now()-interval '10 minutes') fresh,
+    bool_or(succeeded AND outcome_seen BETWEEN now()-interval '10 minutes' AND now()) "freshSuccess"
+    FROM ops_devices WHERE revision=$1 AND exposed AND ($2::uuid IS NULL OR institution_id=$2)
+      AND recovery_id=ANY($4::uuid[]) AND seen BETWEEN now()-interval '1 hour' AND now()
+      AND baseline IS NOT NULL GROUP BY recovery_id`,[version,school,signals,ids]);
+  return rows;
 }
 
 export async function evidence(version:number,published:string,school:string|null,signals:readonly string[]){

@@ -71,7 +71,8 @@ const path=require('node:path');
       await page.evaluate(()=>{
         GGDevice.key=()=> 'test-consent';
         GGShell.compatibilityRevision=()=>6;
-        sessionStorage.setItem('test-consent:outcome',JSON.stringify({feature:'rowSync',success:true,revision:6,at:Date.now()}));
+        GGShell.recoveryId=()=> '197f0428-dca3-4418-a8b3-e0d986cd2038';
+        sessionStorage.setItem('test-consent:outcome',JSON.stringify({feature:'rowSync',success:true,revision:6,recoveryId:GGShell.recoveryId(),at:Date.now()}));
         GGDevice.health=async()=>({platform:innerWidth<600?'android':'ios',maker:innerWidth<600?'xiaomi':'apple',
           os:innerWidth<600?34:18,build:12,alerts:'off',camera:false,secret:'private'});
         GGDiagnostics.start();
@@ -81,7 +82,8 @@ const path=require('node:path');
       await page.route('**/sync-telemetry/device',route=>{
         const body=route.request().postDataJSON();
         assert.equal(route.request().headers().authorization,'Bearer mock-token');
-        assert.deepEqual(Object.keys(body).sort(),['build','institutionId','issues','maker','os','outcome','platform','profileId','revision']);
+        assert.deepEqual(Object.keys(body).sort(),['build','institutionId','issues','maker','os','outcome','platform','profileId','recoveryId','revision']);
+        assert.equal(body.recoveryId,'197f0428-dca3-4418-a8b3-e0d986cd2038');
         assert.deepEqual(body.outcome,{feature:'rowSync',success:true});
         assert.equal(body.revision,6);
         assert.ok(body.issues.includes('alerts_off') && body.issues.includes('no_camera'));

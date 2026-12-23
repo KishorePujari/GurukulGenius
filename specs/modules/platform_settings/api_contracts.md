@@ -1,5 +1,10 @@
 # Platform Settings — API Contracts
 
+Bootstrap recovery entries contain device predicates and an opaque round
+UUID only. Opt-in POST /sync-telemetry/device can echo recoveryId. Only
+server-verified current round reports contribute to the recovery decision.
+Company monitoring reports aggregate recovery state inside exclusions.
+
 Company GET /v1/monitoring includes rollout.risk and rollout.exclusions.
 Authenticated bootstrap translates applicable exclusions to existing
 disabled conditions only. No risk counts or school IDs go to devices.

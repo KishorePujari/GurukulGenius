@@ -1,6 +1,6 @@
 import type {DeviceReport} from './device-intelligence.js';
 import {current,read,restrictions,sign,nextStage,stagedRule,predecessor,type Policy} from './compatibility.js';
-import {evidence} from '../repositories/device-intelligence.js';
+import {evidence,recoverySamples} from '../repositories/device-intelligence.js';
 import {observe} from '../repositories/rollout.js';
 import {assess} from './rollout-risk.js';
 
@@ -62,8 +62,10 @@ export async function watchRollout():Promise<string[]>{
     counts.successes*100<counts.attempts*98?'Success below 98%':
     !rule.institutionId&&counts.successful_schools<2?'Waiting for two schools':
     !counts.fresh?'Waiting for fresh successes':null;
+  const samples=await recoverySamples(active.version,rule.institutionId,serious,
+    active.exclusions?.flatMap(c=>c.recovery?[c.recovery.id]:[])??[]);
   const state=await observe(active.version,rule.feature,rule.institutionId,counts,breach,
-    {...reversal,signature:sign(reversal)},risk,staged?{percent:rule.percent,next,hold,
+    {...reversal,signature:sign(reversal)},risk,samples,staged?{percent:rule.percent,next,hold,
       advance:{...advance,signature:sign(advance)}}:undefined);
   if(state==='rolled_back')return [alert];
   if(state==='warning')return ['Compatibility rollout failure threshold exceeded'];
