@@ -1,5 +1,6 @@
 import express from 'express';
 import {measure,startMetrics} from './services/monitoring.js';
+import {rowSync} from './middleware/row-sync.js';
 import cors from 'cors';
 import helmet from 'helmet';
 import path from 'node:path';
@@ -76,12 +77,14 @@ app.use(
     crossOriginResourcePolicy: { policy: 'cross-origin' }
   })
 );
-app.use(cors({ origin: env.CORS_ORIGIN }));
+app.use(cors({ origin: env.CORS_ORIGIN, maxAge:600 }));
 if(process.env.GG_EDGE==='true' && mode==='gateway'){
   // Serve only the packaged web tree. API and private file paths always use the gateway.
   const web=express.static(path.resolve(process.cwd(),'../web'),{
-    dotfiles:'deny',redirect:false,setHeaders(res){
-      res.setHeader('Cache-Control','no-cache');
+    dotfiles:'deny',redirect:false,setHeaders(res,file){
+      // Only public packaged assets. Scripts and HTML revalidate on every deployment.
+      res.setHeader('Cache-Control',/\.(?:woff2?|png|jpe?g|webp|ico)$/i.test(file)?
+        'public, max-age=86400':'no-cache');
       // The existing web shell uses inline scripts and provider checkout frames.
       res.setHeader('Content-Security-Policy',"base-uri 'self'; object-src 'none'; frame-ancestors 'self'");
     }
@@ -103,6 +106,7 @@ app.use('/v1/sync-telemetry/device',express.json({limit:'2kb'}),
   createSimpleRateLimiter({bucketKey:'device',windowMs:60000,maxHits:300}));
 app.use(express.json({ limit: '12mb' }));
 app.use(createGateway());
+app.use('/v1',rowSync);
 app.use('/v1/people-import',peopleImport);
 app.use('/v1/invitations', invitations);
 app.use('/v1/licenses', licenses);

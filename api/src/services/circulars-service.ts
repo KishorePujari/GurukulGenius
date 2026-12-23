@@ -475,7 +475,7 @@ export async function listCirculars(input: {
      LEFT JOIN campuses cp ON cp.id = c.campus_id
      LEFT JOIN auth_profiles up ON up.id = c.created_by
      WHERE ${where.join(' AND ')}
-     ORDER BY COALESCE(c.due_at, c.created_at) DESC, c.created_at DESC
+     ORDER BY COALESCE(c.due_at, c.created_at) DESC, c.created_at DESC, c.id DESC
      LIMIT $${idx + 2}
      OFFSET $${idx + 3}`,
     params.concat([cleanText(resolved.access.profileId), selectedStudentId || null, pageSize, offset])

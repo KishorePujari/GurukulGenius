@@ -1,5 +1,11 @@
 # Real-time inbox and mobile push
 
+Phase 48: the first ready event triggers badge reconciliation instead of
+an extra request at startup. A missing ready event falls back after 1.8s.
+Visible clients back off summary polling from 20 to 120 seconds on stream
+outages. Healthy streams reconcile missed updates after about three minutes.
+Profile or ward changes discard page-local list baselines.
+
 Apply migration 099 with `npx tsx scripts/migrate.ts` in api, restart the API and
 run `npm run notifications:worker` separately for each database. Use a session
 connection for LISTEN (not a transaction-pooling proxy). Both processes need

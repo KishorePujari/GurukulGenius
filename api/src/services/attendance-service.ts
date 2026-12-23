@@ -1,4 +1,6 @@
 import {compliance} from '../repositories/attendance-compliance.js';
+import {wardDays,wardPeers} from '../repositories/ward-trends.js';
+import {wardTrend} from './ward-trends.js';
 import {SummaryCache} from './summary-cache.js';
 import { linkedStudentIdsForProfile } from '../repositories/timetable.js';
 import { load as loadSchedule } from '../repositories/timetable.js';
@@ -2709,6 +2711,7 @@ export async function reviewAttendanceCorrection(input: {
 }
 
 export async function getWardAttendanceSummary(input: {
+  series?:string[];
   token: string;
   institutionId?: string;
   studentId?: string;
@@ -2733,6 +2736,7 @@ export async function getWardAttendanceSummary(input: {
         attendancePercent: number;
       };
       daily: Array<{ date: string; present: number; absent: number; leave: number; late: number; halfDay: number }>;
+      trend?:{previous:ReturnType<typeof wardTrend>['daily'];months:Array<{month:string;totals:ReturnType<typeof wardTrend>['totals']}>};
       peer: {
         sectionStrength: number;
         medianPercent: number;
@@ -2772,9 +2776,10 @@ export async function getWardAttendanceSummary(input: {
      FROM students s
      LEFT JOIN student_academic_details sad
        ON sad.student_id = s.id
+      AND sad.institution_id = s.institution_id
       AND sad.is_current = TRUE
       AND sad.is_active = TRUE
-     LEFT JOIN campus_course_sections cs ON cs.id = sad.campus_course_section_id
+     LEFT JOIN campus_course_sections cs ON cs.id = sad.campus_course_section_id AND cs.campus_id=sad.campus_id
      WHERE s.id = $1::uuid
        AND s.institution_id = $2::uuid
        AND s.soft_deleted = FALSE
@@ -2787,49 +2792,14 @@ export async function getWardAttendanceSummary(input: {
   const sectionId = cleanText(studentRow.section_id);
   const monthInfo = monthsBounds(cleanText(input.month));
 
-  const totalsOut = await db.query(
-    `SELECT
-       COUNT(*) FILTER (WHERE e.status = 'PRESENT')::int AS present_count,
-       COUNT(*) FILTER (WHERE e.status = 'ABSENT')::int AS absent_count,
-       COUNT(*) FILTER (WHERE e.status = 'LEAVE')::int AS leave_count,
-       COUNT(*) FILTER (WHERE e.status = 'LATE')::int AS late_count,
-       COUNT(*) FILTER (WHERE e.status = 'HALF_DAY')::int AS half_day_count,
-       COUNT(*)::int AS total_marked
-     FROM attendance_entries e
-     JOIN attendance_sessions s ON s.id = e.session_id
-     WHERE e.student_id = $1::uuid
-       AND e.institution_id = $2::uuid
-       AND e.is_active = TRUE
-       AND s.attendance_date BETWEEN $3::date AND $4::date`,
-    [studentId, scoped.institutionId, monthInfo.fromDate, monthInfo.toDate]
-  );
-
-  const totalsRow = ((totalsOut.rows[0] as Record<string, unknown> | undefined) || {}) as Record<string, unknown>;
-  const present = Number(totalsRow.present_count || 0);
-  const late = Number(totalsRow.late_count || 0);
-  const halfDay = Number(totalsRow.half_day_count || 0);
-  const totalMarked = Number(totalsRow.total_marked || 0);
-  const effectivePresent = present + late + halfDay;
-  const attendancePercent = totalMarked > 0 ? Number(((effectivePresent / totalMarked) * 100).toFixed(2)) : 0;
-
-  const dailyOut = await db.query(
-    `SELECT
-       s.attendance_date::text AS attendance_date,
-       COUNT(*) FILTER (WHERE e.status = 'PRESENT')::int AS present_count,
-       COUNT(*) FILTER (WHERE e.status = 'ABSENT')::int AS absent_count,
-       COUNT(*) FILTER (WHERE e.status = 'LEAVE')::int AS leave_count,
-       COUNT(*) FILTER (WHERE e.status = 'LATE')::int AS late_count,
-       COUNT(*) FILTER (WHERE e.status = 'HALF_DAY')::int AS half_day_count
-     FROM attendance_entries e
-     JOIN attendance_sessions s ON s.id = e.session_id
-     WHERE e.student_id = $1::uuid
-       AND e.institution_id = $2::uuid
-       AND e.is_active = TRUE
-       AND s.attendance_date BETWEEN $3::date AND $4::date
-     GROUP BY s.attendance_date
-     ORDER BY s.attendance_date ASC`,
-    [studentId, scoped.institutionId, monthInfo.fromDate, monthInfo.toDate]
-  );
+  const previous=new Date(monthInfo.fromDate+'T00:00:00Z');
+  previous.setUTCMonth(previous.getUTCMonth()-1);
+  const prior=previous.toISOString().slice(0,7);
+  const days=await wardDays(scoped.institutionId,studentId,[monthInfo.month,...(input.series?[prior,...input.series]:[])]);
+  const {daily,totals}=wardTrend(days,monthInfo.month);
+  const {attendancePercent}=totals;
+  const trend=input.series?{previous:wardTrend(days,prior).daily,
+    months:input.series.map(month=>({month,totals:wardTrend(days,month).totals}))}:undefined;
 
   let peer = {
     sectionStrength: 0,
@@ -2839,58 +2809,7 @@ export async function getWardAttendanceSummary(input: {
   };
 
   if (sectionId) {
-    const peerOut = await db.query(
-      `WITH section_students AS (
-         SELECT DISTINCT sad.student_id
-         FROM student_academic_details sad
-         JOIN students s ON s.id = sad.student_id
-         WHERE sad.institution_id = $1::uuid
-           AND sad.campus_course_section_id = $2::uuid
-           AND sad.is_current = TRUE
-           AND sad.is_active = TRUE
-           AND s.is_active = TRUE
-           AND s.soft_deleted = FALSE
-       ),
-       per_student AS (
-         SELECT
-           ss.student_id,
-           CASE
-             WHEN COUNT(e.id) = 0 THEN 0::numeric
-             ELSE ROUND(
-               (
-                 COUNT(e.id) FILTER (WHERE e.status IN ('PRESENT', 'LATE', 'HALF_DAY'))::numeric
-                 / COUNT(e.id)::numeric
-               ) * 100,
-               2
-             )
-           END AS attendance_percent
-         FROM section_students ss
-         LEFT JOIN attendance_entries e
-           ON e.student_id = ss.student_id
-          AND e.institution_id = $1::uuid
-          AND e.is_active = TRUE
-         LEFT JOIN attendance_sessions ses
-           ON ses.id = e.session_id
-          AND ses.attendance_date BETWEEN $3::date AND $4::date
-         GROUP BY ss.student_id
-       )
-       SELECT
-         COUNT(*)::int AS strength,
-         COALESCE(PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY attendance_percent), 0)::numeric(10,2) AS median_percent,
-         COALESCE(
-           ROUND(
-             (
-               COUNT(*) FILTER (WHERE attendance_percent <= (SELECT attendance_percent FROM per_student WHERE student_id = $5::uuid LIMIT 1))::numeric
-               / NULLIF(COUNT(*)::numeric, 0)
-             ) * 100,
-             2
-           ),
-           0
-         ) AS my_percentile
-       FROM per_student`,
-      [scoped.institutionId, sectionId, monthInfo.fromDate, monthInfo.toDate, studentId]
-    );
-    const peerRow = ((peerOut.rows[0] as Record<string, unknown> | undefined) || {}) as Record<string, unknown>;
+    const peerRow=await wardPeers(scoped.institutionId,sectionId,monthInfo.fromDate,monthInfo.toDate,studentId);
     peer = {
       sectionStrength: Number(peerRow.strength || 0),
       medianPercent: Number(peerRow.median_percent || 0),
@@ -2908,23 +2827,7 @@ export async function getWardAttendanceSummary(input: {
       sectionId: sectionId || null,
       sectionName: cleanText(studentRow.section_name) || null
     },
-    totals: {
-      present,
-      absent: Number(totalsRow.absent_count || 0),
-      leave: Number(totalsRow.leave_count || 0),
-      late,
-      halfDay,
-      totalMarked,
-      attendancePercent
-    },
-    daily: (dailyOut.rows as Array<Record<string, unknown>>).map((x) => ({
-      date: String(x.attendance_date || ''),
-      present: Number(x.present_count || 0),
-      absent: Number(x.absent_count || 0),
-      leave: Number(x.leave_count || 0),
-      late: Number(x.late_count || 0),
-      halfDay: Number(x.half_day_count || 0)
-    })),
+    daily,totals,trend,
     peer
   };
 }

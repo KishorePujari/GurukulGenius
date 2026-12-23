@@ -4,6 +4,7 @@ import { once } from 'node:events';
 import { randomUUID } from 'node:crypto';
 import express from 'express';
 import { createGateway } from '../src/routes/gateway.js';
+import {rowSync} from '../src/middleware/row-sync.js';
 import { parseTargets, profileScope, schoolFor } from '../src/services/routing.js';
 
 test('destinations are deployment origins only', () => {
@@ -31,6 +32,8 @@ test('central entry follows the session and reassignment without replaying write
       },
       placement: async id => ({code:routes.get(id)!,enabled:true})
     }));
+    app.use('/v1',rowSync);
+    app.get('/v1/notices',(_req,res)=>res.json({ok:true,rows:[{text:'x'.repeat(1200)}]}));
     app.post('/v1/auth/profile/select',(_req,res) => {active=1; res.json({ok:true});});
     app.get('/v1/notifications/inbox/events',(_req,res)=>{
       res.type('text/event-stream').write('data: '+workerCode+'\n\n');
@@ -49,6 +52,10 @@ test('central entry follows the session and reassignment without replaying write
   }
   for (const code of ['A','B']) targets.set(code,await start('worker',code));
   const base = await start('gateway','LOCAL');
+  const notices=(baseline:string)=>fetch(base+'/v1/notices',{headers:{Authorization:'Bearer session','X-GG-Rows':baseline}});
+  const first=await (await notices('v1')).json();
+  assert.equal(first.ggVersions.length,1);
+  assert.deepEqual(await (await notices('v1,'+first.ggVersions[0])).json(),{ok:true,ggDelta:[0]});
   const guest={method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({institutionId:schools[1]})};
   assert.deepEqual(await (await fetch(base+'/v1/public-giving/campaign',guest)).json(),{workerCode:'B'});
   assert.equal((await fetch(base+'/v1/giving/publish',guest)).status,401);

@@ -1,5 +1,26 @@
 # Offline Sync Strategy
 
+## Phase 48: online bandwidth
+
+Authenticated GET list refreshes may send X-GG-Rows: v1 followed by
+ordered, comma-separated 128-bit row fingerprints. The gateway never
+serves private data from cache. After normal authorization and filtering,
+the API can replace unchanged rows with zero-based references to that
+request's baseline. The full ordered result determines removals and page
+boundaries. Never reuse failed responses, writes, credentials or sensitive
+detail endpoints. JS baselines are page-memory only, bounded and scoped to
+the session, profile, school, campus, ward and exact filters. Old clients
+and servers continue to exchange regular JSON. No schema changes.
+
+Parent attendance requests up to twelve trend months with ward-summary
+using the optional series query; only the selected month gets peer analysis.
+
+Validate from api with node --import tsx scripts/check-bandwidth.cjs (Chrome
+and playwright-core), node --import tsx scripts/check-ward-trends.ts
+(temporary PostgreSQL tables), and the routing and row-sync tests. Measure
+compressed transfer and process CPU separately before sizing deployment:
+list deltas reduce transfer, not the authorization or list query itself.
+
 ## Current implementation (migration 100)
 
 Load the class online before marking attendance. One pending register per tab

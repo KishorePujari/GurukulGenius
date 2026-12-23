@@ -770,7 +770,7 @@ export async function listHomework(input: {
      ) sub ON sub.homework_id = h.id
      ${wardStatsSql}
      ${whereSql}
-     ORDER BY h.due_at DESC, h.created_at DESC
+     ORDER BY h.due_at DESC, h.created_at DESC, h.id DESC
      LIMIT $${params.length - 1}
      OFFSET $${params.length}`,
     params

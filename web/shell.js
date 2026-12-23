@@ -637,6 +637,7 @@
   }
 
   function emitWardChanged() {
+    invalidateReads();
     window.dispatchEvent(new CustomEvent('gg:ward-changed', {
       detail: {
         wardId: String(state.activeWardId || ''),
@@ -1749,6 +1750,7 @@
     }
     const payload = await parseJsonSafe(res).catch(()=>null);
     const draftRequest=url===api('/sync-telemetry/draft');
+    if(res.ok && payload?.ok)activeReads.clear();
     if (draftRequest && (typeof payload?.ok!=='boolean' || (res.ok && payload.ok!==true))) {
       return {ok:false,retryable:true,error:'Draft backup not confirmed.'};
     }
@@ -1783,10 +1785,69 @@
   async function putJson(url, body) { return sendJson('PUT', url, body); }
   async function patchJson(url, body) { return sendJson('PATCH', url, body); }
 
+  // Keep private baselines in this page only. Each refresh still requires a successful API response.
+  const rowPages=new Map(),activeReads=new Map();
+  const rowPaths=new Set(['homework','homework/calendar','circulars','notices','students/list',
+    'notifications/inbox','attendance/sessions','attendance/sessions/entries','attendance/compliance',
+    'attendance/reports','attendance/leaves','attendance/corrections','hr-staff/tasks']);
+  let readEpoch=0;
+  function invalidateReads(){
+    readEpoch++;
+    rowPages.clear();
+    activeReads.clear();
+  }
+  function readContext(){
+    const p=state.activeProfile;
+    return JSON.stringify([contextVersion,p?.tenantId,p?.campusId,p?.profileId,state.activeWardId]);
+  }
   async function getJson(url) {
+    if(!state.sessionToken || !state.activeProfile || typeof url!=='string' || !url.startsWith(apiRoot+'/'))return readJson(url);
+    const target=new URL(url,location.href);
+    const path=target.pathname.slice(new URL(apiRoot+'/',location.href).pathname.length).replace(/\/$/,'');
+    if(!rowPaths.has(path) || target.searchParams.get('token')!==state.sessionToken)return readJson(url);
+    target.searchParams.delete('token');
+    const context=readContext(),epoch=readEpoch;
+    const key=JSON.stringify([context,target.href]);
+    if(!activeReads.has(key)){
+      const entry=rowPages.get(key);
+      const baseline=entry && Date.now()<entry.until?entry:null;
+      const promise=readJson(url,baseline?.versions||[]).then(async out=>{
+        if(out?.ok && out.ggDelta){
+          try {
+            const rows=[],versions=[];
+            if(!baseline || !Array.isArray(out.ggDelta) || out.ggDelta.length>150)throw Error();
+            for(const part of out.ggDelta){
+              const [hash,row]=Number.isInteger(part)?[baseline.versions[part],baseline.rows[part]]:part;
+              if(!row || typeof row!=='object' || !/^[a-f0-9]{32}$/.test(hash))throw Error();
+              versions.push(hash);rows.push(row);
+            }
+            delete out.ggDelta;
+            Object.assign(out,{rows,ggVersions:versions});
+          } catch {out=await readJson(url);}
+        }
+        if(context!==readContext())return {ok:false,error:'Profile changed. Refresh this screen.'};
+        const versions=out?.ggVersions;
+        if(out)delete out.ggVersions;
+        if(epoch===readEpoch && activeReads.get(key)===promise){
+          rowPages.delete(key);
+          if(out?.ok && Array.isArray(versions) && versions.length===out.rows?.length && versions.length<=150 &&
+            versions.every(hash=>/^[a-f0-9]{32}$/.test(hash))){
+            if(rowPages.size>=4)rowPages.delete(rowPages.keys().next().value);
+            rowPages.set(key,{rows:out.rows,versions,until:Date.now()+120000});
+          }
+        }
+        return out;
+      }).finally(()=>{if(activeReads.get(key)===promise)activeReads.delete(key);});
+      activeReads.set(key,promise);
+    }
+    const out=await activeReads.get(key);
+    // Callers may modify their rows for display; do not mutate the baseline.
+    return JSON.parse(JSON.stringify(out));
+  }
+  async function readJson(url,versions) {
     let res;
     try {
-      res = await fetch(url);
+      res = await fetch(url,versions?{headers:{'X-GG-Rows':['v1',...versions].join(',')},cache:'no-store'}:undefined);
     } catch (_err) {
       return { ok: false, error: 'Unable to reach server. Check API and network.' };
     }
@@ -2008,6 +2069,7 @@
   }
 
   function clearLocalSnapshots() {
+    invalidateReads();
     window.GGWork?.stopRecovery();
     try {sessionStorage.removeItem('gg_pending_web');} catch (_) {}
     void window.GGBackground?.({op:'clear'});
@@ -2046,6 +2108,7 @@
   if (window.GGSession) window.addEventListener('gg:renewed',event=>{state.sessionToken=event.detail.token;});
   const storeAuth=value=>window.GGSession?window.GGSession.update(value):localStorage.setItem('gg_auth',JSON.stringify(value));
   async function loadContext() {
+    invalidateReads();
     const version = ++contextVersion;
     const authRaw = localStorage.getItem('gg_auth');
     if (!authRaw) {
@@ -2179,8 +2242,7 @@
       void startDiagnostics().catch(()=>{});
     }
     await consumeNotificationTap();
-    void refreshNotificationInboxSummary();
-    connectInbox();
+    startInbox();
   }
 
   let helpers;
@@ -2216,7 +2278,16 @@
   }
 
   let streamController, streamRetry, streamWatch, streamRefresh, streamOnline=false, backoff=1000;
+  let initialBadge;
+  function startInbox(){
+    closeInbox();
+    void connectInbox();
+    // A successful subscription reconciles on "ready". Bound the wait for older proxies.
+    if(streamController)initialBadge=setTimeout(()=>void refreshNotificationInboxSummary(),1800);
+    else if(!document.hidden && navigator.onLine)void refreshNotificationInboxSummary();
+  }
   function closeInbox() {
+    clearTimeout(initialBadge);
     clearTimeout(streamRetry);
     clearTimeout(streamWatch);
     clearTimeout(streamRefresh);
@@ -2227,7 +2298,9 @@
   }
 
   async function connectInbox() {
-    closeInbox();
+    streamController?.abort();
+    streamController=null;
+    streamOnline=false;
     if (document.hidden || !navigator.onLine || !state.activeProfile || !state.sessionToken ||
         !isItemAllowedByPermission({key:'notifications_communication'})) return;
     // Use fetch rather than EventSource so the bearer token never appears in URLs.
@@ -2256,6 +2329,8 @@
         pending=events.pop();
         for (const event of events) {
           if (event!=='data: ready' && event!=='data: changed') continue;
+          clearTimeout(initialBadge);
+          if(event==='data: changed')activeReads.clear();
           streamOnline=true;
           backoff=1000;
           if (!streamRefresh) streamRefresh=setTimeout(()=>{
@@ -2306,6 +2381,7 @@
   }
 
   let inboxRequest, inboxTimer, inboxProfile, previousUnread;
+  let lastSummary=0;
   async function refreshNotificationInboxSummary() {
     const bell = document.getElementById('inboxBell');
     const banner = document.getElementById('inboxAlert');
@@ -2349,6 +2425,7 @@
         inboxTimer = setTimeout(() => { banner.hidden = true; }, 10000);
       }
       previousUnread = {count,newest};
+      lastSummary=Date.now();
     } catch (_) {
       // Keep the last known count when connectivity drops.
     }
@@ -2984,9 +3061,10 @@
     const refreshVisible = () => {
       if (!document.hidden && navigator.onLine && state.activeProfile) void refreshNotificationInboxSummary();
     };
+    let fallbackDelay=20000;
     const resumeInbox = () => {
-      refreshVisible();
-      void connectInbox();
+      fallbackDelay=20000;
+      startInbox();
       if (!document.hidden && state.activeProfile) void registerNativePushToken(state.activeProfile);
     };
     document.addEventListener('visibilitychange',resumeInbox);
@@ -3004,10 +3082,14 @@
       await consumeNotificationTap();
       refreshVisible();
     });
-    let reconcile=0;
-    window.setInterval(()=>{
-      if (!streamOnline || ++reconcile>=6) {reconcile=0;refreshVisible();}
-    },20000);
+    function reconcileInbox(){
+      if(!document.hidden && navigator.onLine && state.activeProfile){
+        if(!streamOnline || Date.now()-lastSummary>=180000)refreshVisible();
+        fallbackDelay=streamOnline?20000:Math.min(120000,fallbackDelay*2);
+      }
+      setTimeout(reconcileInbox,fallbackDelay+Math.random()*2000);
+    }
+    setTimeout(reconcileInbox,fallbackDelay+Math.random()*2000);
     window.addEventListener('storage', event => {
       if (event.key === 'gg_access_changed') scheduleAccessRefresh();
       if (event.key === 'gg_auth' && event.oldValue !== event.newValue) {

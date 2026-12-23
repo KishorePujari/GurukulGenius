@@ -538,6 +538,16 @@ export async function resolveTenantAccessFromToken(input: AccessRequest,tripUplo
   return resolveContextAccess(input,await getAuthContext({token},tripUpload));
 }
 
+// Resolve identity and permissions from one session read, never across requests.
+export async function authenticatedAccess(input:AccessRequest){
+  const ctx=await getAuthContext({token:input.token});
+  if(!ctx.ok)return ctx;
+  if(!ctx.activeProfile)return {ok:false as const,error:'No active profile found'};
+  const resolved=await resolveContextAccess(input,ctx);
+  if(!resolved.ok)return resolved;
+  return {...resolved,activeProfile:ctx.activeProfile};
+}
+
 async function resolveContextAccess(input:AccessRequest,ctx:Awaited<ReturnType<typeof getAuthContext>>):
   Promise<{ ok: true; access: TenantAccessProfile } | { ok: false; error: string }> {
   if (!ctx.ok || !ctx.activeProfile) {

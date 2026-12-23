@@ -481,9 +481,10 @@ attendanceRouter.post('/leaves/review', async (req, res) => {
 });
 
 const wardSummaryQuerySchema = z.object({
+  series:z.string().max(95).regex(/^[1-9]\d{3}-(0[1-9]|1[0-2])(,[1-9]\d{3}-(0[1-9]|1[0-2])){0,11}$/).optional(),
   institutionId: z.string().uuid().optional(),
   studentId: z.string().uuid().optional(),
-  month: z.string().regex(/^\d{4}-\d{2}$/).optional()
+  month: z.string().regex(/^[1-9]\d{3}-(0[1-9]|1[0-2])$/).optional()
 });
 
 attendanceRouter.get('/ward-summary', async (req, res) => {
@@ -494,6 +495,7 @@ attendanceRouter.get('/ward-summary', async (req, res) => {
   if (!parsed.success) return sendZodValidationError(res, parsed.error, 'query');
 
   const out = await getWardAttendanceSummary({
+    series:parsed.data.series?.split(','),
     token,
     institutionId: parsed.data.institutionId,
     studentId: parsed.data.studentId,

@@ -2,7 +2,7 @@ import { communicationActions, featureEnabled } from './feature-policy.js';
 import {inboxSql} from '../repositories/frequent-reads.js';
 import { db } from '../db.js';
 import { getAuthContext } from './auth-service.js';
-import { resolveTenantAccessFromToken } from './tenant-access-service.js';
+import { authenticatedAccess } from './tenant-access-service.js';
 import { sendViaProvider } from './notification-providers-service.js';
 import {detachDevice} from '../repositories/push-devices.js';
 
@@ -675,16 +675,14 @@ async function resolveAccessForToken(token: string, targetCampusId?: string | nu
     }
   | { ok: false; error: string }
 > {
-  const [ctx, access] = await Promise.all([
-    resolveActiveContext(token),
-    resolveTenantAccessFromToken({ token, targetCampusId: targetCampusId || undefined, targetInstitutionId })
-  ]);
-  if (!ctx.ok) return ctx;
+  const access=await authenticatedAccess({token,targetCampusId:targetCampusId||undefined,targetInstitutionId});
   if (!access.ok) return access;
+  const {activeProfile}=access;
   return {
     ok: true,
-    context: { ...ctx.context, institutionId: targetInstitutionId || ctx.context.institutionId },
-    activeProfile: ctx.activeProfile,
+    context: {accountId:access.access.accountId,profileId:activeProfile.profileId,
+      roleCode:normalizeRoleCode(activeProfile.roleCode),institutionId:targetInstitutionId||activeProfile.tenantId},
+    activeProfile,
     actions: communicationActions(access.access.permissions, access.access.disabledFeatures),
     permissions: access.access.permissions,
     isCompanyRole: access.access.isCompanyRole
@@ -1427,7 +1425,7 @@ export async function listCommunicationInbox(input: {
      WHERE i.profile_id = $1::uuid
        AND i.institution_id = $5::uuid
        AND ($2::boolean OR i.is_archived = FALSE)
-     ORDER BY i.updated_at DESC
+     ORDER BY i.updated_at DESC, i.thread_id DESC
      LIMIT $3 OFFSET $4`,
     [access.context.profileId, includeArchived, pageSize, offset, access.context.institutionId]
   );

@@ -302,43 +302,35 @@
     return out;
   }
 
-  async function loadMonthlySeries(studentId) {
+  function trendMonths() {
     const academicMonths = buildAcademicYearMonths();
-    const months = academicMonths.length ? academicMonths : buildMonthSeriesWindow(getMonthIso() || C.getMonthIso(), 6);
+    return academicMonths.length ? academicMonths : buildMonthSeriesWindow(getMonthIso() || C.getMonthIso(), 6);
+  }
+  async function loadMonthlySeries(studentId,trend,version) {
+    const months = trendMonths();
     if (!months.length) {
       state.monthlySeries = [];
       return;
     }
-    const requests = months.map((month) => {
-      const url = window.GGShell.api(`/attendance/ward-summary?${C.buildQuery({
-        token: C.token(),
-        institutionId: state.institutionId || undefined,
-        studentId,
-        month
-      })}`);
-      return window.GGShell.getJson(url).then((out) => {
-        if (!out || out.ok === false) return null;
-        const totals = out.totals || {};
-        return {
-          month,
-          label: monthShortLabel(month),
-          present: Number(totals.present || 0),
-          absent: Number(totals.absent || 0),
-          late: Number(totals.late || 0),
-          leave: Number(totals.leave || 0),
-          percent: Number(totals.attendancePercent || 0)
-        };
-      }).catch(() => null);
-    });
-    const rows = (await Promise.all(requests)).filter(Boolean);
-    state.monthlySeries = rows;
+    // Older regional APIs may not yet return trend data during rollout.
+    const rows=[];
+    for(const month of months){
+      if(version!==summaryVersion)return;
+      const out=trend?trend.months.find(row=>row.month===month):await fetchWardMonth(studentId,month);
+      if(!out)continue;
+      const totals=out.totals||{};
+      rows.push({month,label:monthShortLabel(month),present:Number(totals.present||0),
+        absent:Number(totals.absent||0),late:Number(totals.late||0),leave:Number(totals.leave||0),
+        percent:Number(totals.attendancePercent||0)});
+    }
+    if(version===summaryVersion)state.monthlySeries = rows;
   }
 
-  async function loadWeeklySeries(studentId, currentMonthRows) {
+  async function loadWeeklySeries(studentId, currentMonthRows,trend,version) {
     const selectedMonth = getMonthIso() || C.getMonthIso();
     const prevMonth = previousMonthIso(selectedMonth);
-    const prevOut = await fetchWardMonth(studentId, prevMonth);
-    const prevRows = Array.isArray(prevOut && prevOut.daily) ? prevOut.daily : [];
+    const prevRows = trend?.previous ?? (await fetchWardMonth(studentId, prevMonth))?.daily ?? [];
+    if(version!==summaryVersion)return;
     const currentRows = Array.isArray(currentMonthRows) ? currentMonthRows : [];
 
     const byDate = new Map();
@@ -622,19 +614,26 @@
     }
   }
 
+  function clearSummary(){
+    state.summary=null;
+    state.daily=[];
+    state.student=null;
+    state.peer=null;
+    state.monthlySeries=[];
+    state.weeklySeries=[];
+    renderWardBand();
+    renderSummary();
+    renderAcademicYearTrend();
+    renderWeeklyTrend();
+    renderCalendar();
+  }
+  let summaryVersion=0;
   async function loadSummary() {
+    const version=++summaryVersion;
     const activeWard = window.GGShell.getActiveWard?.() || null;
     const studentId = String(activeWard?.studentId || state.wardId || '').trim();
     if (!studentId) {
-      state.summary = null;
-      state.daily = [];
-      state.student = null;
-      state.peer = null;
-      renderWardBand();
-      renderSummary();
-      renderAcademicYearTrend();
-      renderWeeklyTrend();
-      renderCalendar();
+      clearSummary();
       setStatus('Select a ward from top switcher to view attendance.', true);
       return;
     }
@@ -647,11 +646,14 @@
         token: C.token(),
         institutionId: state.institutionId || undefined,
         studentId,
-        month: getMonthIso() || undefined
+        month: getMonthIso() || undefined,
+        series:trendMonths().join(',')||undefined
       })}`)
     );
 
+    if(version!==summaryVersion)return;
     if (!out || out.ok === false) {
+      clearSummary();
       setStatus((out && out.error) || 'Unable to load attendance summary.', true);
       return;
     }
@@ -660,8 +662,9 @@
     state.daily = Array.isArray(out.daily) ? out.daily : [];
     state.student = out.student || null;
     state.peer = out.peer || null;
-    await loadWeeklySeries(studentId, state.daily);
-    await loadMonthlySeries(studentId);
+    await loadWeeklySeries(studentId, state.daily,out.trend,version);
+    await loadMonthlySeries(studentId,out.trend,version);
+    if(version!==summaryVersion)return;
 
     renderWardBand();
     renderSummary();
@@ -709,6 +712,7 @@
     window.addEventListener('gg:ward-changed', async () => {
       const activeWard = window.GGShell.getActiveWard?.() || null;
       state.wardId = String(activeWard?.studentId || '').trim();
+      clearSummary();
       await loadSummary();
     });
   }

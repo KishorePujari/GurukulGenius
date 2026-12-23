@@ -327,7 +327,7 @@ export async function listNotices(input: {
      LEFT JOIN campuses cp ON cp.id = c.campus_id
      LEFT JOIN auth_profiles up ON up.id = c.created_by
      WHERE ${where.join(' AND ')}
-     ORDER BY CASE WHEN c.status = 'PUBLISHED' THEN 0 ELSE 1 END, COALESCE(c.updated_at, c.created_at) DESC
+     ORDER BY CASE WHEN c.status = 'PUBLISHED' THEN 0 ELSE 1 END, COALESCE(c.updated_at, c.created_at) DESC, c.id DESC
      LIMIT $${idx}
      OFFSET $${idx + 1}`,
     params.concat([pageSize, offset])
