@@ -58,20 +58,30 @@ export async function deliverSupport(c:Client,j:jobs.Job,send=notifySupport){
   await jobs.complete(c,j,m.stage,m.next,m.management||j.notified);
 }
 
-export async function processSupport(limit:number){
+import * as home from '../repositories/parent-engagement.js';
+import {notify} from './interventions.js';
+
+export async function deliverHome(c:Client,j:jobs.Job & import('../repositories/interventions.js').Context){
+  const exclude=await home.reminders(c,j);
+  return exclude?notify(c,j,exclude):0;
+}
+
+export async function processSupport(limit:number,family=false){
   let count=0;
   while(count<limit){
     const handled=await transaction(async c=>{
-      const j=await jobs.claim(c);
+      const j=await jobs.claim(c,undefined,family);
       if(!j)return false;
+      const retry=()=>family?home.retry(c,j):jobs.retry(c,j);
       await c.query('SAVEPOINT support_delivery');
       try{
         const flag=await resolveFeatureFlag({featureCode:'ACADEMIC_PLANNING',institutionId:j.institutionId,campusId:j.campusId});
-        if(flag.isEnabled)await deliverSupport(c,j);
-        else await jobs.retry(c,j);
+        if(!flag.isEnabled)await retry();
+        else if(family)await deliverHome(c,j);
+        else await deliverSupport(c,j);
       }catch(e){
         await c.query('ROLLBACK TO SAVEPOINT support_delivery');
-        await jobs.retry(c,j);
+        await retry();
         console.error('support_delivery_failed',{code:(e as {code?:string}).code});
       }
       return true;

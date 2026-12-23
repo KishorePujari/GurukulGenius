@@ -7,7 +7,7 @@ import {absent,effective,working,type Schedule,type Lesson} from './schedule-rul
 import type {Client} from '../repositories/people-import.js';
 import * as school from '../repositories/timetable.js';
 import * as repo from '../repositories/planning.js';
-import {interventionActions,interventions} from './interventions.js';
+import {interventionActions,interventions,parentActions} from './interventions.js';
 import {earlySupport} from './early-support.js';
 import {studentSupport} from './student-support.js';
 import {counsellors} from '../repositories/student-support.js';
@@ -82,7 +82,9 @@ export async function execute(c:Client,s:school.Scope,a:Actor,action:z.infer<typ
   const intervention=interventionActions.some(k=>k===action);
   const write=action!=='list'&&action!=='interventions'&&action!=='risk';
   if(write){
-    if(!(x.manage||x.teach&&(intervention||early||['lesson','complete','cancel','miss','recover','checkpoint'].includes(action))))deny();
+    if(parentActions.some(op=>op===action)){
+      if(a.roleCode!=='PARENT'||!child)deny();
+    }else if(!(x.manage||x.teach&&(intervention||early||['lesson','complete','cancel','miss','recover','checkpoint'].includes(action))))deny();
     await lock(c,s);
   }
   const {year,schedule,today,personal,assigned,slots,staff,mine,sections,subjects,section,subject}=await academicScope(c,s,a,body,child,write||intervention||early);

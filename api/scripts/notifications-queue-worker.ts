@@ -17,6 +17,7 @@ async function support(){
   checkingSupport=true;
   try{
     while(!stopped&&await tracked('support',()=>processSupport(20))===20)wake();
+    while(!stopped&&await tracked('support',()=>processSupport(20,true))===20)wake();
   }catch(e){
     console.error('support_worker_unavailable',{code:(e as {code?:string}).code});
   }finally{checkingSupport=false;}

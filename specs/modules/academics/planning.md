@@ -1,4 +1,20 @@
 # Academic planning
+## Phase 64: parent engagement
+Interventions includes per-parent acknowledgement of the shared plan, a
+shared home practice checklist, and feedback visible only to its author and
+authorized planning staff. Students see tasks and completion, not parent notes.
+POST /v1/planning/acknowledge, practiceDone and parentFeedback require a
+linked PARENT, planning.view, studentId and current plan id/version. Staff
+use homePractice and withdrawPractice with existing intervention write access.
+Audit changes. Practice does not change assessment scores; close only when
+pending tasks are complete or withdrawn.
+
+Migration 170 stores encrypted instructions and feedback, scoped acknowledgements
+and next reminder times. Reuse the notification worker and LEARNING_SUPPORT
+preferences. Remind unacknowledged parents after one and four days and linked
+parents on the practice deadline and three days later. Combine reminders per
+plan and recipient; skip stale milestones and closed cases. Test repeat delivery,
+linked-family isolation, withdrawal, completion, visibility and staff history.
 ## Phase 63: support automation
 POST /v1/planning/balance (manager only) previews up to 50 unassigned
 current cases in the selected campus/year. Confirm with the returned

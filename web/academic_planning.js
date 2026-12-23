@@ -23,7 +23,7 @@
   await shell.boot();
   const field=k=>$('plan_'+k),dialog=$('enrollDialog'),form=$('planForm'),content=$('bookContent');
   const input=(key,label,value='',attrs='maxlength="120"')=>'<label>'+label+'<input name="'+key+'" required value="'+esc(value)+'" '+attrs+'></label>';
-  const note=(key,label,value='')=>'<label>'+label+'<textarea rows="4" required maxlength="1500" name="'+key+'">'+esc(value)+'</textarea></label>';
+  const note=(key,label,value='',limit=1500)=>'<label>'+label+'<textarea rows="4" required maxlength="'+limit+'" name="'+key+'">'+esc(value)+'</textarea></label>';
   const select=(key,label,rows,value)=>'<label>'+label+'<select name="'+key+'" required>'+options(rows,value)+'</select></label>';
   let data,student,family=false,busy=false,epoch=0,submit,tab='Syllabus',page=0,filter='Active';
   const ward=()=>shell.getActiveWard()?.studentId;
@@ -212,9 +212,10 @@
         const {topic,baseline,target,goal}=p.details;
         const latest=p.reviews[0]?.score??baseline;
         const tag=p.closed?'Achieved':latest>=target?'Target met':p.due<today?'Review overdue':'In progress';
-        const pending=p.lessons.some(l=>l.state==='Planned');
+        const pending=p.lessons.some(l=>l.state==='Planned')||p.practice?.some(t=>!t.finished);
         return card(topic,tag,'<p>'+esc(goal)+'</p><p>Review by '+esc(p.due)+'</p>'+meter(latest,100)+
           '<p>Baseline '+baseline+'% / Latest '+latest+'% / Target '+target+'%</p>'+
+          homePanel(p)+
           (p.lessons.length?'<h4>Remedial lessons</h4>':'')+
           p.lessons.map(l=>'<div class="entry"><strong>'+esc(l.day)+' / P'+l.period+' / '+esc(l.state)+'</strong><p>'+
             esc(l.name)+' / '+esc(l.activity)+'</p>'+(!family&&!p.closed&&l.state==='Planned'?line(
@@ -297,10 +298,26 @@
     content.innerHTML='<h3>'+tab+'</h3>'+line(tools)+(cards.length>18?line((page?btn('prev','Previous'):'')+' Page '+(page+1)+
       (cards.length>(page+1)*18?btn('next','Next'):'')):'')+'<div class="bookGrid">'+(cards.slice(page*18,page*18+18).join('')||'<p>'+empty+'</p>')+'</div>';
   }
+  function homePanel(p){
+    const {ack=[],practice=[],feedback=[]}=p,parent=support.parent;
+    const active=practice.filter(t=>!t.withdrawn),done=active.filter(t=>t.finished).length;
+    const date=v=>esc(new Date(v).toLocaleDateString());
+    if(family&&!parent&&!practice.length)return '';
+    return '<h4>Home practice</h4>'+
+      (parent?(ack.length?'<p>Acknowledged on '+date(ack[0].at)+'</p>':p.closed?'<p>Not acknowledged</p>':btn('acknowledge:'+p.id,'Acknowledge plan',true)):
+        family?'':'<p>Parent acknowledgements: '+ack.length+'</p>')+
+      (active.length?'<p>'+done+' of '+active.length+' completed</p>'+meter(done,active.length):'<p>No active practice assigned.</p>')+
+      practice.map(t=>'<div class="entry"><strong>'+esc(t.due)+' / '+
+        (t.withdrawn?'Withdrawn':t.finished?'Completed '+date(t.finished):t.due<data.today?'Overdue':'Pending')+
+        '</strong><p>'+esc(t.note)+'</p>'+(!p.closed&&!t.finished&&(parent||!family)?
+          btn((parent?'practiceDone':'withdrawPractice')+':'+p.id+':'+t.id,parent?'Mark complete':'Withdraw'):'')+'</div>').join('')+
+      (feedback.length?'<h4>Parent feedback</h4>'+feedback.map(f=>'<p>'+date(f.at)+' / '+esc(f.note)+'</p>').join(''):'')+
+      (!p.closed&&(parent||!family)?line(btn((parent?'parentFeedback':'homePractice')+':'+p.id,parent?'Send feedback':'Assign practice')):'');
+  }
   function modal(title,html,button,fn){
     $('save').hidden=false;
     $('heading').textContent=title;$('scope').textContent=$('context').textContent;
-    if(tab==='Interventions')$('scope').textContent+=' / '+$('supportStudent').selectedOptions[0].text;
+    if(tab==='Interventions'&&!family)$('scope').textContent+=' / '+$('supportStudent').selectedOptions[0].text;
     $('bookFields').innerHTML=html;$('save').textContent=button;submit=fn;dialog.showModal();
   }
   async function save(action,p){
@@ -317,8 +334,15 @@
     const commit=async values=>{
       const result=await api(op,{...values,student:selectedStudent,id:p?.id,version:p?.version,lesson});
       await load();
-      $('bookStatus').textContent=result.notified?'Saved. Parent updates queued: '+result.notified+'.':'Saved. No eligible parent alerts queued.';
+      $('bookStatus').textContent=family?'Saved.':result.notified?'Saved. Parent updates queued: '+result.notified+'.':'Saved. No eligible parent alerts queued.';
     };
+    if(op==='acknowledge')return modal('Acknowledge plan',esc(p.details.topic)+'<p>I have read this improvement plan.</p>','Confirm',()=>commit({}));
+    if(op==='parentFeedback')return modal('Parent feedback','<p>Only you and authorized planning staff can read this.</p>'+
+      note('feedback','What helped or was difficult?','',1000),'Send feedback',commit);
+    if(op==='homePractice')return modal('Assign home practice',shared+note('instructions','Instructions','',1000)+
+      input('due','Due date','',dates),'Assign',commit);
+    if(op==='practiceDone'||op==='withdrawPractice')return modal(op==='practiceDone'?'Mark complete':'Withdraw practice',
+      esc(p.practice.find(t=>t.id===lesson).note),'Confirm',()=>commit({task:lesson}));
     if(op==='intervene'){
       const gap=suggestion||support.gaps[id];
       return modal('New improvement plan',shared+input('topic','Learning gap',gap?.topic)+note('goal','Improvement goal and practice plan',gap?.goal)+
@@ -386,7 +410,7 @@
         }
       });
     }
-    if(['intervene','review','remedial','cancelRemedial','resolve'].includes(op))return intervention(op,id,lesson);
+    if(['intervene','review','remedial','cancelRemedial','resolve','acknowledge','parentFeedback','homePractice','practiceDone','withdrawPractice'].includes(op))return intervention(op,id,lesson);
     if(op==='tab'&&id==='Interventions')return loadSupport().then(()=>{tab=id;page=0;render();});
     if(op==='refresh')return load(data?'':'school');
     if(op==='dismiss')return dialog.close();

@@ -113,6 +113,38 @@ const path=require('node:path');
         console.log(width,'syllabus gaps, learning checks, miss and recovery passed');
       }catch(e){console.log(errors,(await page.innerText('body')).slice(-420));throw e;}
       await page.close();
+      const family=await browser.newPage({viewport:{width,height:800}});
+      family.setDefaultTimeout(4000);
+      await family.evaluate(()=>{
+        window.GGShell={mountPage:({contentHtml})=>document.body.innerHTML=contentHtml,boot:async()=>{},
+          getActiveWard:()=>({studentId:'child'}),getActiveProfile:()=>({}),getSessionToken:()=>'',api:v=>v};
+        window.responses=[];
+        window.fetch=async(url,{body})=>{
+          const op=url.split('/').pop();
+          const plan={id:'one',version:1,details:{topic:'Math',goal:'Practice',baseline:40,target:80},
+            lessons:[],reviews:[],practice:[{id:'work',note:'Count',due:'2026-12-23'}]};
+          if(['acknowledge','practiceDone','parentFeedback'].includes(op))responses.push(JSON.parse(body));
+          return {json:async()=>({ok:true,family:true,parent:true,schools:[{id:'s'}],campuses:[{id:'c'}],
+            years:[{id:'y'}],subject:'m',sections:[{id:'a'}],subjects:[{id:'m'}],units:[],lessons:[],
+            coverage:{},progress:[],access:{canSupport:true},plans:[plan],today:'2026-12-23'})};
+        };
+      });
+      await family.addScriptTag({path:path.resolve(__dirname,'../../web/academic_planning.js')});
+      await family.click('[data-op="tab:Interventions"]');
+      for(const action of ['acknowledge:one','practiceDone:one:work','parentFeedback:one']){
+        await family.click('[data-op="'+action+'"]');
+        if(action.startsWith('parentFeedback'))await family.fill('[name=feedback]','All done');
+        await family.click('#save');
+        await family.waitForSelector('text=Saved.');
+      }
+      const responses=await family.evaluate(()=>window.responses);
+      assert.equal(responses.length,3);
+      assert.ok(responses.every(r=>r.studentId==='child'&&r.id==='one'));
+      assert.equal(responses[1].task,'work');
+      assert.equal(responses[2].feedback,'All done');
+      assert.equal(await family.locator('[data-op^="homePractice"]').count(),0);
+      await family.close();
+      console.log(width,'parent actions and ward context passed');
     }
   }finally{await browser.close();}
 })();

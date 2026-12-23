@@ -1,6 +1,6 @@
 import {setup} from '../src/services/year-setup.js';
 import {claim as claimSupport} from '../src/repositories/support-jobs.js';
-import {deliverSupport,notifySupport} from '../src/services/support-reminders.js';
+import {deliverSupport,notifySupport,deliverHome} from '../src/services/support-reminders.js';
 import {evidence as supportEvidence} from '../src/repositories/early-support.js';
 import {execute as planning} from '../src/services/planning.js';
 import {plusDays} from '../src/services/schedule-rules.js';
@@ -41,6 +41,8 @@ try{
   await c.query(supportSql);await c.query(supportSql);
   const automationSql=await readFile('sql/migrations/169_support_automation.sql','utf8');
   await c.query(automationSql);await c.query(automationSql);
+  const homeSql=await readFile('sql/migrations/170_parent_engagement.sql','utf8');
+  await c.query(homeSql);await c.query(homeSql);
   const actor=(await c.query('SELECT account_id AS "accountId",id AS "profileId" FROM auth_profiles LIMIT 1')).rows[0];
   const requestId=randomUUID();
   const school=schoolSchema.parse({requestId,name:requestId,shortName:'Test',address:'Test',city:'Test',
@@ -332,6 +334,40 @@ try{
   assert.ok(alerts.rows.some(x=>x.profile_id===recipients[0]&&x.channel==='PUSH'));
   assert.ok(!alerts.rows.some(x=>x.profile_id===profileId));
   console.log('Balancing, scheduling, automatic escalation, acknowledgement and reminder deduplication passed.');
+  const homeId=(await teach('intervene',{...support,topic:'Home'})).id;
+  const response={id:homeId,studentId:student,version:1};
+  const homeRead=async()=> (await teach('interventions',{studentId:student},parent)).plans.find((p:any)=>p.id===homeId);
+  const triggerHome=async()=>{
+    await c.query('UPDATE intervention_home SET next_check=now() WHERE institution_id=$1 AND plan=$2 AND next_check IS NOT NULL',[scope.institutionId,homeId]);
+    const j=await claimSupport(c,jobScope,true);
+    assert.ok(j&&j.id===homeId);
+    return deliverHome(c,j);
+  };
+  await assert.rejects(teach('acknowledge',{...response,student}),/unavailable/);
+  await assert.rejects(teach('acknowledge',{...response,studentId:randomUUID()},parent));
+  assert.equal(await triggerHome(),1);
+  assert.equal(await claimSupport(c,jobScope,true),undefined);
+  await teach('acknowledge',response,parent);
+  assert.equal(await triggerHome(),0);
+  await assert.rejects(teach('acknowledge',{...response,version:2},parent),/already/i);
+  const assign={id:homeId,student,instructions:'Compare two fractions',due:today,version:2};
+  await assert.rejects(teach('homePractice',{...assign,studentId:student},parent));
+  await teach('homePractice',assign);
+  assert.equal(await triggerHome(),1);
+  const practice=(await homeRead()).practice[0];
+  assert.equal(practice.note,assign.instructions);
+  await assert.rejects(teach('practiceDone',{...response,version:3,task:randomUUID()},parent),/pending/);
+  await teach('practiceDone',{...response,version:3,task:practice.id},parent);
+  await teach('parentFeedback',{...response,version:4,feedback:'Private comment'},parent);
+  const staffRead=(await teach('interventions',{student})).plans.find((p:any)=>p.id===homeId);
+  assert.equal(staffRead.feedback[0].note,'Private comment');
+  assert.equal(staffRead.ack.length,1);
+  assert.ok(staffRead.practice[0].finished);
+  await teach('homePractice',{...assign,version:5});
+  const pendingTask=(await homeRead()).practice.find((t:any)=>!t.finished);
+  await teach('withdrawPractice',{student,id:homeId,version:6,task:pendingTask.id});
+  assert.ok((await homeRead()).practice.some((t:any)=>t.withdrawn));
+  console.log('Parent acknowledgement, home practice, reminders, feedback and withdrawal passed.');
   console.log('Year setup, scope, instalments, generation, versioning and independent publication passed.');
 }finally{await c.query('ROLLBACK');c.release();await db.end();}
 

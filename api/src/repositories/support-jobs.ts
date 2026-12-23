@@ -4,8 +4,9 @@ import {env} from '../config.js';
 
 export type Job=Scope & {id:string;owner:string|null;due:string|null;last:string|null;escalated:boolean;notified:boolean;today:string};
 
-export async function claim(c:Client,scope?:Scope){
-  const row=(await c.query(`SELECT p.id,p.institution_id AS "institutionId",p.campus_id AS "campusId",p.year_id AS "yearId",
+export async function claim(c:Client,scope?:Scope,home=false){
+  const clock=home?'h.next_check':'p.support_check';
+  const row=(await c.query(`SELECT p.id,p.section,p.subject,p.student,p.institution_id AS "institutionId",p.campus_id AS "campusId",p.year_id AS "yearId",
     p.counsellor AS owner,p.next_followup::text AS due,p.support_milestone AS last,
     p.escalated_at IS NOT NULL AS escalated,p.support_notified AS notified,
     (now() AT TIME ZONE 'Asia/Kolkata')::date::text AS today
@@ -14,13 +15,14 @@ export async function claim(c:Client,scope?:Scope){
     JOIN campuses cp ON cp.institution_id=p.institution_id AND cp.id=p.campus_id AND cp.is_active
     JOIN institution_academic_years y ON y.institution_id=p.institution_id AND y.id=p.year_id AND y.is_active
     JOIN students st ON st.institution_id=p.institution_id AND st.campus_id=p.campus_id AND st.id=p.student AND st.is_active AND NOT st.soft_deleted
-    WHERE p.closed_at IS NULL AND p.support_check<=now()
+    ${home?'JOIN intervention_home h ON h.institution_id=p.institution_id AND h.campus_id=p.campus_id AND h.plan=p.id':''}
+    WHERE p.closed_at IS NULL AND ${clock}<=now()
       AND ($2::uuid IS NULL OR (p.institution_id=$2 AND p.campus_id=$3 AND p.year_id=$4))
       AND EXISTS(SELECT FROM student_academic_details d WHERE d.institution_id=p.institution_id AND d.campus_id=p.campus_id
         AND d.academic_year_id=p.year_id AND d.campus_course_section_id=p.section AND d.student_id=p.student AND d.is_active AND d.is_current)
-    ORDER BY p.support_check,p.id LIMIT 1 FOR UPDATE OF p SKIP LOCKED`,
+    ORDER BY ${clock},p.id LIMIT 1 FOR UPDATE OF p SKIP LOCKED`,
     [env.DEMO_INSTITUTION_CODE,scope?.institutionId,scope?.campusId,scope?.yearId])).rows[0];
-  return row as Job|undefined;
+  return row as (Job & import('./interventions.js').Context)|undefined;
 }
 const keys=(j:Job)=>[j.institutionId,j.campusId,j.yearId,j.id];
 const where='institution_id=$1 AND campus_id=$2 AND year_id=$3 AND id=$4 AND closed_at IS NULL';
