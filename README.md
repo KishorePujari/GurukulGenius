@@ -1,20 +1,315 @@
-# Gurukul Genius Fresh Build
+# Gurukul Genius
 
-Fresh implementation started in this folder.
+Multi-tenant education platform for schools, colleges, universities and training institutes.
+The web client and native mobile shells use a central authentication gateway. An account can
+have several profiles; the active profile determines the institution, campus, role and access.
 
-## Current status
-- Implemented vertical slice: `AUTH_LOGIN`
-- Includes runnable API + modern web UI.
-- Android/iOS/Windows starter files created for fresh app implementations.
+[Local setup](#local-setup) | [Database](#database) | [Architecture](#architecture) | [Mobile](#mobile) | [Testing](#testing) | [Operations](#operations) | [Troubleshooting](#troubleshooting)
 
-## Run
-```bash
-cd "/Users/kp020987/Documents/Gurukul Genius/08_FreshBuild/api"
-node server.js
+## Local setup
+
+Use Node.js 24 with npm, PostgreSQL 16 and a POSIX shell (macOS or Linux). Docker Compose
+is optional if you already have PostgreSQL. Use Chrome for browser regressions. The commands
+below assume the repository root unless they explicitly change directory. Dependencies and
+the lockfile live in `api/`, not the root.
+
+### 1. Install and configure
+
+```sh
+cd api
+npm ci
+# Only for a new checkout. Never replace an existing environment or encryption keys.
+cp -n .env.example .env
 ```
-Open: `http://localhost:8080`
 
-## Demo credentials
-- Mobile: `9999999999`
-- Password: `Admin@123`
-- OTP: `123456`
+Edit `api/.env`. Use these values **only for local development** with the supplied Compose database:
+
+```dotenv
+NODE_ENV=development
+PORT=3000
+DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5432/gurukul_genius
+ROUTING_MODE=gateway
+CORS_ORIGIN=http://localhost:8080
+NOTIF_PROVIDER_MODE=mock
+FIREBASE_PUSH=false
+```
+
+Replace example or blank secrets. Generate a **different** value for each of
+`JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`, `STUDENT_PII_SECRET`, `HEALTH_RECORD_SECRET`,
+`GOVERNANCE_DOCUMENT_SECRET` and `WEBHOOK_SIGNATURE_SECRET`. Run this once per value:
+
+```sh
+node -p "require('node:crypto').randomBytes(32).toString('hex')"
+```
+
+Keep encryption keys stable and back them up separately. Changing a key without migrating
+the data can make records unreadable. Do not commit secrets, device tokens or private files.
+Check exported environment variables too: they take precedence over dotenv. See
+[configuration](api/src/config.ts) and the [environment template](api/.env.example).
+
+### 2. Start PostgreSQL and initialize the database
+
+Still in `api/`, for a new local database:
+
+```sh
+docker compose up -d postgres
+docker compose exec -T postgres pg_isready -U postgres -d gurukul_genius
+```
+
+Wait for "accepting connections". Compose uses a persistent volume and publishes port 5432.
+Keep this development database off public networks. **Before starting the API**, follow
+[Fresh database](#fresh-database) once or [Existing database](#existing-database) for an upgrade.
+
+### 3. Start the application
+
+Terminal A, from the repository root:
+
+```sh
+npm --prefix api run dev:all
+```
+
+Terminal B, from the repository root:
+
+```sh
+node ios/dev-server.cjs
+```
+
+Open [the login page](http://localhost:8080/index.html). Despite its name, the
+[simulator server](ios/dev-server.cjs) also serves desktop browsers. It serves `web/` on
+loopback and proxies `/v1/` and `/uploads/` to port 3000. The API's default port is **8080**,
+so the explicit `PORT=3000` above matters. A standalone static server without this proxy
+will send API calls to the wrong origin. Do not expose the development proxy publicly.
+
+```sh
+curl -fsS http://127.0.0.1:3000/v1/health
+curl -fsS http://127.0.0.1:3000/v1/ready
+curl -fsS http://localhost:8080/v1/ready
+```
+
+Health checks the process; readiness probes dependencies. The third request also checks
+the proxy. Stop each terminal with Ctrl+C. Restart after API or environment changes;
+`dev:all` does not watch source files. Reload the browser for web changes.
+
+## Database
+
+Run commands in this section from `api/`. Confirm the database host and name before
+writing. The migration runner reads `DATABASE_URL`; the Compose commands below always
+target the supplied local container. **They must point to the same database.**
+
+### Fresh database
+
+For an **empty, disposable local Compose database only**, follow the order used by
+[release tests](api/scripts/release-test.mjs). The base role, permission and feature seeds
+are separate from migrations. Stop at the first error.
+
+```sh
+(
+  set -e
+  node --import tsx scripts/migrate.ts 010_campus_profile_fields.sql
+  for seed in 001_default_roles 002_default_permissions 003_feature_catalog 004_access_control_expansion
+  do
+    docker compose exec -T postgres psql -X -v ON_ERROR_STOP=1 -U postgres -d gurukul_genius < "sql/seeds/$seed.sql"
+  done
+  node --import tsx scripts/migrate.ts
+)
+```
+
+For native PostgreSQL, create an empty database owned by your development role and use
+`psql -X -v ON_ERROR_STOP=1 -d gurukul_genius` with the matching host and user instead
+of the Docker invocation. The CI fixture uses test mode, not development demo data.
+
+### Existing database
+
+Back up shared data, review pending SQL and run one migrator at a time. Do not replay
+the initial seeds, reset the school or delete migration history to fix an upgrade.
+
+```sh
+node --import tsx scripts/migrate.ts
+```
+
+[The runner](api/scripts/migrate.ts) sorts [SQL filenames](api/sql/migrations)
+lexically, skips recorded IDs and commits each file and its history entry together.
+The optional filename is an **inclusive upper bound**, not a rollback command.
+On failure earlier files remain applied. Inspect the named migration and database
+state, correct the cause and rerun. A clean rerun may print nothing. Check with:
+
+```sql
+SELECT id, applied_at FROM schema_migrations ORDER BY id DESC LIMIT 10;
+```
+
+Add new changes as a new zero-padded SQL file, not edits to a deployed migration.
+Historical demo migrations 037, 041 and 052 are recorded without running their data
+outside development or when `DEPLOY_ENV` is set. A recorded ID does not prove demo users exist.
+
+### Optional demo data
+
+Only on an isolated development database, before starting workers:
+
+```sh
+npm run seed:demo:refresh
+```
+
+This **resets** the fixture school (default `GURU`, Gurukul Genius Demo School).
+Open [demo login](http://localhost:8080/demo_login.html) with `DEMO_MODE_ENABLED=true`.
+Use `npm run seed:dev:reset` instead for the developer scenarios (default `GIS`).
+Both use [the reset script](api/scripts/seed-dev-reset.ts) and rewrite
+`web/dev_test_users.js` with fixture credentials. Review your diff; do not publish
+generated logins, serve a raw checkout in production or use demo credentials for real users.
+
+## Architecture
+
+```text
+Web / Android / iOS
+  -> central gateway: authentication, active profile, tenant resolution
+     -> LOCAL handling or approved regional API worker
+        -> routes -> services -> repositories -> PostgreSQL and private storage
+        -> queued jobs -> workers -> configured delivery providers
+```
+
+The [routing implementation](api/src/services/routing.ts) routes requests, not data.
+Gateway and regional instances currently share database, application keys and uploads.
+Clients always use the gateway, including after a school switch. Do not give clients
+regional worker URLs. Use gateway mode even for single-machine development; no remote
+targets are needed. See [tenant routing](docs/tenant-routing.md) before adding a region.
+
+| Area | Start here |
+| --- | --- |
+| API | [Express entry point](api/src/server.ts), [route mounts and handlers](api/src/routes), [services](api/src/services), [repositories](api/src/repositories), [pool](api/src/db.ts) |
+| Identity and permissions | [Tenant access](api/src/services/tenant-access-service.ts), [access rules](docs/ACCESS_RULES.md), [UI rules](docs/ACCESS_CONTROL_UI_RULES.md) |
+| Web | [Login](web/index.html), [origin selection](web/config.js), [shell and navigation](web/shell.js), [role dashboard](web/role-dashboard.js), [themes](web/styles.css) |
+| Sessions and offline work | [Session bridge](web/session-sync.js), [pending work](web/offline-work.js), [mobile Sync Center](web/sync_center.js) |
+| Product requirements | [Module specifications](specs/modules), [repository instructions](AGENTS.md), [platform gap assessment](docs/platform-gap-assessment.md) |
+| Delivery | [CI workflow](.github/workflows/api-ci.yml), [infrastructure](infra), [API notes](api/README.md) |
+
+### Adding or changing a workflow
+
+1. Read the relevant module specification. Document roles, screens, API contracts,
+   data model, workflows and acceptance criteria before adding a module.
+2. Use strict TypeScript and NodeNext imports with `.js` suffixes. Validate request
+   input with Zod, keep route handlers thin, put business decisions in services and
+   parameterized SQL in repositories. Use transactions for multi-table changes.
+3. Send protected requests with `Authorization: Bearer <token>`, never a URL token.
+   Resolve the active profile server-side. Verify institution, campus and record
+   ownership or guardian links. Never trust a submitted role or institution ID alone.
+4. Enforce software and institution feature flags, role permissions and user overrides
+   on the API. Hide inaccessible actions and empty menus on the client. A dashboard
+   assignment or visible button does not grant access. Audit sensitive changes.
+5. Reuse shell controls, omit single-choice selectors and test Classic/Wow in both
+   light and dark themes. Clear context-specific UI state on profile switches.
+6. Add success, denial, cross-school and cross-campus tests. For background work,
+   test duplicate delivery, retries, expired sessions and recovery after connectivity returns.
+
+### Workers and notifications
+
+Run npm scripts from `api/`. [dev:all](api/scripts/dev-all.mjs) starts the first four
+processes below and stops the group if one exits. Do not start a second copy by accident.
+
+| Script | Purpose |
+| --- | --- |
+| `npm run dev` | TypeScript API only |
+| `npm run monitor:worker` | Monitor service and worker health |
+| `npm run notifications:worker` | Process queued notification deliveries |
+| `npm run fees:worker` | Process scheduled fee work |
+| `npm run billing:worker` | Separate subscription billing loop, not included in dev:all |
+| `npm run billing:run` | One billing pass; can change data |
+
+Keep providers mocked locally. For a controlled push test, configure a matching Firebase
+project, set `GOOGLE_APPLICATION_CREDENTIALS` to a protected **server-side** service account
+file and explicitly set `FIREBASE_PUSH=true`. This can send real pushes even in mock mode.
+Development `.env.firebase` only fills missing values, not an existing `false`.
+Check the active recipient, event audience, feature access, preferences, queue, worker,
+device registration and OS permissions separately. An inbox item is not proof of push delivery.
+Never put sensitive student or staff identifiers in push payloads or logs.
+
+[Phase 77 eligibility](specs/modules/notifications/eligibility.md) describes the intended
+policy. [Migration 184](api/sql/migrations/184_notification_eligibility.sql) adds catalog
+rules; the migration alone does not enforce them in every producer or settings screen.
+Verify the service and UI integration before relying on mandatory delivery.
+
+## Mobile
+
+**Android:** use Android Studio, JDK 17, SDK 34 and the checked-in Gradle wrapper.
+The app targets API 34, minimum API 24. The default emulator API root is
+`http://10.0.2.2:3000`. From the repository root:
+
+```sh
+cd android
+./gradlew :app:assembleDebug
+adb devices
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+For a physical device on a trusted development network, build with
+`./gradlew :app:assembleDebug -PAPI_ROOT=http://<computer-LAN-IP>:3000` after replacing
+the placeholder. The phone's localhost is not the development computer. Rebuild when
+bundled web assets change. Use the same signing key for in-place updates; never uninstall
+or clear app data while testing pending drafts. Put the Firebase Android client config
+in `android/app/google-services.json` for package `com.evervictus.gurukulgenius`.
+See [Android notes](android/README.md) and [Gradle settings](android/app/build.gradle.kts).
+
+**Release check:** the Android `syncWebAssets` task copies the web tree, including
+`dev_test_users.js` if present. Exclude fixture credentials from distribution and
+inspect the final APK or bundle before sharing it. Mock provider mode does not remove files.
+
+**iOS:** open `ios/GurukulGenius.xcodeproj` in Xcode, resolve Swift packages and run
+the GurukulGenius scheme on iOS 15+. The simulator uses the hosted UI on localhost:8080
+from local setup. Devices need signing and `GG_WEB_ORIGIN` set to the HTTPS gateway.
+For push, configure APNs in Firebase, enable Push Notifications and place
+`GoogleService-Info.plist` in `ios/`. See [iOS setup](ios/README.md).
+
+**Device smoke test:** send a non-sensitive test event to a linked test profile, verify
+both inbox and locked-screen delivery, then verify read state. Save a unique offline
+homework draft, check pending work, background the app, restore connectivity and check
+the server for exactly one draft before reopening. Record OS version, power restrictions
+and elapsed time. Background execution is OS-controlled, not guaranteed immediately.
+
+For pilot prerequisites, set `PILOT_ORIGIN` to the HTTPS gateway and run
+`npm --prefix api run pilot:check -- "$PILOT_ORIGIN"`. Resolve signing, build number,
+Firebase and SDK checks before `pilot:build`. Keep signing materials outside Git.
+
+## Testing
+
+From `api/`, run the checks relevant to the change. CI uses Node 24 and PostgreSQL 16.
+
+```sh
+npm run typecheck
+npm test
+npm run test:infra
+npm run test:release
+npm run backup:test
+npm run test:ui
+npm run build
+```
+
+- `test:release` creates a temporary PostgreSQL cluster. Run as a non-root user with
+  `PG_BIN` pointing to the PostgreSQL 16 binaries, including `initdb` and `pg_ctl`.
+  Docker alone does not install these tools on the host.
+- `test:ui` uses Playwright Core and installed Google Chrome. Browser fixtures do not
+  replace real-device push, background execution or payment sandbox tests.
+- `build` compiles `src/` to `dist/`; `npm start` runs the compiled API only.
+  `npm run lint` is currently a placeholder, not a quality gate.
+- Use the [CI workflow](.github/workflows/api-ci.yml) for the full release sequence,
+  including packaging, integrity checks and container smoke tests.
+
+## Operations
+
+| Task | Configuration and runbook |
+| --- | --- |
+| Security | [Hardening](docs/phase-38-security.md). Set `NODE_ENV=production`, disable `AUTH_DEBUG_HINTS` and `DEMO_MODE_ENABLED`, use one exact HTTPS CORS origin, distinct secrets and private uploads. |
+| Routing | [Gateway setup](docs/tenant-routing.md). Configure `ROUTING_TARGETS`, shared routing secret and private worker ingress. Use `GG_EDGE=true` only behind the intended trusted proxy. |
+| Monitoring | [Platform Health](specs/modules/dashboards/platform_health.md). Check `npm run monitor:health`, worker heartbeats, queue backlog, error rate and latency. |
+| Capacity | [Performance](docs/phase-41-performance.md). Budget `DB_POOL_MAX` across all processes and listeners. Load-test only isolated environments. |
+| Backups | [Recovery](docs/phase-39-recovery.md). Verify encrypted database and upload backups, key availability and an isolated restore drill before launch. |
+| Deployments | [Infrastructure](docs/phase-43-infrastructure.md), [release and rollback](docs/phase-42-release.md). Promote the tested artifact through staging. An application rollback does not undo SQL. |
+| Payments | [School fees](specs/modules/fees/online-payments.md) and [subscription billing](docs/invitations-and-licensing.md) are separate. Use test accounts and keep live billing disabled in development. |
+
+## Troubleshooting
+
+| Symptom | First checks |
+| --- | --- |
+| Port in use or proxy returns 502 | Verify API 3000 and proxy 8080. Inspect `lsof -nP -iTCP:3000 -sTCP:LISTEN` on macOS. Stop the owning development terminal with Ctrl+C. |
+| All services stop | Find the first prefixed error before the shutdown messages. Check PostgreSQL, migration history and environment; restart the supervisor after correcting the cause. |
+| Missing menu or dashboard | Verify active profile, school and campus, feature switches, permissions and dashboard assignment. Compare with a known permitted role, not just a company administrator. |
+| Browser works but phone cannot log in | Verify the built gateway origin, network reachability, firewall, TLS and device clock. Do not point a device at the loopback-only simulator proxy. |
+| Push missing | Check provider mode, matching Firebase project, device token registration, notification permission, worker logs and retry state. Never paste raw tokens into a ticket. |
+| Migration fails | Record the filename and PostgreSQL error code, compare the expected schema with the selected database and check bootstrap order. Do not reset a populated database. |
