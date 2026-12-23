@@ -2573,6 +2573,7 @@
       const out = await response.json();
       if (!out.ok || request.signal.aborted || profile !== state.activeProfile?.profileId || token !== state.sessionToken) return;
       const count = Number(out.unreadMessages || 0);
+      window.dispatchEvent(new CustomEvent('gg:inbox-count',{detail:{profileId:profile,count}}));
       const badge = bell.querySelector('b');
       bell.hidden = false;
       badge.hidden = !count;
@@ -3278,6 +3279,9 @@
   }
 
   window.GGShell = {
+    dashboardLinks:()=>navigationFor(currentRoleCode()).destinations.map(item=>({
+      key:item.key,label:item.label,href:roleAwareNavHref(item,item.href,currentRoleCode()),icon:item.icon
+    })),
     selectContext,
     fileAttributes,setPhoto,
     selectTopTab,

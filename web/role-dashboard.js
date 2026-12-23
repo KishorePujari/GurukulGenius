@@ -1,0 +1,190 @@
+window.GGDashboard=function(root,attendance,loadAttendance){
+  'use strict';
+  const shell=window.GGShell;
+  const names={lessons:"Today's lessons",homework:'Homework due',students:'Active students',library:'Books on loan',
+    fees:'Outstanding invoices',routes:'Assigned routes',attendance:'Attendance insights',inbox:'Unread notifications',shortcuts:'Pinned pages'};
+  const targets={lessons:'planning',homework:'homework_parent',students:'students',library:'manage_library',fees:'fees_collections',
+    routes:'transport',attendance:'attendance_compliance',inbox:'notifications_communication'};
+  const esc=value=>String(value??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+  const button=(id,label)=>'<button class="pill" type="button" id="'+id+'">'+label+'</button>';
+  const option=(id,label)=>'<option value="'+esc(id)+'">'+esc(label)+'</option>';
+  const $=id=>document.getElementById(id);
+  let generation=0,links,model,campus,dialog,unread;
+  const label=key=>names[key]||links.get(key)?.label||key.replaceAll('_',' ').replace(/\b\w/g,c=>c.toUpperCase());
+  const link=key=>{
+    const item=links.get(key);
+    return item?'<a class="rh-link" href="'+esc(item.href)+'"><svg aria-hidden="true" viewBox="0 0 24 24">'+
+      (item.icon||'<path d="M4 11h12l-4-4 2-2 7 7-7 7-2-2 4-4H4z"/>')+'</svg>'+esc(item.label)+'</a>':'';
+  };
+  async function api(action,fields={}){
+    const p=shell.getActiveProfile();
+    const response=await fetch(shell.api('/dashboard/'+action),{method:'POST',cache:'no-store',
+      headers:{Authorization:'Bearer '+shell.getSessionToken(),'Content-Type':'application/json'},
+      body:JSON.stringify({institutionId:p.tenantId,profileId:p.profileId,...fields})});
+    const out=await response.json().catch(()=>null);
+    if(!response.ok||!out?.ok)throw Error(out?.error||'Unable to load the dashboard. Please retry.');
+    return out;
+  }
+  function metric(key){
+    const item=links.get(targets[key]);
+    if(!item)return '';
+    const data=model.data[key];
+    let value=data?.count,detail='Open '+item.label;
+    if(key==='inbox'){
+      value=unread??($('inboxBell')?.hidden?undefined:$('inboxBell')?.querySelector('b')?.textContent);
+      detail='Open inbox';
+    }else if(!data)detail='Select a child or campus to see details';
+    else if(key==='routes')detail=data.active+' in progress';
+    else if(key==='lessons')detail=data.completed+' completed';
+    else if(key==='fees'||key==='library')detail=data.overdue+' overdue';
+    else if(key==='homework')detail=data.next?'Next due '+new Date(data.next).toLocaleDateString(undefined,{month:'short',day:'numeric'}):'Next seven days';
+    return `<a class="dash-card rh-metric" href="${esc(item.href)}"><span>${esc(names[key])}</span>
+      <strong id="metric-${key}">${esc(value??'–')}</strong><span>${esc(detail)}</span></a>`;
+  }
+  function render(){
+    const profile=shell.getActiveProfile();
+    const actions=model.current.actions.map(link).join('');
+    const pinned=[...document.querySelectorAll('[data-nav-parent="group::Pinned"] a')].map(a=>
+      '<a class="pill" href="'+esc(a.getAttribute('href'))+'">'+esc(a.textContent.trim())+'</a>').join('');
+    const cards=model.current.widgets.map(key=>{
+      if(key==='shortcuts')return pinned?'<article class="dash-card rh-wide"><h3>Pinned pages</h3><div class="rh-row">'+pinned+'</div></article>':'';
+      if(key==='attendance')return links.has('attendance_compliance')?
+        '<article class="dash-card rh-wide rh-row"><h3>Attendance insights</h3>'+button('rhAttendance','Show analytics')+'</article>':'';
+      return metric(key);
+    }).join('');
+    root.innerHTML=`<article class="dash-card rh-head">
+      <div class="rh-row"><div><small>${esc(new Date().toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric'}))}</small>
+        <h2>${esc(profile.roleName||profile.roleCode.replaceAll('_',' '))} dashboard</h2>
+        ${model.student?'<strong>'+esc(model.student)+'</strong>':''}</div>
+        <div class="rh-row">${model.campuses.length>1?'<select aria-label="Dashboard campus" id="rhCampus">'+model.campuses.map(x=>option(x.id,x.name)).join('')+'</select>':''}
+        ${button('rhEdit','Personalize')}${model.canManage?button('rhAssign','Assign dashboards'):''}${button('rhRefresh','Refresh')}</div>
+      </div>
+      ${actions?'<h3>Quick actions</h3><div class="rh-actions">'+actions+'</div>':''}
+      ${!actions&&!cards?'<p>No shortcuts or widgets are visible. Choose your quick actions in Personalize.</p>':''}
+      <p id="rhError" role="status"></p></article>
+      <div class="rh-grid">${cards}</div>`;
+    if($('rhCampus')){
+      $('rhCampus').value=model.campusId;
+      $('rhCampus').onchange=e=>{campus=e.target.value;load();};
+    }
+    $('rhRefresh').onclick=()=>load();
+    $('rhEdit').onclick=()=>editor();
+    if($('rhAssign'))$('rhAssign').onclick=async e=>{
+      const v=generation;e.target.disabled=true;
+      try{const config=await api('assignments');if(v===generation)editor(config);}
+      catch(error){if(v===generation)$('rhError').textContent=error.message;}
+      finally{e.target.disabled=false;}
+    };
+    if($('rhAttendance'))$('rhAttendance').onclick=async e=>{
+      const btn=e.target;
+      const hide=attendance.classList.toggle('hidden');
+      btn.textContent=hide?'Show analytics':'Hide analytics';
+      btn.setAttribute('aria-expanded',String(!hide));
+      if(!hide){
+        btn.disabled=true;
+        try{await loadAttendance(model.campusId);}
+        catch{$('rhError').textContent='Unable to load attendance.';}
+        finally{btn.disabled=false;}
+      }
+    };
+  }
+  function editor(config){
+    const manage=!!config;
+    const d=dialog=document.createElement('dialog');
+    d.id='rhEditor';d.className='dash-card';d.setAttribute('aria-labelledby','rhTitle');
+    d.innerHTML=`<div class="rh-row"><h2 id="rhTitle">${manage?'Assign dashboards':'Personalize dashboard'}</h2>${button('rhClose','Close')}</div>
+      ${manage?`<div class="rh-fields">
+        <label>Role<select id="rhRole">${config.roles.map(r=>option(r.code,r.name)).join('')}</select></label>
+        <label>Scope<select id="rhScope">${config.school?option('','Entire institution'):''}${config.campuses.map(c=>option(c.id,c.name)).join('')}</select></label>
+        <label>Start from<select id="rhPreset"><option value="">Current layout</option>${Object.keys(config.templates).map(t=>option(t,t)).join('')}</select></label>
+        </div><p>Users see only permitted features. Saving replaces this role’s layout and resets personal edits for this scope.</p>`:
+        '<p>Choose widgets and up to eight quick actions. Use the arrows to change their order.</p>'}
+      <div id="rhChoices"></div>
+      <footer><p role="status" id="rhFeedback"></p><div class="rh-row">${button('rhReset',manage?'Remove override':'Restore defaults')}${button('rhSave',manage?'Save assignment':'Save dashboard')}</div></footer>`;
+    document.body.append(d);
+    d.onclose=()=>d.remove();
+    $('rhClose').onclick=()=>d.close();
+    let pool,layout;
+    function draw(){
+      $('rhChoices').innerHTML=['widgets','actions'].map(type=>{
+        const chosen=layout[type],items=[...chosen,...pool[type].filter(k=>!chosen.includes(k))];
+        return '<fieldset><legend>'+(type==='widgets'?'Widgets':'Quick actions')+'</legend>'+items.map((key,i)=>{
+          const active=chosen.includes(key);
+          return `<div data-type="${type}" data-item="${key}"><label><input type="checkbox" ${active?'checked':''}> ${esc(label(key))}</label>
+            ${active?[-1,1].map(dir=>`<button class="pill" data-move="${dir}" aria-label="Move ${esc(label(key))} ${dir<0?'up':'down'}" ${i+dir<0||i+dir>=chosen.length?'disabled':''}>${dir<0?'↑':'↓'}</button>`).join(''):''}</div>`;
+        }).join('')+'</fieldset>';
+      }).join('');
+    }
+    function select(){
+      let initial=model.current;
+      pool={...model.available,actions:model.available.actions.filter(k=>links.has(k))};
+      if(manage){
+        const role=config.roles.find(r=>r.code===$('rhRole').value);
+        pool=role.pool;
+        const own=config.assignments.find(r=>r.roleCode===role.code&&r.campusId===($('rhScope').value||null));
+        const inherited=config.assignments.find(r=>r.roleCode===role.code&&!r.campusId);
+        initial=config.templates[$('rhPreset').value]||own?.layout||inherited?.layout||config.templates[role.template];
+        $('rhReset').disabled=!own;
+        $('rhFeedback').textContent=own?'Override assigned':inherited?'Using institution layout':'Default: '+role.template;
+      }
+      layout={widgets:initial.widgets.filter(k=>pool.widgets.includes(k)),actions:initial.actions.filter(k=>pool.actions.includes(k))};
+      draw();
+    }
+    if(manage){
+      $('rhRole').onchange=$('rhScope').onchange=()=>{$('rhPreset').value='';select();};
+      $('rhPreset').onchange=select;
+    }
+    $('rhChoices').onclick=e=>{
+      const row=e.target.closest('[data-item]');
+      if(!row||!e.target.matches('input,button'))return;
+      const {type,item}=row.dataset,chosen=layout[type],i=chosen.indexOf(item);
+      if(e.target.matches('input')){
+        if(i>=0)chosen.splice(i,1);
+        else if(type==='actions'&&chosen.length>=8){e.target.checked=false;$('rhFeedback').textContent='Choose up to eight actions.';return;}
+        else chosen.push(item);
+      }else{
+        const j=i+Number(e.target.dataset.move);[chosen[i],chosen[j]]=[chosen[j],chosen[i]];
+      }
+      draw();d.querySelector('[data-type="'+type+'"][data-item="'+item+'"] input').focus();
+    };
+    async function save(reset){
+      const value=reset?null:layout;
+      const fields=manage?{roleCode:$('rhRole').value,campusId:$('rhScope').value||null}:
+        {revision:model.revision,campusId:model.campusId,studentId:model.studentId};
+      const controls=[...d.querySelectorAll('input,button,select')].filter(el=>!el.disabled);
+      controls.forEach(el=>el.disabled=true);
+      try{
+        await api(manage?'assign':'personal',{...fields,layout:value});
+        if(!d.isConnected)return;
+        d.close();await load();
+        if($('rhError'))$('rhError').textContent=reset?'Defaults restored.':'Dashboard saved.';
+      }catch(error){if(d.isConnected)$('rhFeedback').textContent=error.message;}
+      finally{controls.forEach(el=>el.disabled=false);}
+    }
+    $('rhSave').onclick=()=>save(false);$('rhReset').onclick=()=>save(true);
+    select();d.showModal();
+  }
+  async function load(){
+    const v=++generation;
+    dialog?.remove();attendance.classList.add('hidden');
+    root.innerHTML='<p role="status">Loading dashboard...</p>';
+    if(!shell.canOpen('dashboard')){root.replaceChildren();return;}
+    links=new Map(shell.dashboardLinks().map(x=>[x.key,x]));
+    try{
+      const result=await api('landing',{campusId:campus,studentId:shell.getActiveWard()?.studentId||undefined});
+      if(v!==generation)return;
+      model=result;render();
+    }catch(error){
+      if(v!==generation)return;
+      root.innerHTML='<article class="dash-card"><p role="status">'+esc(error.message)+'</p>'+button('rhRetry','Retry')+'</article>';
+      $('rhRetry').onclick=()=>{campus=undefined;load();};
+    }
+  }
+  window.addEventListener('gg:ward-changed',()=>{campus=undefined;unread=undefined;load();});
+  window.addEventListener('gg:inbox-count',e=>{
+    if(e.detail.profileId!==shell.getActiveProfile()?.profileId)return;
+    unread=e.detail.count;
+    if($('metric-inbox'))$('metric-inbox').textContent=String(unread);
+  });
+  load();
+};

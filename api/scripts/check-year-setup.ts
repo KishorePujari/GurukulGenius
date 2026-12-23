@@ -18,6 +18,7 @@ import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import {pins,savePins} from '../src/repositories/navigation.js';
+import {workspace} from '../src/services/dashboard.js';
 import {navigationInput} from '../src/services/navigation.js';
 import {converse} from '../src/services/family.js';
 import {env} from '../src/config.js';
@@ -238,6 +239,39 @@ try{
       assert.equal(navigationInput.safeParse({institutionId:scope.institutionId,campusId,profileId,pins:invalid}).success,false);
     }
     console.log('Navigation persistence, validation and scope isolation passed.');
+    const permissions=['dashboard.view','transport.view','fees.report.view','fees.view','students.view','attendance.view',
+      'library.manage','homework.view','planning.view','planning.teach','notifications.view'];
+    const start={...parent,permissions};
+    const home=(user:TenantAccessProfile,action:Parameters<typeof workspace>[2]='landing',input:object={}):Promise<any>=>
+      workspace(c,user,action,{institutionId:scope.institutionId,profileId:user.profileId,...input});
+    const admin={...start,roleCode:'SUPER_ADMIN',permissions:[...permissions,'dashboard.manage']};
+    const crew={...start,roleCode:'ATTENDANT'};
+    const result=await home(crew);
+    assert.deepEqual(Object.keys(result.data),['routes']);
+    assert.ok(!result.available.actions.includes('fees_collections'));
+    await assert.rejects(home(crew,'assignments'),/unavailable/);
+    await assert.rejects(home(crew,'personal',{revision:'default',layout:{widgets:['fees'],actions:[]}}),/unavailable/);
+    await assert.rejects(home(admin,'landing',{institutionId:randomUUID()}),/unavailable/);
+    await assert.rejects(home(start,'landing',{studentId:randomUUID()}),/unavailable/);
+    assert.deepEqual(Object.keys((await home(start)).data),['homework','fees']);
+    assert.ok((await home(admin)).data.students.count>0);
+    assert.ok((await home({...start,roleCode:'LIBRARIAN'})).data.library);
+    assert.ok((await home({...start,roleCode:'TEACHER'})).data.lessons);
+    const assignment={roleCode:'ATTENDANT',layout:{widgets:['routes'],actions:['transport']},campusId:null};
+    await assert.rejects(home(admin,'assign',{...assignment,campusId:randomUUID()}),/unavailable/);
+    await home(admin,'assign',assignment);
+    const school=await home(crew);
+    assert.deepEqual(school.current,assignment.layout);
+    await home(crew,'personal',{revision:school.revision,layout:{widgets:[],actions:['transport']}});
+    assert.deepEqual((await home(crew)).current.widgets,[]);
+    await home(admin,'assign',{...assignment,campusId,layout:{widgets:['inbox'],actions:[]}});
+    assert.deepEqual((await home(crew)).current.widgets,['inbox']);
+    await assert.rejects(home(crew,'personal',{revision:school.revision,layout:null}),/changed/);
+    await home(admin,'assign',{...assignment,campusId,layout:null});
+    await home(crew,'personal',{revision:school.revision,layout:null});
+    assert.deepEqual((await home(crew)).current,assignment.layout);
+    assert.deepEqual((await home({...crew,disabledFeatures:new Set(['TRANSPORT_MANAGEMENT'])})).current.widgets,[]);
+    console.log('Dashboard role scope, summaries, assignments, personal overrides and reset passed.');
   }
   const support={student,topic:'Halves',goal:'Compare fractions',baseline:40,target:80,due:today};
   await assert.rejects(teach('intervene',{...support,studentId:student},parent),/unavailable/);

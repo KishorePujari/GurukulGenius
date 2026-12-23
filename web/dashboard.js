@@ -2,22 +2,14 @@
   'use strict';
 
   window.GGShell.mountPage({
-    title: 'Analytic Overview',
+    title: 'Dashboard',
     activeNav: 'dashboard',
     contentHtml: `
 
 
       <section id="dashboardTabPane">
-        <article class="dash-card dashboard-subtabs-card">
-          <div class="dashboard-subtabs" role="tablist" aria-label="Dashboard sections">
-            <button id="dashSubAttendanceBtn" class="dashboard-subtab-btn active" type="button" role="tab" aria-selected="true">Attendance</button>
-            <button id="dashSubAcademicsBtn" class="dashboard-subtab-btn" type="button" role="tab" aria-selected="false">Academics</button>
-            <button id="dashSubFinanceBtn" class="dashboard-subtab-btn" type="button" role="tab" aria-selected="false">Finance</button>
-            <button id="dashSubOpsBtn" class="dashboard-subtab-btn" type="button" role="tab" aria-selected="false">Operations</button>
-          </div>
-        </article>
-
-        <section id="dashSubAttendancePane" class="dashboard-subpane">
+        <section id="roleHome" aria-label="My dashboard"></section>
+        <section id="dashSubAttendancePane" class="dashboard-subpane hidden">
           <article class="dash-card ad-shell">
             <div class="dash-card-head">
               <h3>Attendance Insights</h3>
@@ -93,15 +85,6 @@
           </article>
         </section>
 
-        <section id="dashSubAcademicsPane" class="dashboard-subpane hidden">
-          <article class="dash-card"><div class="dash-card-head"><h3>Academics</h3></div><p class="msg">Coming next.</p></article>
-        </section>
-        <section id="dashSubFinancePane" class="dashboard-subpane hidden">
-          <article class="dash-card"><div class="dash-card-head"><h3>Finance</h3></div><p class="msg">Coming next.</p></article>
-        </section>
-        <section id="dashSubOpsPane" class="dashboard-subpane hidden">
-          <article class="dash-card"><div class="dash-card-head"><h3>Operations</h3></div><p class="msg">Coming next.</p></article>
-        </section>
       </section>
 
       <section id="tasksTabPane" class="dash-card hidden">
@@ -118,35 +101,12 @@
     const dashboardTabBtn = document.getElementById('dashboardTabBtn');
     const tasksTabBtn = document.getElementById('tasksTabBtn');
     const dashboardPane = document.getElementById('dashboardTabPane');
-    const profile=window.GGShell.getActiveProfile();
-    if (profile?.roleCode==='PARENT' && profile.profileId) {
-      const key='gg_parent_welcome_'+profile.tenantId+'_'+profile.profileId;
-      let dismissed=false;
-      try { dismissed=localStorage.getItem(key)==='1'; } catch {}
-      if (!dismissed) {
-        const welcome=document.createElement('article');
-        welcome.className='dash-card';
-        welcome.innerHTML='<h3>Welcome to Gurukul Genius</h3><p>Choose your school from the profile menu and your child from the selector at the top. If a child is missing, ask the school to check your registered mobile number.</p><button class="pill" type="button">Got it</button>';
-        welcome.querySelector('button').onclick=()=>{
-          welcome.remove();
-          try { localStorage.setItem(key,'1'); } catch {}
-        };
-        dashboardPane.prepend(welcome);
-      }
-    }
     const tasksPane = document.getElementById('tasksTabPane');
     const tasksLoadBtn = document.getElementById('tasksLoadBtn');
     const tasksListWrap = document.getElementById('tasksListWrap');
     const tasksStatus = document.getElementById('tasksStatus');
 
-    const dashSubAttendanceBtn = document.getElementById('dashSubAttendanceBtn');
-    const dashSubAcademicsBtn = document.getElementById('dashSubAcademicsBtn');
-    const dashSubFinanceBtn = document.getElementById('dashSubFinanceBtn');
-    const dashSubOpsBtn = document.getElementById('dashSubOpsBtn');
-    const dashSubAttendancePane = document.getElementById('dashSubAttendancePane');
-    const dashSubAcademicsPane = document.getElementById('dashSubAcademicsPane');
-    const dashSubFinancePane = document.getElementById('dashSubFinancePane');
-    const dashSubOpsPane = document.getElementById('dashSubOpsPane');
+    const dashSubAttendancePane=document.getElementById('dashSubAttendancePane');
 
     const adInstitutionInput = document.getElementById('adInstitutionInput');
     const adCampusInput = document.getElementById('adCampusInput');
@@ -193,24 +153,6 @@
       adStatus.style.color = isError ? '#b42318' : '';
     }
 
-    function setDashboardSubTab(tabName) {
-      const isAttendance = tabName === 'attendance';
-      const isAcademics = tabName === 'academics';
-      const isFinance = tabName === 'finance';
-      const isOps = tabName === 'ops';
-      dashSubAttendanceBtn.classList.toggle('active', isAttendance);
-      dashSubAcademicsBtn.classList.toggle('active', isAcademics);
-      dashSubFinanceBtn.classList.toggle('active', isFinance);
-      dashSubOpsBtn.classList.toggle('active', isOps);
-      dashSubAttendanceBtn.setAttribute('aria-selected', isAttendance ? 'true' : 'false');
-      dashSubAcademicsBtn.setAttribute('aria-selected', isAcademics ? 'true' : 'false');
-      dashSubFinanceBtn.setAttribute('aria-selected', isFinance ? 'true' : 'false');
-      dashSubOpsBtn.setAttribute('aria-selected', isOps ? 'true' : 'false');
-      dashSubAttendancePane.classList.toggle('hidden', !isAttendance);
-      dashSubAcademicsPane.classList.toggle('hidden', !isAcademics);
-      dashSubFinancePane.classList.toggle('hidden', !isFinance);
-      dashSubOpsPane.classList.toggle('hidden', !isOps);
-    }
 
     function setTab(mode) {
       const isTasks = mode === 'tasks';
@@ -604,13 +546,11 @@
     showSelectedTab();
     tasksLoadBtn.addEventListener('click', loadTasks);
 
-    dashSubAttendanceBtn.addEventListener('click', () => setDashboardSubTab('attendance'));
-    dashSubAcademicsBtn.addEventListener('click', () => setDashboardSubTab('academics'));
-    dashSubFinanceBtn.addEventListener('click', () => setDashboardSubTab('finance'));
-    dashSubOpsBtn.addEventListener('click', () => setDashboardSubTab('ops'));
-
-    setDashboardSubTab('attendance');
     bindAttendanceEvents();
-    await loadAttendanceDashboard();
+    window.GGDashboard(document.getElementById('roleHome'),dashSubAttendancePane,campusId=>{
+      attendanceState.institutionId=window.GGShell.getActiveProfile().tenantId;
+      attendanceState.campusId=campusId||'';
+      return loadAttendanceDashboard();
+    });
   })();
 })();
