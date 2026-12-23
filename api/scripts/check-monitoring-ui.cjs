@@ -35,7 +35,9 @@ const path=require('node:path');
         if(file==='v1/monitoring'){
           assert.equal(r.request().headers().authorization,'Bearer mock');
           return reject?r.fulfill({status:reject,body:''}):r.fulfill({json:{ok:true,
-            rollout:{version:4,current:5,state:'rolled_back',feature:'nativeGps',samples:21,failures:6,checked_at:new Date().toISOString()},
+            rollout:{version:4,current:5,state:'rolled_back',feature:'nativeGps',samples:21,failures:6,checked_at:new Date().toISOString(),
+              risk:{level:'High',projection:{expected:25,upper:47},flagged:[]},
+              exclusions:[{maker:'xiaomi',platform:'android',os:34,build:5,attempts:20,errors:5}]},
             devices:{reporting:12,affected:4,groups:[{issue:'expiry_risk',platform:'android',
               maker:'xiaomi',os:34,build:5,affected:4,schools:2,region:'LOCAL'}]},
             regions:[{region:'LOCAL',check:{age:3,db_ms:5,backlog:10},metrics:{age:2,failed:4,p95:500,count:200,rss:132,errors:{'fees 502':4}},
@@ -49,6 +51,9 @@ const path=require('node:path');
       await page.getByText(/Draft expires within 24 hours/).waitFor();
       await page.getByText(/Automatically rolled back/).waitFor();
       await page.getByText(/6 of 21 comparable/).waitFor();
+      await page.getByText(/Estimated failures per 100 similar profiles: 25/).waitFor();
+      await page.getByText('Previously excluded').waitFor();
+      await page.getByText('5 of 20 failed').waitFor();
       assert.equal(await page.evaluate(()=>GGShell.runtimeEnabled('nativeGps')),width!==390);
       assert.ok(await page.evaluate(()=>GGShell.runtimeEnabled('rowSync')));
       await page.locator('#newRule summary').click();

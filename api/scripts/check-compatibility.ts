@@ -29,7 +29,7 @@ try{
     const migration=await readFile('sql/migrations/153_compatibility.sql','utf8');
     await db.query(migration);
     await db.query(migration);
-    for(const file of ['151_device_intelligence','154_rollout_guard','155_rollout_samples','156_staged_rollouts','157_rollout_outcomes']){
+    for(const file of ['151_device_intelligence','154_rollout_guard','155_rollout_samples','156_staged_rollouts','157_rollout_outcomes','158_rollout_risk']){
       const sql=await readFile('sql/migrations/'+file+'.sql','utf8');
       await db.query(sql);
       await db.query(sql);
@@ -179,6 +179,10 @@ try{
       assert.equal((await rolloutStatus()).state,'warning');
       await db.query("UPDATE ops_devices SET issues='{}',outcome_seen=now()-interval '15 minutes' WHERE revision=13");
       await watchRollout();
+      assert.equal((await rolloutStatus()).progression.attempts,0);
+      await db.query("UPDATE compatibility_revisions SET published_at=now()-interval '20 minutes' WHERE version=13");
+      await db.query("UPDATE ops_devices SET baseline_seen=now()-interval '21 minutes' WHERE revision=13");
+      await watchRollout();
       assert.match((await rolloutStatus()).progression.hold,/fresh/);
       await db.query("UPDATE ops_devices SET outcome_seen=now() WHERE revision=13");
       await watchRollout();
@@ -196,6 +200,7 @@ try{
       await watchRollout();
       assert.equal((await rolloutStatus()).samples,0);
       await assert.rejects(manage(actor,{version:13,stop:true,reason:'Old revision'}),/changed/);
+      assert.equal((await rolloutStatus()).risk.projection,null);
       await seed(14);
       await db.query('UPDATE ops_devices SET succeeded=true WHERE revision=14');
       await watchRollout();
@@ -204,12 +209,45 @@ try{
       await watchRollout();
       assert.equal((await rolloutStatus()).stopped,true);
       assert.equal((await manage(actor)).version,14);
+      await db.query(`INSERT INTO ops_devices(institution_id,reporter,region,platform,maker,os,build,issues,
+          baseline,baseline_seen,revision,exposed,succeeded,outcome_seen)
+        SELECT $1,'large'||i,'test','android','xiaomi',34,2,'{}','{}',now()-interval '1 minute',
+          14,true,true,now() FROM generate_series(1,280) i`,[school]);
+      await db.query("UPDATE ops_devices SET succeeded=false WHERE revision=14 AND reporter IN ('stage141','stage142','stage143','stage144','stage145')");
+      await Promise.all([watchRollout(),watchRollout()]);
+      const guarded=await rolloutStatus();
+      assert.equal(guarded.risk.projection.expected,1.7);
+      assert.equal(guarded.risk.level,'High');
+      assert.equal(guarded.exclusions.length,1);
+      assert.equal(guarded.exclusions[0].build,1);
+      assert.equal((await db.query("SELECT * FROM audit_logs WHERE event_code='COMPATIBILITY_COHORT_EXCLUDED'")).rowCount,1);
+      const newcomer=Array.from({length:1500},(_,i)=>String(i)).find(id=>
+        restrictions(initial,school,id).length&&!restrictions(promoted,school,id).length)!;
+      const clock=Date.now;
+      try{
+        Date.now=()=>clock()+16000;
+        const blocked=await runtime(school,newcomer);
+        assert.deepEqual(blocked.disabled,[{feature:'nativeGps',platform:'android',maker:'xiaomi',
+          minOS:34,maxOS:34,minBuild:1,maxBuild:1}]);
+        assert.deepEqual((await runtime(other,newcomer)).disabled,[]);
+        assert.deepEqual((await runtime(school,rows[0])).disabled,[]);
+      }finally{Date.now=clock;}
+      const {assess}=await import('../src/services/rollout-risk.js');
+      const singleSchool=assess({...guarded.progression,cohorts:guarded.exclusions},true);
+      assert.equal(singleSchool.incompatible.length,0);
+      assert.equal(assess({...guarded.progression,cohorts:[{...guarded.exclusions[0],schools:2}]},true).incompatible.length,1);
+      await db.query('UPDATE ops_devices SET succeeded=true WHERE revision=14');
+      await watchRollout();
+      assert.equal((await rolloutStatus()).exclusions.length,1);
+      assert.equal((await rolloutStatus()).stable_since,null);
       await db.query("UPDATE ops_devices SET issues='{runtime_error}' WHERE revision=14");
       await watchRollout();
       await db.query("UPDATE compatibility_checks SET breached_at=now()-interval '3 minutes' WHERE version=14");
       await watchRollout();
       assert.equal((await manage(actor)).rules[0].percent,10);
       assert.equal((await manage(actor)).automatic,false);
+      assert.deepEqual((await manage(actor)).exclusions,[]);
+      console.log('Risk forecast, masked cohort, exclusion scope, persistence, audit and rollback passed');
       console.log('Staged opt-in, eligibility, freshness, stability, promotion race, stop and rollback passed');
       console.log('Rollout scope, matched baseline, duplicate, sparse sample, recovery, gap, sustained breach and single reversal passed');
     }finally{await ops.end();}

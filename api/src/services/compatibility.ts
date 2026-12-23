@@ -20,7 +20,10 @@ const rule=z.object({
     r.maker==='all'&&!r.minOS&&!r.maxOS&&!r.minBuild&&!r.maxBuild) &&
   !(r.platform==='web' && ['nativeGps','diagnostics'].includes(r.feature)));
 const rules=z.array(rule).max(64);
-export type Policy={version:number;rules:z.infer<typeof rules>;published?:string;reason?:string};
+const excluded=z.array(z.object({platform:z.enum(['android','ios']),maker:z.enum([
+  'apple','xiaomi','samsung','oppo','huawei','vivo','google','other']),
+  os:z.number().int().positive(),build:z.number().int().positive()})).max(32);
+export type Policy={version:number;rules:z.infer<typeof rules>;published?:string;reason?:string;exclusions?:z.infer<typeof excluded>};
 const edit=z.object({version:z.number().int().nonnegative(),reason:z.string().trim().min(4).max(180)});
 export const change=z.union([edit.extend({rules,automatic:z.boolean().optional()}).strict(),
   edit.extend({stop:z.literal(true)}).strict(),edit.extend({restore:z.number().int().nonnegative()}).strict()]);
@@ -52,7 +55,7 @@ export async function read(version?:number):Promise<Policy>{
   const signature=Buffer.from(row.signature,'hex');
   if(signature.length!==32||!timingSafeEqual(signature,Buffer.from(sign(row),'hex')))throw Error('Invalid compatibility signature');
   return {version:row.version,rules:rules.parse(JSON.parse(row.policy)),reason:row.reason,
-    published:row.published_at};
+    published:row.published_at,exclusions:excluded.parse(row.exclusions??[])};
 }
 let cache:Promise<Policy>|undefined,until=0,last=defaults;
 export function current(){
@@ -85,8 +88,9 @@ export function predecessor(active:Policy){
 }
 export async function runtime(institution:string,profile:string){
   const policy=await current();
+  const disabled=restrictions(policy,institution,profile);
   let monitored;
-  if(policy.reason?.startsWith('Staged: ')&&policy.published&&Date.now()-Date.parse(policy.published)<86400000){
+  if(policy.reason?.startsWith('Staged: ')&&policy.published){
     const before=await predecessor(policy);
     const rule=stagedRule(before,policy.rules);
     if(rule){
@@ -94,11 +98,18 @@ export async function runtime(institution:string,profile:string){
       const blocked=(r:typeof rule)=>restrictions({version:policy.version,rules:[r]},institution,profile).length>0;
       if(blocked(prior)&&!blocked(rule)){
         const {institutionId,percent,...condition}=rule;
-        monitored=condition;
+        if(Date.now()-Date.parse(policy.published)<86400000)monitored=condition;
+        for(const c of policy.exclusions??[]){
+          if(c.platform!==rule.platform||rule.maker!=='all'&&c.maker!==rule.maker||
+            rule.minOS&&c.os<rule.minOS||rule.maxOS&&c.os>rule.maxOS||
+            rule.minBuild&&c.build<rule.minBuild||rule.maxBuild&&c.build>rule.maxBuild)continue;
+          disabled.push({feature:rule.feature,platform:c.platform,maker:c.maker,
+            minOS:c.os,maxOS:c.os,minBuild:c.build,maxBuild:c.build});
+        }
       }
     }
   }
-  return {version:policy.version,disabled:restrictions(policy,institution,profile),monitored};
+  return {version:policy.version,disabled,monitored};
 }
 export async function manage(actor:TenantAccessProfile,input?:z.infer<typeof change>){
   if(!canRoute(actor))throw Error('Company access required');

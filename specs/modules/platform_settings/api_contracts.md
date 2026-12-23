@@ -1,5 +1,9 @@
 # Platform Settings — API Contracts
 
+Company GET /v1/monitoring includes rollout.risk and rollout.exclusions.
+Authenticated bootstrap translates applicable exclusions to existing
+disabled conditions only. No risk counts or school IDs go to devices.
+
 PUT /v1/monitoring/compatibility accepts automatic:true with rules to
 authorize the next staged increase, or stop:true with version and reason
 instead of rules. Stale changes conflict. Bootstrap compatibility may

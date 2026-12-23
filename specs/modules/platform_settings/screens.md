@@ -1,6 +1,8 @@
 # Platform Settings Module — Screens
 
 ## Implemented screens
+- Platform Health: review estimated failures, uncertainty, device cohorts,
+  active exclusions and suggested next action under Rollout guard.
 - Platform Health: opt in to the displayed schedule at publication. Inspect
   success, health, stability and next percentage; stop further increases
   with a reason. Reload stale edits after a worker publication.

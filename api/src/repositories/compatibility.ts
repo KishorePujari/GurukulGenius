@@ -18,10 +18,11 @@ export async function stop(actor:TenantAccessProfile,version:number,reason:strin
 export async function stopped(version:number){
   return !!(await db.query('SELECT 1 FROM compatibility_stops WHERE version=$1',[version])).rowCount;
 }
-export async function revision(version?:number):Promise<(Revision & {published_at:string})|undefined>{
+export async function revision(version?:number):Promise<(Revision & {published_at:string;exclusions:unknown})|undefined>{
   // Preserve microseconds when comparing reports on either side of publication.
-  const out=await db.query(`SELECT version,policy,signature,reason,published_at::text FROM compatibility_revisions
-    WHERE ($1::int IS NULL OR version=$1) ORDER BY version DESC LIMIT 1`,[version??null]);
+  const out=await db.query(`SELECT r.version,policy,signature,reason,published_at::text,c.exclusions
+    FROM compatibility_revisions r LEFT JOIN compatibility_checks c ON c.version=r.version
+    WHERE ($1::int IS NULL OR r.version=$1) ORDER BY r.version DESC LIMIT 1`,[version??null]);
   return out.rows[0];
 }
 export async function options(){

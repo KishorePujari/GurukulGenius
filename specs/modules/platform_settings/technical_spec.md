@@ -1,5 +1,23 @@
 # Platform Settings Module — Technical Spec
 
+## Phase 52: predictive rollout risk
+
+Apply 158 centrally. Use the existing opt-in matched reports, not additional
+device identifiers. Forecast failures per 100 similar reporting profiles
+from recent explicit outcomes; show the Wilson 95% upper estimate to
+communicate uncertainty. Below 20 outcomes withhold the overall projection.
+This is a statistical extrapolation, not a guarantee or causal inference.
+
+Detect outliers separately by platform, maker, OS and build. At least 10
+outcomes, 5 failed profiles and 20% failures are required for exclusion.
+Global exclusions require failures at two schools. Only staged increases
+may exclude, only within the newly enabled cohort of that revision.
+Persist the bounded exclusion set with the check and system audit under
+the publication lock. Hold promotion until operator review. A replacement
+revision or rollback supersedes the set. Preserve Phase 50 rollback evidence.
+Test small samples, school scope, outliers masked by aggregate success,
+repeated checks, exact version matching and restoration.
+
 ## Phase 51: staged increases
 
 Apply 156 centrally and 157 to monitoring after 154/155. Company operators

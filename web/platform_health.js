@@ -208,6 +208,25 @@
         &middot; ${escape(g.region)} &middot; ${escape(g.schools)} schools</span></div>`).join('')||
       (data.reporting?'No issues reported.':'Waiting for opted-in mobile profiles.'));
   }
+  function riskSummary(g){
+    if(!g.risk)return '';
+    const {level,projection,advice,flagged}=g.risk;
+    const exclusions=g.exclusions||[];
+    const historical=g.state==='rolled_back';
+    const forecast=projection?'Estimated failures per 100 similar profiles: '+escape(projection.expected)+
+      ' (95% upper estimate: '+escape(projection.upper)+').':'Fewer than 20 outcomes. No reliable estimate yet.';
+    const action=historical?'Test the affected builds before starting another rollout.':
+      exclusions.length?'Review the excluded builds. Publish a replacement policy to change these exclusions.':
+      g.stale&&g.state!=='expired'?'Restore monitoring before expanding.':
+      g.stopped||g.state==='expired'?'Review results before starting a new rollout.':advice;
+    const groups=exclusions.length?exclusions:flagged;
+    return '<h4>'+escape(level)+' risk'+(historical?' before rollback':'')+'</h4><p>'+forecast+
+      '</p><p><b>Recommendation:</b> '+escape(action)+'</p>'+
+      (groups.length?'<p>'+ (exclusions.length?(historical?'Previously excluded':'Excluded from this increase'):'Flagged for review')+
+        '</p>'+groups.map(c=>'<div class="event warn"><b>'+escape(c.maker)+' / '+
+        (c.platform==='ios'?'iOS ':'Android API ')+escape(c.os)+' / Build '+escape(c.build)+
+        '</b><span>'+escape(c.errors)+' of '+escape(c.attempts)+' failed</span></div>').join(''):'');
+  }
   function guard(g){
     const title='<h3>Rollout guard</h3>';
     if(!g?.state)return title+'<p>No monitored expansion reported. Check the central worker if you just increased a percentage.</p>';
@@ -227,7 +246,7 @@
     return title+'<div class="event '+(overdue||['warning','rolled_back'].includes(g.state)?'warn':'')+'"><b>'+
       escape(message)+' / '+escape(features[g.feature])+'</b><span>Evaluated v'+escape(g.version)+
       ' / Active v'+escape(g.current)+' / '+time(g.checked_at)+'</span></div><p>'+
-      escape(g.failures)+' of '+escape(g.samples)+' comparable profiles reported new serious issues.</p>'+progress+
+      escape(g.failures)+' of '+escape(g.samples)+' comparable profiles reported new serious issues.</p>'+progress+riskSummary(g)+
       '<p>Requires 20 profiles and at least 5 failures affecting 20% or more for 2 minutes. Global rules require failures at two schools. Observation lasts 24 hours.</p>';
   }
   function render(data){

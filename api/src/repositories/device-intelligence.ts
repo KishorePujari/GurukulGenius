@@ -30,22 +30,34 @@ export async function record(report:DeviceReport, campus:string|null, reporter:s
 
 export async function evidence(version:number,published:string,school:string|null,signals:readonly string[]){
   const {rows}=await ops.query(`WITH reports AS (
-    SELECT institution_id,CASE WHEN outcome_seen>=now()-interval '1 hour' THEN succeeded END succeeded,
+    SELECT institution_id,platform,maker,os,build,
+      CASE WHEN outcome_seen BETWEEN greatest($2::timestamptz,now()-interval '1 hour') AND now() THEN succeeded END succeeded,
       outcome_seen,issues && $4::text[] unhealthy,EXISTS(SELECT 1 FROM unnest(issues) issue
       WHERE issue=ANY($4::text[]) AND NOT issue=ANY(baseline)) failed
     FROM ops_devices WHERE revision=$1 AND exposed AND ($3::uuid IS NULL OR institution_id=$3)
       AND seen BETWEEN greatest($2::timestamptz,now()-interval '1 hour') AND now()
       AND baseline_seen BETWEEN $2::timestamptz-interval '24 hours' AND $2::timestamptz
-  ) SELECT count(*)::int samples,count(*) FILTER(WHERE failed)::int failures,
+  ), groups AS (
+    SELECT platform,maker,os,build,count(succeeded)::int attempts,
+      count(*) FILTER(WHERE NOT succeeded)::int errors,
+      count(DISTINCT institution_id) FILTER(WHERE NOT succeeded)::int schools
+    FROM reports GROUP BY platform,maker,os,build
+    HAVING count(succeeded)>=10 AND count(*) FILTER(WHERE NOT succeeded)>=2
+    ORDER BY (count(*) FILTER(WHERE NOT succeeded))::float/count(succeeded) DESC,
+      errors DESC,platform,maker,os,build LIMIT 32
+  ) SELECT coalesce((SELECT json_agg(groups) FROM groups),'[]') cohorts,
+    count(*)::int samples,count(*) FILTER(WHERE failed)::int failures,
     count(DISTINCT institution_id) FILTER(WHERE failed)::int schools,
     count(*) FILTER(WHERE unhealthy)::int unhealthy,
     count(succeeded)::int attempts,count(*) FILTER(WHERE succeeded)::int successes,
     count(DISTINCT institution_id) FILTER(WHERE succeeded)::int successful_schools,
     coalesce(bool_or(succeeded AND outcome_seen>=now()-interval '10 minutes'),false) fresh FROM reports`,
     [version,published,school,signals]);
-  return rows[0] as {samples:number;failures:number;schools:number;unhealthy:number;
+  return rows[0] as {cohorts:Cohort[];samples:number;failures:number;schools:number;unhealthy:number;
     attempts:number;successes:number;successful_schools:number;fresh:boolean};
 }
+
+export type Cohort={platform:string;maker:string;os:number;build:number;attempts:number;errors:number;schools:number};
 
 // Company operations only. Never return reporter keys or individual records.
 export async function cohorts(){

@@ -2,6 +2,7 @@ import type {DeviceReport} from './device-intelligence.js';
 import {current,read,restrictions,sign,nextStage,stagedRule,predecessor,type Policy} from './compatibility.js';
 import {evidence} from '../repositories/device-intelligence.js';
 import {observe} from '../repositories/rollout.js';
+import {assess} from './rollout-risk.js';
 
 export const serious=['storage_unavailable','sync_failed','expiry_risk','runtime_error','push_registration_failed'] as const;
 const day=86400000;
@@ -45,7 +46,9 @@ export async function watchRollout():Promise<string[]>{
   const before=await read(active.version-1);
   const rule=expansion(before,active);
   if(!rule)return [];
-  const counts=await evidence(active.version,active.published,rule.institutionId,serious);
+  const reports=await evidence(active.version,active.published,rule.institutionId,serious);
+  const risk=assess(reports,!rule.institutionId);
+  const {cohorts,...counts}=reports;
   const breach=counts.samples>=20 && counts.failures>=5 && counts.failures*5>=counts.samples &&
     counts.schools>=(rule.institutionId?1:2);
   const reversal={version:active.version+1,policy:JSON.stringify(before.rules),
@@ -60,9 +63,10 @@ export async function watchRollout():Promise<string[]>{
     !rule.institutionId&&counts.successful_schools<2?'Waiting for two schools':
     !counts.fresh?'Waiting for fresh successes':null;
   const state=await observe(active.version,rule.feature,rule.institutionId,counts,breach,
-    {...reversal,signature:sign(reversal)},staged?{percent:rule.percent,next,hold,
+    {...reversal,signature:sign(reversal)},risk,staged?{percent:rule.percent,next,hold,
       advance:{...advance,signature:sign(advance)}}:undefined);
   if(state==='rolled_back')return [alert];
   if(state==='warning')return ['Compatibility rollout failure threshold exceeded'];
+  if(state==='excluded')return ['Compatibility rollout device cohort excluded'];
   return [];
 }
