@@ -8,6 +8,7 @@ const path=require('node:path');
       const page=await browser.newPage({viewport:{width,height:820}});
       const profile={tenantId:'school',profileId:'teacher',roleCode:'TEACHER',campusId:'main'};
       const writes=[];
+      let reachable=false,bootstrap=true;
       let permissions=['attendance.manage','homework.manage','students.view'];
       page.setDefaultTimeout(4000);
       page.on('pageerror',err=>console.error(err));
@@ -16,6 +17,11 @@ const path=require('node:path');
         if (/^(sync_center.html|sync_center.js|sync_center.css|shell.js|config.js|styles.css|session-sync.js|offline-work.js)$/.test(file))
           return r.fulfill({path:path.resolve(__dirname,'../../web',file)});
         if (!file.startsWith('v1/')) return r.abort();
+        if (file==='v1/health') {
+          assert.equal(r.request().headers().authorization,undefined);
+          return r.fulfill({status:reachable?200:503,json:{ok:reachable}});
+        }
+        if (!bootstrap && file.endsWith('/bootstrap')) return r.fulfill({status:503,json:{ok:false}});
         if (file.endsWith('/bootstrap')) return r.fulfill({json:{ok:true,activeProfile:profile,profiles:[profile],
           snapshot:{...profile,effectivePermissions:permissions,effectiveFeatureFlags:[]}}});
         if (r.request().method()==='POST') {
@@ -39,6 +45,11 @@ const path=require('node:path');
           return kind==='attendance'?'ok':'conflict';
         };
         window.GGNative={};
+        window.GGDevice={
+          health:async()=>({platform:innerWidth<600?'android':'ios',alerts:window.reviewed?'on':'off',
+            background:'restricted',lowPower:true,dataSaver:true,autostartGuide:innerWidth<600}),
+          settings:async target=>{window.reviewed=target;return {ok:true};}
+        };
         if (innerWidth<600) {
           window.GGNative.supportsOfflineJobs=()=>true;
           window.prompt=(_,raw)=>bridge(raw);
@@ -46,6 +57,44 @@ const path=require('node:path');
       },profile);
       await page.goto('https://localhost/sync_center.html');
       await page.getByText('No uploads waiting').waitFor();
+      const health=page.locator('#deviceHealth');
+      await health.getByText(/school service did not respond/).waitFor();
+      await health.getByText(width===390?'Background autostart':'Background App Refresh',{exact:true}).waitFor();
+      await health.getByRole('button',{name:'Review Notifications settings'}).click();
+      assert.equal(await page.evaluate(()=>window.reviewed),'alerts');
+      reachable=true;
+      await page.evaluate(()=>window.dispatchEvent(new Event('gg:unlocked')));
+      await health.getByText('Allowed',{exact:true}).waitFor();
+      await health.getByText(/School service reachable/).waitFor();
+      assert.equal(writes.length,0);
+      await page.addScriptTag({path:path.resolve(__dirname,'../../web/device-intelligence.js')});
+      await page.evaluate(()=>{
+        GGDevice.key=()=> 'test-consent';
+        GGDevice.health=async()=>({platform:innerWidth<600?'android':'ios',maker:innerWidth<600?'xiaomi':'apple',
+          os:innerWidth<600?34:18,build:12,alerts:'off',camera:false,secret:'private'});
+        GGDiagnostics.start();
+      });
+      assert.equal(writes.length,0);
+      let attempts=0;
+      await page.route('**/sync-telemetry/device',route=>{
+        const body=route.request().postDataJSON();
+        assert.equal(route.request().headers().authorization,'Bearer mock-token');
+        assert.deepEqual(Object.keys(body).sort(),['build','institutionId','issues','maker','os','platform','profileId']);
+        assert.ok(body.issues.includes('alerts_off') && body.issues.includes('no_camera'));
+        return route.fulfill({status:++attempts===1?503:204});
+      });
+      await page.locator('#shareDiagnostics').check();
+      await page.getByText(/Will retry automatically/).waitFor();
+      await page.evaluate(()=>{
+        localStorage.removeItem('test-consent:last');
+        GGDiagnostics.start();
+      });
+      await page.getByText('Diagnostics shared.').waitFor();
+      await page.evaluate(()=>GGDiagnostics.start());
+      await page.getByText(/Last shared/).waitFor();
+      assert.equal(attempts,2);
+      await page.locator('#shareDiagnostics').uncheck();
+      assert.equal(await page.evaluate(()=>localStorage.getItem('test-consent:last')),null);
       await page.evaluate(async()=>{
         const key=GGWork.draftKey(GGWork.draftScope('homework'));
         await GGSync.write(key,{value:null,lastSync:Date.now()},GGWork.lifetime);
@@ -54,6 +103,17 @@ const path=require('node:path');
       const homework=page.locator('.sync-row').filter({hasText:'Homework'});
       await homework.getByText('Nothing queued',{exact:true}).waitFor();
       assert.doesNotMatch(await homework.innerText(),/Last sync/);
+      await page.evaluate(async()=>{
+        const key=GGWork.draftKey(GGWork.draftScope('homework'));
+        if(GGWork.draftLifetime!==604800000 || GGWork.lifetime!==28800000) throw Error('Unexpected retention');
+        const store=await GGSync.vault(key);
+        const syncedAt=Date.now()-6*86400000-1000;
+        await store.save({syncedAt,value:{action:'save',revision:'aging',fields:{title:'private'}}},GGWork.draftLifetime);
+        const saved=await store.read();
+        if(saved.expires!==syncedAt+604800000) throw Error('Wrong deadline');
+      });
+      await page.reload();
+      await homework.getByText(/Less than a day left/).waitFor();
       await page.evaluate(async()=>{
         const scope=GGWork.draftScope('homework');
         await GGSync.write(GGWork.draftKey(scope),{value:{action:'save',revision:'original',fields:{title:'Private title'}}},GGWork.lifetime);
@@ -152,10 +212,40 @@ const path=require('node:path');
         });
         assert.deepEqual(tap,{immediate:true,queued:true,pending:true});
       }
+      const isolation=await page.evaluate(async()=>{
+        const prior=localStorage.gg_auth;
+        const generation=localStorage.gg_mobile_vault;
+        const meta=JSON.parse(prior);
+        const scope=GGWork.draftScope('homework'), key=GGWork.draftKey(scope);
+        window.GGSession={};
+        meta.session='original-session';
+        localStorage.gg_auth=JSON.stringify(meta);
+        await GGSync.write(key,{value:{action:'save',revision:'migration'}},GGWork.lifetime);
+        const original=await GGSync.read(key);
+        meta.draftSession=meta.session;
+        localStorage.gg_auth=JSON.stringify(meta);
+        const migrated=await GGSync.read(key);
+        localStorage.removeItem('gg_mobile_vault');
+        meta.session='new-session';
+        localStorage.gg_auth=JSON.stringify(meta);
+        const resumed=await GGSync.read(key);
+        meta.activeProfile.tenantId='other-school';
+        localStorage.gg_auth=JSON.stringify(meta);
+        const other=await GGSync.read(key);
+        localStorage.gg_auth=prior;
+        localStorage.gg_mobile_vault=generation;
+        delete window.GGSession;
+        return [migrated?.expires===original.expires,resumed?.value.revision,other];
+      });
+      assert.deepEqual(isolation,[true,'migration',null]);
       permissions=['students.view'];
       await page.reload();
       await page.getByText('Available offline').waitFor();
       assert.doesNotMatch(await page.locator('#syncCenter').innerText(),/Attendance|Homework/);
+      bootstrap=false;
+      await page.reload();
+      await health.getByText('Restricted',{exact:true}).waitFor();
+      assert.equal(await page.locator('#syncCenter').isVisible(),false);
       console.log(width,'passed');
       await page.close();
     }

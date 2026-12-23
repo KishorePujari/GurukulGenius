@@ -1,3 +1,15 @@
+#diagnosticOption:not([hidden]) { display:flex; align-items:center; gap:.75rem; min-height:44px; cursor:pointer; }
+#deviceHealth #shareDiagnostics { width:1.25rem; height:1.25rem; flex:none; }
+#deviceHealth { min-width:0; overflow-wrap:anywhere; }
+#deviceHealth header { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:.6rem; }
+#deviceHealth h2, #deviceHealth p { margin:0; }
+#deviceHealth p { line-height:1.5; }
+#deviceHealth p:not(:empty) { padding:.55rem 0; }
+#deviceHealth .pill { min-height:44px; }
+#deviceChecks { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr)); gap:.7rem; }
+.health-check { display:flex; flex-direction:column; align-items:flex-start; padding:.9rem; border:1px solid var(--line); border-radius:1rem; }
+.health-check span { margin-top:.25rem; }
+.health-check button { margin-top:auto; }
 #syncCenter { min-width:0; }
 #syncCenter header, #syncCenter .sync-row, #syncCenter .sync-actions {
   display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:.75rem;

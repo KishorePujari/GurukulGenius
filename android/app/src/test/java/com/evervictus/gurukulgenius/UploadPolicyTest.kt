@@ -5,6 +5,14 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class UploadPolicyTest {
+  @Test fun sevenDaysOnlyForPrivateSaves() {
+    for (kind in listOf("homework","message")) {
+      assertEquals(604800000L,UploadPolicy.retention(kind,"save"))
+      assertEquals(28800000L,UploadPolicy.retention(kind,"clear"))
+    }
+    assertEquals(28800000L,UploadPolicy.retention("attendance","save"))
+    assertEquals(86400000L,UploadPolicy.WARNING)
+  }
   @Test fun authenticationIsNotPermissionDenial() {
     assertEquals(true,UploadPolicy.sessionFailure(401,null))
     assertEquals(true,UploadPolicy.sessionFailure(403,"Profile unavailable"))

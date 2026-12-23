@@ -1,3 +1,33 @@
 <resources>
   <string name="app_name">Gurukul Genius</string>
+  <string name="expiry_channel">Draft reminders</string>
+  <string name="expiry_title">A saved draft expires within 24 hours</string>
+  <string name="expiry_message">Open Sync Center to review or sync your work.</string>
+  <string name="sync_channel">Saving work</string>
+  <string name="sync_active">Syncing saved work</string>
+  <string name="sync_later">Try later</string>
+  <string name="sync_detail">If the connection drops, we will try again later.</string>
+  <string name="not_now">Not now</string>
+  <string name="review_settings">Review</string>
+  <string name="phone_settings">Phone settings</string>
+  <string name="open_settings">Open settings</string>
+  <string name="allow_notifications">Allow notifications</string>
+  <string name="alerts_off">School notifications are off</string>
+  <string name="alerts_why">Get homework, school notices and urgent updates even when the app is closed. You can still read them inside the app.</string>
+  <string name="channels_off">Some school alerts are muted</string>
+  <string name="channels_why">Your phone is not showing alerts for: %1$s. Choose which alerts you want to receive.</string>
+  <string name="battery_limit">Your phone may delay saved work</string>
+  <string name="battery_why">To send saved work after you leave the app, allow background activity for Gurukul Genius. Look for Battery, then Unrestricted or No restrictions. This may use more battery.</string>
+  <string name="waiting_work">Saved work is waiting to send</string>
+  <string name="waiting_why">Keep the app open while connected to the internet. If this keeps happening, check your phone settings.</string>
+  <string name="data_limit">Uploads may wait for Wi-Fi</string>
+  <string name="data_why">Data Saver can delay uploads when you leave the app. Connect to Wi-Fi or allow background data for Gurukul Genius. Mobile data charges may apply.</string>
+  <string name="auto_start">Check background autostart</string>
+  <string name="auto_start_why">Some phones pause apps after you close them. If saved work keeps waiting, look for Gurukul Genius under Background autostart and turn it on. We cannot check this setting for you.</string>
+  <string name="samsung_hint">Check Battery, then Background usage limits. Make sure Gurukul Genius is not in Sleeping apps or Deep sleeping apps.</string>
+  <string name="launch_hint">Look for App launch or Auto-launch and allow Gurukul Genius to run in the background.</string>
+  <string name="settings_fallback">Open Settings, then Apps, then Gurukul Genius.</string>
+  <string name="location_title">Share your location for this trip?</string>
+  <string name="location_why">Transport uses your location to show where the vehicle is during the trip. Choose location access while using the app. You can skip this and still use other features.</string>
+  <string name="continue_permission">Continue</string>
 </resources>

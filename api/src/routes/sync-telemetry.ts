@@ -2,8 +2,24 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { syncDraft } from '../services/private-drafts.js';
 import { requireModuleAccess } from './_authz.js';
+import {resolveTenantAccessFromToken} from '../services/tenant-access-service.js';
+import {reportSchema,submitDevice} from '../services/device-intelligence.js';
 
 export const sync_telemetryRouter = Router();
+
+sync_telemetryRouter.post('/device',async(req,res,next)=>{
+  res.set('Cache-Control','no-store');
+  const token=req.get('authorization')?.match(/^Bearer (\S+)$/i)?.[1];
+  if(!token)return res.status(401).json({ok:false});
+  const parsed=reportSchema.safeParse(req.body);
+  if(!parsed.success)return res.status(400).json({ok:false});
+  try{
+    const auth=await resolveTenantAccessFromToken({token});
+    if(!auth.ok)return res.status(401).json({ok:false});
+    if(!await submitDevice(auth.access,parsed.data))return res.status(403).json({ok:false});
+    return res.status(204).end();
+  }catch(error){next(error);}
+});
 
 const draft=z.object({
   token:z.string().min(1),institutionId:z.string().uuid(),profileId:z.string().uuid(),campusId:z.string().uuid().optional(),

@@ -6,21 +6,104 @@
   }
   const shell=window.GGShell, sync=window.GGSync, work=window.GGWork;
   shell.mountPage({title:'Sync Center',activeNav:'sync_center',contentHtml:`
+    <article class="dash-card" id="deviceHealth">
+      <header><h2>Device health</h2><button class="pill" id="checkHealth" type="button">Check again</button></header>
+      <p id="serviceState" role="status"></p>
+      <div id="deviceChecks"></div>
+      <p id="settingsHelp" role="status"></p>
+      <label id="diagnosticOption" hidden><input type="checkbox" id="shareDiagnostics">
+        Share automatic diagnostics for this profile on this device</label>
+      <p id="diagnosticInfo" hidden>Share app build, device family, OS version and issue types with platform support for up to 7 days. No messages, locations or draft contents. Turn off to stop future reports.</p>
+      <p role="status" id="diagnosticStatus"></p>
+    </article>
     <article class="dash-card" id="syncCenter">
-      <header><h2>Sync Center</h2><span id="connection" class="sync-tag"></span></header>
+      <header><h2>Sync status</h2><span id="connection" class="sync-tag"></span></header>
       <p id="scopeNote"></p>
       <header><strong role="status" id="syncSummary">Checking saved work...</strong>
         <button class="pill" id="retryAll" type="button" disabled>Retry all</button></header>
       <div id="syncGroups"></div>
     </article>`});
+  const byId=id=>document.getElementById(id);
+  function showChecks(state){
+    const list=byId('deviceChecks');
+    list.replaceChildren();
+    function check(label,status,tip,target){
+      const line=node('div',null,'health-check');
+      line.append(node('strong',label),node('span',status));
+      if (tip) line.append(node('p',tip));
+      if (target) {
+        const button=node('button','Review settings','pill');
+        button.type='button';
+        button.setAttribute('aria-label','Review '+label+' settings');
+        button.onclick=async()=>{
+          try {
+            if (!(await window.GGDevice.settings(target))?.ok) throw Error();
+          } catch {
+            byId('settingsHelp').textContent='Open Settings on your phone and select Gurukul Genius to review permissions.';
+          }
+        };
+        line.append(button);
+      }
+      list.append(line);
+    }
+    if (!['ios','android'].includes(state?.platform)) {
+      check('Phone settings','Not checked','Unlock or update the app, then check again.');
+      return;
+    }
+    const ios=state.platform==='ios';
+    if (state.os && state.build) {
+      check('Compatibility',(ios?'iOS ':'Android API ')+state.os+' / Build '+state.build,
+        [state.camera===false?'Camera unavailable.':'',state.biometrics===false?'Biometrics unavailable.':''].filter(Boolean).join(' '));
+    }
+    const alertLabels={on:'Allowed',off:'Off',quiet:'Quiet delivery',partial:'Some categories muted',unrequested:'Not requested'};
+    check('Notifications',alertLabels[state.alerts]||'Unknown',state.alerts==='on'?null:
+      'Allow alerts for school updates and reminders before unsynced drafts expire.',state.alerts==='on'?null:'alerts');
+    const available=state.background==='available';
+    check(ios?'Background App Refresh':'Background activity',
+      ({available:ios?'On':'No reported limit',restricted:'Restricted',off:'Off'})[state.background]||'Check manually',
+      available?null:ios?'Check Settings > General > Background App Refresh. If locked, ask your device administrator.':
+      'Allow background activity so work can upload while the app is closed.',available?null:'background');
+    check(ios?'Low Power Mode':'Battery Saver',state.lowPower?'On':'Off',
+      state.lowPower?'Power saving may delay uploads. Charge your phone or retry here while the app is open.':null);
+    if (!ios) check('Background data',state.dataSaver?'Limited':'No reported limit',
+      state.dataSaver?'Connect to Wi-Fi or allow background data for this app.':null,state.dataSaver?'data':null);
+    if (state.autostartGuide) check('Background autostart','Manual check',
+      'If uploads stall after closing the app, check that Gurukul Genius can start automatically.','autostart');
+  }
+  let probe;
+  async function diagnose(){
+    probe?.abort();
+    const current=probe=new AbortController();
+    const service=byId('serviceState');
+    byId('settingsHelp').textContent='';
+    service.textContent=navigator.onLine?'Checking school service...':'Offline. Connect to Wi-Fi or mobile data, then check again.';
+    Promise.resolve().then(()=>window.GGDevice?.health()).catch(()=>null).then(state=>{
+      if (current===probe) showChecks(state);
+    });
+    if (!navigator.onLine) return;
+    const timeout=setTimeout(()=>current.abort(),5000);
+    try {
+      const response=await fetch(window.GG_CONFIG.API_V1_ROOT+'/health',{
+        credentials:'omit',cache:'no-store',redirect:'error',signal:current.signal
+      });
+      if (!response.ok || (await response.json()).ok!==true) throw Error();
+      if (current===probe) service.textContent='School service reachable. Checked '+new Date().toLocaleTimeString()+'.';
+    } catch {
+      if (current===probe) service.textContent='Network detected, but the school service did not respond. Try another network or check again later.';
+    } finally { clearTimeout(timeout); }
+  }
   await shell.boot();
   if (shell.networkUnavailable()) {
+    // Only the device panel may leave the access-controlled content grid.
+    byId('pageAccessStatus').nextElementSibling.after(byId('deviceHealth'));
+    byId('checkHealth').onclick=()=>location.reload();
     window.addEventListener('online',()=>location.reload(),{once:true});
+    window.addEventListener('gg:unlocked',diagnose);
+    await diagnose();
     return;
   }
   const owner=sync.identity();
   if (!owner || !shell.canSync('sync_center')) return;
-  const byId=id=>document.getElementById(id);
   const summary=byId('syncSummary'), groups=byId('syncGroups'), all=byId('retryAll');
   byId('scopeNote').textContent='Current school and profile on '+(sync.mobile?'this device.':'this tab.')+
     ' Retrying a private draft never sends or publishes it.';
@@ -51,11 +134,11 @@
     const review=!!(data?.error || data?.conflict || other);
     // Older builds stamped empty draft reads as successful syncs.
     const last=module.snapshot?data?.syncedAt:module.kind && !data?.value?null:data?.lastSync;
-    const expires=data?.syncedAt+(module.snapshot?sync.ttl:work.lifetime);
+    const expires=data?.expires??data?.syncedAt+(module.snapshot?sync.ttl:work.lifetime);
     const status=other?'Switch school':data?.conflict?'Conflict':review?'Review needed':
       data?.failed?'Failed':pending?'Pending':module.snapshot?(last?'Available offline':'No recent copy'):
       last?'Synced':module.kind && data?.value?.fields?'Draft available':'Nothing queued';
-    return {...module,scope,pending,review,last,expires,status,other,remove:data?.value?.action==='clear'};
+    return {...module,scope,pending,review,last,expires,queued:data?.syncedAt,status,other,remove:data?.value?.action==='clear'};
   }
   function row(item){
     const line=node('div',null,'sync-row'), copy=node('div',null,'sync-copy');
@@ -65,7 +148,12 @@
     copy.append(node('h3',item.label));
     if (item.pending) copy.append(node('p',item.other?'Resume in the original school.':
       (item.kind?(item.remove?'Remove private draft':'Back up private draft'):'Save register')+
-      ' · Queued '+stamp(item.expires-work.lifetime)));
+      ' · Queued '+stamp(item.queued)));
+    if (item.pending && !item.remove && item.expires-Date.now()<=86400000) {
+      const warning=node('strong','Less than a day left. Sync or review this '+(item.kind?'draft':'register')+' before '+stamp(item.expires)+'.');
+      warning.setAttribute('role','status');
+      copy.append(warning);
+    }
     if (item.last) copy.append(node('p','Last sync: '+stamp(item.last)));
     if (item.pending || (item.snapshot && item.last)) {
       const details=node('details');
@@ -114,7 +202,7 @@
         items=await inspectAll();
       }
       if (!valid()) return;
-      byId('connection').textContent=navigator.onLine?'Online':'Offline';
+      byId('connection').textContent=navigator.onLine?'Network detected':'Offline';
       const ready=items.filter(i=>i.pending&&!i.review).length;
       const blocked=items.filter(i=>i.review).length;
       summary.textContent=ready+blocked?ready+' awaiting sync · '+blocked+(blocked===1?' needs review':' need review'):'No uploads waiting';
@@ -127,14 +215,22 @@
         section.append(node('h2',snapshots?'Offline copies':'Uploads'),...rows.map(row));
         groups.append(section);
       }
-      const expiry=Math.min(...items.map(i=>i.expires).filter(Number.isFinite));
+      const expiry=Math.min(...items.flatMap(i=>i.pending && i.expires-Date.now()>86400000
+        ? [i.expires-86400000] : [i.expires]).filter(Number.isFinite));
       if (Number.isFinite(expiry)) timer=setTimeout(()=>refresh(),Math.max(50,expiry-Date.now()+1));
     } catch {
       summary.textContent='Could not verify saved work. Refresh this page before retrying.';
     } finally {busy=false;}
   }
   all.onclick=()=>refresh('all');
-  for(const event of ['online','offline','pageshow']) window.addEventListener(event,()=>refresh());
-  document.addEventListener('visibilitychange',()=>{if(!document.hidden) void refresh();});
-  await refresh();
+  function checkAll(){
+    if (!valid()) return;
+    void diagnose();
+    void refresh();
+  }
+  byId('checkHealth').onclick=checkAll;
+  for(const event of ['online','offline','gg:unlocked']) window.addEventListener(event,checkAll);
+  window.addEventListener('pageshow',event=>{if(event.persisted) checkAll();});
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden) checkAll();});
+  checkAll();
 })();

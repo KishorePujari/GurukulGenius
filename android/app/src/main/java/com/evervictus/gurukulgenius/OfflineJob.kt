@@ -23,24 +23,59 @@ class OfflineJob : JobService() {
   companion object {
     private const val PREFIX = "offline:"
     internal const val SESSION = "mobile-session-v1"
+    internal const val REAUTH = "draft-reauth"
     private val renewalLock = Any()
     @Volatile internal var renewing = false
     internal var foregroundUntil = 0L
-    private const val TTL = 8 * 3600000L
+    private fun retention(item: JSONObject) = UploadPolicy.retention(item.optString("kind"),item.optJSONObject("body")?.optString("action"))
+    internal fun hasDelayedWork(context: Context): Boolean {
+      val prefs = DeviceStore.prefs(context)
+      val now = System.currentTimeMillis()
+      return kinds.any { kind ->
+        val item = prefs.getString(PREFIX+kind,null)?.let { JSONObject(it) } ?: return@any false
+        !item.has("status") && item.optString("root") == root &&
+          item.optLong("expires") - now in 1..(retention(item) - 120000L)
+      }
+    }
     private val kinds = listOf("attendance","homework","message")
     private val root = BuildConfig.API_ROOT.trimEnd('/')
     private fun number(kind: String) = 7080 + kinds.indexOf(kind)
     private fun jobs(kind: String) = listOf(number(kind),number(kind)+10)
     private fun cancelJobs(scheduler: JobScheduler, kind: String) = jobs(kind).forEach { scheduler.cancel(it) }
 
+    private fun pending(context: Context, kind: String): Boolean {
+      val raw = DeviceStore.prefs(context).getString(PREFIX+kind,null) ?: return false
+      return !JSONObject(raw).has("status")
+    }
+    internal fun pending(context: Context) = kinds.any { pending(context,it) }
+
+    internal fun runWorker(app: Context, slot: Int): Boolean {
+      val kind = kinds.getOrNull(slot) ?: return false
+      return tryUpload(app,kind,Run()).also { if (it) retryLater(app,kind) }
+    }
+
+    @Synchronized internal fun workerStored(app: Context, slot: Int) {
+      val kind = kinds[slot]
+      cancelJobs(app.getSystemService(JobScheduler::class.java),kind)
+      trace("$kind WorkManager persisted")
+    }
+
+    private fun enqueue(app: Context, kind: String, replace: Boolean): Boolean {
+      val accepted = SyncWorker.enqueue(app,kinds.indexOf(kind),replace) {
+        synchronized(this) {
+          if (pending(app,kind)) schedule(app,kind)
+        }
+      }
+      return accepted || schedule(app,kind)
+    }
+
     @Synchronized internal fun recover(app: Context) {
-      val scheduler = app.getSystemService(JobScheduler::class.java)
       for (kind in kinds) runCatching {
         val raw = DeviceStore.prefs(app).getString(PREFIX + kind,null) ?: return@runCatching
         val item = JSONObject(raw)
         if (item.has("status") || item.optString("root") != root) return@runCatching
         trace("$kind recovery: pending")
-        if (jobs(kind).none { scheduler.getPendingJob(it) != null }) schedule(app,kind)
+        enqueue(app,kind,false)
         retryLater(app,kind)
       }.onFailure { trace("$kind recovery failed: " + it.javaClass.simpleName) }
     }
@@ -53,16 +88,26 @@ class OfflineJob : JobService() {
       if (BuildConfig.DEBUG) android.util.Log.i("GGSync",event)
     }
 
+    internal fun resumePending(context: Context) {
+      val app = context.applicationContext
+      reconnects.execute {
+        for (kind in kinds) runCatching {
+          if (pending(app,kind)) attempt(app,kind,0)
+        }.onFailure { trace("$kind deferred: " + it.javaClass.simpleName) }
+      }
+    }
+
     @Synchronized fun watchConnectivity(context: Context) {
       if (watching) return
       val app = context.applicationContext
       val manager = app.getSystemService(ConnectivityManager::class.java)
-      val gate = ReconnectGate<Network> { reconnects.execute { kinds.forEach { attempt(app,it,0) } } }
+      val gate = ReconnectGate<Network> { resumePending(app) }
       val listener = object : ConnectivityManager.NetworkCallback() {
         override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
           gate.update(network, caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED))
         }
-        override fun onLost(network: Network) = gate.update(network, false)
+        override fun onLost(network: Network) = gate.lost(network)
+        override fun onBlockedStatusChanged(network: Network, blocked: Boolean) = gate.blocked(network,blocked)
       }
       // Process-scoped callback: it must survive Activity.onStop, not hold the Activity.
       runCatching { manager.registerDefaultNetworkCallback(listener) }
@@ -126,12 +171,26 @@ class OfflineJob : JobService() {
       val prefs = DeviceStore.prefs(context)
       val scheduler = context.getSystemService(JobScheduler::class.java)
       val op = input.getString("op")
-      if (op == "clear") {
+      if (op == "clear" || op == "expire") {
         trace("session queue cleared")
-        val edit = prefs.edit().remove("calendar-summary")
+        val edit = prefs.edit().remove("calendar-summary").remove(REAUTH)
+        val saved = prefs.getString(SESSION,null)?.let { JSONObject(it) }
+        val pause = op == "expire" && saved != null && saved.has("owner") && saved.has("draftSession")
+        if (pause) edit.putString(REAUTH,JSONObject().put("owner",saved!!.getString("owner"))
+          .put("draftSession",saved.getString("draftSession")).toString())
+        if (op == "expire") edit.remove(SESSION)
         for (kind in kinds) {
           timers.remove(kind)?.cancel(false)
           cancelJobs(scheduler,kind)
+          SyncWorker.cancel(context,kinds.indexOf(kind))
+          val item = prefs.getString(PREFIX+kind,null)?.let { JSONObject(it) }
+          if (pause && kind != "attendance" && item != null && item.optLong("expires") > System.currentTimeMillis()) {
+            item.optJSONObject("body")?.remove("token")
+            if (!item.has("status")) item.put("status","auth")
+            edit.putString(PREFIX+kind,item.toString())
+            continue
+          }
+          DraftReminder.cancel(context,kind)
           edit.remove(PREFIX + kind)
         }
         check(edit.commit())
@@ -144,11 +203,18 @@ class OfflineJob : JobService() {
       val previous = prefs.getString(slot,null)?.let { JSONObject(it) }
       if (op == "status") return if (previous != null && previous.optString("id") == id)
         previous.optString("status","pending") else "missing"
+      if (op == "review" && kind != "attendance") {
+        if (previous != null && previous.optString("id") == id && !previous.has("status"))
+          finish(context,kind,previous,"blocked")
+        return "ok"
+      }
       if (op == "cancel") {
         if (previous?.optString("id") == id) {
           trace("$kind cancellation requested")
+          DraftReminder.cancel(context,kind)
           timers.remove(kind)?.cancel(false)
           cancelJobs(scheduler,kind)
+          SyncWorker.cancel(context,kinds.indexOf(kind))
           check(prefs.edit().remove(slot).commit())
         }
         return "ok"
@@ -165,7 +231,9 @@ class OfflineJob : JobService() {
         require(body.getString("kind") == kind && body.getString("action") in listOf("save","clear"))
         require(body.getString(if (body.getString("action") == "save") "revision" else "expected") == id)
       }
-      require(input.getLong("expires") - System.currentTimeMillis() in 1..TTL)
+      if (previous != null && previous.optString("id") == id && previous.has("expires"))
+        input.put("expires",minOf(input.getLong("expires"),previous.getLong("expires")))
+      require(input.getLong("expires") - System.currentTimeMillis() in 1..retention(input))
       require(input.toString().length < 1000000)
       if (previous != null && previous.optString("id") == id && previous.has("status") &&
           !(previous.optString("status") == "auth" && previous.optJSONObject("body")?.optString("token") != body.getString("token")))
@@ -174,17 +242,18 @@ class OfflineJob : JobService() {
       if (previous != null && previous.optString("id") == id &&
           previous.optJSONObject("body")?.optString("token") == body.getString("token")) {
         retryLater(app,kind)
-        if (jobs(kind).none { scheduler.getPendingJob(it) != null } && !schedule(app,kind)) return "unavailable"
+        if (!enqueue(app,kind,false)) return "unavailable"
         return "pending"
       }
       check(prefs.edit().putString(slot,input.toString()).commit())
+      DraftReminder.cancel(app,kind)
+      DraftReminder.schedule(app,kind,input)
       trace("$kind encrypted slot committed")
-      scheduler.cancel(number(kind)+10)
       timers.remove(kind)?.cancel(false)
       // Arm independently: scheduling success does not mean Android has run the job.
       retryLater(app,kind)
       if (op == "restore") reconnects.execute { attempt(app,kind,0) }
-      if (!schedule(app,kind)) return "unavailable"
+      if (!enqueue(app,kind,true)) return "unavailable"
       return "pending"
     }
 
@@ -194,8 +263,11 @@ class OfflineJob : JobService() {
       val current = prefs.getString(slot,null) ?: return
       if (current != item.toString()) return
       timers.remove(kind)?.cancel(false)
-      val receipt = (if (status == "auth") item else JSONObject().put("id",item.getString("id"))).put("status",status)
+      val receipt = if (status == "auth") item else JSONObject().put("id",item.getString("id"))
+      if (status in listOf("blocked","conflict")) receipt.put("expires",item.getLong("expires"))
+      receipt.put("status",status)
       check(prefs.edit().putString(slot,receipt.toString()).commit())
+      if (status == "ok" || status == "expired") DraftReminder.cancel(context,kind)
       trace("$kind receipt=$status")
     }
     // Serialize native attempts per slot; re-read after acquiring the lock so an

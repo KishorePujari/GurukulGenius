@@ -3,6 +3,8 @@
   const sync=window.GGSync;
   const shell=window.GGShell;
   const lifetime=8*60*60*1000;
+  const draftLifetime=sync.mobile?7*24*60*60*1000:lifetime;
+  const retention=(scope,record)=>scope && record?.value?.action==='save'?draftLifetime:lifetime;
   function trace(event){
     if (window.GGNative?.supportsOfflineJobs) console.info('GGSync:'+event);
   }
@@ -166,30 +168,31 @@
         body.institutionId!==shell.getActiveProfile()?.tenantId || (scope && !record.value?.action)) return;
     return {kind:scope?.kind||'attendance',id,body};
   }
-  async function background(scope,record,op){
+  async function background(scope,record,op,userSave=false){
     if (!sync.mobile || !window.GGBackground || !record || !sync.identity()) return;
     const item=job(scope,record);
     if (!item) {trace('scope-mismatch');return;}
     const {kind,id,body}=item;
     if(op!=='queue' && op!=='restore') return window.GGBackground({op,kind,id});
-    const result=await window.GGBackground({op,kind,id,expires:record.syncedAt+lifetime,
+    const result=await window.GGBackground({op,kind,id,...(userSave?{userSave:true}:{}),expires:record.expires??record.syncedAt+retention(scope,record),
       root:window.GG_CONFIG.API_ROOT,body:{...body,token:shell.getSessionToken()}});
     if (!['pending','ok','conflict','blocked','occupied','auth'].includes(result)) trace('handoff-unconfirmed');
     return result;
   }
   async function recoverMobileDrafts(){
     const owner=sync.identity();
-    if (!owner || !sync.mobile || !window.GGNative?.supportsOfflineJobs?.()) return;
+    if (!owner || !sync.mobile || !window.GGBackground) return;
     for (const kind of ['homework','message']) {
       const scope=draftScope(kind),key=draftKey(scope);
       if (!permitted(key)) continue;
       const record=await sync.read(key);
       if (sync.identity()!==owner) return;
       if (!record?.value?.action || record.conflict || record.error) continue;
-      if (await background(scope,record,'status')!=='missing') continue;
+      const status=await background(scope,record,'status');
+      if (!['missing','auth'].includes(status)) continue;
       const latest=await sync.read(key);
       if (sync.identity()===owner && latest && !latest.conflict && !latest.error &&
-          job(scope,latest)?.id===job(scope,record)?.id) await background(scope,latest,'restore');
+          job(scope,latest)?.id===job(scope,record)?.id) await background(scope,latest,status==='auth'?'queue':'restore');
     }
   }
   async function reconcile(scope){
@@ -203,7 +206,7 @@
     const next=status==='ok'?confirmed(scope,record):{...record,conflict:status==='conflict',failed:true,
       error:status==='conflict'?'Conflict: review saved work.':'Background upload denied. Review access and server settings.'};
     await store.save(next,lifetime,previous);
-    await background(scope,record,'cancel');
+    if (status==='ok' || !scope) await background(scope,record,'cancel');
   }
   function confirmed(scope,record){
     const next={syncedAt:Date.now(),lastSync:Date.now()};
@@ -242,7 +245,7 @@
       if (!retryable && !out?.conflict) next.error=out?.error||'Review required.';
     }
     await store.save(next,lifetime,previous);
-    await background(scope,record,retryable?'queue':'cancel');
+    await background(scope,record,retryable?'queue':scope && record.value.action==='save' && !out?.ok?'review':'cancel');
     return next;
   }
 
@@ -280,7 +283,7 @@
       // Reading a draft (including an empty response) is not a successful upload.
       const lastSync=prior?.value && (value?.action || (value?.revision && value.revision===prior.value.revision))
         ? prior?.lastSync : undefined;
-      await sync.write(resource,{value,lastSync},lifetime);
+      await sync.write(resource,{value,lastSync},retention(scope,{value}));
       if (prior?.value?.action && !value?.action) await background(scope,prior,'cancel');
       current=value;
     };
@@ -288,12 +291,12 @@
     async function flush(handoff){
       if (!valid()) return;
       if (current?.action) {
-        msg.textContent=sync.mobile?'Saved on this device for up to 8 hours. Resume this session to sync. Not sent or published.':
+        msg.textContent=sync.mobile?(current.action==='save'?'Saved privately on this device for up to 7 days. Not sent or published.':'Removal pending for up to 8 hours.'):
           'Local only (this tab, up to 8 hours). Not sent or published.';
-        if (sync.mobile && (!navigator.onLine || window.GGNative?.supportsOfflineJobs?.())) {
+        if (sync.mobile && window.GGBackground) {
           const record=await sync.read(resource);
           const queued=record && !record.conflict && !record.error &&
-            ((handoff && await handoff)==='pending'?'pending':await background(scope,record,'queue'));
+            ((handoff && await handoff)==='pending'?'pending':await background(scope,record,'queue',handoff===false));
           if (queued==='pending') msg.textContent='Saved on device. Background backup scheduled. Not sent or published.';
           else if (!queued || queued==='unavailable') msg.textContent='Saved locally only. Keep this form open and retry in Sync Center.';
         }
@@ -331,7 +334,7 @@
       // A WebView can be paused as soon as the user leaves. Hand off in the tap
       // while the revision is known, before any IndexedDB read or network wait.
       const immediate=!busy && sync.mobile && window.GGNative?.supportsOfflineJobs?.()?makeDraft():null;
-      const handoff=immediate && background(scope,{value:immediate,syncedAt:Date.now()},'queue');
+      const handoff=immediate?background(scope,{value:immediate,syncedAt:Date.now()},'queue',true):false;
       return run(async()=>{
         await store(immediate||makeDraft());
         used=true;
@@ -388,6 +391,6 @@
       bar.remove();
     }};
   }
-  window.GGWork={draft,lifetime,button,retry,draftScope,draftKey,attendance,background,reconcile,recoverMobileDrafts,
+  window.GGWork={draft,lifetime,draftLifetime,button,retry,draftScope,draftKey,attendance,background,reconcile,recoverMobileDrafts,
     track,resumeRecovery,stopRecovery,hasPending:()=>pending.size>0};
 })();

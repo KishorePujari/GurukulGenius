@@ -24,6 +24,24 @@ try {
   await store.ops.query(migration);
   await store.ops.query(migration);
   await store.ops.query('ALTER TABLE ops_samples ADD COLUMN pool_stats jsonb');
+  await store.ops.query(await readFile('sql/migrations/151_device_intelligence.sql','utf8'));
+  const repo=await import('../src/repositories/device-intelligence.js');
+  const devices=await import('../src/services/device-intelligence.js');
+  const report=devices.reportSchema.parse({institutionId:randomUUID(),profileId:randomUUID(),
+    platform:'android',maker:'xiaomi',os:34,build:12,issues:['sync_failed']});
+  assert.equal(devices.reportSchema.safeParse({...report,location:'private'}).success,false);
+  assert.equal(devices.reportSchema.safeParse({...report,issues:['sync_failed','sync_failed']}).success,false);
+  const access={tenantId:randomUUID(),profileId:report.profileId} as Parameters<typeof devices.submitDevice>[0];
+  assert.equal(await devices.submitDevice(access,report),false);
+  assert.equal(await devices.submitDevice({...access,tenantId:report.institutionId,profileId:randomUUID()},report),false);
+  for(const key of ['a','a','b','c'])await repo.record(report,null,key);
+  const overview=await repo.cohorts();
+  assert.equal(overview.reporting,3);
+  assert.equal(overview.groups[0].affected,3);
+  assert.deepEqual(await devices.deviceWarnings(),['Mobile: sync failed']);
+  await repo.record({...report,issues:[]},null,'a');
+  assert.deepEqual(await devices.deviceWarnings(),[]);
+  await store.ops.query("UPDATE ops_devices SET seen=now()-interval '8 days'");
   assert.equal(await store.backlog(),2);
   await store.heartbeat('payments',false,123);
   await store.heartbeat('payments',true,10);
@@ -46,6 +64,7 @@ try {
   assert.equal(recovery[0].phase,'resolved');
   await store.delivered(recovery[0].id);
   await store.cleanup();
+  assert.equal((await store.ops.query('SELECT * FROM ops_devices')).rowCount,0);
   console.log('Monitoring migration, queue depth, incident lifecycle, concurrent claims and retry passed');
 } finally {
   await store.ops.end();

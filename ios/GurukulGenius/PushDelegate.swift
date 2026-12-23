@@ -37,15 +37,19 @@ final class PushDelegate: NSObject, UIApplicationDelegate, ObservableObject,
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         OfflineJobs.shared.start(Self.webRoot)
+        let center = UNUserNotificationCenter.current()
+        center.delegate = self
+        center.requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
+            #if canImport(FirebaseMessaging)
+            if granted, Bundle.main.path(forResource:"GoogleService-Info",ofType:"plist") != nil {
+                DispatchQueue.main.async { application.registerForRemoteNotifications() }
+            }
+            #endif
+        }
         #if canImport(FirebaseMessaging)
         guard Bundle.main.path(forResource: "GoogleService-Info", ofType: "plist") != nil else { return true }
         FirebaseApp.configure()
         Messaging.messaging().delegate = self
-        let center = UNUserNotificationCenter.current()
-        center.delegate = self
-        center.requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
-            if granted { DispatchQueue.main.async { application.registerForRemoteNotifications() } }
-        }
         #endif
         return true
     }
@@ -149,8 +153,62 @@ final class PushDelegate: NSObject, UIApplicationDelegate, ObservableObject,
         do {
             var result = [String:Any]()
             switch input["op"] as? String {
+            case "deviceHealth", "deviceSettings":
+                guard url.lastPathComponent == "sync_center.html" ||
+                      (url.lastPathComponent == "dashboard.html" && input["op"] as? String == "deviceHealth") else {
+                    replyHandler(nil,"Open Sync Center first")
+                    return
+                }
+                if input["op"] as? String == "deviceSettings" {
+                    guard let target = input["target"] as? String, ["alerts","background"].contains(target),
+                          let settings = URL(string: UIApplication.openSettingsURLString) else {
+                        replyHandler(nil,"Unknown setting")
+                        return
+                    }
+                    UIApplication.shared.open(settings, options: [:]) { opened in
+                        replyHandler(opened ? #"{"ok":true}"# : nil, opened ? nil : "Settings unavailable")
+                    }
+                    return
+                }
+                Task { @MainActor in
+                    let settings = await UNUserNotificationCenter.current().notificationSettings()
+                    guard !self.locked else { replyHandler(nil,"Session locked"); return }
+                    let alerts: String
+                    switch settings.authorizationStatus {
+                    case .authorized, .ephemeral: alerts = settings.alertSetting == .enabled ? "on" : "quiet"
+                    case .provisional: alerts = "quiet"
+                    case .notDetermined: alerts = "unrequested"
+                    case .denied: alerts = "off"
+                    @unknown default: alerts = "unknown"
+                    }
+                    let refresh = UIApplication.shared.backgroundRefreshStatus
+                    let context = LAContext()
+                    var biometricError: NSError?
+                    _ = context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics,error:&biometricError)
+                    let state: [String:Any] = [
+                        "platform":"ios", "alerts":alerts,
+                        "maker":"apple", "os":ProcessInfo.processInfo.operatingSystemVersion.majorVersion,
+                        "build":Int(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "") ?? 0,
+                        "camera":UIImagePickerController.isSourceTypeAvailable(.camera),
+                        "biometrics":biometricError?.code != LAError.biometryNotAvailable.rawValue,
+                        "background":refresh == .available ? "available" : refresh == .restricted ? "restricted" : "off",
+                        "lowPower":ProcessInfo.processInfo.isLowPowerModeEnabled
+                    ]
+                    do {
+                        let data = try JSONSerialization.data(withJSONObject: state)
+                        replyHandler(String(decoding:data, as:UTF8.self),nil)
+                    } catch { replyHandler(nil,"Settings unavailable") }
+                }
+                return
             case "save":
+                store.foregroundUntil = .distantPast
                 input["root"] = Self.webRoot.absoluteString
+                let paused = try store.read("reauth")
+                let resume = paused != nil && paused?["owner"] as? String == input["owner"] as? String &&
+                    input["persist"] as? Bool == true && LAContext().canEvaluatePolicy(.deviceOwnerAuthentication,error:nil)
+                if paused != nil && !resume { _ = try store.command(["op":"clear"],Self.webRoot) }
+                input["draftSession"] = resume ? paused?["draftSession"] : (input["draftSession"] ?? input["session"])
+                result["draftSession"] = input["draftSession"]
                 if let old = input.removeValue(forKey: "previous") as? String {
                     for kind in ["attendance","homework","message"] {
                         guard var job = try? store.read(kind), var body = job["body"] as? [String:Any],
@@ -163,14 +221,44 @@ final class PushDelegate: NSObject, UIApplicationDelegate, ObservableObject,
                 let persist = input["persist"] as? Bool == true &&
                     LAContext().canEvaluatePolicy(.deviceOwnerAuthentication, error: nil)
                 try store.save("session",persist ? input : nil)
+                try store.save("reauth",nil)
                 temporary = persist ? nil : input
+                if resume {
+                    for kind in ["homework","message"] {
+                        guard var job = try store.read(kind), job["status"] as? String == "auth",
+                              var body = job["body"] as? [String:Any] else { continue }
+                        body["token"] = input["token"]
+                        job["body"] = body
+                        job["op"] = "queue"
+                        job.removeValue(forKey:"status")
+                        _ = try? store.command(job,Self.webRoot)
+                    }
+                }
             case "read", "renew":
-                if let record = try temporary ?? store.read("session"),
+                if var record = try temporary ?? store.read("session"),
                    record["root"] as? String == Self.webRoot.absoluteString,
                    let session = input["session"] as? String, session == record["session"] as? String {
                     let field = input["op"] as? String == "read" ? "token" : "refreshToken"
-                    result[field] = record[field]
+                    if field == "token", temporary == nil, record["draftSession"] == nil, let owner = input["owner"] {
+                        record["owner"] = owner
+                        record["draftSession"] = session
+                        try store.save("session",record)
+                    }
+                    result["draftSession"] = record["draftSession"]
+                    result["expiresAt"] = record["expiresAt"]
+                    if field == "refreshToken", store.renewing {
+                        result["busy"] = true
+                    } else if field == "refreshToken", let previous = input["previous"] as? String,
+                              previous != record["token"] as? String {
+                        result["token"] = record["token"]
+                    } else {
+                        if field == "refreshToken" { store.foregroundUntil = Date(timeIntervalSinceNow:30) }
+                        result[field] = record[field]
+                    }
                 }
+            case "expire":
+                temporary = nil
+                try store.expire()
             case "end": try clearSession()
             case "offline": offline()
             case "calendar": if temporary == nil { try store.save("calendar",input) }
@@ -258,7 +346,8 @@ final class PushDelegate: NSObject, UIApplicationDelegate, ObservableObject,
         DispatchQueue.main.async {
             let valid = ["transport.html","notice_board.html","circulars_feed.html","homework_parent.html","fees_collections.html"].contains(link)
                 || link.range(of: #"^homework_detail\.html\?id=[0-9a-fA-F-]{36}$"#, options: .regularExpression) != nil
-            self.pendingPage = valid ? link : "notifications_communication.html"
+            self.pendingPage = response.notification.request.identifier.hasPrefix("draft.") ?
+                "sync_center.html" : (valid ? link : "notifications_communication.html")
             self.pendingThread = thread
             self.openPendingPage()
             done()

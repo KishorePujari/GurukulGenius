@@ -38,6 +38,8 @@ class MainActivity : AppCompatActivity() {
   private var clearBackStack = false
   private var temporary: JSONObject? = null
   private var offlineDialog: androidx.appcompat.app.AlertDialog? = null
+  private lateinit var phoneSettings: PhoneSettings
+  private var locationDialog: androidx.appcompat.app.AlertDialog? = null
   private val secure get() = getSystemService(android.app.KeyguardManager::class.java).isDeviceSecure
   private val vault by lazy { DeviceStore.prefs(this) }
   private val sessionKey = OfflineJob.SESSION
@@ -62,12 +64,15 @@ class MainActivity : AppCompatActivity() {
 
   private val notificationPermissionLauncher = registerForActivityResult(
     ActivityResultContracts.RequestPermission()
-  ) { /* no-op */ }
+  ) { if (biometricUnlocked) phoneSettings.refresh() }
 
   @SuppressLint("SetJavaScriptEnabled")
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     setContentView(R.layout.activity_main)
+    phoneSettings = PhoneSettings(this) {
+      if (Build.VERSION.SDK_INT >= 33) notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
 
     webView = findViewById(R.id.webView)
     swipeRefresh = findViewById(R.id.swipeRefresh)
@@ -93,11 +98,12 @@ class MainActivity : AppCompatActivity() {
           callback.invoke(origin, true, false)
         } else {
           locationRequest = origin to callback
-          locationLauncher.launch(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION))
+          explainLocation()
         }
       }
 
       override fun onGeolocationPermissionsHidePrompt() {
+        locationDialog?.dismiss()
         locationRequest = null
       }
 
@@ -112,7 +118,12 @@ class MainActivity : AppCompatActivity() {
         }
         if (message != "gg:offline") return false
         val reply = if (trusted(url) && trusted(view.url)) runCatching {
-          OfflineJob.command(applicationContext, JSONObject(defaultValue ?: ""))
+          val command = JSONObject(defaultValue ?: "")
+          val visibleSave = command.remove("userSave") == true && command.optString("op") == "queue" &&
+            biometricUnlocked && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+          OfflineJob.command(applicationContext,command).also {
+            if (visibleSave && it == "pending") SaveSyncService.start(this@MainActivity)
+          }
         }.onFailure { OfflineJob.trace("bridge rejected: " + it.javaClass.simpleName) }.getOrNull()
         else null.also { OfflineJob.trace("bridge origin rejected") }
         result.confirm(reply ?: "unavailable")
@@ -189,6 +200,8 @@ class MainActivity : AppCompatActivity() {
   override fun onStop() {
     super.onStop()
     biometricUnlocked = false
+    phoneSettings.stop()
+    locationDialog?.cancel()
     swipeRefresh.visibility = android.view.View.INVISIBLE
     offlineDialog?.dismiss()
     if (!secure && temporary != null) {
@@ -198,16 +211,17 @@ class MainActivity : AppCompatActivity() {
   }
 
   private fun unlock() {
+    if (!biometricUnlocked) OfflineJob.resumePending(applicationContext)
     biometricUnlocked = true
     if (!started) {
       started = true
       webView.loadUrl(BuildConfig.WEB_BASE_URL)
-      requestNotificationPermissionIfNeeded()
     } else {
       consumePendingDeepLink()
       webView.evaluateJavascript("window.dispatchEvent(new Event('gg:unlocked'))",null)
     }
     swipeRefresh.visibility = android.view.View.VISIBLE
+    phoneSettings.refresh()
   }
 
   private fun clearSession() = synchronized(OfflineJob) {
@@ -221,10 +235,25 @@ class MainActivity : AppCompatActivity() {
   private fun sessionCommand(input: JSONObject): JSONObject = synchronized(OfflineJob) {
     val result = JSONObject()
     when (input.getString("op")) {
+      "deviceHealth", "deviceSettings" -> {
+        val page = android.net.Uri.parse(webView.url).lastPathSegment
+        require(page == "sync_center.html" || (page == "dashboard.html" && input.getString("op") == "deviceHealth"))
+        if (input.getString("op") == "deviceHealth") return@synchronized phoneSettings.health()
+        phoneSettings.guide(input.getString("target"))
+        result.put("ok",true)
+      }
       "save" -> {
         OfflineJob.foregroundUntil = 0
         input.put("root",BuildConfig.API_ROOT)
         val old = input.remove("previous") as? String
+        val paused = vault.getString(OfflineJob.REAUTH,null)?.let { JSONObject(it) }
+        val resume = paused != null && secure && input.optBoolean("persist") &&
+          paused.getString("owner") == input.optString("owner")
+        if (paused != null && !resume) OfflineJob.command(this,JSONObject().put("op","clear"))
+        val draftSession = if (resume) paused!!.getString("draftSession")
+          else input.optString("draftSession").ifBlank { input.getString("session") }
+        input.put("draftSession",draftSession)
+        result.put("draftSession",draftSession)
         if (old != null) {
           for (kind in listOf("attendance","homework","message")) {
             val job = vault.getString("offline:$kind",null)?.let { JSONObject(it) } ?: continue
@@ -236,13 +265,25 @@ class MainActivity : AppCompatActivity() {
           }
         }
         temporary = if (secure && input.getBoolean("persist")) null else input
-        check(vault.edit().putString(sessionKey,if (temporary == null) input.toString() else null).commit())
+        check(vault.edit().remove(OfflineJob.REAUTH).putString(sessionKey,if (temporary == null) input.toString() else null).commit())
+        if (resume) for (kind in listOf("homework","message")) {
+          val job = vault.getString("offline:$kind",null)?.let { JSONObject(it) } ?: continue
+          if (job.optString("status") != "auth") continue
+          job.getJSONObject("body").put("token",input.getString("token"))
+          job.remove("status")
+          runCatching { OfflineJob.command(this,job.put("op","queue")) }
+        }
       }
       "read","renew" -> {
         val saved = temporary ?: vault.getString(sessionKey,null)?.let { JSONObject(it) }
         if (saved != null && saved.optString("root") == BuildConfig.API_ROOT &&
             saved.optString("session") == input.getString("session")) {
           val field = if (input.getString("op") == "read") "token" else "refreshToken"
+          if (field == "token" && temporary == null && !saved.has("draftSession") && input.has("owner")) {
+            saved.put("draftSession",saved.getString("session")).put("owner",input.getString("owner"))
+            check(vault.edit().putString(sessionKey,saved.toString()).commit())
+          }
+          if (saved.has("draftSession")) result.put("draftSession",saved.getString("draftSession"))
           if (saved.has("expiresAt")) result.put("expiresAt",saved.getString("expiresAt"))
           if (field == "refreshToken") {
             if (OfflineJob.renewing) return result.put("busy",true)
@@ -252,6 +293,11 @@ class MainActivity : AppCompatActivity() {
           }
           if (saved.has(field)) result.put(field,saved.getString(field))
         }
+      }
+      "expire" -> {
+        clearBackStack = true
+        temporary = null
+        OfflineJob.command(this,JSONObject().put("op","expire"))
       }
       "end" -> clearSession()
       "offline" -> webView.post { if (biometricUnlocked) showOffline() }
@@ -310,10 +356,28 @@ class MainActivity : AppCompatActivity() {
     }).authenticate(info)
   }
 
-  private fun requestNotificationPermissionIfNeeded() {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
-    if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
-    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+  private fun explainLocation() {
+    val permission = Manifest.permission.ACCESS_COARSE_LOCATION
+    val prefs = getSharedPreferences("phone-guidance",0)
+    val settings = prefs.getBoolean("locationAsked",false) && !shouldShowRequestPermissionRationale(permission)
+    fun decline() {
+      val request = locationRequest ?: return
+      locationRequest = null
+      request.second.invoke(request.first,false,false)
+    }
+    locationDialog = com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+      .setTitle(R.string.location_title).setMessage(R.string.location_why)
+      .setOnCancelListener { decline() }
+      .setNegativeButton(R.string.not_now) { _,_ -> decline() }
+      .setPositiveButton(if (settings) R.string.open_settings else R.string.continue_permission) { _,_ ->
+        if (settings) {
+          decline()
+          phoneSettings.open()
+        } else if (locationRequest?.first?.let { transportOrigin(it) } == true) {
+          prefs.edit().putBoolean("locationAsked",true).apply()
+          locationLauncher.launch(arrayOf(permission,Manifest.permission.ACCESS_FINE_LOCATION))
+        } else decline()
+      }.setOnDismissListener { locationDialog = null }.show()
   }
 
   private fun setupFirebaseToken() {

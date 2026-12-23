@@ -752,7 +752,7 @@
       const prior=await sync.read(outbox);
       if(owner!==sync.identity()) return;
       await sync.write(outbox,{item,failed:!!out.retryable,lastSync:prior?.lastSync},window.GGWork.lifetime);
-      const queued=await window.GGWork.background(null,await sync.read(outbox),'queue');
+      const queued=await window.GGWork.background(null,await sync.read(outbox),'queue',true);
       showPending(item);
       if(queued==='pending') notice.append(' Background sync scheduled.');
       C.setStatus(el.status,'Not confirmed by server.',true);

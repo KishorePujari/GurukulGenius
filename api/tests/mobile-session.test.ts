@@ -12,10 +12,20 @@ for (const platform of ['android','ios']) {
     const storage={getItem:(k:string)=>metadata.get(k),setItem:(k:string,v:string)=>metadata.set(k,v),
       removeItem:(k:string)=>metadata.delete(k)};
     const root='https://gateway.example';
-    let credentials:any,refreshes=0,redirect='',offline=false,changeProfile=false;
+    let credentials:any,refreshes=0,redirect='',offline=false,changeProfile=false,expired=false;
+    let paused:any;
     const commands=(text:string)=>{
       const m=JSON.parse(text);
-      if(m.op==='save') credentials=m;
+      if(m.op==='save') {
+        credentials=m;
+        credentials.draftSession = paused?.owner===m.owner ? paused.draftSession : m.draftSession||m.session;
+        paused=null;
+        return JSON.stringify({draftSession:credentials.draftSession});
+      }
+      if(m.op==='expire') {
+        paused={owner:credentials.owner,draftSession:credentials.draftSession};
+        credentials=null;
+      }
       if(m.op==='end') credentials=null;
       if(m.op==='offline') offline=true;
       if(m.op==='read') return JSON.stringify({token:credentials?.token});
@@ -30,6 +40,7 @@ for (const platform of ['android','ios']) {
         refreshes++;
         assert.equal(init.redirect,'error');
         assert.equal(JSON.parse(init.body).refreshToken,credentials.refreshToken);
+        if(expired) return Response.json({ok:false},{status:401});
         return Response.json({ok:true,token:'renewed-secret',refreshToken:'next-secret',
           expiresAt:new Date(Date.now()+600000).toISOString(),
           activeProfile:changeProfile?{...activeProfile,tenantId:'other'}:activeProfile});
@@ -41,9 +52,13 @@ for (const platform of ['android','ios']) {
       window.GGNative={sessionGateway:()=>root};
       window.prompt=(_:string,text:string)=>commands(text);
     } else window.webkit={messageHandlers:{ggSession:{postMessage:commands}}};
-    const load=()=>runInNewContext(source,{window,location:{origin:root,search:'?apiRoot=https://wrong.example',
+    const network=window.fetch;
+    const load=()=>{
+      window.fetch=network;
+      return runInNewContext(source,{window,location:{origin:root,search:'?apiRoot=https://wrong.example',
       replace:(url:string)=>{redirect=url;}},localStorage:storage,crypto:{randomUUID},
       navigator:{onLine:true},CustomEvent:class {},Headers,URL,URLSearchParams});
+    };
     load();
     const value={token:'first-secret',refreshToken:'refresh-secret',expiresAt:new Date(0).toISOString(),activeProfile};
     await window.GGSession.start(value);
@@ -72,6 +87,17 @@ for (const platform of ['android','ios']) {
     }
     await window.GGSession.offline();
     assert.ok(offline);
+    expired=true;
+    assert.equal(await window.GGSession.renew(),false);
+    assert.equal(credentials,null);
+    assert.equal(metadata.get('gg_draft_reauth'),'1');
+    const again=await window.GGSession.start(value);
+    assert.notEqual(again.session,old.session);
+    assert.equal(again.draftSession,old.draftSession);
+    assert.equal(await window.GGSession.renew(),false);
+    const other=await window.GGSession.start({...value,activeProfile:{...activeProfile,tenantId:'second'}});
+    assert.notEqual(other.draftSession,old.draftSession);
+    expired=false;
     changeProfile=true;
     assert.equal(await window.GGSession.renew(),false);
     assert.match(redirect,/session-expired/);

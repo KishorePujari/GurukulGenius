@@ -42,10 +42,10 @@
     });
   }
 
-  function identity(){
+  function identity(draft=false){
     const auth=JSON.parse(localStorage.getItem('gg_auth')||'null');
     const p=auth?.activeProfile;
-    const session=window.GGSession?auth?.session:auth?.token;
+    const session=window.GGSession?(draft && auth?.draftSession || auth?.session):auth?.token;
     if (!session || auth.isDemo || auth.requiresPasswordChange || !p?.profileId || !p.tenantId) return null;
     const ward=['PARENT','STUDENT'].includes(p.roleCode)
       ? localStorage.getItem('gg_active_ward_'+p.tenantId+'_'+p.profileId)||'' : '';
@@ -54,13 +54,13 @@
 
   // Keep the non-exportable key in the WebView store, never in localStorage
   // or the native JS bridge. The random generation is only a revocation handle.
-  async function mobileKey(scope){
-    let generation=localStorage.getItem(generationName);
+  async function mobileKey(scope,draft){
+    let generation=draft?'private-draft-v1':localStorage.getItem(generationName);
     if (!generation) {
       generation=crypto.randomUUID();
       localStorage.setItem(generationName,generation);
     }
-    const current=()=>identity()===scope && localStorage.getItem(generationName)===generation;
+    const current=()=>identity(draft)===scope && (draft || localStorage.getItem(generationName)===generation);
     const handle='key:'+await digest(scope+'|'+generation);
     let key=await transaction('readonly',store=>store.get(handle));
     if (!key && current()){
@@ -88,29 +88,46 @@
     return {key,tag:raw,current:()=>identity()===scope && sessionStorage.getItem(keyName)===raw};
   }
 
-  async function vault(resource){
+  async function vault(resource,legacy=false){
     if (!window.crypto?.subtle || !window.indexedDB) return null;
-    const scope=identity();
+    const draft=!!(!legacy && mobile && window.GGSession && resource.startsWith('draft:') &&
+      JSON.parse(localStorage.getItem('gg_auth')||'null')?.draftSession);
+    const scope=identity(draft);
     if (!scope) return null;
-    const {key,tag,current}=await (mobile?mobileKey(scope):tabKey(scope));
+    const {key,tag,current}=await (mobile?mobileKey(scope,draft):tabKey(scope));
     const id=await digest(scope+'|'+tag+'|'+resource);
     const params=(iv,expires)=>({name:'AES-GCM',iv,additionalData:encoder.encode(id+'|'+expires)});
-    return {
+    const store={
       async read(previous){
-        const entry=await transaction('readonly',store=>store.get(id));
+        let entry=await transaction('readonly',db=>db.get(id));
+        // Migrate only an unexpired record in the original signed-in session.
+        if (!entry && draft && identity()===scope && localStorage.getItem(generationName)) {
+          const old=await (await vault(resource,true))?.read();
+          if (old && current() && identity()===scope) {
+            await store.save(old,ttl,null,true);
+            entry=await transaction('readonly',db=>db.get(id));
+          }
+        }
         if (!entry || entry.expires<=Date.now() || !current()) return null;
         const bytes=await crypto.subtle.decrypt(params(entry.iv,entry.expires),key,entry.data);
         if (previous) previous.iv=entry.iv;
-        return current()?JSON.parse(new TextDecoder().decode(bytes)):null;
+        if (!current()) return null;
+        const value=JSON.parse(new TextDecoder().decode(bytes));
+        if (resource.startsWith('draft:')) value.expires=entry.expires;
+        return value;
       },
-      async save(value,lifetime=ttl,previous){
+      async save(value,lifetime=ttl,previous,onlyIfMissing=false){
         const iv=crypto.getRandomValues(new Uint8Array(12));
-        const expires=value.syncedAt+lifetime;
+        const expires=resource.startsWith('draft:') && value.expires
+          ? value.expires : value.syncedAt+lifetime;
         const data=await crypto.subtle.encrypt(params(iv,expires),key,encoder.encode(JSON.stringify(value)));
         if (!current()) throw new Error('Session changed');
         await transaction('readwrite',store=>{
           // Do not replace newer work if a retry finishes after another edit.
-          if (previous) {
+          if (onlyIfMissing) {
+            const existing=store.get(id);
+            existing.onsuccess=()=>{if(!existing.result && current()) store.add({expires,iv,data},id);};
+          } else if (previous) {
             const existing=store.get(id);
             existing.onsuccess=()=>{
               const row=existing.result;
@@ -129,6 +146,7 @@
         }
       }
     };
+    return store;
   }
 
   function merge(previous,change){

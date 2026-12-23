@@ -25,11 +25,20 @@ storage, not a hardware keystore. Device storage eviction can erase it.
 After an app restart, reconnect, choose Resume session and reopen the
 relevant screen. The normal gateway bootstrap verifies the session.
 Take Attendance retries its pending register. Open Add Homework or
-Compose Communication to sync and restore private drafts. Pending work expires after eight
-hours; student and calendar snapshots expire after 30 minutes. Expiry
+Compose Communication to sync and restore private drafts. Newly saved pending mobile
+homework and communication drafts expire seven days after the original save.
+Retries do not extend that deadline. Browser work, attendance, draft removals
+and synced local copies retain the eight-hour limit. Student and calendar
+snapshots expire after 30 minutes. Expiry
 is checked on read and stale records are pruned during writes.
-Logout, profile changes, access revocation and a new login invalidate
-local work. Never log out before syncing pending work.
+Explicit logout, profile changes and access revocation invalidate local work.
+Session expiry pauses pending private drafts. Only a matching sign-in on
+the same secured device, gateway, school, campus, role and profile can
+resume the draft handle. Normal session and attendance keys do not resume.
+Within 24 hours of expiry Sync Center shows a warning and the native
+app requests a local reminder. Delivery depends on device settings.
+No draft text or personal identifiers are included. Sync or discard
+cancels the reminder. Never log out before syncing pending work.
 
 Installed shells mirror current-school queued requests into encrypted
 native storage (Android EncryptedSharedPreferences or iOS device-only
@@ -47,12 +56,22 @@ Android watches the default network while the app process is alive, including
 when the activity is minimized. Each newly validated network triggers a best-effort
 upload of pending slots. Repeated validation events are ignored. Native attempts
 serialize per slot and re-read the encrypted payload before submitting it.
-Android JobScheduler requires a network and persists across reboots. It remains
-the fallback for unavailable gateways, process eviction and transient failures.
-On transient failure Android schedules a delayed successor under an alternate
-job ID before finishing the running job. If registration fails it requests
-system backoff instead. Boot and in-place updates recheck pending encrypted
-slots without launching the UI, replacing revisions or extending expiry.
+Android requests expedited, connected WorkManager work per slot. Only a slot
+number is passed to WorkManager. Quota exhaustion permits ordinary scheduling;
+transient failures request exponential backoff. Boot and in-place updates
+recheck the encrypted slots. Legacy JobScheduler jobs are retired after
+WorkManager confirms enqueue, and remain a fallback on enqueue failure.
+An explicit visible save may start a dataSync foreground service with a
+generic notification. It stops once uploads settle, after sustained loss
+of connectivity, on user dismissal via the notification action, or after
+five minutes from the most recent visible save. Stopping the service does
+not remove work. WorkManager retains the connected retry with backoff.
+On Android 10+ a network unblocking callback can resume pending uploads
+even if Wi-Fi never changes. App unlock retries pending slots on all supported
+versions. Doze, quota and manufacturer limits can delay background work;
+no exemption, permanent service or exact alarm is required.
+Neither recovery nor background retries start this service directly.
+No scheduling path replaces the original revision or extends its expiry.
 While Android can run the app, an unconfirmed attempt also arms one retry per
 slot after 10, 20, 40, 80, 160 and then 300 seconds, capped at five minutes.
 This covers a gateway returning without another connectivity change. No

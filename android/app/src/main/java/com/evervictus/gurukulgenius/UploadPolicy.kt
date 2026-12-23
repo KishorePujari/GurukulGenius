@@ -1,6 +1,12 @@
 package com.evervictus.gurukulgenius
 
 internal object UploadPolicy {
+  const val HOUR = 3600000L
+  const val DRAFT_TTL = 7 * 24 * HOUR
+  const val WARNING = 24 * HOUR
+  fun retention(kind: String, action: String?) =
+    if (kind in listOf("homework","message") && action == "save") DRAFT_TTL else 8 * HOUR
+
   fun sessionFailure(code: Int, error: String?) =
     code == 401 || (code == 403 && error == "Profile unavailable")
 

@@ -1615,7 +1615,7 @@
   }
 
   function goToLogin(reason) {
-    clearLocalSnapshots();
+    if (!window.GGSession || !localStorage.getItem('gg_draft_reauth')) clearLocalSnapshots();
     const r = encodeURIComponent(reason || 'unauthorized');
     window.location.href = `./index.html?reason=${r}`;
   }
@@ -2084,15 +2084,16 @@
       if (networkUnavailable && window.GGSession && state.activeNavKey==='dashboard') {
         await window.GGSession.offline();
       }
-      if (!networkUnavailable) clearLocalSnapshots();
+      if (window.GGSession && localStorage.getItem('gg_draft_reauth')) return goToLogin('session-expired');
       closeInbox();
       if (String(out.error || '').toLowerCase().includes('expired')) {
-        if (window.GGSession) await window.GGSession.end();
+        if (window.GGSession) await window.GGSession.expire();
         localStorage.removeItem('gg_auth');
         goToLogin('session-expired');
         return;
       }
       state.permissionsLoaded = false;
+      if (!networkUnavailable) clearLocalSnapshots();
       renderContext(null, []);
       const status = document.getElementById('pageAccessStatus');
       if (status) {
@@ -2165,7 +2166,7 @@
       if (allowed) refreshTopTabs(state.activeNavKey);
     }
     await hydrateWards(out.activeProfile || null);
-    if (!state.isDemo && state.permissionsLoaded && window.GGNative?.supportsOfflineJobs?.() &&
+    if (!state.isDemo && state.permissionsLoaded && window.GG_CONFIG?.nativeApp &&
         location.pathname.endsWith('/dashboard.html')) {
       void resumeWebWork(true).catch(()=>setMessage('Check pending drafts in Sync Center.',true));
     } else if (!state.isDemo && !window.GG_CONFIG?.nativeApp && state.permissionsLoaded) {
@@ -2173,12 +2174,28 @@
     }
     syncDemoSessionBanner();
     await registerNativePushToken(out.activeProfile);
+    if (window.GGSession && window.GGDevice && !state.isDemo && state.permissionsLoaded &&
+        /\/(dashboard|sync_center)\.html$/.test(location.pathname)) {
+      void startDiagnostics().catch(()=>{});
+    }
     await consumeNotificationTap();
     void refreshNotificationInboxSummary();
     connectInbox();
   }
 
   let helpers;
+  let diagnostics;
+  async function startDiagnostics(){
+    if (!diagnostics) diagnostics=new Promise((resolve,reject)=>{
+      const script=document.createElement('script');
+      script.src='./device-intelligence.js';
+      script.onload=resolve;
+      script.onerror=reject;
+      document.head.append(script);
+    });
+    await diagnostics;
+    window.GGDiagnostics.start();
+  }
   async function resumeWebWork(mobile=false){
     if (!mobile && (!sessionStorage.getItem('gg_pending_web') || !sessionStorage.getItem('gg_snapshot_key'))) return;
     if (!helpers) helpers=(async()=>{
@@ -2373,8 +2390,9 @@
         }
       });
       if (out?.ok) localStorage.setItem('gg_push_registration_key', dedupeKey);
+      else window.GGDevice?.flag?.('push_registration_failed');
     } catch (_err) {
-      // best-effort registration; ignore failures silently here
+      window.GGDevice?.flag?.('push_registration_failed');
     } finally {
       pushRegistrationState.inFlight = false;
     }

@@ -1,5 +1,19 @@
 # Native Bridge Contract
 
+## Mobile Sync Center
+
+The unlocked, trusted sync_center.html page uses the existing session bridge.
+deviceHealth returns platform, alerts, background, lowPower and Android
+dataSaver/autostartGuide flags. deviceSettings accepts only alerts or
+background, plus data or autostart on Android. No URL, identifier, token
+or draft content is needed. Results stay local. The connection check uses
+the configured gateway GET /v1/health without credentials, not a sync write.
+
+Phase 46 also permits read-only deviceHealth on the unlocked dashboard.
+It includes maker group, OS major/API level, numeric build, camera and
+biometric availability. No permission prompts or settings actions are
+allowed from the dashboard. Opt-in reporting uses the regional session API.
+
 This document defines the contract between the Gurukul Genius web runtime and the native client shells.
 
 Supported shells:

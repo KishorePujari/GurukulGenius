@@ -8,10 +8,55 @@ import java.net.InetAddress
 import java.net.ServerSocket
 import java.util.UUID
 import android.os.Build
-import android.app.job.JobScheduler
+import androidx.work.WorkManager
+import android.app.ActivityManager
 
 class OfflineRecoveryTest {
-  @Test fun recoversAfterOutageWithoutAnotherNetworkEvent() {
+  @Test fun draftSurvivesSessionExpiryAndWarnsWithoutNetwork() {
+    assertTrue(Build.FINGERPRINT.contains("generic") || Build.MODEL.contains("sdk"))
+    assertEquals("http://localhost:18371",BuildConfig.API_ROOT)
+    val app = InstrumentationRegistry.getInstrumentation().targetContext
+    val prefs = DeviceStore.prefs(app)
+    val manager = app.getSystemService(android.app.NotificationManager::class.java)
+    val slot = "offline:homework"
+    assertFalse(prefs.contains(slot) || prefs.contains(OfflineJob.SESSION))
+    val id = UUID.randomUUID().toString()
+    val deadline = System.currentTimeMillis()+604800000L
+    val body = JSONObject().put("action","save").put("kind","homework").put("revision",id)
+      .put("token","expired-test-token").put("profileId","fixture")
+    val job = JSONObject().put("kind","homework").put("body",body).put("id",id)
+      .put("op","queue").put("root",BuildConfig.API_ROOT).put("expires",deadline)
+    try {
+      prefs.edit().putString(OfflineJob.SESSION,JSONObject().put("owner","fixture")
+        .put("draftSession","local-id").toString()).commit()
+      assertEquals("pending",OfflineJob.command(app,job))
+      OfflineJob.command(app,JSONObject().put("op","expire"))
+      val paused=JSONObject(prefs.getString(slot,null)!!)
+      assertEquals("auth",paused.getString("status"))
+      assertFalse(paused.getJSONObject("body").has("token"))
+      assertFalse(prefs.contains(OfflineJob.SESSION))
+      assertEquals(deadline,paused.getLong("expires"))
+      assertEquals("local-id",JSONObject(prefs.getString(OfflineJob.REAUTH,null)!!).getString("draftSession"))
+      paused.put("expires",System.currentTimeMillis()+60000)
+      prefs.edit().putString(slot,paused.toString()).commit()
+      DraftReminder.schedule(app,"homework",paused)
+      for (i in 1..50) {
+        if (manager.activeNotifications.any { it.id == 8620 }) break
+        Thread.sleep(200)
+      }
+      assertTrue(manager.activeNotifications.any { it.id == 8620 })
+      OfflineJob.command(app,job.put("op","cancel"))
+      Thread.sleep(500)
+      assertFalse(manager.activeNotifications.any { it.id == 8620 })
+    } finally { OfflineJob.command(app,JSONObject().put("op","clear")) }
+  }
+  @Test fun recoversAfterOutageWithoutAnotherNetworkEvent() = outage(false)
+  @Test fun restoresMissingJobAfterUpdate() = outage(true)
+
+  @Test fun longOutage() = outage(false,120000L)
+  @Test fun automaticRetryAfterServiceStops() = outage(false,12500L,true)
+
+  private fun outage(recover: Boolean, duration: Long = 12500L, stop: Boolean = false) {
     // Do not touch real app slots or send a test token outside the emulator.
     assertTrue(Build.FINGERPRINT.contains("generic") || Build.MODEL.contains("sdk"))
     assertEquals("http://localhost:18371",BuildConfig.API_ROOT)
@@ -20,21 +65,33 @@ class OfflineRecoveryTest {
     val body = JSONObject().put("revision",id).put("kind","homework").put("action","save")
       .put("token","test-only").put("profileId","fixture").put("fields",JSONObject().put("title","Test"))
     val job = JSONObject().put("op","queue").put("kind","homework").put("id",id)
-      .put("expires",System.currentTimeMillis()+120000).put("root",BuildConfig.API_ROOT).put("body",body)
+      .put("expires",System.currentTimeMillis()+duration+180000).put("root",BuildConfig.API_ROOT).put("body",body)
     fun command(op:String) = OfflineJob.command(app,job.put("op",op))
     assertFalse(DeviceStore.prefs(app).contains("offline:homework"))
+    val work = WorkManager.getInstance(app)
+    fun serviceRunning() = app.getSystemService(ActivityManager::class.java)
+      .getRunningServices(50).any { it.service.className == SaveSyncService::class.java.name && it.foreground }
     try {
       assertEquals("pending",command("queue"))
-      Thread.sleep(12500)
+      SaveSyncService.start(app)
+      Thread.sleep(duration)
       assertEquals("pending",command("status"))
-      val scheduler=app.getSystemService(JobScheduler::class.java)
-      assertTrue(listOf(7081,7091).any { scheduler.getPendingJob(it)?.isPersisted == true })
-      scheduler.cancel(7081)
-      scheduler.cancel(7091)
-      OfflineJob.recover(app)
-      assertTrue(listOf(7081,7091).any { scheduler.getPendingJob(it)?.isPersisted == true })
-      ServerSocket(18371,4,InetAddress.getByName("127.0.0.1")).use { server ->
-        server.soTimeout=50000
+      assertTrue(serviceRunning())
+      if (stop) {
+        app.stopService(android.content.Intent(app,SaveSyncService::class.java))
+        Thread.sleep(500)
+        assertFalse(serviceRunning())
+      }
+      val name="offline-1"
+      assertTrue(work.getWorkInfosForUniqueWork(name).get().any { !it.state.isFinished })
+      if (recover) {
+        work.cancelUniqueWork(name).result.get()
+        OfflineJob.recover(app)
+      }
+      ServerSocket().use { server ->
+        server.reuseAddress=true
+        server.bind(java.net.InetSocketAddress(InetAddress.getByName("127.0.0.1"),18371),4)
+        server.soTimeout=100000
         server.accept().use { socket ->
           socket.soTimeout=5000
           val reader=socket.getInputStream().bufferedReader()
@@ -55,6 +112,7 @@ class OfflineRecoveryTest {
         assertEquals("ok",command("status"))
         server.soTimeout=2000
         try { server.accept().close();fail("Duplicate upload") } catch (_:java.net.SocketTimeoutException) {}
+        assertFalse(serviceRunning())
       }
     } finally { command("cancel") }
   }

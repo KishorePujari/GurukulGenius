@@ -15,6 +15,24 @@
   const escape=value=>String(value).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
   const time=date=>new Date(date).toLocaleString();
   const age=seconds=>seconds<60?seconds+'s':Math.floor(seconds/60)+'m';
+  function devices(data){
+    const labels={
+      alerts_off:'Notifications off',alerts_limited:'Alerts quiet or muted',background_limited:'Background activity restricted',
+      data_saver:'Data Saver enabled',sync_failed:'Sync failed',sync_delayed:'Work pending over an hour',
+      expiry_risk:'Draft expires within 24 hours',storage_unavailable:'Offline storage unavailable',
+      no_camera:'Camera unavailable',no_biometrics:'Biometrics unavailable',no_location:'Location API missing',
+      no_background_sync:'Background sync unavailable',no_media_capture:'Media capture API missing',
+      runtime_error:'App screen error',push_registration_failed:'Push registration failed'
+    };
+    const title='<h3>Device intelligence</h3>';
+    if(!data)return title+'<p>Device monitoring unavailable.</p>';
+    return title+'<p>Last 24 hours &middot; '+escape(data.reporting)+' reporting profiles &middot; '+
+      escape(data.affected)+' with issues or limitations. Latest report per profile, not a device count.</p>'+
+      (data.groups.map(g=>`<div class="event warn"><b>${escape(labels[g.issue]||g.issue)} &middot; ${escape(g.affected)} profiles</b>
+        <span>${g.platform==='ios'?'iOS':'Android API'} ${escape(g.os)} / ${escape(g.maker)} / Build ${escape(g.build)}
+        &middot; ${escape(g.region)} &middot; ${escape(g.schools)} schools</span></div>`).join('')||
+      (data.reporting?'No issues reported.':'Waiting for opted-in mobile profiles.'));
+  }
   function render(data){
     const open=data.incidents.filter(e=>!e.resolved);
     const expanded=new Set([...panel.querySelectorAll('details[open]')].map(el=>el.id));
@@ -51,6 +69,7 @@
     const closed=data.incidents.filter(e=>e.resolved);
     panel.innerHTML=`<article class="dash-card"><h3>Open incidents (${open.length})</h3>
       ${open.map(event).join('')||'No open incidents recorded.'}</article>
+      <article class="dash-card">${devices(data.devices)}</article>
       ${regionCards||'<article class="dash-card">No telemetry yet. Check the API and monitor worker.</article>'}
       <article class="dash-card"><h3>Recently resolved</h3>${closed.map(event).join('')||'No recent resolutions.'}</article>`;
   }

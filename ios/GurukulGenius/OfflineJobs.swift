@@ -1,6 +1,7 @@
 import BackgroundTasks
 import Security
 import WebKit
+import UserNotifications
 
 private final class NoRedirect: NSObject, URLSessionTaskDelegate {
     func urlSession(_ session: URLSession, task: URLSessionTask,
@@ -20,6 +21,9 @@ final class OfflineJobs: NSObject, WKScriptMessageHandlerWithReply {
     private var active: [String: URLSessionDataTask] = [:]
     private var running: BGTask?
     private var runID = UUID()
+    private var refreshed = false
+    private(set) var renewing = false
+    var foregroundUntil = Date.distantPast
     private let session = URLSession(configuration: .ephemeral, delegate: NoRedirect(), delegateQueue: nil)
     typealias Record = [String: Any]
     private enum Failure: Error { case storage, invalid }
@@ -53,10 +57,12 @@ final class OfflineJobs: NSObject, WKScriptMessageHandlerWithReply {
     func save(_ kind: String, _ value: Record?) throws {
         var q = query(kind)
         guard let value else {
+            cancelReminder(kind)
             let status = SecItemDelete(q as CFDictionary)
             guard status == errSecSuccess || status == errSecItemNotFound else { throw Failure.storage }
             return
         }
+        if value["status"] as? String == "ok" { cancelReminder(kind) }
         let data = try JSONSerialization.data(withJSONObject: value)
         let attrs = [kSecValueData as String: data]
         let status = SecItemUpdate(q as CFDictionary, attrs as CFDictionary)
@@ -68,9 +74,48 @@ final class OfflineJobs: NSObject, WKScriptMessageHandlerWithReply {
         guard SecItemAdd(q as CFDictionary, nil) == errSecSuccess else { throw Failure.storage }
     }
 
+    private func cancelReminder(_ kind: String) {
+        let center = UNUserNotificationCenter.current()
+        center.removePendingNotificationRequests(withIdentifiers:["draft."+kind])
+        center.removeDeliveredNotifications(withIdentifiers:["draft."+kind])
+    }
+
+    private func remind(_ kind: String, _ expires: Double) {
+        cancelReminder(kind)
+        let content = UNMutableNotificationContent()
+        content.title = "A saved draft expires within 24 hours"
+        content.body = "Open Sync Center to review or sync your work."
+        let trigger = UNTimeIntervalNotificationTrigger(timeInterval:max(1,(expires-now)/1000-86400),repeats:false)
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier:"draft."+kind,content:content,trigger:trigger))
+    }
+
+    func expire() throws {
+        if let session = try read("session"), let owner = session["owner"] as? String,
+           let handle = session["draftSession"] as? String {
+            try save("reauth",["owner":owner,"draftSession":handle])
+        }
+        try save("session",nil)
+        try save("calendar",nil)
+        runID = UUID()
+        active.values.forEach { $0.cancel() }
+        if running != nil { complete(false) }
+        for kind in kinds {
+            guard kind != "attendance", var job = try read(kind),
+                  var body = job["body"] as? Record, body["action"] as? String == "save" else {
+                try save(kind,nil)
+                continue
+            }
+            body.removeValue(forKey:"token")
+            job["body"] = body
+            job["status"] = "auth"
+            try save(kind,job)
+        }
+        BGTaskScheduler.shared.cancel(taskRequestWithIdentifier:identifier)
+    }
+
     private func schedule(delay: TimeInterval = 0) throws {
         guard registered else { throw Failure.invalid }
-        guard try kinds.contains(where: { try read($0)?["body"] != nil }) else {
+        guard try kinds.contains(where: { try (read($0)?["body"] as? Record)?["token"] != nil }) else {
             BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: identifier)
             return
         }
@@ -97,6 +142,7 @@ final class OfflineJobs: NSObject, WKScriptMessageHandlerWithReply {
     func command(_ input: Record, _ root: URL) throws -> String {
         let op = input["op"] as? String
         if op == "clear" {
+            try save("reauth",nil)
             try save("calendar",nil)
             BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: identifier)
             for kind in kinds {
@@ -110,6 +156,13 @@ final class OfflineJobs: NSObject, WKScriptMessageHandlerWithReply {
         let previous = try read(kind)
         let matches = previous?["id"] as? String == id
         if op == "status" { return matches ? (previous?["status"] as? String ?? "pending") : "missing" }
+        if op == "review", kind != "attendance" {
+            if matches, previous?["status"] == nil, let expiry = previous?["expires"] as? Double {
+                active[kind]?.cancel()
+                try save(kind,["id":id,"status":"blocked","expires":expiry])
+            }
+            return "ok"
+        }
         if op == "cancel" {
             if matches {
                 active[kind]?.cancel()
@@ -118,9 +171,10 @@ final class OfflineJobs: NSObject, WKScriptMessageHandlerWithReply {
             }
             return "ok"
         }
-        guard op == "queue", input["root"] as? String == root.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/")),
+        if op == "restore", previous != nil { return "occupied" }
+        guard op == "queue" || op == "restore", input["root"] as? String == root.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/")),
               let body = input["body"] as? Record, body["token"] is String, body["profileId"] is String,
-              let expires = input["expires"] as? Double, expires > now, expires <= now + 28_800_000 else {
+              let expires = input["expires"] as? Double, expires > now else {
             throw Failure.invalid
         }
         if kind == "attendance" {
@@ -130,9 +184,16 @@ final class OfflineJobs: NSObject, WKScriptMessageHandlerWithReply {
                 throw Failure.invalid
             }
         }
-        if matches, let status = previous?["status"] as? String { return status }
+        let draft = kind != "attendance" && body["action"] as? String == "save"
+        guard expires <= now + (draft ? 604_800_000 : 28_800_000) else { throw Failure.invalid }
+        if matches, let status = previous?["status"] as? String, status != "auth" { return status }
+        var item = input
+        let deadline = matches ? min(expires,previous?["expires"] as? Double ?? expires) : expires
+        guard deadline > now else { throw Failure.invalid }
+        item["expires"] = deadline
         active[kind]?.cancel()
-        try save(kind, input)
+        try save(kind, item)
+        if draft { remind(kind,deadline) } else { cancelReminder(kind) }
         try schedule()
         return "pending"
     }
@@ -140,6 +201,7 @@ final class OfflineJobs: NSObject, WKScriptMessageHandlerWithReply {
     private var now: Double { Date().timeIntervalSince1970 * 1000 }
 
     private func run(_ task: BGTask) {
+        refreshed = false
         runID = UUID()
         running = task
         task.expirationHandler = {
@@ -158,7 +220,7 @@ final class OfflineJobs: NSObject, WKScriptMessageHandlerWithReply {
         guard let root = gateway, running != nil else { return }
         do {
             for kind in kinds where active[kind] == nil {
-                guard let record = try read(kind), let body = record["body"] as? Record,
+                guard let record = try read(kind), let body = record["body"] as? Record, body["token"] is String,
                       let id = record["id"] as? String else { continue }
                 guard let expires = record["expires"] as? Double, expires > now,
                       record["root"] as? String == root.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/")) else {
@@ -179,9 +241,22 @@ final class OfflineJobs: NSObject, WKScriptMessageHandlerWithReply {
                     let transient = error != nil || code == 0 || code >= 500 || code == 408 || code == 429 || code == 401
                     Task { @MainActor in
                         guard let self, self.running != nil, self.runID == attempt else { return }
-                        if !transient, let current = try? self.read(kind), current["id"] as? String == id {
+                        guard let current = try? self.read(kind), current["id"] as? String == id,
+                              let currentBody = current["body"] as? Record,
+                              currentBody["token"] as? String == body["token"] as? String else {
+                            self.next()
+                            return
+                        }
+                        if code == 401 || (code == 403 && result?["error"] as? String == "Profile unavailable") {
+                            if !self.refreshed {
+                                self.refreshed = true
+                                if (try? await self.refresh(body,root,attempt)) == true, self.runID == attempt {
+                                    self.active[kind] = nil
+                                }
+                            }
+                        } else if !transient && (ok || result?["ok"] as? Bool == false) {
                             let status = code == 409 ? "conflict" : ((200...299).contains(code) && ok ? "ok" : "blocked")
-                            try? self.save(kind, ["id":id,"status":status])
+                            try? self.save(kind, ["id":id,"status":status,"expires":expires])
                         }
                         self.next()
                     }
@@ -192,6 +267,46 @@ final class OfflineJobs: NSObject, WKScriptMessageHandlerWithReply {
             }
             complete(true)
         } catch { complete(false) }
+    }
+
+    // Refresh credentials never leave the passcode-protected session item except
+    // for this direct request to the configured gateway. Locked devices retry later.
+    private func refresh(_ body: Record, _ root: URL, _ attempt: UUID) async throws -> Bool {
+        guard !renewing, foregroundUntil < Date(), var saved = try read("session"),
+              saved["root"] as? String == root.absoluteString, saved["persist"] as? Bool == true,
+              let old = saved["token"] as? String, old == body["token"] as? String,
+              let credential = saved["refreshToken"] as? String, !credential.isEmpty else { return false }
+        renewing = true
+        defer { renewing = false }
+        var request = URLRequest(url:root.appendingPathComponent("v1/auth/refresh"))
+        request.httpMethod = "POST"
+        request.timeoutInterval = 15
+        request.setValue("application/json",forHTTPHeaderField:"Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject:["refreshToken":credential])
+        let (data,response) = try await session.data(for:request)
+        guard runID == attempt, running != nil, (response as? HTTPURLResponse)?.statusCode == 200,
+              let out = try JSONSerialization.jsonObject(with:data) as? Record,
+              out["ok"] as? Bool == true, out["requiresPasswordChange"] as? Bool == false,
+              let profile = out["activeProfile"] as? Record,
+              let tenant = profile["tenantId"] as? String, tenant == body["institutionId"] as? String,
+              let user = profile["profileId"] as? String, user == body["profileId"] as? String,
+              let token = out["token"] as? String, !token.isEmpty,
+              let next = out["refreshToken"] as? String, !next.isEmpty,
+              let expiry = out["expiresAt"] as? String,
+              try read("session")?["refreshToken"] as? String == credential else { return false }
+        saved["token"] = token
+        saved["refreshToken"] = next
+        saved["expiresAt"] = expiry
+        try save("session",saved)
+        for kind in kinds {
+            guard var job = try read(kind), var payload = job["body"] as? Record,
+                  payload["token"] as? String == old, payload["profileId"] as? String == user,
+                  payload["institutionId"] as? String == tenant else { continue }
+            payload["token"] = token
+            job["body"] = payload
+            try save(kind,job)
+        }
+        return true
     }
 
     private func complete(_ success: Bool) {

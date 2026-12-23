@@ -156,7 +156,6 @@ function setAuthMode(mode) {
 }
 
 async function persistAuth(payload) {
-  if (window.GGSync?.mobile) await window.GGSync.clear();
   const auth = {
     token: payload.token,
     expiresAt: payload.expiresAt,
@@ -188,7 +187,7 @@ function applyLoginNoticeFromQuery() {
     const reason = String(params.get('reason') || '').trim();
     if (!reason) return;
     const noticeMap = {
-      'session-expired': 'Your session expired. Please login again.',
+      'session-expired': 'Your session expired. Sign in with the same account to resume pending drafts.',
       unauthorized: 'Please login to continue.',
       'logged-out': 'You have been logged out.'
     };

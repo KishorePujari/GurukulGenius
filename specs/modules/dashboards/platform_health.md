@@ -1,5 +1,23 @@
 # Platform Health (Phase 40)
 
+## Phase 46: Device intelligence
+
+Apply 151_device_intelligence.sql to the monitoring database before deploying
+the API and monitor worker. In mobile Sync Center enable automatic diagnostics
+per profile on this installation. On dashboard, resume and sync checks, a
+regional POST /v1/sync-telemetry/device uses the active bearer profile,
+institutionId and profileId. Send only platform, OS major (Android API level),
+manufacturer group, build and fixed issue codes. No hardware ID, messages,
+tokens in the payload, coordinates, stack traces or student data. Disable
+to stop future submissions. Latest snapshot replaces prior reports across
+devices for the same profile. Worker cleanup removes snapshots after 7 days.
+
+GET /v1/monitoring includes company-only aggregate device cohorts from the
+past 24 hours. Counts represent reporting profiles, not unique installations.
+Three profiles reporting the same serious issue in one regional cohort trigger
+the existing alert queue. Treat these self-reports as signals, not proof of
+delivery failure, and never use them for authorization or automated sanctions.
+
 Platform Settings > Platform Health is a read-only, company-wide operations view. It requires company scope and capability.software.manage on GET /v1/monitoring (central bearer session, no-store). This is not an institution report. No student records, exception messages, URLs or request bodies belong in telemetry. GET /v1/health and /v1/ready remain minimal public process and database probes.
 
 ## Run and configure
