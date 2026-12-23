@@ -1,5 +1,7 @@
 import {setup} from '../src/services/year-setup.js';
 import {meetings} from '../src/services/parent-meetings.js';
+import {claim as claimMeeting} from '../src/repositories/meeting-jobs.js';
+import {deliverMeeting,timeline} from '../src/services/meeting-reminders.js';
 import {claim as claimSupport} from '../src/repositories/support-jobs.js';
 import {deliverSupport,notifySupport,deliverHome,deliverTeacher} from '../src/services/support-reminders.js';
 import {evidence as supportEvidence} from '../src/repositories/early-support.js';
@@ -48,6 +50,8 @@ try{
   await c.query(monitoringSql);await c.query(monitoringSql);
   const ptmSql=await readFile('sql/migrations/172_intervention_meetings.sql','utf8');
   await c.query(ptmSql);await c.query(ptmSql);
+  const clockSql=await readFile('sql/migrations/173_meeting_automation.sql','utf8');
+  await c.query(clockSql);await c.query(clockSql);
   const actor=(await c.query('SELECT account_id AS "accountId",id AS "profileId" FROM auth_profiles LIMIT 1')).rows[0];
   const requestId=randomUUID();
   const school=schoolSchema.parse({requestId,name:requestId,shortName:'Test',address:'Test',city:'Test',
@@ -407,7 +411,8 @@ try{
   assert.equal((await metrics()).late,1);
   assert.equal((await metrics()).pending,false);
   await c.query('UPDATE planning_interventions SET due=$3 WHERE institution_id=$1 AND id=$2',[scope.institutionId,watch,yesterday]);
-  const host={...advisor,permissions:['planning.view','lms.view','lms.ptm.manage']};
+  const teacherAccount=(await c.query('SELECT account_id FROM auth_profiles WHERE institution_id=$1 AND id=$2',[scope.institutionId,recipients[0]])).rows[0].account_id;
+  const host={...advisor,accountId:teacherAccount,permissions:['planning.view','lms.view','lms.ptm.manage']};
   const guest={...parent,permissions:['planning.view','lms.view','lms.ptm.book']};
   const meet=(op:string,body:object,child?:string,enabled=true):Promise<any>=>meetings(c,{...jobScope,section:from.id,subject},
     child?guest:host,op,body,child,[staff],{start:yesterday,end:plusDays(today,3)},enabled);
@@ -435,8 +440,51 @@ try{
   await meet('updateGoal',{...update,revision:3});
   assert.ok((await meet('meetings',{},student)).meetings[0].agreed);
   assert.ok(!(await meet('meetings',{})).requests.some((r:any)=>r.id===watch));
-  await meet('scheduleMeeting',{...offer,plan:undefined});
+  const regular=(await meet('scheduleMeeting',{...offer,plan:undefined})).id;
   assert.equal((await meet('meetings',{},other)).meetings.length,1);
+  const access=async (_:unknown,ctx:{accountId:string})=>{
+    const person=ctx.accountId===accountId?guest:host;
+    return {ok:true as const,access:{...person,tenantId:scope.institutionId,permissions:[...person.permissions,'notifications.view']}};
+  };
+  await c.query('UPDATE auth_accounts SET force_password_change=false WHERE id=$1',[accountId]);
+  await meet('bookMeeting',{id:regular,revision:0},student);
+  const runClock=async()=>{
+    const j=await claimMeeting(c,jobScope);
+    assert.ok(j);
+    await deliverMeeting(c,j,access);
+    return j;
+  };
+  const finished=await runClock();
+  assert.equal(finished.id,regular);
+  const completedJob=await runClock();
+  assert.deepEqual(timeline(completedJob).events,[]);
+  const overdue={...completedJob,now:new Date(+completedJob.now+2*86400000),summary:{goals:[{due:today}],history:[[]]}};
+  assert.deepEqual(timeline(overdue).events,['late:0']);
+  assert.deepEqual(timeline({...finished,now:new Date(+finished.starts-3600000),milestones:['hour']}).events,[]);
+  assert.deepEqual(timeline({...overdue,now:new Date(today+'T08:00:00+05:30')}).events,['due:0']);
+  assert.deepEqual(timeline({...overdue,milestones:['late:0']}).events,[]);
+  assert.equal(await claimMeeting(c,jobScope),undefined);
+  const alertsCount=async()=>Number((await c.query("SELECT count(*) FROM notification_delivery_queue WHERE institution_id=$1 AND channel='IN_APP' AND payload_json->>'notificationCode'='PTM_REMINDER'",[scope.institutionId])).rows[0].count);
+  assert.equal(await alertsCount(),2);
+  const miss={id:regular,revision:1};
+  await assert.rejects(meet('missMeeting',miss));
+  await c.query("UPDATE lms_parent_meetings SET starts=now()-interval '60 minutes',ends=now()-interval '40 minutes' WHERE institution_id=$1 AND id=$2",[scope.institutionId,regular]);
+  await runClock();
+  assert.equal(await alertsCount(),3);
+  await assert.rejects(meet('missMeeting',miss,student));
+  await meet('missMeeting',miss);
+  await runClock();
+  const repl=(await meet('scheduleMeeting',{...offer,plan:undefined,starts:new Date(Date.now()+10800000).toISOString()})).id;
+  await c.query('UPDATE lms_parent_meetings SET check_at=now() WHERE institution_id=$1 AND id=$2',[scope.institutionId,regular]);
+  await runClock();
+  assert.equal((await meet('meetings',{},other)).meetings.length,0);
+  const nextSlot=(await meet('meetings',{},student)).meetings.find((r:any)=>r.id===repl);
+  assert.ok(nextSlot.replacement);
+  await assert.rejects(meet('bookMeeting',{id:repl,revision:nextSlot.revision},other));
+  await meet('bookMeeting',{id:repl,revision:nextSlot.revision},student);
+  assert.equal((await runClock()).id,repl);
+  assert.equal(await claimMeeting(c,jobScope),undefined);
+  console.log('Reminders, missed confirmation, retry, restricted replacement and deadline milestones passed.');
   console.log('Private intervention invitations, booking, agreement and ordinary calendar passed.');
   console.log('Engagement, teacher follow-up, muted alerts, parent isolation and late practice passed.');
   }

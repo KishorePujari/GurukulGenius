@@ -151,6 +151,18 @@ links, archived entries and narrow-screen workflows.
 
 ## Phase 24: Parent-teacher engagement
 
+### Phase 67: reminders and missed meetings
+Migration 173 adds a due-work index, milestone state, missed timestamp and
+replacement links. Notify participants 24 hours and one hour before booking,
+and prompt the host 30 minutes after an undocumented end. Only the assigned
+host may POST /v1/lms/missMeeting with id and revision after the end.
+Retain the original and automatically offer a compatible future public slot
+from that host exclusively to the original family. Retry if unavailable or
+expired. Booking still requires parent confirmation. Surface status in
+Learning > Parent meetings. Remind both on commitment due dates at 08:00
+India time, escalate unfinished commitments to the teacher the next morning.
+Verify privacy, duplicate work, cancellation, late notes and completed goals.
+
 ### Phase 66: intervention appointments
 Migration 172 links private slots to the exact intervention and learner.
 With planning.view and Academic Planning enabled in addition to existing PTM

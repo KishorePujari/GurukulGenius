@@ -3,6 +3,7 @@ import { deliverInvitations } from '../src/services/invitation-delivery.js';
 import {processReports} from '../src/services/executive-reporting.js';
 import {processGovernance} from '../src/services/governance-reminders.js';
 import {processSupport} from '../src/services/support-reminders.js';
+import {processMeetings} from '../src/services/meeting-reminders.js';
 import {listen} from '../src/repositories/notification-events.js';
 import { processNotificationQueue } from '../src/services/notification-center-service.js';
 import { processCommunicationDeliveryQueue } from '../src/services/notifications-service.js';
@@ -19,6 +20,7 @@ async function support(){
     while(!stopped&&await tracked('support',()=>processSupport(20))===20)wake();
     while(!stopped&&await tracked('support',()=>processSupport(20,true))===20)wake();
     while(!stopped&&await tracked('support',()=>processSupport(20,'teacher'))===20)wake();
+    while(!stopped&&await tracked('support',()=>processMeetings(20))===20)wake();
   }catch(e){
     console.error('support_worker_unavailable',{code:(e as {code?:string}).code});
   }finally{checkingSupport=false;}

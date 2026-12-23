@@ -10,7 +10,7 @@ import * as repo from '../repositories/parent-meetings.js';
 import {monitoring} from '../repositories/parent-engagement.js';
 import {audience} from '../repositories/transport-alerts.js';
 import {notify} from './interventions.js';
-export const actions=['meetings','scheduleMeeting','bookMeeting','cancelMeeting','finishMeeting','updateGoal','agreeMeeting'] as const;
+export const actions=['meetings','scheduleMeeting','bookMeeting','cancelMeeting','finishMeeting','updateGoal','agreeMeeting','missMeeting'] as const;
 export function participant(a:Actor){
   if(a.roleCode==='PARENT'&&a.permissions.includes('lms.ptm.book'))return 'Parent';
   if(a.roleCode==='TEACHER'&&a.permissions.includes('lms.ptm.manage'))return 'Teacher';
@@ -90,12 +90,18 @@ export async function meetings(c:Client,s:repo.Group,a:Actor,action:string,body:
     if(row.plan)requireState(await repo.lockPlan(c,s,row.plan)===child,'Plan closed.');
     requireState(row.state==='Open'&&await repo.book(c,s,id,account,child),
       'Slot unavailable or an appointment overlaps for you or your child.');
+    if(row.replaces)await repo.replacementClock(c,s,row.replaces,false);
   }else if(action==='cancelMeeting'){
-    requireState(['Open','Booked'].includes(row.state)&&await repo.cancel(c,s,id,!!child),
+    requireState(['Open','Booked'].includes(row.state)&&await repo.cancel(c,s,id,!!child&&!row.replaces),
       'Only upcoming meetings can be cancelled.');
+    if(row.replaces)await repo.replacementClock(c,s,row.replaces,true);
   }else{
     if(!row.student||!await enrollment(c,s,row.student,false))deny();
-    if(action==='finishMeeting'){
+    if(action==='missMeeting'){
+      if(child)deny();
+      requireState(row.state==='Booked'&&row.ended,'Confirm a missed appointment only after it ends.');
+      await repo.missed(c,s,id);
+    }else if(action==='finishMeeting'){
       if(child)deny();
       requireState(row.state==='Booked'&&row.started,'Record feedback once the booked meeting starts.');
       const plan=summary.parse(body);
