@@ -370,9 +370,6 @@
       void privateDraft?.finish();
       setStatus(commStatus, `Sent to ${out.recipientCount} recipient(s). Thread: ${out.threadId}. Skipped by policy: ${out.skippedByPreference || 0}.`);
       await loadInbox();
-      if (window.GGShell && typeof window.GGShell.refreshNotificationInboxSummary === 'function') {
-        await window.GGShell.refreshNotificationInboxSummary();
-      }
     } finally {
       window.GGShell.setBusy(false);
     }
@@ -518,17 +515,20 @@
     }
   }
 
-  async function loadInbox() {
+  let inboxVersion=0;
+  async function loadInbox(refreshBadge=true) {
+    const version=++inboxVersion;
     const token = window.GGShell.getSessionToken();
     const out = await window.GGShell.getJson(window.GGShell.api(
       '/notifications/inbox?token=' + encodeURIComponent(token)
       + '&page=1&pageSize=' + encodeURIComponent(String(inboxPageSize.value || '20'))
       + '&includeArchived=' + encodeURIComponent(String(inboxIncludeArchived.value || 'false'))
     ));
+    if(version!==inboxVersion)return;
     if (!out.ok) return setStatus(inboxStatus, out.error || 'Unable to load inbox', true);
     renderInboxRows(Array.isArray(out.rows) ? out.rows : []);
     setStatus(inboxStatus, `Loaded ${out.total || 0} thread(s).`);
-    if (window.GGShell && typeof window.GGShell.refreshNotificationInboxSummary === 'function') {
+    if (refreshBadge && typeof window.GGShell.refreshNotificationInboxSummary === 'function') {
       await window.GGShell.refreshNotificationInboxSummary();
     }
   }
@@ -544,9 +544,6 @@
     if (!out.ok) return setStatus(inboxStatus, out.error || 'Unable to mark read', true);
     setStatus(inboxStatus, 'Thread marked as read.');
     await loadInbox();
-    if (window.GGShell && typeof window.GGShell.refreshNotificationInboxSummary === 'function') {
-      await window.GGShell.refreshNotificationInboxSummary();
-    }
   }
 
   function parseJson(input, fallback) {
@@ -799,7 +796,7 @@
   reminderSaveBtn.addEventListener('click', saveReminderRule);
   reminderRunNowBtn.addEventListener('click', runReminderRulesNow);
   inboxLoadBtn.addEventListener('click', loadInbox);
-  window.addEventListener('gg:inbox-changed',()=>{if (!document.hidden) void loadInbox();});
+  window.addEventListener('gg:inbox-changed',()=>{if (!document.hidden) void loadInbox(false);});
   inboxMarkReadBtn.addEventListener('click', markCurrentThreadRead);
   templateSaveBtn.addEventListener('click', saveTemplate);
   templateLoadBtn.addEventListener('click', loadTemplates);
@@ -827,7 +824,7 @@
       commTitle,commBody,commPriority,commThreadType,commMessageType,commCampusSelect,
       commNotificationCode,commTargetProfileIds,...commRolesWrap.querySelectorAll('input[name="comm_role"]')
     ]);
-    await loadInbox();
+    await loadInbox(false);
     seedPreferenceProfile();
     if (canManageReminders) await loadReminderRules();
     if (canManage) {

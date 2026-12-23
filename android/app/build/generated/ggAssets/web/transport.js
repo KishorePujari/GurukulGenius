@@ -148,9 +148,10 @@
     if (!window.GGTrip || document.hidden || !data?.rights.operate) return;
     const state=await window.GGTrip('status').catch(()=>null);
     if (!state?.supported)return;
-    native=true;
+    native=shell.runtimeEnabled('nativeGps');
     if (state.trip) {
       session={native:true,trip:state.trip};
+      if(!native)return stopSharing('Background sharing paused. Use this page to share in the foreground.');
       sharing.innerHTML=esc(state.state)+' '+btn('stopSharing','Stop sharing');
     } else if(session?.native && !state.asking){
       session=null;
@@ -211,7 +212,7 @@
   }
   async function connect(){
     if(document.hidden || view.value!=='Routes')return;
-    if(!items.some(x=>x.trip) || !window.ReadableStream)return later(60000);
+    if(!shell.runtimeEnabled('liveTransport') || !items.some(x=>x.trip) || !window.ReadableStream)return later(60000);
     const controller=live=new AbortController();
     let retry=30000,watch;
     try{
@@ -398,6 +399,10 @@
   campus.onchange=()=>{stopSharing();reset();run(load);};
   view.onchange=()=>{reset();run(load);};
   await shell.boot();
+  window.addEventListener('gg:compatibility',()=>{
+    if(!shell.runtimeEnabled('liveTransport')){disconnect();later(60000);}
+    void tripStatus();
+  });
   const context=()=>JSON.stringify([shell.getActiveProfile()?.profileId,shell.getActiveWard()?.studentId]);
   let previous=context();
   window.addEventListener('gg:ward-changed',()=>{

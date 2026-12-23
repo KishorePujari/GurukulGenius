@@ -3,6 +3,28 @@
 
   const apiRoot = (window.GG_CONFIG && window.GG_CONFIG.API_V1_ROOT) || '/v1';
   const ENABLE_UI_MODE_TOGGLE = true;
+  let paused=new Set();
+  const runtimeEnabled=feature=>!paused.has(feature);
+  async function applyCompatibility(policy,version){
+    if(!policy?.disabled?.length){
+      if(version===contextVersion)paused=new Set(policy===null?
+        ['nativeGps','diagnostics','liveTransport','liveInbox','rowSync']:[]);
+      return;
+    }
+    let device={platform:'web'};
+    if(window.GG_CONFIG?.nativeApp){
+      device={platform:window.webkit?.messageHandlers?.ggSession?'ios':'android'};
+      try {
+        const details=await window.GGDevice?.compatibility?.();
+        if(details?.platform)device=details;
+      } catch { /* Older shells can still match platform-wide rules. */ }
+    }
+    if(version!==contextVersion)return;
+    const within=(value,min,max)=>(!min||value>=min)&&(!max||value<=max);
+    paused=new Set(policy.disabled.filter(r=>
+      (r.platform==='all'||r.platform===device.platform) && (r.maker==='all'||r.maker===device.maker) &&
+      within(device.os,r.minOS,r.maxOS) && within(device.build,r.minBuild,r.maxBuild)).map(r=>r.feature));
+  }
 
   const COMPANY_ROLES = new Set(['COMPANY_CEO', 'COMPANY_ASSOCIATE']);
   const SOFTWARE_ADMIN_ROLES = new Set(['COMPANY_CEO', 'COMPANY_ASSOCIATE']);
@@ -1804,7 +1826,7 @@
     if(!state.sessionToken || !state.activeProfile || typeof url!=='string' || !url.startsWith(apiRoot+'/'))return readJson(url);
     const target=new URL(url,location.href);
     const path=target.pathname.slice(new URL(apiRoot+'/',location.href).pathname.length).replace(/\/$/,'');
-    if(!rowPaths.has(path) || target.searchParams.get('token')!==state.sessionToken)return readJson(url);
+    if(!runtimeEnabled('rowSync') || !rowPaths.has(path) || target.searchParams.get('token')!==state.sessionToken)return readJson(url);
     target.searchParams.delete('token');
     const context=readContext(),epoch=readEpoch;
     const key=JSON.stringify([context,target.href]);
@@ -2167,6 +2189,9 @@
       return;
     }
 
+    await applyCompatibility(out.compatibility,version);
+    if(version!==contextVersion)return;
+    window.dispatchEvent(new Event('gg:compatibility'));
     state.activePermissions = [];
     state.activeFeatureFlags = {};
     state.permissionsLoaded = false;
@@ -2301,7 +2326,7 @@
     streamController?.abort();
     streamController=null;
     streamOnline=false;
-    if (document.hidden || !navigator.onLine || !state.activeProfile || !state.sessionToken ||
+    if (!runtimeEnabled('liveInbox') || document.hidden || !navigator.onLine || !state.activeProfile || !state.sessionToken ||
         !isItemAllowedByPermission({key:'notifications_communication'})) return;
     // Use fetch rather than EventSource so the bearer token never appears in URLs.
     const controller=streamController=new AbortController();
@@ -2315,6 +2340,7 @@
         headers:{Authorization:'Bearer '+state.sessionToken,Accept:'text/event-stream'},
         cache:'no-store',signal:controller.signal
       });
+      if(response.status===403)backoff=30000;
       if (!response.ok || !response.headers.get('content-type')?.includes('text/event-stream') ||
           !response.body?.getReader) return;
       const reader=response.body.getReader();
@@ -3117,6 +3143,7 @@
     selectTopTab,
     canOpen:key=>isItemAllowedByPermission({key}),
     canSync,
+    runtimeEnabled,
     refreshNotificationInboxSummary,
     api,
     postJson,

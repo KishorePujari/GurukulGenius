@@ -7,11 +7,155 @@
         <header><h2>Platform Health</h2><button class="pill" id="opsRefresh">Refresh</button></header>
         <p id="opsStatus" role="status">Checking services...</p>
       </article>
+      <article id="rollout" class="dash-card" hidden>
+        <header><h2>Compatibility &amp; rollouts</h2><strong id="revision"></strong></header>
+        <p>Limit a feature without changing school permissions. Zero pauses it. The lowest matching percentage wins.</p>
+        <div id="ruleList"></div>
+        <details id="newRule"><summary>Add a restriction</summary>
+          <form id="ruleEditor">
+            <div class="ruleFields">
+              <label>Feature<select name="feature"></select></label>
+              <label>Institution<select name="institutionId"></select></label>
+              <label>Platform<select name="platform"></select></label>
+              <label>Manufacturer<select name="maker"></select></label>
+              <label>Enabled profiles (%)<input name="percent" type="number" min="0" max="100" required placeholder="0 to pause"></label>
+            </div>
+            <div class="ruleFields" id="versionFields" hidden>
+              <label>Minimum OS<input type="number" min="1" name="minOS"></label>
+              <label>Maximum OS<input type="number" min="1" name="maxOS"></label>
+              <label>Minimum build<input type="number" min="1" name="minBuild"></label>
+              <label>Maximum build<input type="number" min="1" name="maxBuild"></label>
+            </div>
+            <p id="ruleHint"></p>
+            <div class="ruleActions"><button type="submit" class="pill">Stage rule</button></div>
+          </form>
+        </details>
+        <form id="publishRules" class="rulePublish">
+          <label>Change reason<input name="reason" required minlength="4" maxlength="180" placeholder="Why is this change needed?"></label>
+          <div class="ruleActions">
+            <button id="publishPolicy" class="pill primary" disabled>Publish staged changes</button>
+            <button type="button" id="reloadRules" class="pill">Discard &amp; reload</button>
+          </div>
+          <details><summary>Restore a previous version</summary>
+            <label>Version<select name="restore"></select></label>
+            <button class="pill" id="restorePolicy">Publish selected version</button>
+          </details>
+        </form>
+        <p id="ruleStatus" role="status"></p>
+      </article>
       <div class="ops" id="opsPanel"></div>
     </div>`});
   const panel=document.getElementById('opsPanel');
   const status=document.getElementById('opsStatus');
   const button=document.getElementById('opsRefresh');
+  const byId=id=>document.getElementById(id);
+  const rollout=byId('rollout'),editor=byId('ruleEditor'),publish=byId('publishRules');
+  const fields=editor.elements,feedback=byId('ruleStatus');
+  const features={liveInbox:'Live inbox',liveTransport:'Live bus updates',nativeGps:'Background bus GPS',
+    diagnostics:'Diagnostic uploads',rowSync:'Incremental list sync'};
+  const platforms={all:'All platforms',android:'Android',ios:'iOS',web:'Web'};
+  const makers={all:'All manufacturers',apple:'Apple',xiaomi:'Xiaomi / Redmi / Poco',samsung:'Samsung',
+    google:'Google',oppo:'Oppo',vivo:'Vivo',huawei:'Huawei',other:'Other Android'};
+  let policy,staged=[],editing=-1,loading=false;
+  function options(select,choices){
+    select.replaceChildren(...Object.entries(choices).map(([value,label])=>new Option(label,value)));
+  }
+  options(fields.feature,features);
+  options(fields.platform,platforms);
+  function platformChanged(){
+    const platform=fields.platform.value;
+    const android=platform==='android',mobile=android||platform==='ios';
+    options(fields.maker,Object.fromEntries(Object.entries(makers).filter(([key])=>
+      key==='all'||(android?key!=='apple':mobile&&key==='apple'))));
+    fields.maker.disabled=!android;
+    byId('versionFields').hidden=!mobile;
+    byId('ruleHint').textContent=mobile?
+      'Use '+(android?'Android API level':'iOS major version')+'. Leave ranges blank for all versions. Device filters apply on compatible clients.':
+      'All-platform restrictions also apply at the gateway. Existing connections close on renewal.';
+  }
+  fields.platform.onchange=platformChanged;
+  function resetEditor(){
+    editor.reset();editing=-1;platformChanged();byId('newRule').open=false;
+  }
+  function drawRules(){
+    const list=byId('ruleList');
+    list.replaceChildren();
+    const dirty=JSON.stringify(policy.rules)!==JSON.stringify(staged);
+    byId('revision').textContent='Version '+policy.version+(dirty?' / Unpublished changes':'');
+    byId('publishPolicy').disabled=!dirty||!policy.configured;
+    byId('restorePolicy').disabled=!policy.version||!policy.configured;
+    if(!staged.length)list.textContent='No restrictions. Standard feature settings apply.';
+    staged.forEach((r,i)=>{
+      const line=document.createElement('div'),text=document.createElement('span'),title=document.createElement('b');
+      line.className='event'+(r.percent===0?' warn':'');
+      title.textContent=features[r.feature]+' / '+(r.percent===0?'Paused':r.percent+'% enabled');
+      const institution=r.institutionId?policy.schools.find(s=>s.id===r.institutionId)?.name||'Inactive institution':'All institutions';
+      const range=(label,min,max)=>min||max?' / '+label+' '+(min||1)+' to '+(max||'latest'):'';
+      text.append(title,institution+' / '+platforms[r.platform]+' / '+makers[r.maker]+
+        range(r.platform==='android'?'API':'OS',r.minOS,r.maxOS)+range('Build',r.minBuild,r.maxBuild));
+      line.append(text);
+      for(const action of ['Edit','Remove']){
+        const control=document.createElement('button');
+        control.type='button';control.className='pill';control.textContent=action;
+        control.onclick=()=>{
+          resetEditor();
+          if(action==='Remove'){staged.splice(i,1);drawRules();return;}
+          editing=i;fields.platform.value=r.platform;platformChanged();
+          for(const [key,value] of Object.entries(r))fields[key].value=value??'';
+          byId('newRule').open=true;fields.percent.focus();
+        };
+        line.append(control);
+      }
+      list.append(line);
+    });
+  }
+  editor.onsubmit=event=>{
+    event.preventDefault();
+    const platform=fields.platform.value;
+    const r={feature:fields.feature.value,institutionId:fields.institutionId.value||null,
+      percent:Number(fields.percent.value),platform,maker:fields.maker.value};
+    for(const name of ['minOS','maxOS','minBuild','maxBuild'])
+      r[name]=byId('versionFields').hidden?null:Number(fields[name].value)||null;
+    if((r.minOS&&r.maxOS&&r.minOS>r.maxOS)||(r.minBuild&&r.maxBuild&&r.minBuild>r.maxBuild))
+      return feedback.textContent='Minimum cannot exceed maximum.';
+    if(platform==='web'&&['nativeGps','diagnostics'].includes(r.feature))
+      return feedback.textContent='Choose a mobile platform for this feature.';
+    if(editing<0 && staged.length>=64)return feedback.textContent='Limit of 64 rules reached.';
+    staged[editing<0?staged.length:editing]=r;
+    resetEditor();drawRules();feedback.textContent='Review the audience and publish to apply changes.';
+  };
+  async function loadRules(change){
+    if(loading)return;
+    loading=true;rollout.inert=true;
+    try{
+      const response=await fetch(shell.api('/monitoring/compatibility'),{
+        method:change?'PUT':'GET',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(12000),
+        headers:{Authorization:'Bearer '+shell.getSessionToken(),'Content-Type':'application/json'},
+        body:change?JSON.stringify(change):undefined});
+      if([401,403].includes(response.status)){rollout.hidden=true;return;}
+      const out=await response.json();
+      if(!response.ok||!out.ok)throw Error(out.error||'Unable to load restrictions.');
+      policy=out;staged=out.rules.slice();
+      options(fields.institutionId,{'':'All institutions',...Object.fromEntries(out.schools.map(s=>[s.id,s.name]))});
+      publish.elements.restore.replaceChildren(...out.history.filter(v=>v.version!==out.version)
+        .map(v=>new Option('v'+v.version+' / '+v.reason,String(v.version))),new Option('v0 / Standard settings','0'));
+      publish.reset();resetEditor();drawRules();
+      feedback.textContent=!out.configured?'Configure a signing secret before publishing.':change?'Published version '+out.version+'.':'';
+      rollout.hidden=false;
+    }catch(error){
+      if(policy)feedback.textContent=error.message;
+      else {rollout.hidden=false;feedback.textContent='Unable to load restrictions. Check the compatibility migration.';}
+    }finally{loading=false;rollout.inert=false;}
+  }
+  publish.onsubmit=event=>{
+    event.preventDefault();
+    if(!policy)return;
+    const restore=event.submitter===byId('restorePolicy');
+    const reason=publish.elements.reason.value.trim();
+    if(reason.length<4)return feedback.textContent='Provide a change reason.';
+    void loadRules({version:policy.version,reason,...(restore?{restore:Number(publish.elements.restore.value)}:{rules:staged})});
+  };
+  byId('reloadRules').onclick=()=>loadRules();
   const escape=value=>String(value).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
   const time=date=>new Date(date).toLocaleString();
   const age=seconds=>seconds<60?seconds+'s':Math.floor(seconds/60)+'m';
@@ -81,9 +225,12 @@
         cache:'no-store',redirect:'error',signal:AbortSignal.timeout(12000)});
       if(!res.ok)throw Error();
       render(await res.json());
+      if(!policy && !loading)void loadRules();
       status.textContent='Updated '+new Date().toLocaleTimeString()+' / Refreshes every 30 seconds';
     }catch{
       panel.replaceChildren();
+      rollout.hidden=true;
+      policy=null;
       status.textContent='Monitoring unavailable. Check your connection and company permissions.';
     }finally{button.disabled=false;}
   }

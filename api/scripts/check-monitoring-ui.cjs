@@ -11,16 +11,30 @@ const path=require('node:path');
       let reject=false;
       page.setDefaultTimeout(5000);
       page.on('pageerror',e=>errors.push(e.message));
-      await page.addInitScript(p=>{localStorage.gg_auth=JSON.stringify({token:'mock',activeProfile:p});},profile);
+      const changes=[];
+      await page.addInitScript(p=>{
+        localStorage.gg_auth=JSON.stringify({token:'mock',activeProfile:p});
+        window.GGNative={supportsOfflineJobs:()=>true};
+        window.GGDevice={compatibility:async()=>({platform:'android',maker:innerWidth===390?'xiaomi':'samsung',os:34,build:5})};
+      },profile);
       await page.route('**/*',r=>{
         const file=new URL(r.request().url()).pathname.slice(1);
         if (/^(platform_health.html|platform_health.js|shell.js|config.js|styles.css)$/.test(file))
           return r.fulfill({path:path.resolve(__dirname,'../../web',file)});
         if(file.endsWith('/bootstrap'))return r.fulfill({json:{ok:true,activeProfile:profile,profiles:[profile],
+          compatibility:{version:1,disabled:[
+            {feature:'nativeGps',platform:'android',maker:'xiaomi',minOS:34,maxBuild:5},
+            {feature:'rowSync',platform:'android',maker:'all',minBuild:6}]},
           snapshot:{...profile,effectivePermissions:['dashboard.view','capability.software.manage'],effectiveFeatureFlags:[]}}});
+        if(file==='v1/monitoring/compatibility'){
+          assert.equal(r.request().headers().authorization,'Bearer mock');
+          if(r.request().method()==='PUT')changes.push(r.request().postDataJSON());
+          return r.fulfill({json:{ok:true,version:changes.length,rules:changes.at(-1)?.rules||[],
+            configured:true,schools:[{id:'school',name:'Test School'}],history:[]}});
+        }
         if(file==='v1/monitoring'){
           assert.equal(r.request().headers().authorization,'Bearer mock');
-          return reject?r.fulfill({status:403,body:''}):r.fulfill({json:{ok:true,
+          return reject?r.fulfill({status:reject,body:''}):r.fulfill({json:{ok:true,
             devices:{reporting:12,affected:4,groups:[{issue:'expiry_risk',platform:'android',
               maker:'xiaomi',os:34,build:5,affected:4,schools:2,region:'LOCAL'}]},
             regions:[{region:'LOCAL',check:{age:3,db_ms:5,backlog:10},metrics:{age:2,failed:4,p95:500,count:200,rss:132,errors:{'fees 502':4}},
@@ -32,14 +46,38 @@ const path=require('node:path');
       await page.goto('https://localhost/platform_health.html');
       await page.getByText('LOCAL / payments job failed').waitFor();
       await page.getByText(/Draft expires within 24 hours/).waitFor();
+      assert.equal(await page.evaluate(()=>GGShell.runtimeEnabled('nativeGps')),width!==390);
+      assert.ok(await page.evaluate(()=>GGShell.runtimeEnabled('rowSync')));
+      await page.locator('#newRule summary').click();
+      await page.selectOption('#ruleEditor [name=platform]','android');
+      await page.selectOption('#ruleEditor [name=maker]','xiaomi');
+      await page.fill('#ruleEditor [name=percent]','10');
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+      await page.locator('#ruleEditor button').click();
+      reject=503;
+      await page.locator('#opsRefresh').click();
+      await page.locator('#opsStatus').filter({hasText:'unavailable'}).waitFor();
+      await page.locator('#ruleList').filter({hasText:'10% enabled'}).waitFor();
+      reject=false;
+      await page.locator('#opsRefresh').click();
+      await page.fill('#publishRules [name=reason]','Test rollout');
+      await page.click('#publishPolicy');
+      await page.getByText('Published version 1.').waitFor();
+      assert.equal(changes[0].rules[0].maker,'xiaomi');
+      await page.locator('#publishRules summary').click();
+      await page.fill('#publishRules [name=reason]','Reset test');
+      await page.click('#restorePolicy');
+      await page.getByText('Published version 2.').waitFor();
+      assert.equal(changes[1].restore,0);
       await page.locator('#opsPanel summary').click();
       await page.locator('.jobs strong').filter({hasText:'Failed'}).waitFor();
       assert.ok(await page.locator('.jobs').isVisible());
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
-      reject=true;
+      reject=403;
       await page.locator('#opsRefresh').click();
       await page.locator('#opsStatus').filter({hasText:'unavailable'}).waitFor();
       assert.equal(await page.locator('#opsPanel').innerText(),'');
+      assert.ok(await page.locator('#rollout').isHidden());
       assert.deepEqual(errors,[]);
       await page.close();
       console.log(width,'monitoring layout, jobs and denial cleanup passed');

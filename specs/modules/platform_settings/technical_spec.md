@@ -1,5 +1,33 @@
 # Platform Settings Module — Technical Spec
 
+## Phase 49: compatibility policy
+
+Apply 153_compatibility.sql centrally. Platform Health controls a versioned
+allowlist of runtime restrictions, never scripts, URLs, arbitrary OS settings
+or new permissions. A company operator with capability.software.manage
+publishes a complete policy with a reason and expected version. Server-side
+HMAC protects stored revisions. Keep COMPATIBILITY_SIGNING_SECRET (32+ chars)
+stable across gateway replicas; otherwise a separate key is derived from
+JWT_ACCESS_SECRET. Rotate only with a planned re-signing of stored policies.
+Use HTTPS for the authenticated bootstrap response; no client disk policy.
+Server caches the verified revision for 15 seconds. Reverting publishes a new
+revision; empty rules restore defaults. Zero percent is off. Restricting a
+cohort never enables a disabled module. Most restrictive matching rule wins.
+
+Deploy the central migration and gateway first, then the web assets and one
+compatible Android/iOS release. Test a single school at 0%, then raise to
+10%, 25% and 100% while reviewing Platform Health. Cohorts are stable per
+school, profile and feature, not per handset. Restore a prior revision with
+a reason to roll back. Never put personal information in reasons.
+
+Client restrictions refresh on authenticated bootstrap, not by push.
+Maker and OS filters are local. All-platform pauses also gate new requests
+centrally; existing streams expire normally. Native GPS pauses do not block
+stop requests or manual foreground sharing. Row sync falls back to full reads,
+live transport to periodic updates. The policy cannot change authentication,
+offline queues, retention, or grant a disabled module. New behaviors outside
+the five supported switches still need code releases.
+
 ## Backend routes
 - `institution.ts`
 - `masters.ts` (shared catalog dependencies)

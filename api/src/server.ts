@@ -1,6 +1,7 @@
 import express from 'express';
 import {measure,startMetrics} from './services/monitoring.js';
 import {rowSync} from './middleware/row-sync.js';
+import {compatibilityGate} from './middleware/compatibility.js';
 import cors from 'cors';
 import helmet from 'helmet';
 import path from 'node:path';
@@ -105,6 +106,7 @@ app.use('/v1/fees/payment-callback',express.raw({type:'application/json',limit:'
 app.use('/v1/sync-telemetry/device',express.json({limit:'2kb'}),
   createSimpleRateLimiter({bucketKey:'device',windowMs:60000,maxHits:300}));
 app.use(express.json({ limit: '12mb' }));
+if(mode!=='worker')app.use(compatibilityGate);
 app.use(createGateway());
 app.use('/v1',rowSync);
 app.use('/v1/people-import',peopleImport);

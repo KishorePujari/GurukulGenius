@@ -1,5 +1,11 @@
 # Platform Settings — API Contracts
 
+GET /v1/monitoring/compatibility: company-only policy, schools and recent
+versions. PUT same endpoint with {version,reason,rules} or
+{version,reason,restore}. Stale edits return 409. GET /v1/auth/me/bootstrap
+includes only applicable restrictions for the signed-in profile and school;
+device conditions are evaluated locally, independent of diagnostics consent.
+
 ## Subscriptions
 POST /v1/licenses/list takes search and page. POST /v1/licenses/save takes institutionId,
 plan, trial, expiry, studentLimit, campusLimit and version. Company-only licenses.manage.

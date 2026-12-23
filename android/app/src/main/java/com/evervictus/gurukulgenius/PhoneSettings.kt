@@ -47,6 +47,11 @@ internal class PhoneSettings(private val host: AppCompatActivity, private val as
     banner.removeCallbacks(recheck)
   }
 
+  fun compatibility(): JSONObject = JSONObject().put("platform","android")
+    .put("os",Build.VERSION.SDK_INT).put("build",BuildConfig.VERSION_CODE)
+    .put("maker",if(xiaomi) "xiaomi" else
+      listOf("samsung","oppo","vivo","huawei","google").firstOrNull { it in brands } ?: "other")
+
   fun health(): JSONObject {
     val alerts = NotificationManagerCompat.from(host).areNotificationsEnabled()
     muted = if (Build.VERSION.SDK_INT >= 26 && alerts) {
@@ -60,12 +65,7 @@ internal class PhoneSettings(private val host: AppCompatActivity, private val as
     val restricted = Build.VERSION.SDK_INT >= 28 && host.getSystemService(ActivityManager::class.java).isBackgroundRestricted
     val saver = host.getSystemService(ConnectivityManager::class.java).restrictBackgroundStatus ==
       ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED
-    return JSONObject().put("platform","android")
-      .put("os",Build.VERSION.SDK_INT).put("build",BuildConfig.VERSION_CODE)
-      .put("maker",when {
-        xiaomi -> "xiaomi"
-        else -> listOf("samsung","oppo","vivo","huawei","google").firstOrNull { it in brands } ?: "other"
-      })
+    return compatibility()
       .put("camera",host.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY))
       .put("biometrics",androidx.biometric.BiometricManager.from(host)
         .canAuthenticate(androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK) !=

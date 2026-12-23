@@ -1,0 +1,29 @@
+import {db} from '../db.js';
+import {transaction,SetupConflict} from './onboarding.js';
+import type {TenantAccessProfile} from '../services/tenant-access-service.js';
+
+export type Revision={version:number;policy:string;signature:string;reason:string};
+export async function revision(version?:number):Promise<Revision|undefined>{
+  const out=await db.query(`SELECT version,policy,signature,reason FROM compatibility_revisions
+    WHERE ($1::int IS NULL OR version=$1) ORDER BY version DESC LIMIT 1`,[version??null]);
+  return out.rows[0];
+}
+export async function options(){
+  const schools=await db.query('SELECT id,name FROM institutions WHERE is_active ORDER BY name,id');
+  const history=await db.query('SELECT version,reason,published_at FROM compatibility_revisions ORDER BY version DESC LIMIT 20');
+  return {schools:schools.rows,history:history.rows};
+}
+export async function append(actor:TenantAccessProfile,row:Revision,schools:string[]){
+  await transaction(async c=>{
+    await c.query('LOCK TABLE compatibility_revisions IN SHARE ROW EXCLUSIVE MODE');
+    const latest=await c.query('SELECT max(version) AS version FROM compatibility_revisions');
+    if(Number(latest.rows[0].version)+1!==row.version)throw new SetupConflict('Policy changed. Reload before publishing.');
+    if(schools.length && (await c.query('SELECT id FROM institutions WHERE is_active AND id=ANY($1::uuid[])',[schools])).rowCount!==schools.length)
+      throw new SetupConflict('A selected institution is not active.');
+    await c.query('INSERT INTO compatibility_revisions(version,policy,signature,reason) VALUES($1,$2,$3,$4)',
+      [row.version,row.policy,row.signature,row.reason]);
+    await c.query(`INSERT INTO audit_logs(tenant_institution_id,actor_account_id,actor_profile_id,event_code,module_code,payload_json)
+      VALUES($1,$2,$3,'COMPATIBILITY_PUBLISHED','PLATFORM_SETTINGS',$4)`,
+      [actor.tenantId,actor.accountId,actor.profileId,JSON.stringify({version:row.version,reason:row.reason,schools})]);
+  });
+}

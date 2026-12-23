@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import {runtime} from '../services/compatibility.js';
 import { z } from 'zod';
 import { sendBadRequest, sendZodValidationError } from '../utils/http-errors.js';
 import { statusFromAccessError } from './_status.js';
@@ -154,6 +155,10 @@ authRouter.get('/me/bootstrap',async(req,res)=>{
   if (!token) return res.status(401).json({ok:false,error:'Sign in required'});
   try {
     const out=await shellBootstrap(token);
+    if(out.ok && out.activeProfile && !out.requiresPasswordChange){
+      const {tenantId,profileId}=out.activeProfile;
+      return res.json({...out,compatibility:await runtime(tenantId,profileId).catch(()=>null)});
+    }
     return res.status(out.ok?200:401).json(out);
   } catch {
     return res.status(503).json({ok:false,error:'Unable to verify session. Please retry.'});

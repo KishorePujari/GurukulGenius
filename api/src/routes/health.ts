@@ -1,4 +1,6 @@
 import { Router } from 'express';
+import {change,manage} from '../services/compatibility.js';
+import {SetupConflict} from '../repositories/onboarding.js';
 import {readFileSync,existsSync} from 'node:fs';
 import { probe } from '../repositories/monitoring.js';
 import { dashboard } from '../services/monitoring.js';
@@ -6,6 +8,23 @@ import { canRoute } from '../services/routing.js';
 import { resolveTenantAccessFromToken } from '../services/tenant-access-service.js';
 
 export const healthRouter = Router();
+healthRouter.route('/monitoring/compatibility').all(async(req,res)=>{
+  res.set('Cache-Control','no-store');
+  if(!['GET','PUT'].includes(req.method))return res.sendStatus(405);
+  const token=req.get('authorization')?.match(/^Bearer (\S+)$/i)?.[1];
+  if(!token)return res.sendStatus(401);
+  try{
+    const auth=await resolveTenantAccessFromToken({token});
+    if(!auth.ok)return res.sendStatus(401);
+    if(!canRoute(auth.access))return res.sendStatus(403);
+    const edit=req.method==='PUT'?change.safeParse(req.body):null;
+    if(edit&&!edit.success)return res.status(400).json({error:'Check the platform, version ranges and percentage.'});
+    return res.json({ok:true,...await manage(auth.access,edit?.data)});
+  }catch(error){
+    if(error instanceof SetupConflict)return res.status(409).json({error:error.message});
+    return res.status(503).json({error:'Compatibility configuration unavailable.'});
+  }
+});
 const marker=new URL('../../../RELEASE',import.meta.url);
 const release=existsSync(marker)?readFileSync(marker,'utf8').trim():undefined;
 const buildMarker=new URL('../../../BUILD',import.meta.url);

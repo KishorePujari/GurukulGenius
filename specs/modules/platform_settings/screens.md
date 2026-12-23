@@ -1,6 +1,8 @@
 # Platform Settings Module — Screens
 
 ## Implemented screens
+- platform_health.html: Compatibility & rollouts. Stage restrictions, review
+  the audience and percentage, publish with a reason, or restore a revision.
 - `company_config.html`
 - `institution_config.html`
 - `capability_registry.html`

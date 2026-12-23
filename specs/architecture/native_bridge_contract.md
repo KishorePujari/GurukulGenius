@@ -14,6 +14,12 @@ It includes maker group, OS major/API level, numeric build, camera and
 biometric availability. No permission prompts or settings actions are
 allowed from the dashboard. Opt-in reporting uses the regional session API.
 
+Phase 49 adds the read-only compatibility command on trusted unlocked pages.
+Only platform, maker group, Android API level or iOS major version (os), and
+numeric build are returned. The runtime matches these locally against the
+authenticated profile's restrictions, independently of reporting consent.
+These values are not proof of identity or permission.
+
 This document defines the contract between the Gurukul Genius web runtime and the native client shells.
 
 Supported shells:

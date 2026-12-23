@@ -273,6 +273,10 @@ final class PushDelegate: NSObject, UIApplicationDelegate, ObservableObject,
         do {
             var result = [String:Any]()
             switch input["op"] as? String {
+            case "compatibility":
+                result = ["platform":"ios","maker":"apple",
+                          "os":ProcessInfo.processInfo.operatingSystemVersion.majorVersion,
+                          "build":Int(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "") ?? 0]
             case "tripLocation":
                 guard url.lastPathComponent == "transport.html",
                       let status = bus.command(input,session:try store.read("session")) else {

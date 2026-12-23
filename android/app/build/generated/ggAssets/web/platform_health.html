@@ -19,6 +19,14 @@
     .ops .jobs small{display:block;margin-top:.35rem}
     .ops summary{cursor:pointer;font-weight:700;padding:.6rem 0}
     .ops button{min-height:44px}
+    #rollout[hidden],#rollout [hidden]{display:none}
+    #rollout form,#rollout label,#ruleList{display:grid;gap:.6rem;min-width:0}
+    #rollout :is(input,select){min-width:0;width:100%;min-height:44px;box-sizing:border-box}
+    #rollout .ruleFields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr));gap:.8rem}
+    #rollout .ruleActions{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center}
+    #rollout .event span{flex:1 1 17rem}
+    #rollout .event b{display:block}
+    #rollout .rulePublish{padding-top:1rem;border-top:1px solid var(--line)}
     .ops details[open] summary{margin-bottom:.4rem}
     @media(max-width:580px){.ops dl{grid-template-columns:repeat(2,minmax(0,1fr))}}
   </style>

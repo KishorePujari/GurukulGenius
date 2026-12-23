@@ -189,7 +189,8 @@
       if (document.body) document.body.style.visibility='hidden';
     });
     window.addEventListener('pageshow',event=>{if(event.persisted) location.reload();});
-    window.GGDevice={health:()=>command('deviceHealth'),settings:target=>command('deviceSettings',{target})};
+    window.GGDevice={health:()=>command('deviceHealth'),settings:target=>command('deviceSettings',{target}),
+      compatibility:()=>command('compatibility')};
     window.GGTrip=(action,scope={})=>command('tripLocation',{...scope,action});
     const diagnosticKey=()=>{
       const p=JSON.parse(localStorage.getItem('gg_auth')||'null')?.activeProfile;

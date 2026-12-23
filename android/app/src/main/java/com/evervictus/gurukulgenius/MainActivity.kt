@@ -252,6 +252,7 @@ class MainActivity : AppCompatActivity() {
   private fun sessionCommand(input: JSONObject): JSONObject = synchronized(OfflineJob) {
     val result = JSONObject()
     when (input.getString("op")) {
+      "compatibility" -> return@synchronized phoneSettings.compatibility()
       "tripLocation" -> {
         require(android.net.Uri.parse(webView.url).lastPathSegment=="transport.html")
         when(input.getString("action")){

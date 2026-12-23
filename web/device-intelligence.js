@@ -45,11 +45,12 @@
     return [...issues].sort();
   }
   async function report(){
+    if(shell.runtimeEnabled?.('diagnostics')===false)return;
     const key=device.key(),profile=shell.getActiveProfile();
     if (!key || !profile || busy || document.hidden || !localStorage.getItem(key)) return;
     if (!navigator.onLine) {say('Waiting for a connection.');return;}
     const consent=localStorage.getItem(key);
-    const current=()=>device.key()===key && localStorage.getItem(key)===consent &&
+    const current=()=>shell.runtimeEnabled?.('diagnostics')!==false && device.key()===key && localStorage.getItem(key)===consent &&
       profile.profileId===shell.getActiveProfile()?.profileId && profile.tenantId===shell.getActiveProfile()?.tenantId;
     const last=JSON.parse(localStorage.getItem(key+':last')||'{}');
     if (last.retry>Date.now()) {schedule(last.retry-Date.now());return;}
@@ -90,6 +91,12 @@
     if (!key) return;
     const toggle=document.getElementById('shareDiagnostics');
     if(toggle){
+      const paused=shell.runtimeEnabled?.('diagnostics')===false;
+      if(paused){
+        controller?.abort();
+        say('Reporting paused by platform support. You can still turn sharing off.');
+      }
+      toggle.disabled=paused&&!localStorage.getItem(key);
       document.getElementById('diagnosticOption').hidden=false;
       document.getElementById('diagnosticInfo').hidden=false;
       toggle.checked=!!localStorage.getItem(key);
