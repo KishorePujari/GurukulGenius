@@ -34,6 +34,8 @@ export async function finish(c:Client,s:Context,id:string,task:string,actor:stri
 export async function close(c:Client,s:Context,id:string){
   const args=[...keys(s),id];
   if((await c.query(`SELECT 1 FROM intervention_home WHERE ${where} AND kind='practice' AND finished_at IS NULL LIMIT 1`,args)).rowCount)return false;
+  await c.query(`UPDATE lms_parent_meetings SET state='Cancelled',revision=revision+1 WHERE institution_id=$1 AND campus_id=$2
+    AND year_id=$3 AND section=$4 AND subject=$5 AND invited=$6 AND plan=$7 AND state='Open'`,args);
   await c.query(`UPDATE intervention_home SET next_check=NULL,teacher_check=NULL WHERE ${where} AND (next_check IS NOT NULL OR teacher_check IS NOT NULL)`,args);
   return true;
 }
@@ -72,10 +74,12 @@ export async function monitoring(c:Client,s:Omit<Context,'student'>,students:str
       count(*) FILTER(WHERE kind='practice' AND due<$9 AND completed IS NULL)::int AS overdue,
       bool_or(flagged_at IS NOT NULL AND contacted_at IS NULL AND finished_at IS NULL AND
         (kind='practice' OR expected=0 OR received<expected)) AS pending,
+      max(flagged_at) FILTER(WHERE contacted_at IS NULL AND finished_at IS NULL AND
+        (kind='practice' OR expected=0 OR received<expected)) AS flagged,
       max(contacted_at) AS contacted
     FROM items GROUP BY student,plan`,[s.institutionId,s.campusId,s.yearId,s.section,s.subject,students,
       parents.map(p=>p.student),parents.map(p=>p.id),today]);
-  return result.rows as {student:string;plan:string;pending:boolean}[];
+  return result.rows as {student:string;plan:string;pending:boolean;flagged:Date|null}[];
 }
 
 export async function contact(c:Client,s:Context,id:string,actor:string){

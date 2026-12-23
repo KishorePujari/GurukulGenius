@@ -135,6 +135,8 @@
       const rank=m=>m.state==='Booked'?0:m.state==='Open'&&!m.started?1:m.summary?2:3;
       cards=(data.meetings||[]).filter(m=>match(m.teacher,m.learner,m.venue,m.state,when(m.starts)))
         .sort((a,b)=>rank(a)-rank(b)||(rank(a)>=2?b.starts.localeCompare(a.starts):a.starts.localeCompare(b.starts))).map(meetingCard);
+      if(host())cards=[...(data.requests||[]).filter(r=>match(r.name,r.topic,r.reason)).map(r=>
+        card(r.name,r.reason,'<p>'+esc(r.topic)+'</p>'+line(btn('scheduleMeeting:'+r.id,'Offer private appointment',true)))),...cards];
     }else if(tab==='Portfolio'){
       tools='<p>Development reports cover all accessible subjects for the selected class and academic year.</p>';
       cards=family?[card('Student portfolio','Academic year',line(btn('portfolio:'+student,'Open report',true)))]:
@@ -567,6 +569,7 @@
   async function refreshMeetings(){
     const result=await api('meetings');
     data.meetings=result.meetings;
+    data.requests=result.requests||[];
   }
   const achieved=history=>history.some(update=>update.achieved);
   const host=()=>data.ptm==='Teacher';
@@ -584,6 +587,10 @@
         '<progress aria-label="Goals achieved" value="'+done+'" max="'+m.summary.goals.length+'"></progress>';
       buttons+=btn('follow:'+m.id,'Notes and next steps',true);
     }
+    if(m.private){
+      info='<p>Private intervention: '+esc(m.topic)+'</p>'+info;
+      if(m.summary)info+='<p>'+(m.agreed?'Commitments agreed: '+esc(when(m.agreed)):'Awaiting parent agreement')+'</p>';
+    }
     return card(meetingTime(m),status,'<p>'+esc([m.teacher,m.learner,m.venue].filter(Boolean).join(' / '))+'</p>'+info+line(buttons));
   }
   async function meetingSave(action,body){
@@ -595,13 +602,16 @@
     $('bookStatus').textContent='Meeting updated.';
   }
   function meetingAction(op,id,target){
-    if(op==='scheduleMeeting')return modal('Offer appointment',input('starts','Start (device time)','','type="datetime-local"')+
+    if(op==='scheduleMeeting')return modal(id?'Offer private appointment':'Offer appointment',input('starts','Start (device time)','','type="datetime-local"')+
       input('minutes','Duration in minutes','15','type="number" min="5" max="120"')+
       input('venue','Meeting location','','maxlength="160"')+
-      '<small>Available to parents in the selected class and subject. Do not include student details.</small>',
-      'Publish slot',v=>meetingSave(op,{starts:new Date(v.starts).toISOString(),minutes:Number(v.minutes),venue:v.venue}));
+      (id?'<small>Only linked parents of '+esc(data.requests.find(r=>r.id===id).name)+' can book this appointment.</small>':
+      '<small>Available to parents in the selected class and subject. Do not include student details.</small>'),
+      id?'Send invitation':'Publish slot',v=>meetingSave(op,{plan:id||undefined,starts:new Date(v.starts).toISOString(),minutes:Number(v.minutes),venue:v.venue}));
     const m=data.meetings.find(meeting=>meeting.id===id);
     const payload={id,revision:m.revision};
+    if(op==='agreeMeeting')return modal('Agree to commitments','<p>Confirm that you agree to the listed activities, owners and deadlines.</p>',
+      'I agree',()=>meetingSave(op,payload));
     const context='<p>'+esc(meetingTime(m))+'<br>'+esc([m.teacher,m.learner,m.venue].filter(Boolean).join(' / '))+'</p>';
     if(op==='bookMeeting'||op==='cancelMeeting'){
       const prompt=op==='bookMeeting'?'Book for the selected child?':host()?'Cancel this slot?':'Cancel and release this appointment?';
@@ -610,7 +620,7 @@
     if(op==='finishMeeting'){
       modal('Record meeting',context+'<p>Shared with the booking parent. Check before saving.</p>'+
         note('feedback','Teacher feedback')+note('notes','Meeting notes')+
-        select('count','Action items',[0,1,2,3,4,5].map(n=>({id:n,name:String(n)})),1)+
+        select('count','Action items',(m.private?[1,2,3,4,5]:[0,1,2,3,4,5]).map(n=>({id:n,name:String(n)})),1)+
         '<section id="goals"></section>','Share meeting summary',v=>{
           const goals=Array.from({length:Number(v.count)},(_,i)=>({task:v['task'+i],owner:v['owner'+i],
             due:v['due'+i],baseline:v['baseline'+i],target:v['target'+i]}));
@@ -635,7 +645,7 @@
     if(op==='updateGoal'){
       const index=Number(target),goal=plan.goals[index];
       return modal('Update progress','<strong>'+esc(goal.task)+'</strong><p>Target: '+esc(goal.target)+'</p>'+
-        note('note','Progress observed')+(host()?select('status','Outcome',choices(['In progress','Achieved'])):''),
+        note('note','Progress observed')+(host()?select('status','Outcome',choices(m.private&&!m.agreed?['In progress']:['In progress','Achieved'])):''),
         'Share update',v=>meetingSave(op,{...payload,index,note:v.note,achieved:v.status==='Achieved'}));
     }
     const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Kolkata'}).format(new Date());
@@ -647,7 +657,7 @@
           '<p>'+esc(g.owner)+' / Due '+esc(g.due)+'</p><p>Starting point: '+esc(g.baseline)+'<br>Target: '+esc(g.target)+'</p>'+
           history.map(h=>'<p><small>'+esc(h.by)+' / '+when(h.at)+'</small><br>'+esc(h.note)+'</p>').join('')+
           (done?'':line(btn('updateGoal:'+id+':'+i,'Update progress'))));
-      }).join(''));
+      }).join('')+(m.private&&!host()&&!m.agreed?line(btn('agreeMeeting:'+id,'Agree to commitments',true)):''));
   }
   let eventMonth='',eventDay='';
   async function refreshEvents(month=eventMonth){
@@ -867,7 +877,7 @@
   async function act(op,id,target){
     if(op.startsWith('group')||op.startsWith('contest'))return groupAction(op,id);
     if(op.startsWith('event'))return eventAction(op,id);
-    if(['scheduleMeeting','bookMeeting','cancelMeeting','finishMeeting','follow','updateGoal'].includes(op))
+    if(['scheduleMeeting','bookMeeting','cancelMeeting','finishMeeting','follow','updateGoal','agreeMeeting'].includes(op))
       return meetingAction(op,id,target);
     if(op==='portfolio')return portfolio(id);
     if(op==='skill')return skillBuilder();

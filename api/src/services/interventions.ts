@@ -24,7 +24,7 @@ const slot=z.object({teacher:uuid,period:z.number().int().min(1).max(20),day:z.s
 const review=z.object({score:percent,feedback:text,lesson:uuid.optional()});
 function check(ok:unknown,message:string):asserts ok{if(!ok)throw new SetupConflict(message);}
 
-export async function notify(c:Client,s:repo.Context,exclude?:Set<string>){
+export async function notify(c:Client,s:repo.Context,exclude?:Set<string>,meeting=false){
   const code='LEARNING_SUPPORT',role='PARENT';
   const rules=await policy(c,s,code,role);
   if(!rules)return 0;
@@ -35,9 +35,9 @@ export async function notify(c:Client,s:repo.Context,exclude?:Set<string>){
     return resolvePreference(rules.catalog,{roleCode:role,institutionId:s.institutionId},
       rules.defaults,rules.policies,rules.flags,prefs).enabled;
   });
-  if(recipients.length)await enqueue(c,s,recipients.map(p=>p.id),exclude?'Learning plan reminder':'Learning plan updated',
-    exclude?'Check pending items in Academic Planning > Interventions.':'Open Academic Planning and select Interventions to review the latest update.',
-    {role,code,sender:'Academic Planning',deepLink:'academic_planning.html',priority:'HIGH'});
+  if(recipients.length)await enqueue(c,s,recipients.map(p=>p.id),meeting?'Appointment offered':exclude?'Learning plan reminder':'Learning plan updated',
+    meeting?'Open Learning > Parent meetings to review the invitation.':exclude?'Check pending items in Academic Planning > Interventions.':'Open Academic Planning and select Interventions to review the latest update.',
+    {role,code,sender:'Academic Planning',deepLink:meeting?'lms.html':'academic_planning.html',priority:'HIGH'});
   return recipients.length;
 }
 

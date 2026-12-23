@@ -1,4 +1,5 @@
 import {setup} from '../src/services/year-setup.js';
+import {meetings} from '../src/services/parent-meetings.js';
 import {claim as claimSupport} from '../src/repositories/support-jobs.js';
 import {deliverSupport,notifySupport,deliverHome,deliverTeacher} from '../src/services/support-reminders.js';
 import {evidence as supportEvidence} from '../src/repositories/early-support.js';
@@ -45,6 +46,8 @@ try{
   await c.query(homeSql);await c.query(homeSql);
   const monitoringSql=await readFile('sql/migrations/171_engagement_monitoring.sql','utf8');
   await c.query(monitoringSql);await c.query(monitoringSql);
+  const ptmSql=await readFile('sql/migrations/172_intervention_meetings.sql','utf8');
+  await c.query(ptmSql);await c.query(ptmSql);
   const actor=(await c.query('SELECT account_id AS "accountId",id AS "profileId" FROM auth_profiles LIMIT 1')).rows[0];
   const requestId=randomUUID();
   const school=schoolSchema.parse({requestId,name:requestId,shortName:'Test',address:'Test',city:'Test',
@@ -403,6 +406,38 @@ try{
   await teach('practiceDone',{studentId:student,id:watch,version:3,task:view.plans.find((p:any)=>p.id===watch).practice[0].id},parent);
   assert.equal((await metrics()).late,1);
   assert.equal((await metrics()).pending,false);
+  await c.query('UPDATE planning_interventions SET due=$3 WHERE institution_id=$1 AND id=$2',[scope.institutionId,watch,yesterday]);
+  const host={...advisor,permissions:['planning.view','lms.view','lms.ptm.manage']};
+  const guest={...parent,permissions:['planning.view','lms.view','lms.ptm.book']};
+  const meet=(op:string,body:object,child?:string,enabled=true):Promise<any>=>meetings(c,{...jobScope,section:from.id,subject},
+    child?guest:host,op,body,child,[staff],{start:yesterday,end:plusDays(today,3)},enabled);
+  assert.ok((await meet('meetings',{})).requests.some((r:any)=>r.id===watch));
+  const offer={plan:watch,venue:'Office',minutes:20,starts:new Date(Date.now()+3600000).toISOString()};
+  await assert.rejects(meet('scheduleMeeting',offer,undefined,false));
+  const appointment=(await meet('scheduleMeeting',offer)).id;
+  await assert.rejects(meet('scheduleMeeting',offer));
+  const other=randomUUID();
+  assert.equal((await meet('meetings',{},other)).meetings.length,0);
+  assert.equal((await meet('meetings',{},student,false)).meetings.length,0);
+  assert.equal((await meet('meetings',{},student)).meetings[0].topic,'Monitor');
+  const booking={id:appointment,revision:0};
+  await assert.rejects(meet('bookMeeting',booking,other));
+  await meet('bookMeeting',booking,student);
+  await assert.rejects(meet('bookMeeting',booking,student));
+  await c.query("UPDATE lms_parent_meetings SET starts=now()-interval '1 minute',ends=now() WHERE institution_id=$1 AND id=$2",[scope.institutionId,appointment]);
+  const minutes={id:appointment,revision:1,feedback:'Good',notes:'Read daily'};
+  await assert.rejects(meet('finishMeeting',{...minutes,goals:[]}));
+  await meet('finishMeeting',{...minutes,goals:[{task:'Read',owner:'Parent',baseline:'One',target:'Two',due:today}]});
+  const update={id:appointment,revision:2,index:0,note:'Done',achieved:true};
+  await assert.rejects(meet('updateGoal',update));
+  await assert.rejects(meet('agreeMeeting',update,other));
+  await meet('agreeMeeting',update,student);
+  await meet('updateGoal',{...update,revision:3});
+  assert.ok((await meet('meetings',{},student)).meetings[0].agreed);
+  assert.ok(!(await meet('meetings',{})).requests.some((r:any)=>r.id===watch));
+  await meet('scheduleMeeting',{...offer,plan:undefined});
+  assert.equal((await meet('meetings',{},other)).meetings.length,1);
+  console.log('Private intervention invitations, booking, agreement and ordinary calendar passed.');
   console.log('Engagement, teacher follow-up, muted alerts, parent isolation and late practice passed.');
   }
   console.log('Year setup, scope, instalments, generation, versioning and independent publication passed.');

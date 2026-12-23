@@ -33,8 +33,9 @@ const path=require('node:path');
           events:[{id:'race',kind:'Sports',subject:'m',day:'2026-12-12',time:'10:00',deadline:'2026-12-10',
             venue:'Track',title:'Relay',description:'Team race',capacity:10,booked:2,consent:true,revision:0,state:'Published',started:!family}],
           ptm:roleCode==='STUDENT'?null:family?'Parent':'Teacher',
+          requests:[{id:'plan',name:'Child',reason:'Review overdue',topic:'Reading'}],
           meetings:[{...slot,id:'free',state:'Open'},{...slot,id:'past',learner:'Child',state:'Booked',started:true},
-            {...slot,id:'done',state:'Completed',started:true,summary:{notes:'Read daily',feedback:'Good effort',
+            {...slot,id:'done',private:family,topic:'Reading',state:'Completed',started:true,summary:{notes:'Read daily',feedback:'Good effort',
               goals:[{task:'Read',owner:'Student',due:'2027-01-01',baseline:'5 minutes',target:'10 minutes'}],history:[[]]}}],
           portfolio:true,managePortfolio:!family,roster:op==='eventRoster'?[{student:'a',name:'Child',revision:2,status:'Registered'}]:[{id:'a',name:'Child'}],person:{name:'Child',code:'001'},
           start:'2026-04-01',end:'2027-03-31',entries:[
@@ -116,6 +117,12 @@ const path=require('node:path');
           await page.click('#save');
           await page.waitForSelector('#enrollDialog',{state:'hidden'});
           assert.equal(actions.scheduleMeeting.minutes,15);
+          await click('scheduleMeeting:plan');
+          await page.fill('[name=starts]','2027-01-12T13:00');
+          await page.fill('[name=venue]','Office');
+          await page.click('#save');
+          await page.waitForSelector('#enrollDialog',{state:'hidden'});
+          assert.equal(actions.scheduleMeeting.plan,'plan');
           await click('finishMeeting:past');
           for(const [key,value] of Object.entries({feedback:'Nice work',notes:'Keep practising',task0:'Read',baseline0:'5',target0:'10',due0:'2027-01-15'}))
             await page.fill('[name='+key+']',value);
@@ -129,6 +136,13 @@ const path=require('node:path');
           assert.equal(actions.bookMeeting.studentId,'a');
         }
         await click('follow:done');
+        if(roleCode==='PARENT'){
+          await click('agreeMeeting:done');
+          await page.click('#save');
+          await page.waitForSelector('#enrollDialog',{state:'hidden'});
+          assert.equal(actions.agreeMeeting.id,'done');
+          await click('follow:done');
+        }
         await click('updateGoal:done:0');
         await page.fill('[name=note]','Ten minutes');
         if(roleCode==='TEACHER')await page.selectOption('[name=status]','Achieved');

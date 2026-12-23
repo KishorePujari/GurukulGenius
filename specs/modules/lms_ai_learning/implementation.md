@@ -151,6 +151,19 @@ links, archived entries and narrow-screen workflows.
 
 ## Phase 24: Parent-teacher engagement
 
+### Phase 66: intervention appointments
+Migration 172 links private slots to the exact intervention and learner.
+With planning.view and Academic Planning enabled in addition to existing PTM
+access, GET-equivalent POST /v1/lms/meetings derives teacher requests for
+open overdue reviews or unresolved family flags, excluding active bookings
+and offers. Completed meetings cover flags/reviews through the meeting day;
+future issues can prompt another appointment. scheduleMeeting accepts optional
+plan UUID. Only that child's linked parents may see and book its offer.
+Cancel or expire offers to make unresolved requests available again.
+Require at least one commitment at finishMeeting; agreeMeeting(id,revision)
+records the booking parent's acceptance before achievement can be certified.
+Test ordinary slot compatibility, isolation, booking concurrency and revisions.
+
 Learning > Parent meetings appears for an assigned teacher with lms.ptm.manage
 or a linked parent with lms.ptm.book, under the LMS feature and lms.view.
 Select class and subject; families use the active child. Only current enrolments

@@ -75,7 +75,11 @@ export async function execute(c:Client,s:school.Scope,a:Actor,action:z.infer<typ
   if(child&&!await repo.enrollment(c,ctx,child,attempt||action==='tutor'))deny();
   if(groups.actions.some(op=>op===action))return groups.execute(c,ctx,a,action,body,child,year,today);
   if(events.actions.some(op=>op===action))return events.execute(c,ctx,a,action,body,child,subjects.map(r=>r.id),year,today);
-  if(ptm.actions.some(op=>op===action))return ptm.meetings(c,ctx,a,action,body,child,teachers,year);
+  if(ptm.actions.some(op=>op===action)){
+    const planning=a.permissions.includes('planning.view')&&!a.disabledFeatures.has('ACADEMIC_PLANNING')&&
+      (await resolveFeatureFlag({institutionId:s.institutionId,campusId:s.campusId,featureCode:'ACADEMIC_PLANNING'})).isEnabled;
+    return ptm.meetings(c,ctx,a,action,body,child,teachers,year,planning);
+  }
   if(action==='portfolio'||changeEntry){
     const student=child??z.object({student:uuid}).parse(body).student;
     if(!child&&!await repo.enrollment(c,ctx,student,changeEntry))deny();

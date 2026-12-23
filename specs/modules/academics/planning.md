@@ -1,4 +1,10 @@
 # Academic planning
+## Phase 66: unresolved plans
+Learning > Parent meetings derives private appointment requests from
+overdue open reviews and unresolved engagement escalations. See the LMS
+implementation specification for participant checks, booking and commitments.
+Neither meeting completion nor agreement closes an academic plan.
+
 ## Phase 65: parent engagement monitoring
 Migration 171 adds indexed teacher checks, escalation and follow-up timestamps
 to intervention_home. After the final family reminder, at 08:00 India time

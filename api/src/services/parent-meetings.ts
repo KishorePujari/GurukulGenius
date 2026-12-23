@@ -7,14 +7,17 @@ import {SetupConflict} from '../repositories/onboarding.js';
 import {audit,enrollment} from '../repositories/lms.js';
 import * as repo from '../repositories/parent-meetings.js';
 
-export const actions=['meetings','scheduleMeeting','bookMeeting','cancelMeeting','finishMeeting','updateGoal'] as const;
+import {monitoring} from '../repositories/parent-engagement.js';
+import {audience} from '../repositories/transport-alerts.js';
+import {notify} from './interventions.js';
+export const actions=['meetings','scheduleMeeting','bookMeeting','cancelMeeting','finishMeeting','updateGoal','agreeMeeting'] as const;
 export function participant(a:Actor){
   if(a.roleCode==='PARENT'&&a.permissions.includes('lms.ptm.book'))return 'Parent';
   if(a.roleCode==='TEACHER'&&a.permissions.includes('lms.ptm.manage'))return 'Teacher';
   return null;
 }
 const text=z.string().trim().min(1);
-export const slot=z.object({starts:z.string().datetime(),minutes:z.number().int().min(5).max(120),venue:text.max(160)});
+export const slot=z.object({starts:z.string().datetime(),minutes:z.number().int().min(5).max(120),venue:text.max(160),plan:z.string().uuid().toLowerCase().optional()});
 const goal=z.object({task:text.max(300),owner:z.enum(['Teacher','Parent','Student']),due:z.string().date(),
   baseline:text.max(150),target:text.max(150)});
 export const summary=z.object({feedback:text.max(1200),notes:text.max(2000),goals:z.array(goal).max(5)});
@@ -28,14 +31,28 @@ function requireState(ok:unknown,message='Meeting changed. Refresh and try again
 }
 
 export async function meetings(c:Client,s:repo.Group,a:Actor,action:string,body:unknown,child:string|undefined,
-  teachers:string[],year:{start:string;end:string}){
+  teachers:string[],year:{start:string;end:string},planning=false){
   const role=participant(a),account=a.accountId,key=env.STUDENT_PII_SECRET;
   if(!role||!teachers.length||(role==='Parent')!==!!child)deny();
   requireState(key.trim().length>=32,'Configure student data protection before using meetings.');
+  async function requests(plan?:string){
+    if(!planning||child)return [];
+    const rows=await repo.requests(c,s,key,plan);
+    if(!rows.length)return [];
+    const ids=[...new Set(rows.map(r=>r.student))],today=day(new Date());
+    const parents=await audience(c,s,ids,'learning',true);
+    const flags=new Map((await monitoring(c,s,ids,parents,today)).map(m=>[m.plan,m.flagged]));
+    return rows.flatMap(r=>{
+      const flagged=flags.get(r.id);
+      const reason=flagged&&(!r.last||flagged>r.last)?'Family follow-up':
+        r.due<today&&(!r.last||day(r.last)<r.due)?'Review overdue':null;
+      return reason?[{id:r.id,name:r.name,topic:r.topic,reason}]:[];
+    });
+  }
   if(action==='meetings'){
-    const rows=await repo.list(c,s,account,child,teachers,key);
+    const rows=await repo.list(c,s,account,child,teachers,key,planning);
     await audit(c,s,a,action,child??a.profileId);
-    return {meetings:rows};
+    return {meetings:rows,requests:await requests()};
   }
   async function saved(id:string){
     await audit(c,s,a,action,id);
@@ -46,8 +63,15 @@ export async function meetings(c:Client,s:repo.Group,a:Actor,action:string,body:
     const p=slot.parse(body),starts=new Date(p.starts),ends=new Date(starts.getTime()+p.minutes*60000);
     requireState(day(starts)>=year.start&&day(ends)<=year.end,'Select a time inside the academic year.');
     await repo.calendarLock(c,s,account,teachers[0]);
-    const id=await repo.schedule(c,s,account,teachers[0],starts,ends,p.venue);
+    let invited:string|undefined;
+    if(p.plan){
+      if(!planning)deny();
+      invited=await repo.lockPlan(c,s,p.plan);
+      requireState(invited&&(await requests(p.plan)).length,'Request resolved or already scheduled. Refresh first.');
+    }
+    const id=await repo.schedule(c,s,account,teachers[0],starts,ends,p.venue,p.plan,invited);
     requireState(id,'Choose a future time that does not overlap another meeting.');
+    if(invited)await notify(c,{...s,student:invited},undefined,true);
     return saved(id);
   }
   const {id,revision}=z.object({id:z.string().uuid(),revision:z.number().int().nonnegative()}).parse(body);
@@ -57,11 +81,13 @@ export async function meetings(c:Client,s:repo.Group,a:Actor,action:string,body:
   }
   const row=await repo.lock(c,s,id,key);
   if(!row||!teachers.includes(row.teacher))deny();
+  if(row.plan&&(!planning||(child&&row.invited!==child)))deny();
   if(child){
     if(action!=='bookMeeting'&&(row.parent!==account||row.student!==child))deny();
   }else if(row.host!==account)deny();
   requireState(row.revision===revision);
   if(action==='bookMeeting'&&child){
+    if(row.plan)requireState(await repo.lockPlan(c,s,row.plan)===child,'Plan closed.');
     requireState(row.state==='Open'&&await repo.book(c,s,id,account,child),
       'Slot unavailable or an appointment overlaps for you or your child.');
   }else if(action==='cancelMeeting'){
@@ -73,11 +99,17 @@ export async function meetings(c:Client,s:repo.Group,a:Actor,action:string,body:
       if(child)deny();
       requireState(row.state==='Booked'&&row.started,'Record feedback once the booked meeting starts.');
       const plan=summary.parse(body);
+      requireState(!row.plan||plan.goals.length,'Record at least one improvement commitment.');
       requireState(plan.goals.every(g=>g.due>=day(row.starts)),'Action dates cannot precede the meeting.');
       await repo.save(c,s,id,{...plan,history:plan.goals.map(()=>[])},key);
+    }else if(action==='agreeMeeting'){
+      if(!child||!row.plan)deny();
+      requireState(row.state==='Completed'&&!row.agreed_at);
+      await repo.agree(c,s,id);
     }else if(action==='updateGoal'){
       const p=update.parse(body);
       if(child&&p.achieved)deny();
+      requireState(!p.achieved||!row.plan||row.agreed_at,'Parent agreement is required first.');
       requireState(row.state==='Completed');
       const plan:Plan=row.summary;
       const history=plan.history[p.index];
