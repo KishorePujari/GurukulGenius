@@ -28,7 +28,7 @@ let otpCooldownTimer = null;
 
 function setMessage(msg, isError = false) {
   messageEl.textContent = msg;
-  messageEl.style.color = isError ? '#b42318' : '#0f2f93';
+  messageEl.style.color = isError ? 'var(--message-error,#b42318)' : 'var(--message-info,#0f2f93)';
 }
 
 function friendlyAuthError(raw, fallback) {

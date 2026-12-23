@@ -11,12 +11,12 @@
         addBtnId: 'openSectionCreateBtn',
         addBtnLabel: 'Add Section',
         filtersHtml:
-          '<select id="classInstitutionSelect"></select>' +
-          '<select id="classCampusSelect"></select>' +
-          '<select id="classAcademicYearSelect"></select>' +
-          '<select id="classCourseSelect"></select>' +
+          '<select id="classInstitutionSelect" aria-label="Institution"></select>' +
+          '<select id="classCampusSelect" aria-label="Campus"></select>' +
+          '<select id="classAcademicYearSelect" aria-label="Academic year"></select>' +
+          '<select id="classCourseSelect" aria-label="Course"></select>' +
           '<input id="classSearchInput" placeholder="Search course/section" />' +
-          '<select id="classPageSizeInput"><option value="10" selected>10</option><option value="20">20</option><option value="50">50</option></select>' +
+          '<select id="classPageSizeInput" aria-label="Records per page"><option value="10" selected>10</option><option value="20">20</option><option value="50">50</option></select>' +
           '<button id="loadClassSectionsBtn" type="button" class="pill">Load</button>' +
           '<button id="setupOpen" type="button" class="pill hidden">Set up year</button>' +
           '<button id="classSectionsPrevBtn" type="button" class="pill">Prev</button>' +

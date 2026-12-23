@@ -16,7 +16,7 @@
           '</div>' +
         '</div>' +
         '<div class="admin-filters">' +
-          '<select id="capFeatureCapabilitySelect"><option value="">Select Capability</option></select>' +
+          '<select id="capFeatureCapabilitySelect" aria-label="Capability"><option value="">Select Capability</option></select>' +
           '<input id="capFeatureSearchInput" placeholder="Filter by permission code/name" />' +
         '</div>' +
         '<div class="table-wrap">' +

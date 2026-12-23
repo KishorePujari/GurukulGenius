@@ -7,10 +7,12 @@
     contentHtml:
       window.GGShell.templates.adminTableCard({
         heading: 'Capability Dependencies',
-        actionsHtml: '<button id="depOpenBtn" type="button" class="pill">Add Dependency</button>',
+        addBtnId: 'depOpenBtn',
+        addBtnLabel: 'Add Dependency',
+        pageMetaId: 'depMeta',
         filtersHtml:
-          '<select id="depCapabilityFilter"></select>' +
-          '<select id="depTypeFilter"><option value="">All Types</option><option value="HARD">HARD</option><option value="SOFT">SOFT</option></select>' +
+          '<select id="depCapabilityFilter" aria-label="Capability"></select>' +
+          '<select id="depTypeFilter" aria-label="Dependency type"><option value="">All Types</option><option value="HARD">HARD</option><option value="SOFT">SOFT</option></select>' +
           '<input id="depSearchInput" placeholder="Search source/dependency code" />' +
           '<button id="depLoadBtn" type="button" class="pill">Load</button>',
         tableHeadHtml:
@@ -18,17 +20,18 @@
         tableBodyId: 'depTableBody',
         statusId: 'depStatus'
       }) +
-      window.GGShell.templates.modal({
+      window.GGShell.templates.adminModal({
         id: 'depModal',
+        titleId: 'depHeading',
         title: 'Dependency Mapping',
-        body:
+        bodyHtml:
           '<input id="depIdInput" type="hidden" />' +
           '<label class="field"><span>Source Capability</span><select id="depSourceInput"></select></label>' +
           '<label class="field"><span>Depends On Capability</span><select id="depDependsOnInput"></select></label>' +
           '<label class="field"><span>Dependency Type</span><select id="depTypeInput"><option value="HARD">HARD</option><option value="SOFT">SOFT</option></select></label>' +
           '<label class="field"><span>Active</span><select id="depActiveInput"><option value="true">true</option><option value="false">false</option></select></label>' +
           '<p id="depModalStatus" class="status-line"></p>',
-        footer:
+        actionsHtml:
           '<button id="depCloseBtn" type="button" class="pill">Close</button>' +
           '<button id="depSaveBtn" type="button" class="pill primary">Save</button>'
       })

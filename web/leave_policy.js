@@ -24,7 +24,7 @@
         '<div class="dash-card-head"><h3>Leave Requests</h3><button id="leaveRequestLoadBtn" type="button" class="pill">Refresh</button></div>' +
         '<p id="leaveTaskContextHint" class="hint hidden"></p>' +
         '<div class="admin-filters">' +
-          '<select id="leaveRequestStatusFilter"><option value=\"\">All Status</option><option value=\"PENDING\">Pending</option><option value=\"APPROVED\">Approved</option><option value=\"REJECTED\">Rejected</option><option value=\"CANCELLED\">Cancelled</option></select>' +
+          '<select id="leaveRequestStatusFilter" aria-label="Leave status"><option value=\"\">All Status</option><option value=\"PENDING\">Pending</option><option value=\"APPROVED\">Approved</option><option value=\"REJECTED\">Rejected</option><option value=\"CANCELLED\">Cancelled</option></select>' +
         '</div>' +
         '<div class="table-wrap"><table class="entity-table"><thead><tr><th>Staff</th><th>Type</th><th>From</th><th>To</th><th>Days</th><th>Status</th><th>Action</th></tr></thead><tbody id="leaveRequestTableBody"></tbody></table></div>' +
         '<p id="leaveRequestStatus" class="msg"></p>' +

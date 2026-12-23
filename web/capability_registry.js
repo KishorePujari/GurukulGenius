@@ -18,8 +18,8 @@
         '</div>' +
         '<div class="admin-filters">' +
           '<input id="capRegistrySearchInput" placeholder="Search code/name/module" />' +
-          '<select id="capRegistryModuleFilter"><option value="">All Modules</option></select>' +
-          '<select id="capRegistryActiveFilter"><option value="">All Status</option><option value="true">Active</option><option value="false">Inactive</option></select>' +
+          '<select id="capRegistryModuleFilter" aria-label="Module"><option value="">All Modules</option></select>' +
+          '<select id="capRegistryActiveFilter" aria-label="Active status"><option value="">All Status</option><option value="true">Active</option><option value="false">Inactive</option></select>' +
           '<button id="capRegistryLoadBtn" type="button" class="pill">Load</button>' +
         '</div>' +
         '<div class="table-wrap">' +

@@ -13,7 +13,7 @@
         '<div class="admin-filters">' +
           '<select id="acInstitution"></select>' +
           '<select id="acCampus"></select>' +
-          '<input id="acMonth" type="month" />' +
+          '<input id="acMonth" aria-label="Month" type="month" />' +
         '</div>' +
         '<div class="table-wrap"><table class="entity-table"><thead><tr><th>Teacher</th><th>Code</th><th>Expected</th><th>Actual</th><th>Marked Days</th><th>Compliance %</th></tr></thead><tbody id="acBody"></tbody></table></div>' +
         '<p id="acStatus" class="msg"></p>' +

@@ -9,12 +9,12 @@
       '<section class="dash-card staff-filter-card">' +
         '<div class="dash-card-head table-actions-head"><button id="openStaffCreateBtn" type="button" class="pill cta-create-inst"><span class="cta-create-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M11 5h2v14h-2zM5 11h14v2H5z"/></svg></span><span>Add Staff</span><span class="cta-create-sheen" aria-hidden="true"></span></button></div>' +
         '<div class="admin-filters">' +
-          '<select id="staffInstitutionSelect"></select>' +
-          '<select id="staffCampusFilter"></select>' +
-          '<select id="staffTypeFilter"><option value="">All Types</option><option value="TEACHING">Teaching</option><option value="NON_TEACHING">Non-Teaching</option></select>' +
-          '<select id="staffActiveFilter"><option value="">All Status</option><option value="true">Active</option><option value="false">Inactive</option><option value="archived">Archived</option></select>' +
+          '<select id="staffInstitutionSelect" aria-label="Institution"></select>' +
+          '<select id="staffCampusFilter" aria-label="Campus"></select>' +
+          '<select id="staffTypeFilter" aria-label="Staff type"><option value="">All Types</option><option value="TEACHING">Teaching</option><option value="NON_TEACHING">Non-Teaching</option></select>' +
+          '<select id="staffActiveFilter" aria-label="Active status"><option value="">All Status</option><option value="true">Active</option><option value="false">Inactive</option><option value="archived">Archived</option></select>' +
           '<input id="staffSearchInput" placeholder="Search code/name/mobile" />' +
-          '<select id="staffPageSizeInput"><option value="10" selected>10</option><option value="20">20</option><option value="50">50</option></select>' +
+          '<select id="staffPageSizeInput" aria-label="Records per page"><option value="10" selected>10</option><option value="20">20</option><option value="50">50</option></select>' +
           '<button id="loadStaffBtn" type="button" class="pill">Load</button>' +
           '<button id="staffPrevBtn" type="button" class="pill">Prev</button>' +
           '<button id="staffNextBtn" type="button" class="pill">Next</button>' +

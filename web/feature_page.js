@@ -41,8 +41,8 @@
         </div>
         <p class="msg">${escapeHtml(desc)}</p>
         <div class="admin-filters">
-          <input id="moduleApiEndpointInput" type="text" value="${escapeHtml(endpoint || 'No API mapped')}" readonly />
-          <input id="moduleApiCodeInput" type="text" value="${escapeHtml(moduleCode)}" readonly />
+          <input id="moduleApiEndpointInput" aria-label="API endpoint" type="text" value="${escapeHtml(endpoint || 'No API mapped')}" readonly />
+          <input id="moduleApiCodeInput" aria-label="Module code" type="text" value="${escapeHtml(moduleCode)}" readonly />
           <button id="moduleStatusRefreshBtn" type="button" class="pill">Refresh Access</button>
           <button id="moduleManageActionBtn" type="button" class="pill">${escapeHtml(manageLabel)}</button>
         </div>

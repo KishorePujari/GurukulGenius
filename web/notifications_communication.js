@@ -72,8 +72,8 @@
       '<article id="inboxCard" class="dash-card">' +
         '<div class="dash-card-head"><h3>Inbox</h3><div><button id="inboxLoadBtn" type="button" class="pill">Load Inbox</button><button id="inboxMarkReadBtn" type="button" class="pill">Mark Thread Read</button></div></div>' +
         '<div class="admin-filters">' +
-          '<select id="inboxPageSize"><option value="20" selected>20</option><option value="50">50</option></select>' +
-          '<select id="inboxIncludeArchived"><option value="false">Active Threads</option><option value="true">Include Archived</option></select>' +
+          '<select id="inboxPageSize" aria-label="Records per page"><option value="20" selected>20</option><option value="50">50</option></select>' +
+          '<select id="inboxIncludeArchived" aria-label="Include archived conversations"><option value="false">Active Threads</option><option value="true">Include Archived</option></select>' +
           '<input id="activeThreadId" readonly placeholder="Selected Thread ID" />' +
         '</div>' +
         '<div class="table-wrap"><table class="entity-table"><thead><tr><th>Thread</th><th>Type</th><th>Unread</th><th>Last Update</th><th>Last Message</th><th>Action</th></tr></thead><tbody id="inboxTableBody"></tbody></table></div>' +
@@ -89,7 +89,7 @@
           '<input id="templateNameInput" placeholder="Template Name" />' +
           '<input id="templateModuleCodeInput" placeholder="Module Code" />' +
           '<input id="templateEventCodeInput" placeholder="Event Code" />' +
-          '<select id="templateChannelTypeInput"><option value="IN_APP">IN_APP</option><option value="PUSH">PUSH</option><option value="SMS">SMS</option><option value="EMAIL">EMAIL</option><option value="IVR">IVR</option></select>' +
+          '<select id="templateChannelTypeInput" aria-label="Template channel"><option value="IN_APP">IN_APP</option><option value="PUSH">PUSH</option><option value="SMS">SMS</option><option value="EMAIL">EMAIL</option><option value="IVR">IVR</option></select>' +
           '<input id="templateLanguageCodeInput" value="en-IN" placeholder="Language" />' +
           '<input id="templateSubjectInput" placeholder="Subject Template (optional)" />' +
           '<input id="templateBodyInput" placeholder="Body Template (use {{token}} placeholders)" />' +
@@ -104,11 +104,11 @@
       '<article id="reportCard" class="dash-card" hidden>' +
         '<div class="dash-card-head"><h3>Delivery Reports</h3><div><button id="reportLoadBtn" type="button" class="pill">Load Reports</button><button id="reportStatusBtn" type="button" class="pill">Open Notification Status</button></div></div>' +
         '<div class="admin-filters">' +
-          '<input id="reportDateFromInput" type="date" />' +
-          '<input id="reportDateToInput" type="date" />' +
-          '<select id="reportStatusFilter"><option value="">All Status</option><option value="DELIVERED">DELIVERED</option><option value="SENT">SENT</option><option value="FAILED">FAILED</option><option value="ACK_PENDING">ACK_PENDING</option><option value="ACKED">ACKED</option></select>' +
-          '<select id="reportChannelFilter"><option value="">All Channels</option><option value="IN_APP">IN_APP</option><option value="PUSH">PUSH</option><option value="SMS">SMS</option><option value="EMAIL">EMAIL</option><option value="WHATSAPP">WHATSAPP</option><option value="IVR">IVR</option></select>' +
-          '<select id="reportPageSizeInput"><option value="20" selected>20</option><option value="50">50</option></select>' +
+          '<input id="reportDateFromInput" aria-label="Report start date" type="date" />' +
+          '<input id="reportDateToInput" aria-label="Report end date" type="date" />' +
+          '<select id="reportStatusFilter" aria-label="Delivery status"><option value="">All Status</option><option value="DELIVERED">DELIVERED</option><option value="SENT">SENT</option><option value="FAILED">FAILED</option><option value="ACK_PENDING">ACK_PENDING</option><option value="ACKED">ACKED</option></select>' +
+          '<select id="reportChannelFilter" aria-label="Delivery channel"><option value="">All Channels</option><option value="IN_APP">IN_APP</option><option value="PUSH">PUSH</option><option value="SMS">SMS</option><option value="EMAIL">EMAIL</option><option value="WHATSAPP">WHATSAPP</option><option value="IVR">IVR</option></select>' +
+          '<select id="reportPageSizeInput" aria-label="Reports per page"><option value="20" selected>20</option><option value="50">50</option></select>' +
           '<input id="reportNotificationIdInput" placeholder="Notification ID for detailed status" />' +
         '</div>' +
         '<div id="reportSummaryPane" class="notification-list"></div>' +
@@ -121,12 +121,12 @@
         '<div class="dash-card-head"><h3>Recipient Preferences</h3><button id="prefSaveBtn" type="button" class="pill">Save Preferences</button></div>' +
         '<div class="admin-filters">' +
           '<input id="prefProfileIdInput" placeholder="Profile ID" />' +
-          '<select id="prefChannelInput"><option value="IN_APP">IN_APP</option><option value="PUSH">PUSH</option><option value="SMS">SMS</option><option value="EMAIL">EMAIL</option><option value="IVR">IVR</option></select>' +
+          '<select id="prefChannelInput" aria-label="Notification channel"><option value="IN_APP">IN_APP</option><option value="PUSH">PUSH</option><option value="SMS">SMS</option><option value="EMAIL">EMAIL</option><option value="IVR">IVR</option></select>' +
           '<input id="prefNotificationCodeInput" placeholder="Notification Code (optional)" />' +
-          '<select id="prefOptInInput"><option value="true">Opted In</option><option value="false">Opted Out</option></select>' +
+          '<select id="prefOptInInput" aria-label="Notification preference"><option value="true">Opted In</option><option value="false">Opted Out</option></select>' +
           '<input id="prefOrderInput" type="number" min="1" max="200" value="50" placeholder="Order" />' +
-          '<input id="prefDndStartInput" type="time" />' +
-          '<input id="prefDndEndInput" type="time" />' +
+          '<input id="prefDndStartInput" aria-label="Quiet hours start" type="time" />' +
+          '<input id="prefDndEndInput" aria-label="Quiet hours end" type="time" />' +
           '<button id="prefLoadBtn" type="button" class="pill">Load Preferences</button>' +
         '</div>' +
         '<div class="table-wrap"><table class="entity-table"><thead><tr><th>Channel</th><th>Code</th><th>Opt-in</th><th>Order</th><th>DND</th></tr></thead><tbody id="prefTableBody"></tbody></table></div>' +

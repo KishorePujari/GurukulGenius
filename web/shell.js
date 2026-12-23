@@ -1091,7 +1091,7 @@
         <div class="dashboard-tabbar dashboard-tabbar-browser" role="tablist" aria-label="Dashboard tabs">
           <button id="dashboardTabBtn" class="dashboard-tab-btn active" type="button" role="tab" aria-selected="true">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11.5 12 5l8 6.5V20a1 1 0 0 1-1 1h-4.8v-5.3a2.2 2.2 0 0 0-4.4 0V21H5a1 1 0 0 1-1-1z"/></svg>
-            <span>Dashboard</span>
+            <span class="wide-tab-label">Dashboard</span><span class="compact-tab-label">Home</span>
           </button>
           <button id="tasksTabBtn" class="dashboard-tab-btn" type="button" role="tab" aria-selected="false">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v2h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h3zm0 4H4v12h16V7h-3v2H7zm2 4h6v2H9zm0 4h6v2H9z"/></svg>
@@ -1099,7 +1099,7 @@
           </button>
           <button id="notificationsTabBtn" class="dashboard-tab-btn" type="button" role="tab" aria-selected="false">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22a2.5 2.5 0 0 0 2.4-2h-4.8A2.5 2.5 0 0 0 12 22zm7-6V11a7 7 0 1 0-14 0v5L3 18v1h18v-1z"/></svg>
-            <span>Notifications</span>
+            <span class="wide-tab-label">Notifications</span><span class="compact-tab-label">Alerts</span>
           </button>
           <button id="profileTabBtn" class="dashboard-tab-btn" type="button" role="tab" aria-selected="false">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12a5 5 0 1 0-5-5 5 5 0 0 0 5 5zm0 2c-4.3 0-8 2.1-8 4.5V21h16v-2.5c0-2.4-3.7-4.5-8-4.5z"/></svg>
@@ -1129,6 +1129,7 @@
       const selected=tab.id===mode+'TabBtn';
       tab.classList.toggle('active',selected);
       tab.setAttribute('aria-selected',String(selected));
+      tab.tabIndex=selected?0:-1;
       if (selected && bar.clientWidth) bar.scrollLeft=tab.offsetLeft-bar.offsetLeft-(bar.clientWidth-tab.offsetWidth)/2;
     }
   }
@@ -1137,6 +1138,16 @@
     const bar=document.querySelector('.dashboard-top-tabs-shell');
     if (!bar) return;
     document.body.classList.add('dashboard-with-top-tabs');
+    bar.addEventListener('keydown',event=>{
+      if(!['ArrowRight','ArrowLeft','Home','End'].includes(event.key))return;
+      const tabs=[...bar.querySelectorAll('[role=tab]:not([hidden]):not(:disabled)')].filter(t=>t.getClientRects().length);
+      const index=tabs.indexOf(event.target);
+      if(index<0)return;
+      event.preventDefault();
+      const next=event.key==='Home'?0:event.key==='End'?tabs.length-1:
+        (index+tabs.length+(event.key==='ArrowRight'?1:-1))%tabs.length;
+      tabs[next].focus();
+    });
     const dashboard=document.getElementById('dashboardTabBtn');
     const tasks=document.getElementById('tasksTabBtn');
     const notifications=document.getElementById('notificationsTabBtn');
@@ -1173,7 +1184,9 @@
       const meta = mobileTabMeta(tabKey);
       const isMore = meta.key === 'more';
       const isGuru = meta.key === 'guru';
-      const isActive = !isMore && meta.key === (activeKey==='dashboard'&&location.hash==='#tasks'?'tasks':activeKey);
+      const current = activeKey==='notifications_communication'?'notifications':
+        activeKey==='dashboard'&&location.hash==='#tasks'?'tasks':activeKey;
+      const isActive = !isMore && meta.key === current;
       const cls = ['mobile-bottom-btn'];
       if (isActive) cls.push('active');
       const attr = isMore
@@ -1181,7 +1194,8 @@
         : isGuru
           ? ' data-mobile-action="guru"'
           : ` data-mobile-route="${escapeAttr(meta.route)}"`;
-      const labelAttr = escapeAttr(meta.label);
+      const labelAttr = escapeAttr(({notifications:'Alerts',attendance_take:'Roll call',attendance_parent:'Attendance',
+        staff_settings:'Staff',fees_collections:'Fees'})[meta.key]||meta.label);
       return `<button type="button" class="${cls.join(' ')}" title="${labelAttr}" aria-label="${labelAttr}"${isActive?' aria-current="page"':''}${attr}>${iconSvg(meta.icon)}<span>${labelAttr}</span></button>`;
     }).join('');
     return `<div id="mobileBottomNav" class="mobile-bottom-nav-shell"><nav class="mobile-bottom-nav" aria-label="Mobile quick navigation">${html}</nav></div>`;
@@ -1348,7 +1362,7 @@
                 <span class="nav-label">${item.label}</span>
                 <span class="nav-caret">⌄</span>
               </button>
-              <div class="dash-sub-nav">${childLinks}</div>
+              <div class="dash-sub-nav" tabindex="0" role="group" aria-label="${itemLabelAttr}">${childLinks}</div>
             </div>
           `;
         }
@@ -1382,7 +1396,7 @@
             <span class="nav-label">${heading}</span>
             <span class="nav-caret">⌄</span>
           </button>
-          <div class="dash-sub-nav">${links}</div>
+          <div class="dash-sub-nav" tabindex="0" role="group" aria-label="${headingAttr}">${links}</div>
         </div>
       `;
     }).filter(Boolean).join('');
@@ -1443,9 +1457,9 @@
         <article class="dash-card">
           ${topActionsHtml}
           <div class="admin-filters">${opts.filtersHtml}</div>
-          <p id="${opts.pageMetaId}" class="msg"></p>
+          <p ${opts.pageMetaId?'id="'+opts.pageMetaId+'"':''} class="msg"></p>
           <div class="table-wrap"><table class="entity-table"><thead>${opts.tableHeadHtml}</thead><tbody id="${opts.tableBodyId}"></tbody></table></div>
-          <p id="${opts.statusId}" class="msg"></p>
+          <p ${opts.statusId?'id="'+opts.statusId+'"':''} class="msg" role="status"></p>
         </article>
       `;
     },
@@ -1453,8 +1467,8 @@
       const actionsHtml = opts.actionsHtml || `<button id="${opts.saveBtnId}" type="button" class="pill">Save</button><button id="${opts.closeBtnId}" type="button" class="pill">Close</button>`;
       return `
         <div id="${opts.id}" class="admin-modal hidden">
-          <section class="admin-modal-card dash-card">
-            <div class="dash-card-head"><h3 id="${opts.titleId}">${opts.title}</h3></div>
+          <section class="admin-modal-card dash-card" role="dialog" aria-modal="true" tabindex="-1" aria-labelledby="${opts.titleId||opts.id+'Heading'}">
+            <div class="dash-card-head"><h3 id="${opts.titleId||opts.id+'Heading'}">${opts.title}</h3></div>
             <div class="admin-modal-body">${opts.bodyHtml}</div>
             <div class="admin-actions">${actionsHtml}</div>
           </section>
@@ -1479,12 +1493,13 @@
 
     document.body.className = 'dashboard-page';
     document.body.innerHTML = `
+      <a href="#pageContent" class="gg-skip">Skip to content</a>
       <main class="dash-shell">
         <aside class="dash-sidebar" id="mainSidebar" aria-label="Main navigation">
           <div class="dash-brand-meta"><div class="dash-logo"><img id="sidebarLogoImg" src="./assets/brand/logo-mark-64.png" alt="Organization logo" /></div><p id="sidebarBrandName" class="dash-brand-name">Gurukul Genius</p></div>
           <button id="navToggleBtn" class="nav-toggle-btn" type="button" aria-pressed="false" title="Pin sidebar" aria-label="Toggle sidebar"></button>
           <button id="findPage" type="button" class="pill" hidden>Find a page</button>
-          <nav class="dash-nav">${renderNav(activeNav, currentRoleCode())}</nav>
+          <nav class="dash-nav" tabindex="0" aria-label="Pages">${renderNav(activeNav, currentRoleCode())}</nav>
         </aside>
 
         <div class="dash-top-strip">
@@ -1506,7 +1521,7 @@
           </div>
         </div>
 
-        <section class="dash-main">
+        <section class="dash-main" id="pageContent" tabindex="-1" aria-label="${escapeAttr(title)}">
           <aside id="inboxAlert" hidden>
             <strong role="status"></strong><a href="./notifications_communication.html#inboxCard">View inbox</a>
             <button type="button" class="pill">Dismiss</button>
@@ -1588,6 +1603,64 @@
     el.mobileMenuBtn.setAttribute('aria-expanded', 'false');
     bindErrorDialog();
     applyPageTitleInFirstCard(title, activeNav);
+    setupKeyboardAccess();
+  }
+
+  function setupKeyboardAccess(){
+    const grid=document.querySelector('.dash-grid');
+    const watched=new WeakSet();
+    const resize=new ResizeObserver(entries=>{
+      for(const {target} of entries){
+        const wrap=target.closest('.table-wrap');
+        if(!wrap)continue;
+        wrap.tabIndex=wrap.scrollWidth>wrap.clientWidth||wrap.scrollHeight>wrap.clientHeight?0:-1;
+      }
+    });
+    function watch(node){
+      if(!(node instanceof Element))return;
+      for(const table of [node,...node.querySelectorAll('.table-wrap table')]){
+        if(!table.matches('.table-wrap table')||watched.has(table))continue;
+        watched.add(table);
+        const wrap=table.closest('.table-wrap');
+        wrap.setAttribute('role','region');
+        if(!wrap.hasAttribute('aria-label'))wrap.setAttribute('aria-label',
+          wrap.closest('article')?.querySelector('h2,h3')?.textContent.trim()||document.title);
+        resize.observe(wrap);
+        resize.observe(table);
+      }
+    }
+    watch(grid);
+    new MutationObserver(records=>records.forEach(r=>r.addedNodes.forEach(watch))).observe(grid,{childList:true,subtree:true});
+    const focusable='button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),a[href],summary,[tabindex="0"]';
+    for(const modal of grid.querySelectorAll('.admin-modal')){
+      const panel=modal.querySelector('[role="dialog"]');
+      if(!panel)continue;
+      let trigger;
+      new MutationObserver(()=>{
+        if(modal.classList.contains('hidden')){
+          trigger?.focus();
+          trigger=null;
+        }else if(!trigger){
+          trigger=document.activeElement;
+          panel.focus();
+        }
+      }).observe(modal,{attributes:true,attributeFilter:['class']});
+    }
+    document.addEventListener('keydown',e=>{
+      if(e.defaultPrevented||!['Escape','Tab'].includes(e.key))return;
+      const box=e.target.closest('.admin-modal')||(innerWidth<=760&&state.navOpen?el.dashSidebar:null);
+      if(!box)return;
+      if(e.key==='Escape'){
+        box.querySelector('.admin-actions button[id*="close" i]')?.click();
+        return;
+      }
+      const list=[...box.querySelectorAll(focusable)].filter(x=>x.tabIndex>=0&&x.getClientRects().length&&getComputedStyle(x).visibility==='visible');
+      if(!list.length)return;
+      if(!list.includes(e.target)||e.target===(e.shiftKey?list[0]:list.at(-1))){
+        e.preventDefault();
+        (e.shiftKey?list.at(-1):list[0]).focus();
+      }
+    });
   }
 
   function applyPageTitleInFirstCard(title, activeNav) {
@@ -3214,6 +3287,12 @@
     // END_DEV_ONLY
 
     if (el.dashSidebar) {
+      el.dashSidebar.addEventListener('focusin',()=>{
+        if(innerWidth>760&&!state.navPinned)setNavOpen(true);
+      });
+      el.dashSidebar.addEventListener('focusout',e=>{
+        if(innerWidth>760&&!state.navPinned&&!el.dashSidebar.contains(e.relatedTarget))setNavOpen(false);
+      });
       el.dashSidebar.addEventListener('mouseenter', () => {
         if (window.innerWidth > 760 && !state.navPinned) setNavOpen(true);
       });

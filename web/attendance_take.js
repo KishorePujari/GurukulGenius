@@ -46,7 +46,7 @@
           '<button id="atLoadSessionBtn" type="button" class="pill">View/Edit Previous</button>' +
         '</div>' +
         '<div class="at-switch-row">' +
-          '<div id="atViewSwitch" class="at-view-switch" role="tablist" aria-label="Attendance view selector">' +
+          '<div id="atViewSwitch" class="at-view-switch" role="group" aria-label="Attendance view selector">' +
             '<button id="atViewTable" type="button" class="pill active" data-view="table">Table</button>' +
             '<button id="atViewGallery" type="button" class="pill" data-view="gallery">Gallery</button>' +
             '<button id="atViewCarousel" type="button" class="pill" data-view="carousel">Carousel</button>' +
@@ -87,7 +87,7 @@
         '</div>' +
 
         '<div id="atViewGalleryPane" class="at-view-pane hidden">' +
-          '<div id="atGallery" class="at-gallery" tabindex="0" aria-label="Attendance gallery"></div>' +
+          '<div id="atGallery" class="at-gallery" role="region" tabindex="0" aria-label="Attendance gallery"></div>' +
         '</div>' +
 
         '<div id="atViewCarouselPane" class="at-view-pane hidden">' +
@@ -399,6 +399,7 @@
     });
     Object.keys(el.viewButtons).forEach((name) => {
       el.viewButtons[name].classList.toggle('active', name === view);
+      el.viewButtons[name].setAttribute('aria-pressed',String(name===view));
     });
 
     if (!silent) C.setStatus(el.status, `Switched to ${view} view.`);

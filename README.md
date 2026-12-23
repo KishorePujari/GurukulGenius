@@ -289,6 +289,7 @@ npm run test:infra
 npm run test:release
 npm run backup:test
 npm run test:ui
+npm run test:pages
 npm run build
 ```
 
@@ -301,6 +302,40 @@ npm run build
   `npm run lint` is currently a placeholder, not a quality gate.
 - Use the [CI workflow](.github/workflows/api-ci.yml) for the full release sequence,
   including packaging, integrity checks and container smoke tests.
+
+### Phase 81: screen review
+
+From the repository root, with Google Chrome and the API dev dependencies installed:
+
+```bash
+cd api
+npm run test:pages
+```
+
+The audit uses synthetic responses, so no running API, database or school login is
+needed. It checks web entry pages at mobile and desktop widths in Classic and Wow,
+each in Light and Dark. A nonzero exit means the audit failed or could not finish.
+Inspect `api/page-review.json` for page errors, layout issues, accessibility violations
+and checks requiring manual review. See the [screen-by-screen report](docs/phase-81-ui-review.md).
+
+From `api/`, use `PAGES='^attendance' npm run test:pages` for a subset or
+`REVIEW_SHOTS='^index\.' npm run test:pages` to also capture login screenshots.
+
+### Pilot launch checklist
+
+Follow the [pilot launch guide](specs/modules/instituion_onboarding/pilot.md) and
+record approval in **Platform Settings > Institution Readiness**. A clean page
+audit alone does not authorize launch.
+
+- Verify the HTTPS gateway, regional routing, migrations, production secrets, demo
+  data separation, monitoring alerts, backup restoration and rollback in staging.
+- Run `npm run pilot:check` from `api/` with pilot environment variables set.
+  This checks prerequisites only. Build signed candidates with `npm run pilot:build`.
+- Test real Android and iOS devices for push, offline sync without duplicates,
+  accessibility, logout and school switching. Verify cross-school access is denied.
+- Reconcile the school roster and parent links, confirm permissions and feature
+  settings, and have school staff accept core workflows. Verify payments in
+  sandbox or disable them. Assign launch support and rollback owners.
 
 ## Operations
 

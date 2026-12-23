@@ -182,6 +182,8 @@ platform_health.html
 platform_health.js
 procurement.html
 procurement.js
+public-theme.css
+public-theme.js
 qualifications_master.html
 rbac_matrix.html
 rbac_matrix.js

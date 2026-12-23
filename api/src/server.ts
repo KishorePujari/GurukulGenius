@@ -98,7 +98,7 @@ if(process.env.GG_EDGE==='true' && mode==='gateway'){
   });
 }
 if(mode!=='worker'){
-  for(const file of ['apply.html','apply.js','apply.css','donate.html','donate.js','donate.css']){
+  for(const file of ['apply.html','apply.js','apply.css','donate.html','donate.js','donate.css','public-theme.js','public-theme.css']){
     app.get('/'+file,(_req,res)=>res.sendFile(path.resolve(process.cwd(),'../web',file)));
   }
   app.use('/v1/public-giving',express.json({limit:'4kb'}),createSimpleRateLimiter({bucketKey:'guest',windowMs:60000,maxHits:60}));

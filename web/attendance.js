@@ -11,10 +11,10 @@
         '<div class="admin-filters">' +
           '<select id="attendanceInstitutionSelect"></select>' +
           '<select id="attendanceCampusSelect"></select>' +
-          '<select id="attendanceAcademicYearSelect"></select>' +
-          '<select id="attendanceCourseSelect"></select>' +
-          '<select id="attendanceSectionSelect"></select>' +
-          '<input id="attendanceDateInput" type="date" />' +
+          '<select id="attendanceAcademicYearSelect" aria-label="Academic year"></select>' +
+          '<select id="attendanceCourseSelect" aria-label="Course"></select>' +
+          '<select id="attendanceSectionSelect" aria-label="Section"></select>' +
+          '<input id="attendanceDateInput" aria-label="Date" type="date" />' +
           '<input id="attendancePeriodInput" type="number" min="1" max="20" value="1" placeholder="Period" />' +
           '<button id="attendanceLoadStudentsBtn" type="button" class="pill">Load Students</button>' +
           '<button id="attendanceSaveSessionBtn" type="button" class="pill">Save Attendance</button>' +
@@ -28,9 +28,9 @@
         '<div class="dash-card-head table-actions-head"><button id="attendancePolicyLoadBtn" type="button" class="pill">Load Policies</button></div>' +
         '<div class="admin-filters">' +
           '<input id="attendancePolicyNameInput" placeholder="Policy name (optional)" />' +
-          '<select id="attendancePolicyModeInput"><option value="PERIODIC">Periodic</option><option value="DAILY">Daily</option></select>' +
+          '<select id="attendancePolicyModeInput" aria-label="Attendance policy"><option value="PERIODIC">Periodic</option><option value="DAILY">Daily</option></select>' +
           '<input id="attendancePolicyPeriodsInput" type="number" min="1" max="20" value="1" placeholder="Required periods/day" />' +
-          '<input id="attendancePolicyCutoffInput" type="time" />' +
+          '<input id="attendancePolicyCutoffInput" aria-label="Attendance cutoff time" type="time" />' +
           '<label><input id="attendancePolicyLeaveInput" type="checkbox" checked />Allow leave marking</label>' +
           '<label><input id="attendancePolicyAutoAbsentInput" type="checkbox" />Auto absent after cutoff</label>' +
           '<label><input id="attendancePolicyParentNotifyInput" type="checkbox" checked />Notify parent on absent</label>' +
@@ -43,7 +43,7 @@
       '<section class="dash-card">' +
         '<div class="dash-card-head table-actions-head"><button id="attendanceComplianceLoadBtn" type="button" class="pill">Load Compliance</button></div>' +
         '<div class="admin-filters">' +
-          '<input id="attendanceComplianceMonthInput" type="month" />' +
+          '<input id="attendanceComplianceMonthInput" aria-label="Compliance month" type="month" />' +
         '</div>' +
         '<div class="table-wrap"><table class="entity-table"><thead><tr><th>Teacher</th><th>Code</th><th>Expected</th><th>Actual</th><th>Marked Days</th><th>Compliance %</th></tr></thead><tbody id="attendanceComplianceBody"></tbody></table></div>' +
         '<p id="attendanceComplianceStatus" class="msg"></p>' +
@@ -52,11 +52,11 @@
       '<section class="dash-card">' +
         '<div class="dash-card-head table-actions-head"><button id="attendanceLeaveLoadBtn" type="button" class="pill">Load Leaves</button></div>' +
         '<div class="admin-filters">' +
-          '<select id="attendanceLeaveStudentSelect"></select>' +
-          '<input id="attendanceLeaveFromInput" type="date" />' +
-          '<input id="attendanceLeaveToInput" type="date" />' +
+          '<select id="attendanceLeaveStudentSelect" aria-label="Student requesting leave"></select>' +
+          '<input id="attendanceLeaveFromInput" aria-label="From" type="date" />' +
+          '<input id="attendanceLeaveToInput" aria-label="To" type="date" />' +
           '<input id="attendanceLeaveReasonInput" placeholder="Leave reason" />' +
-          '<select id="attendanceLeaveFilterStatus"><option value="">All Status</option><option value="PENDING">PENDING</option><option value="APPROVED">APPROVED</option><option value="REJECTED">REJECTED</option><option value="CANCELLED">CANCELLED</option></select>' +
+          '<select id="attendanceLeaveFilterStatus" aria-label="Leave status"><option value="">All Status</option><option value="PENDING">PENDING</option><option value="APPROVED">APPROVED</option><option value="REJECTED">REJECTED</option><option value="CANCELLED">CANCELLED</option></select>' +
           '<button id="attendanceLeaveRequestBtn" type="button" class="pill">Request Leave</button>' +
         '</div>' +
         '<div class="table-wrap"><table class="entity-table"><thead><tr><th>Student</th><th>Section</th><th>From</th><th>To</th><th>Days</th><th>Status</th><th>Reason</th><th>Action</th></tr></thead><tbody id="attendanceLeaveBody"></tbody></table></div>' +
@@ -66,8 +66,8 @@
       '<section class="dash-card">' +
         '<div class="dash-card-head table-actions-head"><button id="attendanceWardLoadBtn" type="button" class="pill">Load Ward Summary</button></div>' +
         '<div class="admin-filters">' +
-          '<select id="attendanceWardStudentSelect"></select>' +
-          '<input id="attendanceWardMonthInput" type="month" />' +
+          '<select id="attendanceWardStudentSelect" aria-label="Student"></select>' +
+          '<input id="attendanceWardMonthInput" aria-label="Attendance month" type="month" />' +
         '</div>' +
         '<div class="table-wrap"><table class="entity-table"><thead><tr><th>Metric</th><th>Value</th></tr></thead><tbody id="attendanceWardMetaBody"></tbody></table></div>' +
         '<div class="table-wrap"><table class="entity-table"><thead><tr><th>Date</th><th>Present</th><th>Absent</th><th>Leave</th><th>Late</th><th>Half Day</th></tr></thead><tbody id="attendanceWardDailyBody"></tbody></table></div>' +

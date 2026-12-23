@@ -10,7 +10,7 @@
         heading: 'Campuses',
         addBtnId: 'openCampusCreateBtn',
         addBtnLabel: 'Add Campus',
-        filtersHtml: '<select id="campusInstitutionSelect"></select><input id="campusSearchInput" placeholder="Search code/name" /><select id="campusPageSizeInput"><option value="10" selected>10</option><option value="20">20</option><option value="50">50</option></select><button id="loadCampusesBtn" type="button" class="pill">Load</button><button id="campusPrevBtn" type="button" class="pill">Prev</button><button id="campusNextBtn" type="button" class="pill">Next</button>',
+        filtersHtml: '<select id="campusInstitutionSelect" aria-label="Institution"></select><input id="campusSearchInput" placeholder="Search code/name" /><select id="campusPageSizeInput" aria-label="Records per page"><option value="10" selected>10</option><option value="20">20</option><option value="50">50</option></select><button id="loadCampusesBtn" type="button" class="pill">Load</button><button id="campusPrevBtn" type="button" class="pill">Prev</button><button id="campusNextBtn" type="button" class="pill">Next</button>',
         pageMetaId: 'campusesPageMeta',
         tableHeadHtml: '<tr><th>Code</th><th>Name</th><th>City</th><th>Contact</th><th>Active</th><th>Actions</th></tr>',
         tableBodyId: 'campusesTableBody',

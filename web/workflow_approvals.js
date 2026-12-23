@@ -10,8 +10,8 @@
         '<div class="dash-card-head"><h3>Qualification / Experience Requests</h3><button id="wfLoadBtn" type="button" class="pill">Load</button></div>' +
         '<p id="wfTaskContextHint" class="hint hidden"></p>' +
         '<div class="admin-filters">' +
-          '<select id="wfInstitutionSelect"></select>' +
-          '<select id="wfStatusFilter"><option value="PENDING">Pending</option><option value="">All</option><option value="APPROVED">Approved</option><option value="REJECTED">Rejected</option></select>' +
+          '<select id="wfInstitutionSelect" aria-label="Institution"></select>' +
+          '<select id="wfStatusFilter" aria-label="Status"><option value="PENDING">Pending</option><option value="">All</option><option value="APPROVED">Approved</option><option value="REJECTED">Rejected</option></select>' +
           '<input id="wfStaffIdInput" placeholder="Optional staff id filter" />' +
         '</div>' +
         '<div class="table-wrap"><table class="entity-table"><thead><tr><th>When</th><th>Type</th><th>Staff</th><th>Action</th><th>Status</th><th>Payload</th><th>Review</th></tr></thead><tbody id="wfTableBody"></tbody></table></div>' +

@@ -24,11 +24,11 @@
           <input id="selectedAccountIdInput" type="text" placeholder="Selected account id" readonly />
           <input id="overridePermissionCodeInput" type="text" list="overridePermissionList" placeholder="Permission code (example: users.manage)" />
           <datalist id="overridePermissionList"></datalist>
-          <select id="overrideEffectInput">
+          <select id="overrideEffectInput" aria-label="Permission effect">
             <option value="ALLOW">ALLOW</option>
             <option value="REVOKE">REVOKE</option>
           </select>
-          <select id="overrideReasonPresetInput">
+          <select id="overrideReasonPresetInput" aria-label="Reason for override">
             <option value="">Reason preset</option>
             <option value="Temporary support access">Temporary support access</option>
             <option value="Audit and compliance control">Audit and compliance control</option>
@@ -36,7 +36,7 @@
             <option value="Institution policy exception">Institution policy exception</option>
           </select>
           <input id="overrideReasonInput" type="text" placeholder="Reason (required)" />
-          <select id="overrideValidityPresetInput">
+          <select id="overrideValidityPresetInput" aria-label="Override duration">
             <option value="none">No expiry</option>
             <option value="1d">1 day</option>
             <option value="7d">7 days</option>

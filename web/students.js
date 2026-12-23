@@ -12,11 +12,11 @@
         addBtnLabel: 'Add Student',
         filtersHtml:
           '<select id="studentInstitutionSelect"></select>' +
-          '<select id="studentCampusFilter"></select>' +
-          '<select id="studentAcademicYearFilter"></select>' +
+          '<select id="studentCampusFilter" aria-label="Campus"></select>' +
+          '<select id="studentAcademicYearFilter" aria-label="Academic year"></select>' +
           '<input id="studentSearchInput" placeholder="Search ID/name/mobile/admission" />' +
-          '<select id="studentActiveFilter"><option value="">All Status</option><option value="true">Active</option><option value="false">Inactive</option><option value="archived">Archived</option></select>' +
-          '<select id="studentPageSizeInput"><option value="10" selected>10</option><option value="20">20</option><option value="50">50</option></select>' +
+          '<select id="studentActiveFilter" aria-label="Active status"><option value="">All Status</option><option value="true">Active</option><option value="false">Inactive</option><option value="archived">Archived</option></select>' +
+          '<select id="studentPageSizeInput" aria-label="Records per page"><option value="10" selected>10</option><option value="20">20</option><option value="50">50</option></select>' +
           '<button id="loadStudentsBtn" type="button" class="pill">Load</button>' +
           '<button id="studentPrevBtn" type="button" class="pill">Prev</button>' +
           '<button id="studentNextBtn" type="button" class="pill">Next</button>',

@@ -12,12 +12,12 @@
           '<button id="openUserCreateBtn" type="button" class="pill cta-create-inst"><span class="cta-create-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M11 5h2v14h-2zM5 11h14v2H5z"/></svg></span><span>Add User</span><span class="cta-create-sheen" aria-hidden="true"></span></button>' +
         '</div>' +
         '<div class="admin-filters">' +
-          '<select id="usersInstitutionSelect"></select>' +
+          '<select id="usersInstitutionSelect" aria-label="Institution"></select>' +
           '<input id="usersSearchInput" placeholder="Search name/mobile/account" />' +
-          '<select id="usersRoleFilterSelect"><option value="">All Roles</option></select>' +
-          '<select id="usersCampusFilterSelect"><option value="">All Campuses</option></select>' +
-          '<select id="usersActiveFilterSelect"><option value="">All Status</option><option value="true">Active</option><option value="false">Inactive</option></select>' +
-          '<select id="usersPageSizeInput"><option value="10" selected>10</option><option value="20">20</option><option value="50">50</option></select>' +
+          '<select id="usersRoleFilterSelect" aria-label="Role"><option value="">All Roles</option></select>' +
+          '<select id="usersCampusFilterSelect" aria-label="Campus"><option value="">All Campuses</option></select>' +
+          '<select id="usersActiveFilterSelect" aria-label="Active status"><option value="">All Status</option><option value="true">Active</option><option value="false">Inactive</option></select>' +
+          '<select id="usersPageSizeInput" aria-label="Records per page"><option value="10" selected>10</option><option value="20">20</option><option value="50">50</option></select>' +
           '<button id="loadUsersBtn" type="button" class="pill">Load</button>' +
           '<button id="usersPrevBtn" type="button" class="pill">Prev</button>' +
           '<button id="usersNextBtn" type="button" class="pill">Next</button>' +

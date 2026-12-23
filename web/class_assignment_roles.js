@@ -16,7 +16,7 @@
         addBtnId: isSoftware ? 'addRoleBtn' : '',
         addBtnLabel: 'Add Role',
         filtersHtml:
-          (isSoftware ? '' : '<select id="rolesInstitutionSelect"></select>') +
+          (isSoftware ? '' : '<select id="rolesInstitutionSelect" aria-label="Institution"></select>') +
           '<button id="rolesLoadBtn" type="button" class="pill">Load</button><button id="rolesSaveBtn" type="button" class="pill">Save</button>',
         pageMetaId: 'rolesMeta',
         tableHeadHtml: '<tr><th>Role Code</th><th>Display Name</th><th>Role Type</th><th>Sort</th><th>' + (isSoftware ? 'Active' : 'Enabled') + '</th></tr>',

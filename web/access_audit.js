@@ -8,15 +8,15 @@
       window.GGShell.templates.adminTableCard({
         heading: 'Access Audit',
         filtersHtml:
-          '<select id="auditTypeSelect"><option value="sensitive" selected>Sensitive Data Reads</option><option value="access_control">Capability / RBAC / Overrides</option></select>' +
-          '<select id="auditInstitutionSelect"></select>' +
-          '<select id="auditActionType"><option value="">All Actions</option><option value="READ">READ</option><option value="WRITE">WRITE</option><option value="MASKED_READ">MASKED_READ</option><option value="EXPORT">EXPORT</option></select>' +
+          '<select id="auditTypeSelect" aria-label="Audit category"><option value="sensitive" selected>Sensitive Data Reads</option><option value="access_control">Capability / RBAC / Overrides</option></select>' +
+          '<select id="auditInstitutionSelect" aria-label="Institution"></select>' +
+          '<select id="auditActionType" aria-label="Action"><option value="">All Actions</option><option value="READ">READ</option><option value="WRITE">WRITE</option><option value="MASKED_READ">MASKED_READ</option><option value="EXPORT">EXPORT</option></select>' +
           '<input id="auditFieldInput" placeholder="Field name filter" />' +
           '<input id="auditEventCodeInput" class="hidden" placeholder="Event code filter (e.g. RBAC_)" />' +
           '<input id="auditSearchInput" placeholder="Search entity/actor/reason" />' +
-          '<input id="auditDateFromInput" type="date" />' +
-          '<input id="auditDateToInput" type="date" />' +
-          '<select id="auditPageSize"><option value="20" selected>20</option><option value="50">50</option><option value="100">100</option></select>' +
+          '<input id="auditDateFromInput" aria-label="Date from" type="date" />' +
+          '<input id="auditDateToInput" aria-label="Date to" type="date" />' +
+          '<select id="auditPageSize" aria-label="Records per page"><option value="20" selected>20</option><option value="50">50</option><option value="100">100</option></select>' +
           '<button id="auditLoadBtn" type="button" class="pill">Load</button>' +
           '<button id="auditPrevBtn" type="button" class="pill">Prev</button>' +
           '<button id="auditNextBtn" type="button" class="pill">Next</button>',

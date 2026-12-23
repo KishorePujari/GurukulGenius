@@ -1,0 +1,102 @@
+// Offline browser audit. Only locally served files and synthetic API responses.
+const {chromium}=require('playwright-core');
+const fs=require('node:fs'),path=require('node:path');
+const web=path.resolve(__dirname,'../../web');
+const read=name=>fs.readFileSync(path.join(web,name),'utf8');
+const permissions=[...new Set([...read('shell.js').matchAll(/'([a-z_]+(?:\.[a-z_]+)+)'/g)]
+  .map(m=>m[1]).filter(p=>!p.endsWith('.html')))];
+const files=fs.readdirSync(web).filter(f=>f.endsWith('.html')&&(!process.env.PAGES||new RegExp(process.env.PAGES).test(f)));
+const output=process.argv[2]||'page-review.json';
+const results={};
+async function review(browser,file){
+  const errors=new Set(),page=await browser.newPage({viewport:{width:390,height:844},reducedMotion:'reduce'});
+  page.setDefaultTimeout(6000);
+  const role=file==='school_health.html'?'HEALTH_OFFICER':/parent|circulars_feed|homework_detail/.test(file)?'PARENT':
+    /attendance_take|manage_homework|marks_entry|sync_center|payslips/.test(file)?'TEACHER':'COMPANY_CEO';
+  const profile={roleCode:role,profileId:'self',tenantId:'school',campusId:'site',name:'Sample User',tenantName:'Sample School'};
+  const result=results[file]={role,states:{}};
+  page.on('pageerror',e=>errors.add(e.message.slice(0,110)));
+  page.on('dialog',d=>{errors.add('native dialog');void d.dismiss()});
+  await page.addInitScript(({profile,file})=>{
+    localStorage.gg_ui_mode='neo';
+    localStorage.gg_theme_mode='dark';
+    if(!/^(index|forgot_password|dev_login|demo_login|activate_.*|donate|apply)\./.test(file))
+      localStorage.gg_auth=JSON.stringify({token:'sample-token',activeProfile:profile});
+    if(file==='sync_center.html')window.GGNative={supportsOfflineJobs:()=>true};
+  },{profile,file});
+  await page.route('**/*',route=>{
+    const url=new URL(route.request().url()),name=url.pathname.slice(1);
+    if(url.origin!=='https://localhost')return route.abort();
+    if(name==='dev_test_users.js')return route.fulfill({body:'window.GG_DEV_TEST_USERS={users:[]}'});
+    if(/^(assets\/brand\/)?[\w.-]+\.(html|js|css|png|svg|webmanifest)$/.test(name)&&fs.existsSync(path.join(web,name)))
+      return route.fulfill({path:path.join(web,name)});
+    if(!name.startsWith('v1/')||name.endsWith('/events'))return route.abort();
+    const layout={widgets:['inbox'],actions:['notifications_communication']};
+    return route.fulfill({json:{ok:true,activeProfile:profile,profiles:[profile],requiresPasswordChange:file.startsWith('first_login'),
+      snapshot:{...profile,effectivePermissions:permissions,effectiveFeatureFlags:[]},
+      isEnabled:true,canManage:true,canManageSoftware:true,canCreate:true,
+      institutions:[{id:'school',name:'School'}],schools:[{id:'school',name:'School'}],campuses:[{id:'site',name:'Campus'}],
+      wards:[{studentId:'child',fullName:'Student'}],roles:[],access:{},items:[],rows:[],data:{},current:layout,available:layout,
+      schoolsList:[],years:[],academicYears:[],courses:[],subjects:[],sections:[],messages:[],preferences:[],threads:[],total:0,
+      title:'School campaign',mode:'Once',kind:'Donation',goal:10000,received:100,school:'School',campus:'Campus',section:'Class A',
+      messageTypes:[],reminderTypes:[],profile:null,studentId:'child',institutionId:'school',campusId:'site'}});
+  });
+  try{
+    await page.goto('https://localhost/'+file+(file.startsWith('activate_')?'#'+'a'.repeat(64):''),{waitUntil:'load'});
+    const destination=({'employee_salary.html':'staff_settings.html','timetable_exams.html':'timetable.html'})[file]||file;
+    if(destination!==file)await page.waitForURL('**/'+destination+'*');
+    await page.waitForFunction(()=>document.body.dataset.theme && !document.querySelector('#pageAccessStatus')?.textContent.trim());
+    await page.waitForTimeout(200);
+    result.destination=new URL(page.url()).pathname.slice(1);
+    if(result.destination!==destination)errors.add('Unexpected redirect');
+    result.initialTheme=await page.evaluate(()=>[document.body.dataset.uiMode,document.body.dataset.theme]);
+    result.status=await page.evaluate(()=>document.querySelector('#pageAccessStatus')?.textContent.trim()||
+      (document.querySelector('main')?.innerText.trim().length>12?'rendered':'limited'));
+    if(result.initialTheme.join('/')!=='neo/dark')errors.add('Saved theme not applied');
+    if(result.status!=='rendered')errors.add('Page content missing');
+    await page.addScriptTag({path:require.resolve('axe-core/axe.min.js')});
+    for(const width of [390,1366]){
+      await page.setViewportSize({width,height:width===390?844:900});
+      for(const mode of ['accessible','neo'])for(const theme of ['light','dark']){
+        const key=width+'-'+(mode==='neo'?'Wow':'Classic')+'-'+theme;
+        result.states[key]=await page.evaluate(async({mode,theme})=>{
+          document.body.dataset.theme=theme;
+          document.body.dataset.uiMode=mode;
+          await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+          const overflow=document.documentElement.scrollWidth-innerWidth;
+          const clipped=[...document.querySelectorAll('.mobile-bottom-btn span,.dashboard-tabbar-browser')].some(e=>e.scrollWidth>e.clientWidth+1);
+          const audit=await axe.run(document,{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa']},
+            resultTypes:['violations','incomplete']});
+          const issues=Object.fromEntries(audit.violations.map(v=>[v.id,v.nodes.map(n=>n.target.join(' '))]));
+          const contrast=audit.violations.find(v=>v.id==='color-contrast')?.nodes.map(n=>[n.target[0],n.any[0]?.data]);
+          const visible=e=>e.getClientRects().length&&getComputedStyle(e).visibility!=='hidden';
+          const focus=[...document.querySelectorAll('a[href],button,select,input,textarea,summary')].filter(e=>visible(e)&&!e.disabled);
+          return {overflow,clipped,issues,contrast,manual:audit.incomplete.map(v=>v.id),controls:focus.length,
+            smallItems:focus.filter(e=>e.offsetHeight<24&&e.offsetWidth<24).map(e=>e.id||String(e.className)||e.tagName),
+            heading:!!document.querySelector('h1'),small:focus.filter(e=>e.offsetHeight<24&&e.offsetWidth<24).length};
+        },{mode,theme});
+        if(process.env.REVIEW_SHOTS&&new RegExp(process.env.REVIEW_SHOTS).test(file))
+          await page.screenshot({path:path.join(path.dirname(output),file+'-'+key+'.png')});
+      }
+    }
+  }catch(e){errors.add(e.message.slice(0,150))}
+  finally{result.errors=[...errors];await page.close();}
+}
+(async()=>{
+  const browser=await chromium.launch({channel:'chrome'});
+  const queue=[...files];
+  try{
+    await Promise.all(Array.from({length:4},async()=>{
+      while(queue.length){
+        await review(browser,queue.shift());
+        fs.writeFileSync(output,JSON.stringify(results));
+      }
+    }));
+  }finally{await browser.close();}
+  const counts={};
+  for(const row of Object.values(results))for(const state of Object.values(row.states))
+    for(const id of Object.keys(state.issues))counts[id]=(counts[id]||0)+1;
+  console.log(files.length,'routes',counts);
+  if(Object.values(results).some(row=>row.errors.length||Object.keys(row.states).length!==8||
+    Object.values(row.states).some(s=>!s.heading||s.clipped||s.overflow||Object.keys(s.issues).length)))process.exitCode=1;
+})();

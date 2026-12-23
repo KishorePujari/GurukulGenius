@@ -249,7 +249,7 @@
           '<label class="masters-field"><span>Search</span><input id="mastersSearchInput" placeholder="' + escapeHtml(cfg.searchPlaceholder) + '" /></label>' +
           '<label class="masters-field"><span>Status</span><select id="mastersStatusFilter"><option value="">All</option><option value="true">Active</option><option value="false">Inactive</option></select></label>' +
           '<button id="mastersLoadBtn" type="button" class="pill">Load</button>' +
-          '<select id="mastersPageSizeInput" class="masters-page-size"><option value="5">5</option><option value="10" selected>10</option><option value="20">20</option><option value="50">50</option></select>' +
+          '<select id="mastersPageSizeInput" aria-label="Records per page" class="masters-page-size"><option value="5">5</option><option value="10" selected>10</option><option value="20">20</option><option value="50">50</option></select>' +
           '<button id="mastersPrevBtn" type="button" class="pill">Prev</button>' +
           '<button id="mastersNextBtn" type="button" class="pill">Next</button>',
         pageMetaId: 'mastersPageMeta',
