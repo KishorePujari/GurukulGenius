@@ -20,6 +20,7 @@ import {accreditationRouter} from './routes/accreditation.js';
 import {surveysRouter} from './routes/surveys.js';
 import {givingRouter} from './routes/giving.js';
 import {publicGivingRouter} from './routes/public-giving.js';
+import {publicAdmissions} from './routes/public-admissions.js';
 import {createSimpleRateLimiter} from './middleware/rate-limit.js';
 import {mode} from './services/routing.js';
 import {visitorRouter} from './routes/visitor.js';
@@ -96,11 +97,15 @@ if(process.env.GG_EDGE==='true' && mode==='gateway'){
   });
 }
 if(mode!=='worker'){
-  for(const file of ['donate.html','donate.js','donate.css']){
+  for(const file of ['apply.html','apply.js','apply.css','donate.html','donate.js','donate.css']){
     app.get('/'+file,(_req,res)=>res.sendFile(path.resolve(process.cwd(),'../web',file)));
   }
   app.use('/v1/public-giving',express.json({limit:'4kb'}),createSimpleRateLimiter({bucketKey:'guest',windowMs:60000,maxHits:60}));
   app.use('/v1/public-giving/start',createSimpleRateLimiter({bucketKey:'guest-start',windowMs:60000,maxHits:6}));
+  app.use('/v1/public-admissions',createSimpleRateLimiter({bucketKey:'intake',windowMs:60000,maxHits:50}));
+  app.use('/v1/public-admissions/apply',createSimpleRateLimiter({bucketKey:'intake-start',windowMs:60000,maxHits:5}));
+  app.use('/v1/public-admissions/upload',express.json({limit:'500kb'}));
+  app.use('/v1/public-admissions',express.json({limit:'6kb'}));
 }
 app.use('/v1/fees/payment-callback',express.raw({type:'application/json',limit:'256kb'}));
 app.use('/v1/sync-telemetry/device',express.json({limit:'2kb'}),
@@ -139,6 +144,7 @@ app.use('/v1/accreditation',accreditationRouter);
 app.use('/v1/surveys',surveysRouter);
 app.use('/v1/giving',givingRouter);
 app.use('/v1/public-giving',publicGivingRouter);
+app.use('/v1/public-admissions',publicAdmissions);
 app.use('/v1/visitor',visitorRouter);
 app.use('/v1/school-health',schoolHealthRouter);
 app.use('/v1/hostel',hostelRouter);

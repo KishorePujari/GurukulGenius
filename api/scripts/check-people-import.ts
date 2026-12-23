@@ -57,6 +57,7 @@ try {
     await client.query(migration);
   }
   const actor = (await client.query('SELECT account_id AS "accountId",id AS "profileId" FROM auth_profiles LIMIT 1')).rows[0];
+  await client.query(await readFile('sql/migrations/175_admission_portal.sql','utf8'));
   await client.query('SAVEPOINT security_checks');
   await client.query(`CREATE TEMP TABLE attendance_sessions(
     institution_id uuid,campus_id uuid,attendance_date date,is_active boolean,

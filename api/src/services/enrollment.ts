@@ -2,6 +2,9 @@ import {z} from 'zod';
 import {env} from '../config.js';
 import {SetupConflict,transaction} from '../repositories/onboarding.js';
 import * as repo from '../repositories/enrollment.js';
+import * as portal from '../repositories/admission-portal.js';
+import {application,contact,configure,feesEnabled} from './admission-portal.js';
+import {issue,plans} from '../repositories/fees.js';
 import {yearActions,yearTransition} from './year-transition.js';
 import * as school from '../repositories/timetable.js';
 import type {Client,Row} from '../repositories/people-import.js';
@@ -13,13 +16,8 @@ import {resolveTenantAccessFromToken,resolveFeatureFlag,type TenantAccessProfile
 const uuid=z.string().uuid(),name=z.string().trim().min(1).max(80).regex(/\p{L}/u);
 const base=z.object({mode:z.enum(['admissions','lifecycle'])});
 const scope=base.extend({institutionId:uuid,campusId:uuid});
-export const actions=z.enum(['wards','schools','options','list','capacity','enquire','apply','details','schedule','score','exempt','reject','reserve','verify','approve','cancel','history','move','exit','issue',...yearActions]);
+export const actions=z.enum(['portal','publish','merit','proofs','offer','wards','schools','options','list','capacity','enquire','apply','details','schedule','score','exempt','reject','reserve','verify','approve','cancel','history','move','exit','issue',...yearActions]);
 const stages=z.enum(['Enquiry','Applied','Scheduled','Qualified','Unsuccessful','Waiting','Reserved','Verified','Admitted','Rejected','Cancelled']);
-const application=z.object({
-  dob:z.string().date().refine(v=>v>='1900-01-01'&&Date.parse(v)<Date.now(),'Enter a valid birth date.'),
-  gender:z.enum(['MALE','FEMALE','OTHER','PREFER_NOT_TO_SAY']),
-  previous:z.string().trim().max(120),declared:z.literal(true)
-});
 export const assessment=z.object({kind:z.enum(['Written','Interview','Practical']),at:z.string().datetime(),
   venue:name,maximum:z.number().int().min(1).max(1000),pass:z.number().int().min(1)})
   .refine(v=>v.pass<=v.maximum,'Pass mark exceeds maximum marks.');
@@ -44,7 +42,8 @@ export function rights(a:Actor,mode:Scope['mode'],action:Action) {
   if (!['schools','options','list'].includes(action)) {
     if (life!==['history','move','exit','issue',...yearActions].includes(action)) deny();
     if (life?(action==='issue'?!issue:action!=='history'&&!promote):
-      ['approve','reject','exempt'].includes(action)?!approve:
+      ['approve','reject','exempt','offer'].includes(action)?!approve:
+      action==='merit'?!(manage||approve):
       action==='details'?!(manage||approve||parent(a)):!(manage||(parent(a)&&['enquire','apply'].includes(action)))) deny();
   }
   return life?{promote,issue}:{manage,approve,parent:parent(a)};
@@ -121,6 +120,10 @@ export async function execute(c:Client,a:Actor,s:Scope,action:Action,body:unknow
     return {history:await repo.history(c,s,id)};
   }
   const sections=(await repo.sections(c,s)).filter(t=>t.current);
+  if(['portal','publish','merit'].includes(action)){
+    const section=find(sections,z.object({section:uuid}).parse(body).section);
+    return configure(c,s,a,section,action,body);
+  }
   if (action==='capacity'||action==='enquire') {
     const t=find(sections,z.object({section:uuid}).parse(body).section);
     if (action==='capacity') {
@@ -131,7 +134,7 @@ export async function execute(c:Client,a:Actor,s:Scope,action:Action,body:unknow
       return {};
     }
     if (env.STUDENT_PII_SECRET.trim().length<32) fail('Configure STUDENT_PII_SECRET before accepting applications.');
-    const data=z.object({first:name,last:name.or(z.literal('')),parent:name,relation:z.enum(['Father','Mother']),mobile:z.string().regex(/^\d{10}$/)}).parse(body);
+    const data=contact.parse(body);
     const id=await repo.enquire(c,s,t.id,a,data);
     await repo.audit(c,s,a,action,id);
     return {id};
@@ -145,6 +148,20 @@ export async function execute(c:Client,a:Actor,s:Scope,action:Action,body:unknow
     return {form:req.form,parent:req.data.parent,relation:req.data.relation};
   }
   const t=['cancel','reject'].includes(action)?undefined:find(sections,req.section);
+  const intake=await portal.intake(c,s,id);
+  if(action==='proofs'){
+    await repo.audit(c,s,a,action,id);
+    return {files:await portal.files(c,s,id,true)};
+  }
+  if(intake?.amount&&!intake.paid_at&&!['cancel','reject','apply'].includes(action))fail('Application fee payment is pending.');
+  if(intake?.reference&&!intake.paid_at&&['cancel','reject'].includes(action))fail('Resolve the pending payment first.');
+  if(action==='offer'){
+    if(!intake||req.status!=='Verified'||intake.accepted)fail('Verify the public application before offering admission.');
+    const {days}=z.object({days:z.number().int().min(1).max(90)}).parse(body);
+    await portal.letter(c,s,id,days);
+    await repo.audit(c,s,a,action,id);
+    return {status:'Offer available on the private tracking page.'};
+  }
   const review=async(status:string,fields:Parameters<typeof repo.review>[4])=>{
     await repo.review(c,s,id,status,fields);
     await repo.audit(c,s,a,action,id);
@@ -185,12 +202,18 @@ export async function execute(c:Client,a:Actor,s:Scope,action:Action,body:unknow
   }
   let invitation;
   if (action==='approve'&&t) {
+    if(intake&&!intake.accepted)fail('Awaiting offer acceptance.');
     const {delivery}=z.object({delivery:z.enum(['MANUAL','SMS','NONE']).default('NONE')}).parse(body);
     if (t.seats!==null&&t.used>t.seats) fail('Capacity exceeded. Review reservations.');
     if(await repo.alreadyEnrolled(c,s,id,t.year,req.form?.dob))
       fail('A matching student is already enrolled this year. Review the existing enrollment before continuing.');
     const input=z.object({roll:placement.shape.roll,plan:z.string().trim().min(1).max(80)}).parse(body);
     plan=input.plan;
+    const feeScope={...s,yearId:t.year};
+    if(intake?.plan){
+      if(a.disabledFeatures.has('FEES_MANAGEMENT')||!await feesEnabled(c,s))fail('Fees are disabled.');
+      plan=(await plans(c,feeScope)).find((p:{id:string})=>p.id===intake.plan)?.name??fail('Fee plan unavailable.');
+    }
     admission='ADM-'+id.replaceAll('-','').slice(0,12).toUpperCase();
     const d:repo.Contact=req.data;
     const contacts=d.relation==='Father'?[d.parent,d.mobile,'','']:['','',d.parent,d.mobile];
@@ -201,6 +224,11 @@ export async function execute(c:Client,a:Actor,s:Scope,action:Action,body:unknow
     await processRows(c,ctx,rows,preview.jobId);
     student=await repo.admitted(c,s,admission);
     if(req.form)await repo.completeProfile(c,s,student,req.form);
+    if(intake?.plan){
+      const invoice=await issue(c,feeScope,a.profileId,intake.plan,student);
+      await portal.billed(c,s,id,invoice);
+      await repo.audit(c,s,a,'invoice',invoice);
+    }
     if (delivery!=='NONE') invitation=await inviteAdmittedParent(c,s,a,student,delivery);
     await repo.event(c,s,student,a,status,{application:id,plan,section:t.id,term:t.term,course:t.course,label:t.label});
   }

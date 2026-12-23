@@ -62,3 +62,18 @@ student and academic record. A matching name, guardian contact and compatible
 birth date in an active enrollment for that year blocks duplicate conversion.
 Development only: back up the ignored api/.env.students file if initialized.
 Never generate a replacement for an existing STUDENT_PII_SECRET.
+
+## Phase 69: Public intake
+
+Admissions managers publish a current section (portal ID, institution and campus).
+Fee configuration additionally requires fees.plan.manage. Intake snapshots fees
+and the campus plan on submission. Closing intake stops new submissions only.
+POST /v1/public-admissions/{info,apply,status,upload,pay,accept} via the gateway.
+Use a random 256-bit private fragment for follow-up; only store its digest.
+Optional JPEG copies are encrypted; managers review them alongside originals.
+Use Admissions payment routing and verified live capture before assessments.
+Rank passing exam results by percentage per section, sharing ties; exemptions
+are unranked. Approvers issue time-limited letters after verification. Acceptance
+allows final approval with automatic enrollment and configured fee invoices.
+Check isolation, duplicate applications, unpaid/expired offers, acceptance,
+document access, ranking, and atomic enrollment. Never log tracking keys.

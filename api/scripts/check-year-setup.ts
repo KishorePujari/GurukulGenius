@@ -22,6 +22,7 @@ import {db} from '../src/db.js';
 import {provision} from '../src/repositories/onboarding.js';
 import {schoolSchema,starters} from '../src/services/onboarding.js';
 import {execute} from '../src/services/enrollment.js';
+import {guest} from '../src/services/admission-portal.js';
 import {feeAction} from '../src/services/manual-fees.js';
 import type {TenantAccessProfile} from '../src/services/tenant-access-service.js';
 
@@ -56,6 +57,8 @@ try{
   await c.query(clockSql);await c.query(clockSql);
   const signals=await readFile('sql/migrations/174_sync_recovery.sql','utf8');
   await c.query(signals);await c.query(signals);
+  const intakeSql=await readFile('sql/migrations/175_admission_portal.sql','utf8');
+  await c.query(intakeSql);await c.query(intakeSql);
   const actor=(await c.query('SELECT account_id AS "accountId",id AS "profileId" FROM auth_profiles LIMIT 1')).rows[0];
   const requestId=randomUUID();
   const school=schoolSchema.parse({requestId,name:requestId,shortName:'Test',address:'Test',city:'Test',
@@ -417,9 +420,9 @@ try{
   await c.query('UPDATE planning_interventions SET due=$3 WHERE institution_id=$1 AND id=$2',[scope.institutionId,watch,yesterday]);
   const teacherAccount=(await c.query('SELECT account_id FROM auth_profiles WHERE institution_id=$1 AND id=$2',[scope.institutionId,recipients[0]])).rows[0].account_id;
   const host={...advisor,accountId:teacherAccount,permissions:['planning.view','lms.view','lms.ptm.manage']};
-  const guest={...parent,permissions:['planning.view','lms.view','lms.ptm.book']};
+  const meetingGuest={...parent,permissions:['planning.view','lms.view','lms.ptm.book']};
   const meet=(op:string,body:object,child?:string,enabled=true):Promise<any>=>meetings(c,{...jobScope,section:from.id,subject},
-    child?guest:host,op,body,child,[staff],{start:yesterday,end:plusDays(today,3)},enabled);
+    child?meetingGuest:host,op,body,child,[staff],{start:yesterday,end:plusDays(today,3)},enabled);
   assert.ok((await meet('meetings',{})).requests.some((r:any)=>r.id===watch));
   const offer={plan:watch,venue:'Office',minutes:20,starts:new Date(Date.now()+3600000).toISOString()};
   await assert.rejects(meet('scheduleMeeting',offer,undefined,false));
@@ -447,7 +450,7 @@ try{
   const regular=(await meet('scheduleMeeting',{...offer,plan:undefined})).id;
   assert.equal((await meet('meetings',{},other)).meetings.length,1);
   const access=async (_:unknown,ctx:{accountId:string})=>{
-    const person=ctx.accountId===accountId?guest:host;
+    const person=ctx.accountId===accountId?meetingGuest:host;
     return {ok:true as const,access:{...person,tenantId:scope.institutionId,permissions:[...person.permissions,'notifications.view']}};
   };
   await c.query('UPDATE auth_accounts SET force_password_change=false WHERE id=$1',[accountId]);
@@ -515,6 +518,46 @@ try{
   await dueNow();
   assert.deepEqual(await claimRecovery('LOCAL',c,tenant),[]);
   console.log('Silent recovery routing, legacy exclusion, deduplication, retry and settlement passed.');
+  const admissions={...scope,mode:'admissions' as const};
+  const registrar={...a,permissions:['admissions.manage','admissions.approve','fees.plan.manage']};
+  const staffAction=(op:Parameters<typeof execute>[3],body:object):Promise<any>=>execute(c,registrar,admissions,op,body);
+  const targetSection={section:from.id};
+  const config=await staffAction('portal',targetSection);
+  assert.ok(config.plans.length);
+  const published=await staffAction('publish',{...targetSection,amount:0,plan:config.plans[0].id,open:true});
+  const track={...scope,portal:published.id,key:randomUUID().replaceAll('-','')+randomUUID().replaceAll('-','')};
+  const applicant={...track,amount:0,first:'New',last:'Applicant',parent:'Guardian',relation:'Mother',mobile:'9990001243',
+    dob:'2020-01-02',gender:'OTHER',previous:'',declared:true};
+  await guest(c,'apply',applicant);
+  await assert.rejects(guest(c,'apply',applicant),/exists/);
+  await assert.rejects(guest(c,'status',{...track,campusId:randomUUID()}),/unavailable/);
+  await assert.rejects(guest(c,'status',{...track,key:'0'.repeat(64)}),/unavailable/);
+  const state=():Promise<any>=>guest(c,'status',track);
+  const applicationId=(await state()).id;
+  const change=(op:Parameters<typeof execute>[3],version:number,fields={})=>staffAction(op,{id:applicationId,version,...fields});
+  await c.query('SAVEPOINT proofCheck');
+  const sample=Buffer.concat([Buffer.from([255,216,255]),Buffer.alloc(100),Buffer.from([255,217])]).toString('base64');
+  await guest(c,'upload',{...track,kind:'birth',image:sample});
+  assert.deepEqual((await state()).files,['birth']);
+  assert.equal((await change('proofs',3)).files[0].image,sample);
+  await assert.rejects(execute(c,{...registrar,roleCode:'PARENT'},admissions,'proofs',{id:applicationId,version:3}),/unavailable/);
+  await c.query('UPDATE admission_intakes SET amount=500 WHERE institution_id=$1 AND campus_id=$2 AND request_id=$3',
+    [scope.institutionId,campusId,applicationId]);
+  await assert.rejects(change('exempt',3,{reason:'Direct admission'}),/payment/);
+  await c.query('ROLLBACK TO SAVEPOINT proofCheck');
+  await change('schedule',2,{kind:'Written',at:new Date(Date.now()-60000).toISOString(),venue:'Hall',maximum:100,pass:40});
+  await change('score',3,{marks:91});
+  assert.equal((await staffAction('merit',targetSection)).rows[0].percent,'91.00');
+  await change('reserve',4);
+  await change('verify',5,{birth:'Verified',guardian:'Verified',school:'Not required',confirmed:true,mobile:applicant.mobile});
+  await change('offer',6,{days:7});
+  await assert.rejects(change('approve',7),/acceptance/);
+  await guest(c,'accept',track);
+  await assert.rejects(guest(c,'accept',track),/expired/);
+  await change('approve',8,{roll:'NEW69',plan:'Configured',delivery:'NONE'});
+  assert.equal((await state()).invoiced,true);
+  assert.equal((await state()).status,'Admitted');
+  console.log('Public intake, isolation, merit, offer acceptance, enrollment and billing passed.');
   console.log('Private intervention invitations, booking, agreement and ordinary calendar passed.');
   console.log('Engagement, teacher follow-up, muted alerts, parent isolation and late practice passed.');
   }

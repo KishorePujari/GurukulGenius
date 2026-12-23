@@ -153,6 +153,48 @@
     const available=sections(data.sections);
     const section=select('section','Section',available);
     const submit=v=>send(op,{...v,id:r.id,version:r.version});
+    if(op==='merit'||op==='portal'){
+      return modal(op==='merit'?'Section merit list':'Public applications',section,'Continue',async({section})=>{
+        const title=available.find(t=>t.id===section).name;
+        if(op==='merit'){
+          async function show(page){
+            const out=await api('merit',{section,page});
+            modal('Merit list: '+title,'<p>Passing results by percentage. Ties share a rank. Exempt applicants are not ranked.</p>'+
+              (out.rows.map(x=>'<p><strong>'+esc(x.position)+'. '+esc(x.applicant)+'</strong> | '+esc(x.percent)+'% | '+esc(x.status)+'</p>').join('')||'No passing results yet.')+
+              '<div class="line"><button type="button" class="pill" id="rankBack">Prev</button><span>Page '+page+'</span><button type="button" class="pill" id="rankNext">Next</button></div>');
+            $('rankBack').disabled=page===1;$('rankNext').disabled=!out.more;
+            $('rankBack').onclick=()=>run(()=>show(page-1));$('rankNext').onclick=()=>run(()=>show(page+1));
+          }
+          return show(1);
+        }
+        const {current,finance,plans}=await api('portal',{section});
+        const link=id=>{
+          const url=new URL('/apply.html',new URL(shell.api('/enrollment/list'),location.href));
+          url.search=new URLSearchParams({institutionId:school.value,campusId:campus.value,portal:id});
+          return '<label>Share this application link<input readonly value="'+esc(url.href)+'"></label>';
+        };
+        modal(title,(current?.enabled?link(current.id):'')+
+          '<p>Changes apply to new applications only. Existing applicants retain access to their tracking page.</p>'+
+          '<label class="tick"><input type="checkbox" name="open" '+(current?.enabled?'checked':'')+'> Accept public applications</label>'+
+          (finance?'<div class="fields">'+input('amount','Application fee (INR)','type="number" step="0.01" min="0" max="100000" required value="'+(current?.amount||0)/100+'"')+
+            '<label>Invoice on enrollment<select name="plan"><option value="">No automatic invoice</option>'+
+            opts(plans.map(p=>({id:p.id,name:p.name+' | INR '+p.total/100})))+'</select></label></div>':
+            '<p>Application fee: INR '+(current?.amount||0)/100+'. Fee settings require fee plan access.</p>'),
+          'Save intake',async v=>{
+            const result=await api('publish',{section,open:!!v.open,amount:finance?Math.round(Number(v.amount)*100):current?.amount||0,
+              plan:finance?v.plan||null:current?.plan||null});
+            modal(v.open?'Applications open':'Applications closed',v.open?link(result.id):'<p>New applications are closed.</p>');
+          });
+        if(finance)form.elements.plan.value=current?.plan||'';
+      });
+    }
+    if(op==='proofs'){
+      const {files}=await api(op,{id:r.id,version:r.version});
+      return modal('Document copies: '+r.name,files.map(f=>'<h3>'+esc(f.kind)+'</h3><img style="width:100%" alt="'+esc(f.kind)+' proof" src="data:image/jpeg;base64,'+esc(f.image)+'">').join('')||'No copies uploaded. Verify originals in person.');
+    }
+    if(op==='offer')return modal('Offer admission: '+r.name,
+      '<p>The letter will appear on the applicant’s private tracking page. The seat remains reserved until approval, rejection or cancellation.</p>'+
+      input('days','Valid for (days)','type="number" required min="1" max="90" value="7"'),'Issue offer',v=>submit({days:Number(v.days)}));
     if(op==='apply'||op==='details'){
       const info=await api('details',{id:r.id,version:r.version});
       const f=info.form||{};
@@ -210,8 +252,9 @@
     } else {
       const labels={reserve:'Check and reserve seat',cancel:'Cancel application',verify:'Verify documents',approve:'Approve admission'};
       const extra={reserve:'A full section places this applicant on the waiting list.',cancel:'This releases any reserved seat.',
-        approve:'<p>Verified: '+esc(r.documents)+'</p><div class="fields">'+roll+input('plan','Fee plan reference','required maxlength="80"')+
-          '</div><p>Creates the enrolment and records the plan. No invoice will be generated.</p>'+
+        approve:'<p>Verified: '+esc(r.documents)+'</p><div class="fields">'+roll+
+          (r.intake?.plan?'<input type="hidden" name="plan" value="Configured"></div><p>Enrolls and issues the configured fee plan invoices.</p>':
+          input('plan','Fee plan reference','required maxlength="80"')+'</div><p>No invoice will be generated.</p>')+
           (data.inviteChannels?.length?select('delivery','New parent access',[
             ...data.inviteChannels.map(id=>({id,name:id==='SMS'?'Send SMS':'Create private link'})),
             {id:'NONE',name:'Invite later'}
@@ -393,13 +436,15 @@
       (a.issue&&stage!=='Inactive'?btn('issue','Certificate'):'');
     const details=a.manage||a.approve||a.parent?btn('details','View form'):'';
     if (['Cancelled','Admitted','Rejected'].includes(stage)) return details;
+    if(r.intake?.amount&&!r.intake.paid)return details+(a.manage?btn('cancel','Cancel'):'');
+    if(r.intake&&stage==='Verified'&&!r.intake.accepted)return details+(a.approve?btn('offer',r.intake.expires?'Reissue offer':'Issue offer',true)+btn('reject','Reject'):'')+(a.manage?btn('cancel','Cancel'):'');
     return details+((a.manage||a.parent)&&['Enquiry','Applied'].includes(stage)?btn('apply',stage==='Enquiry'?'Apply':'Edit form',true):'')+
       (a.manage&&['Applied','Scheduled','Unsuccessful'].includes(stage)?btn('schedule',stage==='Applied'?'Schedule assessment':'Reschedule'):'')+
       (a.manage&&stage==='Scheduled'?btn('score','Record result',true):'')+
       (a.approve&&stage==='Applied'?btn('exempt','Exempt'):'')+
       (a.approve?btn('reject','Reject'):'')+
       (a.manage&&['Qualified','Waiting'].includes(stage)?btn('reserve',stage==='Waiting'?'Retry seat':'Reserve',true):'')+
-      (a.manage&&stage==='Reserved'?btn('verify','Verify',true):'')+
+      (a.manage&&stage==='Reserved'?(r.intake?btn('proofs','Review copies'):'')+btn('verify','Verify',true):'')+
       (a.approve&&stage==='Verified'?btn('approve','Approve',true):'')+(a.manage?btn('cancel','Cancel'):'');
   }
   async function load() {
@@ -409,7 +454,8 @@
     const a=data.access;
     if(life&&a.promote)tools.innerHTML=btn('batches','Transition history')+
       (data.sections.length?btn('transition','Academic year transition',true):'');
-    if (!life&&data.sections.length) tools.innerHTML=(a.manage?btn('capacity','Seat limits'):'')+
+    if (!life&&data.sections.length) tools.innerHTML=(a.manage?btn('portal','Public applications')+btn('capacity','Seat limits'):'')+
+      (a.manage||a.approve?btn('merit','Merit list'):'')+
       (a.manage||a.parent?btn('enquire','New enquiry',true):'');
     $('regCount').textContent='Page '+number+' | '+data.items.length+' shown';
     search.querySelector('[data-op=prev]').disabled=number===1;
@@ -417,6 +463,8 @@
     records.innerHTML=data.items.map((r,i)=>{
       const t=data.sections.find(x=>x.id===r.section);
       return `<section class="record" data-index="${i}"><div class="identity"><strong>${esc(r.name)}</strong>
+        ${r.intake?'<small>Public application | '+(r.intake.amount?'INR '+r.intake.amount/100+(r.intake.paid?' paid':' pending'):'No application fee')+
+          (r.intake.accepted?' | Offer accepted':r.intake.expires?' | Offer expires '+new Date(r.intake.expires).toLocaleString():'')+(r.intake.invoice?' | Invoiced':'')+'</small>':''}
         <small>${esc([r.admission,r.source,r.masked,t&&sectionName(t),r.plan].filter(Boolean).join(' | '))}</small>
         ${life?'':'<small>'+esc([examInfo(r.assessment),r.reason,...Object.entries(r.checks||{}).map(([k,v])=>k+': '+v)].filter(Boolean).join(' | '))+'</small>'}</div>
         <span class="badge">${esc(r.status)}</span><div class="line">${actions(r)}</div></section>`;

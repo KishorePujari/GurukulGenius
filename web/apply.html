@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Admissions | Gurukul Genius</title>
+<link rel="stylesheet" href="apply.css">
+<script defer src="apply.js"></script>
+</head>
+<body>
+<main>
+<header><small>ADMISSIONS</small><h1 id="school">Application portal</h1><div id="context"></div></header>
+<p id="message" role="status">Opening admissions...</p>
+<form hidden id="apply">
+<h2>Student details</h2>
+<div class="fields">
+<label>First name<input name="first" maxlength="80" required></label>
+<label>Last name (optional)<input name="last" maxlength="80"></label>
+<label>Date of birth<input name="dob" type="date" required></label>
+<label>Gender<select name="gender"><option value="PREFER_NOT_TO_SAY">Prefer not to say</option><option value="FEMALE">Female</option><option value="MALE">Male</option><option value="OTHER">Other</option></select></label>
+<label>Previous school (if transferring)<input name="previous" maxlength="120"></label>
+</div>
+<h2>Guardian details</h2>
+<div class="fields">
+<label>Parent name<input name="parent" maxlength="80" required></label>
+<label>Relationship<select name="relation"><option>Mother</option><option>Father</option></select></label>
+<label>Mobile number<input name="mobile" type="tel" inputmode="numeric" pattern="[0-9]{10}" maxlength="10" placeholder="10 digits" required></label>
+</div>
+<p id="fee"></p>
+<label><input type="checkbox" required> I confirm these details are correct and agree to their use for admission.</label>
+<button>Submit application</button>
+</form>
+<section id="tracking" hidden>
+<div class="private"><label>Keep this private link to check your application. Do not share it.<input id="link" readonly></label>
+<button id="copy">Copy link</button> <button id="refresh">Refresh status</button></div>
+<div id="summary"></div>
+<button hidden id="pay">Pay or check payment</button>
+<form id="upload" hidden>
+<h2>Document copies</h2>
+<p>Upload only requested copies. Mask sensitive ID numbers and bring originals for verification.</p>
+<div class="fields"><label>Document<select name="kind"></select></label>
+<label>Photo<input type="file" name="photo" accept="image/jpeg,image/png" required></label></div>
+<button>Upload or replace</button>
+</form>
+<article id="letter" hidden></article>
+<button id="print" hidden>Print offer</button>
+<button id="accept" hidden>Accept admission offer</button>
+</section>
+</main>
+</body></html>

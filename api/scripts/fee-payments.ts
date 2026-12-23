@@ -1,6 +1,7 @@
 import {setTimeout as wait} from 'node:timers/promises';
 import {db} from '../src/db.js';
 import {runGivingPayments} from '../src/services/giving-payments.js';
+import {admissionPayments} from '../src/services/admission-portal.js';
 import {runGivingRefunds} from '../src/services/giving-refunds.js';
 import {runPublicGiving} from '../src/services/giving-subscriptions.js';
 import {runFeePayments} from '../src/services/fees-gateway-service.js';
@@ -35,6 +36,7 @@ try {
     try { await tracked('refunds',()=>runRefunds()); }
     catch { console.error('fee_refund_worker_failed'); }
     try{await tracked('giving',()=>runGivingPayments());}catch{console.error('giving_schedule_failed');}
+    try{await admissionPayments();}catch{console.error('admission_payments_failed');}
     try{await tracked('givingRefunds',()=>runGivingRefunds());}catch{console.error('giving_refunds_failed');}
     try{await tracked('subscriptions',()=>runPublicGiving());}catch{console.error('public_giving_failed');}
     let more=false;
