@@ -1,4 +1,5 @@
 import {z} from 'zod';
+import {randomBytes,createHash} from 'node:crypto';
 import {transaction,SetupConflict} from '../repositories/onboarding.js';
 import {lock,type Scope} from '../repositories/enrollment.js';
 import * as school from '../repositories/timetable.js';
@@ -78,6 +79,14 @@ async function notify(c:Client,s:Scope,students:string[],direction:Direction,eve
 export async function execute(c:Client,s:Scope,a:Actor,op:Action,body:unknown) {
   const rights=access(a,op);
   const {family,manage,operate,crew}=rights;
+  if(op==='position'){
+    const p=position.extend({route:uuid,trip:uuid,profileId:uuid.optional()}).parse(body);
+    if(p.profileId && p.profileId!==a.profileId)deny();
+    if(!await repo.locate(c,s,p.route,p.trip,a.profileId,position.parse(p)))deny();
+    await repo.signal(c,s,p.trip,true);
+    await repo.audit(c,s,a,op,p.trip,{});
+    return {id:p.trip};
+  }
   const child=family?z.object({studentId:uuid}).parse(body).studentId:undefined;
   if (child&&!(await school.wards(s.institutionId,a,c)).some(x=>x.studentId===child&&x.campusId===s.campusId)) deny();
   if (op==='journeys') {
@@ -200,8 +209,6 @@ export async function execute(c:Client,s:Scope,a:Actor,op:Action,body:unknown) {
         await repo.mark(c,s,id,p.student,p.mark,a.profileId);
         await notify(c,s,[p.student],t.direction,p.mark);
         details=p;
-      } else if (op==='position') {
-        await repo.change(c,s,id,op,position.parse(body));
       } else if (op==='delay') {
         const {minutes}=z.object({minutes:z.number().int().min(0).max(360)}).parse(body);
         await repo.change(c,s,id,op,minutes);
@@ -218,18 +225,29 @@ export async function execute(c:Client,s:Scope,a:Actor,op:Action,body:unknown) {
     }
   }
   check(id,'Record not available at this campus.');
+  if (['start','mark','delay','finish','arrive'].includes(op))
+    await repo.signal(c,s,id,false);
   await repo.audit(c,s,a,op,id,details);
   return {id};
 }
 export async function transport(token:string,raw:string,body:unknown) {
-  const op=actions.parse(raw);
+  const op=actions.parse(raw==='sharing'?'position':raw);
+  const tripUpload=raw==='position' && token.startsWith('trip_') ?
+    z.object({institutionId:uuid,campusId:uuid,profileId:uuid,route:uuid,trip:uuid}).parse(body):undefined;
   const target=op==='schools'?undefined:z.object({institutionId:uuid}).parse(body).institutionId;
   const s=['schools','options','wards'].includes(op)?undefined:z.object({institutionId:uuid,campusId:uuid}).parse(body);
   const auth=await resolveTenantAccessFromToken({token,targetInstitutionId:target,targetCampusId:s?.campusId,
-    linkedStudentCampus:target&&['list','journeys'].includes(op)?async(a,id)=>(await school.wards(target,a)).some(w=>w.campusId===id):undefined});
+    linkedStudentCampus:target&&['list','journeys'].includes(op)?async(a,id)=>(await school.wards(target,a)).some(w=>w.campusId===id):undefined},tripUpload);
   if (!auth.ok) deny();
   const a=auth.access;
   const rights=access(a,op);
+  if(tripUpload && (body as {stop?:boolean}).stop===true){
+    return transaction(async c=>{
+      await repo.revokeSharing(c,tripUpload,createHash('sha256').update(token).digest('hex'));
+      await repo.audit(c,tripUpload,a,'sharing_stop',tripUpload.trip,{});
+      return {id:tripUpload.trip};
+    });
+  }
   if (!target) return {schools:await school.schools(a)};
   if (op==='wards') return {wards:await school.wards(target,a)};
   const student=rights.family?z.object({studentId:uuid}).parse(body).studentId:undefined;
@@ -237,5 +255,16 @@ export async function transport(token:string,raw:string,body:unknown) {
   if (!s) return {campuses};
   if (!campuses.some((x:{id:string})=>x.id===s.campusId)||
     !(await resolveFeatureFlag({featureCode:'TRANSPORT_MANAGEMENT',institutionId:target,campusId:s.campusId})).isEnabled) deny();
+  if(raw==='sharing'){
+    const {route,trip}=z.object({route:uuid,trip:uuid}).parse(body);
+    const credential='trip_'+randomBytes(32).toString('hex');
+    const hash=(value:string)=>createHash('sha256').update(value).digest('hex');
+    return transaction(async c=>{
+      await lock(c,s);
+      if(!await repo.issue(c,{...s,profileId:a.profileId,route,trip},hash(token),hash(credential)))deny();
+      await repo.audit(c,s,a,'sharing',trip,{});
+      return {credential};
+    });
+  }
   return transaction(c=>execute(c,s,a,op,body));
 }

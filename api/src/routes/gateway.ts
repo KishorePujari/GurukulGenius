@@ -43,7 +43,10 @@ export function createGateway(config = { mode, secret, workerCode, targets, plac
       let institution:string|null|undefined=school;
       let profileId='guest';
       if(!guest){
-        const context = await config.getAuthContext({token:token!});
+        const tripUpload=req.method==='POST' && req.path==='/v1/transport/position' && token!.startsWith('trip_')
+          ? z.object({institutionId:z.string().uuid(),campusId:z.string().uuid(),profileId:z.string().uuid(),
+            route:z.string().uuid(),trip:z.string().uuid()}).safeParse(req.body).data:undefined;
+        const context = await config.getAuthContext({token:token!},tripUpload);
         if (!context.ok || !context.activeProfile) return fail(401,'Session expired');
         if (context.requiresPasswordChange) return fail(403,'PASSWORD_CHANGE_REQUIRED');
         profileId=context.activeProfile.profileId;
@@ -65,7 +68,8 @@ export function createGateway(config = { mode, secret, workerCode, targets, plac
         'x-gg-gateway': config.secret, 'x-gg-profile': profileId, 'x-gg-school': institution,
         'content-type': 'application/json', ...(!guest?{authorization: 'Bearer ' + token}:{})
       };
-      const stream=req.method==='GET' && req.path==='/v1/notifications/inbox/events';
+      const stream=(req.method==='GET' && req.path==='/v1/notifications/inbox/events') ||
+        (req.method==='POST' && req.path==='/v1/transport/live');
       const disconnect=new AbortController();
       if (stream) res.once('close',()=>disconnect.abort());
       const response = await fetch(url, {

@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import {sessionSql} from '../repositories/frequent-reads.js';
+import {sharingSession,rotateSharing,type TripScope} from '../repositories/transport.js';
 import { db } from '../db.js';
 import { transaction } from '../repositories/onboarding.js';
 import { env } from '../config.js';
@@ -839,7 +840,10 @@ export async function refreshSession(input: {
        WHERE id=$1 AND account_id=$2 AND active_profile_id=$3 AND revoked_at IS NULL
          AND COALESCE(refresh_expires_at,expires_at)>NOW()`,
       [existing.sessionId,existing.accountId,activeProfile.profileId]);
-    return claim.rowCount ? createSession(existing.accountId,activeProfile.profileId,client) : null;
+    if(!claim.rowCount)return null;
+    const next=await createSession(existing.accountId,activeProfile.profileId,client);
+    await rotateSharing(client,activeProfile.tenantId,existing.sessionId,next.sessionId);
+    return next;
   });
   if (!nextSession) return {ok:false,error:'Refresh session expired'};
 
@@ -1430,7 +1434,7 @@ export async function selectActiveProfile(input: {
 
 export async function getAuthContext(input: {
   token: string;
-}): Promise<
+},tripUpload?:TripScope): Promise<
   | {
     ok: true;
     accountId: string;
@@ -1443,7 +1447,8 @@ export async function getAuthContext(input: {
   const token = String(input.token || '').trim();
   if (!token) return { ok: false, error: 'Token is required' };
 
-  const session = await resolveSession(token);
+  const grant=tripUpload && token.startsWith('trip_') ? await sharingSession(tripUpload,hashToken(token)):null;
+  const session = grant ? {accountId:grant.account_id,activeProfileId:grant.active_profile_id} : await resolveSession(token);
   if (!session) return { ok: false, error: 'Session expired' };
 
   const profiles = await fetchProfiles(session.accountId);

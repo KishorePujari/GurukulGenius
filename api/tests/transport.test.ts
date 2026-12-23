@@ -1,4 +1,11 @@
 import test from 'node:test';
+import {eligibleTrips} from '../src/services/transport-relay.js';
+
+test('relay excludes ended, absent and dropped-off riders',()=>{
+  assert.deepEqual(eligibleTrips([{trip:null},{trip:'a',events:[{mark:'Absent'}]},
+    {trip:'b',events:[{mark:'Boarded'},{mark:'Alighted'}]},
+    {trip:'c',events:[]},{trip:'d',events:[{mark:'Boarded'}]}]),['c','d']);
+});
 import assert from 'node:assert/strict';
 import {access,validMark,fits,warnings,route,orderedStops} from '../src/services/transport.js';
 import {randomUUID} from 'node:crypto';

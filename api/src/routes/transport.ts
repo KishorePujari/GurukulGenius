@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import {authorize,subscribe} from '../services/transport-relay.js';
 import { requireModuleAccess } from './_authz.js';
 import { ZodError } from 'zod';
 import { transport } from '../services/transport.js';
@@ -25,7 +26,24 @@ transportRouter.get('/', async (req, res) => {
 transportRouter.post('/:action',async(req,res)=>{
   res.set('Cache-Control','no-store');
   try {
-    const result=await transport(req.get('authorization')?.match(/^Bearer (.+)$/)?.[1]||'',req.params.action,req.body);
+    const token=req.get('authorization')?.match(/^Bearer (.+)$/)?.[1]||'';
+    if(req.params.action==='live'){
+      const grant=await authorize(token,req.body);
+      if(!grant.keys.length || res.destroyed)return res.status(204).end();
+      res.set({'Content-Type':'text/event-stream','X-Accel-Buffering':'no'});
+      res.flushHeaders();
+      const write=(value:string)=>{if(!res.writableEnded && !res.write(value))res.end();};
+      const release=subscribe(grant,event=>{
+        write('data: '+JSON.stringify(event)+'\n\n');
+        if('refresh' in event)res.end();
+      });
+      const ping=setInterval(()=>write(': ping\n\n'),15000);
+      const expiry=setTimeout(()=>res.end(),90000);
+      res.once('close',()=>{release();clearInterval(ping);clearTimeout(expiry);});
+      write(': live\n\n');
+      return;
+    }
+    const result=await transport(token,req.params.action,req.body);
     return res.json({ok:true,...result});
   } catch(e) {
     const fail=(status:number,error:string)=>res.status(status).json({ok:false,error});

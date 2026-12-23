@@ -224,7 +224,24 @@ class MainActivity : AppCompatActivity() {
     phoneSettings.refresh()
   }
 
+  private var requestedTrip: String? = null
+  private val tripPermission = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+    val scope=requestedTrip
+    requestedTrip=null
+    if(scope!=null && biometricUnlocked && android.net.Uri.parse(webView.url).lastPathSegment=="transport.html" &&
+      it[android.Manifest.permission.ACCESS_FINE_LOCATION]==true)
+      runCatching { beginTrip(scope) }
+  }
+  private fun beginTrip(scope:String) {
+    if(TripLocationService.trip==null) androidx.core.content.ContextCompat.startForegroundService(this,
+      android.content.Intent(this,TripLocationService::class.java).putExtra("scope",scope))
+  }
+  private fun stopTrip(){
+    requestedTrip=null
+    stopService(android.content.Intent(this,TripLocationService::class.java))
+  }
   private fun clearSession() = synchronized(OfflineJob) {
+    stopTrip()
     clearBackStack = true
     temporary = null
     check(vault.edit().remove(sessionKey).remove("calendar-summary").commit())
@@ -235,6 +252,30 @@ class MainActivity : AppCompatActivity() {
   private fun sessionCommand(input: JSONObject): JSONObject = synchronized(OfflineJob) {
     val result = JSONObject()
     when (input.getString("op")) {
+      "tripLocation" -> {
+        require(android.net.Uri.parse(webView.url).lastPathSegment=="transport.html")
+        when(input.getString("action")){
+          "stop" -> stopTrip()
+          "start" -> {
+            require(temporary==null && secure && TripLocationService.trip==null)
+            val auth=JSONObject(vault.getString(sessionKey,null)!!)
+            val scope=JSONObject().put("session",auth.getString("session"))
+            scope.put("credential",input.getString("credential"))
+            for(key in listOf("profileId","institutionId","campusId","route","trip"))
+              scope.put(key,java.util.UUID.fromString(input.getString(key)).toString())
+            val fine=android.Manifest.permission.ACCESS_FINE_LOCATION
+            if(checkSelfPermission(fine)==android.content.pm.PackageManager.PERMISSION_GRANTED) beginTrip(scope.toString())
+            else {
+              requestedTrip=scope.toString()
+              tripPermission.launch(arrayOf(android.Manifest.permission.ACCESS_COARSE_LOCATION,fine))
+            }
+          }
+          "status" -> Unit
+          else -> error("Invalid trip action")
+        }
+        result.put("supported",true).put("trip",TripLocationService.trip).put("state",TripLocationService.state)
+          .put("asking",requestedTrip!=null)
+      }
       "deviceHealth", "deviceSettings" -> {
         val page = android.net.Uri.parse(webView.url).lastPathSegment
         require(page == "sync_center.html" || (page == "dashboard.html" && input.getString("op") == "deviceHealth"))
@@ -295,6 +336,7 @@ class MainActivity : AppCompatActivity() {
         }
       }
       "expire" -> {
+        stopTrip()
         clearBackStack = true
         temporary = null
         OfflineJob.command(this,JSONObject().put("op","expire"))

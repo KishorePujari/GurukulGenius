@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="com.evervictus.gurukulgenius.ReconnectGateTest" tests="4" skipped="0" failures="0" errors="0" timestamp="2026-12-23T04:28:58" hostname="kp020987-mac" time="0.004">
+<testsuite name="com.evervictus.gurukulgenius.ReconnectGateTest" tests="4" skipped="0" failures="0" errors="0" timestamp="2026-12-23T04:42:11" hostname="kp020987-mac" time="0.003">
   <properties/>
-  <testcase name="lateLossOfOldNetworkDoesNotDuplicateNewNetworkAttempt" classname="com.evervictus.gurukulgenius.ReconnectGateTest" time="0.002"/>
+  <testcase name="lateLossOfOldNetworkDoesNotDuplicateNewNetworkAttempt" classname="com.evervictus.gurukulgenius.ReconnectGateTest" time="0.001"/>
   <testcase name="validationDuringRestrictionWaitsForPermission" classname="com.evervictus.gurukulgenius.ReconnectGateTest" time="0.001"/>
   <testcase name="waitsForValidationAndRetriesAfterLoss" classname="com.evervictus.gurukulgenius.ReconnectGateTest" time="0.0"/>
   <testcase name="sameNetworkResumesOnceWhenBackgroundRestrictionEnds" classname="com.evervictus.gurukulgenius.ReconnectGateTest" time="0.001"/>

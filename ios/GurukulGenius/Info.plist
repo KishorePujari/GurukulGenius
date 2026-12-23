@@ -16,7 +16,7 @@
     <key>BGTaskSchedulerPermittedIdentifiers</key>
     <array><string>com.evervictus.gurukulgenius.offline</string></array>
     <key>UIBackgroundModes</key>
-    <array><string>processing</string><string>remote-notification</string></array>
+    <array><string>processing</string><string>remote-notification</string><string>location</string></array>
     <key>UILaunchScreen</key><dict/>
     <key>UIApplicationSceneManifest</key>
     <dict><key>UIApplicationSupportsMultipleScenes</key><false/></dict>

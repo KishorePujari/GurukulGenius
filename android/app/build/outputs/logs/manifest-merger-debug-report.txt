@@ -1,6 +1,6 @@
 -- Merging decision tree log ---
 provider#androidx.startup.InitializationProvider
-INJECTED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:25:5-29:16
+INJECTED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:26:5-30:16
 MERGED from [androidx.work:work-runtime:2.9.1] /Users/kp020987/.gradle/caches/8.9/transforms/f39989df79f37f1016081b3ad771c201/transformed/work-runtime-2.9.1/AndroidManifest.xml:29:9-37:20
 MERGED from [androidx.work:work-runtime:2.9.1] /Users/kp020987/.gradle/caches/8.9/transforms/f39989df79f37f1016081b3ad771c201/transformed/work-runtime-2.9.1/AndroidManifest.xml:29:9-37:20
 MERGED from [androidx.emoji2:emoji2:1.3.0] /Users/kp020987/.gradle/caches/8.9/transforms/139fef1c9d2776d43e782b25c607785b/transformed/emoji2-1.3.0/AndroidManifest.xml:24:9-32:20
@@ -12,19 +12,19 @@ MERGED from [androidx.profileinstaller:profileinstaller:1.3.1] /Users/kp020987/.
 MERGED from [androidx.startup:startup-runtime:1.1.1] /Users/kp020987/.gradle/caches/8.9/transforms/6ae8239bbe00e974e0b27b30e91720db/transformed/startup-runtime-1.1.1/AndroidManifest.xml:26:9-30:34
 MERGED from [androidx.startup:startup-runtime:1.1.1] /Users/kp020987/.gradle/caches/8.9/transforms/6ae8239bbe00e974e0b27b30e91720db/transformed/startup-runtime-1.1.1/AndroidManifest.xml:26:9-30:34
 	tools:node
-		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:27:63-81
+		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:28:63-81
 	android:authorities
 		INJECTED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml
-		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:27:7-62
+		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:28:7-62
 	android:exported
-		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:26:7-31
+		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:27:7-31
 	android:name
-		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:25:15-69
+		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:26:15-69
 manifest
-ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:2:1-59:12
-INJECTED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:2:1-59:12
-INJECTED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:2:1-59:12
-INJECTED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:2:1-59:12
+ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:2:1-61:12
+INJECTED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:2:1-61:12
+INJECTED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:2:1-61:12
+INJECTED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:2:1-61:12
 MERGED from [com.google.android.material:material:1.12.0] /Users/kp020987/.gradle/caches/8.9/transforms/d43f65daf7e20aa9ebd67395a581b86d/transformed/material-1.12.0/AndroidManifest.xml:17:1-24:12
 MERGED from [androidx.biometric:biometric:1.1.0] /Users/kp020987/.gradle/caches/8.9/transforms/52f14880d596d280b1aa8d119550249a/transformed/biometric-1.1.0/AndroidManifest.xml:17:1-29:12
 MERGED from [androidx.appcompat:appcompat-resources:1.7.0] /Users/kp020987/.gradle/caches/8.9/transforms/9ae29ff85ad2ec3db564df7574b94ee1/transformed/appcompat-resources-1.7.0/AndroidManifest.xml:2:1-7:12
@@ -120,12 +120,16 @@ MERGED from [androidx.work:work-runtime:2.9.1] /Users/kp020987/.gradle/caches/8.
 MERGED from [androidx.work:work-runtime:2.9.1] /Users/kp020987/.gradle/caches/8.9/transforms/f39989df79f37f1016081b3ad771c201/transformed/work-runtime-2.9.1/AndroidManifest.xml:26:5-77
 	android:name
 		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:6:20-72
+uses-permission#android.permission.FOREGROUND_SERVICE_LOCATION
+ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:7:3-84
+	android:name
+		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:7:20-81
 uses-permission#android.permission.FOREGROUND_SERVICE_DATA_SYNC
-ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:7:3-85
+ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:8:3-85
 	android:name
-		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:7:20-82
+		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:8:20-82
 uses-permission#android.permission.ACCESS_NETWORK_STATE
-ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:8:3-77
+ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:9:3-77
 MERGED from [androidx.work:work-runtime:2.9.1] /Users/kp020987/.gradle/caches/8.9/transforms/f39989df79f37f1016081b3ad771c201/transformed/work-runtime-2.9.1/AndroidManifest.xml:24:5-79
 MERGED from [androidx.work:work-runtime:2.9.1] /Users/kp020987/.gradle/caches/8.9/transforms/f39989df79f37f1016081b3ad771c201/transformed/work-runtime-2.9.1/AndroidManifest.xml:24:5-79
 MERGED from [com.google.firebase:firebase-messaging:24.1.0] /Users/kp020987/.gradle/caches/8.9/transforms/7d0fe9dc63858e5fb678b133efd45047/transformed/firebase-messaging-24.1.0/AndroidManifest.xml:22:5-79
@@ -139,36 +143,36 @@ MERGED from [com.google.android.datatransport:transport-backend-cct:3.1.9] /User
 MERGED from [com.google.android.datatransport:transport-runtime:3.1.9] /Users/kp020987/.gradle/caches/8.9/transforms/2c2c4ad82a085e4589afbb32b54d350c/transformed/transport-runtime-3.1.9/AndroidManifest.xml:22:5-79
 MERGED from [com.google.android.datatransport:transport-runtime:3.1.9] /Users/kp020987/.gradle/caches/8.9/transforms/2c2c4ad82a085e4589afbb32b54d350c/transformed/transport-runtime-3.1.9/AndroidManifest.xml:22:5-79
 	android:name
-		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:8:20-74
+		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:9:20-74
 uses-permission#android.permission.RECEIVE_BOOT_COMPLETED
-ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:9:3-79
+ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:10:3-79
 MERGED from [androidx.work:work-runtime:2.9.1] /Users/kp020987/.gradle/caches/8.9/transforms/f39989df79f37f1016081b3ad771c201/transformed/work-runtime-2.9.1/AndroidManifest.xml:25:5-81
 MERGED from [androidx.work:work-runtime:2.9.1] /Users/kp020987/.gradle/caches/8.9/transforms/f39989df79f37f1016081b3ad771c201/transformed/work-runtime-2.9.1/AndroidManifest.xml:25:5-81
 	android:name
-		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:9:20-76
+		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:10:20-76
 uses-permission#android.permission.POST_NOTIFICATIONS
-ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:10:3-75
+ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:11:3-75
 MERGED from [com.google.firebase:firebase-messaging:24.1.0] /Users/kp020987/.gradle/caches/8.9/transforms/7d0fe9dc63858e5fb678b133efd45047/transformed/firebase-messaging-24.1.0/AndroidManifest.xml:23:5-77
 MERGED from [com.google.firebase:firebase-messaging:24.1.0] /Users/kp020987/.gradle/caches/8.9/transforms/7d0fe9dc63858e5fb678b133efd45047/transformed/firebase-messaging-24.1.0/AndroidManifest.xml:23:5-77
 	android:name
-		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:10:20-72
+		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:11:20-72
 uses-permission#android.permission.ACCESS_COARSE_LOCATION
-ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:11:3-79
+ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:12:3-79
 	android:name
-		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:11:20-76
+		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:12:20-76
 uses-permission#android.permission.ACCESS_FINE_LOCATION
-ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:12:3-77
+ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:13:3-77
 	android:name
-		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:12:20-74
+		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:13:20-74
 uses-permission#android.permission.USE_BIOMETRIC
-ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:13:3-70
+ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:14:3-70
 MERGED from [androidx.biometric:biometric:1.1.0] /Users/kp020987/.gradle/caches/8.9/transforms/52f14880d596d280b1aa8d119550249a/transformed/biometric-1.1.0/AndroidManifest.xml:24:5-72
 MERGED from [androidx.biometric:biometric:1.1.0] /Users/kp020987/.gradle/caches/8.9/transforms/52f14880d596d280b1aa8d119550249a/transformed/biometric-1.1.0/AndroidManifest.xml:24:5-72
 	android:name
-		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:13:20-67
+		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:14:20-67
 application
-ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:15:3-57:17
-INJECTED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:15:3-57:17
+ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:16:3-59:17
+INJECTED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:16:3-59:17
 MERGED from [com.google.android.material:material:1.12.0] /Users/kp020987/.gradle/caches/8.9/transforms/d43f65daf7e20aa9ebd67395a581b86d/transformed/material-1.12.0/AndroidManifest.xml:22:5-20
 MERGED from [com.google.android.material:material:1.12.0] /Users/kp020987/.gradle/caches/8.9/transforms/d43f65daf7e20aa9ebd67395a581b86d/transformed/material-1.12.0/AndroidManifest.xml:22:5-20
 MERGED from [androidx.constraintlayout:constraintlayout:2.0.1] /Users/kp020987/.gradle/caches/8.9/transforms/5924f688fdcc6f5f6c8e5e0c6910cd2c/transformed/constraintlayout-2.0.1/AndroidManifest.xml:9:5-20
@@ -220,92 +224,102 @@ MERGED from [androidx.startup:startup-runtime:1.1.1] /Users/kp020987/.gradle/cac
 	android:appComponentFactory
 		ADDED from [androidx.core:core:1.13.1] /Users/kp020987/.gradle/caches/8.9/transforms/75ea9556da06a2ddba1460016a6e4412/transformed/core-1.13.1/AndroidManifest.xml:28:18-86
 	android:supportsRtl
-		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:22:5-31
+		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:23:5-31
 	android:label
-		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:19:5-35
+		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:20:5-35
 	android:roundIcon
-		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:21:5-52
+		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:22:5-52
 	android:icon
-		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:18:5-41
+		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:19:5-41
 	android:allowBackup
-		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:17:5-32
+		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:18:5-32
 	android:theme
-		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:23:5-47
+		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:24:5-47
 	android:networkSecurityConfig
-		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:20:5-65
+		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:21:5-65
 	android:name
-		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:16:5-39
+		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:17:5-39
 receiver#com.evervictus.gurukulgenius.OfflineRecovery
-ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:30:5-35:16
+ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:31:5-36:16
 	android:exported
-		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:30:47-71
+		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:31:47-71
 	android:name
-		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:30:15-46
+		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:31:15-46
 intent-filter#action:name:android.intent.action.BOOT_COMPLETED+action:name:android.intent.action.MY_PACKAGE_REPLACED
-ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:31:7-34:23
+ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:32:7-35:23
 action#android.intent.action.MY_PACKAGE_REPLACED
-ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:32:9-76
+ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:33:9-76
 	android:name
-		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:32:17-73
+		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:33:17-73
 action#android.intent.action.BOOT_COMPLETED
-ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:33:9-71
+ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:34:9-71
 	android:name
-		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:33:17-68
-service#com.evervictus.gurukulgenius.SaveSyncService
-ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:36:5-114
+		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:34:17-68
+service#com.evervictus.gurukulgenius.TripLocationService
+ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:37:5-146
 	android:exported
-		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:36:46-70
+		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:37:50-74
+	android:stopWithTask
+		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:37:75-102
 	android:foregroundServiceType
-		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:36:71-111
+		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:37:103-143
 	android:name
-		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:36:14-45
+		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:37:14-49
+service#com.evervictus.gurukulgenius.SaveSyncService
+ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:38:5-114
+	android:exported
+		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:38:46-70
+	android:foregroundServiceType
+		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:38:71-111
+	android:name
+		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:38:14-45
 service#com.evervictus.gurukulgenius.OfflineJob
-ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:37:5-38:33
+ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:39:5-40:33
 	android:exported
-		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:38:7-30
+		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:40:7-30
 	android:permission
-		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:37:41-97
+		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:39:41-97
 	android:name
-		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:37:14-40
+		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:39:14-40
 service#com.evervictus.gurukulgenius.GGFirebaseMessagingService
-ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:39:5-45:15
+ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:41:5-47:15
 	android:exported
-		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:41:7-31
+		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:43:7-31
 	android:name
-		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:40:7-49
+		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:42:7-49
 intent-filter#action:name:com.google.firebase.MESSAGING_EVENT
-ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:42:7-44:23
+ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:44:7-46:23
 action#com.google.firebase.MESSAGING_EVENT
-ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:43:9-70
+ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:45:9-70
 	android:name
-		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:43:17-67
+		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:45:17-67
 activity#com.evervictus.gurukulgenius.MainActivity
-ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:47:5-56:16
+ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:49:5-58:16
 	android:launchMode
-		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:50:7-38
+		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:52:7-38
 	android:windowSoftInputMode
-		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:51:7-49
+		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:53:7-49
 	android:exported
-		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:49:7-30
+		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:51:7-30
 	android:name
-		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:48:7-35
+		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:50:7-35
 intent-filter#action:name:android.intent.action.MAIN+category:name:android.intent.category.LAUNCHER
-ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:52:7-55:23
+ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:54:7-57:23
 action#android.intent.action.MAIN
-ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:53:9-61
+ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:55:9-61
 	android:name
-		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:53:17-58
+		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:55:17-58
 category#android.intent.category.LAUNCHER
-ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:54:9-69
+ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:56:9-69
 	android:name
-		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:54:19-66
+		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:56:19-66
 meta-data#androidx.work.WorkManagerInitializer
-ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:28:7-92
+ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:29:7-92
 REJECTED from [androidx.work:work-runtime:2.9.1] /Users/kp020987/.gradle/caches/8.9/transforms/f39989df79f37f1016081b3ad771c201/transformed/work-runtime-2.9.1/AndroidManifest.xml:34:13-36:52
 	tools:node
-		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:28:70-89
+		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:29:70-89
 	android:name
-		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:28:18-69
+		ADDED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml:29:18-69
 uses-sdk
 INJECTED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml reason: use-sdk injection requested
 INJECTED from /Users/kp020987/Documents/Gurukul Genius/android/app/src/main/AndroidManifest.xml

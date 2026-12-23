@@ -2,7 +2,7 @@ import {Client} from 'pg';
 import {env} from '../config.js';
 
 // LISTEN needs a session, not a transaction-pooled connection. One per process.
-export function listen(channel:'gg_inbox'|'gg_delivery', receive:(key:string)=>void, ready:()=>void) {
+export function listen(channel:'gg_inbox'|'gg_delivery'|'gg_transport', receive:(key:string)=>void, ready:()=>void) {
   let stopped=false;
   let connection:InstanceType<typeof Client>|undefined;
   let timer:NodeJS.Timeout|undefined;

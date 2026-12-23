@@ -421,7 +421,10 @@ try {
       assert.equal((await queued()).length,2);
       await client.query(`UPDATE user_notification_preferences SET is_enabled=true WHERE profile_id=$1
         AND notification_code='TRANSPORT_ALERT'`,[guardian]);
-      await bus('position',{route,trip,lat:12,lng:77,accuracy:10},driver);
+      const fix={route,trip,lat:12,lng:77,accuracy:10};
+      await assert.rejects(bus('position',fix,{...driver,profileId:randomUUID()}),AccessDenied);
+      await assert.rejects(bus('position',{...fix,trip:randomUUID()},driver),AccessDenied);
+      await bus('position',fix,driver);
       await bus('mark',{...rider,mark:'Boarded'},driver);
       await assert.rejects(bus('finish',{route,trip},driver),SetupConflict);
       await assert.rejects(bus('mark',{...rider,mark:'Boarded'},driver),SetupConflict);

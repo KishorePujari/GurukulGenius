@@ -533,9 +533,9 @@ type AccessRequest = {
   targetCampusId?: string;
   attendanceScope?: readonly AttendanceFeature[];
 };
-export async function resolveTenantAccessFromToken(input: AccessRequest) {
+export async function resolveTenantAccessFromToken(input: AccessRequest,tripUpload?:import('../repositories/transport.js').TripScope) {
   const token = String(input.token || '').trim();
-  return resolveContextAccess(input,await getAuthContext({token}));
+  return resolveContextAccess(input,await getAuthContext({token},tripUpload));
 }
 
 async function resolveContextAccess(input:AccessRequest,ctx:Awaited<ReturnType<typeof getAuthContext>>):

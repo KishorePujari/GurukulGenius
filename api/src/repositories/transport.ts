@@ -1,10 +1,57 @@
 import type {Client} from './people-import.js';
+import {db} from '../db.js';
 import type {Scope} from './enrollment.js';
 import type {TenantAccessProfile as Actor} from '../services/tenant-access-service.js';
 import type {Route,Vehicle,Rider,Direction,Position} from '../services/transport.js';
 
 const keys=(s:Scope)=>[s.institutionId,s.campusId];
 const scope='institution_id=$1 AND campus_id=$2';
+export type TripScope=Scope & {profileId:string;route:string;trip:string};
+export async function rotateSharing(c:Client,institution:string,previous:string,next:string){
+  // Session renewal must also work during a rolling pre-migration deployment.
+  if(!(await c.query("SELECT to_regclass('transport_sharing') AS available")).rows[0]?.available)return;
+  await c.query(`UPDATE transport_sharing SET session_id=$3
+    WHERE institution_id=$1 AND session_id=$2 AND expires_at>now()`,[institution,previous,next]);
+}
+export async function revokeSharing(c:Client,s:TripScope,hash:string){
+  await c.query(`DELETE FROM transport_sharing WHERE institution_id=$1 AND campus_id=$2
+    AND profile_id=$3 AND route_id=$4 AND trip_id=$5 AND credential_hash=$6`,
+    [...keys(s),s.profileId,s.route,s.trip,hash]);
+}
+export async function issue(c:Client,s:TripScope,sessionHash:string,hash:string){
+  await c.query('DELETE FROM transport_sharing WHERE institution_id=$1 AND expires_at<=now()',[s.institutionId]);
+  return (await c.query(`INSERT INTO transport_sharing
+    (session_id,institution_id,campus_id,profile_id,route_id,trip_id,credential_hash,expires_at)
+    SELECT a.id,r.institution_id,r.campus_id,a.active_profile_id,r.id,t.id,$7,
+      least(now()+interval '2 hours',coalesce(a.refresh_expires_at,a.expires_at))
+    FROM auth_sessions a JOIN transport_routes r ON a.active_profile_id IN (r.driver,r.attendant)
+    JOIN transport_trips t ON t.route_id=r.id AND t.institution_id=$1 AND t.campus_id=$2
+    WHERE r.institution_id=$1 AND r.campus_id=$2 AND a.active_profile_id=$3 AND r.id=$4 AND t.id=$5
+      AND a.access_token_hash=$6 AND a.expires_at>now() AND a.revoked_at IS NULL AND r.active AND t.ended IS NULL
+    ON CONFLICT(session_id) DO UPDATE SET
+    (institution_id,campus_id,profile_id,route_id,trip_id,credential_hash,expires_at)=
+    (excluded.institution_id,excluded.campus_id,excluded.profile_id,excluded.route_id,excluded.trip_id,
+     excluded.credential_hash,excluded.expires_at)`,
+    [...keys(s),s.profileId,s.route,s.trip,sessionHash,hash])).rowCount;
+}
+export async function sharingSession(s:TripScope,hash:string){
+  return (await db.query(`SELECT a.id,a.account_id,a.active_profile_id FROM transport_sharing g
+    JOIN auth_sessions a ON a.id=g.session_id AND a.active_profile_id=g.profile_id
+    JOIN auth_accounts u ON u.id=a.account_id AND u.is_active AND NOT u.is_locked
+    WHERE g.institution_id=$1 AND g.campus_id=$2 AND g.profile_id=$3 AND g.route_id=$4
+      AND g.trip_id=$5 AND g.credential_hash=$6 AND g.expires_at>now() AND a.revoked_at IS NULL`,
+    [...keys(s),s.profileId,s.route,s.trip,hash])).rows[0];
+}
+export async function signal(c:Client,s:Scope,trip:string,fix:boolean){
+  await c.query("SELECT pg_notify('gg_transport',$1)",[[...keys(s),trip,fix?'fix':'refresh'].join(':')]);
+}
+export async function latest(institution:string,campus:string,trip:string){
+  const result=await db.query(`SELECT position,located,ARRAY(SELECT student_id FROM transport_events
+      WHERE ${scope} AND trip_id=$3 AND mark IN ('Absent','Alighted')) AS excluded
+    FROM transport_trips WHERE ${scope} AND id=$3 AND ended IS NULL AND position IS NOT NULL`,
+    [institution,campus,trip]);
+  return result.rows[0] as {position:Position;located:Date;excluded:string[]}|undefined;
+}
 export async function crew(c:Client,s:Scope) {
   return (await c.query(`SELECT DISTINCT p.id,p.display_name AS name,r.role_code AS role
     FROM auth_profiles p JOIN auth_profile_roles pr ON pr.profile_id=p.id AND pr.is_active
@@ -104,6 +151,14 @@ export async function history(c:Client,s:Scope,page:number) {
 export async function mark(c:Client,s:Scope,id:string,student:string,mark:string,actor:string) {
   await c.query(`INSERT INTO transport_events(institution_id,campus_id,trip_id,student_id,mark,actor)
     VALUES($1,$2,$3,$4,$5,$6)`,[...keys(s),id,student,mark,actor]);
+}
+// Recheck assignment and trip in the write itself, without loading the campus roster.
+export async function locate(c:Client,s:Scope,route:string,trip:string,profile:string,fix:Position){
+  return (await c.query(`UPDATE transport_trips t SET position=$6,located=clock_timestamp()
+    FROM transport_routes r WHERE t.institution_id=$1 AND t.campus_id=$2
+      AND r.institution_id=$1 AND r.campus_id=$2 AND r.id=$3 AND t.route_id=r.id
+      AND t.id=$4 AND t.ended IS NULL AND r.active AND $5::uuid IN (r.driver,r.attendant)`,
+    [...keys(s),route,trip,profile,fix])).rowCount;
 }
 export async function change(c:Client,s:Scope,id:string,action:string,value?:Position|number) {
   const field=action==='finish'?'ended=now(),position=NULL,located=NULL':action==='delay'?'delay=$4':'position=$4,located=clock_timestamp()';

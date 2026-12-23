@@ -1,4 +1,5 @@
 import UIKit
+import CoreLocation
 import WebKit
 import LocalAuthentication
 import UserNotifications
@@ -7,6 +8,123 @@ import FirebaseCore
 import FirebaseMessaging
 extension PushDelegate: MessagingDelegate {}
 #endif
+
+@MainActor
+private final class BusLocation: NSObject, @preconcurrency CLLocationManagerDelegate {
+    private let gps = CLLocationManager()
+    private let client = URLSession(configuration:.ephemeral,delegate:NoRedirect(),delegateQueue:nil)
+    private var scope = [String:String]()
+    private var token = ""
+    private var last: CLLocation?
+    private var nextAttempt = Date.distantPast
+    private var upload: URLSessionDataTask?
+    private var limit: Timer?
+    private var deadline = Date.distantPast
+    private var state = "Stopped"
+    private var generation = UUID()
+
+    func stop() {
+        generation = UUID()
+        gps.stopUpdatingLocation()
+        gps.allowsBackgroundLocationUpdates = false
+        upload?.cancel()
+        upload = nil
+        if !token.isEmpty {
+            var body:[String:Any] = scope
+            body["stop"] = true
+            client.dataTask(with:makeRequest(body)).resume()
+        }
+        nextAttempt = .distantPast
+        limit?.invalidate()
+        limit = nil
+        scope.removeAll()
+        token = ""
+        state = "Stopped"
+        last = nil
+    }
+
+    func command(_ input:[String:Any], session:[String:Any]?) -> [String:Any]? {
+        switch input["action"] as? String {
+        case "stop": stop()
+        case "start":
+            guard scope.isEmpty, UIApplication.shared.applicationState == .active,
+                  let saved = session, saved["root"] as? String == PushDelegate.webRoot.absoluteString,
+                  let credential = input["credential"] as? String, credential.hasPrefix("trip_") else { return nil }
+            var ids = [String:String]()
+            for key in ["profileId","institutionId","campusId","route","trip"] {
+                guard let value = input[key] as? String, UUID(uuidString:value) != nil else { return nil }
+                ids[key] = value
+            }
+            scope = ids
+            token = credential
+            state = "Waiting for GPS"
+            deadline = Date(timeIntervalSinceNow:7200)
+            limit = Timer.scheduledTimer(withTimeInterval:7200,repeats:false) { [weak self] _ in
+                Task { @MainActor in self?.stop() }
+            }
+            gps.delegate = self
+            if gps.authorizationStatus == .notDetermined { gps.requestWhenInUseAuthorization() }
+            else { locationManagerDidChangeAuthorization(gps) }
+        case "status": break
+        default: return nil
+        }
+        return ["supported":true,"trip":scope["trip"] ?? "","state":state]
+    }
+
+    func locationManagerDidChangeAuthorization(_ manager:CLLocationManager) {
+        guard !scope.isEmpty else { return }
+        switch gps.authorizationStatus {
+        case .authorizedAlways,.authorizedWhenInUse:
+            gps.activityType = .automotiveNavigation
+            gps.desiredAccuracy = kCLLocationAccuracyNearestTenMeters
+            gps.pausesLocationUpdatesAutomatically = false
+            gps.allowsBackgroundLocationUpdates = true
+            gps.showsBackgroundLocationIndicator = true
+            gps.startUpdatingLocation()
+        case .notDetermined: break
+        default: stop()
+        }
+    }
+    func locationManager(_ manager:CLLocationManager,didFailWithError error:Error) {
+        if (error as? CLError)?.code == .denied { stop() }
+    }
+    func locationManager(_ manager:CLLocationManager,didUpdateLocations locations:[CLLocation]) {
+        if Date() >= deadline { stop(); return }
+        guard !scope.isEmpty, upload == nil, Date() >= nextAttempt, let fix = locations.last,
+              (0...200).contains(fix.horizontalAccuracy), abs(fix.timestamp.timeIntervalSinceNow)<30 else { return }
+        if let last {
+            let moving = fix.distance(from:last)>max(20,fix.horizontalAccuracy)
+            if fix.timestamp.timeIntervalSince(last.timestamp)<(moving ? 12 : 60) { return }
+        }
+        var body:[String:Any] = scope
+        body["lat"] = fix.coordinate.latitude
+        body["lng"] = fix.coordinate.longitude
+        body["accuracy"] = fix.horizontalAccuracy
+        let request = makeRequest(body)
+        nextAttempt = Date(timeIntervalSinceNow:12)
+        let id = generation
+        upload = client.dataTask(with:request) { [weak self] _,response,_ in
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 503
+            Task { @MainActor in
+                guard let self, self.generation == id else { return }
+                self.upload = nil
+                if status == 200 { self.last = fix; self.state = "Sharing bus location" }
+                else if status >= 500 || status == 429 { self.state = "Waiting for school service" }
+                else { self.stop() }
+            }
+        }
+        upload?.resume()
+    }
+    private func makeRequest(_ body:[String:Any]) -> URLRequest {
+        var request = URLRequest(url:PushDelegate.webRoot.appendingPathComponent("v1/transport/position"))
+        request.timeoutInterval = 12
+        request.httpMethod = "POST"
+        request.setValue("application/json",forHTTPHeaderField:"Content-Type")
+        request.setValue("Bearer "+token,forHTTPHeaderField:"Authorization")
+        request.httpBody = try? JSONSerialization.data(withJSONObject:body)
+        return request
+    }
+}
 
 final class PushDelegate: NSObject, UIApplicationDelegate, ObservableObject,
                           UNUserNotificationCenterDelegate, WKNavigationDelegate, WKScriptMessageHandlerWithReply {
@@ -29,6 +147,7 @@ final class PushDelegate: NSObject, UIApplicationDelegate, ObservableObject,
     private var temporary: [String:Any]?
     private var context: LAContext?
     private let store = OfflineJobs.shared
+    private let bus = BusLocation()
     weak var browser: WKWebView?
     private var fcmToken: String?
     private var pendingPage: String?
@@ -115,6 +234,7 @@ final class PushDelegate: NSObject, UIApplicationDelegate, ObservableObject,
     }
 
     private func clearSession() throws {
+        bus.stop()
         temporary = nil
         try store.save("session",nil)
         _ = try store.command(["op":"clear"],Self.webRoot)
@@ -153,6 +273,13 @@ final class PushDelegate: NSObject, UIApplicationDelegate, ObservableObject,
         do {
             var result = [String:Any]()
             switch input["op"] as? String {
+            case "tripLocation":
+                guard url.lastPathComponent == "transport.html",
+                      let status = bus.command(input,session:try store.read("session")) else {
+                    replyHandler(nil,"Trip sharing unavailable")
+                    return
+                }
+                result = status
             case "deviceHealth", "deviceSettings":
                 guard url.lastPathComponent == "sync_center.html" ||
                       (url.lastPathComponent == "dashboard.html" && input["op"] as? String == "deviceHealth") else {
@@ -257,6 +384,7 @@ final class PushDelegate: NSObject, UIApplicationDelegate, ObservableObject,
                     }
                 }
             case "expire":
+                bus.stop()
                 temporary = nil
                 try store.expire()
             case "end": try clearSession()

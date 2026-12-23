@@ -190,6 +190,7 @@
     });
     window.addEventListener('pageshow',event=>{if(event.persisted) location.reload();});
     window.GGDevice={health:()=>command('deviceHealth'),settings:target=>command('deviceSettings',{target})};
+    window.GGTrip=(action,scope={})=>command('tripLocation',{...scope,action});
     const diagnosticKey=()=>{
       const p=JSON.parse(localStorage.getItem('gg_auth')||'null')?.activeProfile;
       return p?.tenantId && p?.profileId?'gg_diag:'+p.tenantId+':'+p.profileId:null;

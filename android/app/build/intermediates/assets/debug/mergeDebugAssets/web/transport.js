@@ -138,11 +138,37 @@
     }));
   }
   function stopSharing(reason='') {
-    if (session) navigator.geolocation.clearWatch(session.id);
+    if (session?.native) void window.GGTrip('stop').catch(()=>{sharing.textContent='Check location sharing in phone settings.';});
+    else if (session) navigator.geolocation.clearWatch(session.id);
     session=null;
     sharing.textContent=reason;
   }
-  function share(r) {
+  let native=false;
+  async function tripStatus(){
+    if (!window.GGTrip || document.hidden || !data?.rights.operate) return;
+    const state=await window.GGTrip('status').catch(()=>null);
+    if (!state?.supported)return;
+    native=true;
+    if (state.trip) {
+      session={native:true,trip:state.trip};
+      sharing.innerHTML=esc(state.state)+' '+btn('stopSharing','Stop sharing');
+    } else if(session?.native && !state.asking){
+      session=null;
+      sharing.textContent='Sharing stopped. Check precise location access, GPS and your session before restarting.';
+    }
+  }
+  async function share(r) {
+    if (native) {
+      if(session)throw Error('Stop the current location session first.');
+      const {credential}=await api('sharing',key(r));
+      const state=await window.GGTrip('start',{...scope(),...key(r),credential,profileId:shell.getActiveProfile().profileId})
+        .catch(()=>null);
+      if(!state?.supported)throw Error('Enable a secure saved login and location access, then try again.');
+      session={native:true,trip:r.trip};
+      sharing.innerHTML='Starting trip location... '+btn('stopSharing','Stop sharing');
+      dialog.close();
+      return;
+    }
     if (!navigator.geolocation) throw new Error('Location requires HTTPS or localhost and device permission.');
     stopSharing();
     const current={...key(r),...scope(),id:0,last:0};
@@ -150,7 +176,9 @@
     const show=text=>{sharing.innerHTML=esc(r.name+' / '+text)+' '+btn('stopSharing','Stop sharing');};
     show('Waiting for location');
     current.id=navigator.geolocation.watchPosition(async fix=>{
-      if (session!==current||Date.now()-current.last<15000||current.sending) return;
+      if (session!==current||current.sending || fix.coords.accuracy>200) return;
+      const stationary=fix.coords.speed!=null && fix.coords.speed<1;
+      if(Date.now()-current.last<(stationary?60000:12000))return;
       current.sending=true;
       const {latitude:lat,longitude:lng,accuracy}=fix.coords;
       try {
@@ -163,8 +191,71 @@
     {enableHighAccuracy:true,maximumAge:0,timeout:30000});
     dialog.close();
   }
-  window.addEventListener('pagehide',()=>stopSharing());
-  document.addEventListener('visibilitychange',()=>{if(document.hidden&&session)stopSharing('Sharing paused. Start sharing again to resume.');});
+  let live,reloadTimer;
+  function disconnect(){
+    live?.abort();live=null;clearTimeout(reloadTimer);
+  }
+  function later(delay){
+    clearTimeout(reloadTimer);
+    reloadTimer=setTimeout(()=>{
+      if(document.hidden || !navigator.onLine || view.value!=='Routes')return;
+      if(busy || dialog.open)return later(3000);
+      void run(load);
+    },delay);
+  }
+  function updateLocations(){
+    items.forEach((item,i)=>{
+      const container=rows.querySelector('[data-index="'+i+'"] .bus-fix');
+      if(container)container.innerHTML=locationLine(item);
+    });
+  }
+  async function connect(){
+    if(document.hidden || view.value!=='Routes')return;
+    if(!items.some(x=>x.trip) || !window.ReadableStream)return later(60000);
+    const controller=live=new AbortController();
+    let retry=30000,watch;
+    try{
+      const guard=()=>{clearTimeout(watch);watch=setTimeout(()=>controller.abort(),40000);};
+      guard();
+      const res=await fetch(shell.api('/transport/live'),{method:'POST',cache:'no-store',redirect:'error',
+        headers:{Authorization:'Bearer '+shell.getSessionToken(),'Content-Type':'application/json'},
+        body:JSON.stringify(scope()),signal:controller.signal});
+      if(!res.ok || !res.headers.get('content-type')?.startsWith('text/event-stream'))return;
+      const reader=res.body.getReader(),decoder=new TextDecoder();
+      let buffer='';
+      while(live===controller){
+        const {value,done}=await reader.read();
+        if(done){retry=1200;break;}
+        if(live!==controller)return;
+        guard();
+        buffer+=decoder.decode(value,{stream:true});
+        const frames=buffer.split('\n\n');
+        buffer=frames.pop();
+        for(const frame of frames){
+          if(!frame.startsWith('data: '))continue;
+          const fix=JSON.parse(frame.slice(6));
+          if(fix.refresh){retry=300;return;}
+          const item=items.find(r=>r.trip===fix.trip);
+          if(item && (!item.located || Date.parse(fix.located)>Date.parse(item.located))){
+            item.position=fix.position;item.located=fix.located;
+          }
+        }
+        updateLocations();
+      }
+    }catch { /* Retry with a fresh authorization and route snapshot. */ }
+    finally{
+      clearTimeout(watch);controller.abort();
+      if(live===controller){live=null;later(retry+Math.random()*1500);}
+    }
+  }
+  window.addEventListener('pagehide',()=>{disconnect();if(!session?.native)stopSharing();});
+  document.addEventListener('visibilitychange',()=>{
+    if(document.hidden){
+      disconnect();
+      if(session&&!session.native)stopSharing('Sharing paused. Start sharing again to resume.');
+    }else later(250);
+  });
+  window.addEventListener('online',()=>later(500));
 
   function locationLine(r) {
     if (!r.position||!r.located) return r.trip&&!['Absent','Alighted'].includes(r.events?.at(-1)?.mark)?'<p>Location unavailable</p>':'';
@@ -200,7 +291,8 @@
       body+=warnings(r)+(r.stops||[]).map(s=>'<div class="rider"><strong>'+esc(s.name)+'</strong>'+
         (s===next?' <span class="badge">Next stop</span>':r.reached?.includes(s.name)?' <span>Reached</span>':'')+'<small>'+
         [r.usage!=='Drop'?'Pickup '+esc(s.pickup):'',r.usage!=='Pickup'?'Drop '+esc(s.drop):''].filter(Boolean).join(' / ')+'</small></div>').join('');
-      body+=(r.events||[]).map(e=>'<p>'+esc(e.mark)+' / '+when(e.recorded)+'</p>').join('')+locationLine(r);
+      body+=(r.events||[]).map(e=>'<p>'+esc(e.mark)+' / '+when(e.recorded)+'</p>').join('')+
+        '<div class="bus-fix">'+locationLine(r)+'</div>';
       if(manage||operate){
         if(r.trip)actions=btn('roster','Passengers',true)+(next?btn('arrive','Confirm arrival at '+esc(next.name)):'')+btn('delay','Set delay')+
           (operate?btn('share','Share location'):'')+btn('finish','Finish trip');
@@ -212,10 +304,12 @@
       esc(tag)+'</strong></div>'+body+'<div class="line">'+actions+'</div></article>';
   }
   async function load(){
+    disconnect();
     if(!campus.value)throw new Error('No accessible campus. Check your profile or student selection.');
-    const current=await api('list');
+    const current=await api('list').catch(error=>{rows.replaceChildren();later(30000);throw error;});
     if(pending)return;
     data=current;
+    if(data.rights.operate)await tripStatus();
     if(session&&!data.items.some(x=>x.trip===session.trip))stopSharing();
     const manage=data.rights.manage;
     const views=manage?['Routes','Vehicles','History']:data.rights.family?['Routes','My journeys']:['Routes'];
@@ -241,8 +335,10 @@
     if(pending)return;
     tools.innerHTML=buttons;
     rows.innerHTML=items.map(card).join('')||'<p>No '+(view.value==='History'?'completed trips':view.value.toLowerCase())+' found.</p>';
+    void connect();
   }
   function reset(){
+    disconnect();
     rows.replaceChildren();tools.replaceChildren();page=1;
   }
   function populate(el,list,id){
@@ -286,7 +382,9 @@
       case 'delay':return modal('Delay / '+r.name,input('minutes','Minutes late',r.delay,'type="number" min="0" max="360"'),'Update',
         v=>save(op,{...key(r),minutes:Number(v.minutes)}));
       case 'finish':case 'retire':return modal(op==='finish'?'Finish trip?':'Retire route?',esc(r.name),'Confirm',()=>save(op,key(r)));
-      case 'share':return modal('Share device location?', 'Share with transport managers, assigned crew and eligible families for this trip. Keep this page visible. You can stop at any time. The last position remains until the trip ends.',
+      case 'share':return modal('Share device location?', 'Share with transport managers, assigned crew and eligible families for this trip. '+
+        (native?'Allow precise location while using the app. Sharing continues with the screen locked for up to two hours. Return to Transport to stop. ':
+        'Keep this page visible. ')+ 'You can stop at any time. The last position remains until the trip ends.',
         'Start sharing',()=>share(r));
     }
   }
@@ -300,13 +398,15 @@
   campus.onchange=()=>{stopSharing();reset();run(load);};
   view.onchange=()=>{reset();run(load);};
   await shell.boot();
+  const context=()=>JSON.stringify([shell.getActiveProfile()?.profileId,shell.getActiveWard()?.studentId]);
+  let previous=context();
   window.addEventListener('gg:ward-changed',()=>{
+    if(previous===context())return;
+    previous=context();
     stopSharing();reset();dialog.close();campus.replaceChildren();
     if(busy)pending=true;else run(options);
   });
   await run(options);
-  setInterval(()=>{
-    if(!document.hidden&&!dialog.open&&!busy&&campus.value&&view.value==='Routes'&&!rows.contains(document.activeElement)&&(!message.textContent||message.textContent==='Saved.'))
-      run(load);
-  },20000);
+  setInterval(()=>{if(!document.hidden && session?.native)void tripStatus();},5000);
+  setInterval(()=>{if(!document.hidden && view.value==='Routes')updateLocations();},30000);
 })();
