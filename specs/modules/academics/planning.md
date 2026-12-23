@@ -1,4 +1,22 @@
 # Academic planning
+## Phase 61: early support review
+Academic Planning > Early support compares the last 28 days (including today)
+with the preceding 28, limited to the selected year, section and subject.
+POST /v1/planning/risk uses the planning context and returns a staff-only
+roster of explainable signals and active plan counts. Require planning.view
+and planning.manage or regular assigned planning.teach. Gate source queries by
+their permissions and feature switches. No family or cover-only access.
+POST /v1/planning/observe adds a dated structured check-in for an enrolled
+student (student, day, area, outcome). Migration 167 stores these separately
+from free text. Count distinct observed days needing support, not note volume.
+
+Compare marked attendance days excluding leave, published numeric exam papers,
+graded LMS assessments, and due homework with recorded submissions. Missing
+data is not zero. Prompt a review for low results or declines with sufficient
+evidence. No permanent risk labels, automatic actions or parent alerts.
+Reviewers can adapt suggestions in the existing intervention form before
+sharing. Audit access and check-ins. Verify boundaries, limited evidence,
+tenant isolation, family denial, duplicate prevention and responsive views.
 ## Phase 60: student interventions
 Academic Planning > Interventions. POST /v1/planning/interventions reads a
 current section roster for managers and regular assigned teaching staff, or

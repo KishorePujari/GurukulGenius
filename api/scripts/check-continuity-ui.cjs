@@ -20,6 +20,9 @@ const path=require('node:path');
         if(!file.startsWith('v1/planning/'))return route.abort();
         const op=file.split('/').pop(),body=route.request().postDataJSON();
         calls.push({op,body});
+        if(op==='risk')return route.fulfill({json:{ok:true,from:'2026-10-29',split:'2026-11-26',end:'2026-12-23',
+          reviews:[{id:'child',name:'Test learner',open:0,count:1,signals:[{source:'Attendance',score:60,total:10,
+            previous:90,previousTotal:10,reason:'Below 85%',target:90,goal:'Discuss barriers'}]}]}});
         if(op==='interventions'){
           const created=calls.find(c=>c.op==='intervene')?.body,session=calls.find(c=>c.op==='remedial')?.body;
           const reviewed=calls.some(c=>c.op==='review');
@@ -59,6 +62,13 @@ const path=require('node:path');
         await page.waitForSelector('#bookContent h3:text("Lessons")');
         const recovery=calls.find(c=>c.op==='recover').body;
         assert.equal(recovery.period,3);assert.equal(recovery.version,2);
+        await click('tab:Early support');
+        await click('suggest:child:0');
+        assert.equal(await page.inputValue('[name=goal]'),'Discuss barriers');
+        assert.equal(await page.inputValue('[name=baseline]'),'60');
+        assert.equal(await page.inputValue('[name=target]'),'90');
+        assert.equal(calls.some(c=>c.op==='intervene'),false);
+        await click('dismiss');
         await click('tab:Interventions');
         await page.click('#bookContent summary');
         await click('intervene:0');

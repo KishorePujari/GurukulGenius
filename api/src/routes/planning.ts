@@ -16,6 +16,8 @@ planningRouter.post('/:action',async(req,res)=>{
     if(e instanceof SetupConflict)return fail(409,e.message);
     if(e instanceof ZodError)return fail(400,e.issues[0].path.join('.')+': '+e.issues[0].message);
     const code=(e as {code?:string}).code;
+    if(code==='23505'&&(e as {constraint?:string}).constraint==='observation_per_day')
+      return fail(409,'You already recorded this area for this student and date.');
     if(code==='23505'&&(e as {constraint?:string}).constraint==='intervention_open_topic')
       return fail(409,'An active improvement plan already exists for this topic.');
     if(code==='23505'&&(e as {constraint?:string}).constraint==='planning_one_recovery')

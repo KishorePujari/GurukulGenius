@@ -29,6 +29,7 @@
   const ward=()=>shell.getActiveWard()?.studentId;
   let continuity='Missed lessons';
   let support,selectedStudent,roster=[];
+  let early,onlyFlagged=true;
   function fill(key,rows,value){
     const el=field(key);el.innerHTML=options(rows,value);
     el.parentElement.hidden=rows.length<2;
@@ -81,6 +82,7 @@
       ['Past target date',live.filter(u=>u.done<u.target&&u.due<data.today).length]]
       .map(([label,n])=>'<div>'+label+'<strong>'+n+'</strong></div>').join('');
     if(tab==='Interventions'&&data.access.canSupport)await loadSupport();
+    if(tab==='Early support'&&data.access.canSupport&&!family)early=await api('risk');
     render();
   }
   async function loadSupport(){
@@ -99,10 +101,27 @@
     const {access:x,units,lessons,teachers,progress,today}=data;
     const tabs=x.manage||x.teach?['Syllabus','Lessons','Continuity','Teacher progress']:['Syllabus'];
     if(x.canSupport)tabs.push('Interventions');
+    if(x.canSupport&&!family)tabs.push('Early support');
     if(!tabs.includes(tab))tab='Syllabus';
     $('bookTabs').innerHTML=tabs.map(t=>btn('tab:'+t,t).replace('<button','<button aria-pressed="'+(tab===t)+'"')).join('');
     let tools='',cards=[],empty='';
-    if(tab==='Interventions'){
+    if(tab==='Early support'){
+      const count=early.reviews.filter(r=>r.count).length;
+      tools=btn('flagged','Review ('+count+')',onlyFlagged)+btn('everyone','All students ('+early.reviews.length+')',!onlyFlagged)+
+        '<p>Current: '+esc(early.split<early.from?early.from:early.split)+' to '+esc(early.end)+
+        '. Compared with the preceding 28 days where available. Only permitted sources are included.</p>'+
+        '<details><summary>How to read these signals</summary><p>Review a drop of 15 percentage points or more, or a result below the stated threshold. These are prompts to check context, not predictions.</p>'+
+        '<p>Attendance: marked days excluding leave, half-day weighted 50% (85% threshold). Exams: published numeric papers. Assessments: latest graded LMS attempts (both 60%). Homework: due tasks with a submission (75%). Behaviour: independent days among observed days (70%), requiring at least two support days.</p>'+
+        '<p>Numbers in parentheses are sample sizes. Missing records are not zero. Only sharing a plan sends a parent update.</p></details>';
+      empty=onlyFlagged?'No review prompts. Select All students to check evidence or record observations.':'No current enrolments.';
+      const metric=(score,total)=>total?score+'% ('+total+')':'No evidence';
+      cards=early.reviews.filter(r=>!onlyFlagged||r.count).map(r=>card(r.name,r.count?r.count+' to review':'No prompt',
+        '<p>Open plans: '+r.open+'</p>'+r.signals.map((s,i)=>'<div class="entry"><strong>'+esc(s.source)+'</strong>'+
+          '<p>'+metric(s.score,s.total)+' / Previous: '+metric(s.previous,s.previousTotal)+'</p>'+
+          (s.reason?'<p>'+esc(s.reason)+'. '+esc(s.goal)+'</p>'+btn('suggest:'+r.id+':'+i,'Review suggestion'):
+            s.total<s.minimum?'<small>Needs '+s.minimum+' records for a signal.</small>':'')+'</div>').join('')+
+        line(btn('observe:'+r.id,'Record check-in')+btn('studentPlans:'+r.id,'View plans'))));
+    }else if(tab==='Interventions'){
       empty=family?'No shared plans for this subject.':support?'No improvement plans yet.':'No students enrolled.';
       if(!family&&support){
         tools='<label>Student<select id="supportStudent">'+options(roster,selectedStudent)+'</select></label>'+
@@ -211,7 +230,7 @@
     if(action==='miss'){tab='Continuity';continuity='Missed lessons';page=0;}
     await load();$('bookStatus').textContent='Saved.';
   }
-  function intervention(op,id,lesson){
+  function intervention(op,id,lesson,suggestion){
     const p=support.plans.find(r=>r.id===id);
     const numeric='type="number" min="0" max="100"';
     const dates='type="date" min="'+(data.start>data.today?data.start:data.today)+'" max="'+data.end+'"';
@@ -222,9 +241,9 @@
       $('bookStatus').textContent=result.notified?'Saved. Parent updates queued: '+result.notified+'.':'Saved. No eligible parent alerts queued.';
     };
     if(op==='intervene'){
-      const gap=support.gaps[id];
-      return modal('New improvement plan',shared+input('topic','Learning gap',gap?.topic)+note('goal','Improvement goal and practice plan')+
-        input('baseline','Baseline (%)',gap?.percent,numeric)+input('target','Target (%)',Math.max(80,(gap?.percent||0)+1),numeric)+
+      const gap=suggestion||support.gaps[id];
+      return modal('New improvement plan',shared+input('topic','Learning gap',gap?.topic)+note('goal','Improvement goal and practice plan',gap?.goal)+
+        input('baseline','Baseline (%)',gap?.percent,numeric)+input('target','Target (%)',gap?.target??Math.max(80,(gap?.percent||0)+1),numeric)+
         input('due','Review by','',dates),'Share plan',v=>commit({...v,baseline:Number(v.baseline),target:Number(v.target)}));
     }
     if(op==='remedial'){
@@ -240,6 +259,35 @@
     modal(title,esc(p.details.topic)+shared,title,()=>commit({}));
   }
   function act(op,id,lesson){
+    if(op==='tab'&&id==='Early support')return api('risk').then(result=>{
+      early=result;tab=id;page=0;onlyFlagged=early.reviews.some(r=>r.count);render();
+    });
+    if(op==='flagged'||op==='everyone'){onlyFlagged=op==='flagged';page=0;return render();}
+    if(op==='observe'){
+      const choices=items=>items.map(name=>({id:name,name}));
+      return modal('Check-in / '+early.reviews.find(r=>r.id===id).name,
+        '<p>Record an observed classroom activity. One check per area per day. Staff only.</p>'+
+        input('day','Observation date',early.end,'type="date" min="'+early.from+'" max="'+early.end+'"')+
+        select('area','Area',choices(['Participation','Collaboration','Self-regulation']))+
+        select('outcome','Observed participation',choices(['Independent','Needs support'])),'Record check-in',
+        v=>save('observe',{...v,student:id}));
+    }
+    if(op==='suggest'||op==='studentPlans'){
+      const signal=early.reviews.find(r=>r.id===id).signals[lesson];
+      selectedStudent=id;
+      return loadSupport().then(()=>{
+        if(id!==selectedStudent)throw Error('Enrolment changed. Refresh and try again.');
+        tab='Interventions';page=0;render();
+        if(op==='suggest'){
+          const topic=signal.source+' support';
+          if(support.plans.some(p=>!p.closed&&p.details.topic.toLowerCase()===topic.toLowerCase())){
+            $('bookStatus').textContent='An active plan already exists. Review its progress below.';
+            return;
+          }
+          intervention('intervene',null,null,{topic,goal:signal.goal,percent:signal.score,target:signal.target});
+        }
+      });
+    }
     if(['intervene','review','remedial','cancelRemedial','resolve'].includes(op))return intervention(op,id,lesson);
     if(op==='tab'&&id==='Interventions')return loadSupport().then(()=>{tab=id;page=0;render();});
     if(op==='refresh')return load(data?'':'school');

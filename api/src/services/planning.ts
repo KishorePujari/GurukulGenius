@@ -8,9 +8,10 @@ import type {Client} from '../repositories/people-import.js';
 import * as school from '../repositories/timetable.js';
 import * as repo from '../repositories/planning.js';
 import {interventionActions,interventions} from './interventions.js';
+import {earlySupport} from './early-support.js';
 
 const uuid=z.string().uuid().transform(v=>v.toLowerCase());
-const actions=z.enum(['schools','wards','options','list','unit','publish','remove','lesson','complete','cancel','miss','recover','checkpoint',...interventionActions]);
+const actions=z.enum(['schools','wards','options','list','unit','publish','remove','lesson','complete','cancel','miss','recover','checkpoint','risk','observe',...interventionActions]);
 const identity=z.object({id:uuid,version:z.number().int().positive()});
 const title=z.string().trim().min(1).max(120),note=z.string().trim().min(1).max(1500);
 const unit=z.object({title,objective:note,due:z.string().date(),target:z.number().int().min(1).max(500)});
@@ -71,20 +72,23 @@ export async function academicScope(c:Client,s:school.Scope,a:Actor,body:unknown
 
 export async function execute(c:Client,s:school.Scope,a:Actor,action:z.infer<typeof actions>,body:unknown){
   const x=rights(a);
+  const early=action==='risk'||action==='observe';
+  if(early&&!x.manage&&!x.teach)deny();
   const child=x.family?z.object({studentId:uuid}).parse(body).studentId:undefined;
   if(child&&!(await school.wards(s.institutionId,a,c)).some(w=>w.studentId===child&&w.campusId===s.campusId))deny();
   const intervention=interventionActions.some(k=>k===action);
-  const write=action!=='list'&&action!=='interventions';
+  const write=action!=='list'&&action!=='interventions'&&action!=='risk';
   if(write){
-    if(!(x.manage||x.teach&&(intervention||['lesson','complete','cancel','miss','recover','checkpoint'].includes(action))))deny();
+    if(!(x.manage||x.teach&&(intervention||early||['lesson','complete','cancel','miss','recover','checkpoint'].includes(action))))deny();
     await lock(c,s);
   }
-  const {year,schedule,today,personal,assigned,slots,staff,mine,sections,subjects,section,subject}=await academicScope(c,s,a,body,child,write||intervention);
+  const {year,schedule,today,personal,assigned,slots,staff,mine,sections,subjects,section,subject}=await academicScope(c,s,a,body,child,write||intervention||early);
   const canSupport=x.manage||x.family||x.teach&&assigned;
-  if(intervention&&!canSupport)deny();
+  if((intervention||early)&&!canSupport)deny();
   const base={sections,subjects,access:{...x,canSupport},today,start:year.start,end:year.end,section,subject};
   if(!section||!subject)return base;
   const ctx={institutionId:s.institutionId,campusId:s.campusId,yearId:s.yearId,section,subject};
+  if(early)return earlySupport(c,ctx,a,body,action==='observe',today,year);
   const teachers=staff.filter(t=>mine.some(m=>m.section===section&&m.subject===subject&&m.teacher===t.id));
   const pattern=[...slots.values()].filter(slot=>slot.section===section);
   if(intervention)return interventions(c,ctx,a,action,body,child,today,year.end,verifySlot);
@@ -170,6 +174,7 @@ export async function planning(token:string,raw:string,body:unknown){
   const target=action==='schools'?undefined:z.object({institutionId:uuid}).parse(body).institutionId;
   const campus=!target||action==='options'||action==='wards'?undefined:z.object({campusId:uuid}).parse(body).campusId;
   const auth=await resolveTenantAccessFromToken({token,targetInstitutionId:target,targetCampusId:campus,
+    attendanceScope:action==='risk'?['ATTENDANCE_REVIEW']:undefined,
     linkedStudentCampus:target?async(a,id)=>(await school.wards(target,a)).some(w=>w.campusId===id):undefined});
   if(!auth.ok)deny();
   const a=auth.access,x=rights(a);

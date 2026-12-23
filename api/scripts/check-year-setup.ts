@@ -1,4 +1,5 @@
 import {setup} from '../src/services/year-setup.js';
+import {evidence as supportEvidence} from '../src/repositories/early-support.js';
 import {execute as planning} from '../src/services/planning.js';
 import {plusDays} from '../src/services/schedule-rules.js';
 import {generate} from '../src/services/timetable-generator.js';
@@ -32,6 +33,8 @@ try{
   await c.query(continuity);await c.query(continuity);
   const interventions=await readFile('sql/migrations/166_student_interventions.sql','utf8');
   await c.query(interventions);await c.query(interventions);
+  const riskSql=await readFile('sql/migrations/167_early_support.sql','utf8');
+  await c.query(riskSql);await c.query(riskSql);
   const actor=(await c.query('SELECT account_id AS "accountId",id AS "profileId" FROM auth_profiles LIMIT 1')).rows[0];
   const requestId=randomUUID();
   const school=schoolSchema.parse({requestId,name:requestId,shortName:'Test',address:'Test',city:'Test',
@@ -214,6 +217,40 @@ try{
   assert.equal(notices.rowCount,4);
   assert.doesNotMatch(JSON.stringify(notices.rows),/Halves|Learner|85%/);
   console.log('Student interventions, linked parent, version, closure and notification checks passed.');
+  await assert.rejects(teach('risk',{studentId:student},parent),/unavailable/);
+  await assert.rejects(teach('risk',{section:randomUUID()}),/unavailable/);
+  await assert.rejects(teach('observe',{student:randomUUID(),area:'Participation',day:today,outcome:'Independent'}),/enrolled/);
+  const observation={student,area:'Participation',day:today,outcome:'Needs support'};
+  await teach('observe',observation);
+  await c.query('SAVEPOINT duplicate_observation');
+  await assert.rejects(teach('observe',observation),{code:'23505'});
+  await c.query('ROLLBACK TO duplicate_observation');
+  await teach('observe',{...observation,day:yesterday});
+  await teach('observe',{...observation,day:plusDays(today,-2),outcome:'Independent'});
+  const report=await teach('risk',{});
+  assert.deepEqual(report.sources,['Behaviour']);
+  assert.equal(report.reviews[0].count,1);
+  const context={institutionId:scope.institutionId,campusId,yearId:from.year,section:from.id,subject};
+  const params=[scope.institutionId,campusId,from.year,from.id,subject];
+  await c.query(`WITH sessions AS (INSERT INTO attendance_sessions(institution_id,campus_id,academic_year_id,
+    campus_course_section_id,attendance_date) SELECT $1,$2,$3,$4,$5::date-i FROM generate_series(0,5) i RETURNING id,attendance_date)
+    INSERT INTO attendance_entries(institution_id,session_id,student_id,status)
+    SELECT $1,id,$6,CASE WHEN attendance_date=$5 THEN 'LEAVE' ELSE 'ABSENT' END FROM sessions`,[...params.slice(0,4),today,student]);
+  await c.query(`INSERT INTO exam_cycles(institution_id,campus_id,academic_year_id,section_id,id,version,state,data)
+    VALUES($1,$2,$3,$4,gen_random_uuid(),1,'Published',$5)`,[...params.slice(0,4),
+    {papers:[{subject,date:today,max:50,marks:{[student]:25}},{subject,date:today,max:50,marks:{[student]:'Exempt'}}]}]);
+  await c.query(`WITH item AS (INSERT INTO lms_items(institution_id,campus_id,year_id,section,subject,
+    kind,title,topic,body,state,author) VALUES($1,$2,$3,$4,$5,'Assessment','Test','Test','{}','Published',$6) RETURNING id)
+    INSERT INTO lms_results(institution_id,campus_id,year_id,section,subject,item,student,attempt,score,total)
+    SELECT $1,$2,$3,$4,$5,id,$7,1,2,5 FROM item`,[...params,actor.profileId,student]);
+  await c.query(`WITH task AS (INSERT INTO homework(institution_id,campus_id,academic_year_id,section_id,subject_id,course_id,title,due_at)
+    VALUES($1,$2,$3,$4,$5,$6,'Test',now()-interval '1 day') RETURNING id)
+    INSERT INTO homework_submissions(homework_id,student_id,attempt_number) SELECT id,$7,1 FROM task`,[...params,from.courseId,student]);
+  const metrics=await supportEvidence(c,context,[student],['Attendance','Exams','Assessments','Homework','Behaviour'],
+    plusDays(today,-30),today,plusDays(today,-27));
+  assert.deepEqual(metrics.map(m=>[m.source,m.score,m.total]),[['Attendance',0,5],['Exams',50,1],['Assessments',40,1],
+    ['Homework',100,1],['Behaviour',33,3]]);
+  console.log('Early support sources, staff scope, limited permissions and observations passed.');
   console.log('Year setup, scope, instalments, generation, versioning and independent publication passed.');
 }finally{await c.query('ROLLBACK');c.release();await db.end();}
 
