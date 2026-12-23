@@ -10,13 +10,33 @@ export async function eligible(institution:string){
     [institution,env.DEMO_INSTITUTION_CODE])).rowCount===1;
 }
 
-export async function record(report:DeviceReport, campus:string|null, reporter:string){
-  await ops.query(`INSERT INTO ops_devices(institution_id,campus_id,reporter,region,platform,maker,os,build,issues)
-    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)
+export async function record(report:DeviceReport, campus:string|null, reporter:string,exposed=false){
+  await ops.query(`INSERT INTO ops_devices AS d(institution_id,campus_id,reporter,region,platform,maker,os,build,issues,revision,exposed)
+    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
     ON CONFLICT(institution_id,reporter) DO UPDATE SET
+    (baseline,baseline_seen)=(SELECT
+      CASE WHEN d.revision=excluded.revision THEN d.baseline ELSE d.issues END,
+      CASE WHEN d.revision=excluded.revision THEN d.baseline_seen ELSE d.seen END
+      WHERE excluded.exposed AND d.revision IN (excluded.revision,excluded.revision-1)
+        AND (d.platform,d.maker,d.os,d.build)=(excluded.platform,excluded.maker,excluded.os,excluded.build)),
+    revision=excluded.revision,exposed=excluded.exposed,
     (campus_id,region,platform,maker,os,build,issues,seen)=
     (excluded.campus_id,excluded.region,excluded.platform,excluded.maker,excluded.os,excluded.build,excluded.issues,now())`,
-    [report.institutionId,campus,reporter,region,report.platform,report.maker,report.os,report.build,report.issues]);
+    [report.institutionId,campus,reporter,region,report.platform,report.maker,report.os,report.build,report.issues,
+      report.revision??null,exposed]);
+}
+
+export async function evidence(version:number,published:string,school:string|null,signals:readonly string[]){
+  const {rows}=await ops.query(`WITH reports AS (
+    SELECT institution_id,EXISTS(SELECT 1 FROM unnest(issues) issue
+      WHERE issue=ANY($4::text[]) AND NOT issue=ANY(baseline)) failed
+    FROM ops_devices WHERE revision=$1 AND exposed AND ($3::uuid IS NULL OR institution_id=$3)
+      AND seen BETWEEN greatest($2::timestamptz,now()-interval '1 hour') AND now()
+      AND baseline_seen BETWEEN $2::timestamptz-interval '24 hours' AND $2::timestamptz
+  ) SELECT count(*)::int samples,count(*) FILTER(WHERE failed)::int failures,
+    count(DISTINCT institution_id) FILTER(WHERE failed)::int schools FROM reports`,
+    [version,published,school,signals]);
+  return rows[0] as {samples:number;failures:number;schools:number};
 }
 
 // Company operations only. Never return reporter keys or individual records.

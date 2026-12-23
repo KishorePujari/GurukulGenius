@@ -1,6 +1,7 @@
 import type {RequestHandler} from 'express';
 import * as store from '../repositories/monitoring.js';
 import {deviceSummary} from './device-intelligence.js';
+import {rolloutStatus} from '../repositories/rollout.js';
 
 export const limits=[100,250,500,1000,2000,5000,10000,Infinity];
 const blank=()=>limits.map(()=>0);
@@ -105,7 +106,7 @@ export async function dashboard(){
     region,check:data.checks.find((row:{region:string})=>row.region===region),
     metrics:summary(data.samples.filter((row:{region:string})=>row.region===region)),
     jobs:data.jobs.filter((row:{region:string})=>row.region===region)
-  })),incidents:data.incidents,devices:await deviceSummary()};
+  })),incidents:data.incidents,devices:await deviceSummary(),rollout:await rolloutStatus().catch(()=>null)};
 }
 export async function dispatch(endpoint?:string){
   for(const event of await store.claim()){

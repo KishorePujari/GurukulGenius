@@ -1,6 +1,7 @@
 # Platform Settings Module — Screens
 
 ## Implemented screens
+- Platform Health: live rollout guard status independent of staged edits.
 - platform_health.html: Compatibility & rollouts. Stage restrictions, review
   the audience and percentage, publish with a reason, or restore a revision.
 - `company_config.html`

@@ -1,5 +1,24 @@
 # Platform Settings Module — Technical Spec
 
+## Phase 50: rollout guard
+
+1. Apply 154_rollout_guard.sql centrally and 155_rollout_samples.sql on
+   monitoring storage (both on a shared DB). Update all producers first.
+2. The server matches opt-in mobile reports to a verified revision and the
+   previous policy. Only one increased percentage, unchanged audience and
+   otherwise identical rules qualify. Skip web-only changes, diagnostics
+   (no reliable baseline when disabled), pauses and restores.
+3. A central monitor compares newly enabled profiles on matching device
+   family, OS and build with their preceding revision within 24h before
+   publication. Watch 24h, using reports from the last hour. Count only
+   newly appearing serious issues, not missing permissions. Require 20
+   comparable profiles, 5 failures, 20% affected for 120s without gaps
+   over 90s. Global rules require failures in two schools.
+4. Lock and recheck latest revision before atomically appending the signed
+   predecessor as a new revision, recording aggregate evidence and a
+   system audit. No automatic retry of the rollout or reversal of a pause.
+   Existing incident dispatch alerts operations. No report is proof of cause.
+
 ## Phase 49: compatibility policy
 
 Apply 153_compatibility.sql centrally. Platform Health controls a versioned

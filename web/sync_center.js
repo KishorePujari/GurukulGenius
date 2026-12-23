@@ -13,7 +13,7 @@
       <p id="settingsHelp" role="status"></p>
       <label id="diagnosticOption" hidden><input type="checkbox" id="shareDiagnostics">
         Share automatic diagnostics for this profile on this device</label>
-      <p id="diagnosticInfo" hidden>Share app build, device family, OS version and issue types with platform support for up to 7 days. No messages, locations or draft contents. Turn off to stop future reports.</p>
+      <p id="diagnosticInfo" hidden>Share app build, device family, OS version, rollout version and issue types for up to 7 days to detect problems and reverse faulty rollouts. No messages, locations or draft contents. Turn off to stop future reports.</p>
       <p role="status" id="diagnosticStatus"></p>
     </article>
     <article class="dash-card" id="syncCenter">

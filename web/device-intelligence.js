@@ -60,7 +60,8 @@
       const state=await device.health();
       if(!state?.build || !state.os){say('Update the app to share diagnostics.');return;}
       const {platform,maker,os,build}=state;
-      const snapshot=JSON.stringify({platform,maker,os,build,issues:await inspect(state,key)});
+      const snapshot=JSON.stringify({platform,maker,os,build,issues:await inspect(state,key),
+        revision:shell.compatibilityRevision?.()});
       if(!current()) return;
       const due=last.at+(snapshot===last.snapshot?day/2:60000);
       if(due>Date.now()){

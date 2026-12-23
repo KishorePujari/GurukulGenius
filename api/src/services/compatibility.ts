@@ -20,18 +20,18 @@ const rule=z.object({
     r.maker==='all'&&!r.minOS&&!r.maxOS&&!r.minBuild&&!r.maxBuild) &&
   !(r.platform==='web' && ['nativeGps','diagnostics'].includes(r.feature)));
 const rules=z.array(rule).max(64);
-type Policy={version:number;rules:z.infer<typeof rules>};
+export type Policy={version:number;rules:z.infer<typeof rules>;published?:string;reason?:string};
 const edit=z.object({version:z.number().int().nonnegative(),reason:z.string().trim().min(4).max(180)});
 export const change=z.union([edit.extend({rules}).strict(),edit.extend({restore:z.number().int().nonnegative()}).strict()]);
 const secret=process.env.COMPATIBILITY_SIGNING_SECRET||env.JWT_ACCESS_SECRET;
 const key=secret.length>=32?createHmac('sha256',secret).update('gg/compatibility/v1').digest():
   env.NODE_ENV==='test'?randomBytes(32):null;
-function sign(row:Omit<repo.Revision,'signature'>){
+export function sign(row:Omit<repo.Revision,'signature'>){
   if(!key)throw new Error('Missing compatibility signing key');
   return createHmac('sha256',key).update(JSON.stringify([row.version,row.policy,row.reason])).digest('hex');
 }
 const defaults:Policy={version:0,rules:[]};
-async function read(version?:number):Promise<Policy>{
+export async function read(version?:number):Promise<Policy>{
   if(version===0)return defaults;
   const row=await repo.revision(version);
   if(!row){
@@ -40,7 +40,8 @@ async function read(version?:number):Promise<Policy>{
   }
   const signature=Buffer.from(row.signature,'hex');
   if(signature.length!==32||!timingSafeEqual(signature,Buffer.from(sign(row),'hex')))throw Error('Invalid compatibility signature');
-  return {version:row.version,rules:rules.parse(JSON.parse(row.policy))};
+  return {version:row.version,rules:rules.parse(JSON.parse(row.policy)),reason:row.reason,
+    published:row.published_at};
 }
 let cache:Promise<Policy>|undefined,until=0,last=defaults;
 export function current(){
@@ -71,7 +72,8 @@ export async function manage(actor:TenantAccessProfile,input?:z.infer<typeof cha
   if(!canRoute(actor))throw Error('Company access required');
   if(input){
     const next='rules' in input?input.rules:(await read(input.restore)).rules;
-    const row={version:input.version+1,policy:JSON.stringify(next),reason:input.reason};
+    const row={version:input.version+1,policy:JSON.stringify(next),
+      reason:('restore' in input?'Restore v'+input.restore+': ':'Edit: ')+input.reason};
     await repo.append(actor,{...row,signature:sign(row)},[...new Set(next.flatMap(r=>r.institutionId?[r.institutionId]:[]))]);
     last={version:row.version,rules:next};
     cache=undefined;

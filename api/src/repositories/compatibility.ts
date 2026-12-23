@@ -3,8 +3,9 @@ import {transaction,SetupConflict} from './onboarding.js';
 import type {TenantAccessProfile} from '../services/tenant-access-service.js';
 
 export type Revision={version:number;policy:string;signature:string;reason:string};
-export async function revision(version?:number):Promise<Revision|undefined>{
-  const out=await db.query(`SELECT version,policy,signature,reason FROM compatibility_revisions
+export async function revision(version?:number):Promise<(Revision & {published_at:string})|undefined>{
+  // Preserve microseconds when comparing reports on either side of publication.
+  const out=await db.query(`SELECT version,policy,signature,reason,published_at::text FROM compatibility_revisions
     WHERE ($1::int IS NULL OR version=$1) ORDER BY version DESC LIMIT 1`,[version??null]);
   return out.rows[0];
 }

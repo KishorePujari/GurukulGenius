@@ -12,6 +12,7 @@ await admin.query('CREATE SCHEMA '+schema);
 const url=new URL(env.DATABASE_URL);
 url.searchParams.set('options','-c search_path='+schema);
 env.DATABASE_URL=url.href;
+process.env.MONITOR_DATABASE_URL=url.href;
 process.env.COMPATIBILITY_SIGNING_SECRET=randomUUID();
 try{
   const {db}=await import('../src/db.js');
@@ -28,6 +29,11 @@ try{
     const migration=await readFile('sql/migrations/153_compatibility.sql','utf8');
     await db.query(migration);
     await db.query(migration);
+    for(const file of ['151_device_intelligence','154_rollout_guard','155_rollout_samples']){
+      const sql=await readFile('sql/migrations/'+file+'.sql','utf8');
+      await db.query(sql);
+      await db.query(sql);
+    }
     const rule={feature:'nativeGps',platform:'android',maker:'xiaomi',percent:0,
       institutionId:school.toUpperCase(),minOS:30,maxOS:34,minBuild:null,maxBuild:null};
     const input={version:0,reason:'Pause testing',rules:[rule]};
@@ -76,7 +82,80 @@ try{
     const headers={'x-gg-rows':'v1'};
     assert.equal(await gate('/v1/students',headers),200);
     assert.deepEqual(headers,{});
-    await db.query("UPDATE compatibility_revisions SET policy='[]' WHERE version=4");
+    const {ops}=await import('../src/repositories/monitoring.js');
+    try{
+      assert.equal((await ops.query('SELECT current_schema() AS name')).rows[0].name,schema);
+      const {exposed,watchRollout}=await import('../src/services/rollout.js');
+      const {rolloutStatus}=await import('../src/repositories/rollout.js');
+      const {record}=await import('../src/repositories/device-intelligence.js');
+      const {reportSchema}=await import('../src/services/device-intelligence.js');
+      await manage(actor,change.parse({...input,version:4}));
+      const reports=Array.from({length:22},(_,i)=>reportSchema.parse({institutionId:school,profileId:randomUUID(),
+        revision:5,platform:'android',maker:'xiaomi',os:34,build:1,issues:i===0?['runtime_error']:[]}));
+      for(const r of reports)await record(r,null,r.profileId);
+      await manage(actor,change.parse({...input,version:5,rules:[{...rule,percent:100}]}));
+      const send=async(i:number,failed:boolean)=>{
+        const r=reportSchema.parse({...reports[i],revision:6,build:i===21?2:1,issues:failed?['runtime_error']:[]});
+        assert.ok(await exposed(r));
+        await record(r,null,r.profileId,true);
+      };
+      assert.ok(!await exposed({...reports[0],revision:6,institutionId:other}));
+      assert.ok(!await exposed({...reports[0],revision:6,maker:'samsung'}));
+      assert.ok(!await exposed(reports[0]));
+      for(let i=0;i<19;i++)await send(i,i<=5);
+      await send(21,true);
+      await send(5,true);
+      assert.deepEqual(await watchRollout(),[]);
+      const sparse=await rolloutStatus();
+      assert.equal(sparse.samples,19);
+      assert.equal(sparse.failures,5);
+      assert.equal(sparse.state,'collecting');
+      await send(19,false);
+      assert.match((await watchRollout())[0],/threshold/);
+      await send(5,false);
+      assert.deepEqual(await watchRollout(),[]);
+      assert.equal((await rolloutStatus()).state,'healthy');
+      await send(5,true);
+      await watchRollout();
+      await db.query("UPDATE compatibility_checks SET breached_at=now()-interval '4 minutes',checked_at=now()-interval '3 minutes'");
+      await watchRollout();
+      assert.equal((await rolloutStatus()).state,'warning');
+      await db.query("UPDATE compatibility_checks SET breached_at=now()-interval '3 minutes'");
+      await Promise.all([watchRollout(),watchRollout()]);
+      const result=await rolloutStatus();
+      assert.equal(result.state,'rolled_back');
+      assert.equal(result.current,7);
+      assert.equal((await manage(actor)).rules[0].percent,0);
+      assert.equal((await db.query("SELECT * FROM audit_logs WHERE event_code='COMPATIBILITY_AUTO_ROLLBACK'")).rowCount,1);
+      await watchRollout();
+      assert.equal((await manage(actor)).version,7);
+      const global={...rule,institutionId:null};
+      await manage(actor,change.parse({...input,version:7,rules:[global]}));
+      const across=reports.map((r,i)=>({...r,institutionId:i===21?other:school,revision:8,issues:[]}));
+      for(const r of across)await record(r,null,r.profileId);
+      await manage(actor,change.parse({...input,version:8,rules:[{...global,percent:100}]}));
+      for(const r of across){
+        const sample=reportSchema.parse({...r,revision:9,issues:['sync_failed']});
+        assert.ok(await exposed(sample));
+        await record(sample,null,r.profileId,await exposed(sample));
+        if(r===across[20]){
+          assert.deepEqual(await watchRollout(),[]);
+          assert.equal((await rolloutStatus()).failures,21);
+        }
+      }
+      const alerts=await watchRollout();
+      assert.equal((await rolloutStatus()).failures,22);
+      assert.match(alerts[0],/threshold/);
+      await db.query("UPDATE ops_devices SET seen=now()-interval '2 hours'");
+      assert.deepEqual(await watchRollout(),[]);
+      assert.equal((await rolloutStatus()).samples,0);
+      await manage(actor,{version:9,reason:'Manual rollback',restore:8});
+      await manage(actor,{version:10,reason:'Manual restore',restore:9});
+      assert.deepEqual(await watchRollout(),[]);
+      assert.equal((await rolloutStatus()).state,null);
+      console.log('Rollout scope, matched baseline, duplicate, sparse sample, recovery, gap, sustained breach and single reversal passed');
+    }finally{await ops.end();}
+    await db.query("UPDATE compatibility_revisions SET policy='[]' WHERE version=11");
     await assert.rejects(manage(actor),/signature/);
     console.log('Compatibility validation, permissions, scope, cohorts, concurrency, restore and integrity passed');
   }finally{await db.end();}

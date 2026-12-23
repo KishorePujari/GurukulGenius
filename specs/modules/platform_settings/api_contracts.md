@@ -1,5 +1,10 @@
 # Platform Settings — API Contracts
 
+Optional integer revision on mobile diagnostic reports identifies the
+applied bootstrap version. Missing or stale revisions cannot trigger rollback.
+Company monitoring returns rollout status, version, feature, counts and
+last check. No reporting profile keys leave monitoring storage.
+
 GET /v1/monitoring/compatibility: company-only policy, schools and recent
 versions. PUT same endpoint with {version,reason,rules} or
 {version,reason,restore}. Stale edits return 409. GET /v1/auth/me/bootstrap

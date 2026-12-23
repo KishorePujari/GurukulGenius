@@ -70,6 +70,7 @@ const path=require('node:path');
       await page.addScriptTag({path:path.resolve(__dirname,'../../web/device-intelligence.js')});
       await page.evaluate(()=>{
         GGDevice.key=()=> 'test-consent';
+        GGShell.compatibilityRevision=()=>6;
         GGDevice.health=async()=>({platform:innerWidth<600?'android':'ios',maker:innerWidth<600?'xiaomi':'apple',
           os:innerWidth<600?34:18,build:12,alerts:'off',camera:false,secret:'private'});
         GGDiagnostics.start();
@@ -79,7 +80,8 @@ const path=require('node:path');
       await page.route('**/sync-telemetry/device',route=>{
         const body=route.request().postDataJSON();
         assert.equal(route.request().headers().authorization,'Bearer mock-token');
-        assert.deepEqual(Object.keys(body).sort(),['build','institutionId','issues','maker','os','platform','profileId']);
+        assert.deepEqual(Object.keys(body).sort(),['build','institutionId','issues','maker','os','platform','profileId','revision']);
+        assert.equal(body.revision,6);
         assert.ok(body.issues.includes('alerts_off') && body.issues.includes('no_camera'));
         return route.fulfill({status:++attempts===1?503:204});
       });

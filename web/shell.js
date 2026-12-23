@@ -4,8 +4,10 @@
   const apiRoot = (window.GG_CONFIG && window.GG_CONFIG.API_V1_ROOT) || '/v1';
   const ENABLE_UI_MODE_TOGGLE = true;
   let paused=new Set();
+  let appliedRevision;
   const runtimeEnabled=feature=>!paused.has(feature);
   async function applyCompatibility(policy,version){
+    if(version===contextVersion)appliedRevision=policy?.version;
     if(!policy?.disabled?.length){
       if(version===contextVersion)paused=new Set(policy===null?
         ['nativeGps','diagnostics','liveTransport','liveInbox','rowSync']:[]);
@@ -3144,6 +3146,7 @@
     canOpen:key=>isItemAllowedByPermission({key}),
     canSync,
     runtimeEnabled,
+    compatibilityRevision:()=>appliedRevision,
     refreshNotificationInboxSummary,
     api,
     postJson,

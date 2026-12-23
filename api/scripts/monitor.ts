@@ -1,5 +1,8 @@
 import * as store from '../src/repositories/monitoring.js';
 import {deviceWarnings} from '../src/services/device-intelligence.js';
+import {watchRollout} from '../src/services/rollout.js';
+import {mode} from '../src/services/routing.js';
+import {db} from '../src/db.js';
 import {dispatch,expected,issues,summary} from '../src/services/monitoring.js';
 import {setTimeout as wait} from 'node:timers/promises';
 
@@ -32,6 +35,7 @@ while(!stop.signal.aborted){
     const initial=Date.now()-started<60000;
     const problems=issues(summary(data.samples),data.jobs,required,dbMs,depth);
     problems.push(...await deviceWarnings().catch(()=>['Device monitoring unavailable']));
+    if(mode!=='worker')problems.push(...await watchRollout().catch(()=>['Compatibility guard unavailable']));
     // Do not open missing-worker incidents or clear existing incidents during startup.
     if(!initial || !problems.some(p=>p.endsWith('heartbeat missing')))
       await store.reconcile(dbMs,depth,problems);
@@ -49,3 +53,4 @@ while(!stop.signal.aborted){
   await wait(30000,undefined,{signal:stop.signal}).catch(()=>undefined);
 }
 await store.ops.end();
+await db.end();

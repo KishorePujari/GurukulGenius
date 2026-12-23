@@ -10,6 +10,7 @@
       <article id="rollout" class="dash-card" hidden>
         <header><h2>Compatibility &amp; rollouts</h2><strong id="revision"></strong></header>
         <p>Limit a feature without changing school permissions. Zero pauses it. The lowest matching percentage wins.</p>
+        <p>For automatic rollback, edit one existing mobile or all-platform rule and increase only its percentage. Diagnostic uploads, restores and combined edits are excluded.</p>
         <div id="ruleList"></div>
         <details id="newRule"><summary>Add a restriction</summary>
           <form id="ruleEditor">
@@ -196,6 +197,19 @@
         &middot; ${escape(g.region)} &middot; ${escape(g.schools)} schools</span></div>`).join('')||
       (data.reporting?'No issues reported.':'Waiting for opted-in mobile profiles.'));
   }
+  function guard(g){
+    const title='<h3>Rollout guard</h3>';
+    if(!g?.state)return title+'<p>No monitored expansion reported. Check the central worker if you just increased a percentage.</p>';
+    const overdue=g.stale&&!['rolled_back','expired'].includes(g.state);
+    const labels={collecting:'Collecting reports',healthy:'Below rollback threshold',warning:'Failure spike under review',
+      rolled_back:'Automatically rolled back',expired:'Observation ended'};
+    const message=overdue?'Check overdue':labels[g.state];
+    return title+'<div class="event '+(overdue||['warning','rolled_back'].includes(g.state)?'warn':'')+'"><b>'+
+      escape(message)+' / '+escape(features[g.feature])+'</b><span>Evaluated v'+escape(g.version)+
+      ' / Active v'+escape(g.current)+' / '+time(g.checked_at)+'</span></div><p>'+
+      escape(g.failures)+' of '+escape(g.samples)+' comparable profiles reported new serious issues.</p>'+
+      '<p>Requires 20 profiles and at least 5 failures affecting 20% or more for 2 minutes. Global rules require failures at two schools. Observation lasts 24 hours.</p>';
+  }
   function render(data){
     const open=data.incidents.filter(e=>!e.resolved);
     const expanded=new Set([...panel.querySelectorAll('details[open]')].map(el=>el.id));
@@ -232,6 +246,7 @@
     const closed=data.incidents.filter(e=>e.resolved);
     panel.innerHTML=`<article class="dash-card"><h3>Open incidents (${open.length})</h3>
       ${open.map(event).join('')||'No open incidents recorded.'}</article>
+      <article class="dash-card" aria-live="polite">${guard(data.rollout)}</article>
       <article class="dash-card">${devices(data.devices)}</article>
       ${regionCards||'<article class="dash-card">No telemetry yet. Check the API and monitor worker.</article>'}
       <article class="dash-card"><h3>Recently resolved</h3>${closed.map(event).join('')||'No recent resolutions.'}</article>`;

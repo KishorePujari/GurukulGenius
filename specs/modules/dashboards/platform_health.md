@@ -1,5 +1,19 @@
 # Platform Health (Phase 40)
 
+## Phase 50: automated rollout monitoring
+
+Run monitor:worker in local or gateway mode with the same signing key as
+the central API. Regional workers do not publish. Apply migration 154 to
+central storage and 155 to monitoring storage after 151. The mobile
+opt-in payload also carries the current bootstrap revision. Store only
+the prior issue codes and timestamp for matched comparisons, subject to
+the same seven-day purge. Counts represent profiles, not hardware.
+The worker checks every 30 seconds. Stale checks, insufficient samples
+and stopped reporting are not successful tests. See Platform Settings
+technical spec for thresholds. Automatic reversals appear in revision
+history, system audit logs and the existing incident queue. Review the
+incident before manually increasing a percentage again.
+
 ## Phase 46: Device intelligence
 
 Apply 151_device_intelligence.sql to the monitoring database before deploying
