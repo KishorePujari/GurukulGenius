@@ -109,6 +109,14 @@ function check(x:Layout,pool:Layout){
   const valid=intersect(x,pool);
   if(x.widgets.length!==valid.widgets.length||x.actions.length!==valid.actions.length)deny();
 }
+export async function offlineLayout(c:Client,a:Actor){
+  if(a.disabledFeatures.has('DASHBOARD')||!a.permissions.some(p=>p==='dashboard.view'||p==='dashboard.manage'))return null;
+  const saved=await repo.layouts(c,a);
+  const defaults=saved.layout||templates[template(a.roleCode)];
+  const pool=eligible(a);
+  return intersect(saved.personal||defaults,{widgets:intersect(defaults,pool).widgets,actions:pool.actions});
+}
+
 export async function workspace(c:Client,a:Actor,action:keyof typeof requests,body:unknown){
   const context=base.parse(body);
   if(context.institutionId!==a.tenantId||context.profileId!==a.profileId||a.disabledFeatures.has('DASHBOARD')||

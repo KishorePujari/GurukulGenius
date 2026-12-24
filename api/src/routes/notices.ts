@@ -8,6 +8,7 @@ import {
   listNotices,
   listNoticeLookups,
   publishNotice,
+  recordNoticeReceipt,
   upsertNotice
 } from '../services/notices-service.js';
 
@@ -55,6 +56,7 @@ const upsertSchema = z.object({
   contentText: z.string().max(10000).optional(),
   priorityLevel: z.string().max(20).optional(),
   visibleUntil: z.string().max(64).optional(),
+  requiresAcknowledgement: z.boolean().optional(),
   targetRoles: z.array(z.string().max(64)).optional(),
   status: z.enum(['DRAFT', 'PUBLISHED', 'ARCHIVED']).optional()
 });
@@ -74,6 +76,19 @@ const attachmentUpsertSchema = z.object({
   fileUrl: z.string().max(1000).optional(),
   fileDataUrl: z.string().max(20_000_000).optional(),
   storageProvider: z.string().max(80).optional()
+});
+
+const receiptSchema=statusBodySchema.extend({
+  revision:z.string().uuid(),action:z.enum(['read','acknowledge'])
+});
+noticesRouter.post('/receipt',async(req,res,next)=>{
+  res.set('Cache-Control','private, no-store');
+  const parsed=receiptSchema.safeParse(req.body);
+  if(!parsed.success)return sendZodValidationError(res,parsed.error,'body');
+  try{
+    const out=await recordNoticeReceipt(parsed.data);
+    return res.status(out.ok?200:statusFromError(out.error)).json(out);
+  }catch(error){next(error);}
 });
 
 noticesRouter.get('/lookups', async (req, res) => {

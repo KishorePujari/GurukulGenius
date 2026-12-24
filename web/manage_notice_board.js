@@ -303,7 +303,7 @@
           `<td>${esc(r.campusName || 'All Campuses')}</td>` +
           `<td>${esc(r.priorityLevel || 'NORMAL')}</td>` +
           `<td>${esc(r.status || '')}</td>` +
-          `<td>${Number(r.audienceCount || 0)}</td>` +
+          `<td>${Number(r.audienceCount || 0)} targets<br><small>${Number(r.engagement?.reads || 0)} read${r.requiresAcknowledgement?' / '+Number(r.engagement?.acknowledged||0)+' acknowledged':''}</small></td>` +
           `<td>${esc(fmtDate(r.visibleUntil))}</td>` +
           `<td>${esc(fmtDate(r.updatedAt || r.createdAt))}<br/><small>${esc(r.createdByName || '-')}</small></td>` +
           `<td>${editBtn} ${publishBtn} ${archiveBtn}</td>` +
@@ -331,6 +331,7 @@
     if (el.visibleUntil instanceof HTMLInputElement) el.visibleUntil.value = toDateTimeLocal(r.visibleUntil);
     if (el.formStatus instanceof HTMLSelectElement) el.formStatus.value = String(r.status || 'DRAFT');
     if (el.content instanceof HTMLTextAreaElement) el.content.value = String(r.contentText || '');
+    el.requireAck.value=r.requiresAcknowledgement?'yes':'no';
     renderRoleChecks(deriveTargetRoles(r));
     renderExistingAttachments(r.attachments || []);
     clearPendingAttachments();
@@ -365,6 +366,7 @@
       ...(campusIdValue ? { campusId: campusIdValue } : {}),
       title: el.title instanceof HTMLInputElement ? el.title.value.trim() : '',
       contentText: el.content instanceof HTMLTextAreaElement ? el.content.value : '',
+      requiresAcknowledgement:el.requireAck.value==='yes',
       priorityLevel: el.priority instanceof HTMLSelectElement ? el.priority.value : 'NORMAL',
       ...(visibleUntilValue ? { visibleUntil: visibleUntilValue } : {}),
       targetRoles: selectedRoleCodes(),
@@ -644,6 +646,7 @@
             '<label><span>Visible Until</span><input id="mnVisibleUntil" type="datetime-local" /></label>' +
             '<label><span>Status</span><select id="mnFormStatus"><option value="DRAFT">Draft</option><option value="PUBLISHED">Published</option><option value="ARCHIVED">Archived</option></select></label>' +
             '<label class="full-width"><span>Message *</span><textarea id="mnContent" rows="6" placeholder="Notice message"></textarea></label>' +
+            '<label class="full-width"><span>Require acknowledgement</span><select id="mnRequireAck"><option value="no">No</option><option value="yes">Yes</option></select></label>' +
             '<div class="full-width"><span style="font-weight:700;">Audience Roles</span><div id="mnRoleChecks" class="notification-list audience-role-panel"></div><div id="mnRoleSummary" class="context-meta">Leave empty to publish for all roles within the selected scope.</div></div>' +
             '<div class="full-width"><span style="font-weight:700;">Attachments</span><div class="context-meta">Supported now: images and PDFs.</div><input id="mnAttachmentInput" type="file" accept="image/*,application/pdf" multiple /><div id="mnAttachmentStatus" class="context-meta"></div><div id="mnPendingAttachments" class="notification-list"></div><div id="mnExistingAttachments"></div></div>' +
             '</div>' +
@@ -680,6 +683,7 @@
     el.title = document.getElementById('mnTitle');
     el.priority = document.getElementById('mnPriority');
     el.visibleUntil = document.getElementById('mnVisibleUntil');
+    el.requireAck = document.getElementById('mnRequireAck');
     el.formStatus = document.getElementById('mnFormStatus');
     el.content = document.getElementById('mnContent');
     el.roleChecks = document.getElementById('mnRoleChecks');

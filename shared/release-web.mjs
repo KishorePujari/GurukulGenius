@@ -13,7 +13,7 @@ const source = fileURLToPath(new URL('../web/', import.meta.url));
 export const files = [...readFileSync(new URL('release-web.txt', import.meta.url), 'utf8').trim().split(/\r?\n/),...vendor.keys()];
 export const iosAssets=['config.js','session-sync.js','offline-work.js','offline-register.js','offline-workflows.js',
   'offline-data.js','offline-reader.js','shell.js','attendance_common.js','attendance_take.js','homework_parent.js',
-  'manage_homework.js','timetable.js','styles.css','timetable.css'];
+  'manage_homework.js','notice_board.js','attendance_parent.js','timetable.js','styles.css','timetable.css'];
 const forbidden = /(?:^|[./_-])(?:dev|debug|test|demo|mock|fixture|sample|preview|sandbox|backup|local)(?:[./_-]|$)/i;
 
 export function validateAsset(name, data) {

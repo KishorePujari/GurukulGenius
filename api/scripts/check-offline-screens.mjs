@@ -4,7 +4,8 @@ import {productionAsset} from '../../shared/release-web.mjs';
 
 const browser=await chromium.launch({channel:'chrome'});
 try {
-  for(const online of [false,true,'refresh'])for(const screen of ['attendance_take','manage_homework','homework_parent','timetable']){
+  for(const online of [false,true,'refresh','outage'])for(const screen of ['attendance_take','attendance_parent','manage_homework','homework_parent','timetable','notice_board']){
+    if(online==='outage' && !['notice_board','attendance_parent'].includes(screen))continue;
     if(online==='refresh' && screen!=='homework_parent')continue;
     const page=await browser.newPage({viewport:{width:390,height:844}});
     page.setDefaultTimeout(4000);
@@ -17,7 +18,7 @@ try {
     await page.goto('https://school.test/'+screen+'.html');
     await page.context().setOffline(!online);
     await page.evaluate(({screen,online})=>{
-      const roleCode=screen==='homework_parent'?'PARENT':'TEACHER';
+      const roleCode=['homework_parent','attendance_parent','notice_board'].includes(screen)?'PARENT':'TEACHER';
       const profile={tenantId:'school',campusId:'campus',profileId:'profile',roleCode};
       const auth={session:'opaque',activeProfile:profile};
       localStorage.gg_auth=JSON.stringify(auth);
@@ -33,6 +34,7 @@ try {
         window.fetch=async(url,options)=>{
           const path=new URL(url).pathname;
           calls.push(path);
+          if(online==='outage')return new Response('',{status:503});
           if(path==='/v1/sync-telemetry/download'){
             downloads.push(JSON.parse(options.body));
             if(window.failOnce){
@@ -60,6 +62,10 @@ try {
       const section={id:'section',name:'A',label:'Grade A',campusId:'campus',courseId:'course',academicYearId:'year',
         daily:true,taken:[],periods:[],students:[{id:'one',name:'First',roll:'1'},{id:'two',name:'Second',roll:'2',leave:true}]};
       const records={
+        'feed:attendance':{rows:[{id:'student',title:'Linked student',body:'Grade A',date:day},
+          {id:day,title:day,body:'Period 1: PRESENT',date:day}]},
+        'feed:notices':{rows:[{id:'notice',title:'School update',body:'Reading reminders',date:day,
+          noticeVersion:'version',requiresAcknowledgement:true}]},
         'teacher-roster':{day,profileId:'profile',institutionId:'school',classes:[section]},
         'feed:homework':{rows:[{title:'Reading',body:'Read <b>carefully</b>',date:day}]},
         'feed:timetable':{rows:[{id:day,body:'09:00-10:00 Mathematics'}]},
@@ -78,7 +84,7 @@ try {
     for(const file of ['styles.css','timetable.css'])await page.addStyleTag({content:productionAsset(file).toString()});
     for(const name of ['shell','session-sync','offline-work','offline-register','offline-workflows','offline-data','attendance_common',screen])
       await page.addScriptTag({content:productionAsset(name+'.js').toString()});
-    if(online){
+    if(online && online!=='outage'){
       const preview=page.locator('#localPreview');
       await preview.waitFor();
       assert.match(await preview.innerText(),/Grade A|Add Homework|Reading|Mathematics/);
@@ -152,6 +158,15 @@ try {
     }else if(screen==='homework_parent'){
       await page.getByText('Read <b>carefully</b>').waitFor();
       assert.equal(await page.locator('#hwpFeed a').count(),0);
+    }else if(screen==='attendance_parent'){
+      await page.getByText('Period 1: PRESENT').waitFor();
+      await page.getByText('Linked student').waitFor();
+    }else if(screen==='notice_board'){
+      await page.getByText('Open notice').click();
+      await page.waitForFunction(()=>writes['workflow-pending']);
+      await page.getByRole('button',{name:'Acknowledge'}).click();
+      await page.waitForFunction(()=>writes['workflow-pending'].body.items.length===2);
+      assert.deepEqual(await page.evaluate(()=>writes['workflow-pending'].body.items.map(i=>i.action)),['read','acknowledge']);
     }else await page.getByText('09:00-10:00 Mathematics').waitFor();
     await page.evaluate(()=>{localStorage.gg_read_epoch='revoked';dispatchEvent(new Event('gg:reads-revoked'));});
     assert.equal(await page.locator('#pageContent').count(),0);

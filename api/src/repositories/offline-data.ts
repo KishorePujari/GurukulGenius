@@ -4,12 +4,80 @@ import {noticeVisibility} from './private-files.js';
 
 export type OfflineRow={id:string;title:string;body:string;date:string;until:string|null};
 
+export async function familyRegister(c:Client,school:string,campus:string,student:string,today:string):Promise<OfflineRow[]>{
+  const args=[school,campus,student,today];
+  const child=await c.query(`SELECT s.full_name,coalesce(k.course_name||' / '||cs.section_name,'') AS section
+    FROM students s
+    LEFT JOIN student_academic_details d ON d.student_id=s.id AND d.institution_id=$1 AND d.campus_id=$2
+      AND d.is_active AND d.is_current
+    LEFT JOIN campus_course_sections cs ON cs.id=d.campus_course_section_id AND cs.campus_id=$2 AND cs.is_active
+    LEFT JOIN campus_course_offerings o ON o.id=cs.campus_course_offering_id AND o.institution_id=$1 AND o.campus_id=$2
+    LEFT JOIN institution_courses k ON k.id=o.course_id AND k.institution_id=$1
+    WHERE s.institution_id=$1 AND s.campus_id=$2 AND s.id=$3 AND s.is_active AND NOT s.soft_deleted
+    ORDER BY d.id LIMIT 1`,args.slice(0,3));
+  if(!child.rowCount)return [];
+  const days=await c.query(`SELECT s.attendance_date::text AS day,
+    string_agg('Period '||s.period_no||': '||replace(e.status,'_',' '), E'\\n' ORDER BY s.period_no,s.id) AS marks
+    FROM attendance_entries e JOIN attendance_sessions s ON s.id=e.session_id AND s.institution_id=$1
+    WHERE e.institution_id=$1 AND e.student_id=$3 AND e.is_active AND s.campus_id=$2
+      AND s.is_active AND s.status IN ('SUBMITTED','LOCKED') AND s.attendance_date BETWEEN $4::date-30 AND $4::date
+    GROUP BY s.attendance_date ORDER BY s.attendance_date DESC`,args);
+  return [{id:'student',title:child.rows[0].full_name,body:child.rows[0].section,date:today,until:null},
+    ...days.rows.map((r:{day:string;marks:string})=>({id:r.day,title:r.day,body:r.marks,date:r.day,until:null}))];
+}
+
+export async function publishedEvents(c:Client,school:string,campus:string,today:string):Promise<OfflineRow[]>{
+  const events=await c.query(`SELECT event->>'title' AS title,event->>'kind' AS kind,
+    event->>'from' AS day,event->>'to' AS last,event->>'id' AS id
+    FROM academic_schedules s JOIN institution_academic_years y
+      ON y.id=s.academic_year_id AND y.institution_id=$1 AND y.is_active AND y.is_current
+    CROSS JOIN LATERAL jsonb_array_elements(s.published->'events') event
+    WHERE s.institution_id=$1 AND s.campus_id=$2 AND s.published IS NOT NULL
+      AND (event->>'to')::date >= $3::date AND (event->>'from')::date <= $3::date+90
+    ORDER BY day,id LIMIT 40`,[school,campus,today]);
+  return events.rows.map((r:{id:string;title:string;day:string;last:string;kind:string})=>({id:r.id,title:r.title,body:r.kind+': '+r.day+(r.last===r.day?'':' to '+r.last),
+    date:r.day,until:new Date(Date.parse(r.last+'T00:00:00+05:30')+86400000).toISOString()}));
+}
+
+export async function dutyCount(c:Client,a:TenantAccessProfile,campus:string){
+  const args=[a.tenantId,campus];
+  if(a.roleCode==='SECURITY')
+    return (await c.query(`SELECT count(*)::int AS total FROM visitor_passes
+      WHERE institution_id=$1 AND campus_id=$2 AND state='Inside'`,args)).rows[0].total;
+  if(a.roleCode==='TECHNICIAN')
+    return (await c.query(`SELECT count(*)::int AS total FROM facility_orders
+      WHERE institution_id=$1 AND campus_id=$2 AND technician=$3 AND state IN ('Assigned','In progress')`,
+      [...args,a.profileId])).rows[0].total;
+  if(a.roleCode==='STORE_MANAGER')
+    return (await c.query(`SELECT count(*)::int AS total FROM store_products
+      WHERE institution_id=$1 AND campus_id=$2 AND stock<=0`,args)).rows[0].total;
+  throw Error('Unsupported duty summary');
+}
+
+export async function assignmentsForDuty(c:Client,a:TenantAccessProfile,campus:string){
+  const args=[a.tenantId,campus,a.profileId];
+  if(['DRIVER','ATTENDANT'].includes(a.roleCode))
+    return (await c.query(`SELECT id,name FROM transport_routes WHERE institution_id=$1 AND campus_id=$2
+      AND active AND $3 IN (driver,attendant) ORDER BY name,id LIMIT 20`,args)).rows;
+  if(a.roleCode==='HOSTEL_WARDEN')
+    return (await c.query(`SELECT id,name FROM hostel_buildings WHERE institution_id=$1 AND campus_id=$2
+      AND warden=$3 ORDER BY name,id LIMIT 20`,args)).rows;
+  return [];
+}
+
 // Even managers only receive published notices addressed to their active role.
 export async function notices(c:Client,a:TenantAccessProfile):Promise<OfflineRow[]>{
   const params:unknown[]=[a.tenantId,a.campusId];
   const visible=noticeVisibility({...a,permissions:['noticeboard.view'],roleCodes:[a.roleCode]},params);
-  return (await c.query(`SELECT c.id,left(c.title,200) AS title,left(coalesce(c.content_text,''),4000) AS body,
+  params.push(a.profileId);
+  return (await c.query(`SELECT c.id,c.title,coalesce(c.content_text,'') AS body,
+    c.notice_revision AS "noticeVersion",c.requires_acknowledgement AS "requiresAcknowledgement",
+    c.priority_level AS "priorityLevel",c.campus_id AS "campusId",
+    r.read_at AS "readAt",r.acknowledged_at AS "acknowledgedAt",
+    EXISTS(SELECT FROM circular_attachments t WHERE t.circular_id=c.id) AS "hasAttachments",
     c.created_at AS date,c.due_at AS until FROM circulars c
+    LEFT JOIN notice_receipts r ON r.institution_id=c.institution_id AND r.notice_id=c.id
+      AND r.revision=c.notice_revision AND r.profile_id=$${params.length}
     WHERE c.institution_id=$1 AND c.is_active AND NOT c.soft_deleted AND c.circular_code LIKE 'NTC-%'
     AND (c.campus_id IS NULL OR c.campus_id=$2::uuid) AND ${visible}
     ORDER BY c.created_at DESC,c.id LIMIT 15`,params)).rows;

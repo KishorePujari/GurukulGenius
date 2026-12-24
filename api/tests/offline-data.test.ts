@@ -21,6 +21,9 @@ test('download input rejects extra feeds, content, excessive and malformed revis
   assert(!downloadSchema.safeParse({...body,timetable:[record]}).success);
   assert(!downloadSchema.safeParse({...body,timetable:Array(9).fill({...record,id:'subjects'})}).success);
   assert(downloadSchema.safeParse({...body,homework:[record]}).success);
+  assert(downloadSchema.safeParse({...body,workspace:[],calendar:[],attendance:[{...record,id:'student'}]}).success);
+  assert(!downloadSchema.safeParse({...body,attendance:[record,record]}).success);
+  assert(!downloadSchema.safeParse({...body,workspace:[{...record,id:'../other'}]}).success);
   for(const input of [{}, {payroll:[],notices:[]},{homework:[{...record,body:'text'}]},
     {homework:Array(21).fill(record)},{homework:[{...record,revision:'bad'}]}])
     assert(!downloadSchema.safeParse({...body,...input}).success);

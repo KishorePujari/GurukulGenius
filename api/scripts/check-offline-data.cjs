@@ -25,6 +25,9 @@ const path=require('node:path');
         window.fetch=async(url,options)=>{
           requests.push(JSON.parse(options.body));
           return Response.json({ok:true,feeds:{homework:{order:['one'],changed:requests.length===1?[row]:[]},
+            calendar:{order:['holiday'],changed:requests.length===1?[{...row,id:'holiday',title:'Holiday'}]:[]},
+            attendance:{order:['student'],changed:requests.length===1?[{...row,id:'student',title:'Linked student'}]:[]},
+            workspace:{order:['actions'],changed:requests.length===1?[{...row,id:'actions',title:'My work'}]:[]},
             timetable:{order:['subjects'],changed:requests.length===1?[{...row,id:'subjects',body:'Science'}]:[]},
             notices:{order:requests.length===1?['one']:[],changed:requests.length===1?[row]:[]}}});
         };
@@ -56,6 +59,8 @@ const path=require('node:path');
           pending:(await GGSync.read('attendance-pending')).id,evicted:await GGSync.read('feed:test')};
       });
       assert.equal(result.requests.length,2);
+      for(const [feed,id] of Object.entries({calendar:'holiday',workspace:'actions',attendance:'student'}))
+        assert.deepEqual(result.requests[1][feed],[{id,revision:'a'.repeat(64)}]);
       assert.equal(result.subjects,'Science');
       assert.deepEqual(result.requests[1].timetable,[{id:'subjects',revision:'a'.repeat(64)}]);
       assert.equal(result.requests[1].ward,'child');
@@ -68,6 +73,8 @@ const path=require('node:path');
       });
       assert.equal(await page.evaluate(()=>GGSync.read('feed:homework')),null);
       assert.equal(await page.evaluate(()=>GGSync.read('feed:timetable')),null);
+      for(const feed of ['calendar','attendance','workspace'])
+        assert.equal(await page.evaluate(name=>GGSync.read('feed:'+name),feed),null);
       await page.evaluate(async()=>{
         window.allowed=true;
         window.fetch=async()=>{
@@ -91,6 +98,23 @@ const path=require('node:path');
       assert.equal(await page.locator('details').count(),0);
       assert.equal(await page.evaluate(()=>GGSync.read('feed:homework')),null);
       assert.equal(await page.evaluate(async()=>(await GGSync.read('attendance-pending')).id),'pending');
+      await page.evaluate(async()=>{
+        const teacher={...auth.activeProfile,roleCode:'TEACHER',profileId:'teacher'};
+        localStorage.gg_auth=JSON.stringify({...auth,activeProfile:teacher});
+        const day=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Kolkata'}).format(new Date());
+        await GGSync.write('teacher-roster',{day,profileId:'teacher',institutionId:'school',syncedAt:Date.now(),
+          expires:Date.now()+60000,classes:[{label:'Class A',students:[{name:'First learner',roll:'R01'},
+            {name:'Second learner',roll:'R02'}]}]});
+        await GGData.open({...auth,activeProfile:teacher,token:'secret'},()=>{});
+      });
+      await page.getByRole('button',{name:'My students'}).click({timeout:3000});
+      await page.getByLabel('Search assigned students').fill('R02');
+      assert.deepEqual(await page.locator('li').allTextContents(),['Second learner · R02 · Class A']);
+      await page.evaluate(()=>{
+        localStorage.gg_auth=JSON.stringify(auth);
+        window.dispatchEvent(new Event('gg:unlocked'));
+      });
+      assert.equal(await page.locator('li').count(),0);
       console.log(platform,'feed delta, expiry budget, isolation, revocation and text-only reader passed');
       await page.close();
     }

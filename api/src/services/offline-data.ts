@@ -1,7 +1,10 @@
 import {createHash} from 'node:crypto';
 import {z} from 'zod';
 import {db} from '../db.js';
-import {assignments,notices,type OfflineRow} from '../repositories/offline-data.js';
+import {assignments,notices,familyRegister,publishedEvents,assignmentsForDuty,dutyCount,type OfflineRow} from '../repositories/offline-data.js';
+import {approvalCounts} from '../repositories/daily-work.js';
+import {eligible,offlineLayout} from './dashboard.js';
+import {summary} from '../repositories/dashboard.js';
 import {familyWards,options,personal,references,load,availability} from '../repositories/timetable.js';
 import {resolveTenantAccessFromToken,resolveFeatureFlag,type TenantAccessProfile} from './tenant-access-service.js';
 import {effective,plusDays,absent,emptySchedule,type Schedule} from './schedule-rules.js';
@@ -9,11 +12,15 @@ import {effective,plusDays,absent,emptySchedule,type Schedule} from './schedule-
 const known=z.array(z.object({id:z.string().uuid(),revision:z.string().regex(/^[a-f0-9]{64}$/)}).strict()).max(20);
 const academicVersions=z.array(z.object({id:z.union([z.string().date(),z.literal('subjects')]),
   revision:z.string().regex(/^[a-f0-9]{64}$/)}).strict()).max(8);
+const versions=(max:number)=>z.array(z.object({
+  id:z.string().regex(/^[a-zA-Z0-9_-]{1,48}$/),revision:z.string().regex(/^[a-f0-9]{64}$/)
+}).strict()).max(max).refine(rows=>new Set(rows.map(r=>r.id)).size===rows.length);
 export const downloadSchema=z.object({
   institutionId:z.string().uuid(),profileId:z.string().uuid(),campusId:z.string().uuid().nullable(),
   role:z.string().min(1).max(80),ward:z.string().uuid().optional(),
-  notices:known.optional(),homework:known.optional(),timetable:academicVersions.optional()
-}).strict().refine(x=>x.notices || x.homework || x.timetable);
+  notices:known.optional(),homework:known.optional(),timetable:academicVersions.optional(),
+  attendance:versions(32).optional(),calendar:versions(40).optional(),workspace:versions(32).optional()
+}).strict().refine(x=>x.notices || x.homework || x.timetable || x.attendance || x.calendar || x.workspace);
 
 export function delta<T extends {id:string}>(rows:T[],versions:z.infer<typeof known>){
   const prior=new Map(versions.map(v=>[v.id,v.revision]));
@@ -77,19 +84,84 @@ async function academicRows(token:string,a:TenantAccessProfile,student?:string):
   return rows;
 }
 
+const labels:Record<string,string>={students:'Active students',library:'Issued books',fees:'Open invoices',
+  routes:'Assigned routes',lessons:'Lessons today',homework:'Homework due this week'};
+
+async function workspaceRows(a:TenantAccessProfile,campus:string,day:string,student?:string):Promise<OfflineRow[]>{
+  const layout=await offlineLayout(db,a);
+  if(!layout)return [];
+  const rows:OfflineRow[]=[];
+  const add=(id:string,title:string,body:string)=>rows.push({id,title,body,date:day,until:null});
+  if(layout.actions.length)add('actions','My workspace',layout.actions.map(k=>k.replaceAll('_',' ')).join(' · '));
+  for(const key of layout.widgets){
+    if(!Object.hasOwn(labels,key))continue;
+    const counts=await summary(db,a,campus,key,student);
+    if(!counts)continue;
+    let text=String(counts.count);
+    for(const field of ['overdue','active','completed'])
+      if(Number.isInteger(counts[field]))text+=' · '+counts[field]+' '+field;
+    add(key,labels[key],text);
+  }
+  if(!a.roleCodes.some(r=>['PARENT','STUDENT','VENDOR'].includes(r))){
+    if(layout.actions.includes('workflow_approvals')&&a.roleCode!=='ALUMNI_USER'&&a.allowedCampusIds.includes(campus)){
+      const counts=await approvalCounts(db,a.tenantId,[campus],false);
+      add('approvals','Staff changes awaiting review',String(counts.qCount+counts.eCount));
+    }
+    const duties:Record<string,[string,string,string,string]>={
+      SECURITY:['visitor','VISITOR_MANAGEMENT','visitor.gate','Visitors inside at last sync'],
+      TECHNICIAN:['facilities','FACILITIES','facilities.view','My open work orders'],
+      STORE_MANAGER:['school_store','SCHOOL_STORE','store.manage','Out of stock items']
+    };
+    if(Object.hasOwn(duties,a.roleCode)){
+      const [action,featureCode,permission,title]=duties[a.roleCode];
+      if(eligible(a).actions.includes(action)&&a.permissions.includes(permission)&&
+        (await resolveFeatureFlag({institutionId:a.tenantId,campusId:campus,featureCode})).isEnabled)
+        add('duty',title,String(await dutyCount(db,a,campus)));
+    }
+  }
+  if((['DRIVER','ATTENDANT'].includes(a.roleCode)&&a.permissions.includes('transport.view')&&layout.actions.includes('transport'))||
+     (a.roleCode==='HOSTEL_WARDEN'&&layout.actions.includes('hostel'))){
+    for(const item of await assignmentsForDuty(db,a,campus))
+      add(item.id,a.roleCode==='HOSTEL_WARDEN'?'Assigned building':'Assigned route',item.name);
+  }
+  return rows;
+}
+
 export async function download(token:string,input:z.infer<typeof downloadSchema>){
   const result=await resolveTenantAccessFromToken({token});
   if(!result.ok)return null;
   const a=result.access;
-  if(a.isCompanyRole || a.profileId!==input.profileId || a.tenantId!==input.institutionId ||
+  if((a.isCompanyRole && (!input.workspace||input.attendance||input.calendar||input.notices||input.homework||input.timetable||input.ward)) ||
+      a.profileId!==input.profileId || a.tenantId!==input.institutionId ||
       (a.campusId||null)!==input.campusId || a.roleCode!==input.role)return null;
   const output:Record<string,ReturnType<typeof delta<OfflineRow>>>={};
+  const family=['PARENT','STUDENT'].includes(a.roleCode);
+  const ward=family && input.ward?(await familyWards(a.tenantId,a)).find(w=>w.studentId===input.ward):undefined;
+  if(input.ward&&!ward)return null;
+  if(input.attendance||input.calendar||input.workspace){
+    const campus=family?ward?.campusId:a.campusId||(a.allowedCampusIds.length===1?a.allowedCampusIds[0]:null);
+    if(campus && (family?!a.allowedCampusIds.length||a.allowedCampusIds.includes(campus):a.allowedCampusIds.includes(campus))){
+      const scoped=await resolveTenantAccessFromToken({token,targetCampusId:campus,
+        attendanceScope:['ATTENDANCE_PARENT_VIEW'],
+        linkedStudentCampus:async p=>p.profileId===a.profileId && p.tenantId===a.tenantId && ward?.campusId===campus});
+      if(!scoped.ok||scoped.access.profileId!==a.profileId||scoped.access.roleCode!==a.roleCode||
+        scoped.access.tenantId!==a.tenantId)return null;
+      const actor={...scoped.access,campusId:campus};
+      const day=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Kolkata'}).format(new Date());
+      if(input.attendance&&ward&&actor.permissions.some(p=>p==='attendance.view'||p==='attendance.manage')&&
+        !actor.disabledFeatures.has('ATTENDANCE_MANAGEMENT')&&!actor.disabledFeatures.has('ATTENDANCE_PARENT_VIEW'))
+        output.attendance=delta(await familyRegister(db,a.tenantId,campus,ward.studentId,day),input.attendance);
+      if(input.calendar&&actor.permissions.includes('timetable.view')&&!actor.disabledFeatures.has('TIMETABLE')&&
+        (await resolveFeatureFlag({institutionId:a.tenantId,campusId:campus,featureCode:'TIMETABLE'})).isEnabled)
+        output.calendar=delta(await publishedEvents(db,a.tenantId,campus,day),input.calendar);
+      if(input.workspace)output.workspace=delta(await workspaceRows(actor,campus,day,ward?.studentId),input.workspace);
+    }
+  }
   if(input.timetable)output.timetable=delta(await academicRows(token,a,input.ward),input.timetable);
   if(input.notices && a.permissions.includes('noticeboard.view') && !a.disabledFeatures.has('DIGITAL_NOTICE_BOARD'))
     output.notices=delta(await notices(db,a),input.notices);
   if(input.homework && input.ward && ['PARENT','STUDENT'].includes(a.roleCode) &&
       a.permissions.includes('homework.view') && !a.disabledFeatures.has('HOMEWORK') && !a.disabledFeatures.has('COMMUNICATION_HOMEWORK')){
-    const ward=(await familyWards(a.tenantId,a)).find(w=>w.studentId===input.ward);
     if(ward && (!a.allowedCampusIds.length || a.allowedCampusIds.includes(ward.campusId))){
       const scoped=await resolveTenantAccessFromToken({token,targetCampusId:ward.campusId,
         linkedStudentCampus:async actor=>actor.profileId===a.profileId && actor.tenantId===a.tenantId});

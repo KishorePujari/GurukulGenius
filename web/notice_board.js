@@ -80,6 +80,7 @@
     const params = new URLSearchParams({ token: window.GGShell.getSessionToken() });
     if (state.institutionId) params.set('institutionId', state.institutionId);
     const out = await window.GGShell.getJson(window.GGShell.api('/notices/lookups?' + params.toString()));
+    if(out.offline&&await window.GGShell.recoverNoticeBoard?.())return applyScopeUi();
     if (!out.ok) throw new Error(out.error || 'Unable to load notice board');
     state.institutions = Array.isArray(out.institutions) ? out.institutions : [];
     state.campuses = Array.isArray(out.campuses) ? out.campuses : [];
@@ -128,15 +129,70 @@
         </div>
         <div class="context-meta">Campus: ${esc(row.campusName || 'All Campuses')} • Updated: ${esc(fmtDate(row.updatedAt || row.createdAt))}</div>
         ${row.visibleUntil ? `<div class="context-meta">Visible until ${esc(fmtDate(row.visibleUntil))}</div>` : ''}
-        <p class="msg">${esc(row.contentText || '').replace(/\n/g, '<br/>')}</p>
-        ${renderAttachments(row.attachments)}
+        <details data-notice="${esc(row.noticeId)}">
+          <summary>Open notice</summary>
+          <p class="msg">${esc(row.contentText || '').replace(/\n/g, '<br/>')}</p>
+          ${renderAttachments(row.attachments)}
+          ${row.hasAttachments?'<p>Reconnect to review attachments before acknowledging.</p>':''}
+          ${row.requiresAcknowledgement&&!row.acknowledgedAt&&!row.hasAttachments?'<button type="button" class="pill">Acknowledge</button>':''}
+        </details>
+        <small role="status">${row.acknowledgedAt?'Acknowledged':row.requiresAcknowledgement?'Acknowledgement required':row.readAt?'Read':'Unread'}</small>
       </article>
     `).join('');
+    el.body.querySelectorAll('details[data-notice]').forEach((details,i)=>{
+      const row=state.rows[i];
+      const status=details.nextElementSibling;
+      const button=details.querySelector('button');
+      async function record(action){
+        if(!details.isConnected||row.acknowledgedAt||(action==='read'&&row.readAt))return;
+        if(button)button.disabled=true;
+        try{
+          const out=window.GGShell.savedScreen?.()||!navigator.onLine?{offline:true}:await window.GGShell.postJson(window.GGShell.api('/notices/receipt'),{
+            token:window.GGShell.getSessionToken(),institutionId:row.institutionId,
+            noticeId:row.noticeId,revision:row.revision,action
+          });
+          if((out.offline||out.retryable)&&window.GGFlows?.notice){
+            const message=await window.GGFlows.notice(row,action);
+            status.textContent=message;
+            if(action==='acknowledge')button?.remove();
+            return;
+          }
+          if(!out.ok||!out.receipt)throw Error();
+          Object.assign(row,out.receipt);
+          status.textContent=row.acknowledgedAt?'Acknowledged':row.requiresAcknowledgement?'Read. Acknowledgement required.':'Read';
+          if(row.acknowledgedAt)button?.remove();
+        }catch{
+          status.textContent='Could not save. Refresh the board and try again.';
+        }finally{if(button)button.disabled=false;}
+      }
+      details.addEventListener('toggle',()=>{if(details.open)void record('read');});
+      button?.addEventListener('click',()=>record('acknowledge'));
+    });
   }
 
   let version=0;
   async function loadRows() {
     const request=++version;
+    const saved=window.GGShell.savedScreen?.();
+    if(saved){
+      if(!saved.valid())return;
+      const search=el.search.value.trim().toLowerCase();
+      const rows=saved.record.rows.filter(r=>r.noticeVersion&&(!r.until||Date.parse(r.until)>Date.now())&&
+        (r.title+' '+r.body).toLowerCase().includes(search));
+      state.totalPages=Math.max(1,Math.ceil(rows.length/state.pageSize));
+      state.page=Math.min(state.page,state.totalPages);
+      state.rows=rows.slice((state.page-1)*state.pageSize,state.page*state.pageSize).map(r=>({
+        ...r,institutionId:state.institutionId,noticeId:r.id,revision:r.noticeVersion,
+        contentText:r.body,visibleUntil:r.until,createdAt:r.date,campusName:r.campusId?'Your campus':'All Campuses'
+      }));
+      renderRows();
+      el.pageMeta.textContent='Page '+state.page+' of '+state.totalPages+' / '+rows.length+' saved notices';
+      el.prevBtn.disabled=state.page===1;
+      el.nextBtn.disabled=state.page===state.totalPages;
+      const earliest=Math.min(...rows.filter(r=>r.until).map(r=>Date.parse(r.until)));
+      if(earliest<saved.record.expires)setTimeout(()=>{if(request===version)void loadRows();},earliest-Date.now()+10);
+      return;
+    }
     const params = new URLSearchParams({
       token: window.GGShell.getSessionToken(),
       status: 'PUBLISHED',
@@ -148,6 +204,8 @@
     if (el.search instanceof HTMLInputElement && el.search.value.trim()) params.set('search', el.search.value.trim());
     const out = await window.GGShell.getJson(window.GGShell.api('/notices?' + params.toString()));
     if(request!==version)return;
+    if(out.offline&&await window.GGShell.recoverNoticeBoard?.())return loadRows();
+    if(out.denied)el.body.replaceChildren();
     if (!out.ok) throw new Error(out.error || 'Unable to load notices');
     state.rows = Array.isArray(out.rows) ? out.rows : [];
     state.total = Number(out.total || 0);
@@ -188,6 +246,7 @@
     }
     if (el.refreshBtn instanceof HTMLButtonElement) {
       el.refreshBtn.addEventListener('click', () => {
+        if(window.GGShell.savedScreen?.())return location.reload();
         loadRows().catch((e) => setMsg(e.message || 'Unable to load notices', true));
       });
     }
@@ -268,10 +327,12 @@
       await window.GGShell.boot();
       window.GGShell.setBusy(true, 'Notice Board', 'Loading notices...');
       document.body.classList.add('notice-board-page');
-      state.institutionId = String((window.GGShell.getActiveProfile?.() || {}).institutionId || '');
+      const profile=window.GGShell.getActiveProfile?.();
+      state.institutionId = String(profile?.institutionId || profile?.tenantId || '');
       state.pageSize = Number((el.pageSize && el.pageSize.value) || 10);
       bind();
-      await loadLookups();
+      if(window.GGShell.savedScreen?.())applyScopeUi();
+      else await loadLookups();
       await loadRows();
     } catch (err) {
       setMsg(err instanceof Error ? err.message : 'Unable to load notice board', true);

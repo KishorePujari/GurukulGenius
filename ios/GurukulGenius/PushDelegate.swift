@@ -694,7 +694,8 @@ final class PushDelegate: NSObject, UIApplicationDelegate, ObservableObject,
         do {
             let failed = e.userInfo[NSURLErrorFailingURLErrorKey] as? URL
             let routes = ["/attendance_take.html":"attendance_take","/homework_parent.html":"homework_parent",
-                          "/manage_homework.html":"manage_homework","/timetable.html":"timetable"]
+                          "/attendance_parent.html":"attendance_parent",
+                          "/manage_homework.html":"manage_homework","/notice_board.html":"notice_board","/timetable.html":"timetable"]
             guard failed == nil || Self.trustedPage(failed) else { offline(); return }
             let screen = routes[failed?.path ?? ""] ?? "offline-reader"
             let styles = try ["styles","timetable"].map { name -> String in

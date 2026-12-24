@@ -8,6 +8,7 @@ import {hostel} from './hostel.js';
 import {library} from './library.js';
 import {distribution} from './distribution.js';
 import {Confirmed} from '../repositories/offline-workflows.js';
+import {saveReceipt} from '../repositories/notice-receipts.js';
 import {SetupConflict} from '../repositories/onboarding.js';
 import {AccessDenied} from './timetable.js';
 import {resolveTenantAccessFromToken} from './tenant-access-service.js';
@@ -16,6 +17,7 @@ const uuid=z.string().uuid(),day=z.string().date();
 const base=z.object({requestId:uuid,campusId:uuid,recorded:z.number().int().positive()}).strict();
 const loan={id:uuid,due:day};
 const operation=z.discriminatedUnion('op',[
+  base.extend({op:z.literal('notice'),campusId:uuid.nullable(),noticeId:uuid,revision:uuid,action:z.enum(['read','acknowledge'])}),
   base.extend({op:z.literal('marks'),yearId:uuid,id:uuid,version:z.number().int().nonnegative(),
     paper:z.number().int().min(0).max(79),values:marks.refine(v=>Object.keys(v).length>0)}),
   base.extend({op:z.literal('lesson'),yearId:uuid,section:uuid,subject:uuid,unit:uuid,teacher:uuid,day,
@@ -41,6 +43,7 @@ export function revision(item:unknown){
 }
 
 async function apply(batch:Batch,item:Batch['items'][number]){
+  if(item.op==='notice')throw new SetupConflict('Invalid operation');
   const {token,institutionId,profileId,role}=batch;
   const {requestId,campusId,op,recorded,...values}=item;
   const receipt={requestId,profileId,institutionId,campusId,role,recorded,operation:op,
@@ -62,10 +65,18 @@ export async function upload(batch:Batch){
   if(!auth.ok)return {status:401,ok:false,error:'Profile unavailable'};
   const a=auth.access;
   if(a.isCompanyRole || a.profileId!==batch.profileId || a.tenantId!==batch.institutionId || a.roleCode!==batch.role ||
-     ['PARENT','STUDENT'].includes(a.roleCode))return {status:403,ok:false,error:'Access denied'};
+     (['PARENT','STUDENT'].includes(a.roleCode)&&batch.items.some(i=>i.op!=='notice')))
+    return {status:403,ok:false,error:'Access denied'};
   const accepted:string[]=[],review:string[]=[];
   for(const item of batch.items){
-    try{await apply(batch,item);}
+    try{
+      if(item.op==='notice'){
+        if(!a.permissions.includes('noticeboard.view') || a.disabledFeatures.has('DIGITAL_NOTICE_BOARD') ||
+           item.campusId!==(a.campusId||null) || item.recorded>Date.now()+60000 || item.recorded<Date.now()-28800000 ||
+           !await saveReceipt({...a,roleCodes:[a.roleCode]},a.tenantId,item.noticeId,item.revision,item.action==='acknowledge'))
+          throw new SetupConflict('Notice changed or expired');
+      }else await apply(batch,item);
+    }
     catch(error){
       if(error instanceof SetupConflict || error instanceof AccessDenied || error instanceof z.ZodError ||
         (error as {code?:string}).code==='23505'){

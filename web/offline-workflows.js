@@ -19,7 +19,7 @@
   const generation=()=>localStorage.getItem('gg_read_epoch');
   const owner=()=>JSON.stringify([sync.identity(),generation()]);
   const session=()=>JSON.parse(localStorage.getItem('gg_auth')||'null')?.activeProfile;
-  const permission={marks:'marks_entry',lesson:'planning',roll:'hostel',ride:'transport',handover:'school_store'};
+  const permission={notice:'notice_board',marks:'marks_entry',lesson:'planning',roll:'hostel',ride:'transport',handover:'school_store'};
   let chain=Promise.resolve();
   function serial(fn){
     const expected=owner();
@@ -101,6 +101,8 @@
       if(!valid() || expected!==owner())throw Error('Session changed.');
       if(saved?.review)throw Error('Review conflicting records in Sync Center first.');
       const entries=saved?.body?.items||[];
+      if(item.op==='notice' && entries.some(x=>x.op==='notice'&&x.noticeId===item.noticeId&&x.revision===item.revision&&
+         (x.action===item.action||x.action==='acknowledge')))return 'Saved locally. Waiting to sync.';
       if(entries.length>=100)throw Error('Reconnect to sync pending records first.');
       const recorded=Date.now(),requestId=crypto.randomUUID();
       const body={institutionId:p.tenantId,profileId:p.profileId,role:p.roleCode,requestId:crypto.randomUUID(),
@@ -302,7 +304,14 @@
 
   window.addEventListener('online',retry);
   window.addEventListener('gg:unlocked',retry);
-  window.GGFlows={capture,render,retry,panel,summary:async()=>{
+  async function notice(row,action){
+    const p=session();
+    if(!p||p.tenantId!==row.institutionId||!row.revision||p.roleCode.startsWith('COMPANY_')||
+       (row.visibleUntil&&Date.parse(row.visibleUntil)<=Date.now()))throw Error('Notice unavailable');
+    return enqueue({op:'notice',campusId:p.campusId||null,noticeId:row.noticeId,revision:row.revision,action},
+      action==='read'?'Notice read':'Notice acknowledgement',owner());
+  }
+  window.GGFlows={capture,render,retry,panel,notice,summary:async()=>{
     const record=await sync.read(queue);
     return {count:record?.body?.items?.length||0,review:!!record?.review,expires:record?.syncedAt+lifetime};
   }};

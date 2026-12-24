@@ -727,6 +727,26 @@
 
   (async function boot() {
     await window.GGShell.boot();
+    const saved=window.GGShell.savedScreen?.();
+    if(saved){
+      if(!saved.valid())return;
+      const panel=document.querySelector('.atp-root');
+      const heading=document.createElement('h3');
+      heading.textContent='Attendance · Last 31 days';
+      panel.replaceChildren(heading);
+      for(const row of saved.record.rows){
+        const card=document.createElement('section');
+        card.className='dash-card';
+        const title=document.createElement('strong'),text=document.createElement('p');
+        title.textContent=row.title;
+        text.textContent=row.body;
+        text.style.whiteSpace='pre-line';
+        card.append(title,text);
+        panel.append(card);
+      }
+      if(saved.record.rows.length<=1)panel.append('No submitted attendance in this saved period.');
+      return;
+    }
     initMonthSelectors();
     setMonthIso(C.getMonthIso());
     bind();

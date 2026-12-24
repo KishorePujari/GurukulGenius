@@ -1,5 +1,29 @@
 # Offline Sync Strategy
 
+## Phase 100: role-based downloads
+
+Migration 189 indexes active student attendance and assigned transport routes.
+The existing authenticated download endpoint accepts attendance, calendar and
+workspace manifests. Each is an array of bounded IDs and revisions, never a
+client query. The API rechecks the active profile, role, institution and campus.
+Family data requires a currently linked selected student. Only workspace summaries
+are eligible for company profiles and only for their active institution.
+
+The complete order replaces previous membership. Only changed records include
+content. A missing feed on a successful response removes the requested snapshot.
+Permissions and disabled-feature changes rotate the read epoch. Pending work is
+kept separate. Offline devices cannot learn of revocation until they reconnect.
+Copies expire after eight hours at most, one hour for dashboard data.
+
+Teacher search uses the same assigned section roster as attendance. Family
+attendance includes name, class and up to 31 days of submitted or locked
+period statuses. The calendar includes up to 40 published events in the next
+90 days. Dashboard widgets are filtered using live role permissions and saved
+layouts. Duty cards are snapshots, not authorization to admit visitors, release
+children, approve payments, change payroll or perform clinical actions.
+Company-wide data, clinical details, visitor identities, payment credentials,
+and student contact details are not included in these projections.
+
 ## Phase 92: native database
 
 Use a SQLCipher store per verified session owner (gateway, institution,

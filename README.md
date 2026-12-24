@@ -6,6 +6,23 @@ have several profiles; the active profile determines the institution, campus, ro
 
 [Local setup](#local-setup) | [Database](#database) | [Architecture](#architecture) | [Mobile](#mobile) | [Testing](#testing) | [Operations](#operations) | [Troubleshooting](#troubleshooting)
 
+## Functional review
+
+Phase 100 adds [role-based offline downloads](specs/architecture/offline_sync_strategy.md).
+Apply migration 189 and rebuild the native apps. Sign in online, select the
+school and child where applicable, then check Sync Center > Refresh offline data.
+Disconnect and check the saved dashboard, assigned student search for teachers,
+and Parent Attendance. Change profile and confirm no previous records appear.
+Run `npm --prefix api run test:release`, `npm --prefix api run test:ui` and
+`node api/scripts/check-offline-screens.mjs` for database and browser regressions.
+
+Run `npm --prefix api run audit:modules` for the [module inventory](docs/phase-99-review.md).
+Route matches are discovery aids, not proof that the requirements pass.
+Migration 188 adds versioned notice receipts. Rebuild both mobile clients for
+offline Notice Board support. The active profile can search its latest 15 saved
+notices for up to eight hours. Reads and explicit acknowledgements queue for
+revalidation; reconnect to review attachments. Payments still require a server.
+
 ## Staging and release management
 
 See the [Phase 98 runbook](docs/phase-98-staging.md) for the dedicated database,

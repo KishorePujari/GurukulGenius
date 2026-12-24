@@ -214,7 +214,9 @@ class MainActivity : AppCompatActivity() {
           val nonce = java.util.UUID.randomUUID().toString().replace("-", "")
           val screen = when(request.url.path) {
             "/attendance_take.html" -> "attendance_take"
+            "/attendance_parent.html" -> "attendance_parent"
             "/homework_parent.html" -> "homework_parent"
+            "/notice_board.html" -> "notice_board"
             "/manage_homework.html" -> "manage_homework"
             "/timetable.html" -> "timetable"
             else -> "offline-reader"

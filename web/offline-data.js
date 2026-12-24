@@ -3,14 +3,17 @@
   const sync=window.GGSync, shell=window.GGShell;
   if(!sync?.mobile || !window.GGSession)return;
   const feeds={homework:{page:'homework_parent',name:'Homework',limit:20,minutes:15},
+    attendance:{page:'attendance_parent',name:'Student and attendance',limit:32,minutes:15},
+    calendar:{page:'academic_calendar',name:'Holidays and events',limit:40,minutes:60},
+    workspace:{page:'dashboard',name:'My work',limit:32,minutes:30},
     timetable:{page:'timetable',name:'Timetable and subjects',limit:8,minutes:30},
     notices:{page:'notice_board',name:'Notice Board',limit:15,minutes:45}};
   const lifetime=8*3600000;
   const key=name=>'feed:'+name;
   const family=p=>['PARENT','STUDENT'].includes(p.roleCode);
   const wardId=p=>family(p)?localStorage.getItem('gg_active_ward_'+p.tenantId+'_'+p.profileId)||'':'';
-  const eligible=(p,name)=>!p.roleCode.startsWith('COMPANY_') && shell.canSync(feeds[name].page) &&
-    (name==='notices' || (name==='timetable' && p.roleCode==='TEACHER') ||
+  const eligible=(p,name)=>!!p && (name==='workspace'||!p.roleCode.startsWith('COMPANY_')) && shell.canSync(feeds[name].page) &&
+    (name==='notices' || (!family(p)&&['calendar','workspace'].includes(name)) || (name==='timetable' && p.roleCode==='TEACHER') ||
       (family(p) && wardId(p) && shell.getActiveWard()?.studentId===wardId(p)));
   const valid=row=>!row.until || Date.parse(row.until)>Date.now();
   function merge(name,previous,change){
@@ -19,9 +22,12 @@
        change.changed.length>limit || new Set(change.order).size!==change.order.length)throw Error('Invalid manifest');
     const map=new Map((previous?.rows||[]).map(row=>[row.id,row]));
     for(const row of change.changed){
-      if(typeof row.title!=='string'||typeof row.body!=='string'||row.title.length>400||row.body.length>8000||
+      if(typeof row.title!=='string'||typeof row.body!=='string'||row.title.length>400||row.body.length>(name==='notices'?10000:8000)||
          !/^[a-f0-9]{64}$/.test(row.revision)||!Number.isFinite(Date.parse(row.date)))throw Error('Invalid record');
-      map.set(row.id,{id:row.id,title:row.title,body:row.body,revision:row.revision,date:row.date,until:row.until});
+      const extra=name==='notices'?{noticeVersion:row.noticeVersion,requiresAcknowledgement:row.requiresAcknowledgement,
+        priorityLevel:row.priorityLevel,campusId:row.campusId,readAt:row.readAt,acknowledgedAt:row.acknowledgedAt,
+        hasAttachments:row.hasAttachments}:{};
+      map.set(row.id,{id:row.id,title:row.title,body:row.body,revision:row.revision,date:row.date,until:row.until,...extra});
     }
     return change.order.map(id=>{
       if(!map.has(id))throw Error('Incomplete offline data');
@@ -55,7 +61,7 @@
       const slow=navigator.connection?.saveData || /2g/.test(navigator.connection?.effectiveType||'');
       const signal=shell.marker?.(name)||'';
       const dirty=signal && signal!==previous?.signal;
-      const minutes=shell.pushReady?.() && name!=='notices'?60:policy.minutes;
+      const minutes=shell.pushReady?.() && ['homework','timetable'].includes(name)?60:policy.minutes;
       if(!navigator.onLine || (!force && (slow || (!dirty && (only || (age>=0 && age<minutes*60000))))))continue;
       if(family(p) && name!=='notices')input.ward=wardId(p);
       input[name]=(previous?.rows||[]).map(({id,revision})=>({id,revision}));
@@ -89,7 +95,7 @@
         const rows=merge(name,previous,out.feeds[name]);
         const syncedAt=Date.now();
         const day=name==='timetable' && rows.find(r=>r.id!=='subjects')?.id;
-        const expires=day
+        const expires=name==='workspace'?syncedAt+3600000:day
           ? Math.min(syncedAt+lifetime,Date.parse(day+'T00:00:00+05:30')+86400000)
           : syncedAt+lifetime;
         await store.save({rows,syncedAt,expires,signal},expires-syncedAt);
@@ -157,7 +163,7 @@
       const records=copy.rows.filter(valid);
       if(!records.length)continue;
       expiry=Math.min(expiry,copy.expires);
-      if(window.GGShell?.savedScreen && (name==='timetable' || name==='homework')){
+      if(window.GGShell?.savedScreen && (name==='timetable' || name==='homework' || name==='notices')){
         if(name==='timetable')linkedWeek=true;
         link(policy.name,policy.page);
         continue;
@@ -169,6 +175,14 @@
         if(row.until)expiry=Math.min(expiry,Date.parse(row.until));
         const card=node('details','');
         card.className='dash-card';
+        if(['workspace','calendar','attendance'].includes(name)){
+          const text=node('p',row.body);
+          text.style.whiteSpace='pre-line';
+          card.append(node('summary',row.title),text);
+          if(name==='workspace'||row.id==='student')card.open=true;
+          content.append(card);
+          continue;
+        }
         if(name==='timetable'){
           const text=node('p',row.body);
           text.style.whiteSpace='pre-line';
@@ -190,6 +204,34 @@
     }
     const roster=auth.activeProfile?.roleCode==='TEACHER' && await sync.read('teacher-roster');
     if(owner!==sync.identity() || epoch!==localStorage.getItem('gg_read_epoch'))return false;
+    if(roster?.classes?.length && roster.expires>Date.now() && window.GGRegister?.matches(roster,auth.activeProfile)){
+      expiry=Math.min(expiry,roster.expires);
+      const directory=node('details',''),query=node('input',''),list=node('ul','');
+      directory.className='dash-card';
+      query.type='search';
+      query.placeholder='Name, roll or class';
+      query.setAttribute('aria-label','Search assigned students');
+      const matches=node('p','');
+      matches.setAttribute('role','status');
+      const search=()=>{
+        if(!directory.isConnected||owner!==sync.identity()||Date.now()>=expiry ||
+          epoch!==localStorage.getItem('gg_read_epoch'))return;
+        const term=query.value.trim().toLowerCase();
+        list.replaceChildren();
+        let count=0;
+        for(const section of roster.classes)for(const student of section.students){
+          const label=[student.name,student.roll,section.label].filter(Boolean).join(' · ');
+          if(!label.toLowerCase().includes(term))continue;
+          if(++count<=40)list.append(node('li',label));
+        }
+        matches.textContent=count>40?'Showing 40 of '+count+'. Narrow your search.':count+' matches';
+      };
+      query.addEventListener('input',search);
+      directory.addEventListener('toggle',search);
+      directory.append(node('summary','My students'),query,matches,list);
+      content.append(directory);
+      shortcut('My students',directory);
+    }
     if(window.GGShell?.savedScreen && auth.activeProfile?.roleCode==='TEACHER'){
       const editor=await sync.read('feed:homework-editor');
       if(editor?.expires>Date.now()){link('Add Homework','manage_homework');expiry=Math.min(expiry,editor.expires);}

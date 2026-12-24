@@ -928,7 +928,7 @@
     if (!item) return true;
     if (!state.permissionsLoaded) return false;
     if (item.key==='sync_center') return !!window.GG_CONFIG?.nativeApp && !state.isDemo &&
-      ['attendance_take','manage_homework','notifications_communication','students','academic_calendar','notice_board','homework_parent',
+      ['dashboard','attendance_parent','attendance_take','manage_homework','notifications_communication','students','academic_calendar','notice_board','homework_parent',
         'timetable','marks_entry','planning','transport','hostel','manage_library','school_store'].some(canSync);
     const key = item.key === 'readiness' ? 'onboarding' : String(item.key || '').trim();
     if (!key) return true;
@@ -1925,6 +1925,8 @@
     try {
       res = await fetch(url, {
         method,
+        ...(window.GGSession&&url===api('/notices/receipt')&&typeof AbortSignal.timeout==='function'
+          ?{signal:AbortSignal.timeout(10000)}:{}),
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body)
       });
@@ -2034,7 +2036,7 @@
     try {
       res = await fetch(url,versions||revisionHeader?{headers:{'X-GG-Rows':revisionHeader||['v1',...versions].join(',')},cache:'no-store'}:undefined);
     } catch (_err) {
-      return { ok: false, error: 'Unable to reach server. Check API and network.' };
+      return { ok: false, offline:true, error: 'Unable to reach server. Check API and network.' };
     }
     const payload = await parseJsonSafe(res);
     if (!res.ok) {
@@ -2046,6 +2048,7 @@
       return {
         ok: false,
         denied:res.status===401||res.status===403,
+        offline:res.status>=500||res.status===408,
         error: extractApiError(payload, res.status, `Request failed (${res.status})`),
         errors: extractApiErrors(payload)
       };
@@ -2338,7 +2341,7 @@
               headers['X-GG-App']=[device.platform,device.appId,device.build].join(':');
           }
           const response=await fetch(api('/auth/me/bootstrap'),{
-            headers,cache:'no-store'
+            headers,cache:'no-store',...(window.GGSession&&typeof AbortSignal.timeout==='function'?{signal:AbortSignal.timeout(10000)}:{})
           });
           if (response.status>=500) return {ok:false,offline:true,error:'School server unavailable. Retry later.'};
           const payload=await response.json();
@@ -2351,7 +2354,7 @@
           }
           return response.ok ? payload : {ok:false,error:payload.error||'Unable to verify access.'};
         } catch (error) {
-          return {ok:false,offline:error instanceof TypeError,error:'Unable to reach the server.'};
+          return {ok:false,offline:error instanceof TypeError||error?.name==='TimeoutError',error:'Unable to reach the server.'};
         }
       })().finally(()=>startupRequests.delete(token));
       startupRequests.set(token,request);
@@ -2361,7 +2364,7 @@
   let contextVersion = 0;
   let networkUnavailable=false;
   let savedScreen=null;
-  const localPages=['attendance_take.html','manage_homework.html','homework_parent.html','timetable.html'];
+  const localPages=['attendance_take.html','attendance_parent.html','manage_homework.html','homework_parent.html','timetable.html','notice_board.html'];
   const localPage=()=>localPages.includes(location.pathname.split('/').pop());
   let preview=null;
   function finishPreview(){
@@ -2376,6 +2379,8 @@
     const resource=name==='attendance_take' && p.roleCode==='TEACHER'?'teacher-roster':
       name==='homework' && p.roleCode==='TEACHER'?'feed:homework-editor':
       name==='homework_parent' && family?'feed:homework':
+      name==='attendance_parent' && family?'feed:attendance':
+      name==='notice_board' && !p.roleCode.startsWith('COMPANY_')?'feed:notices':
       name==='timetable' && (family || p.roleCode==='TEACHER')?'feed:timetable':null;
     if(!resource)return false;
     const owner=sync.identity(),epoch=localStorage.getItem('gg_read_epoch');
@@ -2388,7 +2393,7 @@
     }
     const valid=()=>owner===sync.identity() && epoch===localStorage.getItem('gg_read_epoch') &&
       record?.syncedAt<=Date.now() && Date.now()<record.expires;
-    if(!valid() || (family && !JSON.parse(owner)[6]) ||
+    if(!valid() || (family && name!=='notice_board' && !JSON.parse(owner)[6]) ||
       (name==='attendance_take' && (!window.GGRegister?.matches(record,p) || !record.classes?.length)))return false;
     return {record,valid};
   }
@@ -2508,6 +2513,12 @@
     if(family || name==='timetable')window.addEventListener('online',()=>location.reload(),{once:true});
     return true;
   }
+  async function recoverNoticeBoard(){
+    if(state.activeNavKey!=='notice_board'||!window.GGSession||savedScreen)return false;
+    const auth=await window.GGSession.read();
+    if(!auth?.token||auth.token!==state.sessionToken||auth.activeProfile?.profileId!==state.activeProfile?.profileId)return false;
+    return openSavedScreen(auth);
+  }
   if (window.GGSession) window.addEventListener('gg:renewed',event=>{state.sessionToken=event.detail.token;});
   const storeAuth=value=>window.GGSession?window.GGSession.update(value):localStorage.setItem('gg_auth',JSON.stringify(value));
   async function loadContext() {
@@ -2569,7 +2580,7 @@
     }
     if (!out.ok) {
       if(networkUnavailable && out.error!=='Unable to verify the update.' && window.GGSession &&
-          ['attendance_take','homework','homework_parent','timetable'].includes(state.activeNavKey)){
+          ['attendance_take','attendance_parent','homework','homework_parent','timetable','notice_board'].includes(state.activeNavKey)){
         if(await openSavedScreen(auth))return;
         const status=document.getElementById('pageAccessStatus');
         status.textContent='No current offline copy. Reconnect and open this screen online. ';
@@ -2668,8 +2679,9 @@
     state.pins=Array.isArray(out.navigation?.pins)?out.navigation.pins:null;
     renderContext(out.activeProfile, out.profiles || []);
     if(window.GGSession){
-      const rules=JSON.stringify(['attendance_take','homework_parent','notice_board','timetable','marks_entry','planning',
-        'transport','hostel','manage_library','school_store'].map(canSync).concat([...state.activePermissions].sort()));
+      const rules=JSON.stringify(['dashboard','academic_calendar','attendance_parent','attendance_take','homework_parent','notice_board','timetable','marks_entry','planning',
+        'transport','hostel','manage_library','school_store'].map(canSync).concat([...state.activePermissions].sort(),
+        Object.keys(state.activeFeatureFlags).filter(k=>!state.activeFeatureFlags[k].enabled).sort()));
       if(!state.permissionsLoaded || rules!==localStorage.getItem('gg_read_rules'))revokeOfflineReads();
       localStorage.setItem('gg_read_rules',rules);
     }
@@ -3823,6 +3835,7 @@
       }catch{return {ok:false,error:'Unable to refresh. Check the active profile and retry.'};}
     },
     savedScreen:()=>savedScreen,
+    recoverNoticeBoard,
     mobileActions,
     dashboardLinks:()=>navigationFor(currentRoleCode()).destinations.map(item=>({
       key:item.key,label:item.label,href:roleAwareNavHref(item,item.href,currentRoleCode()),icon:item.icon

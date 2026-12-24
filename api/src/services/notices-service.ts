@@ -1,4 +1,5 @@
 import { noticeVisibility } from '../repositories/private-files.js';
+import {saveReceipt} from '../repositories/notice-receipts.js';
 import { requestedScope } from './tenant-access-service.js';
 import { db } from '../db.js';
 import fs from 'node:fs/promises';
@@ -294,6 +295,10 @@ export async function listNotices(input: {
 
   const rowsRes = await db.query(
     `SELECT
+       c.requires_acknowledgement,c.notice_revision, mine.read_at,mine.acknowledged_at,
+       ${canManage(resolved.access)?`(SELECT json_build_object('reads',count(*),'acknowledged',count(n.acknowledged_at))
+         FROM notice_receipts n WHERE n.institution_id=c.institution_id AND n.notice_id=c.id
+           AND n.revision=c.notice_revision)`:'NULL'} AS engagement,
        c.id::text AS notice_id,
        c.circular_code AS notice_code,
        c.title,
@@ -326,11 +331,13 @@ export async function listNotices(input: {
      FROM circulars c
      LEFT JOIN campuses cp ON cp.id = c.campus_id
      LEFT JOIN auth_profiles up ON up.id = c.created_by
+     LEFT JOIN notice_receipts mine ON mine.institution_id=c.institution_id AND mine.notice_id=c.id
+       AND mine.revision=c.notice_revision AND mine.profile_id=$${idx+2}::uuid
      WHERE ${where.join(' AND ')}
      ORDER BY CASE WHEN c.status = 'PUBLISHED' THEN 0 ELSE 1 END, COALESCE(c.updated_at, c.created_at) DESC, c.id DESC
      LIMIT $${idx}
      OFFSET $${idx + 1}`,
-    params.concat([pageSize, offset])
+    params.concat([pageSize, offset,resolved.access.profileId])
   );
 
   return {
@@ -355,9 +362,21 @@ export async function listNotices(input: {
       updatedAt: row.updated_at,
       visibleUntil: row.due_at || null,
       attachments: Array.isArray(row.attachments) ? row.attachments : [],
-      audienceCount: Number(row.audience_count || 0)
+      audienceCount: Number(row.audience_count || 0),
+      revision:row.notice_revision,requiresAcknowledgement:row.requires_acknowledgement,
+      readAt:row.read_at,acknowledgedAt:row.acknowledged_at,engagement:row.engagement
     }))
   };
+}
+
+export async function recordNoticeReceipt(input:{token:string;institutionId?:string;noticeId:string;revision:string;action:string}){
+  const auth=await resolveTenantAccessFromToken({token:input.token,...requestedScope(input)});
+  if(!auth.ok)return auth;
+  if(!canView(auth.access))return {ok:false as const,error:'Not allowed to view notice board'};
+  const scope=resolveInstitutionScope(auth.access,input.institutionId);
+  if(!scope.ok)return scope;
+  const receipt=await saveReceipt(auth.access,scope.institutionId,input.noticeId,input.revision,input.action==='acknowledge');
+  return receipt?{ok:true as const,receipt}:{ok:false as const,error:'Current notice not found. Refresh the board.'};
 }
 
 export async function getNoticeDetail(input: {
@@ -382,6 +401,7 @@ export async function getNoticeDetail(input: {
   const visibilityParams:unknown[]=[noticeId, scoped.institutionId];
   const res = await db.query(
     `SELECT
+       c.requires_acknowledgement,
        c.id::text AS notice_id,
        c.circular_code AS notice_code,
        c.title,
@@ -439,6 +459,7 @@ export async function getNoticeDetail(input: {
       noticeId: cleanText(row.notice_id),
       noticeCode: cleanText(row.notice_code),
       title: cleanText(row.title),
+      requiresAcknowledgement:row.requires_acknowledgement,
       contentText: cleanText(row.content_text),
       priorityLevel: cleanText(row.priority_level),
       status: cleanText(row.status),
@@ -462,6 +483,7 @@ export async function upsertNotice(input: {
   contentText?: string;
   priorityLevel?: string;
   visibleUntil?: string;
+  requiresAcknowledgement?: boolean;
   targetRoles?: string[];
   status?: string;
 }): Promise<{ ok: true; noticeId: string; status: NoticeStatus } | { ok: false; error: string }> {
@@ -499,7 +521,7 @@ export async function upsertNotice(input: {
     const insertRes = await db.query(
       `INSERT INTO circulars
         (institution_id, campus_id, circular_code, title, content_text, circular_type, priority_level, response_mode, due_at, requires_acknowledgement, requires_response, status, created_by, updated_by, created_at, updated_at)
-       VALUES ($1::uuid, NULLIF($2,'')::uuid, $3, $4, $5, 'INFORMATION', $6, 'NONE', NULLIF($7,'')::timestamptz, FALSE, FALSE, $8, NULLIF($9,'')::uuid, NULLIF($9,'')::uuid, NOW(), NOW())
+       VALUES ($1::uuid, NULLIF($2,'')::uuid, $3, $4, $5, 'INFORMATION', $6, 'NONE', NULLIF($7,'')::timestamptz, $10, FALSE, $8, NULLIF($9,'')::uuid, NULLIF($9,'')::uuid, NOW(), NOW())
        RETURNING id::text AS id`,
       [
         scoped.institutionId,
@@ -510,7 +532,7 @@ export async function upsertNotice(input: {
         priorityLevel,
         visibleUntil,
         status,
-        cleanText(resolved.access.profileId)
+        cleanText(resolved.access.profileId),input.requiresAcknowledgement??false
       ]
     );
     const newId = cleanText(insertRes.rows[0]?.id);
@@ -546,12 +568,12 @@ export async function upsertNotice(input: {
          priority_level = $5,
          response_mode = 'NONE',
          due_at = NULLIF($6,'')::timestamptz,
-         requires_acknowledgement = FALSE,
+         requires_acknowledgement = COALESCE($9,requires_acknowledgement),
          requires_response = FALSE,
          status = $7,
          updated_by = NULLIF($8,'')::uuid,
          updated_at = NOW()
-     WHERE id = $1::uuid`,
+     WHERE id = $1::uuid AND institution_id=$10::uuid`,
     [
       noticeId,
       campusScoped.campusId,
@@ -560,7 +582,7 @@ export async function upsertNotice(input: {
       priorityLevel,
       visibleUntil,
       status,
-      cleanText(resolved.access.profileId)
+      cleanText(resolved.access.profileId),input.requiresAcknowledgement??null,scoped.institutionId
     ]
   );
   await replaceAudience({ noticeId, targetRoles, institutionId: scoped.institutionId, campusId: campusScoped.campusId });

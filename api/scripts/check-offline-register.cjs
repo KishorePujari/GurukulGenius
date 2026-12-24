@@ -17,7 +17,7 @@ const path=require('node:path');
       window.GGShell={getActiveProfile:()=>p,canSync:()=>true,api:x=>x,getSessionToken:()=>'token',
         postJson:async()=>({ok:true})};
       window.jobs=[];
-      window.GGBackground=async job=>{if(job.op==='queue')jobs.push(job);return 'pending';};
+      window.GGBackground=async job=>{if(job.op==='queue')jobs.push(JSON.parse(JSON.stringify(job)));return 'pending';};
       window.downloads=0;
       window.fetch=async(url,init)=>{
         window.request=JSON.parse(init.body);

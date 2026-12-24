@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {db} from '../src/db.js';
 import {app} from '../src/server.js';
+import {assignmentsForDuty,dutyCount,publishedEvents} from '../src/repositories/offline-data.js';
+import {resolveTenantAccessFromToken} from '../src/services/tenant-access-service.js';
 
 const fixture=process.env.RELEASE_FIXTURE;
 assert.ok(fixture && /^\/tmp\/gg-ci-\w+$/.test(fixture) && process.env.NODE_ENV==='test');
@@ -15,7 +17,7 @@ const base='http://127.0.0.1:'+address.port+'/v1/';
 async function request(path:string,token='',body?:object,status=200){
   const res=await fetch(base+path,{method:body?'POST':'GET',redirect:'error',signal:AbortSignal.timeout(8000),
     headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},
-    body:body?JSON.stringify(token && !path.startsWith('onboarding/')?{...body,token}:body):undefined});
+    body:body?JSON.stringify(token && !path.startsWith('onboarding/')&&path!=='sync-telemetry/download'?{...body,token}:body):undefined});
   const json=await res.json().catch(()=>({}));
   assert.equal(res.status,status,path+' returned '+res.status+' '+(json.error||''));
   if(status===200)assert.equal(json.ok,true);
@@ -47,7 +49,7 @@ try {
   const owner=await login(a,'SUPER_ADMIN','9000000011');
   const other=await login(b,'SUPER_ADMIN','9000000012');
   const parent=await login(a,'PARENT','9000000013');
-  const draft={...a,title:'School A announcement',contentText:'Private to A',targetRoles:['PARENT']};
+  const draft={...a,title:'School A announcement',contentText:'Private to A',targetRoles:['PARENT'],requiresAcknowledgement:true};
   const {noticeId}=await request('notices/upsert',owner,draft);
   assert.ok(noticeId);
   const detail='notices/'+noticeId;
@@ -56,16 +58,77 @@ try {
   await request('notices/publish',owner,{institutionId:a.institutionId,noticeId});
   assert.equal((await request(detail,parent)).row.title,draft.title);
   assert.equal((await request('notices',parent)).total,1);
+  const notice=(await request('notices',parent)).rows[0];
+  assert.equal(notice.engagement,null);
+  assert.equal(notice.requiresAcknowledgement,true);
+  const read={noticeId,revision:notice.revision,institutionId:a.institutionId,action:'read'};
+  const ack={...read,action:'acknowledge'};
+  await request('notices/receipt',other,ack,403);
+  await request('notices/receipt',owner,ack,404);
+  const first=await request('notices/receipt',parent,read);
+  assert.equal(first.receipt.acknowledgedAt,null);
+  const confirmed=await request('notices/receipt',parent,ack);
+  assert.ok(confirmed.receipt.acknowledgedAt);
+  assert.equal(first.receipt.readAt,confirmed.receipt.readAt);
+  assert.deepEqual(await request('notices/receipt',parent,ack),confirmed);
+  assert.deepEqual((await request('notices',owner)).rows[0].engagement,{reads:1,acknowledged:1});
+  const edited={...draft,noticeId,title:'Changed announcement',status:'PUBLISHED'};
+  await request('notices/upsert',owner,edited);
+  await request('notices/receipt',parent,ack,404);
+  const current=(await request('notices',parent)).rows[0];
+  assert.equal(current.acknowledgedAt,null);
+  const {activeProfile}=await request('auth/me/bootstrap',parent);
+  const student=randomUUID();
+  await db.query(`INSERT INTO students(id,institution_id,campus_id,student_unique_id,first_name,full_name)
+    VALUES($1,$2,$3,'OFFLINE1','Example','Example Student')`,[student,a.institutionId,a.campusId]);
+  await db.query("INSERT INTO student_parents(student_id,parent_type,mobile_number) VALUES($1,'MOTHER','9000000013')",[student]);
+  const download='sync-telemetry/download';
+  const selection={...a,role:'PARENT',profileId:activeProfile.profileId,ward:student,attendance:[],workspace:[],calendar:[]};
+  const result=await request(download,parent,selection);
+  const details=result.feeds.attendance.changed[0];
+  assert.equal(details.title,'Example Student');
+  assert(!JSON.stringify(result).includes('9000000013'));
+  const same=await request(download,parent,{...selection,attendance:[{id:details.id,revision:details.revision}]});
+  assert.deepEqual(same.feeds.attendance,{order:['student'],changed:[]});
+  await request(download,parent,{...selection,role:'DRIVER'},403);
+  await request(download,parent,{...selection,...b},403);
+  await request(download,parent,{...selection,ward:randomUUID()},403);
+  await db.query("DELETE FROM student_parents WHERE student_id=$1",[student]);
+  await request(download,parent,selection,403);
+  console.log('Offline student projection, revisions, role, school and revoked family link passed');
+  const batch={...a,profileId:activeProfile.profileId,role:'PARENT',requestId:randomUUID(),
+    items:[{op:'notice',action:'acknowledge',noticeId,revision:current.revision,campusId:a.campusId,
+      requestId:randomUUID(),recorded:Date.now()}]};
+  const {campusId,...offline}=batch;
+  await request('sync-telemetry/workflows',parent,offline);
+  await request('sync-telemetry/workflows',parent,offline);
+  assert.deepEqual((await request('notices',owner)).rows[0].engagement,{reads:1,acknowledged:1});
   assert.equal((await request('notices',other)).total,0);
   await request(detail,other,undefined,404);
   await request(detail+'?institutionId='+a.institutionId,other,undefined,403);
   await request('notices/archive',other,{institutionId:a.institutionId,noticeId},403);
   assert.equal((await request(detail,parent)).row.status,'PUBLISHED');
+  await request('notices/upsert',owner,{...edited,visibleUntil:'2020-01-01T00:00:00Z'});
+  await request('notices/receipt',parent,{...ack,revision:current.revision},404);
+  assert.equal((await request('notices',parent)).total,0);
   await request('notices/archive',owner,{institutionId:a.institutionId,noticeId});
   assert.equal((await request('notices',parent)).total,0);
   await request('auth/logout',parent,{});
   await request('notices',parent,undefined,401);
   const ceo=await login(await school('E2E_PLATFORM'),'COMPANY_CEO','9000000014');
+  const executive=await resolveTenantAccessFromToken({token:ceo});
+  assert.ok(executive.ok);
+  const actor=executive.access;
+  const campus=actor.campusId!;
+  const companyScope={profileId:actor.profileId,institutionId:actor.tenantId,campusId:campus,role:actor.roleCode};
+  await request(download,ceo,{...companyScope,workspace:[],attendance:[]},403);
+  const overview=await request(download,ceo,{...companyScope,workspace:[]});
+  assert.deepEqual(Object.keys(overview.feeds),['workspace']);
+  assert.deepEqual(await publishedEvents(db,actor.tenantId,campus,'2026-12-24'),[]);
+  for(const roleCode of ['SECURITY','TECHNICIAN','STORE_MANAGER'])
+    assert.equal(await dutyCount(db,{...actor,roleCode},campus),0);
+  for(const roleCode of ['DRIVER','ATTENDANT','HOSTEL_WARDEN'])
+    assert.deepEqual(await assignmentsForDuty(db,{...actor,roleCode},campus),[]);
   const pilot=await school('PILOT_A'),second=await school('PILOT_B');
   await db.query("UPDATE institutions SET launch_state='ONBOARDING' WHERE id IN ($1,$2)",[pilot.institutionId,second.institutionId]);
   const path='onboarding/schools/'+pilot.institutionId+'/readiness';
