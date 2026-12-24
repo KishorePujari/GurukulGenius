@@ -19,21 +19,30 @@ const path=require('node:path');
       window.jobs=[];
       window.GGBackground=async job=>{if(job.op==='queue')jobs.push(job);return 'pending';};
       window.downloads=0;
-      window.fetch=async()=>{
+      window.fetch=async(url,init)=>{
+        window.request=JSON.parse(init.body);
         downloads++;
         return Response.json({ok:true,profileId:'teacher',institutionId:'school',
           day:new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Kolkata'}).format(new Date()),
-          classes:['A','B'].map(id=>({id,campusId:'campus',label:id,periods:[],daily:true,taken:[],
+          order:downloads===1?['A','B','C']:['A','B'],
+          changed:(downloads===1?['A','B','C']:[]).map(id=>({id,revision:'a'.repeat(64),campusId:'campus',label:id,periods:[],daily:true,taken:[],
             students:[{id:id+'1',name:'Student One',roll:'1'},{id:id+'2',name:'Student Two',roll:'2',leave:true}]}))});
       };
     });
     for(const name of ['session-sync','offline-work','offline-register'])
       await page.addScriptTag({path:path.resolve(__dirname,'../../web/'+name+'.js')});
     assert.equal(await page.evaluate(async()=>{
-      await GGRegister.refresh();
+      await Promise.all([GGRegister.refresh(),GGRegister.refresh()]);
       await GGRegister.refresh();
       return downloads;
     }),1);
+    const result=await page.evaluate(async()=>{
+      const pack=await GGRegister.refresh(true);
+      return {request,ids:pack.classes.map(x=>x.id)};
+    });
+    assert.deepEqual(result.ids,['A','B']);
+    assert.deepEqual(result.request.versions,['A','B','C'].map(id=>({id,revision:'a'.repeat(64)})));
+    assert(!JSON.stringify(result.request).includes('Student One'));
     await page.context().setOffline(true);
     assert(await page.evaluate(()=>GGRegister.openOffline(auth,()=>{})));
     for(const i of [0,1]){

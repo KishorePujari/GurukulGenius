@@ -288,6 +288,24 @@ or clear app data while testing pending drafts. Put the Firebase Android client 
 in `android/app/google-services.json` for package `com.evervictus.gurukulgenius`.
 See [Android notes](android/README.md) and [Gradle settings](android/app/build.gradle.kts).
 
+**Phase 93:** Deploy the API first, then the shared assets and mobile builds.
+On the mobile dashboard, active teachers automatically receive today's assigned
+attendance lists and seven days of personal lessons and subjects. Parents and
+students get the selected student's timetable and homework. Published notices
+remain role-filtered. All downloads require the corresponding permissions.
+An ambiguous campus or missing ward is not guessed. No new database migration.
+
+Foreground refresh checks run on launch, reconnect, unlock, resume and at
+15-minute intervals on supported pages. Fresh rosters and schedules are reused
+for 30 minutes. Data Saver and 2G defer automatic transfers. Use **Sync Center >
+Refresh offline data** to refresh manually. The device sends IDs and revisions,
+not student names, and receives changed sections, days and the subject list
+when changed. Offline copies expire within eight hours; daily rosters and the
+rolling timetable also expire at midnight India time. Access removals take
+effect on successful revalidation or expiry, not instantly while disconnected.
+Run `node scripts/check-offline-data.cjs` and `node scripts/check-offline-register.cjs`
+from `api` with Chrome installed. These use simulated mobile sessions.
+
 **Phase 92:** Deploy the shared web assets before updating Android and iOS.
 Both apps use local SQLCipher databases for supported offline records, not
 replicas of the school database. Use a device screen lock and sign in online

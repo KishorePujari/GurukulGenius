@@ -2536,7 +2536,6 @@
     if (!state.isDemo && state.permissionsLoaded && window.GG_CONFIG?.nativeApp &&
         location.pathname.endsWith('/dashboard.html')) {
       void resumeWebWork(true).catch(()=>setMessage('Check pending drafts in Sync Center.',true));
-      void window.GGRegister?.refresh().catch(()=>{});
       void window.GGFlows?.retry();
     } else if (!state.isDemo && !window.GG_CONFIG?.nativeApp && state.permissionsLoaded) {
       void resumeWebWork().catch(()=>setMessage('Unable to check pending work. Keep this tab open and retry.',true));

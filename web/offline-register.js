@@ -8,24 +8,56 @@
     return p?.roleCode==='TEACHER' && pack?.profileId===p.profileId &&
       pack.institutionId===p.tenantId && pack.day===today();
   }
-  async function refresh(force=false){
+  let running;
+  function refresh(force=false){
+    const scope=JSON.stringify([sync.identity(),localStorage.getItem('gg_read_epoch')]);
+    if(running?.scope===scope)return running.task;
+    const task=download(force).finally(()=>{if(running?.task===task)running=null;});
+    running={scope,task};
+    return task;
+  }
+  async function download(force){
     const epoch=localStorage.getItem('gg_read_epoch');
     const owner=sync.identity(),p=shell.getActiveProfile();
     if(!owner || p?.roleCode!=='TEACHER')return;
     if(!shell.canSync('attendance_take'))return sync.write(key,{},0);
-    const cached=await sync.read(key);
+    const store=await sync.vault(key);
+    if(!store || owner!==sync.identity())return;
+    const cached=await store.read();
     if(owner!==sync.identity())return;
-    if(!force && matches(cached,p) && Date.now()-cached.syncedAt<3600000)return cached;
+    if(!navigator.onLine || (!force && matches(cached,p) && Date.now()-cached.syncedAt<1800000))return cached;
     if(!force && (navigator.connection?.saveData || /2g/.test(navigator.connection?.effectiveType||'')))return cached;
+    const prior=matches(cached,p)?cached.classes:[];
+    const versions=prior.filter(c=>c.revision).slice(0,100).map(({id,revision})=>({id,revision}));
+    const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15000);
     const response=await fetch(shell.api('/attendance/offline-roster'),{
-      cache:'no-store',headers:{Authorization:'Bearer '+shell.getSessionToken()}});
-    if(owner!==sync.identity())return;
-    if([401,403].includes(response.status))return sync.write(key,{},0);
+      method:'POST',redirect:'error',cache:'no-store',signal:controller.signal,
+      headers:{Authorization:'Bearer '+shell.getSessionToken(),'Content-Type':'application/json'},
+      body:JSON.stringify({institutionId:p.tenantId,profileId:p.profileId,campusId:p.campusId||null,versions})
+    }).finally(()=>clearTimeout(timer));
+    if(owner!==sync.identity() || epoch!==localStorage.getItem('gg_read_epoch'))return;
+    if([401,403].includes(response.status))return store.remove();
     if(!response.ok)throw Error('Class lists unavailable');
     const pack=await response.json();
     if(owner!==sync.identity() || epoch!==localStorage.getItem('gg_read_epoch') || !pack.ok || !matches(pack,p))return;
-    const expires=Math.min(Date.now()+work.lifetime,Date.parse(pack.day+'T00:00:00+05:30')+86400000);
-    await sync.write(key,{...pack,expires},expires-Date.now());
+    if(!shell.canSync('attendance_take'))return store.remove();
+    if(!Array.isArray(pack.classes)){
+      const {order,changed}=pack;
+      if(!Array.isArray(order)||!Array.isArray(changed)||new Set(order).size!==order.length)throw Error('Invalid roster');
+      const byId=new Map(prior.map(c=>[c.id,c]));
+      for(const row of changed){
+        if(!/^[a-f0-9]{64}$/.test(row.revision))throw Error('Invalid roster revision');
+        byId.set(row.id,row);
+      }
+      pack.classes=order.map(id=>byId.get(id));
+      delete pack.order;
+      delete pack.changed;
+    }
+    if(pack.classes.some(c=>!c?.campusId || (p.campusId && c.campusId!==p.campusId) || !Array.isArray(c.students)))
+      throw Error('Invalid class list');
+    const syncedAt=Date.now();
+    const expires=Math.min(syncedAt+work.lifetime,Date.parse(pack.day+'T00:00:00+05:30')+86400000);
+    await store.save({...pack,syncedAt,expires},expires-syncedAt);
     return pack;
   }
 
@@ -35,7 +67,8 @@
     const update=async force=>{
       try{
         const pack=await refresh(force);
-        title.textContent=pack?.classes.length?'Offline classes ready: '+pack.classes.length:'No offline classes available';
+        title.textContent=pack?.needsCampus?'Select a campus profile to save class lists.':
+          pack?.classes.length?'Offline classes ready: '+pack.classes.length:'No offline classes available';
       }catch{title.textContent='Unable to refresh offline classes';}
     };
     title.textContent='Preparing offline classes';

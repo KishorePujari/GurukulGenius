@@ -3,13 +3,15 @@
   const sync=window.GGSync, shell=window.GGShell;
   if(!sync?.mobile || !window.GGSession)return;
   const feeds={homework:{page:'homework_parent',name:'Homework',limit:20,minutes:15},
+    timetable:{page:'timetable',name:'Timetable and subjects',limit:8,minutes:30},
     notices:{page:'notice_board',name:'Notice Board',limit:15,minutes:45}};
   const lifetime=8*3600000;
   const key=name=>'feed:'+name;
   const family=p=>['PARENT','STUDENT'].includes(p.roleCode);
   const wardId=p=>family(p)?localStorage.getItem('gg_active_ward_'+p.tenantId+'_'+p.profileId)||'':'';
   const eligible=(p,name)=>!p.roleCode.startsWith('COMPANY_') && shell.canSync(feeds[name].page) &&
-    (name!=='homework' || (family(p) && wardId(p) && shell.getActiveWard()?.studentId===wardId(p)));
+    (name==='notices' || (name==='timetable' && p.roleCode==='TEACHER') ||
+      (family(p) && wardId(p) && shell.getActiveWard()?.studentId===wardId(p)));
   const valid=row=>!row.until || Date.parse(row.until)>Date.now();
   function merge(name,previous,change){
     const limit=feeds[name].limit;
@@ -31,36 +33,40 @@
   async function download(owner,force){
     const p=shell.getActiveProfile();
     if(!p || !owner || reader)return;
+    const epoch=localStorage.getItem('gg_read_epoch');
+    const current=()=>owner===sync.identity() && epoch===localStorage.getItem('gg_read_epoch');
     const input={institutionId:p.tenantId,profileId:p.profileId,role:p.roleCode,campusId:p.campusId||null};
     const requested=[];
     await sync.prune();
     for(const [name,policy] of Object.entries(feeds)){
-      if(owner!==sync.identity())return;
+      if(!current())return;
       const store=await sync.vault(key(name));
       if(!store || owner!==sync.identity())return;
       const previous=await store.read();
-      if(owner!==sync.identity())return;
+      if(!current())return;
       if(!eligible(p,name)){
         if(previous)await store.remove();
+        if(name==='timetable' && current() && !shell.canSync('timetable'))
+          await (await sync.vault('feed:work:timetable'))?.remove();
         continue;
       }
       const age=Date.now()-previous?.syncedAt;
       const slow=navigator.connection?.saveData || /2g/.test(navigator.connection?.effectiveType||'');
       if(!navigator.onLine || (!force && (slow || (age>=0 && age<policy.minutes*60000))))continue;
-      if(name==='homework')input.ward=wardId(p);
+      if(family(p) && name!=='notices')input.ward=wardId(p);
       input[name]=(previous?.rows||[]).map(({id,revision})=>({id,revision}));
       requested.push({name,store,previous});
     }
-    if(!requested.length || owner!==sync.identity())return;
+    if(!requested.length || !current())return;
     const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15000);
     try{
       const res=await fetch(shell.api('/sync-telemetry/download'),{method:'POST',cache:'no-store',redirect:'error',
         headers:{Authorization:'Bearer '+shell.getSessionToken(),'Content-Type':'application/json'},
         signal:controller.signal,body:JSON.stringify(input)});
-      if(owner!==sync.identity())return;
+      if(!current())return;
       if([401,403].includes(res.status)){
-        await Promise.all(Object.keys(feeds).map(async name=>{
-          if(owner===sync.identity())await (await sync.vault(key(name)))?.remove();
+        await Promise.all([...Object.keys(feeds),'work:timetable'].map(async name=>{
+          if(current())await (await sync.vault(key(name)))?.remove();
         }));
         throw Error('Access unavailable');
       }
@@ -68,11 +74,21 @@
       const out=await res.json();
       if(out.ok!==true || !out.feeds)throw Error('Invalid download');
       for(const {name,store,previous} of requested){
-        if(owner!==sync.identity())return;
+        if(!current())return;
+        if(name==='timetable' && out.feeds[name] && Array.isArray(out.feeds[name].order)){
+          const manual=await sync.vault('feed:work:timetable');
+          const saved=await manual?.read();
+          const dates=out.feeds[name].order;
+          if(saved && (!dates.length || saved.rows.some(r=>dates.includes(r.label))))await manual.remove();
+        }
         if(!out.feeds[name] || !eligible(p,name)){await store.remove();continue;}
         const rows=merge(name,previous,out.feeds[name]);
         const syncedAt=Date.now();
-        await store.save({rows,syncedAt,expires:syncedAt+lifetime},lifetime);
+        const day=name==='timetable' && rows.find(r=>r.id!=='subjects')?.id;
+        const expires=day
+          ? Math.min(syncedAt+lifetime,Date.parse(day+'T00:00:00+05:30')+86400000)
+          : syncedAt+lifetime;
+        await store.save({rows,syncedAt,expires},expires-syncedAt);
       }
       await sync.prune();
     }finally{clearTimeout(timer);}
@@ -86,12 +102,18 @@
     return task;
   }
   function start(){
-    const auto=()=>{if(!document.hidden)void refresh().catch(()=>{});};
+    const auto=()=>{
+      if(document.hidden || reader)return;
+      void refresh().catch(()=>{});
+      void window.GGRegister?.refresh().catch(()=>{});
+    };
     if(!started){
       started=true;
       window.addEventListener('online',auto);
       window.addEventListener('gg:ward-changed',auto);
+      window.addEventListener('gg:unlocked',auto);
       document.addEventListener('visibilitychange',auto);
+      setInterval(auto,15*60000);
     }
     auto();
   }
@@ -132,6 +154,13 @@
         if(row.until)expiry=Math.min(expiry,Date.parse(row.until));
         const card=node('details','');
         card.className='dash-card';
+        if(name==='timetable'){
+          const text=node('p',row.body);
+          text.style.whiteSpace='pre-line';
+          card.append(node('summary',row.title),text);
+          content.append(card);
+          continue;
+        }
         card.append(node('summary',row.title),node('p',(name==='homework'?'Due ':'Posted ')+new Date(row.date).toLocaleString()),
           node('p',row.body));
         content.append(card);

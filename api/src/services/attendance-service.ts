@@ -6,6 +6,7 @@ import { linkedStudentIdsForProfile } from '../repositories/timetable.js';
 import { load as loadSchedule } from '../repositories/timetable.js';
 import { dailyWork } from './daily-work.js';
 import { assignedSections, rosterRows } from '../repositories/offline-rosters.js';
+import { delta } from './offline-data.js';
 import { effective, working, patternDay, type Schedule } from './schedule-rules.js';
 import { resolveFeatureFlag } from './tenant-access-service.js';
 import { featureEnabled } from './feature-policy.js';
@@ -1095,15 +1096,26 @@ async function resolveApprovedLeaveDaysByStudent(input: {
   return new Set((out.rows as Array<{ student_id?: string }>).map((x) => cleanText(x.student_id)).filter(Boolean));
 }
 
-export async function offlineRoster(token:string) {
+export async function offlineRoster(token:string,input?:{institutionId:string;profileId:string;campusId:string|null;
+  versions:{id:string;revision:string}[]}) {
   const resolved=await resolveTenantAccessFromToken({token,attendanceScope:['ATTENDANCE_TAKE']});
   if(!resolved.ok)return resolved;
   const a=resolved.access;
   if(a.roleCode!=='TEACHER'||!canManage(a))return {ok:false,error:'Not allowed to download class lists.'};
   const day=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Kolkata'}).format(new Date());
-  const sections=await assignedSections(db,a,day);
+  const campus=a.campusId || (a.allowedCampusIds.length===1?a.allowedCampusIds[0]:null);
+  if(input && (a.isCompanyRole || input.institutionId!==a.tenantId || input.profileId!==a.profileId ||
+      input.campusId!==(a.campusId||null)))return {ok:false,error:'Profile changed.'};
+  if(input && !campus)return {ok:true,profileId:a.profileId,institutionId:a.tenantId,day,
+    needsCampus:a.allowedCampusIds.length>1,...delta([],input.versions)};
+  if(campus && !a.campusId){
+    const check=await resolveTenantAccessFromToken({token,targetCampusId:campus,attendanceScope:['ATTENDANCE_TAKE']});
+    if(!check.ok || check.access.profileId!==a.profileId || check.access.tenantId!==a.tenantId ||
+      check.access.roleCode!=='TEACHER'||!canManage(check.access))return {ok:false,error:'Class lists unavailable.'};
+  }
+  const sections=(await assignedSections(db,a,day)).filter(x=>!campus || x.campusId===campus);
   const {students,taken}=await rosterRows(db,a,sections.map(s=>s.id),day);
-  const lessons=await dailyWork(db,a,a.tenantId);
+  const lessons=await dailyWork(db,a,a.tenantId,campus);
   const classes=[];
   for(const section of sections){
     const members=students.filter(x=>x.section===section.id);
@@ -1119,7 +1131,8 @@ export async function offlineRoster(token:string) {
   await writeAudit({institutionId:a.tenantId,actorAccountId:a.accountId,actorProfileId:a.profileId,
     actionCode:'ATTENDANCE_OFFLINE_DOWNLOAD',entityType:'AUTH_PROFILE',entityId:a.profileId,
     payload:{classes:classes.length,students:students.length}});
-  return {ok:true,profileId:a.profileId,institutionId:a.tenantId,day,classes};
+  return {ok:true,profileId:a.profileId,institutionId:a.tenantId,day,
+    ...(input?delta(classes,input.versions):{classes})};
 }
 
 export async function upsertAttendanceSession(input: {

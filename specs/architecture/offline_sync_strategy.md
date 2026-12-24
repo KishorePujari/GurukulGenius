@@ -829,3 +829,16 @@ This helps improve product reliability.
 - queued actions must be scoped by tenant and user
 - conflict handling must be visible and safe
 - MVP should keep offline scope narrow and high-value
+
+## Phase 93: automatic provisioning
+
+On mobile start, resume and reconnect, refresh permitted feeds and today's
+assigned class registers. The server derives scope, current year, active
+assignments and linked ward. No company-wide replication. A single active or
+unambiguous campus is required for automatic academic copies. Never guess a ward.
+POST /sync-telemetry/download accepts timetable revisions by date and a subjects
+revision. POST /attendance/offline-roster accepts section revisions. Complete
+ordered manifests replace membership, including removals. Apply changes only to
+the original native session, profile, campus, ward and read generation. A denial
+clears read copies, not queued edits. Existing encrypted records, expiry limits,
+offline reader and Sync Center are reused; no schema migration.

@@ -83,7 +83,7 @@ export async function load(c:Client,s:Scope,lock=false,optional=false) {
   return row;
 }
 
-export async function references(c:Client,s:Scope) {
+export async function references(c:Client,s:Scope,asOf?:string) {
   const sections=(await c.query(`SELECT cs.id,k.course_name||' / '||cs.section_name AS name,k.id AS course
     FROM campus_course_offerings o JOIN campus_course_sections cs ON cs.campus_course_offering_id=o.id AND cs.campus_id=o.campus_id AND cs.is_active
     JOIN institution_courses k ON k.id=o.course_id AND k.institution_id=o.institution_id AND k.is_active
@@ -98,11 +98,13 @@ export async function references(c:Client,s:Scope) {
     WHERE sub.institution_id=$1 AND sub.is_active ORDER BY name`,[s.institutionId])).rows;
   const assignments=(await c.query(`SELECT a.campus_course_section_id AS section,a.staff_id AS teacher,a.institution_subject_id AS subject
     FROM class_section_staff_assignments a WHERE a.institution_id=$1 AND a.campus_course_section_id=ANY($2::uuid[])
+    AND ($3::date IS NULL OR $3 BETWEEN coalesce(a.valid_from,$3) AND coalesce(a.valid_to,$3))
     AND a.is_active AND a.institution_subject_id IS NOT NULL
     UNION SELECT a.campus_course_section_id,a.staff_id,a.institution_subject_id
     FROM staff_teaching_assignments a JOIN staff st ON st.id=a.staff_id AND st.institution_id=$1
+    AND ($3::date IS NULL OR $3 BETWEEN coalesce(a.valid_from,$3) AND coalesce(a.valid_to,$3))
     WHERE a.campus_course_section_id=ANY($2::uuid[]) AND a.is_active AND a.institution_subject_id IS NOT NULL`,
-    [s.institutionId,sections.map((r:{id:string})=>r.id)])).rows;
+    [s.institutionId,sections.map((r:{id:string})=>r.id),asOf??null])).rows;
   return {sections,teachers,subjects,assignments} as {
     sections:{id:string;name:string;course:string}[];teachers:{id:string;name:string}[];
     subjects:{id:string;name:string;course:string|null}[];assignments:{section:string;teacher:string;subject:string}[]};

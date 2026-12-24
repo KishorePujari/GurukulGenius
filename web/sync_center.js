@@ -161,10 +161,11 @@
     const pending=!!(data?.item || data?.value?.action);
     const review=!!(data?.error || data?.conflict || other);
     // Older builds stamped empty draft reads as successful syncs.
-    const last=module.snapshot==='teacher-roster'&&!data?.classes?.length?null:
+    const last=(module.snapshot==='teacher-roster'&&!data?.classes?.length) ||
+      (module.snapshot==='feed:timetable'&&!data?.rows?.length)?null:
       module.snapshot?data?.syncedAt:module.kind && !data?.value?null:data?.lastSync;
     const expires=data?.expires??data?.syncedAt+(module.snapshot?sync.ttl:work.lifetime);
-    const status=other?'Switch school':data?.conflict?'Conflict':review?'Review needed':
+    const status=data?.needsCampus?'Select a campus profile':other?'Switch school':data?.conflict?'Conflict':review?'Review needed':
       data?.failed?'Failed':pending?'Pending':module.snapshot?(last?'Available offline':'No recent copy'):
       last?'Synced':module.kind && data?.value?.fields?'Draft available':'Nothing queued';
     return {...module,scope,pending,review,last,expires,queued:data?.syncedAt,status,other,remove:data?.value?.action==='clear'};

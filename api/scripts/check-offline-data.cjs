@@ -25,12 +25,14 @@ const path=require('node:path');
         window.fetch=async(url,options)=>{
           requests.push(JSON.parse(options.body));
           return Response.json({ok:true,feeds:{homework:{order:['one'],changed:requests.length===1?[row]:[]},
+            timetable:{order:['subjects'],changed:requests.length===1?[{...row,id:'subjects',body:'Science'}]:[]},
             notices:{order:requests.length===1?['one']:[],changed:requests.length===1?[row]:[]}}});
         };
       },platform);
       for(const name of ['session-sync','offline-work','offline-register','offline-data'])
         await page.addScriptTag({path:path.resolve(__dirname,'../../web/'+name+'.js')});
       const result=await page.evaluate(async()=>{
+        GGData.start();
         await GGData.refresh();
         await GGData.refresh();
         await GGData.refresh(true);
@@ -50,9 +52,12 @@ const path=require('node:path');
         await GGSync.write('feed:test',{value:'x'.repeat(2200000)});
         await GGSync.prune();
         return {encrypted,other,requests,body:copy.rows[0].body,removed:notices.rows.length,
+          subjects:(await GGSync.read('feed:timetable')).rows[0].body,
           pending:(await GGSync.read('attendance-pending')).id,evicted:await GGSync.read('feed:test')};
       });
       assert.equal(result.requests.length,2);
+      assert.equal(result.subjects,'Science');
+      assert.deepEqual(result.requests[1].timetable,[{id:'subjects',revision:'a'.repeat(64)}]);
       assert.equal(result.requests[1].ward,'child');
       assert.deepEqual(result.requests[1].homework,[{id:'one',revision:'a'.repeat(64)}]);
       assert.equal(result.body,'private worksheet');
@@ -62,6 +67,7 @@ const path=require('node:path');
         await GGData.refresh();
       });
       assert.equal(await page.evaluate(()=>GGSync.read('feed:homework')),null);
+      assert.equal(await page.evaluate(()=>GGSync.read('feed:timetable')),null);
       await page.evaluate(async()=>{
         window.allowed=true;
         window.fetch=async()=>{

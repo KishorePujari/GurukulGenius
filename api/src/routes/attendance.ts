@@ -193,17 +193,24 @@ attendanceRouter.post('/policies/upsert', async (req, res) => {
   return res.json(out);
 });
 
-attendanceRouter.get('/offline-roster',async(req,res)=>{
+const rosterRequest=z.object({
+  institutionId:z.string().uuid(),profileId:z.string().uuid(),campusId:z.string().uuid().nullable(),
+  versions:z.array(z.object({id:z.string().uuid(),revision:z.string().regex(/^[a-f0-9]{64}$/)}).strict()).max(100)
+}).strict();
+attendanceRouter.route('/offline-roster').get(roster).post(roster);
+async function roster(req:import('express').Request,res:import('express').Response){
   res.set('Cache-Control','private, no-store');
   const token=resolveToken(req);
   if(!token)return res.status(401).json({ok:false,error:'Token required'});
   try{
-    const result=await offlineRoster(token);
+    const input=req.method==='POST'?rosterRequest.safeParse(req.body):null;
+    if(input && !input.success)return res.status(400).json({ok:false,error:'Invalid class list request.'});
+    const result=await offlineRoster(token,input?.data);
     return res.status(result.ok?200:403).json(result);
   }catch{
     return res.status(503).json({ok:false,error:'Class lists are temporarily unavailable.'});
   }
-});
+}
 
 const sessionUpsertSchema = z.object({
   expectedVersion:z.string().regex(/^[0-9]{1,20}$/).optional(),
