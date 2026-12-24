@@ -1,5 +1,9 @@
 # Transport Module Workflows
 
+Prepare Passengers on an active trip. Offline boarding, absence and alighting
+are provisional until accepted for the same trip. Alerts are delayed and
+labelled. Never use a cached roster as proof of live location or pickup rights.
+
 ## 1. Vehicle Setup Workflow
 1. Authorized user creates vehicle.
 2. Vehicle details and campus are recorded.

@@ -1,5 +1,42 @@
 # Offline Sync Strategy
 
+## Phase 89: offline operations
+
+The native app stores projections of the last authorized online view in the
+encrypted feed budget. No additional directory fetch, location history, fees,
+grade publication or outing approvals. Company profiles and demo sessions
+are excluded. Family profiles can read their selected timetable but cannot
+queue staff actions. Read copies expire after eight hours or eviction, and
+are invalidated when the shell detects permission changes. Disconnected
+devices cannot observe immediate revocations.
+
+POST /v1/sync-telemetry/workflows accepts the existing mobile session token,
+institutionId, profileId, role, batch requestId and up to 100 items with
+individual requestId, campusId, recorded (device time in milliseconds) and
+an allowlisted op. See api/src/services/offline-workflows.ts for strict schemas.
+The gateway routes the request. Each item uses the existing domain service,
+current authorization, feature flags, validation, audit and transaction.
+Migration 185 claims an institution/campus/profile/request UUID and payload
+digest atomically. Retries with identical content cannot repeat the mutation.
+Receipts contain no raw form fields and are retained until operator cleanup.
+
+200 confirms the batch. 409 with accepted/review IDs means partial success;
+the foreground reconciler removes confirmed items and pauses rejected items.
+Check the original module before retrying explicitly or discarding conflicts.
+Unauthorized changes are never automatically forced through. Lost responses
+and temporary outages may cause retries. The native slot is separate from
+attendance, homework and communication. Offline timestamps are not proof of
+physical presence. Server timestamps govern loan terms and stock accounting.
+Use dispatch procedures for transport emergencies; delayed alerts are labelled.
+
+Run npm run test:ui and npm test from api. On a migrated development database,
+GG_TEST_RECEIPTS=1 node --import tsx --test tests/offline-workflows.test.ts
+checks receipt contention and rollback with a synthetic row. Pilot gates:
+exercise all workflows on physical Android and iOS devices, switch accounts,
+revoke permissions, interrupt uploads, verify late notifications and confirm
+domain effects and stock balances. Check conditional writes against competing
+devices and use an isolated test school, never real passenger movements.
+
 ## Phase 88: mobile data engine
 
 Installed, non-demo sessions only. Dashboard and Sync Center prefetch when

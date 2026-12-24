@@ -15,7 +15,7 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
 final class OfflineJobs: NSObject, WKScriptMessageHandlerWithReply {
     static let shared = OfflineJobs()
     private let identifier = "com.evervictus.gurukulgenius.offline"
-    private let kinds = ["attendance", "homework", "message"]
+    private let kinds = ["attendance", "homework", "message", "workflows"]
     private var gateway: URL?
     private var registered = false
     private var active: [String: URLSessionDataTask] = [:]
@@ -104,7 +104,7 @@ final class OfflineJobs: NSObject, WKScriptMessageHandlerWithReply {
         active.values.forEach { $0.cancel() }
         if processing { complete(false) }
         for kind in kinds {
-            guard kind != "attendance", var job = try read(kind),
+            guard kind != "attendance", kind != "workflows", var job = try read(kind),
                   var body = job["body"] as? Record, body["action"] as? String == "save" else {
                 try save(kind,nil)
                 continue
@@ -183,12 +183,15 @@ final class OfflineJobs: NSObject, WKScriptMessageHandlerWithReply {
         }
         if kind == "attendance" {
             guard body["requestId"] as? String == id, body["expectedVersion"] is String else { throw Failure.invalid }
+        } else if kind == "workflows" {
+            guard body["requestId"] as? String == id, let items = body["items"] as? [Record],
+                  (1...100).contains(items.count) else { throw Failure.invalid }
         } else {
             guard body["kind"] as? String == kind, ["save","clear"].contains(body["action"] as? String ?? "") else {
                 throw Failure.invalid
             }
         }
-        let draft = kind != "attendance" && body["action"] as? String == "save"
+        let draft = ["homework","message"].contains(kind) && body["action"] as? String == "save"
         guard expires <= now + (draft ? 604_800_000 : 28_800_000) else { throw Failure.invalid }
         if matches, let status = previous?["status"] as? String, status != "auth" { return status }
         var item = input
@@ -257,7 +260,8 @@ final class OfflineJobs: NSObject, WKScriptMessageHandlerWithReply {
                     try save(kind, nil)
                     continue
                 }
-                let path = kind == "attendance" ? "attendance/sessions/upsert" : "sync-telemetry/draft"
+                let path = kind == "attendance" ? "attendance/sessions/upsert" :
+                    (kind == "workflows" ? "sync-telemetry/workflows" : "sync-telemetry/draft")
                 var request = URLRequest(url: root.appendingPathComponent("v1/" + path))
                 request.httpMethod = "POST"
                 request.timeoutInterval = 25

@@ -1,5 +1,9 @@
 # Library Module Workflows
 
+Prepare a copy and borrower search or an issued/overdue page. Issue, renewal
+and return requests are provisional; effective dates and fines are calculated
+at server processing. Settlements and waivers require connectivity.
+
 ## 1. Catalog Creation Workflow
 1. Librarian/admin opens catalog screen.
 2. Creates catalog item with bibliographic metadata.

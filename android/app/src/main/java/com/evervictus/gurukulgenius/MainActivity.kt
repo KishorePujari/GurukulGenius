@@ -170,7 +170,7 @@ class MainActivity : AppCompatActivity() {
           return
         }
         runCatching {
-          val scripts = listOf("config","session-sync","offline-work","offline-register","offline-data","offline-reader")
+          val scripts = listOf("config","session-sync","offline-work","offline-register","offline-workflows","offline-data","offline-reader")
             .joinToString("") { name ->
               val text = assets.open("web/$name.js").bufferedReader().use { it.readText() }
               "<script>$text</script>"
@@ -319,7 +319,7 @@ class MainActivity : AppCompatActivity() {
         input.put("draftSession",draftSession)
         result.put("draftSession",draftSession)
         if (old != null) {
-          for (kind in listOf("attendance","homework","message")) {
+          for (kind in listOf("attendance","homework","message","workflows")) {
             val job = vault.getString("offline:$kind",null)?.let { JSONObject(it) } ?: continue
             val body = job.optJSONObject("body") ?: continue
             if (body.optString("token") != old) continue
@@ -377,7 +377,7 @@ class MainActivity : AppCompatActivity() {
     val now = System.currentTimeMillis()
     val lines = mutableListOf("Reconnect to verify access. No changes can be made here.")
     if (secure && vault.contains(sessionKey)) {
-      val pending = listOf("attendance","homework","message").count { kind ->
+      val pending = listOf("attendance","homework","message","workflows").count { kind ->
         vault.getString("offline:$kind",null)?.let { JSONObject(it).optLong("expires") > now } == true
       }
       lines.add("Waiting for upload: $pending")

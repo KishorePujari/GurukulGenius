@@ -64,6 +64,11 @@
     if(family&&student!==ward())return;
     data=out;
     const a=data.access;
+    if(!family)window.GGFlows?.capture('school_store',school.value,campus.value,'Pending kit handovers',
+      a.distribute?data.rows.slice(0,25).map(r=>({op:'handover',yearId:year.value,id:r.id,version:r.version,
+        label:r.name+' / '+r.kit,items:r.items.filter(i=>i.given<i.quantity).map(i=>({label:i.label,
+          remaining:i.quantity-i.given,skus:i.skus.filter(code=>data.stock.some(s=>s.sku===code&&Number(s.stock)>0))}))}))
+        .filter(r=>r.items.length):[]);
     if(!family){
       fill(kit,[{id:'',name:'All kits'},...data.kits.map(k=>({id:k.id,name:section(k.section)+' / '+k.name}))],kit.value);
       $('kitActions').innerHTML=(a.manage?btn('create','New kit')+btn('allocate','Allocate kit'):'')+

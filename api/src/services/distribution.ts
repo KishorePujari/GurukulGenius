@@ -1,6 +1,7 @@
 import {z} from 'zod';
 import {createHash,randomUUID} from 'node:crypto';
-import {transaction,SetupConflict} from '../repositories/onboarding.js';
+import {workflowTransaction,type Receipt} from '../repositories/offline-workflows.js';
+import {SetupConflict} from '../repositories/onboarding.js';
 import * as repo from '../repositories/distribution.js';
 import * as ops from '../repositories/store-operations.js';
 import * as school from '../repositories/timetable.js';
@@ -55,7 +56,7 @@ export function rights(a:TenantAccessProfile){
     charge:staff&&has('store.manage')&&has('fees.plan.manage')&&!a.disabledFeatures.has('FEES_MANAGEMENT'),
     fees:!vendor&&has('fees.view')&&!a.disabledFeatures.has('FEES_MANAGEMENT')};
 }
-export async function distribution(token:string,raw:string,body:unknown){
+export async function distribution(token:string,raw:string,body:unknown,receipt?:Receipt){
   const action=z.enum(['schools','wards','options','read','create','preview','allocate','handover','return','vendor']).parse(raw);
   const target=action==='schools'?undefined:z.object({institutionId:uuid}).parse(body).institutionId;
   const s=['schools','wards','options'].includes(action)?null:z.object({institutionId:uuid,campusId:uuid,yearId:uuid}).parse(body);
@@ -79,7 +80,7 @@ export async function distribution(token:string,raw:string,body:unknown){
   if(!await enabled('FEES_MANAGEMENT'))access.charge=access.fees=false;
   const write=['create','allocate','handover','return','vendor'].includes(action);
   const notify=write&&action!=='create'&&await enabled('NOTIFICATIONS_CENTER');
-  return transaction(async c=>{
+  return workflowTransaction(receipt,a,async c=>{
     await scope(c,target,write);
     await lock(c,s,write);
     const record=(details:object)=>audit(c,target,a,'distribution_'+action,{campus:s.campusId,year:s.yearId,...details});

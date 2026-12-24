@@ -3,7 +3,7 @@
 Open GurukulGenius.xcodeproj in Xcode. The shared GurukulGenius scheme
 targets iPhone and iPad on iOS 15+. Allow Swift Package Manager to fetch
 FirebaseCore and FirebaseMessaging. The app loads the hosted web UI.
-It does not bundle the full web folder. The build packages six reviewed scripts
+It does not bundle the full web folder. The build packages seven reviewed scripts
 for the offline reader. Release validation compares them byte-for-byte against
 the same checkout. Never substitute remotely downloaded code for this fallback.
 

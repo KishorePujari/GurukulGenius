@@ -209,6 +209,11 @@
     area.className='agenda';
     area.replaceChildren();
     el('ttRange').textContent=pretty(first())+' to '+pretty(shift(first(),6))+' '+shift(first(),6).slice(0,4);
+    if(key==='timetable')window.GGFlows?.capture('timetable',school.value,campus.value,el('ttRange').textContent,
+      data.days.map(d=>({label:d.date,periods:d.slots.filter(s=>s.kind!=='Lesson' ||
+        ((!el('ttSection').value||el('ttSection').value===s.section)&&(!el('ttTeacher').value||el('ttTeacher').value===s.teacherId)))
+        .map(s=>s.start+' - '+s.end+' / '+(s.kind==='Lesson'?s.subject+' / '+s.sectionName+' / '+s.room+
+          (s.unavailable?' / Cover needed':''):s.title))})));
     for (const day of data.days) {
       const card=node('section',undefined,'day'+(day.date===today?' today':''));
       card.append(node('h3',names[weekday(day.date)]+' | '+pretty(day.date)));

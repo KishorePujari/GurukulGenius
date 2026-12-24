@@ -1,5 +1,6 @@
 import {z} from 'zod';
-import {transaction,SetupConflict} from '../repositories/onboarding.js';
+import {workflowTransaction,type Receipt} from '../repositories/offline-workflows.js';
+import {SetupConflict} from '../repositories/onboarding.js';
 import {lock} from '../repositories/enrollment.js';
 import {AccessDenied} from './timetable.js';
 import {resolveTenantAccessFromToken,resolveFeatureFlag,type TenantAccessProfile as Actor} from './tenant-access-service.js';
@@ -175,7 +176,7 @@ export async function execute(c:Client,s:school.Scope,a:Actor,action:z.infer<typ
   await repo.audit(c,ctx,a,action,id);
   return {id};
 }
-export async function planning(token:string,raw:string,body:unknown){
+export async function planning(token:string,raw:string,body:unknown,receipt?:Receipt){
   const action=actions.parse(raw);
   const target=action==='schools'?undefined:z.object({institutionId:uuid}).parse(body).institutionId;
   const campus=!target||action==='options'||action==='wards'?undefined:z.object({campusId:uuid}).parse(body).campusId;
@@ -194,5 +195,5 @@ export async function planning(token:string,raw:string,body:unknown){
   if(!options.campuses.some((c:{id:string})=>c.id===campus)||
     !(await resolveFeatureFlag({...s,featureCode:'ACADEMIC_PLANNING'})).isEnabled)deny();
   const {yearId}=z.object({yearId:uuid}).parse(body);
-  return transaction(c=>execute(c,{...s,yearId},a,action,body));
+  return workflowTransaction(receipt,a,c=>execute(c,{...s,yearId},a,action,body));
 }

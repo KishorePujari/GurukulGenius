@@ -76,6 +76,11 @@
     if(!data.building){status.textContent=x.admin?'Add your first hostel building.':family?'No active hostel allocation.':'No building assigned.';return;}
     const current=data.buildings.find(b=>b.id===data.building);
     $('supervisor').textContent=current.name+' / Warden: '+(current.supervisor||'Not assigned');
+    if(!family)window.GGFlows?.capture('hostel',school.value,campus.value,current.name+' / '+data.today,
+      x.mark&&x.read&&day.value===data.today?data.residents.flatMap(r=>['Morning','Evening']
+        .filter(slot=>!data.marks.some(m=>m.student===r.student&&m.slot===slot))
+        .map(slot=>({op:'roll',building:data.building,stay:r.id,slot,date:data.today,label:r.name+' / '+slot,
+          away:data.outings.some(o=>o.stay===r.id&&o.state==='Out')}))):[]);
     const tabs=[family?'My stay':'Rooms',...(x.read?['Attendance']:[]),...(x.supervise||family?['Outings']:[]),'Meals',...(x.supervise?['Duty log']:[])];
     if(!tabs.includes(tab))tab=tabs[0];
     $('bookTabs').innerHTML=tabs.map(t=>btn('tab:'+t,t).replace('<button','<button aria-pressed="'+(tab===t)+'"')).join('');

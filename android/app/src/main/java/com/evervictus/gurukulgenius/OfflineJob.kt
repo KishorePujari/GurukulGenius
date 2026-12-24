@@ -37,7 +37,7 @@ class OfflineJob : JobService() {
           item.optLong("expires") - now in 1..(retention(item) - 120000L)
       }
     }
-    private val kinds = listOf("attendance","homework","message")
+    private val kinds = listOf("attendance","homework","message","workflows")
     private val root = BuildConfig.API_ROOT.trimEnd('/')
     private fun number(kind: String) = 7080 + kinds.indexOf(kind)
     private fun jobs(kind: String) = listOf(number(kind),number(kind)+10)
@@ -205,7 +205,7 @@ class OfflineJob : JobService() {
           cancelJobs(scheduler,kind)
           SyncWorker.cancel(context,kinds.indexOf(kind))
           val item = prefs.getString(PREFIX+kind,null)?.let { JSONObject(it) }
-          if (pause && kind != "attendance" && item != null && item.optLong("expires") > System.currentTimeMillis()) {
+          if (pause && kind in listOf("homework","message") && item != null && item.optLong("expires") > System.currentTimeMillis()) {
             item.optJSONObject("body")?.remove("token")
             if (!item.has("status")) item.put("status","auth")
             edit.putString(PREFIX+kind,item.toString())
@@ -248,6 +248,7 @@ class OfflineJob : JobService() {
       val body = input.getJSONObject("body")
       require(body.getString("token").isNotBlank() && body.getString("profileId").isNotBlank())
       if (kind == "attendance") require(body.getString("requestId") == id && body.has("expectedVersion"))
+      else if (kind == "workflows") require(body.getString("requestId") == id && body.getJSONArray("items").length() in 1..100)
       else {
         require(body.getString("kind") == kind && body.getString("action") in listOf("save","clear"))
         require(body.getString(if (body.getString("action") == "save") "revision" else "expected") == id)
@@ -304,7 +305,11 @@ class OfflineJob : JobService() {
         finish(context,kind,item,"expired")
         return false
       }
-      val path = if (kind == "attendance") "/attendance/sessions/upsert" else "/sync-telemetry/draft"
+      val path = when (kind) {
+        "attendance" -> "/attendance/sessions/upsert"
+        "workflows" -> "/sync-telemetry/workflows"
+        else -> "/sync-telemetry/draft"
+      }
       trace("$kind upload started")
       val conn = URL(root + "/v1" + path).openConnection() as HttpURLConnection
       run.connection = conn

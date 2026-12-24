@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { env } from '../config.js';
-import { SetupConflict,transaction } from '../repositories/onboarding.js';
+import {workflowTransaction,type Receipt} from '../repositories/offline-workflows.js';
+import {SetupConflict} from '../repositories/onboarding.js';
 import type { Client } from '../repositories/people-import.js';
 import * as repo from '../repositories/exams.js';
 import * as school from '../repositories/timetable.js';
@@ -56,7 +57,7 @@ async function build(c:Client,s:Command,year:{start:string;end:string;published:
   return {...input,id,sectionName:section.name,version:old?.version||0,state:'Draft' as const,papers,students:[],results:{}};
 }
 
-export async function execute(c:Client,a:Actor,s:Command,action:Action) {
+export async function execute(c:Client,a:Actor,s:Command,action:Action,offline=false) {
   authorize(a,s.mode,action);
   const manage=s.mode==='manage',entry=s.mode==='entry',report=s.mode==='report';
   const write=changes.includes(action);
@@ -195,6 +196,7 @@ export async function execute(c:Client,a:Actor,s:Command,action:Action) {
       } else {
         check(p.status==='Draft'&&s.values,'This paper is locked.');
         validateMarks(e,p,s.values,action==='submit');
+        if(offline)check(Object.keys(p.marks).every(id=>Object.hasOwn(s.values!,id)),'Review existing marks online.');
         p.marks=s.values;
         if (action==='submit') p.status='Submitted';
       }
@@ -204,7 +206,7 @@ export async function execute(c:Client,a:Actor,s:Command,action:Action) {
   return {id:e.id,targets:action==='publish'&&s.notify?await repo.recipients(c,s,e):undefined};
 }
 
-export async function exams(token:string,raw:string,body:unknown) {
+export async function exams(token:string,raw:string,body:unknown,receipt?:Receipt) {
   const action=actions.parse(raw);
   const b=base.parse(body);
   const target=action==='schools'?undefined:institution.parse(body).institutionId;
@@ -226,7 +228,7 @@ export async function exams(token:string,raw:string,body:unknown) {
       !(await resolveFeatureFlag({featureCode:'EXAMS_MANAGEMENT',institutionId:target,campusId:s.campusId})).isEnabled) deny();
   if (changes.includes(action)&&(await school.schools(a)).some((x:{id:string;code:string})=>x.id===target&&x.code===env.DEMO_INSTITUTION_CODE))
     throw new AccessDenied('Demo exams are read-only.');
-  const {targets,...out}=await transaction(c=>execute(c,a,s,action));
+  const {targets,...out}=await workflowTransaction(receipt,a,c=>execute(c,a,s,action,!!receipt));
   if (!targets) return out;
   let notification='No notification queued. Check linked profiles and communication permissions.';
   if (targets.length&&a.tenantId===target) {

@@ -128,6 +128,9 @@
     tab.innerHTML=values(['Catalog','Digital',...(data.access.reading?['Reading','Recommended']:[]),
       ...(manage?['Copies','Reports']:[]),...(data.access.loans?['Issued','Waiting','Overdue','Returned','Fines']:[])]);
     tab.value=view;
+    if(manage&&['Issued','Overdue'].includes(view))window.GGFlows?.capture('manage_library',school.value,campus.value,
+      view+' loans',data.items.filter(x=>x.state==='Issued').map(x=>({op:'return',id:x.id,due:x.due,
+        canRenew:!!x.canRenew,label:x.title+' / '+x.barcode+' / Due '+x.due})));
     const p=data.rules;
     $('libRules').textContent=[p.days+' days per loan',p.limit+' books maximum',p.renewals+' renewals',
       money(p.rate)+' per late day after '+p.grace+' grace days'].join(' | ');
@@ -265,6 +268,7 @@
         async()=>{await api('stockClose',{id,confirmed:true});await review(id,1,'Review');});
     }
   }
+  let selectedCopy;
   async function act(op,x) {
     if(op==='scan')return scanCode(scanCopy);
     if(op==='counts')return counts();
@@ -304,6 +308,9 @@
     }
     if (op==='find') {
       people=(await api('borrowers',{q:form.elements.lookup.value,studentsOnly})).items;
+      if(!studentsOnly && selectedCopy?.barcode && selectedCopy?.book)window.GGFlows?.capture('library_issue',school.value,campus.value,
+        selectedCopy.title+' / '+selectedCopy.barcode,people.map(p=>({op:'issue',book:selectedCopy.book,barcode:selectedCopy.barcode,kind:p.kind,
+          borrower:p.id,label:p.name+' / '+p.kind+' / '+p.code})));
       form.elements.person.innerHTML='<option value="">'+(people.length?'Choose borrower':'No matches')+'</option>'+
         opts(people.map((p,i)=>({id:i,name:[p.kind,p.name,p.code].join(' / ')})));
       return;
@@ -326,6 +333,7 @@
       '<p>Record a completed payment or authorised waiver. No money is transferred.</p>',v=>save(op,{...v,id:x.id}));
     if (op==='fulfill') return modal('Issue reserved book',heading+barcode,v=>save('issue',{...v,book:x.book,borrower:x.borrower,kind:x.kind}));
     if (op==='issue'||op==='reserve') {
+      selectedCopy=op==='issue'?x:null;
       modal(op==='issue'?'Issue book':'Reserve book',heading+(manage?borrowerFields:''),v=>{
         const person=people[v.person];
         return save(op,{book:x.book||x.id,barcode:x.barcode,borrower:person?.id,kind:person?.kind});

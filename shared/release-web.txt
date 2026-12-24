@@ -172,6 +172,7 @@ offline-data.js
 offline-reader.js
 offline-register.js
 offline-work.js
+offline-workflows.js
 onboarding.css
 onboarding.html
 onboarding.js

@@ -1,5 +1,6 @@
 import {z} from 'zod';
-import {transaction,SetupConflict} from '../repositories/onboarding.js';
+import {workflowTransaction,type Receipt} from '../repositories/offline-workflows.js';
+import {SetupConflict} from '../repositories/onboarding.js';
 import {AccessDenied} from './timetable.js';
 import {resolveTenantAccessFromToken,resolveFeatureFlag,type TenantAccessProfile as Actor} from './tenant-access-service.js';
 import {lock,type Scope} from '../repositories/enrollment.js';
@@ -168,7 +169,7 @@ export async function execute(c:Client,s:Scope,a:Actor,action:z.infer<typeof act
   await audit({building:b,destination,stay,id,room:p.room,bed:p.bed});
   return {id};
 }
-export async function hostel(token:string,raw:string,body:unknown){
+export async function hostel(token:string,raw:string,body:unknown,receipt?:Receipt){
   const action=actions.parse(raw);
   const target=action==='schools'?undefined:z.object({institutionId:uuid}).parse(body).institutionId;
   const campus=!target||action==='options'||action==='wards'?undefined:z.object({campusId:uuid}).parse(body).campusId;
@@ -185,5 +186,5 @@ export async function hostel(token:string,raw:string,body:unknown){
   const s={institutionId:target,campusId:campus};
   if(!options.campuses.some((c:{id:string})=>c.id===campus)||
     !(await resolveFeatureFlag({...s,featureCode:'HOSTEL'})).isEnabled)deny();
-  return transaction(c=>execute(c,s,a,action,body));
+  return workflowTransaction(receipt,a,c=>execute(c,s,a,action,body));
 }

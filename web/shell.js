@@ -928,7 +928,8 @@
     if (!item) return true;
     if (!state.permissionsLoaded) return false;
     if (item.key==='sync_center') return !!window.GG_CONFIG?.nativeApp && !state.isDemo &&
-      ['attendance_take','manage_homework','notifications_communication','students','academic_calendar','notice_board','homework_parent'].some(canSync);
+      ['attendance_take','manage_homework','notifications_communication','students','academic_calendar','notice_board','homework_parent',
+        'timetable','marks_entry','planning','transport','hostel','manage_library','school_store'].some(canSync);
     const key = item.key === 'readiness' ? 'onboarding' : String(item.key || '').trim();
     if (!key) return true;
     const role = currentRoleCode();
@@ -2491,7 +2492,8 @@
     state.pins=Array.isArray(out.navigation?.pins)?out.navigation.pins:null;
     renderContext(out.activeProfile, out.profiles || []);
     if(window.GGSession){
-      const rules=JSON.stringify(['attendance_take','homework_parent','notice_board'].map(canSync));
+      const rules=JSON.stringify(['attendance_take','homework_parent','notice_board','timetable','marks_entry','planning',
+        'transport','hostel','manage_library','school_store'].map(canSync).concat([...state.activePermissions].sort()));
       if(!state.permissionsLoaded || rules!==localStorage.getItem('gg_read_rules'))revokeOfflineReads();
       localStorage.setItem('gg_read_rules',rules);
     }
@@ -2528,6 +2530,7 @@
         location.pathname.endsWith('/dashboard.html')) {
       void resumeWebWork(true).catch(()=>setMessage('Check pending drafts in Sync Center.',true));
       void window.GGRegister?.refresh().catch(()=>{});
+      void window.GGFlows?.retry();
     } else if (!state.isDemo && !window.GG_CONFIG?.nativeApp && state.permissionsLoaded) {
       void resumeWebWork().catch(()=>setMessage('Unable to check pending work. Keep this tab open and retry.',true));
     }

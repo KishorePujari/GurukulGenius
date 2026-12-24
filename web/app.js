@@ -412,6 +412,8 @@ if (resumeSession && window.GGSync?.mobile) {
 async function offlineStart(){
   const pack=await window.GGSync.read('teacher-roster').catch(()=>null);
   if(pack?.classes?.length || (await window.GGSync.read('feed:homework'))?.rows?.length ||
+      (await Promise.all(['timetable','marks_entry','planning','transport','hostel','manage_library','library_issue','school_store']
+        .map(k=>window.GGSync.read('feed:work:'+k)))).some(x=>x?.rows?.length) ||
       (await window.GGSync.read('feed:notices'))?.rows?.length)return location.replace('./dashboard.html');
   return window.GGSession.offline();
 }

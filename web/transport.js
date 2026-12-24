@@ -117,6 +117,9 @@
     const out=await api(history?'log':'roster',history?{trip:r.id}:{route:r.id});
     if (!history&&r.trip!==out.trip) throw new Error('Trip changed. Close and refresh.');
     const last=x=>x.events?.at(-1)?.mark;
+    if(!history)window.GGFlows?.capture('transport',school.value,campus.value,r.name+' / '+r.direction,
+      r.trip?out.rows.filter(x=>!last(x)||last(x)==='Boarded').map(x=>({op:'ride',route:r.id,trip:r.trip,
+        student:x.id,label:x.name+' / '+x.stop,boarded:last(x)==='Boarded'})):[]);
     const count=out.rows.filter(x=>last(x)==='Boarded').length;
     modal(r.name+' / '+(history?'Trip log':'Passengers'),
       (history||r.trip?'<p>'+count+' aboard / '+out.rows.length+' assigned</p>':'')+
@@ -317,6 +320,8 @@
     const current=await api('list').catch(error=>{rows.replaceChildren();later(30000);throw error;});
     if(pending)return;
     data=current;
+    if(!data.rights.family&&!data.items.some(x=>x.trip))
+      window.GGFlows?.capture('transport',school.value,campus.value,'No current trip',[]);
     if(data.rights.operate)await tripStatus();
     if(session&&!data.items.some(x=>x.trip===session.trip))stopSharing();
     const manage=data.rights.manage;

@@ -1,5 +1,9 @@
 # Academics Module Workflows
 
+Offline: prepare the filtered published week or selected syllabus while online.
+Read the saved timetable or queue a lesson for a published unit. Teacher and
+calendar availability are authoritative at sync. See Phase 89 offline strategy.
+
 ## 1. Class-Section Creation and Staffing Baseline
 1. User opens class_sections screen.
 2. Selects campus, academic year, and course/program.

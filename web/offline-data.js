@@ -109,7 +109,7 @@
     const back=window.GGWork.button('Reconnect',()=>location.replace('./dashboard.html'));
     const content=node('section','');
     main.append(node('h2','Saved on this device'),node('p','Offline copy. Reconnect for changes and attachments.'),back,content);
-    let expiry=Infinity;
+    let expiry=await window.GGFlows?.render(content)??Infinity;
     for(const [name,policy] of Object.entries(feeds)){
       const copy=await sync.read(key(name));
       if(!copy || copy.expires<=Date.now() || copy.syncedAt>Date.now())continue;
@@ -128,7 +128,7 @@
     }
     const roster=auth.activeProfile?.roleCode==='TEACHER' && await sync.read('teacher-roster');
     if(owner!==sync.identity() || !content.childElementCount)return false;
-    if(roster?.classes?.length)back.after(window.GGWork.button('Take attendance',async()=>{
+    if(roster?.classes?.length && window.GGRegister)back.after(window.GGWork.button('Take attendance',async()=>{
       if(owner===sync.identity() && await window.GGRegister.openOffline(auth,activate))main.remove();
     }));
     reader=true;

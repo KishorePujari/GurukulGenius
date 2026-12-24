@@ -6,7 +6,8 @@ import * as school from '../repositories/timetable.js';
 import {lock,sections,type Scope} from '../repositories/enrollment.js';
 import {reading} from './library-reading.js';
 import * as digital from '../repositories/library-reading.js';
-import {SetupConflict,transaction} from '../repositories/onboarding.js';
+import {workflowTransaction,type Receipt} from '../repositories/offline-workflows.js';
+import {SetupConflict} from '../repositories/onboarding.js';
 import type {Client} from '../repositories/people-import.js';
 import {AccessDenied} from './timetable.js';
 import {resolveTenantAccessFromToken,resolveFeatureFlag,type TenantAccessProfile as Actor} from './tenant-access-service.js';
@@ -164,7 +165,7 @@ export async function circulate(c:Client,s:Scope,a:Actor,action:Action,body:unkn
   await repo.audit(c,s,a,action,id,details);
   return {id};
 }
-export async function library(token:string,raw:string,body:unknown) {
+export async function library(token:string,raw:string,body:unknown,receipt?:Receipt) {
   const action=actions.parse(raw);
   const {manage,studentId}=base.parse(body);
   const target=action==='schools'?undefined:z.object({institutionId:uuid}).parse(body).institutionId;
@@ -180,5 +181,5 @@ export async function library(token:string,raw:string,body:unknown) {
   if (!s) return {campuses};
   if (!campuses.some((x:{id:string})=>x.id===s.campusId)||
       !(await resolveFeatureFlag({featureCode:'LIBRARY_MANAGEMENT',institutionId:target,campusId:s.campusId})).isEnabled) deny();
-  return transaction(c=>circulate(c,s,a,action,body));
+  return workflowTransaction(receipt,a,c=>circulate(c,s,a,action,body));
 }

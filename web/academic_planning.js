@@ -82,6 +82,10 @@
       throw Error('No assigned section and subject for this academic year.');
     }
     const live=data.units.filter(u=>u.published),c=data.coverage;
+    if(!family)window.GGFlows?.capture('planning',field('school').value,field('campus').value,$('context').textContent,
+      (data.access.teach||data.access.manage)&&data.teachers.length?live.map(u=>({label:u.title,op:'lesson',
+        unit:u.id,section:data.section,subject:data.subject,yearId:field('year').value,
+        teachers:data.teachers.map(({id,name})=>({id,name})),start:data.today,end:data.end})):[]);
     $('bookStats').innerHTML=[['Coverage',c.target?c.percent+'%':'Not set'],['Periods covered',c.covered+' / '+c.target],
       ['Units completed',live.filter(u=>u.done>=u.target).length+' / '+live.length],
       ['Past target date',live.filter(u=>u.done<u.target&&u.due<data.today).length]]

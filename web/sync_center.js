@@ -113,6 +113,10 @@
   const owner=sync.identity();
   if (!owner || !shell.canSync('sync_center')) return;
   const summary=byId('syncSummary'), groups=byId('syncGroups'), all=byId('retryAll');
+  if(window.GGFlows){
+    await window.GGFlows.retry();
+    await window.GGFlows.panel(byId('scopeNote'));
+  }
   byId('scopeNote').textContent='Current school and profile on '+(sync.mobile?'this device.':'this tab.')+
     ' Retrying a private draft never sends or publishes it.';
   const modules=[
@@ -228,11 +232,15 @@
       }
       if (!valid()) return;
       byId('connection').textContent=navigator.onLine?'Network detected':'Offline';
-      const ready=items.filter(i=>i.pending&&!i.review).length;
-      const blocked=items.filter(i=>i.review).length;
+      if(target==='all')await window.GGFlows?.retry();
+      const extra=await window.GGFlows?.summary();
+      if(!valid())return;
+      window.dispatchEvent(new Event('gg:workflow-render'));
+      const ready=items.filter(i=>i.pending&&!i.review).length+(extra&&!extra.review?extra.count:0);
+      const blocked=items.filter(i=>i.review).length+(extra?.review?extra.count:0);
       summary.textContent=ready+blocked?ready+' awaiting sync · '+blocked+(blocked===1?' needs review':' need review'):'No uploads waiting';
       all.disabled=!ready || !navigator.onLine;
-      all.hidden=!items.some(i=>!i.snapshot);
+      all.hidden=!extra?.count&&!items.some(i=>!i.snapshot);
       for (const snapshots of [false,true]) {
         const rows=items.filter(i=>!!i.snapshot===snapshots);
         if (!rows.length) continue;
@@ -240,7 +248,7 @@
         section.append(node('h2',snapshots?'Offline copies':'Uploads'),...rows.map(row));
         groups.append(section);
       }
-      const expiry=Math.min(...items.flatMap(i=>i.pending && i.expires-Date.now()>86400000
+      const expiry=Math.min(extra?.count?extra.expires:Infinity,...items.flatMap(i=>i.pending && i.expires-Date.now()>86400000
         ? [i.expires-86400000] : [i.expires]).filter(Number.isFinite));
       if (Number.isFinite(expiry)) timer=setTimeout(()=>refresh(),Math.max(50,expiry-Date.now()+1));
     } catch {
@@ -248,6 +256,7 @@
     } finally {busy=false;}
   }
   all.onclick=()=>refresh('all');
+  window.addEventListener('gg:workflow-sync',()=>refresh());
   function checkAll(){
     if (!valid()) return;
     void diagnose();

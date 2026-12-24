@@ -2,11 +2,24 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { syncDraft } from '../services/private-drafts.js';
 import {download,downloadSchema} from '../services/offline-data.js';
+import {upload,workflowBatch} from '../services/offline-workflows.js';
 import { requireModuleAccess } from './_authz.js';
 import {resolveTenantAccessFromToken} from '../services/tenant-access-service.js';
 import {reportSchema,submitDevice} from '../services/device-intelligence.js';
 
 export const sync_telemetryRouter = Router();
+
+sync_telemetryRouter.post('/workflows',async(req,res)=>{
+  res.set('Cache-Control','private, no-store');
+  const input=workflowBatch.safeParse(req.body);
+  if(!input.success)return res.status(400).json({ok:false,error:'Invalid offline records'});
+  try{
+    const {status,...result}=await upload(input.data);
+    return res.status(status).json(result);
+  }catch{
+    return res.status(503).json({ok:false,error:'Retry later'});
+  }
+});
 
 sync_telemetryRouter.post('/download',async(req,res,next)=>{
   res.set('Cache-Control','private, no-store');

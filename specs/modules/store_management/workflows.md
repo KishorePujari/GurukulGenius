@@ -1,5 +1,9 @@
 # Workflows - Store Management
 
+Prepare one allocation page online. Queue quantities by SKU and allocation.
+Only server confirmation moves stock. Review changed allocations, depleted
+stock or revoked vendor assignments before attempting another handover.
+
 ---
 
 # 1. Setup Flow

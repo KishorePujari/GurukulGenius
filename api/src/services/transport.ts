@@ -1,5 +1,6 @@
 import {z} from 'zod';
 import {randomBytes,createHash} from 'node:crypto';
+import {workflowTransaction,type Receipt} from '../repositories/offline-workflows.js';
 import {transaction,SetupConflict} from '../repositories/onboarding.js';
 import {lock,type Scope} from '../repositories/enrollment.js';
 import * as school from '../repositories/timetable.js';
@@ -59,7 +60,7 @@ export function orderedStops(stops:Route['stops'],direction:Direction) {
   const key=direction==='Pickup'?'pickup':'drop';
   return [...stops].sort((a,b)=>a[key].localeCompare(b[key]));
 }
-async function notify(c:Client,s:Scope,students:string[],direction:Direction,event:'Boarded'|'Alighted'|'Absent'|'Arrival'|number) {
+async function notify(c:Client,s:Scope,students:string[],direction:Direction,event:'Boarded'|'Alighted'|'Absent'|'Arrival'|number,recorded?:number) {
   if (!students.length) return;
   const policy=await alerts.policy(c,s);
   if (!policy) return;
@@ -74,9 +75,11 @@ async function notify(c:Client,s:Scope,students:string[],direction:Direction,eve
     event==='Absent'?'Your child was marked absent for this bus trip.':
     event==='Boarded'?'Your child has boarded the bus.':event==='Alighted'?'Your child has left the bus.':
     event===0?'The bus is back on schedule.':`The bus is running ${event} minute${event===1?'':'s'} late.`;
-  await alerts.enqueue(c,s,recipients.map(x=>x.id),direction==='Pickup'?'School bus pickup':'School bus drop-off',body);
+  const text=recorded?'Offline report at '+new Date(recorded).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})+
+    ' IST: '+event+'. This is not a live status.':body;
+  await alerts.enqueue(c,s,recipients.map(x=>x.id),direction==='Pickup'?'School bus pickup':'School bus drop-off',text);
 }
-export async function execute(c:Client,s:Scope,a:Actor,op:Action,body:unknown) {
+export async function execute(c:Client,s:Scope,a:Actor,op:Action,body:unknown,recorded?:number) {
   const rights=access(a,op);
   const {family,manage,operate,crew}=rights;
   if(op==='position'){
@@ -207,8 +210,9 @@ export async function execute(c:Client,s:Scope,a:Actor,op:Action,body:unknown) {
         if (!rider) deny();
         check(validMark(rider.events.at(-1)?.mark,p.mark),'Invalid boarding order. Refresh the roster.');
         await repo.mark(c,s,id,p.student,p.mark,a.profileId);
-        await notify(c,s,[p.student],t.direction,p.mark);
-        details=p;
+        if(recorded)check(recorded>=Date.parse(t.started)-60000,'Trip started after this offline mark.');
+        await notify(c,s,[p.student],t.direction,p.mark,recorded);
+        details=recorded?{...p,recorded}:p;
       } else if (op==='delay') {
         const {minutes}=z.object({minutes:z.number().int().min(0).max(360)}).parse(body);
         await repo.change(c,s,id,op,minutes);
@@ -230,7 +234,7 @@ export async function execute(c:Client,s:Scope,a:Actor,op:Action,body:unknown) {
   await repo.audit(c,s,a,op,id,details);
   return {id};
 }
-export async function transport(token:string,raw:string,body:unknown) {
+export async function transport(token:string,raw:string,body:unknown,receipt?:Receipt) {
   const op=actions.parse(raw==='sharing'?'position':raw);
   const tripUpload=raw==='position' && token.startsWith('trip_') ?
     z.object({institutionId:uuid,campusId:uuid,profileId:uuid,route:uuid,trip:uuid}).parse(body):undefined;
@@ -266,5 +270,5 @@ export async function transport(token:string,raw:string,body:unknown) {
       return {credential};
     });
   }
-  return transaction(c=>execute(c,s,a,op,body));
+  return workflowTransaction(receipt,a,c=>execute(c,s,a,op,body,receipt?.recorded));
 }

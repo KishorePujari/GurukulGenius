@@ -8,7 +8,7 @@ if [ "$CONFIGURATION" != Debug ]; then
 fi
 
 file="GoogleService-Info.plist"
-for script in config session-sync offline-work offline-register offline-data offline-reader; do
+for script in config session-sync offline-work offline-register offline-workflows offline-data offline-reader; do
   /usr/bin/install -m 644 "$SRCROOT/../web/$script.js" "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/$script.js"
 done
 output="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/$file"

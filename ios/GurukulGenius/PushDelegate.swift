@@ -255,7 +255,7 @@ final class PushDelegate: NSObject, UIApplicationDelegate, ObservableObject,
         offlineSummary = ""
         if (try? store.read("session")) != nil {
             let now = Date().timeIntervalSince1970 * 1000
-            let count = ["attendance","homework","message"].filter { kind in
+            let count = ["attendance","homework","message","workflows"].filter { kind in
                 guard let item = try? store.read(kind) else { return false }
                 return (item["expires"] as? Double ?? 0) > now
             }.count
@@ -348,7 +348,7 @@ final class PushDelegate: NSObject, UIApplicationDelegate, ObservableObject,
                 input["draftSession"] = resume ? paused?["draftSession"] : (input["draftSession"] ?? input["session"])
                 result["draftSession"] = input["draftSession"]
                 if let old = input.removeValue(forKey: "previous") as? String {
-                    for kind in ["attendance","homework","message"] {
+                    for kind in ["attendance","homework","message","workflows"] {
                         guard var job = try? store.read(kind), var body = job["body"] as? [String:Any],
                               body["token"] as? String == old else { continue }
                         body["token"] = input["token"]
@@ -438,7 +438,7 @@ final class PushDelegate: NSObject, UIApplicationDelegate, ObservableObject,
                NSURLErrorCannotFindHost, NSURLErrorCannotConnectToHost].contains(e.code),
               (try? store.read("session")) != nil else { offline(); return }
         do {
-            let names = ["config","session-sync","offline-work","offline-register","offline-data","offline-reader"]
+            let names = ["config","session-sync","offline-work","offline-register","offline-workflows","offline-data","offline-reader"]
             let scripts = try names.map { name -> String in
                 guard let path = Bundle.main.url(forResource: name, withExtension: "js") else { throw error }
                 return try String(contentsOf: path, encoding: .utf8)

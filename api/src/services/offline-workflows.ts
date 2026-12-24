@@ -1,0 +1,80 @@
+import {createHash} from 'node:crypto';
+import {z} from 'zod';
+import {marks} from './exam-rules.js';
+import {exams} from './exams.js';
+import {planning} from './planning.js';
+import {transport} from './transport.js';
+import {hostel} from './hostel.js';
+import {library} from './library.js';
+import {distribution} from './distribution.js';
+import {Confirmed} from '../repositories/offline-workflows.js';
+import {SetupConflict} from '../repositories/onboarding.js';
+import {AccessDenied} from './timetable.js';
+import {resolveTenantAccessFromToken} from './tenant-access-service.js';
+
+const uuid=z.string().uuid(),day=z.string().date();
+const base=z.object({requestId:uuid,campusId:uuid,recorded:z.number().int().positive()}).strict();
+const loan={id:uuid,due:day};
+const operation=z.discriminatedUnion('op',[
+  base.extend({op:z.literal('marks'),yearId:uuid,id:uuid,version:z.number().int().nonnegative(),
+    paper:z.number().int().min(0).max(79),values:marks.refine(v=>Object.keys(v).length>0)}),
+  base.extend({op:z.literal('lesson'),yearId:uuid,section:uuid,subject:uuid,unit:uuid,teacher:uuid,day,
+    period:z.number().int().min(1).max(20),topic:z.string().trim().min(1).max(120),activity:z.string().trim().min(1).max(1500)}),
+  base.extend({op:z.literal('ride'),route:uuid,trip:uuid,student:uuid,mark:z.enum(['Boarded','Absent','Alighted'])}),
+  base.extend({op:z.literal('roll'),building:uuid,date:day,stay:uuid,slot:z.enum(['Morning','Evening']),status:z.enum(['Present','Absent','Out'])}),
+  base.extend({op:z.literal('issue'),book:uuid,barcode:z.string().min(1).max(64),borrower:uuid,kind:z.enum(['Student','Staff'])}),
+  base.extend({op:z.literal('return'),...loan}),
+  base.extend({op:z.literal('renew'),...loan}),
+  base.extend({op:z.literal('handover'),yearId:uuid,id:uuid,version:z.string().regex(/^[0-9a-f]{64}$/),
+    lines:z.array(z.object({sku:z.string().min(1).max(40),quantity:z.number().int().min(1).max(1000)}).strict()).min(1).max(30)})
+]);
+export const workflowBatch=z.object({token:z.string().min(10),requestId:uuid,profileId:uuid,institutionId:uuid,
+  role:z.string().min(1).max(80),items:z.array(operation).min(1).max(100)}).strict()
+  .refine(b=>new Set(b.items.map(i=>i.requestId)).size===b.items.length);
+type Batch=z.infer<typeof workflowBatch>;
+
+// Native JSON encoders can reorder keys, including the student-to-mark map.
+export function revision(item:unknown){
+  const canonical=JSON.stringify(item,(_,value)=>value && typeof value==='object' && !Array.isArray(value)
+    ?Object.fromEntries(Object.keys(value).sort().map(k=>[k,value[k]])):value);
+  return createHash('sha256').update(canonical).digest('hex');
+}
+
+async function apply(batch:Batch,item:Batch['items'][number]){
+  const {token,institutionId,profileId,role}=batch;
+  const {requestId,campusId,op,recorded,...values}=item;
+  const receipt={requestId,profileId,institutionId,campusId,role,recorded,operation:op,
+    digest:revision(item)};
+  const body={institutionId,campusId,...values};
+  if(recorded>Date.now()+60000 || recorded<Date.now()-28800000)throw new SetupConflict('Expired');
+  switch(op){
+    case 'marks':return exams(token,'draft',{...body,mode:'entry'},receipt);
+    case 'lesson':return planning(token,'lesson',body,receipt);
+    case 'ride':return transport(token,'mark',body,receipt);
+    case 'roll':return hostel(token,'mark',body,receipt);
+    case 'handover':return distribution(token,'handover',body,receipt);
+    default:return library(token,op,{...body,manage:true},receipt);
+  }
+}
+
+export async function upload(batch:Batch){
+  const auth=await resolveTenantAccessFromToken({token:batch.token});
+  if(!auth.ok)return {status:401,ok:false,error:'Profile unavailable'};
+  const a=auth.access;
+  if(a.isCompanyRole || a.profileId!==batch.profileId || a.tenantId!==batch.institutionId || a.roleCode!==batch.role ||
+     ['PARENT','STUDENT'].includes(a.roleCode))return {status:403,ok:false,error:'Access denied'};
+  const accepted:string[]=[],review:string[]=[];
+  for(const item of batch.items){
+    try{await apply(batch,item);}
+    catch(error){
+      if(error instanceof SetupConflict || error instanceof AccessDenied || error instanceof z.ZodError ||
+        (error as {code?:string}).code==='23505'){
+        review.push(item.requestId);
+        continue;
+      }
+      if(!(error instanceof Confirmed))throw error;
+    }
+    accepted.push(item.requestId);
+  }
+  return {status:review.length?409:200,ok:!review.length,accepted,review};
+}

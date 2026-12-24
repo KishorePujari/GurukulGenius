@@ -237,6 +237,10 @@
     function render() {
       const p=exam.papers[Number(picker.value)],paper=p.index??Number(picker.value);
       const editable=p.status==='Draft'&&(entry||canEnter);
+      if(entry)window.GGFlows?.capture('marks_entry',school.value,campus.value,exam.name+' / '+exam.sectionName,
+        editable?[{op:'marks',id:exam.id,yearId:year.value,version:exam.version,paper,
+          label:p.subjectName+' / '+p.component,max:p.max,students:exam.students.map((s,i)=>({
+            id:s.id,name:s.name+' / '+(i+1),value:p.marks[s.id]}))}]:[]);
       const rows=exam.students.map((s,i)=>{
         const value=p.marks[s.id];
         const name=esc(studentLabel(s,i));

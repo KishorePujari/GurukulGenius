@@ -1,5 +1,8 @@
 # Exams Module Workflows
 
+Mobile Marks Entry saves one editable paper for offline drafts. Keep existing
+scores; version conflicts require review. Submit, approve and publish online.
+
 ## 1. Exam Setup Workflow
 1. Authorized user creates exam definition.
 2. Adds exam components.

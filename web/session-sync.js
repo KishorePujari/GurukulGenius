@@ -90,7 +90,7 @@
 
   async function vault(resource,legacy=false){
     if (!window.crypto?.subtle || !window.indexedDB) return null;
-    const draft=!!(!legacy && mobile && window.GGSession && resource.startsWith('draft:') &&
+    const draft=!!(!legacy && mobile && window.GGSession && (resource.startsWith('draft:') || resource==='workflow-pending') &&
       JSON.parse(localStorage.getItem('gg_auth')||'null')?.draftSession);
     const scope=identity(draft);
     if (!scope) return null;
@@ -142,7 +142,7 @@
                 store.transaction.abort();
                 return;
               }
-              store.put({expires,iv,data},id);
+              store.put({expires,iv,data,...(resource.startsWith('feed:')?{feed:true}:{})},id);
             };
           } else store.put({expires,iv,data,...(resource.startsWith('feed:')?{feed:true}:{})},id);
           const req=store.index('expires').openCursor(IDBKeyRange.upperBound(Date.now()));

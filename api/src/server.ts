@@ -111,6 +111,8 @@ if(mode!=='worker'){
 app.use('/v1/fees/payment-callback',express.raw({type:'application/json',limit:'256kb'}));
 app.use('/v1/sync-telemetry/device',express.json({limit:'2kb'}),
   createSimpleRateLimiter({bucketKey:'device',windowMs:60000,maxHits:300}));
+app.use('/v1/sync-telemetry/workflows',express.json({limit:'800kb'}),
+  createSimpleRateLimiter({bucketKey:'offline-workflows',windowMs:60000,maxHits:120}));
 app.use(express.json({ limit: '12mb' }));
 if(mode!=='worker')app.use(compatibilityGate);
 app.use(createGateway());

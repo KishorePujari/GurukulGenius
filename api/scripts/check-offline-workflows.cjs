@@ -1,0 +1,83 @@
+const {chromium}=require('playwright-core');
+const assert=require('node:assert/strict');
+const path=require('node:path');
+(async()=>{
+  const browser=await chromium.launch({channel:'chrome'});
+  try{
+    const page=await browser.newPage({viewport:{width:360,height:740}});
+    page.setDefaultTimeout(4000);
+    await page.route('https://school.test/**',r=>r.fulfill({contentType:'text/html',body:'<main class="dash-main"></main>'}));
+    await page.goto('https://school.test/');
+    await page.evaluate(()=>{
+      const p={roleCode:'TEACHER',profileId:'p',tenantId:'s',campusId:'c'};
+      window.auth={activeProfile:p,session:'test'};
+      localStorage.gg_auth=JSON.stringify(auth);
+      window.GG_CONFIG={nativeApp:true,API_ROOT:location.origin,API_V1_ROOT:location.origin+'/v1'};
+      window.GGSession={};
+      window.GGShell={getActiveProfile:()=>p,getSessionToken:()=>'test',canSync:()=>true,api:x=>x};
+      window.jobs=[];
+      window.GGBackground=async job=>{if(job.op==='queue')jobs.push(job);return 'pending';};
+      window.fetch=async(url,init)=>{
+        const items=JSON.parse(init.body).items;
+        return Response.json({ok:false,accepted:items.slice(1).map(i=>i.requestId),review:[items[0].requestId]},{status:409});
+      };
+    });
+    for(const name of ['session-sync','offline-work','offline-workflows','offline-data'])
+      await page.addScriptTag({path:path.resolve(__dirname,'../../web/'+name+'.js')});
+    await page.evaluate(()=>{
+      const save=(k,row)=>GGFlows.capture(k,'s','c',k,[{label:k,...row}]);
+      save('timetable',{periods:['Science']});
+      save('marks_entry',{op:'marks',id:'exam',yearId:'year',version:1,paper:0,max:20,students:[{id:'s',name:'Learner',value:12}]});
+      save('planning',{op:'lesson',teachers:[{id:'t',name:'Instructor'}],start:'2026-01-01',end:'2027-01-01'});
+      save('transport',{op:'ride',route:'r',trip:'t',student:'s'});
+      save('hostel',{op:'roll',slot:'Morning',date:'2026-01-01',stay:'st',building:'b'});
+      save('manage_library',{op:'return',id:'loan',due:'2026-01-02',canRenew:true});
+      save('library_issue',{op:'issue',barcode:'123',book:'book',kind:'Student',borrower:'b'});
+      save('school_store',{op:'handover',id:'allocation',version:'123',items:[{skus:['SKU'],label:'Shirt',remaining:2}]});
+      GGFlows.capture('hostel','other','c','Wrong campus',[{label:'wrong'}]);
+    });
+    await page.getByText(/Kit distribution saved offline/).waitFor();
+    assert(await page.evaluate(async()=>!!(await GGSync.read('feed:work:school_store'))));
+    await page.context().setOffline(true);
+    await page.evaluate(()=>GGData.open({...auth,token:'test'},()=>{}));
+    assert.equal(await page.locator('section > details > summary').count(),8);
+    await page.getByText('Timetable / timetable').click();
+    await page.getByText('Science').waitFor();
+    let count=0;
+    for(const k of ['marks_entry','planning','transport','hostel','manage_library','library_issue','school_store']){
+      const card=page.locator('section > details').filter({hasText:' / '+k});
+      console.log('Testing',k);
+      await card.locator(':scope > summary').click();
+      await card.locator('details > summary').last().click();
+      const form=card.locator('form');
+      if(k==='planning'){
+        await form.getByLabel('Teaching date').fill('2026-08-01');
+        await form.getByLabel('Period').fill('1');
+        await form.getByLabel('Topic').fill('Science');
+        await form.getByLabel('Learning activity').fill('Observe');
+      }
+      if(k==='school_store')await form.getByLabel('Quantity').fill('1');
+      await form.getByRole('button').click();
+      await page.waitForFunction(n=>jobs.length===n,++count);
+      if(k==='transport'){
+        await card.getByText('Record drop-off').click();
+        await form.getByRole('button').click();
+        await page.waitForFunction(n=>jobs.length===n,++count);
+      }
+    }
+    const items=await page.evaluate(()=>jobs.at(-1).body.items);
+    assert.deepEqual(items.map(i=>i.op),['marks','lesson','ride','ride','roll','return','issue','handover']);
+    assert.equal(items[3].mark,'Alighted');
+    assert.equal(items[7].lines[0].quantity,1);
+    assert(!JSON.stringify(items).includes('Learner'));
+    await page.context().setOffline(false);
+    await page.waitForFunction(async()=>(await GGSync.read('workflow-pending'))?.review);
+    assert.equal(await page.evaluate(async()=>(await GGSync.read('workflow-pending')).body.items.length),1);
+    await page.evaluate(async()=>{
+      window.fetch=async()=>{window.unexpectedRetry=true;throw Error('No auto-retry after conflict');};
+      await GGFlows.retry();
+    });
+    assert.equal(await page.evaluate(()=>!!window.unexpectedRetry),false);
+    console.log('Offline timetable, six write workflows and partial conflict reconciliation passed');
+  }finally{await browser.close();}
+})().catch(e=>{console.error(e);process.exitCode=1;});

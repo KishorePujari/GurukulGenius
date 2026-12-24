@@ -236,6 +236,28 @@ keyboard, screen reader, push and background behaviour separately on target devi
 
 ### Offline data (Phase 88)
 
+**Phase 89: preparing offline work.** Apply migration 185 by running
+`npx tsx scripts/migrate.ts` from `api`. Update both mobile builds, the hosted UI and API. In the installed
+app, open the authorized selection online and wait for "saved offline until".
+Open Dashboard disconnected to work with the saved selection.
+
+| Screen | Selection prepared online | Offline operation |
+| --- | --- | --- |
+| My Timetable | Selected week and filters | Read published periods |
+| Marks Entry | One editable paper | Queue draft scores, absences or exemptions |
+| Academic Planning | Section, subject and published units | Queue lesson plans |
+| Transport | Passengers on an active trip | Board, mark absent, record drop-off |
+| Hostel | Selected building today | Morning and evening roll calls |
+| Manage Library | Issued/overdue page, or copy and borrower search | Return, eligible renewal or issue |
+| School Store | Current page of pending allocations | Partial or complete handover |
+
+One selection per operation. No full-school download. Queued work expires
+eight hours after the first pending save. Open Sync Center online and verify
+confirmation before changing profiles or signing out. Treat offline stock and
+passenger actions as provisional. No live safety alerts while disconnected.
+See the [workflow protocol](specs/architecture/offline_sync_strategy.md) for
+retry, conflict and device testing requirements.
+
 Open Dashboard online after sign-in. Sync Center shows saved copies and offers
 **Refresh offline data**. Turn off connectivity and open Dashboard to read saved
 homework and notices or take attendance. Changes are not confirmed until synced.
