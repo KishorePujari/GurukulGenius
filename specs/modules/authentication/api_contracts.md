@@ -1,5 +1,8 @@
 # Authentication — API Contracts
 
+User creation requires an explicit temporary password (12-120 characters).
+Omit defaultPassword when editing an account without a reset.
+
 GET /v1/auth/me/bootstrap accepts a bearer session and returns the existing
 context plus a compact snapshot of effective permissions and feature flags.
 Requires-password-change sessions receive no snapshot. This response is

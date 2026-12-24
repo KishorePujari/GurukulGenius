@@ -85,14 +85,14 @@ async function fetchAllowedCampusIdsForAccess(input: {
      WHERE apc.profile_id = $1::uuid
        AND apc.is_active = TRUE
        AND c.institution_id = $2::uuid
-     ORDER BY apc.campus_id::text ASC`,
-    [String(input.profileId || '').trim(), institutionId]
+     UNION
+     SELECT c.id::text FROM campuses c
+     WHERE c.id=$3::uuid AND c.institution_id=$2 AND c.is_active
+       AND NOT EXISTS (SELECT FROM auth_profile_campuses WHERE profile_id=$1)`,
+    [input.profileId, institutionId,input.campusId||null]
   );
   const mappedIds = uniqueSorted((mapped.rows as Array<{ id?: string }>).map((r) => String(r.id || '').trim()).filter(Boolean));
-  if (mappedIds.length) return mappedIds;
-
-  const fallbackCampusId = String(input.campusId || '').trim();
-  return fallbackCampusId ? [fallbackCampusId] : [];
+  return mappedIds;
 }
 
 type SchemaFlags = {
@@ -156,16 +156,19 @@ async function ensureSchemaFlags(): Promise<void> {
   schemaFlags.checked = true;
 }
 
-async function fetchRoleCodesForProfile(profileId: string): Promise<string[]> {
+async function fetchRoleCodesForProfile(profileId:string,accountId:string,actorTenant:string): Promise<string[]> {
   const result = await db.query(
     `SELECT DISTINCT r.role_code
      FROM auth_profile_roles pr
+     JOIN auth_profiles p ON p.id=pr.profile_id AND p.is_active AND p.account_id=$2 AND p.institution_id=$3
+     JOIN auth_accounts a ON a.id=p.account_id AND a.is_active AND NOT a.is_locked
+     JOIN institutions i ON i.id=p.institution_id AND i.is_active
      JOIN roles r
        ON r.id = pr.role_id
       AND r.is_active = TRUE
      WHERE pr.profile_id = $1::uuid
        AND pr.is_active = TRUE`,
-    [profileId]
+    [profileId,accountId,actorTenant]
   );
   return uniqueSorted(
     result.rows.map((row: any) => normalizeRoleCode(String(row.role_code || ''))).filter(Boolean)
@@ -415,9 +418,9 @@ async function fetchFeatureDisabledPermissions(input: {
   return out;
 }
 
-async function fetchRawAccess(input: { accountId: string; profileId: string; institutionId: string; campusId?: string | null; attendanceScope?: readonly AttendanceFeature[]; hrScope?: readonly HrFeature[] }): Promise<RawAccess> {
+async function fetchRawAccess(input: { accountId: string; profileId: string; institutionId: string; actorTenant?:string; campusId?: string | null; attendanceScope?: readonly AttendanceFeature[]; hrScope?: readonly HrFeature[] }): Promise<RawAccess> {
   const [roleCodes, rolePermissions, roleOverrides, overrides] = await Promise.all([
-    fetchRoleCodesForProfile(input.profileId),
+    fetchRoleCodesForProfile(input.profileId,input.accountId,input.actorTenant??input.institutionId),
     fetchPermissionsForProfile(input.profileId),
     fetchInstitutionRolePermissionOverrides({
       profileId: input.profileId,
@@ -576,12 +579,10 @@ export async function resolveProfileAccess(input:Omit<AccessRequest,'token'>,ctx
     institutionId: actorTenantId,
     campusId: ctx.activeProfile.campusId
   });
-  const roleCodes = uniqueSorted(
-    [roleCode, ...roleCodesFromDb].map((code) => normalizeRoleCode(code)).filter(Boolean)
-  );
+  const roleCodes = roleCodesFromDb;
+  if(!roleCodes.includes(roleCode))return {ok:false,error:'Active profile role unavailable'};
   const isCompanyRole = roleCodes.some((code) => COMPANY_ROLE_CODES.has(code));
   const isInstitutionAdminRole = roleCodes.some((code) => INSTITUTION_ADMIN_ROLE_CODES.has(code));
-  const effectiveRoleCode = roleCodes.includes(roleCode) ? roleCode : roleCodes[0] || 'USER';
   const allowedCampusIds = await fetchAllowedCampusIdsForAccess({
     profileId,
     institutionId: actorTenantId,
@@ -597,7 +598,7 @@ export async function resolveProfileAccess(input:Omit<AccessRequest,'token'>,ctx
     tenantId: actorTenantId,
     campusId: ctx.activeProfile.campusId,
     allowedCampusIds,
-    roleCode: effectiveRoleCode,
+    roleCode,
     roleCodes,
     permissions,
     isCompanyRole,
@@ -610,6 +611,8 @@ export async function resolveProfileAccess(input:Omit<AccessRequest,'token'>,ctx
 
   const institutionId = targetInstitutionId || actorTenantId;
   const campusId = input.targetCampusId?.trim() || (institutionId === actorTenantId ? access.campusId : null);
+  if(campusId && campusId===access.campusId && institutionId===actorTenantId && !allowedCampusIds.includes(campusId))
+    return {ok:false,error:'Not authorized for campus'};
   if (institutionId !== actorTenantId || campusId !== access.campusId) {
     if (institutionId !== actorTenantId) {
       access.allowedCampusIds = await fetchAllowedCampusIdsForAccess({
@@ -621,7 +624,8 @@ export async function resolveProfileAccess(input:Omit<AccessRequest,'token'>,ctx
           await input.linkedStudentCampus?.(access,campusId))) {
       return { ok: false, error: 'Not authorized for campus' };
     }
-    const scoped = await fetchRawAccess({ accountId: access.accountId, profileId, institutionId, campusId, attendanceScope: input.attendanceScope, hrScope: input.hrScope });
+    const scoped = await fetchRawAccess({ accountId: access.accountId, profileId, institutionId, actorTenant:actorTenantId, campusId, attendanceScope: input.attendanceScope, hrScope: input.hrScope });
+    if(scoped.roleCodes.join()!==roleCodes.join())return {ok:false,error:'Profile roles changed'};
     access.permissions = scoped.permissions;
     access.disabledFeatures = scoped.disabledFeatures;
   }

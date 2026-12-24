@@ -462,7 +462,7 @@ const userUpsertSchema = z.object({
   mobile: z.string().regex(/^\d{10,15}$/),
   displayName: z.string().max(120).optional(),
   isActive: z.boolean().optional(),
-  defaultPassword: z.string().min(4).max(120).optional(),
+  defaultPassword: z.string().trim().min(12).max(120).optional(),
   roleCodes: z.array(z.string().min(2)).min(1),
   campusIds: z.array(z.string().uuid()).optional(),
   primaryCampusId: z.string().uuid().optional()

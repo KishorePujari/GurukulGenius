@@ -1,6 +1,6 @@
 import {once} from 'node:events';
 import assert from 'node:assert/strict';
-import {randomUUID} from 'node:crypto';
+import {createHash,randomUUID} from 'node:crypto';
 import {db} from '../src/db.js';
 import {app} from '../src/server.js';
 import {boundaries,endpoints} from './endpoint-boundaries.js';
@@ -21,7 +21,7 @@ async function request(path:string,token='',body?:object,status=200){
     headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},
     body:body?JSON.stringify(token && !path.startsWith('onboarding/')&&path!=='sync-telemetry/download'?{...body,token}:body):undefined});
   const json=await res.json().catch(()=>({}));
-  assert.equal(res.status,status,path+' returned '+res.status+' '+(json.error||''));
+  assert.equal(res.status,status,path.split('?')[0]+' returned '+res.status+' '+(json.error||''));
   if(status===200)assert.equal(json.ok,true);
   return json;
 }
@@ -51,8 +51,20 @@ async function login(s:Awaited<ReturnType<typeof school>>,role:string,mobile:str
 }
 async function roleMatrix(){
   const s=await school('POLICY_MATRIX'),foreign=await school('POLICY_OTHER');
+  const sibling=randomUUID();
+  await db.query("INSERT INTO campuses(id,institution_id,code,name) VALUES($1,$2,'SECOND','Second')",[sibling,s.institutionId]);
+  const adminPaths=endpoints(app).filter(k=>/^POST \/v1\/(governance|accreditation|store(?:\/assets)?|facilities|fees\/(accounts|finance|books)|executive)\/\w+$/.test(k)
+    &&!k.endsWith('/accounts/register')&&!k.endsWith('/finance/sync'));
+  const roots:Record<string,string[]>={
+    academics:['academics.view','academics.manage'],attendance:['attendance.view','attendance.manage'],
+    fees:['fees.view','fees.manage'],students:['students.view','students.manage'],
+    transport:['transport.view','transport.manage'],'hr-staff':['hr.view','hr.manage'],
+    masters:['masters.view','masters.manage','access_control.manage'],
+    bot:['support.bot.use','support.manage','access_control.manage']
+  };
+  let verified=0,scopeChecks=0;
   const roles=(await db.query('SELECT role_code FROM roles WHERE is_active ORDER BY role_code')).rows;
-  await boundaries(app,roles.map(r=>r.role_code),s.institutionId,foreign.institutionId);
+  const protectedPaths=await boundaries(app,roles.map(r=>r.role_code),s.institutionId,foreign.institutionId);
   const bindings=(await db.query(`SELECT upper(c.feature_code) AS feature_code,c.allow_institution_override,lower(p.permission_code) AS permission_code FROM product_capabilities c
     LEFT JOIN capability_permission_map m ON m.capability_id=c.id AND m.is_active
     LEFT JOIN rbac_permissions p ON p.id=m.permission_id AND p.is_active WHERE c.is_active`)).rows;
@@ -69,12 +81,99 @@ async function roleMatrix(){
     for(const permission of result.access.permissions)assert(raw.has(permission),role+' extra grant '+permission);
     const company=['COMPANY_CEO','COMPANY_ASSOCIATE'].includes(role);
     assert.equal(result.access.isCompanyRole,company,role);
+    const allCampuses=company||['SUPER_ADMIN','CHAIRMAN_FOUNDER'].includes(role);
+    assert.equal((await resolveProfileAccess({targetCampusId:sibling},ctx)).ok,allCampuses,role);
+    assert.equal((await resolveProfileAccess({targetCampusId:foreign.campusId},ctx)).ok,false,role);
+    assert.equal((await resolveProfileAccess({},{...ctx,accountId:randomUUID()})).ok,false,role);
+    assert.equal((await resolveProfileAccess({},{...ctx,activeProfile:{...ctx.activeProfile,roleCode:'UNASSIGNED'}})).ok,false);
+    // Fixture-only sessions avoid the interactive login limiter; handlers still resolve the real session.
+    const token=randomUUID(),hash=(v:string)=>createHash('sha256').update(v).digest('hex');
+    await db.query(`INSERT INTO auth_sessions(account_id,active_profile_id,access_token_hash,refresh_token_hash,expires_at,refresh_expires_at)
+      VALUES($1,$2,$3,$4,now()+interval '30 minutes',now()+interval '1 hour')`,
+      [ctx.accountId,ctx.activeProfile.profileId,hash(token),hash(randomUUID())]);
+    const has=(code:string)=>result.access.permissions.includes(code);
+    const decisions=new Map<string,number>(),campusChecks=new Set<string>();
+    for(const [path,permissions] of Object.entries(roots)){
+      const expected=permissions.some(has)?200:403;
+      await request(path,token,undefined,expected);
+      await request(path+'?campusId='+foreign.campusId,token,undefined,403);
+      if(!allCampuses)await request(path+'?campusId='+sibling,token,undefined,403);
+      decisions.set('GET /v1/'+path,expected);
+      campusChecks.add('GET /v1/'+path);
+    }
+    for(const key of adminPaths){
+      const path=key.slice('POST /v1/'.length),split=path.lastIndexOf('/');
+      const domain=path.slice(0,split),operation=path.slice(split+1);
+      const module=domain==='store'?'procurement':domain==='store/assets'?'assets':domain;
+      const leadership=module==='accreditation'||module==='governance';
+      const managers=allCampuses||['CAMPUS_ADMIN','PRINCIPAL','VICE_PRINCIPAL'].includes(role);
+      const allowed=domain==='fees/accounts'?has('fees.accounts.manage')&&!['PARENT','STUDENT'].includes(role):
+        domain==='fees/books'?allCampuses&&has('fees.books.view'):
+        domain==='fees/finance'?allCampuses&&has('fees.finance.view'):
+        domain==='executive'?managers&&has('dashboard.executive.view'):
+        has(module+'.view')&&(leadership?
+        allCampuses||['CAMPUS_ADMIN','PRINCIPAL','VICE_PRINCIPAL'].includes(role):
+        !['VENDOR','STUDENT','PARENT'].includes(role));
+      const list=['schools','options','campuses'].includes(operation)||leadership&&operation==='list';
+      const payload={...s,month:'2025-01',day:'2025-01-01'};
+      if(!allowed||list){
+        await request(path,token,payload,allowed?200:403);
+        decisions.set(key,allowed?200:403);
+      }
+      if(!['schools','campuses','options'].includes(operation)&&!['fees/finance','executive'].includes(domain)){
+        await request(path,token,{...payload,campusId:foreign.campusId},403);
+        if(!allCampuses)await request(path,token,{...payload,campusId:sibling},403);
+        campusChecks.add(key);
+      }
+    }
+    verified+=decisions.size;
+    scopeChecks+=campusChecks.size;
+    for(const key of decisions.keys())assert(protectedPaths.includes(key),key);
+    if(process.env.ENDPOINT_REPORT==='1')for(const key of protectedPaths)
+      console.log('MATRIX',role,key,'role='+ (decisions.get(key)??'untested'),
+        'campus='+(campusChecks.has(key)?'denied-outside-scope':'untested'),'school=gateway');
+    if(role==='CAMPUS_ADMIN'){
+      const current=await fixtureProfile(s,'TEACHER','9188888821');
+      const outside=await fixtureProfile({...s,campusId:sibling},'TEACHER','9188888822');
+      const pending=async(account:string)=>(await db.query(`INSERT INTO auth_password_reset_approval_requests
+        (institution_id,account_id,mobile) SELECT $1,id,mobile FROM auth_accounts WHERE id=$2 RETURNING id`,
+        [s.institutionId,account])).rows[0].id;
+      const localId=await pending(current.accountId),outsideId=await pending(outside.accountId);
+      const approvals=await request('auth/password/reset/approvals?status=PENDING&token='+token,token);
+      assert.deepEqual(approvals.requests.map((r:{requestId:string})=>r.requestId),[localId]);
+      const review='auth/password/reset/approval/review';
+      await request(review,token,{requestId:outsideId,decision:'APPROVE'},403);
+      await request(review,token,{requestId:localId,decision:'APPROVE'});
+      await request(review,token,{requestId:localId,decision:'APPROVE'},403);
+      assert.equal((await db.query('SELECT account_id FROM auth_password_reset_tokens WHERE account_id=ANY($1::uuid[])',
+        [[current.accountId,outside.accountId]])).rowCount,1);
+      await request('auth/users/upsert',token,{institutionId:s.institutionId,mobile:'9188888822',accountId:outside.accountId,
+        roleCodes:['TEACHER'],campusIds:[s.campusId],isActive:false},403);
+      assert.equal((await db.query('SELECT is_active FROM auth_accounts WHERE id=$1',[outside.accountId])).rows[0].is_active,true);
+      const directory=await request('auth/users?token='+token+'&pageSize=100',token);
+      assert(!JSON.stringify(directory).includes(outside.accountId));
+      assert(JSON.stringify(directory).includes(current.accountId));
+      const list=await request('auth/users/campuses?token='+token,token);
+      assert.deepEqual(list.campuses.map((c:{campusId:string})=>c.campusId),[s.campusId]);
+      await request('auth/users/upsert',token,{institutionId:s.institutionId,mobile:'9188888811',
+        roleCodes:['TEACHER'],campusIds:[sibling]},403);
+    }
     if(!company){
       assert.equal((await resolveProfileAccess({targetInstitutionId:foreign.institutionId},ctx)).ok,false,role);
       assert.equal((await resolveProfileAccess({targetCampusId:foreign.campusId},ctx)).ok,false,role);
     }
     profiles.push(ctx);
   }
+  console.log('Handler role decisions:',verified,'campus denial cases:',scopeChecks,
+    'protected role pairs without matrix decision:',protectedPaths.length*profiles.length-verified);
+  const teacher=profiles.find(p=>p.activeProfile.roleCode==='TEACHER')!;
+  const teacherId=teacher.activeProfile.profileId;
+  await db.query('INSERT INTO auth_profile_campuses(profile_id,campus_id,is_active) VALUES($1,$2,false)',[teacherId,s.campusId]);
+  assert.equal((await resolveProfileAccess({},teacher)).ok,false);
+  await db.query('UPDATE auth_profile_campuses SET is_active=true WHERE profile_id=$1',[teacherId]);
+  await db.query('UPDATE campuses SET is_active=false WHERE id=$1 AND institution_id=$2',[s.campusId,s.institutionId]);
+  assert.equal((await resolveProfileAccess({},teacher)).ok,false);
+  await db.query('UPDATE campuses SET is_active=true WHERE id=$1 AND institution_id=$2',[s.campusId,s.institutionId]);
   async function verify(scope:string){
     for(const ctx of profiles){
       const result=await resolveProfileAccess({},ctx);
@@ -98,6 +197,8 @@ async function roleMatrix(){
   try{await verify('PRODUCT');}
   finally{await db.query("UPDATE feature_flags SET is_enabled=true WHERE id=ANY($1::uuid[])",[enabled.rows.map(r=>r.id)]);}
   console.log('Policy matrix passed:',profiles.length,'roles x',codes.size,'capabilities across product, school and campus');
+  if(process.env.REQUIRE_HANDLER_MATRIX==='1')
+    assert.equal(verified,protectedPaths.length*profiles.length,'Incomplete protected handler role matrix');
 }
 try {
   await request('ready');
@@ -105,6 +206,12 @@ try {
   const owner=await login(a,'SUPER_ADMIN','9000000011');
   const other=await login(b,'SUPER_ADMIN','9000000012');
   const parent=await login(a,'PARENT','9000000013');
+  const newUser={institutionId:a.institutionId,mobile:'9188888819',roleCodes:['TEACHER'],campusIds:[a.campusId]};
+  await request('auth/users/upsert',owner,newUser,400);
+  const created=await request('auth/users/upsert',owner,{...newUser,defaultPassword:randomUUID()});
+  await request('auth/users/upsert',owner,{...newUser,accountId:created.accountId,displayName:'Teacher'});
+  await request('auth/users/upsert',owner,{institutionId:a.institutionId,mobile:'9000000012',
+    roleCodes:['TEACHER'],campusIds:[a.campusId],isActive:false},403);
   const administrative=endpoints(app).filter(key=>/^POST \/v1\/(?:governance|accreditation|store(?:\/assets)?|facilities)\/\w+$/.test(key));
   assert(administrative.length>=53);
   for(const key of administrative){

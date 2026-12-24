@@ -30,9 +30,15 @@ export async function requireModuleAccess(
     return null;
   }
 
-  const resolved = await resolveTenantAccessFromToken({ token });
+  const {institutionId,campusId}=req.query;
+  if([institutionId,campusId].some(id=>id!==undefined&&(typeof id!=='string'||!/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(id)))){
+    res.status(400).json({ok:false,error:'Invalid scope'});
+    return null;
+  }
+  const resolved = await resolveTenantAccessFromToken({ token,
+    targetInstitutionId:institutionId as string|undefined,targetCampusId:campusId as string|undefined });
   if (!resolved.ok) {
-    res.status(401).json(resolved);
+    res.status(resolved.error.includes('authorized for')?403:401).json(resolved);
     return null;
   }
 

@@ -45,6 +45,7 @@ type DemoRoleRow = {
 };
 
 type UserMgmtAccess = {
+  campusScope:string[]|null;
   accountId: string;
   profileId: string;
   institutionId: string;
@@ -1148,6 +1149,25 @@ export async function requestPasswordResetAdminApproval(input: {
   };
 }
 
+// Reuse the same target policy for counting, listing and atomically reviewing requests.
+function reviewScope(actor:UserMgmtAccess){
+  const rank=maxRoleManagementRank(actor.roleCodes);
+  const peers=Object.keys(ROLE_MANAGEMENT_RANK).filter(code=>roleManagementRank(code)>=rank);
+  return [actor.accountId,actor.campusScope,peers,actor.isCompanyRole];
+}
+const reviewable=`r.account_id<>$2::uuid AND EXISTS (
+  SELECT FROM auth_profiles p JOIN auth_accounts a ON a.id=p.account_id
+  WHERE p.account_id=r.account_id AND p.institution_id=r.institution_id AND p.is_active
+    AND a.mobile=r.mobile AND a.is_active AND NOT a.is_locked
+    AND ($4::text[] IS NOT NULL AND NOT EXISTS (
+      SELECT FROM auth_profile_roles pr JOIN roles role ON role.id=pr.role_id
+      WHERE pr.profile_id=p.id AND pr.is_active AND role.is_active AND role.role_code=ANY($4)))
+    AND ($5::boolean OR NOT EXISTS (SELECT FROM auth_profiles other
+      WHERE other.account_id=a.id AND other.id<>p.id))
+    AND ($3::uuid[] IS NULL OR (p.campus_id=ANY($3) AND NOT EXISTS (
+      SELECT FROM auth_profile_campuses m WHERE m.profile_id=p.id AND m.is_active AND NOT(m.campus_id=ANY($3)))))
+)`;
+
 export async function listPasswordResetApprovalRequests(input: {
   token: string;
   institutionId?: string;
@@ -1186,14 +1206,9 @@ export async function listPasswordResetApprovalRequests(input: {
   const status = String(input.status || '').trim().toUpperCase();
   const validStatus = status === 'PENDING' || status === 'APPROVED' || status === 'REJECTED' ? status : '';
 
-  const where = validStatus
-    ? `WHERE institution_id = $1::uuid AND status = $2`
-    : `WHERE institution_id = $1::uuid`;
-  const params: any[] = validStatus
-    ? [resolved.institutionId, validStatus]
-    : [resolved.institutionId];
-
-  const countSql = `SELECT COUNT(*)::int AS total FROM auth_password_reset_approval_requests ${where}`;
+  const where=`WHERE r.institution_id=$1::uuid AND ${reviewable}${validStatus?' AND r.status=$6':''}`;
+  const params=[resolved.institutionId,...reviewScope(resolved.access),...(validStatus?[validStatus]:[])];
+  const countSql = `SELECT COUNT(*)::int AS total FROM auth_password_reset_approval_requests r ${where}`;
   const totalResult = await db.query(countSql, params);
   const total = Number(totalResult.rows[0]?.total || 0);
 
@@ -1210,7 +1225,7 @@ export async function listPasswordResetApprovalRequests(input: {
        requested_at::text AS requested_at,
        reviewed_at::text AS reviewed_at,
        reviewed_by_account_id::text AS reviewed_by_account_id
-     FROM auth_password_reset_approval_requests
+     FROM auth_password_reset_approval_requests r
      ${where}
      ORDER BY requested_at DESC
      LIMIT $${dataParams.length - 1}
@@ -1257,71 +1272,35 @@ export async function reviewPasswordResetApprovalRequest(input: {
   if (!requestId) return { ok: false, error: 'requestId is required' };
   if (decision !== 'APPROVE' && decision !== 'REJECT') return { ok: false, error: 'Invalid decision' };
 
-  const requestResult = await db.query(
-    `SELECT
-       id::text AS request_id,
-       institution_id::text AS institution_id,
-       account_id::text AS account_id,
-       mobile,
-       status
-     FROM auth_password_reset_approval_requests
-     WHERE id = $1::uuid
-     LIMIT 1`,
-    [requestId]
-  );
-  if (!requestResult.rowCount) return { ok: false, error: 'Request not found' };
-  const requestRow = requestResult.rows[0];
-  if (String(requestRow.status || '') !== 'PENDING') return { ok: false, error: 'Request already reviewed' };
-
-  const resolved = await resolveUserManagementInstitution({
-    token: input.token,
-    institutionId: String(requestRow.institution_id || ''),
-    requireManage: true
-  });
-  if (!resolved.ok) return resolved;
-
-  if (decision === 'REJECT') {
-    await db.query(
-      `UPDATE auth_password_reset_approval_requests
-       SET status = 'REJECTED',
-           review_notes = NULLIF($2, ''),
-           reviewed_at = NOW(),
-           reviewed_by_account_id = $3::uuid,
-           updated_at = NOW()
-       WHERE id = $1::uuid`,
-      [requestId, reviewNotes, resolved.access.accountId]
-    );
-    return { ok: true, hint: 'Password reset request rejected.' };
-  }
-
-  let accountId = String(requestRow.account_id || '').trim();
-  if (!accountId) {
-    const resolvedAccount = await resolveAccountByMobileInInstitution({
-      mobile: String(requestRow.mobile || ''),
-      institutionId: String(requestRow.institution_id || '')
-    });
-    if (!resolvedAccount) return { ok: false, error: 'Unable to resolve account for this request' };
-    accountId = resolvedAccount;
-  }
-
-  const resetToken = await issuePasswordResetToken(accountId);
-  await db.query(
-    `UPDATE auth_password_reset_approval_requests
-     SET status = 'APPROVED',
-         account_id = $2::uuid,
-         review_notes = NULLIF($3, ''),
-         reviewed_at = NOW(),
-         reviewed_by_account_id = $4::uuid,
-         updated_at = NOW()
-     WHERE id = $1::uuid`,
-    [requestId, accountId, reviewNotes, resolved.access.accountId]
-  );
-
+  const actor=await resolveUserManagementAccess({token:input.token});
+  if(!actor.ok||!actor.access.canManage)return {ok:false,error:'Not allowed to review requests'};
+  const target=await db.query(
+    `SELECT institution_id FROM auth_password_reset_approval_requests
+      WHERE id=$1 AND (institution_id=$2 OR $3::boolean)`,[requestId,actor.access.institutionId,actor.access.isCompanyRole]);
+  if(!target.rowCount)return {ok:false,error:'Not allowed to review request'};
+  const institutionId=target.rows[0].institution_id;
+  const resolved=await resolveUserManagementInstitution({token:input.token,institutionId,requireManage:true});
+  if(!resolved.ok)return resolved;
+  const resetToken=crypto.randomBytes(24).toString('hex');
+  const result=await db.query(
+    `WITH reviewed AS (
+      UPDATE auth_password_reset_approval_requests r
+      SET status=$7,review_notes=NULLIF($8,''),reviewed_at=now(),reviewed_by_account_id=$2,updated_at=now()
+      WHERE r.institution_id=$1 AND r.id=$6 AND r.status='PENDING' AND ${reviewable}
+      RETURNING r.account_id
+    ), issued AS (
+      INSERT INTO auth_password_reset_tokens(account_id,token_hash,expires_at,created_at)
+      SELECT account_id,$9,now()+$10::int*interval '1 minute',now() FROM reviewed WHERE $7='APPROVED'
+    ) SELECT account_id FROM reviewed`,
+    [institutionId,...reviewScope(resolved.access),requestId,decision==='APPROVE'?'APPROVED':'REJECTED',
+      reviewNotes,hashToken(resetToken),env.OTP_TTL_MINUTES]);
+  if(!result.rowCount)return {ok:false,error:'Not allowed to review request'};
+  const accountId=result.rows[0].account_id;
   await writeAudit({
-    institutionId: String(requestRow.institution_id || ''),
+    institutionId,
     accountId: resolved.access.accountId,
     profileId: resolved.access.profileId,
-    eventCode: 'AUTH_PASSWORD_RESET_APPROVAL_APPROVED',
+    eventCode: decision==='APPROVE'?'AUTH_PASSWORD_RESET_APPROVAL_APPROVED':'AUTH_PASSWORD_RESET_APPROVAL_REJECTED',
     moduleCode: 'AUTH',
     payload: {
       requestId,
@@ -1329,10 +1308,11 @@ export async function reviewPasswordResetApprovalRequest(input: {
     }
   });
 
+  if(decision==='REJECT')return {ok:true,hint:'Password reset request rejected.'};
   if (env.AUTH_DEBUG_HINTS && !await requiresRealCredential(accountId)) {
     return { ok: true, hint: `Approved. Reset token: ${resetToken}` };
   }
-  return { ok: true, hint: 'Approved. Reset instructions sent to user.' };
+  return { ok: true, hint: 'Password reset request approved.' };
 }
 
 export async function confirmPasswordReset(input: {
@@ -1575,11 +1555,6 @@ function maxRoleManagementRank(roleCodes: string[]): number {
   return codes.reduce((max, code) => Math.max(max, roleManagementRank(code)), 0);
 }
 
-function hasRoleCode(roleCodes: string[], roleCode: string): boolean {
-  const target = normalizeRoleCode(roleCode);
-  return (roleCodes || []).some((code) => normalizeRoleCode(code) === target);
-}
-
 async function resolveUserManagementAccess(input: {
   token: string;
   targetInstitutionId?: string;
@@ -1594,6 +1569,8 @@ async function resolveUserManagementAccess(input: {
     ok: true,
     access: {
       accountId, profileId, institutionId: tenantId, roleCodes, permissions, isCompanyRole,
+      campusScope:isCompanyRole||roleCodes.some(r=>['SUPER_ADMIN','CHAIRMAN_FOUNDER'].includes(r))
+        ? null : resolved.access.allowedCampusIds,
       canManage, canView: canManage || permissions.includes('users.view')
     }
   };
@@ -1703,9 +1680,9 @@ export async function listUserManagementCampuses(input: {
     `SELECT id::text AS campus_id, code, name, is_active
      FROM campuses
      WHERE institution_id = $1::uuid
-       AND is_active = TRUE
+       AND is_active = TRUE AND ($2::uuid[] IS NULL OR id=ANY($2))
      ORDER BY LOWER(name) ASC, code ASC`,
-    [resolved.institutionId]
+    [resolved.institutionId,resolved.access.campusScope]
   );
 
   return {
@@ -1768,6 +1745,15 @@ export async function listUsersForManagement(input: {
 
   const params: Array<string | number | boolean> = [resolved.institutionId];
   const where: string[] = ['p.institution_id = $1::uuid', 'p.is_active = TRUE'];
+  const scope=resolved.access.campusScope;
+  if(scope){
+    if(campusId&&!scope.includes(campusId))return {ok:false,error:'Not allowed for campus'};
+    params.push(scope.join(','));
+    const allowed="string_to_array($2, ',')::uuid[]";
+    where.push(`p.campus_id=ANY(${allowed}) AND NOT EXISTS (
+      SELECT FROM auth_profile_campuses m WHERE m.profile_id=p.id AND m.is_active
+        AND NOT (m.campus_id=ANY(${allowed})))`);
+  }
 
   if (search) {
     params.push(`%${search}%`);
@@ -1922,7 +1908,7 @@ export async function upsertUserForManagement(input: {
   const actorRoleCodes = uniqueSorted((resolved.access.roleCodes || []).map((x) => normalizeRoleCode(String(x || ''))).filter(Boolean));
   const actorMaxRank = maxRoleManagementRank(actorRoleCodes);
   const requestedMaxRank = maxRoleManagementRank(roleCodes);
-  if (!resolved.access.isCompanyRole && requestedMaxRank >= actorMaxRank) {
+  if (!actorRoleCodes.includes('COMPANY_CEO') && requestedMaxRank >= actorMaxRank) {
     return { ok: false, error: 'Not allowed to assign peer or higher roles' };
   }
 
@@ -1943,6 +1929,10 @@ export async function upsertUserForManagement(input: {
     ? preferredPrimary
     : (requestedCampusIds[0] || '');
   const effectiveCampusIds = Array.from(new Set((requestedCampusIds.length ? requestedCampusIds : (primaryCampusId ? [primaryCampusId] : []))));
+  if(preferredPrimary&&!effectiveCampusIds.includes(preferredPrimary))return {ok:false,error:'Invalid primary campus'};
+  const scope=resolved.access.campusScope;
+  if(scope&&(!effectiveCampusIds.length||effectiveCampusIds.some(id=>!scope.includes(id))))
+    return {ok:false,error:'Not allowed to manage users outside your campus scope'};
 
   const displayName = String(input.displayName || '').trim() || mobile;
   const defaultPassword = String(input.defaultPassword || '').trim();
@@ -1952,10 +1942,29 @@ export async function upsertUserForManagement(input: {
     await client.query('BEGIN');
 
     let accountId = String(input.accountId || '').trim();
+    const existing=await client.query(
+      `SELECT id,mobile,is_active FROM auth_accounts
+       WHERE CASE WHEN $1::uuid IS NULL THEN mobile=$2 ELSE id=$1 END FOR UPDATE`,
+      [accountId||null,mobile]);
+    if(accountId&&!existing.rowCount)throw Error('Not allowed to modify this account');
+    if(existing.rowCount){
+      const account=existing.rows[0];
+      accountId=account.id;
+      const profiles=await client.query(`SELECT p.id,p.institution_id,p.campus_id,
+        ARRAY(SELECT m.campus_id FROM auth_profile_campuses m WHERE m.profile_id=p.id AND m.is_active) AS mapped
+        FROM auth_profiles p WHERE p.account_id=$1 FOR UPDATE`,[accountId]);
+      const local=profiles.rows.filter((p:{institution_id:string})=>p.institution_id===resolved.institutionId);
+      if(!resolved.access.isCompanyRole){
+        if(accountId===resolved.access.accountId || local.length!==1)
+          throw Error('Not allowed to modify this account');
+        if(profiles.rows.length>1 && (defaultPassword||mobile!==account.mobile||
+            (input.isActive!==undefined&&input.isActive!==account.is_active)))
+          throw Error('Not allowed to modify a shared login');
+        if(scope&&(!scope.includes(local[0].campus_id)||local[0].mapped.some((id:string)=>!scope.includes(id))))
+          throw Error('Not allowed to modify users outside your campus scope');
+      }
+    }
     if (accountId) {
-      const accountExists = await client.query(`SELECT id::text AS id FROM auth_accounts WHERE id = $1::uuid`, [accountId]);
-      if (!accountExists.rowCount) return { ok: false, error: 'accountId not found' };
-
       if (defaultPassword) {
         await client.query(
           `UPDATE auth_accounts
@@ -1982,53 +1991,19 @@ export async function upsertUserForManagement(input: {
         );
       }
     } else {
-      const existingByMobile = await client.query(
-        `SELECT id::text AS id
-         FROM auth_accounts
-         WHERE mobile = $1
-         LIMIT 1`,
-        [mobile]
-      );
-      if (existingByMobile.rowCount) {
-        accountId = String(existingByMobile.rows[0].id || '');
-        if (defaultPassword) {
-          await client.query(
-            `UPDATE auth_accounts
-             SET password_hash = crypt($2, gen_salt('bf')),
-                 force_password_change = TRUE,
-                 force_password_change_set_at = NOW(),
-                 force_password_change_reason = 'INSTITUTION_SETUP_DEFAULT_PASSWORD',
-                 password_state = 'DEFAULT_ASSIGNED',
-                 password_changed_at = NULL,
-                 is_active = COALESCE($3, is_active),
-                 updated_at = NOW()
-             WHERE id = $1::uuid`,
-            [accountId, defaultPassword, typeof input.isActive === 'boolean' ? input.isActive : null]
-          );
-        } else if (typeof input.isActive === 'boolean') {
-          await client.query(
-            `UPDATE auth_accounts
-             SET is_active = $2,
-                 updated_at = NOW()
-             WHERE id = $1::uuid`,
-            [accountId, input.isActive]
-          );
-        }
-      } else {
-        const starterPassword = defaultPassword || mobile.slice(-6);
+        if(!defaultPassword)throw Error('Temporary password required for a new account');
         const inserted = await client.query(
           `INSERT INTO auth_accounts
             (mobile, password_hash, is_mobile_verified, is_active, force_password_change, force_password_change_set_at, force_password_change_reason, password_state, password_changed_at, created_at, updated_at)
            VALUES
             ($1, crypt($2, gen_salt('bf')), TRUE, COALESCE($3, TRUE), TRUE, NOW(), 'INSTITUTION_SETUP_DEFAULT_PASSWORD', 'DEFAULT_ASSIGNED', NULL, NOW(), NOW())
            RETURNING id::text AS id`,
-          [mobile, starterPassword, typeof input.isActive === 'boolean' ? input.isActive : null]
+          [mobile, defaultPassword, typeof input.isActive === 'boolean' ? input.isActive : null]
         );
         accountId = String(inserted.rows[0].id || '');
-      }
     }
 
-    if (!accountId) return { ok: false, error: 'Unable to resolve account' };
+    if (!accountId) throw Error('Unable to resolve account');
 
     const existingProfile = await client.query(
       `SELECT id::text AS id
@@ -2041,11 +2016,10 @@ export async function upsertUserForManagement(input: {
     );
 
     let profileId = '';
-    const isExistingProfile = existingProfile.rowCount > 0;
     if (existingProfile.rowCount) {
       profileId = String(existingProfile.rows[0].id || '');
 
-      if (!resolved.access.isCompanyRole && profileId !== resolved.access.profileId) {
+      if (!actorRoleCodes.includes('COMPANY_CEO')) {
         const currentRolesResult = await client.query(
           `SELECT DISTINCT r.role_code
            FROM auth_profile_roles pr
@@ -2061,7 +2035,7 @@ export async function upsertUserForManagement(input: {
         );
         const targetMaxRank = maxRoleManagementRank(currentRoleCodes);
         if (targetMaxRank >= actorMaxRank) {
-          return { ok: false, error: 'Not allowed to modify users with peer or higher roles' };
+          throw Error('Not allowed to modify users with peer or higher roles');
         }
       }
 
@@ -2083,53 +2057,6 @@ export async function upsertUserForManagement(input: {
         [accountId, resolved.institutionId, primaryCampusId, displayName]
       );
       profileId = String(insertedProfile.rows[0].id || '');
-    }
-
-    const actorIsPureCampusAdmin = !resolved.access.isCompanyRole
-      && hasRoleCode(actorRoleCodes, 'CAMPUS_ADMIN')
-      && actorMaxRank === roleManagementRank('CAMPUS_ADMIN');
-    if (actorIsPureCampusAdmin) {
-      const actorCampusResult = await client.query(
-        `SELECT DISTINCT apc.campus_id::text AS campus_id
-         FROM auth_profile_campuses apc
-         WHERE apc.profile_id = $1::uuid
-           AND apc.is_active = TRUE`,
-        [resolved.access.profileId]
-      );
-      const actorCampusIds = new Set(actorCampusResult.rows.map((row: any) => String(row.campus_id || '')).filter(Boolean));
-      if (!actorCampusIds.size) {
-        const fallbackCampus = await client.query(
-          `SELECT campus_id::text AS campus_id
-           FROM auth_profiles
-           WHERE id = $1::uuid
-           LIMIT 1`,
-          [resolved.access.profileId]
-        );
-        const fallbackId = String(fallbackCampus.rows[0]?.campus_id || '').trim();
-        if (fallbackId) actorCampusIds.add(fallbackId);
-      }
-      if (!actorCampusIds.size) {
-        return { ok: false, error: 'Campus admin campus scope is not configured' };
-      }
-
-      if (effectiveCampusIds.some((campusId) => !actorCampusIds.has(campusId))) {
-        return { ok: false, error: 'Not allowed to manage users outside your campus scope' };
-      }
-
-      if (isExistingProfile && profileId !== resolved.access.profileId) {
-        const targetCampusResult = await client.query(
-          `SELECT DISTINCT apc.campus_id::text AS campus_id
-           FROM auth_profile_campuses apc
-           WHERE apc.profile_id = $1::uuid
-             AND apc.is_active = TRUE`,
-          [profileId]
-        );
-        const targetCampusIds = targetCampusResult.rows.map((row: any) => String(row.campus_id || '')).filter(Boolean);
-        const hasOverlap = targetCampusIds.some((id: string) => actorCampusIds.has(id));
-        if (targetCampusIds.length && !hasOverlap) {
-          return { ok: false, error: 'Not allowed to modify users from another campus' };
-        }
-      }
     }
 
     await client.query(
@@ -2195,7 +2122,9 @@ export async function upsertUserForManagement(input: {
     return { ok: true, accountId, profileId, institutionId: resolved.institutionId };
   } catch (error: any) {
     await client.query('ROLLBACK');
-    return { ok: false, error: String(error?.message || 'Failed to upsert user') };
+    const message=String(error?.message||'');
+    return {ok:false,error:message.startsWith('Not allowed')||message.startsWith('Temporary password required')
+      ?message:'Failed to upsert user'};
   } finally {
     client.release();
   }

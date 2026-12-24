@@ -42,6 +42,14 @@ Example Roles to include:
 - Parents need an option to switch the kids only if they have more than one kid.
 - Few of roles can access multiple campuses.
 
+Explicit campus assignments supersede the legacy primary campus, including
+when all mappings are revoked. Directory edits by campus-scoped users require
+the current and requested campuses to be within their active assignments.
+School administrators cannot change shared credentials, link an unrelated
+existing account by mobile, or reset a shared login through approval. Use
+central account management for these cases. Reset review excludes the
+reviewer, peers, higher roles, and unresolved or out-of-scope accounts.
+
 ## Who Can Create Accounts
 
 Accounts can be created by:

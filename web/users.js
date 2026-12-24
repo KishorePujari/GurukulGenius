@@ -40,7 +40,7 @@
           '<div class="admin-form-grid">' +
             '<label>Mobile<input id="userMobileInput" name="mobile" inputmode="numeric" maxlength="15" placeholder="10 to 15 digits" /></label>' +
             '<label>Display Name<input id="userDisplayNameInput" name="displayName" placeholder="User name" /></label>' +
-            '<label>Temporary Password (optional)<input id="userPasswordInput" name="defaultPassword" type="password" placeholder="Only if reset needed" /></label>' +
+            '<label>Temporary password (required for new users)<input id="userPasswordInput" name="defaultPassword" type="password" autocomplete="new-password" minlength="12" maxlength="120" placeholder="12 or more characters" /></label>' +
             '<label>Active<select id="userActiveInput" name="isActive"><option value="true">true</option><option value="false">false</option></select></label>' +
             '<label class="access-full">Roles<div id="userRoleOptions" class="users-role-grid"></div></label>' +
             '<label class="access-full">Campus Access<div id="userCampusOptions" class="users-role-grid"></div></label>' +
@@ -351,7 +351,8 @@
     const roleCodes = selectedRoleCodes();
     const campusIds = selectedCampusIds();
     if (!/^\d{10,15}$/.test(mobile)) return setModalStatus('Mobile must be 10-15 digits.', true);
-    if (password && password.length < 4) return setModalStatus('Temporary password must be at least 4 characters.', true);
+    if (!accountIdInput.value && !password) return setModalStatus('Enter a temporary password for the new user.', true);
+    if (password && password.length < 12) return setModalStatus('Temporary password must be at least 12 characters.', true);
     if (!roleCodes.length) return setModalStatus('Select at least one role.', true);
 
     if (window.GGShell.clearFieldErrors && modal) window.GGShell.clearFieldErrors(modal);

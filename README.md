@@ -27,7 +27,14 @@ profiles and check session and school selection, not handler permissions. Public
 callback and account-session contracts are listed separately. Parent and foreign-school
 denials also run through the test API for Governance, Accreditation, Procurement,
 Fixed Assets and Facilities, with foreign campus checks for campus actions.
-This does not certify every handler, record owner or role. Run `npm --prefix api run test:ui`
+The report prints one MATRIX row per protected method/path and active role.
+Role 200/403 means the authenticated fixture matched an expected response;
+campus denial is a separate check. School=gateway is not a handler-level
+ownership check. Untested means no fixture asserted that decision. For a
+strict coverage gate run `REQUIRE_HANDLER_MATRIX=1 npm --prefix api run test:release`.
+This deliberately fails until every protected pair has a decision, and does
+not certify record ownership or the separate public and session contracts.
+Run `npm --prefix api run test:ui`
 for offline form and attachment regressions.
 
 Phase 100 adds [role-based offline downloads](specs/architecture/offline_sync_strategy.md).

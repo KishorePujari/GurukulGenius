@@ -83,6 +83,7 @@ export function endpoints(app:Express){
 // Synthetic gateway calls: no HTTP destinations or writes. A next() is not a domain authorization result.
 export async function boundaries(app:Express,roles:string[],tenantId:string,foreign:string){
   const paths=endpoints(app);
+  const protectedPaths:string[]=[];
   let checked=0;
   const middleware=createGateway({mode:'gateway',secret:'',workerCode:'',targets:new Map(),
     placement:async()=>({code:'LOCAL',enabled:true}),
@@ -111,8 +112,10 @@ export async function boundaries(app:Express,roles:string[],tenantId:string,fore
       await check(role,foreign,['COMPANY_CEO','COMPANY_ASSOCIATE'].includes(role)?204:403);
     }
     if(process.env.ENDPOINT_REPORT==='1')console.log('Gateway session and school checks passed:',key);
+    protectedPaths.push(key);
     checked++;
   }
   console.log('Gateway boundaries:',checked,'protected method/path pairs x',roles.length,'roles;',
     paths.length-checked,'public, session or callback contracts excluded');
+  return protectedPaths;
 }
