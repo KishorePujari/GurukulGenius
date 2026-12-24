@@ -9795,3 +9795,157 @@ body[data-theme='dark'] :focus-visible { outline-color: #84c8ff; }
     transition:none!important;scroll-behavior:auto!important;
   }
 }
+
+/* Wow: ambient canvas, raised surfaces and inset controls. Keep print and Classic independent. */
+@media screen {
+  .dashboard-page[data-ui-mode="neo"][data-theme] {
+    --neo-bg-a:#edf3fc;
+    --neo-bg-b:#e4edf9;
+    --neo-surface:#edf3fc;
+    --neo-surface-soft:#f5f9ff;
+    --neo-text:#162e53;
+    --neo-text-muted:#4c6381;
+    --neo-line:#d3e0f1;
+    --neo-shadow-dark:#abc0dc87;
+    --neo-shadow-light:#ffffffdc;
+    --neo-inset-dark:#adbfda80;
+    --neo-inset-light:#ffffffea;
+    --wow-halo:#b9d5ff87;
+    --wow-mint:#a5e7df45;
+    --wow-edge:#ffffffd6;
+    --wow-ink:#1b4caf;
+    --wow-well:#e6eef9;
+    --wow-focus:#104fbc;
+    --wow-lift:8px 11px 23px var(--neo-shadow-dark),-6px -7px 17px var(--neo-shadow-light),
+      inset 1px 1px 1px var(--wow-edge);
+    --wow-touch:4px 5px 10px var(--neo-shadow-dark),-3px -3px 8px var(--neo-shadow-light),
+      inset 1px 1px 1px var(--wow-edge);
+    --wow-inset:inset 3px 4px 8px var(--neo-inset-dark),inset -3px -3px 7px var(--neo-inset-light);
+    --wow-primary:linear-gradient(135deg,#305de0 0%,#183fae 100%);
+    --wow-face:linear-gradient(145deg,var(--neo-surface-soft),var(--neo-surface) 72%);
+    --text:var(--neo-text);
+    --muted:var(--neo-text-muted);
+    --surface:var(--neo-surface);
+    --line:var(--neo-line);
+    color:var(--text);
+    font-family:"Avenir Next","Sora",ui-rounded,"Segoe UI",sans-serif;
+    font-variant-numeric:tabular-nums;
+  }
+  .dashboard-page[data-ui-mode="neo"][data-theme="dark"] {
+    --neo-bg-a:#101d33;
+    --neo-bg-b:#0d172a;
+    --neo-surface:#182a43;
+    --neo-surface-soft:#1d324e;
+    --neo-text:#ecf4ff;
+    --neo-text-muted:#b4c9e3;
+    --neo-line:#344d6c;
+    --neo-shadow-dark:#040c1d99;
+    --neo-shadow-light:#324c7059;
+    --neo-inset-dark:#060e2066;
+    --neo-inset-light:#3956795e;
+    --wow-halo:#23497d7d;
+    --wow-mint:#1065603b;
+    --wow-edge:#6788b344;
+    --wow-ink:#a8cbff;
+    --wow-well:#102037;
+    --wow-focus:#95d9ff;
+    --wow-primary:linear-gradient(140deg,#3562d7,#2148b3);
+  }
+  .dashboard-page[data-ui-mode="neo"][data-theme] .dash-main {
+    background:radial-gradient(ellipse 75% 490px at 85% 0%,var(--wow-halo),transparent),
+      radial-gradient(ellipse 58% 650px at 0% 80%,var(--wow-mint),transparent),
+      linear-gradient(148deg,var(--neo-bg-a),var(--neo-bg-b));
+  }
+  .dashboard-page[data-ui-mode="neo"][data-theme] :is(.dash-sidebar,.dash-top-strip,.mobile-bottom-nav) {
+    background:var(--wow-face);
+    border-color:var(--line);
+    box-shadow:0 6px 18px var(--neo-shadow-dark),inset 0 1px var(--wow-edge);
+  }
+  .dashboard-page[data-ui-mode="neo"][data-theme] :is(button,input,select,textarea) {font-family:inherit}
+  .dashboard-page[data-ui-mode="neo"][data-theme=light] :is(.context-meta,.atp-trend-caption,.atp-cal-weekdays span) {color:var(--neo-text-muted)}
+  .dashboard-page[data-ui-mode="neo"][data-theme=dark] .access-list {color:var(--text)}
+  .dashboard-page[data-ui-mode="neo"][data-theme] :is(h1,h2,h3,h4) {
+    letter-spacing:-.022em;
+    text-wrap:balance;
+    line-height:1.25;
+    font-weight:700;
+  }
+  .dashboard-page[data-ui-mode="neo"][data-theme] .dash-card-head h3 {font-size:clamp(1.06rem,1.35vw,1.32rem)}
+  .dashboard-page[data-ui-mode="neo"][data-theme] :is(.dash-card,.context-card,.kpi-card,.bot-panel,.gg-error-card) {
+    background:var(--wow-face);
+    box-shadow:var(--wow-lift);
+    border-color:var(--wow-edge);
+    border-radius:23px;
+  }
+  .dashboard-page[data-ui-mode="neo"][data-theme] :is(.dash-card .dash-card,.table-wrap,.admin-filters,.dashboard-tabbar.dashboard-tabbar-browser,.at-view-switch) {
+    background:var(--wow-well);
+    border:1px solid var(--neo-line);
+    box-shadow:var(--wow-inset);
+    border-radius:16px;
+  }
+  .dashboard-page[data-ui-mode="neo"][data-theme] :is(.dash-nav-btn,.icon-action,.dashboard-tab-btn,.pill:not(.active,:disabled,.readonly-dither,.ar-chip,[aria-pressed=true])) {
+    box-shadow:var(--wow-touch);
+  }
+  .dashboard-page[data-ui-mode="neo"][data-theme] :is(.dash-nav-btn,.icon-action,.dashboard-tab-btn,.mobile-bottom-btn):not(.active) {
+    background:var(--wow-face);
+    color:var(--neo-text-muted);
+    border-color:var(--wow-edge);
+  }
+  .dashboard-page[data-ui-mode="neo"][data-theme] :is(.dash-nav-btn,.dashboard-tab-btn,.mobile-bottom-btn).active,
+  .dashboard-page[data-ui-mode="neo"][data-theme] :is(#atSaveBtn,#hwSaveBtn,#rhSave):not(:disabled),
+  .dashboard-page[data-ui-mode="neo"][data-theme] .at-view-switch .pill.active {
+    color:#fff;
+    background:var(--wow-primary);
+    border-color:#698dea;
+    box-shadow:0 6px 14px #173ba943,inset 1px 1px 2px #ffffff50;
+  }
+  .dashboard-page[data-ui-mode="neo"][data-theme] :is(.dash-nav-btn,.dashboard-tab-btn,.mobile-bottom-btn).active svg {
+    color:inherit;fill:currentColor;
+  }
+  .dashboard-page[data-ui-mode="neo"][data-theme] :is(.admin-form-grid,.admin-filters,.hw-modal-layout,.at-filters-actions,.password-form)
+    :is(input,select,textarea):not([type=checkbox],[type=radio],[type=range],[type=file],[type=color],.input-error,:disabled) {
+    background:var(--wow-well);
+    box-shadow:var(--wow-inset);
+    color:var(--text);
+    border:1px solid var(--line);
+    border-radius:13px;
+  }
+  .dashboard-page[data-ui-mode="neo"][data-theme] :is(input,textarea)::placeholder {color:var(--muted);opacity:1}
+  .dashboard-page[data-ui-mode="neo"][data-theme] :is(button,a,input,select,textarea,summary):focus-visible {
+    outline:3px solid var(--wow-focus);outline-offset:2px;
+  }
+  .dashboard-page[data-ui-mode="neo"][data-theme] :is(.at-head,#hwModalTitle)::after {
+    content:"";
+    display:inline-block;
+    width:68px;height:48px;flex:none;
+    vertical-align:middle;
+    background:center/contain no-repeat url("./assets/brand/wow-register.svg");
+  }
+  .dashboard-page[data-ui-mode="neo"][data-theme] #hwModalTitle {
+    display:flex;align-items:center;justify-content:space-between;flex:1;gap:12px;
+  }
+  .dashboard-page[data-ui-mode="neo"][data-theme] #hwModalTitle::after {
+    background-image:url("./assets/brand/wow-study.svg");
+  }
+  .dashboard-page[data-ui-mode="neo"][data-theme] .at-chip {
+    background:var(--neo-surface-soft);box-shadow:var(--wow-touch);border-radius:14px;
+  }
+  .dashboard-page[data-ui-mode="neo"][data-theme] .at-chip strong {font-size:1.14em}
+  .dashboard-page[data-ui-mode="neo"][data-theme] .at-student-card {background:var(--wow-face);box-shadow:var(--wow-touch)}
+  .dashboard-page[data-ui-mode="neo"][data-theme] :is(.at-student-card,.at-seat-card):focus-visible {
+    outline:3px solid var(--wow-focus);outline-offset:-3px;
+  }
+}
+@media screen and (max-width:760px){
+  .dashboard-page[data-ui-mode="neo"][data-theme] {
+    --wow-lift:4px 6px 14px var(--neo-shadow-dark),-3px -4px 9px var(--neo-shadow-light),inset 1px 1px var(--wow-edge);
+    --wow-touch:2px 3px 6px var(--neo-shadow-dark),inset 1px 1px var(--wow-edge);
+  }
+  .dashboard-page[data-ui-mode="neo"][data-theme] :is(.dash-card,.kpi-card) {border-radius:18px}
+  .dashboard-page[data-ui-mode="neo"][data-theme] :is(.at-head,#hwModalTitle)::after {height:36px;width:52px}
+}
+@media screen and (prefers-reduced-motion:no-preference){
+  .dashboard-page[data-ui-mode="neo"][data-theme] :is(.pill,.icon-action,.rh-link,.dashboard-tab-btn):not(:disabled):active {
+    transform:translateY(1px);box-shadow:var(--wow-inset);
+  }
+}

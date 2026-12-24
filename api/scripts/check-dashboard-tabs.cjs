@@ -37,7 +37,7 @@ const path=require('node:path');
       await page.addInitScript(p=>localStorage.gg_auth=JSON.stringify({token:'mock',activeProfile:p}),profile);
       await page.route('**/*',route=>{
         const file=new URL(route.request().url()).pathname.slice(1);
-        if (/^[a-z_.-]+\.(js|html|css)$/.test(file))
+        if (/^[a-z_.-]+\.(js|html|css)$/.test(file)||/^assets\/brand\/[\w-]+\.(svg|png)$/.test(file))
           return route.fulfill({path:path.resolve(__dirname,'../../web',file)});
         if(!file.startsWith('v1/')) return route.abort();
         requests.push(file);
@@ -244,6 +244,9 @@ const path=require('node:path');
         await page.evaluate(([mode,theme])=>Object.assign(document.body.dataset,{uiMode:mode,theme}),[style,theme]);
         assert.equal(await page.textContent('#rhGreeting'),'Good morning, Sample');
         assert.equal(await page.textContent('#rhFocusTitle'),'Next class in 10 min');
+        const art=await page.locator('#rhFocus').evaluate(el=>getComputedStyle(el,'::after').backgroundImage);
+        assert.equal(art.includes('wow-maths.svg'),style==='neo');
+        if(process.env.REVIEW_SHOTS)await page.screenshot({path:path.join(require('node:os').tmpdir(),'teacher-'+width+'-'+style+'-'+theme+'.png')});
         assert.match(await page.textContent('#rhFocusDetail'),/Mathematics.*Grade 6.*Fractions.*Lab/);
         assert.match(await page.getAttribute('#rhFocus a[href*="attendance_take"]','href'),/institutionId=school&section=sec&date=2026-07-14&period=2/);
         assert.match(await page.getAttribute('#rhFocus a[href*="manage_homework"]','href'),/period=2026-07-14%3Asec%3Asub%3A2/);

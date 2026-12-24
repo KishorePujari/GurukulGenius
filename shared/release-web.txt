@@ -31,6 +31,9 @@ assets/brand/logo-mark-256.png
 assets/brand/logo-mark-512.png
 assets/brand/logo-mark-64.png
 assets/brand/site.webmanifest
+assets/brand/wow-maths.svg
+assets/brand/wow-register.svg
+assets/brand/wow-study.svg
 attendance.html
 attendance.js
 attendance_common.js

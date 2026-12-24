@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 240" class="art" aria-hidden="true">
+<defs>
+<linearGradient id="a" x2=".6" y2="1">
+<stop stop-color="#fff"/>
+<stop offset="1" stop-color="#9dc6ff"/>
+</linearGradient>
+<linearGradient id="b" x2="1" y2="1">
+<stop stop-color="#a1ffec"/>
+<stop offset="1" stop-color="#15c9c2"/>
+</linearGradient>
+</defs>
+<g fill="none" stroke="#fff" opacity=".2">
+<circle cx="180" cy="125" r="105"/>
+<circle cx="180" cy="125" r="132"/>
+<path d="M0 60H320M0 120H320M0 180H320M60 0V240M120 0V240M180 0V240M240 0V240M300 0V240" opacity=".5"/>
+</g>
+<g transform="rotate(-16 174 125)">
+<ellipse cx="175" cy="170" rx="92" ry="39" fill="#102995" opacity=".45"/>
+<path d="M90 110v21a85 58 0 1 0 170 0v-21" fill="#77a5f1"/>
+<ellipse cx="175" cy="110" rx="85" ry="58" fill="url(#a)"/>
+<path d="M175 110 90 110M175 110v58M175 110l60 41M175 110l-60-41M175 110V52" fill="none" stroke="#608ede" stroke-width="3"/>
+<path d="M175 110 260 110A85 58 0 0 0 175 52Z" fill="#1946b0"/>
+<path d="M190 94V35a85 59 0 0 1 85 59v-19h-85" fill="#04adae"/>
+<path d="M190 75V16a85 59 0 0 1 85 59Z" fill="url(#b)"/>
+</g>
+<g fill="#fff" font-family="Georgia" font-style="italic" font-size="26">
+<text x="47" y="71">¼</text>
+<text x="257" y="180">π</text>
+<text x="69" y="200">+</text>
+</g>
+</svg>

@@ -68,3 +68,66 @@
   #rhEditor footer{bottom:-12px}
   #rhChoices{grid-template-columns:1fr}
 }
+
+@media screen {
+  [data-ui-mode="neo"] #roleHome {gap:22px;--rh-ink:var(--wow-ink)}
+  [data-ui-mode="neo"] #roleHome .rh-head {
+    background:var(--wow-face);
+    container-type:inline-size;
+  }
+  [data-ui-mode="neo"] #roleHome #rhGreeting {
+    font-size:clamp(1.55rem,2.6vw,2.35rem);
+    letter-spacing:-.035em;
+    color:var(--text);
+  }
+  [data-ui-mode="neo"] #roleHome .rh-head small {font-weight:600;color:var(--muted)}
+  [data-ui-mode="neo"] #rhFocus:not([hidden]) {
+    --art:url("./assets/brand/wow-register.svg");
+    position:relative;
+    isolation:isolate;
+    display:grid;
+    grid-template-columns:minmax(0,1fr);
+    padding:clamp(20px,3vw,32px) 32% clamp(20px,3vw,32px) clamp(20px,3vw,32px);
+    color:white;
+    border:1px solid #6997f8;
+    border-radius:22px;
+    background:radial-gradient(ellipse 45% 150% at 99% 10%,#3367cc,transparent),
+      linear-gradient(112deg,#17368f,#214fca 65%,#1840aa);
+    box-shadow:0 12px 22px #12369538,inset 0 1px 1px #ffffff42;
+  }
+  [data-ui-mode="neo"] #rhFocus[data-art=maths] {--art:url("./assets/brand/wow-maths.svg")}
+  [data-ui-mode="neo"] #rhFocus[data-art=study] {--art:url("./assets/brand/wow-study.svg")}
+  [data-ui-mode="neo"] #rhFocus:not([hidden])::after {
+    content:"";position:absolute;inset:2% 2% 2% auto;width:28%;max-width:290px;
+    background:var(--art) center/contain no-repeat;pointer-events:none;z-index:-1;
+  }
+  [data-ui-mode="neo"] #roleHome #rhFocusTitle {color:#fff;font-size:clamp(1.25rem,2vw,1.75rem)}
+  [data-ui-mode="neo"] #rhFocusDetail {font-size:1rem;color:#eff6ff}
+  [data-ui-mode="neo"] #rhFocusActions :is(a.pill,a.rh-insight) {
+    border:1px solid #ffffff7a;background:#f6f9ff;color:#143c9b;border-radius:13px;
+    box-shadow:0 5px 11px #0b236a50;padding:10px 15px;font-size:.92rem;font-weight:650;text-decoration:none;
+  }
+  [data-ui-mode="neo"] #rhFocusActions .rh-today {color:white;padding:0 6px}
+  [data-ui-mode="neo"] #rhFocusActions a:focus-visible {outline:3px solid white;outline-offset:3px}
+  [data-ui-mode="neo"] #roleHome .rh-link {
+    background:var(--wow-face);border:1px solid var(--wow-edge);box-shadow:var(--wow-touch);
+    color:var(--text);gap:12px;border-radius:17px;
+  }
+  [data-ui-mode="neo"] #roleHome .rh-link svg {
+    height:40px;width:40px;background:var(--rh-tint);padding:9px;border-radius:13px;color:var(--rh-ink);
+  }
+  [data-ui-mode="neo"] #roleHome .rh-link[href*="attendance"] svg {background:#d0f3e9;color:#08654e}
+  [data-ui-mode="neo"] #roleHome .rh-link[href*="homework"] svg {background:#ffedc9;color:#8a4c08}
+  [data-ui-mode="neo"][data-theme=dark] #roleHome .rh-link[href*="attendance"] svg {background:#16463f;color:#78eac4}
+  [data-ui-mode="neo"][data-theme=dark] #roleHome .rh-link[href*="homework"] svg {background:#463629;color:#ffd081}
+  [data-ui-mode="neo"] #roleHome .rh-metric strong {font-weight:700;letter-spacing:-.03em}
+  [data-ui-mode="neo"] #roleHome :is(.rh-link,.rh-metric):hover {border-color:var(--wow-ink)}
+  [data-ui-mode="neo"] #rhFocusActions a:hover {text-decoration:underline}
+  @container (max-width:620px){
+    [data-ui-mode="neo"] #rhFocus:not([hidden]) {padding:17px;gap:12px;border-radius:17px}
+    [data-ui-mode="neo"] #rhFocus:not([hidden])::after {inset:6px 7px auto auto;width:25%;height:74px}
+    [data-ui-mode="neo"] #roleHome #rhFocusTitle {padding-right:24%;min-height:58px;display:flex;align-items:center}
+    [data-ui-mode="neo"] #rhFocusDetail {font-size:.94rem}
+    [data-ui-mode="neo"] #rhFocusActions :is(a.pill,a.rh-insight){padding:10px 7px;font-size:.86rem}
+  }
+}

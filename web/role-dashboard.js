@@ -52,7 +52,9 @@ window.GGDashboard=function(root,attendance,loadAttendance){
       .sort((a,b)=>a.start.localeCompare(b.start))[0];
     const focus=$('rhFocus');
     let title='',detail='',actions='';
+    let art='register';
     if(next&&(visible('lessons')||['timetable','planning','attendance_take','manage_homework'].some(canAct))){
+      art=/\b(math|maths|mathematics|algebra|geometry|fractions)\b/i.test([next.subject,next.topic].join(' '))?'maths':'study';
       const current=next.state==='Now';
       const mins=Math.ceil((periodTime(next,current?next.end:next.start)-time.getTime())/60000);
       title=(current?'In class · '+mins+' min left':'Next class in '+mins+' min');
@@ -60,6 +62,7 @@ window.GGDashboard=function(root,attendance,loadAttendance){
       actions=sessionLinks(next);
     }else{
       const {fees,library,homework,routes,lessons,approvals}=model.data;
+      if(visible('homework')||visible('lessons')||visible('library'))art='study';
       const insights=[];
       function suggest(key,text){
         if(!visible(key))return;
@@ -94,6 +97,7 @@ window.GGDashboard=function(root,attendance,loadAttendance){
     }
     if(title)actions+='<a class="rh-today" href="#tasks">Open tasks</a>';
     focus.hidden=!title;
+    focus.dataset.art=art;
     $('rhFocusTitle').textContent=title;
     $('rhFocusDetail').textContent=detail;
     // Do not replace focused buttons when only the countdown changes.

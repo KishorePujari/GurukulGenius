@@ -586,3 +586,17 @@ All modules must:
 - use consistent card/table/form patterns
 - avoid legacy ERP-style clutter
 - prioritize high-frequency workflows
+
+## Phase 84: Wow surfaces
+
+Scope Wow overrides to screen media and `[data-ui-mode="neo"]`. Classic
+(`accessible`) and print must not depend on Wow tokens. Light and Dark use
+the same layout and actions. Use `--wow-lift` for panels, `--wow-touch` for
+controls and `--wow-inset` for fields. Keep focus outlines independent of
+shadows and respect reduced motion.
+
+The dashboard selects decorative art using the already-visible lesson or
+widget context. Keep the next action understandable without images. List
+new local illustrations in `shared/release-web.txt` for packaged clients.
+From `api/`, run `npm run test:ui` for workflows and `npm run test:pages`
+for the phone and desktop theme matrix.
