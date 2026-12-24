@@ -22,6 +22,8 @@ find . ! -type d -exec /bin/sh -ec '
       ./config.js|./session-sync.js|./offline-work.js|./offline-register.js|./offline-workflows.js|./offline-data.js|./offline-reader.js) ;;
       ./GurukulGenius|./Info.plist|./PkgInfo|./GoogleService-Info.plist|./Assets.car|./AppIcon*.png|\
       ./embedded.mobileprovision|./_CodeSignature/CodeResources|./Frameworks/libswift*.dylib|\
+      ./Frameworks/SQLCipher.framework/SQLCipher|./Frameworks/SQLCipher.framework/Info.plist|\
+      ./Frameworks/SQLCipher.framework/PrivacyInfo.xcprivacy|./Frameworks/SQLCipher.framework/_CodeSignature/CodeResources|\
       ./*.bundle/Info.plist|./*.bundle/PrivacyInfo.xcprivacy|./PrivacyInfo.xcprivacy) ;;
       *) echo "error: Unexpected iOS resource: $file" >&2; exit 1 ;;
     esac

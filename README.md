@@ -288,6 +288,26 @@ or clear app data while testing pending drafts. Put the Firebase Android client 
 in `android/app/google-services.json` for package `com.evervictus.gurukulgenius`.
 See [Android notes](android/README.md) and [Gradle settings](android/app/build.gradle.kts).
 
+**Phase 92:** Deploy the shared web assets before updating Android and iOS.
+Both apps use local SQLCipher databases for supported offline records, not
+replicas of the school database. Use a device screen lock and sign in online
+first. The native session binds storage to the gateway, institution, user
+profile, campus and role. A missing campus is a distinct scope, not a wildcard.
+Only matching, unexpired legacy records migrate on access. Browsers and older
+apps retain their existing storage. No PostgreSQL migration is required.
+
+Before pilot rollout, test offline reads and pending edits on physical devices,
+switch campuses and accounts, then reconnect and verify the original user's
+sync. Sync pending work before logout or account replacement. Never clear app
+data to troubleshoot unsynced records.
+
+**Phase 91:** Deploy the shared gateway assets first, then update both apps.
+The [native transport contract](specs/architecture/native_bridge_contract.md)
+describes session references, release checks and the legacy compatibility path.
+From `api/` run `node --import tsx --test tests/mobile-{session,transport}.test.ts`
+in Bash or Zsh. These tests simulate bridge replies; they do not exercise device networking.
+No schema migration is required.
+
 **Phase 90:** Run `npm --prefix api ci --include=dev` before building. Use one checkout
 for gateway, Android and iOS. Deploy the packaged gateway first: its config.js supports both
 legacy Android and the new prompt bridge. The shared release processor strips development

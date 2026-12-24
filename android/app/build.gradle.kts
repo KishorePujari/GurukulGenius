@@ -8,6 +8,7 @@ buildscript {
 plugins {
   id("com.android.application")
   id("org.jetbrains.kotlin.android")
+  id("org.jetbrains.kotlin.kapt")
 }
 
 if (file("google-services.json").isFile) {
@@ -110,6 +111,9 @@ tasks.matching { it.name == "preReleaseBuild" }.configureEach {
 }
 
 dependencies {
+  implementation("androidx.room:room-runtime:2.6.1")
+  kapt("androidx.room:room-compiler:2.6.1")
+  implementation("net.zetetic:sqlcipher-android:4.12.0")
   implementation("androidx.work:work-runtime-ktx:2.9.1")
   implementation("androidx.core:core-ktx:1.13.1")
   implementation("androidx.appcompat:appcompat:1.7.0")

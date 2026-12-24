@@ -145,6 +145,19 @@ final class PushDelegate: NSObject, UIApplicationDelegate, ObservableObject,
     @Published var offlineSummary = ""
     private var authenticating = false
     private var temporary: [String:Any]?
+    private var loginGrant: [String:Any]?
+    private let records=OfflineDatabase()
+    private let storage=DispatchQueue(label:"gg.offline.records")
+    private var calls = [String:Task<Void,Never>]()
+    private let transport: URLSession = {
+        let config=URLSessionConfiguration.ephemeral
+        config.httpShouldSetCookies=false
+        config.httpCookieStorage=nil
+        config.urlCredentialStorage=nil
+        config.urlCache=nil
+        config.timeoutIntervalForRequest=40
+        return URLSession(configuration:config,delegate:NoRedirect(),delegateQueue:nil)
+    }()
     private var context: LAContext?
     private let store = OfflineJobs.shared
     private let bus = BusLocation()
@@ -200,6 +213,7 @@ final class PushDelegate: NSObject, UIApplicationDelegate, ObservableObject,
     }
 
     func lock() {
+        storage.async { [records] in records.close() }
         context?.invalidate()
         authenticating = false
         context = nil
@@ -241,6 +255,7 @@ final class PushDelegate: NSObject, UIApplicationDelegate, ObservableObject,
     }
 
     private func clearSession() throws {
+        storage.async { [records] in try? records.erase() }
         bus.stop()
         temporary = nil
         try store.save("session",nil)
@@ -283,8 +298,194 @@ final class PushDelegate: NSObject, UIApplicationDelegate, ObservableObject,
             (origin.port == (Self.webRoot.port ?? 443) || (origin.port == 0 && Self.webRoot.port == nil))
     }
 
+    private enum GatewayError: Error { case invalid }
+    private func currentSession() throws -> [String:Any]? {
+        guard let record=try temporary ?? store.read("session"),
+              record["root"] as? String == Self.webRoot.absoluteString else { return nil }
+        return record
+    }
+    private func httpReply(_ id:String,_ event:[String:Any]) {
+        guard !locked, Self.trustedPage(browser?.url), calls[id] != nil else { return }
+        browser?.callAsyncJavaScript("window.GGHttpReply?.(id,event)",arguments:["id":id,"event":event],
+                                     in:nil,in:.page,completionHandler:nil)
+    }
+    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        loginGrant=nil
+        for task in calls.values { task.cancel() }
+        calls.removeAll()
+    }
+
+    private func sendHttp(_ input:[String:Any],_ id:String) async throws {
+        let invalid=GatewayError.invalid
+        guard !locked, let path=input["path"] as? String, path.utf8.count<=16384,
+              let parts=URLComponents(string:path), parts.fragment==nil,
+              parts.scheme==nil, parts.host==nil, parts.user==nil,
+              parts.percentEncodedPath.range(of:#"^/v1/[a-zA-Z0-9_-]+(?:/[a-zA-Z0-9_-]+)*$"#,options:.regularExpression) != nil,
+              parts.queryItems?.contains(where:{$0.name.lowercased()=="token"}) != true,
+              let url=parts.url(relativeTo:Self.webRoot)?.absoluteURL,
+              url.scheme==Self.webRoot.scheme, url.host==Self.webRoot.host, url.port==Self.webRoot.port,
+              let method=input["method"] as? String, ["GET","POST","PATCH","PUT","DELETE"].contains(method),
+              let ref=input["session"] as? String else { throw invalid }
+        let route=parts.path
+        guard !route.lowercased().hasPrefix("/v1/auth/") || route==route.lowercased() else {throw invalid}
+        let login=["/v1/auth/login","/v1/auth/otp/verify","/v1/auth/demo/start"].contains(route)
+        let refresh=route=="/v1/auth/refresh"
+        let switching=route=="/v1/auth/profile/select"
+        let saved=try currentSession()
+        let before=saved?["session"] as? String
+        func stillCurrent() throws -> Bool {
+            let current=try currentSession()
+            return !Task.isCancelled && current?["session"] as? String==before &&
+                current?["owner"] as? String==saved?["owner"] as? String
+        }
+        var request=URLRequest(url:url)
+        request.httpMethod=method
+        var body=input["body"] as? [String:Any]
+        if login {
+            guard method=="POST",ref.isEmpty,body?["token"]==nil else { throw invalid }
+        } else {
+            guard before==ref, let token=saved?["token"] as? String else { throw invalid }
+            if refresh {
+                guard method=="POST", !store.renewing, store.foregroundUntil<Date(),
+                      let credential=saved?["refreshToken"] as? String else { throw invalid }
+                if saved?["expiresAt"] as? String != input["expiry"] as? String {
+                    try rotated(id,ref,saved ?? [:]);return
+                }
+                store.foregroundUntil=Date(timeIntervalSinceNow:60)
+                body=["refreshToken":credential]
+            } else {
+                request.setValue("Bearer "+token,forHTTPHeaderField:"Authorization")
+                if body?["token"] != nil {
+                    guard body?["token"] as? String==ref else { throw invalid }
+                    body?["token"]=token
+                }
+            }
+        }
+        defer { if refresh { store.foregroundUntil = .distantPast } }
+        for (key,header) in ["app":"X-GG-App","rows":"X-GG-Rows"] {
+            if let value=input[key] as? String,!value.isEmpty {
+                guard value.utf8.count<=5000,value.utf8.allSatisfy({32...126 ~= $0}) else {throw invalid}
+                request.setValue(value,forHTTPHeaderField:header)
+            }
+        }
+        if let body {
+            let data=try JSONSerialization.data(withJSONObject:body)
+            guard method != "GET",data.count<=12*1024*1024 else {throw invalid}
+            request.setValue("application/json",forHTTPHeaderField:"Content-Type")
+            request.httpBody=data
+        }
+        let (bytes,response)=try await transport.bytes(for:request)
+        guard let http=response as? HTTPURLResponse, !(300...399).contains(http.statusCode),
+              try stillCurrent() else { throw invalid }
+        let type=response.mimeType ?? "application/octet-stream"
+        var event:[String:Any]=["status":http.statusCode,"type":type]
+        if type=="text/event-stream", !login, !refresh {
+            event["stream"]=true
+            httpReply(id,event)
+            var line=Data()
+            for try await byte in bytes {
+                line.append(byte)
+                guard line.count<=65536 else {throw invalid}
+                if byte != 10 {continue}
+                guard !locked,!Task.isCancelled,
+                      try stillCurrent() else {throw invalid}
+                httpReply(id,["chunk":line.base64EncodedString()])
+                line.removeAll(keepingCapacity:true)
+            }
+            httpReply(id,["done":true]);return
+        }
+        var data=Data()
+        for try await byte in bytes {
+            guard data.count<16*1024*1024 else {throw invalid}
+            data.append(byte)
+        }
+        guard try stillCurrent() else {throw invalid}
+        if (login || refresh || switching) && (200...299).contains(http.statusCode) {
+            guard var grant=try JSONSerialization.jsonObject(with:data) as? [String:Any],
+                  grant["ok"] as? Bool==true, let profile=grant["activeProfile"] as? [String:Any] else {throw invalid}
+            let scope:[Any]=[Self.webRoot.absoluteString.trimmingCharacters(in:CharacterSet(charactersIn:"/"))] +
+                ["tenantId","profileId","campusId","roleCode"].map{profile[$0] ?? NSNull()}
+            let owner=String(decoding:try JSONSerialization.data(withJSONObject:scope,options:.withoutEscapingSlashes),as:UTF8.self)
+            if switching {
+                guard var current=try currentSession() else {throw invalid}
+                current["owner"]=owner
+                if temporary != nil {temporary=current} else {try store.save("session",current)}
+            } else {
+                guard let token=grant["token"] as? String, grant["refreshToken"] is String else {throw invalid}
+                if refresh {
+                    guard var next=saved,try currentSession()?["token"] as? String==next["token"] as? String else {throw invalid}
+                    guard next["owner"] as? String==owner else {httpReply(id,["status":401]);return}
+                    for field in ["token","refreshToken","expiresAt"] { next[field]=grant[field] }
+                    if temporary != nil {temporary=next} else {try store.save("session",next)}
+                    for kind in ["attendance","homework","message","workflows"] {
+                        guard var job=try? store.read(kind),var payload=job["body"] as? [String:Any],
+                              payload["token"] as? String==saved?["token"] as? String else {continue}
+                        payload["token"]=token
+                        job["body"]=payload
+                        try store.save(kind,job)
+                    }
+                    try rotated(id,ref,grant);return
+                }
+                let ticket=UUID().uuidString
+                loginGrant=grant
+                loginGrant?["ref"]=ticket
+                loginGrant?["owner"]=owner
+                loginGrant?["persist"]=grant["isDemo"] as? Bool != true && grant["requiresPasswordChange"] as? Bool != true
+                grant["token"]=ticket
+                grant.removeValue(forKey:"refreshToken")
+                grant.removeValue(forKey:"sessionId")
+                data=try JSONSerialization.data(withJSONObject:grant)
+            }
+        } else if login || refresh {
+            data=Data(#"{"ok":false,"error":"Sign in unsuccessful"}"#.utf8)
+        }
+        event["base64"]=data.base64EncodedString()
+        httpReply(id,event)
+    }
+    private func rotated(_ id:String,_ ref:String,_ grant:[String:Any]) throws {
+        guard let expiry=grant["expiresAt"] as? String else {throw GatewayError.invalid}
+        let out:[String:Any]=["token":ref,"expiresAt":expiry,"rotated":true,"ok":true,
+                              "requiresPasswordChange":grant["requiresPasswordChange"] as? Bool ?? false]
+        httpReply(id,["status":200,"text":String(decoding:try JSONSerialization.data(withJSONObject:out),as:UTF8.self)])
+    }
+
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage,
                                replyHandler: @escaping @MainActor @Sendable (Any?, String?) -> Void) {
+        if message.name=="ggRecords" {
+            guard allowsBridge(message),temporary==nil,let text=message.body as? String,text.utf8.count<=4000000,
+                  let input=try? JSONSerialization.jsonObject(with:Data(text.utf8)) as? [String:Any],
+                  let saved=try? currentSession() else {replyHandler(nil,"Storage unavailable");return}
+            storage.async { [records] in
+                let value=try? records.run(input,saved:saved)
+                DispatchQueue.main.async {
+                    guard self.allowsBridge(message),let current=try? self.currentSession(),
+                          current["session"] as? String==saved["session"] as? String,
+                          current["owner"] as? String==saved["owner"] as? String,
+                          let value else {replyHandler(nil,"Storage unavailable");return}
+                    replyHandler(value,nil)
+                }
+            }
+            return
+        }
+        if message.name=="ggHttp" {
+            guard allowsBridge(message), let text=message.body as? String, text.utf8.count<=13_000_000,
+                  let input=try? JSONSerialization.jsonObject(with:Data(text.utf8)) as? [String:Any],
+                  let id=input["id"] as? String, UUID(uuidString:id) != nil else {
+                replyHandler(nil,"Invalid request"); return
+            }
+            if input["cancel"] as? Bool == true {
+                calls[id]?.cancel()
+            } else {
+                guard calls.count<32, calls[id]==nil else { replyHandler(nil,"Busy");return }
+                calls[id]=Task {
+                    defer { self.calls[id]=nil }
+                    do { try await self.sendHttp(input,id) }
+                    catch { self.httpReply(id,["error":true]) }
+                }
+            }
+            replyHandler("ok",nil)
+            return
+        }
         guard allowsBridge(message), let url = message.frameInfo.request.url,
               let text = message.body as? String, text.utf8.count < 16384,
               var input = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String:Any] else {
@@ -354,12 +555,19 @@ final class PushDelegate: NSObject, UIApplicationDelegate, ObservableObject,
                 }
                 return
             case "save":
+                guard let grant=loginGrant, let ref=grant["ref"] as? String, input["token"] as? String==ref,
+                      let session=input["session"] as? String, UUID(uuidString:session) != nil,
+                      input["previous"]==nil else { replyHandler(nil,"No login");return }
+                loginGrant=nil
+                for key in ["token","refreshToken","persist","owner","expiresAt"] { input[key]=grant[key] }
+                input.removeValue(forKey:"draftSession")
                 store.foregroundUntil = .distantPast
                 input["root"] = Self.webRoot.absoluteString
                 let paused = try store.read("reauth")
                 let resume = paused != nil && paused?["owner"] as? String == input["owner"] as? String &&
                     input["persist"] as? Bool == true && LAContext().canEvaluatePolicy(.deviceOwnerAuthentication,error:nil)
                 if paused != nil && !resume { _ = try store.command(["op":"clear"],Self.webRoot) }
+                if !resume { storage.async { [records] in try? records.erase() } }
                 input["draftSession"] = resume ? paused?["draftSession"] : (input["draftSession"] ?? input["session"])
                 result["draftSession"] = input["draftSession"]
                 if let old = input.removeValue(forKey: "previous") as? String {
@@ -387,27 +595,18 @@ final class PushDelegate: NSObject, UIApplicationDelegate, ObservableObject,
                         _ = try? store.command(job,Self.webRoot)
                     }
                 }
-            case "read", "renew":
+            case "read":
                 if var record = try temporary ?? store.read("session"),
                    record["root"] as? String == Self.webRoot.absoluteString,
                    let session = input["session"] as? String, session == record["session"] as? String {
-                    let field = input["op"] as? String == "read" ? "token" : "refreshToken"
-                    if field == "token", temporary == nil, record["draftSession"] == nil, let owner = input["owner"] {
+                    if temporary == nil, record["draftSession"] == nil, let owner = input["owner"] {
                         record["owner"] = owner
                         record["draftSession"] = session
                         try store.save("session",record)
                     }
                     result["draftSession"] = record["draftSession"]
                     result["expiresAt"] = record["expiresAt"]
-                    if field == "refreshToken", store.renewing {
-                        result["busy"] = true
-                    } else if field == "refreshToken", let previous = input["previous"] as? String,
-                              previous != record["token"] as? String {
-                        result["token"] = record["token"]
-                    } else {
-                        if field == "refreshToken" { store.foregroundUntil = Date(timeIntervalSinceNow:30) }
-                        result[field] = record[field]
-                    }
+                    result["token"] = session
                 }
             case "expire":
                 bus.stop()

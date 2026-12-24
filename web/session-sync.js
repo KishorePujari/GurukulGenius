@@ -88,7 +88,82 @@
     return {key,tag:raw,current:()=>identity()===scope && sessionStorage.getItem(keyName)===raw};
   }
 
-  async function vault(resource,legacy=false){
+  const androidRecords=mobile && /\bGGAndroidShell\/92\b/.test(navigator.userAgent||'');
+  const iosRecords=window.webkit?.messageHandlers?.ggRecords;
+  const nativeRecords=!!(window.GGSession && (androidRecords || iosRecords));
+  const waiting=new Map();
+  if(androidRecords)window.GGRecordReply=(id,value)=>waiting.get(id)?.(value);
+  async function record(input){
+    const text=JSON.stringify(input);
+    if(iosRecords)return iosRecords.postMessage(text);
+    return new Promise((resolve,reject)=>{
+      const id=crypto.randomUUID();
+      const timer=setTimeout(()=>finish(null),15000);
+      function finish(value){
+        clearTimeout(timer);
+        waiting.delete(id);
+        if(!value)reject(Error('Offline storage unavailable or record changed.'));
+        else resolve(value);
+      }
+      waiting.set(id,finish);
+      try{
+        if(window.prompt('gg:records',JSON.stringify({...input,id}))!=='ok')finish(null);
+      }catch{finish(null);}
+    });
+  }
+
+  function nativeVault(resource){
+    const expected=identity();
+    if(!expected)return null;
+    const [,session,tenant,profile,role,campus,ward]=JSON.parse(expected);
+    const disposable=resource.startsWith('feed:') || ['teacher-roster','recent-students'].includes(resource);
+    const generation=()=>disposable?localStorage.getItem('gg_read_epoch')||'':'';
+    const epoch=generation();
+    const current=()=>expected===identity() && epoch===generation();
+    const request=async(op,extra={})=>{
+      if(!current())throw Error('Profile changed');
+      const out=await record({op,resource,session,ward,epoch,
+        scope:[window.GG_CONFIG.API_ROOT,tenant,profile,campus,role],...extra});
+      if(!current())throw Error('Profile changed');
+      return out;
+    };
+    // Never return legacy data unless native ownership checks and import succeeded.
+    const prior=async()=>window.indexedDB && localStorage.getItem(generationName) && current()
+      ? vault(resource,false,true):null;
+    return {
+      async remove(){
+        await (await prior())?.remove();
+        await request('remove');
+      },
+      async read(previous){
+        let row=await request('get');
+        if(!row.payload){
+          const old=await prior(),meta={};
+          const value=await old?.read(meta);
+          if(value && meta.expires>Date.now()){
+            await request('put',{payload:JSON.stringify(value),expires:meta.expires,missing:true});
+            row=await request('get');
+            if(row.payload)await old.remove();
+          }
+        }
+        if(!current())throw Error('Profile changed');
+        if(!row.payload || row.expires<=Date.now())return null;
+        if(previous)previous.iv=row.revision;
+        const value=JSON.parse(row.payload);
+        if(resource.startsWith('draft:'))value.expires=row.expires;
+        return value;
+      },
+      async save(value,lifetime=ttl,previous,missing=false){
+        const expires=resource.startsWith('draft:') && value.expires?value.expires:value.syncedAt+lifetime;
+        if(expires<=Date.now())return this.remove();
+        await request('put',{payload:JSON.stringify(value),expires,revision:previous?.iv,missing});
+        try {await (await prior())?.remove();}catch{ /* Native commit already succeeded. */ }
+      }
+    };
+  }
+
+  async function vault(resource,legacy=false,webOnly=false){
+    if(nativeRecords && !webOnly)return nativeVault(resource);
     if (!window.crypto?.subtle || !window.indexedDB) return null;
     const draft=!!(!legacy && mobile && window.GGSession && (resource.startsWith('draft:') || resource==='workflow-pending') &&
       JSON.parse(localStorage.getItem('gg_auth')||'null')?.draftSession);
@@ -109,7 +184,7 @@
         let entry=await transaction('readonly',db=>db.get(id));
         // Migrate only an unexpired record in the original signed-in session.
         if (!entry && draft && identity()===scope && localStorage.getItem(generationName)) {
-          const old=await (await vault(resource,true))?.read();
+          const old=await (await vault(resource,true,true))?.read();
           if (old && current() && identity()===scope) {
             await store.save(old,ttl,null,true);
             entry=await transaction('readonly',db=>db.get(id));
@@ -117,7 +192,7 @@
         }
         if (!entry || entry.expires<=Date.now() || !current()) return null;
         const bytes=await crypto.subtle.decrypt(params(entry.iv,entry.expires),key,entry.data);
-        if (previous) previous.iv=entry.iv;
+        if (previous) {previous.iv=entry.iv;previous.expires=entry.expires;}
         if (!current()) return null;
         const value=JSON.parse(new TextDecoder().decode(bytes));
         if (resource.startsWith('draft:')) value.expires=entry.expires;
@@ -179,7 +254,10 @@
   }
 
   function read(resource){
-    return vault(resource).then(store=>store?.read()).catch(()=>null);
+    const result=vault(resource).then(store=>store?.read());
+    // An unavailable pending record must not be replaced by a server refresh.
+    if(nativeRecords && (resource.startsWith('draft:') || resource==='attendance-pending' || resource==='workflow-pending'))return result;
+    return result.catch(()=>null);
   }
 
   function calendar(scope,labels,fetchChange){
@@ -226,6 +304,7 @@
   }
   // Only disposable feeds participate in the space budget. Never evict queued work.
   async function prune(){
+    if(nativeRecords)return;
     await transaction('readwrite',store=>{
       let bytes=0;
       const req=store.index('expires').openCursor(null,'prev');

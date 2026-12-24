@@ -92,8 +92,9 @@
 ## Token Refresh Workflow
 
 Mobile password/OTP login keeps credentials in Android encrypted preferences
-or iOS passcode-protected Keychain. The WebView receives an access token in
-memory; refresh is requested only when needed. Browser storage holds profile
+or iOS passcode-protected Keychain. Phase 91 shells expose a local session
+reference to the WebView. Older builds use an in-memory access token until
+upgraded. Refresh is requested only when needed. Browser storage holds profile
 metadata and a random local session reference. Demo and password-change
 credentials are temporary. With no device lock, no persistent login is saved.
 Previously stored WebView credentials require a fresh login after upgrade.

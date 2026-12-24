@@ -135,11 +135,25 @@ final class OfflineJobs: NSObject, WKScriptMessageHandlerWithReply {
                                replyHandler: @escaping @MainActor @Sendable (Any?, String?) -> Void) {
         guard shell?.allowsBridge(message) == true, let root = gateway,
               let text = message.body as? String, text.utf8.count < 1_000_000,
-              let input = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? Record else {
+              var input = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? Record else {
             replyHandler("unavailable", nil)
             return
         }
-        do { replyHandler(try command(input, root), nil) }
+        do {
+            if let op=input["op"] as? String, ["queue","restore"].contains(op) {
+                guard var body=input["body"] as? Record, let saved=try read("session"),
+                      saved["persist"] as? Bool == true, saved["root"] as? String == root.absoluteString,
+                      let owner=saved["owner"] as? String,
+                      let scope=try JSONSerialization.jsonObject(with:Data(owner.utf8)) as? [Any],scope.count==5,
+                      let school=scope[1] as? String,school==body["institutionId"] as? String,
+                      let profile=scope[2] as? String,profile==body["profileId"] as? String,
+                      let ref=body["token"] as? String, saved["session"] as? String == ref,
+                      let token=saved["token"] as? String else { throw Failure.invalid }
+                body["token"]=token
+                input["body"]=body
+            }
+            replyHandler(try command(input, root), nil)
+        }
         catch { replyHandler("unavailable", nil) }
     }
 

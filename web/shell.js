@@ -2763,7 +2763,11 @@
 
     const platform=window.GGNative?.platform==='IOS'?'IOS':'ANDROID';
     const syncRecovery=window.GGNative?.supportsSyncRecovery?.()===true?1:0;
-    const dedupeKey = [window.GGSession?'native':token, pushToken, platform, activeProfile.profileId, profileCampusId || '-', profileInstitutionId,syncRecovery].join('|');
+    const material=[window.GGSession?'native':token,pushToken,platform,activeProfile.profileId,profileCampusId||'-',profileInstitutionId,syncRecovery].join('|');
+    if(!crypto.subtle)return;
+    const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(material));
+    const dedupeKey='v2:'+Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,'0')).join('');
+    if(token!==state.sessionToken || activeProfile.profileId!==state.activeProfile?.profileId)return;
     if (String(localStorage.getItem('gg_push_registration_key') || '') === dedupeKey) return;
 
     pushRegistrationState.inFlight = true;

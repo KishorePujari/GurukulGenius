@@ -1,5 +1,18 @@
 # Offline Sync Strategy
 
+## Phase 92: native database
+
+Use a SQLCipher store per verified session owner (gateway, institution,
+profile, campus and role). The profile ID is the per-user principal.
+No raw SQL, filenames, keys or arbitrary partitions cross the bridge.
+Version 1 stores resource, revision, expiry, feed flag and payload. Use
+conditional revisions for concurrent edits. Only disposable downloads count
+towards the feed budget. Pending uploads remain in their native worker slots.
+An absent campus is a distinct profile scope, never a wildcard.
+Require an unlocked, persistent native session. Old WebView rows may only
+migrate under the matching scope, without extending expiry. Web browsers
+and older mobile clients retain the original vault implementation.
+
 ## Phase 89: offline operations
 
 The native app stores projections of the last authorized online view in the

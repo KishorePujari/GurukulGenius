@@ -20,7 +20,9 @@
     return trimSlash(window.location.origin || 'http://localhost:3000');
   }
 
-  if (!window.GGNative && /\bGGAndroidShell\/90\b/.test(navigator.userAgent||'')) {
+  const nativeHttp=/\bGGAndroidShell\/(91|92)\b/.test(navigator.userAgent||'') ||
+    !!window.webkit?.messageHandlers?.ggHttp;
+  if (!window.GGNative && /\bGGAndroidShell\/(90|91|92)\b/.test(navigator.userAgent||'')) {
     const call=op=>window.prompt('gg:device',op);
     const root=call('gateway');
     if(!root || root==='unavailable')throw Error('Unlock the app to continue.');
@@ -69,7 +71,70 @@
       if (!response || response==='unavailable') throw Error('Unlock the app to continue.');
       return JSON.parse(response);
     };
-    const originalFetch=window.fetch.bind(window);
+    const browserFetch=window.fetch.bind(window);
+    // Version 91 uses a session reference, never an HTTP bearer credential, in JS.
+    const pending=new Map();
+    function dispatch(message){
+      const text=JSON.stringify(message);
+      if(android)return window.prompt('gg:http',text)==='ok';
+      return window.webkit.messageHandlers.ggHttp.postMessage(text).then(result=>result==='ok');
+    }
+    if(nativeHttp)window.GGHttpReply=(id,event)=>{
+      const task=pending.get(id);
+      if(!task)return;
+      try{task.receive(event);}catch{task.fail();}
+    };
+    async function gateway(input,options={}){
+      if(typeof input!=='string')throw new TypeError('Expected gateway URL');
+      const url=new URL(input,apiRoot+'/');
+      const headers=new Headers(options.headers);
+      const query=url.searchParams.getAll('token');
+      const bearer=headers.get('authorization');
+      const body=options.body==null?null:JSON.parse(options.body);
+      const refs=[...query,body?.token,bearer?.replace(/^Bearer /i,'')].filter(v=>v!=null);
+      if(url.origin!==new URL(apiRoot).origin || url.username || url.password || url.hash ||
+          !url.pathname.startsWith('/v1/') || query.length>1 ||
+          refs.some(v=>!auth || v!==auth.token))throw new TypeError('Invalid mobile request');
+      if(!refs.length && !/^\/v1\/auth\/(login|otp\/verify|demo\/start)\/?$/i.test(url.pathname))
+        return browserFetch(input,{...options,credentials:'omit',redirect:'error'});
+      url.searchParams.delete('token');
+      const request={path:url.pathname+url.search,method:(options.method||'GET').toUpperCase(),
+        session:refs.length?auth.session:'',body,rows:headers.get('X-GG-Rows')||'',app:headers.get('X-GG-App')||''};
+      return exchange(request,options.signal);
+    }
+    function exchange(request,signal){
+      return new Promise((resolve,reject)=>{
+        const id=crypto.randomUUID();
+        let stream,timer;
+        const finish=()=>{clearTimeout(timer);pending.delete(id);signal?.removeEventListener('abort',abort);};
+        const fail=(error=new TypeError('Gateway unavailable'))=>{
+          finish();if(stream)stream.error(error);else reject(error);
+        };
+        const abort=()=>{
+          fail(new DOMException('Aborted','AbortError'));
+          try{void Promise.resolve(dispatch({id,cancel:true})).catch(()=>{});}catch{}
+        };
+        if(signal?.aborted)return abort();
+        signal?.addEventListener('abort',abort,{once:true});
+        timer=setTimeout(()=>fail(),55000);
+        pending.set(id,{fail,receive(event){
+          if(event.error)return fail();
+          if(event.done){finish();stream.close();return;}
+          if(event.chunk){stream.enqueue(Uint8Array.from(atob(event.chunk),c=>c.charCodeAt(0)));return;}
+          const payload=event.stream?new ReadableStream({start(controller){stream=controller;},cancel:abort}):
+            event.base64?Uint8Array.from(atob(event.base64),c=>c.charCodeAt(0)):event.text??null;
+          resolve(new Response([204,205,304].includes(event.status)?null:payload,
+            {status:event.status,headers:{'Content-Type':event.type||'application/json'}}));
+          if(!event.stream)finish();else clearTimeout(timer);
+        }});
+        try{Promise.resolve(dispatch({...request,id})).then(ok=>{if(!ok)fail();},()=>fail());}
+        catch{fail();}
+      });
+    }
+    if(nativeHttp)window.addEventListener('gg:unlocked',()=>{
+      for(const task of pending.values())task.fail();
+    });
+    const originalFetch=nativeHttp?gateway:browserFetch;
     let auth=null,renewing=null;
     let stored;
     try {stored=JSON.parse(localStorage.getItem('gg_auth')||'null');}
@@ -92,7 +157,7 @@
           persist:!value.isDemo && !value.requiresPasswordChange});
         if (saved.draftSession) metadata.draftSession=saved.draftSession;
       }
-      auth={...metadata,token};
+      auth={...metadata,token:nativeHttp?metadata.session:token};
       localStorage.setItem('gg_auth',JSON.stringify(metadata));
       return auth;
     }
@@ -116,11 +181,15 @@
     async function end(){
       localStorage.removeItem('gg_draft_reauth');
       const token=auth?.token;
+      if(nativeHttp && token)await Promise.race([
+        exchange({path:'/v1/auth/logout',method:'POST',session:auth.session,body:{token}}).catch(()=>{}),
+        new Promise(resolve=>setTimeout(resolve,2000))
+      ]);
       auth=null;
       localStorage.removeItem('gg_auth');
       localStorage.removeItem('gg_mobile_vault');
       localStorage.removeItem('gg_push_registration_key');
-      if (token) void originalFetch(apiRoot+'/v1/auth/logout',{method:'POST',keepalive:true,redirect:'error',
+      if (!nativeHttp && token) void originalFetch(apiRoot+'/v1/auth/logout',{method:'POST',keepalive:true,redirect:'error',
         headers:{'Content-Type':'application/json'},body:JSON.stringify({token})}).catch(()=>{});
       await command('end');
     }
@@ -143,7 +212,7 @@
     }
     async function rotate(){
       const old=auth;
-      const native=await command('renew',{session:old.session,previous:old.token});
+      const native=nativeHttp?{}:await command('renew',{session:old.session,previous:old.token});
       if(native.busy) throw new TypeError('Background renewal in progress. Retry shortly.');
       if(native.token && old===auth && native.expiresAt) {
         auth={...old,token:native.token,expiresAt:native.expiresAt};
@@ -151,14 +220,26 @@
         return true;
       }
       const {refreshToken}=native;
-      if (!refreshToken || old!==auth) return false;
-      const res=await originalFetch(apiRoot+'/v1/auth/refresh',{method:'POST',redirect:'error',cache:'no-store',
+      if ((!nativeHttp && !refreshToken) || old!==auth) return false;
+      const res=nativeHttp?await exchange({path:'/v1/auth/refresh',method:'POST',session:old.session,
+        expiry:old.expiresAt,body:{}}):await originalFetch(apiRoot+'/v1/auth/refresh',{method:'POST',redirect:'error',cache:'no-store',
         headers:{'Content-Type':'application/json'},body:JSON.stringify({refreshToken})});
       if (old!==auth) return false;
       if (res.status===401 || res.status===403) {await expire();location.replace('./index.html?reason=session-expired');return false;}
       if (!res.ok) throw new TypeError('Session renewal unavailable');
       const out=await res.json();
-      if(old!==auth || !out.ok || !out.token || !out.refreshToken) return false;
+      if(old!==auth || !out.ok || !out.token || (!nativeHttp && !out.refreshToken)) return false;
+      if(nativeHttp && out.rotated){
+        auth={...old,expiresAt:out.expiresAt};
+        localStorage.setItem('gg_auth',JSON.stringify({...auth,token:undefined}));
+        if(out.requiresPasswordChange){
+          await window.GGBackground({op:'clear'});
+          location.replace('./first_login_password_change.html');
+          return false;
+        }
+        return true;
+      }
+      if(nativeHttp)return false;
       if (out.activeProfile?.profileId!==old.activeProfile?.profileId ||
           out.activeProfile?.tenantId!==old.activeProfile?.tenantId) {
         await end();location.replace('./index.html?reason=session-expired');return false;
@@ -187,6 +268,9 @@
       const json=typeof options.body==='string' && options.body.startsWith('{')?JSON.parse(options.body):null;
       const bearer=headers.get('Authorization')?.replace(/^Bearer /,'');
       const query=url.searchParams.get('token');
+      if(nativeHttp && (url.searchParams.getAll('token').length>1 ||
+          [bearer,query,json?.token].some(v=>v!=null && v!==auth.token)))
+        throw new TypeError('Ambiguous mobile session');
       if (![bearer,query,json?.token].some(t=>issued.has(t))) return originalFetch(input,options);
       if (Date.parse(auth.expiresAt)<=Date.now()+15000 && !await renew()) throw Error('Sign in again');
       if (!auth) throw Error('Session closed');

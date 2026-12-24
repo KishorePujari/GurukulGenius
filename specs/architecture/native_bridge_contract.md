@@ -1,5 +1,36 @@
 # Native Bridge Contract
 
+## Phase 91: mobile gateway
+
+Deploy the matching hosted assets before the new shells. The shared adapter in
+`web/config.js` detects GGAndroidShell/91 or the iOS ggHttp handler. Earlier
+shells retain the previous credential flow until upgraded. Browser sessions do
+not use the bridge. A native channel failure never retries a protected call
+through browser fetch.
+
+The transport accepts a UUID, a relative /v1/ path, an allowed HTTP method,
+optional JSON body, session reference and optional row/app version headers.
+The app supplies the gateway origin. Never accept arbitrary destinations,
+cookies, user-supplied bearer headers or redirects. Login returns a one-use
+ticket consumed by save. Read and refresh return a local reference, not an
+HTTP credential. Only native code converts the reference into bearer or JSON
+credentials for the active session. Never put credentials in query strings.
+Native upload handoff checks the current institution and profile. Server RBAC,
+tenant checks, validation and deduplication remain mandatory on every request.
+
+Responses are correlated by UUID. Binary data uses base64, event streams use
+chunks and support cancellation. Non-stream responses are limited to 16 MiB
+and JSON uploads to 12 MiB. Public unauthenticated endpoints remain browser
+requests. The UI still handles password/OTP entry, authorized response data,
+push registration and trip grants. Protect the shared script origin: trusted
+scripts can perform operations as the signed-in user, even without reading
+the session secrets.
+
+Release gate: exercise sign-in, renewal during foreground/background races,
+profile switch, attachments, inbox and trip streams, offline queue recovery,
+forced password change and logout on physical Android and iOS. Confirm that
+rejected destinations and stale requests do not reach a second tenant.
+
 ## Mobile Sync Center
 
 The unlocked, trusted sync_center.html page uses the existing session bridge.

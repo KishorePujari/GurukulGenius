@@ -106,10 +106,18 @@ class MainActivity : AppCompatActivity() {
 
       override fun onJsPrompt(view: WebView, url: String, message: String, defaultValue: String?,
                               result: android.webkit.JsPromptResult): Boolean {
-        if (message in setOf("gg:session","gg:device","gg:offline") &&
+        if (message in setOf("gg:session","gg:device","gg:offline","gg:http","gg:records") &&
             (!biometricUnlocked || !trusted(url) || !trusted(view.url) ||
-             (defaultValue?.length ?: 0) > 1000000)) {
+             (defaultValue?.length ?: 0) > (if(message=="gg:http") 13000000 else 4000000))) {
           result.confirm(if (message=="gg:device") "" else "unavailable")
+          return true
+        }
+        if (message == "gg:records") {
+          result.confirm(if(runCatching { localRequest(JSONObject(defaultValue!!)) }.isSuccess) "ok" else "unavailable")
+          return true
+        }
+        if (message == "gg:http") {
+          result.confirm(if(runCatching { sendHttp(JSONObject(defaultValue!!)) }.isSuccess) "ok" else "unavailable")
           return true
         }
         if (message == "gg:device") {
@@ -132,6 +140,15 @@ class MainActivity : AppCompatActivity() {
         if (message != "gg:offline") return false
         val reply = if (trusted(url) && trusted(view.url)) runCatching {
           val command = JSONObject(defaultValue ?: "")
+          if (command.optString("op") in setOf("queue","restore")) {
+            val body=command.getJSONObject("body")
+            val saved=currentSession() ?: error("No session")
+            require(saved.optBoolean("persist") && body.getString("token")==saved.getString("session"))
+            val owner=org.json.JSONArray(saved.getString("owner"))
+            require(owner.getString(0)==BuildConfig.API_ROOT && owner.getString(1)==body.getString("institutionId") &&
+              owner.getString(2)==body.getString("profileId"))
+            body.put("token",saved.getString("token"))
+          }
           val visibleSave = command.remove("userSave") == true && command.optString("op") == "queue" &&
             biometricUnlocked && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
           OfflineJob.command(applicationContext,command).also {
@@ -161,6 +178,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     webView.webViewClient = object : WebViewClient() {
+      override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
+        stopHttp()
+      }
       override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): android.webkit.WebResourceResponse? {
         val uri=request.url
         if (request.isForMainFrame && !trusted(uri.toString()))
@@ -243,6 +263,7 @@ class MainActivity : AppCompatActivity() {
 
   override fun onStop() {
     super.onStop()
+    storage.execute { records.close() }
     biometricUnlocked = false
     phoneSettings.stop()
     locationDialog?.cancel()
@@ -285,6 +306,7 @@ class MainActivity : AppCompatActivity() {
     stopService(android.content.Intent(this,TripLocationService::class.java))
   }
   private fun clearSession() = synchronized(OfflineJob) {
+    storage.execute { records.erase() }
     stopTrip()
     clearBackStack = true
     temporary = null
@@ -293,7 +315,7 @@ class MainActivity : AppCompatActivity() {
     Unit
   }
 
-  private fun sessionCommand(input: JSONObject): JSONObject = synchronized(OfflineJob) {
+  private fun sessionCommand(input: JSONObject, internalRenewal:Boolean=false): JSONObject = synchronized(OfflineJob) {
     val result = JSONObject()
     when (input.getString("op")) {
       "compatibility" -> return@synchronized phoneSettings.compatibility()
@@ -329,12 +351,23 @@ class MainActivity : AppCompatActivity() {
         result.put("ok",true)
       }
       "save" -> {
+        if (!internalRenewal) {
+          val grant=loginGrant ?: error("No login")
+          require(input.getString("token")==grant.getString("ref") && !input.has("previous") &&
+            java.util.UUID.fromString(input.getString("session")).toString()==input.getString("session"))
+          loginGrant=null
+          input.put("token",grant.getString("token")).put("refreshToken",grant.getString("refreshToken"))
+          input.put("persist",grant.getBoolean("persist")).put("owner",grant.getString("owner"))
+          input.remove("draftSession")
+          input.put("expiresAt",grant.opt("expiresAt"))
+        }
         OfflineJob.foregroundUntil = 0
         input.put("root",BuildConfig.API_ROOT)
         val old = input.remove("previous") as? String
         val paused = vault.getString(OfflineJob.REAUTH,null)?.let { JSONObject(it) }
         val resume = paused != null && secure && input.optBoolean("persist") &&
           paused.getString("owner") == input.optString("owner")
+        if(!internalRenewal && !resume)storage.execute { records.erase() }
         if (paused != null && !resume) OfflineJob.command(this,JSONObject().put("op","clear"))
         val draftSession = if (resume) paused!!.getString("draftSession")
           else input.optString("draftSession").ifBlank { input.getString("session") }
@@ -360,24 +393,17 @@ class MainActivity : AppCompatActivity() {
           runCatching { OfflineJob.command(this,job.put("op","queue")) }
         }
       }
-      "read","renew" -> {
+      "read" -> {
         val saved = temporary ?: vault.getString(sessionKey,null)?.let { JSONObject(it) }
         if (saved != null && saved.optString("root") == BuildConfig.API_ROOT &&
             saved.optString("session") == input.getString("session")) {
-          val field = if (input.getString("op") == "read") "token" else "refreshToken"
-          if (field == "token" && temporary == null && !saved.has("draftSession") && input.has("owner")) {
+          if (temporary == null && !saved.has("draftSession") && input.has("owner")) {
             saved.put("draftSession",saved.getString("session")).put("owner",input.getString("owner"))
             check(vault.edit().putString(sessionKey,saved.toString()).commit())
           }
           if (saved.has("draftSession")) result.put("draftSession",saved.getString("draftSession"))
           if (saved.has("expiresAt")) result.put("expiresAt",saved.getString("expiresAt"))
-          if (field == "refreshToken") {
-            if (OfflineJob.renewing) return result.put("busy",true)
-            if (input.has("previous") && saved.optString("token") != input.getString("previous"))
-              return result.put("token",saved.getString("token"))
-            OfflineJob.foregroundUntil = android.os.SystemClock.elapsedRealtime()+30000L
-          }
-          if (saved.has(field)) result.put(field,saved.getString(field))
+          result.put("token",saved.getString("session"))
         }
       }
       "expire" -> {
@@ -393,6 +419,182 @@ class MainActivity : AppCompatActivity() {
     }
     return result
   }
+
+  private val storage=java.util.concurrent.Executors.newSingleThreadExecutor()
+  private val records by lazy { OfflineRecords(applicationContext) }
+  private fun localRequest(req:JSONObject) {
+    val id=java.util.UUID.fromString(req.getString("id")).toString()
+    val saved=checkNotNull(currentSession())
+    val page=webView.url
+    require(secure && temporary==null)
+    storage.execute {
+      val result=runCatching { records.command(saved,req) }.getOrNull()
+      runOnUiThread {
+        if(isDestroyed || !biometricUnlocked || page!=webView.url || !trusted(page))return@runOnUiThread
+        val active=currentSession()
+        val valid=active?.optString("session")==saved.optString("session") &&
+          active?.optString("owner")==saved.optString("owner")
+        val reply=if(valid)result else null
+        webView.evaluateJavascript("window.GGRecordReply?.('$id',$reply)",null)
+      }
+    }
+  }
+  private var loginGrant: JSONObject? = null
+  private val network = java.util.concurrent.Executors.newFixedThreadPool(6)
+  private val calls = mutableMapOf<String,java.net.HttpURLConnection>()
+  private fun currentSession() = (temporary ?: vault.getString(sessionKey,null)?.let { JSONObject(it) })
+    ?.takeIf { it.optString("root")==BuildConfig.API_ROOT }
+
+  private fun stopHttp() {
+    loginGrant=null
+    calls.values.forEach { connection -> network.execute { connection.disconnect() } }
+    calls.clear()
+  }
+
+  private fun sendHttp(request: JSONObject) {
+    val id=java.util.UUID.fromString(request.getString("id")).toString()
+    if(request.optBoolean("cancel")) {
+      calls.remove(id)?.let { network.execute { it.disconnect() } }
+      return
+    }
+    require(calls.size<32 && !calls.containsKey(id))
+    val path=request.getString("path")
+    val route=path.substringBefore('?')
+    require(!route.startsWith("/v1/auth/",ignoreCase=true) || route==route.lowercase())
+    val method=request.getString("method")
+    require(route.matches(Regex("/v1/[a-zA-Z0-9_-]+(?:/[a-zA-Z0-9_-]+)*")) &&
+      !path.contains('#') && path.length<=16384 && method in setOf("POST","GET","PATCH","PUT","DELETE"))
+    val root=BuildConfig.API_ROOT
+    val url=java.net.URI(root+path)
+    require(url.rawPath==route && url.rawUserInfo==null && (url.scheme=="https" ||
+      (BuildConfig.DEBUG && url.scheme=="http" && url.host in setOf("localhost","10.0.2.2"))))
+    require(android.net.Uri.parse(url.toString()).queryParameterNames.none { it.equals("token",true) })
+    val login=route in setOf("/v1/auth/login","/v1/auth/otp/verify","/v1/auth/demo/start")
+    val refresh=route=="/v1/auth/refresh"
+    val switchProfile=route=="/v1/auth/profile/select"
+    val session=request.getString("session")
+    val saved=currentSession()
+    if(login)require(session.isEmpty() && method=="POST")
+    else require(saved!=null && session==saved.getString("session"))
+    val body=request.optJSONObject("body")
+    if(body?.has("token")==true) {
+      require(!login && body.getString("token")==session)
+      body.put("token",saved!!.getString("token"))
+    }
+    val conn=url.toURL().openConnection() as java.net.HttpURLConnection
+    conn.instanceFollowRedirects=false
+    conn.useCaches=false
+    conn.requestMethod=method
+    conn.connectTimeout=10000
+    conn.readTimeout=40000
+    if(!login && !refresh)conn.setRequestProperty("Authorization","Bearer "+saved!!.getString("token"))
+    for ((field,header) in mapOf("app" to "X-GG-App","rows" to "X-GG-Rows")){
+      val value=request.optString(field)
+      require(value.length<=5000 && value.all { it.code in 32..126 })
+      if(value.isNotEmpty())conn.setRequestProperty(header,value)
+    }
+    fun reply(event:JSONObject) {
+      if(biometricUnlocked && trusted(webView.url) && !isDestroyed)
+        webView.evaluateJavascript("window.GGHttpReply?.('$id',$event)",null)
+    }
+    if(refresh) synchronized(OfflineJob) {
+      require(method=="POST" && !OfflineJob.renewing && android.os.SystemClock.elapsedRealtime()>=OfflineJob.foregroundUntil && saved!!.has("refreshToken"))
+      if(request.optString("expiry")!=saved!!.optString("expiresAt")){
+        reply(rotated(saved))
+        return
+      }
+      OfflineJob.foregroundUntil=android.os.SystemClock.elapsedRealtime()+60000L
+    }
+    val payload:JSONObject?=if(refresh)JSONObject().put("refreshToken",saved!!.getString("refreshToken")) else body
+    calls[id]=conn
+    val before=saved?.optString("session")
+    val initialOwner=saved?.optString("owner")
+    fun emit(event:JSONObject,final:Boolean=true) {
+      runOnUiThread {
+        if(calls[id]!==conn)return@runOnUiThread
+        if(final)calls.remove(id)
+        val output=runCatching {
+          val active=currentSession()
+          require(active?.optString("session")==before && active?.optString("owner")==initialOwner)
+          if((login || refresh || switchProfile) && event.optInt("status") in 200..299){
+            val grant=JSONObject(event.getString("text"))
+            require(grant.getBoolean("ok") && (switchProfile || grant.getString("refreshToken").isNotEmpty()))
+            val profile=grant.getJSONObject("activeProfile")
+            val owner=org.json.JSONArray().put(root).put(profile.opt("tenantId")).put(profile.opt("profileId"))
+              .put(profile.opt("campusId")).put(profile.opt("roleCode")).toString().replace("\\/","/")
+            if(switchProfile){
+              val current=currentSession()!!
+              current.put("owner",owner)
+              if(temporary==null)check(vault.edit().putString(sessionKey,current.toString()).commit())
+              event
+            }else if(refresh){
+              require(currentSession()?.optString("token")==saved!!.getString("token"))
+              if(saved.optString("owner")!=owner)
+                return@runCatching JSONObject().put("status",401)
+              val next=JSONObject(saved.toString()).put("op","save").put("previous",saved.getString("token"))
+              for(field in listOf("token","refreshToken","expiresAt"))next.put(field,grant.getString(field))
+              sessionCommand(next,true)
+              rotated(next,grant.optBoolean("requiresPasswordChange"))
+            }else{
+              val ref=java.util.UUID.randomUUID().toString()
+              loginGrant=JSONObject(grant.toString()).put("ref",ref).put("owner",owner)
+                .put("persist",!grant.optBoolean("isDemo") && !grant.optBoolean("requiresPasswordChange"))
+              grant.remove("refreshToken")
+              grant.remove("sessionId")
+              event.put("text",grant.put("token",ref).toString())
+            }
+          }else if((login || refresh) && !event.has("error")) {
+            event.put("text",JSONObject().put("ok",false).put("error","Sign in unsuccessful").toString())
+          }else event
+        }.getOrElse { JSONObject().put("error",true) }
+        if(refresh)OfflineJob.foregroundUntil=0
+        reply(output)
+      }
+    }
+    network.execute {
+      try{
+        if(payload!=null){
+          val bytes=payload.toString().toByteArray()
+          require(method!="GET" && bytes.size<=12*1024*1024)
+          conn.doOutput=true
+          conn.setRequestProperty("Content-Type","application/json")
+          conn.outputStream.use { it.write(bytes) }
+        }
+        val status=conn.responseCode
+        require(status in 200..599 && status !in 300..399)
+        val type=conn.contentType.orEmpty().substringBefore(';')
+        val result=JSONObject().put("status",status).put("type",type)
+        val source=if(status>=400)conn.errorStream else conn.inputStream
+        if(source==null)emit(result)
+        else source.use { stream ->
+          val live=type=="text/event-stream" && !login && !refresh
+          if(live)emit(result.put("stream",true),false)
+          val buffer=ByteArray(32768)
+          val bytes=java.io.ByteArrayOutputStream()
+          while(true){
+            val n=stream.read(buffer)
+            if(n<0)break
+            if(live)emit(JSONObject().put("chunk",android.util.Base64.encodeToString(buffer,0,n,2)),false)
+            else {
+              require(bytes.size()+n<=16*1024*1024)
+              bytes.write(buffer,0,n)
+            }
+          }
+          when {
+            live -> emit(JSONObject().put("done",true))
+            login || refresh || type.contains("json") -> emit(result.put("text",bytes.toString("UTF-8")))
+            else -> emit(result.put("base64",android.util.Base64.encodeToString(bytes.toByteArray(),2)))
+          }
+        }
+      }catch(_:Exception){emit(JSONObject().put("error",true))}
+      finally{conn.disconnect()}
+    }
+  }
+
+  private fun rotated(saved:JSONObject,change:Boolean=false)=JSONObject().put("status",200).put("text",
+    JSONObject().put("ok",true).put("rotated",true).put("token",saved.getString("session"))
+      .put("requiresPasswordChange",change)
+      .put("expiresAt",saved.getString("expiresAt")).toString())
 
   private fun showOffline() {
     if (offlineDialog?.isShowing == true || isFinishing) return
@@ -579,7 +781,7 @@ class MainActivity : AppCompatActivity() {
     settings.javaScriptEnabled = true
     settings.domStorageEnabled = true
     settings.databaseEnabled = true
-    settings.userAgentString += " GGAndroidShell/90"
+    settings.userAgentString += " GGAndroidShell/92"
     settings.allowFileAccess = false
     settings.allowContentAccess = false
     settings.allowFileAccessFromFileURLs = false
@@ -602,6 +804,10 @@ class MainActivity : AppCompatActivity() {
   }
 
   override fun onDestroy() {
+    storage.execute { records.close() }
+    storage.shutdown()
+    stopHttp()
+    network.shutdownNow()
     locationRequest = null
     webView.destroy()
     super.onDestroy()

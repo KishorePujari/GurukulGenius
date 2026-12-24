@@ -8,6 +8,8 @@ struct WebViewContainer: UIViewRepresentable {
         configuration.websiteDataStore = .default()
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
         configuration.userContentController.addScriptMessageHandler(delegate, contentWorld: .page, name: "ggSession")
+        configuration.userContentController.addScriptMessageHandler(delegate, contentWorld: .page, name: "ggHttp")
+        configuration.userContentController.addScriptMessageHandler(delegate, contentWorld: .page, name: "ggRecords")
         configuration.userContentController.addScriptMessageHandler(OfflineJobs.shared, contentWorld: .page, name: "ggOffline")
         configuration.applicationNameForUserAgent = "GurukulGeniusMobile"
         let webView = WKWebView(frame: .zero, configuration: configuration)
