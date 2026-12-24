@@ -15,7 +15,7 @@ if (file("google-services.json").isFile) {
 }
 
 val webBaseUrlFromProp = providers.gradleProperty("WEB_BASE_URL")
-  .orElse("file:///android_asset/web/index.html")
+  .orElse("http://localhost:8080/index.html")
 val apiRootFromProp = providers.gradleProperty("API_ROOT")
   .orElse("http://10.0.2.2:3000")
 
@@ -42,7 +42,7 @@ android {
 
   buildTypes {
     release {
-      isMinifyEnabled = false
+      isMinifyEnabled = true
       proguardFiles(
         getDefaultProguardFile("proguard-android-optimize.txt"),
         "proguard-rules.pro"
@@ -75,6 +75,9 @@ android {
 val syncWebAssets by tasks.registering(Sync::class) {
   val webSourceDir = rootProject.layout.projectDirectory.dir("../web")
   from(webSourceDir)
+  from("../api/node_modules/leaflet/dist") {
+    include("leaflet.js", "leaflet.css", "images/*.png")
+  }
   into(layout.buildDirectory.dir("generated/debugAssets/web"))
   include("**/*")
   exclude("**/.DS_Store", "**/*.map")
@@ -88,6 +91,11 @@ val packageReleaseWeb by tasks.registering(Exec::class) {
   outputs.dir(releaseAssets)
   outputs.upToDateWhen { false }
   doFirst {
+    val origin = apiRootFromProp.get()
+    check(Regex("https://[a-z0-9.-]+[.][a-z]{2,}").matches(origin) &&
+      webBaseUrlFromProp.get() == "$origin/index.html") {
+      "Release requires API_ROOT and WEB_BASE_URL on the same HTTPS gateway"
+    }
     val dir = releaseAssets.get().asFile
     check(dir.deleteRecursively() && dir.mkdirs()) { "Cannot prepare release assets" }
   }

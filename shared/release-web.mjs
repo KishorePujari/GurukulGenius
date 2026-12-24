@@ -1,9 +1,16 @@
 import {lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync} from 'node:fs';
 import {join, resolve, sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {createRequire} from 'node:module';
+const require=createRequire(new URL('../api/package.json',import.meta.url));
+const {transformSync}=require('esbuild');
+const leaflet=resolve(require.resolve('leaflet/package.json'),'..');
+const vendor=new Map([['leaflet.js','dist/leaflet.js'],['leaflet.css','dist/leaflet.css'],
+  ['leaflet-license.txt','LICENSE'],...['marker-icon','marker-icon-2x','marker-shadow','layers','layers-2x']
+    .map(name=>['images/'+name+'.png','dist/images/'+name+'.png'])]);
 
 const source = fileURLToPath(new URL('../web/', import.meta.url));
-export const files = readFileSync(new URL('release-web.txt', import.meta.url), 'utf8').trim().split(/\r?\n/);
+export const files = [...readFileSync(new URL('release-web.txt', import.meta.url), 'utf8').trim().split(/\r?\n/),...vendor.keys()];
 const forbidden = /(?:^|[./_-])(?:dev|debug|test|demo|mock|fixture|sample|preview|sandbox|backup|local)(?:[./_-]|$)/i;
 
 export function validateAsset(name, data) {
@@ -14,6 +21,10 @@ export function validateAsset(name, data) {
 }
 
 export function productionAsset(name) {
+  if(vendor.has(name)){
+    const raw=readFileSync(join(leaflet,vendor.get(name)));
+    return name==='leaflet.js'?Buffer.from(raw.toString().replace(/\/\/# sourceMappingURL=.*$/m,'')):raw;
+  }
   const path = join(source, name);
   if (!files.includes(name) || !lstatSync(path).isFile() || !realpathSync(path).startsWith(realpathSync(source) + sep))
     throw Error('Invalid web source: ' + name);
@@ -31,6 +42,14 @@ export function productionAsset(name) {
     data = Buffer.from(lines.join('\n'));
   }
   validateAsset(name, data);
+  if (/\.(js|css)$/.test(name)) {
+    const loader=name.endsWith('.js')?'js':'css';
+    // Classic scripts share globals. Never mangle properties or wrap the files as modules.
+    data=Buffer.from(transformSync(data.toString(),{loader,minify:true,sourcemap:false,
+      legalComments:'inline',charset:'utf8',target:['chrome100','safari16']}).code);
+    validateAsset(name,data);
+    if(/sourceMappingURL=|<\/script\s*>/i.test(data.toString()))throw Error('Unsafe script output: '+name);
+  }
   return data;
 }
 
@@ -45,5 +64,13 @@ export function packageWeb(destination) {
   }
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url))
-  packageWeb(resolve(process.argv[2]));
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)){
+  const [dir,mode]=process.argv.slice(2);
+  if(mode==='ios' || mode==='verify-ios'){
+    for(const script of ['config','session-sync','offline-work','offline-register','offline-workflows','offline-data','offline-reader']){
+      const name=script+'.js',target=join(dir,name),expected=productionAsset(name);
+      if(mode==='ios')writeFileSync(target,expected,{flag:'wx'});
+      else if(!lstatSync(target).isFile() || !expected.equals(readFileSync(target)))throw Error('Unexpected offline script: '+name);
+    }
+  }else packageWeb(resolve(dir));
+}

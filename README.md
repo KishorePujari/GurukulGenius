@@ -281,13 +281,22 @@ adb devices
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-For a physical device on a trusted development network, build with
-`./gradlew :app:assembleDebug -PAPI_ROOT=http://<computer-LAN-IP>:3000` after replacing
-the placeholder. The phone's localhost is not the development computer. Rebuild when
+For a physical debug device use `./gradlew :app:assembleDebug -PAPI_ROOT=http://localhost:3000`
+and `adb reverse tcp:3000 tcp:3000`. Recreate the tunnel after disconnects. Rebuild when
 bundled web assets change. Use the same signing key for in-place updates; never uninstall
 or clear app data while testing pending drafts. Put the Firebase Android client config
 in `android/app/google-services.json` for package `com.evervictus.gurukulgenius`.
 See [Android notes](android/README.md) and [Gradle settings](android/app/build.gradle.kts).
+
+**Phase 90:** Run `npm --prefix api ci --include=dev` before building. Use one checkout
+for gateway, Android and iOS. Deploy the packaged gateway first: its config.js supports both
+legacy Android and the new prompt bridge. The shared release processor strips development
+blocks and minifies first-party JS/CSS without source maps. iOS embeds only the offline
+subset. Minification does not protect secrets. Keep R8 mappings private for crash diagnosis.
+Set Node on the Xcode build PATH. Use the pilot build script to supply matching HTTPS origins.
+Before upgrading a file-based Android debug installation, sync all pending work and verify
+receipts. The new virtual localhost origin cannot read the old WebView storage. Reauthenticate
+and provision downloads again. Do not upgrade with outstanding local work.
 
 **Release check:** debug builds sync the development tree. Release builds require Node
 on PATH and use the same [reviewed asset list](shared/release-web.txt) as the hosted web

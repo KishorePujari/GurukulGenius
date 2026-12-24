@@ -88,8 +88,8 @@ if(process.env.GG_EDGE==='true' && mode==='gateway'){
       // Only public packaged assets. Scripts and HTML revalidate on every deployment.
       res.setHeader('Cache-Control',/\.(?:woff2?|png|jpe?g|webp|ico)$/i.test(file)?
         'public, max-age=86400':'no-cache');
-      // The existing web shell uses inline scripts and provider checkout frames.
-      res.setHeader('Content-Security-Policy',"base-uri 'self'; object-src 'none'; frame-ancestors 'self'");
+      res.setHeader('Content-Security-Policy',"script-src 'self'; script-src-attr 'none'; connect-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; frame-src 'none'; form-action 'self'");
+      res.setHeader('Referrer-Policy','no-referrer');
     }
   });
   app.use((req,res,next)=>{

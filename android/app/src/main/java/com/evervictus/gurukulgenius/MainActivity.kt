@@ -7,7 +7,6 @@ import android.os.Build
 import android.os.Bundle
 import android.webkit.ConsoleMessage
 import android.webkit.GeolocationPermissions
-import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
@@ -51,8 +50,7 @@ class MainActivity : AppCompatActivity() {
   private fun transportOrigin(origin: String): Boolean {
     val page = webView.url ?: return false
     if (!biometricUnlocked || !trusted(page) || android.net.Uri.parse(page).lastPathSegment != "transport.html") return false
-    return if (page.startsWith("file:")) origin == "file://" || origin == "file:///"
-      else origin.startsWith("https://") && trusted(origin)
+    return trusted(origin)
   }
   private val locationLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
     val request = locationRequest
@@ -88,7 +86,6 @@ class MainActivity : AppCompatActivity() {
 
     configureWebView(webView.settings)
 
-    webView.addJavascriptInterface(NativeBridge(), "GGNative")
 
     webView.webChromeClient = object : WebChromeClient() {
       override fun onGeolocationPermissionsShowPrompt(origin: String, callback: GeolocationPermissions.Callback) {
@@ -109,6 +106,22 @@ class MainActivity : AppCompatActivity() {
 
       override fun onJsPrompt(view: WebView, url: String, message: String, defaultValue: String?,
                               result: android.webkit.JsPromptResult): Boolean {
+        if (message in setOf("gg:session","gg:device","gg:offline") &&
+            (!biometricUnlocked || !trusted(url) || !trusted(view.url) ||
+             (defaultValue?.length ?: 0) > 1000000)) {
+          result.confirm(if (message=="gg:device") "" else "unavailable")
+          return true
+        }
+        if (message == "gg:device") {
+          result.confirm(when (defaultValue) {
+            "gateway" -> BuildConfig.API_ROOT.trimEnd('/')
+            "push" -> DeviceStore.getPushToken(this@MainActivity)
+            "pending" -> DeviceStore.getPendingNotificationOpen(this@MainActivity)
+            "clearPending" -> { DeviceStore.clearPendingNotificationOpen(this@MainActivity); "" }
+            else -> ""
+          })
+          return true
+        }
         if (message == "gg:session") {
           val reply = if (trusted(url) && trusted(view.url) && biometricUnlocked) runCatching {
             sessionCommand(JSONObject(defaultValue ?: "")).toString()
@@ -143,11 +156,19 @@ class MainActivity : AppCompatActivity() {
           OfflineJob.trace(event)
           return true
         }
-        return super.onConsoleMessage(consoleMessage)
+        return !BuildConfig.DEBUG || super.onConsoleMessage(consoleMessage)
       }
     }
 
     webView.webViewClient = object : WebViewClient() {
+      override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): android.webkit.WebResourceResponse? {
+        val uri=request.url
+        if (request.isForMainFrame && !trusted(uri.toString()))
+          return android.webkit.WebResourceResponse("text/plain","UTF-8",403,"Forbidden",emptyMap(),null)
+        if (BuildConfig.DEBUG && BuildConfig.WEB_BASE_URL=="http://localhost:8080/index.html" &&
+            uri.scheme=="http" && uri.authority=="localhost:8080") return localAsset(uri)
+        return null
+      }
       override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
         if (request != null && request.isForMainFrame && request.hasGesture() && trusted(view?.url) &&
             request.url.toString() == "https://play.google.com/store/apps/details?id=" + packageName) {
@@ -159,7 +180,7 @@ class MainActivity : AppCompatActivity() {
           runCatching { startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, request.url)) }
           return true
         }
-        return request?.isForMainFrame == true && !trusted(request.url.toString())
+        return request == null || !request.isForMainFrame || !trusted(request.url.toString())
       }
 
       override fun onReceivedError(view: WebView, request: WebResourceRequest, error: android.webkit.WebResourceError) {
@@ -170,15 +191,16 @@ class MainActivity : AppCompatActivity() {
           return
         }
         runCatching {
+          val nonce = java.util.UUID.randomUUID().toString().replace("-", "")
           val scripts = listOf("config","session-sync","offline-work","offline-register","offline-workflows","offline-data","offline-reader")
             .joinToString("") { name ->
               val text = assets.open("web/$name.js").bufferedReader().use { it.readText() }
-              "<script>$text</script>"
+              "<script nonce='$nonce'>$text</script>"
             }
           val html = """<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-            <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'">
+            <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-$nonce'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
             <style>:root{color-scheme:light dark}body{font:17px sans-serif;overflow-wrap:anywhere;padding:12px}button,select,input,summary{font:inherit;min-height:44px;margin:6px}label:not([hidden]){display:flex;align-items:center;justify-content:space-between}details{padding:12px;border-bottom:1px solid GrayText}</style>
-            <body><script>window.GGShell={};</script>"""
+            <body><script nonce="$nonce">window.GGShell={};</script>"""
           webView.loadDataWithBaseURL(BuildConfig.WEB_BASE_URL,html+scripts,"text/html","UTF-8",null)
         }.onFailure { showOffline() }
       }
@@ -502,23 +524,36 @@ class MainActivity : AppCompatActivity() {
   }
 
   private fun trusted(raw: String?): Boolean = runCatching {
-    val url = java.net.URI(raw ?: "").normalize()
+    val url = java.net.URI(raw ?: "")
     val base = java.net.URI(BuildConfig.WEB_BASE_URL)
-    if (base.scheme == "file") url.scheme == "file" && url.authority == null &&
-      url.rawPath.matches(Regex("/android_asset/web/[A-Za-z0-9_-]+[.]html"))
-    else url.scheme == base.scheme && url.host != null && url.host == base.host &&
-      url.port == base.port && url.userInfo == null && (url.scheme == "https" || BuildConfig.DEBUG)
+    url.scheme == base.scheme && url.host != null && url.host == base.host &&
+      url.port == base.port && url.rawUserInfo == null &&
+      (url.scheme == "https" || (BuildConfig.DEBUG && url.scheme == "http" &&
+        url.host in setOf("localhost","10.0.2.2"))) &&
+      (url.rawPath.isNullOrEmpty() || url.rawPath == "/" || url.rawPath.matches(Regex("/[A-Za-z0-9_-]+[.]html")))
   }.getOrDefault(false)
 
-  private fun resolveAppUrl(link: String): String {
-    val base = BuildConfig.WEB_BASE_URL.trim()
-    if (base.startsWith("file:///android_asset/")) {
-      val clean = link.removePrefix("/").trim()
-      if (clean.isBlank()) return base
-      return "file:///android_asset/web/$clean"
+  private fun resolveAppUrl(link: String): String =
+    runCatching { java.net.URI(BuildConfig.WEB_BASE_URL).resolve(link).toString() }.getOrDefault("")
+
+  // Debug-only virtual loopback. Never fall through to a process listening on the device.
+  private fun localAsset(uri: android.net.Uri): android.webkit.WebResourceResponse {
+    val path = uri.encodedPath.orEmpty().removePrefix("/").ifEmpty { "index.html" }
+    val mime = when (path.substringAfterLast('.')) {
+      "html" -> "text/html"
+      "js" -> "application/javascript"
+      "css" -> "text/css"
+      "svg" -> "image/svg+xml"
+      "png" -> "image/png"
+      "webmanifest" -> "application/manifest+json"
+      else -> null
     }
-    val safe = if (link.startsWith("/")) link else "/$link"
-    return "${base.trimEnd('/')}$safe"
+    val stream = if (mime != null && path.matches(Regex("[A-Za-z0-9_/-]+[.][a-z]+")))
+      runCatching { assets.open("web/$path") }.getOrNull() else null
+    if (stream == null) return android.webkit.WebResourceResponse("text/plain","UTF-8",404,"Not Found",emptyMap(),null)
+    return android.webkit.WebResourceResponse(mime,"UTF-8",200,"OK",mapOf(
+      "Content-Security-Policy" to "script-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'none'",
+      "X-Content-Type-Options" to "nosniff", "Cache-Control" to "no-store"),stream)
   }
 
   private fun syncNativeContextToWeb() {
@@ -526,57 +561,37 @@ class MainActivity : AppCompatActivity() {
       webView.post { syncNativeContextToWeb() }
       return
     }
-    if (!trusted(webView.url)) return
-    val token = escapeForJs(DeviceStore.getPushToken(this))
-
-    val biometricEnabled = if (DeviceStore.isBiometricEnabled(this)) "true" else "false"
-    val apiRoot = escapeForJs(BuildConfig.API_ROOT)
-    val pendingNotificationOpen = escapeForJs(DeviceStore.getPendingNotificationOpen(this))
-
-    val script = """
+    if (!biometricUnlocked || !trusted(webView.url)) return
+    webView.evaluateJavascript("""
       (function(){
-        try {
-          localStorage.setItem('gg_api_root', '$apiRoot');
-          localStorage.setItem('gg_native_push_token', '$token');
-          localStorage.removeItem('gg_native_session_token');
-          localStorage.setItem('gg_native_biometric_enabled', '$biometricEnabled');
-          localStorage.setItem('gg_native_notification_open', '$pendingNotificationOpen');
-          window.dispatchEvent(new CustomEvent('gg:nativeContext', { detail: {
-            apiRoot: '$apiRoot',
-            pushToken: '$token',
-
-            biometricEnabled: $biometricEnabled,
-            platform: 'android'
-          }}));
-          if ('$pendingNotificationOpen') {
-            try {
-              window.dispatchEvent(new CustomEvent('gg:nativeNotificationOpen', { detail: JSON.parse('$pendingNotificationOpen') }));
-            } catch (_err) {}
-          }
-        } catch (e) {}
+        localStorage.removeItem('gg_native_push_token');
+        localStorage.removeItem('gg_native_session_token');
+        localStorage.removeItem('gg_native_notification_open');
+        window.dispatchEvent(new Event('gg:nativeContext'));
+        if (window.GGNative?.getPendingNotificationOpen?.()) {
+          window.dispatchEvent(new Event('gg:nativeNotificationOpen'));
+        }
       })();
-    """.trimIndent()
-
-    webView.post {
-      if (trusted(webView.url)) webView.evaluateJavascript(script, null)
-    }
+    """.trimIndent(),null)
   }
 
   private fun configureWebView(settings: WebSettings) {
     settings.javaScriptEnabled = true
     settings.domStorageEnabled = true
     settings.databaseEnabled = true
-    settings.allowFileAccess = true
-    settings.allowContentAccess = true
-    settings.allowFileAccessFromFileURLs = true
-    settings.allowUniversalAccessFromFileURLs = true
+    settings.userAgentString += " GGAndroidShell/90"
+    settings.allowFileAccess = false
+    settings.allowContentAccess = false
+    settings.allowFileAccessFromFileURLs = false
+    settings.allowUniversalAccessFromFileURLs = false
+    settings.javaScriptCanOpenWindowsAutomatically = false
     settings.loadsImagesAutomatically = true
     settings.setSupportZoom(false)
     settings.displayZoomControls = false
     settings.builtInZoomControls = false
     settings.useWideViewPort = true
     settings.loadWithOverviewMode = true
-    settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+    settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
     settings.cacheMode = WebSettings.LOAD_DEFAULT
 
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -588,45 +603,8 @@ class MainActivity : AppCompatActivity() {
 
   override fun onDestroy() {
     locationRequest = null
-    webView.removeJavascriptInterface("GGNative")
     webView.destroy()
     super.onDestroy()
   }
 
-  private fun escapeForJs(value: String): String {
-    return value
-      .replace("\\", "\\\\")
-      .replace("'", "\\'")
-      .replace("\n", "\\n")
-      .replace("\r", "")
-  }
-
-  inner class NativeBridge {
-    @JavascriptInterface
-    fun supportsOfflineJobs(): Boolean = true
-
-    @JavascriptInterface
-    fun supportsSyncRecovery(): Boolean = true
-
-    @JavascriptInterface
-    fun ping(value: String): String = "android:$value"
-
-    @JavascriptInterface
-    fun getPushToken(): String = DeviceStore.getPushToken(this@MainActivity)
-
-    @JavascriptInterface
-    fun sessionGateway(): String = BuildConfig.API_ROOT.trimEnd('/')
-
-    @JavascriptInterface
-    fun getPendingNotificationOpen(): String = DeviceStore.getPendingNotificationOpen(this@MainActivity)
-
-    @JavascriptInterface
-    fun clearPendingNotificationOpen() {
-      DeviceStore.clearPendingNotificationOpen(this@MainActivity)
-      syncNativeContextToWeb()
-    }
-
-    @JavascriptInterface
-    fun hasDeviceLock(): Boolean = secure
-  }
 }

@@ -213,6 +213,10 @@ async function postOrGetJson(url, method = 'GET', body) {
 }
 
 async function refreshOtpAvailability(options = { silent: false }) {
+  if (window.GGSession && !navigator.onLine) {
+    otpDisabledReason='Connect to the school server to use OTP.';
+    return false;
+  }
   const mobileRaw = document.getElementById('mobile').value;
   const mobile = normalizeMobile(mobileRaw);
   if (!mobile || mobile.length < 10) {
@@ -277,7 +281,9 @@ async function handlePasswordLogin() {
     setMessage('Login successful. Redirecting...');
     setTimeout(goToDashboard, 250);
   } catch (_err) {
-    setMessage('Login request failed', true);
+    setMessage(window.GGSession && _err instanceof TypeError
+      ? 'School server unavailable. Reconnect to sign in or resume your saved session if available.'
+      : 'Login request failed', true);
   } finally {
     setBusy(false);
   }
@@ -316,12 +322,14 @@ async function handleOtpLogin() {
 
 loginForm.addEventListener('submit', async (e) => {
   e.preventDefault();
+  if(window.GGSession && !navigator.onLine)return explainOfflineLogin();
   setMessage(authMode === 'password' ? 'Signing in...' : 'Verifying OTP...');
   if (authMode === 'password') return handlePasswordLogin();
   return handleOtpLogin();
 });
 
 sendOtpBtn.addEventListener('click', async () => {
+  if(window.GGSession && !navigator.onLine)return explainOfflineLogin();
   if (remainingOtpCooldownSeconds() > 0) return;
   const canUseOtp = await refreshOtpAvailability({ silent: false });
   if (!canUseOtp) {
@@ -390,30 +398,40 @@ refreshOtpAvailability({ silent: true });
 applyLoginNoticeFromQuery();
 
 const resumeSession=document.getElementById('resumeSessionBtn');
+function explainOfflineLogin(){
+  setMessage(resumeSession && !resumeSession.hidden
+    ? 'Offline. Resume your saved session to use downloaded work. Connect to sign in with another account.'
+    : 'Connect to the school server to sign in. A new session cannot start offline.',true);
+}
 if (resumeSession && window.GGSync?.mobile) {
+  const hint=document.getElementById('resumeHint');
+  async function resume(){
+    if(!window.GGSession){
+      if(!navigator.onLine)return setMessage('Reconnect to verify your session. Saved work stays on this device.',true);
+      if(window.GGSync.identity())goToDashboard();
+      return;
+    }
+    try{
+      const saved=await window.GGSession.read();
+      if(!saved?.token || saved.isDemo || saved.requiresPasswordChange || !window.GGSync.identity()){
+        resumeSession.hidden=hint.hidden=true;
+        return setMessage('Connect and sign in again to verify your account.',true);
+      }
+      // Dashboard checks the server and falls back to scoped, unexpired copies.
+      location.replace('./dashboard.html');
+    }catch{
+      setMessage('Unlock your device and try resuming again.',true);
+    }
+  }
   try {
     resumeSession.hidden=!window.GGSync.identity();
-    document.getElementById('resumeHint').hidden=resumeSession.hidden;
-    resumeSession.addEventListener('click',async()=>{
-      if (window.GGSession && !navigator.onLine) return offlineStart();
-      if (!navigator.onLine) return setMessage('Reconnect to verify your session. Saved work stays on this device.',true);
-      if (window.GGSync.identity()) goToDashboard();
-    });
+    hint.hidden=resumeSession.hidden;
+    resumeSession.addEventListener('click',resume);
   } catch (_) { resumeSession.hidden=true; }
-  if (window.GGSession && !resumeSession.hidden && !location.search) {
-    window.GGSession.read().then(auth=>{
-      if (auth && !navigator.onLine) return offlineStart();
-      if (auth) location.replace('./dashboard.html');
-      else resumeSession.hidden=true;
-    }).catch(()=>setMessage('Unlock the device or sign in again.',true));
+  if(window.GGSession){
+    if(!resumeSession.hidden && !location.search)void resume();
+    else if(!navigator.onLine && !location.search)explainOfflineLogin();
+    window.addEventListener('offline',explainOfflineLogin);
+    window.addEventListener('online',()=>setMessage('Network available. Try again.'));
   }
-}
-
-async function offlineStart(){
-  const pack=await window.GGSync.read('teacher-roster').catch(()=>null);
-  if(pack?.classes?.length || (await window.GGSync.read('feed:homework'))?.rows?.length ||
-      (await Promise.all(['timetable','marks_entry','planning','transport','hostel','manage_library','library_issue','school_store']
-        .map(k=>window.GGSync.read('feed:work:'+k)))).some(x=>x?.rows?.length) ||
-      (await window.GGSync.read('feed:notices'))?.rows?.length)return location.replace('./dashboard.html');
-  return window.GGSession.offline();
 }

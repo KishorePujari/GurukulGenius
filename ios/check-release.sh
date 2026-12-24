@@ -13,11 +13,8 @@ printf '%s\n' "$origin" | grep -Eq '^https://([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[
   fail "Set GG_WEB_ORIGIN to the public HTTPS gateway origin, without path or port."
 
 [ -d "$app" ] && [ ! -L "$app" ] || fail "Missing iOS bundle."
-source_dir=$(cd "$(dirname "$0")/../web" && pwd)
+node "$(dirname "$0")/../shared/release-web.mjs" "$app" verify-ios || fail "Unexpected offline code"
 cd "$app"
-for script in config session-sync offline-work offline-register offline-workflows offline-data offline-reader; do
-  cmp -s "$script.js" "$source_dir/$script.js" || fail "Missing or unexpected offline code: $script"
-done
 find . ! -type d -exec /bin/sh -ec '
   for file do
     [ -f "$file" ] && [ ! -L "$file" ] || exit 1

@@ -20,6 +20,16 @@
     return trimSlash(window.location.origin || 'http://localhost:3000');
   }
 
+  if (!window.GGNative && /\bGGAndroidShell\/90\b/.test(navigator.userAgent||'')) {
+    const call=op=>window.prompt('gg:device',op);
+    const root=call('gateway');
+    if(!root || root==='unavailable')throw Error('Unlock the app to continue.');
+    window.GGNative=Object.freeze({
+      sessionGateway:()=>root,supportsOfflineJobs:()=>true,supportsSyncRecovery:()=>true,
+      getPushToken:()=>call('push'),getPendingNotificationOpen:()=>call('pending'),
+      clearPendingNotificationOpen:()=>call('clearPending')
+    });
+  }
   const android=!!window.GGNative?.sessionGateway;
   const ios=!!window.webkit?.messageHandlers?.ggSession;
   var apiRoot = android ? window.GGNative.sessionGateway() : ios ? location.origin :

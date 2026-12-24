@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {copyFileSync, mkdtempSync, mkdirSync, writeFileSync, rmSync} from 'node:fs';
+import {copyFileSync, mkdtempSync, mkdirSync, writeFileSync, rmSync,symlinkSync} from 'node:fs';
+import {productionAsset} from '../../shared/release-web.mjs';
 import {tmpdir} from 'node:os';
 import {fileURLToPath} from 'node:url';
 import {join} from 'node:path';
@@ -10,7 +11,7 @@ const ios = fileURLToPath(new URL('../../ios/', import.meta.url));
 const gateway = 'https://gateway.example.org';
 function scripts(dir:string){
   for(const name of ['config','session-sync','offline-work','offline-register','offline-workflows','offline-data','offline-reader'])
-    copyFileSync(join(ios,'../web',name+'.js'),join(dir,name+'.js'));
+    writeFileSync(join(dir,name+'.js'),productionAsset(name+'.js'));
 }
 
 test('iOS rejects development resources, credentials and non-production origins', t => {
@@ -45,6 +46,7 @@ test('iOS distribution configuration rejects development APNs and debug flags', 
   t.after(() => rmSync(root, {recursive:true, force:true}));
   const dir=join(root,'ios');
   mkdirSync(dir);
+  symlinkSync(join(ios,'../shared'),join(root,'shared'),'dir');
   mkdirSync(join(root,'web'));
   scripts(join(root,'web'));
   // Never consume the developer's Firebase configuration in a test.

@@ -171,7 +171,7 @@
     }
   }
 
-  async function render(content){
+  async function render(content,shortcut){
     await chain;
     const expected=owner();
     let expires=Infinity;
@@ -183,6 +183,7 @@
       card.className='dash-card';
       card.append(element('summary',name+' / '+pack.title),element('p','Saved '+new Date(pack.syncedAt).toLocaleString()));
       content.append(card);
+      shortcut?.(name,card);
       if(k==='timetable'){
         for(const r of pack.rows)card.append(element('h4',r.label),element('p',r.periods.join(' | ')||'No periods'));
         continue;

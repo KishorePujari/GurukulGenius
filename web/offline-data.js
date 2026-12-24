@@ -108,15 +108,26 @@
     main.id='savedClasses';
     const back=window.GGWork.button('Reconnect',()=>location.replace('./dashboard.html'));
     const content=node('section','');
-    main.append(node('h2','Saved on this device'),node('p','Offline copy. Reconnect for changes and attachments.'),back,content);
-    let expiry=await window.GGFlows?.render(content)??Infinity;
+    const menu=node('nav','');
+    menu.setAttribute('aria-label','Offline menu');
+    main.append(node('h2','Saved on this device'),node('p','Offline. Queued changes need a connection to sync.'),menu,back,content);
+    const shortcut=(title,target)=>menu.append(window.GGWork.button(title,()=>{
+      if(owner!==sync.identity() || epoch!==localStorage.getItem('gg_read_epoch') || Date.now()>=expiry)return;
+      if(target.tagName==='DETAILS')target.open=true;
+      target.scrollIntoView({block:'start'});
+      target.tabIndex=-1;
+      target.focus({preventScroll:true});
+    }));
+    let expiry=await window.GGFlows?.render(content,shortcut)??Infinity;
     for(const [name,policy] of Object.entries(feeds)){
       const copy=await sync.read(key(name));
       if(!copy || copy.expires<=Date.now() || copy.syncedAt>Date.now())continue;
       const records=copy.rows.filter(valid);
       if(!records.length)continue;
       expiry=Math.min(expiry,copy.expires);
-      content.append(node('h3',policy.name),node('p','Updated '+new Date(copy.syncedAt).toLocaleString()));
+      const heading=node('h3',policy.name);
+      shortcut(policy.name,heading);
+      content.append(heading,node('p','Updated '+new Date(copy.syncedAt).toLocaleString()));
       for(const row of records){
         if(row.until)expiry=Math.min(expiry,Date.parse(row.until));
         const card=node('details','');
@@ -127,8 +138,15 @@
       }
     }
     const roster=auth.activeProfile?.roleCode==='TEACHER' && await sync.read('teacher-roster');
-    if(owner!==sync.identity() || !content.childElementCount)return false;
-    if(roster?.classes?.length && window.GGRegister)back.after(window.GGWork.button('Take attendance',async()=>{
+    if(owner!==sync.identity() || epoch!==localStorage.getItem('gg_read_epoch'))return false;
+    if(!content.childElementCount){
+      if(!window.GGRegister)return false;
+      if(await window.GGRegister.openOffline(auth,activate))return true;
+      if(owner!==sync.identity() || epoch!==localStorage.getItem('gg_read_epoch'))return false;
+      menu.remove();
+      content.append(node('p','No current offline copies for this profile. Reconnect, open a supported page and select your class or week. Wait for "saved offline until" before disconnecting.'));
+    }
+    if(roster?.classes?.length && window.GGRegister)menu.append(window.GGWork.button('Take attendance',async()=>{
       if(owner===sync.identity() && await window.GGRegister.openOffline(auth,activate))main.remove();
     }));
     reader=true;
@@ -138,8 +156,8 @@
       if(owner!==sync.identity() || epoch!==localStorage.getItem('gg_read_epoch') || Date.now()>=expiry)
         main.replaceChildren(node('p','Reconnect to update saved items.'),back);
     };
-    setTimeout(check,Math.max(1,expiry-Date.now()+50));
-    for(const event of ['gg:unlocked','storage','pageshow','gg:reads-revoked'])window.addEventListener(event,check);
+    if(Number.isFinite(expiry))setTimeout(check,Math.max(1,expiry-Date.now()+50));
+    for(const event of ['gg:unlocked','storage','pageshow','gg:reads-revoked','gg:ward-changed'])window.addEventListener(event,check);
     document.addEventListener('visibilitychange',check);
     check();
     return true;

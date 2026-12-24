@@ -13,6 +13,7 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
 
 @MainActor
 final class OfflineJobs: NSObject, WKScriptMessageHandlerWithReply {
+    weak var shell: PushDelegate?
     static let shared = OfflineJobs()
     private let identifier = "com.evervictus.gurukulgenius.offline"
     private let kinds = ["attendance", "homework", "message", "workflows"]
@@ -132,8 +133,7 @@ final class OfflineJobs: NSObject, WKScriptMessageHandlerWithReply {
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage,
                                replyHandler: @escaping @MainActor @Sendable (Any?, String?) -> Void) {
-        guard message.frameInfo.isMainFrame, let root = gateway, let page = message.frameInfo.request.url,
-              page.scheme == root.scheme, page.host == root.host, page.port == root.port,
+        guard shell?.allowsBridge(message) == true, let root = gateway,
               let text = message.body as? String, text.utf8.count < 1_000_000,
               let input = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? Record else {
             replyHandler("unavailable", nil)

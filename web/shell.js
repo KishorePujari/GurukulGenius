@@ -2417,8 +2417,15 @@
           && await window.GGRegister?.openOffline(auth,()=>{state.activeProfile=auth.activeProfile;setBusy(false);})) {
         return new Promise(()=>{});
       }
-      if (networkUnavailable && window.GGSession && state.activeNavKey==='dashboard') {
-        await window.GGSession.offline();
+      if (networkUnavailable && window.GGSession && out.error!=='Unable to verify the update.') {
+        // Only the dashboard bundles every reader. Never build a menu from stale permissions.
+        if (state.activeNavKey!=='dashboard' && !auth.isDemo && !auth.requiresPasswordChange) {
+          location.replace('./dashboard.html');
+        } else {
+          setBusy(false);
+          await window.GGSession.offline();
+        }
+        return new Promise(()=>{});
       }
       if (window.GGSession && localStorage.getItem('gg_draft_reauth')) return goToLogin('session-expired');
       closeInbox();

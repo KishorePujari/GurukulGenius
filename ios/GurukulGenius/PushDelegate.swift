@@ -194,6 +194,7 @@ final class PushDelegate: NSObject, UIApplicationDelegate, ObservableObject,
 
     func attach(_ view: WKWebView) {
         browser = view
+        store.shell = self
         view.navigationDelegate = self
         DispatchQueue.main.async { self.unlock() }
     }
@@ -267,10 +268,24 @@ final class PushDelegate: NSObject, UIApplicationDelegate, ObservableObject,
         loadFailed = true
     }
 
+    private static func trustedPage(_ url: URL?) -> Bool {
+        guard let url, url.scheme == webRoot.scheme, url.host == webRoot.host,
+              url.port == webRoot.port, url.user == nil, url.password == nil,
+              let path = URLComponents(url: url, resolvingAgainstBaseURL: true)?.percentEncodedPath else { return false }
+        return path.isEmpty || path == "/" || path.range(of: #"^/[a-zA-Z0-9_-]+\.html$"#, options: .regularExpression) != nil
+    }
+
+    func allowsBridge(_ message: WKScriptMessage) -> Bool {
+        guard !locked, let browser, message.webView === browser, message.frameInfo.isMainFrame,
+              Self.trustedPage(browser.url), Self.trustedPage(message.frameInfo.request.url) else { return false }
+        let origin = message.frameInfo.securityOrigin
+        return origin.protocol == Self.webRoot.scheme && origin.host == Self.webRoot.host &&
+            (origin.port == (Self.webRoot.port ?? 443) || (origin.port == 0 && Self.webRoot.port == nil))
+    }
+
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage,
                                replyHandler: @escaping @MainActor @Sendable (Any?, String?) -> Void) {
-        guard !locked, message.frameInfo.isMainFrame, let url = message.frameInfo.request.url,
-              url.scheme == Self.webRoot.scheme, url.host == Self.webRoot.host, url.port == Self.webRoot.port,
+        guard allowsBridge(message), let url = message.frameInfo.request.url,
               let text = message.body as? String, text.utf8.count < 16384,
               var input = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String:Any] else {
             replyHandler(nil,"Session locked")
@@ -414,7 +429,7 @@ final class PushDelegate: NSObject, UIApplicationDelegate, ObservableObject,
 
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-        if navigationAction.navigationType == .linkActivated, navigationAction.sourceFrame.isMainFrame,
+        if !locked, Self.trustedPage(webView.url), navigationAction.navigationType == .linkActivated, navigationAction.sourceFrame.isMainFrame,
            let url = navigationAction.request.url, url.scheme == "https", url.port == nil, url.user == nil,
            (["rzp.io", "rzp.ly", "razorpay.com"].contains(url.host ?? "") ||
             url.absoluteString.range(of: #"^https://apps\.apple\.com/app/id[1-9][0-9]{4,17}$"#, options: .regularExpression) != nil) {
@@ -423,12 +438,18 @@ final class PushDelegate: NSObject, UIApplicationDelegate, ObservableObject,
             return
         }
         guard navigationAction.targetFrame?.isMainFrame == true, let url = navigationAction.request.url else {
-            decisionHandler(.allow)
+            decisionHandler(.cancel)
             return
         }
-        let root = Self.webRoot
-        let sameOrigin = url.scheme == root.scheme && url.host == root.host && url.port == root.port
-        decisionHandler(sameOrigin || url.absoluteString == "about:blank" ? .allow : .cancel)
+        decisionHandler(Self.trustedPage(url) || url.absoluteString == "about:blank" ? .allow : .cancel)
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse,
+                 decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
+        let response = navigationResponse.response
+        let valid = navigationResponse.isForMainFrame && (response.url?.absoluteString == "about:blank" ||
+            (Self.trustedPage(response.url) && response.mimeType == "text/html"))
+        decisionHandler(valid ? .allow : .cancel)
     }
 
     private func showSavedData(_ error: Error) {
@@ -443,13 +464,14 @@ final class PushDelegate: NSObject, UIApplicationDelegate, ObservableObject,
                 guard let path = Bundle.main.url(forResource: name, withExtension: "js") else { throw error }
                 return try String(contentsOf: path, encoding: .utf8)
             }
+            let nonce = UUID().uuidString.replacingOccurrences(of: "-", with: "")
             let html = """
             <!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-            <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'">
+            <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-\(nonce)'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
             <style>:root{color-scheme:light dark}body{font:17px -apple-system;overflow-wrap:anywhere;padding:12px}button,select,input,summary{font:inherit;min-height:44px;margin:6px}label:not([hidden]){display:flex;align-items:center;justify-content:space-between}details{padding:12px;border-bottom:1px solid GrayText}</style>
-            <body><script>window.GGShell={};</script>
+            <body><script nonce="\(nonce)">window.GGShell={};</script>
             """
-            browser?.loadHTMLString(html + scripts.map { "<script>" + $0 + "</script>" }.joined(), baseURL: Self.webRoot)
+            browser?.loadHTMLString(html + scripts.map { "<script nonce='\(nonce)'>" + $0 + "</script>" }.joined(), baseURL: Self.webRoot)
         } catch { offline() }
     }
 
@@ -467,8 +489,7 @@ final class PushDelegate: NSObject, UIApplicationDelegate, ObservableObject,
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { sync() }
 
     private func sync() {
-        guard let browser, let page = browser.url, page.scheme == Self.webRoot.scheme,
-              page.host == Self.webRoot.host, page.port == Self.webRoot.port else { return }
+        guard !locked, let browser, Self.trustedPage(browser.url) else { return }
         let arguments = ["token": fcmToken ?? "", "thread": pendingThread ?? "",
                          "origin": Self.webRoot.absoluteString]
         browser.callAsyncJavaScript("""
@@ -494,7 +515,7 @@ final class PushDelegate: NSObject, UIApplicationDelegate, ObservableObject,
 
     private func openPendingPage() {
         guard !locked, let browser, let page = pendingPage,
-              let url = URL(string: page, relativeTo: Self.webRoot) else { return }
+              let url = URL(string: page, relativeTo: Self.webRoot), Self.trustedPage(url) else { return }
         pendingPage = nil
         browser.load(URLRequest(url: url))
     }

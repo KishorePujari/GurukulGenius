@@ -809,8 +809,14 @@
     return new Promise((resolve) => {
       if (window.L && window.L.map) return resolve(true);
 
-      const cssHref = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
-      const jsSrc = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
+      let cssHref = './leaflet.css';
+      let jsSrc = './leaflet.js';
+      // DEV_ONLY
+      if (!window.GG_CONFIG?.nativeApp) {
+        cssHref='https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
+        jsSrc='https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
+      }
+      // END_DEV_ONLY
 
       if (!document.querySelector('link[data-campus-leaflet="1"]')) {
         const link = document.createElement('link');

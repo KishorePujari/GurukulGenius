@@ -49,15 +49,14 @@ for (const platform of ['android','ios']) {
       return Response.json({ok:true});
     }};
     if(platform==='android'){
-      window.GGNative={sessionGateway:()=>root};
-      window.prompt=(_:string,text:string)=>commands(text);
+      window.prompt=(channel:string,text:string)=>channel==='gg:device' && text==='gateway'?root:commands(text);
     } else window.webkit={messageHandlers:{ggSession:{postMessage:commands}}};
     const network=window.fetch;
     const load=()=>{
       window.fetch=network;
       return runInNewContext(source,{window,location:{origin:root,search:'?apiRoot=https://wrong.example',
       replace:(url:string)=>{redirect=url;}},localStorage:storage,crypto:{randomUUID},
-      navigator:{onLine:true},CustomEvent:class {},Headers,URL,URLSearchParams});
+      navigator:{onLine:true,userAgent:platform==='android'?'GGAndroidShell/90':''},CustomEvent:class {},Headers,URL,URLSearchParams});
     };
     load();
     const value={token:'first-secret',refreshToken:'refresh-secret',expiresAt:new Date(0).toISOString(),activeProfile};

@@ -7,7 +7,7 @@ Native Android shell app (Kotlin + WebView) for Gurukul Genius web UI.
 - WebView app with pull-to-refresh
 - Loading progress indicator
 - Back navigation support
-- `GGNative` JS bridge placeholder for future native features (biometric, push, file/camera)
+- Unlock-gated prompt bridge with a shared JavaScript adapter
 - Environment-based web URL via Gradle property
 - Biometric unlock gate (`BiometricPrompt`)
 - Push notification plumbing (FCM service + channel + token bridge)
@@ -19,14 +19,15 @@ Native Android shell app (Kotlin + WebView) for Gurukul Genius web UI.
 
 ## Configure target web URL
 By default app opens:
-- `file:///android_asset/web/index.html`
+- Debug: `http://localhost:8080/index.html` intercepted from the APK. Sync pending work before moving from the old file origin.
+- Release: configure matching HTTPS gateway and index URL via the pilot build. Run `npm --prefix api ci --include=dev` from the repository root first.
 
 You can override at build time:
 ```bash
 ./gradlew assembleDebug -PWEB_BASE_URL="http://10.0.2.2:5500/dashboard.html"
 ```
 
-Backend API root (used by bundled HTML via localStorage `gg_api_root`) defaults to:
+Backend API root (provided by the native gateway command) defaults to:
 - `http://10.0.2.2:3000`
 
 Override API root:
@@ -52,13 +53,10 @@ In Android Studio:
 
 ## JS bridge (available in WebView as `window.GGNative`)
 - `GGNative.getPushToken()`
-- `GGNative.setSessionToken(token)`
-- `GGNative.getSessionToken()`
+- `GGNative.sessionGateway()`
 - `GGNative.getPendingNotificationOpen()`
 - `GGNative.clearPendingNotificationOpen()`
-- `GGNative.setBiometricEnabled(true|false)`
-- `GGNative.isBiometricEnabled()`
-- `GGNative.promptBiometric()`
+- Device unlock is native, not a JavaScript-controlled option.
 
 ## Notification behavior
 - Push payloads can include:
