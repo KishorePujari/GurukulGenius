@@ -57,12 +57,24 @@
       const list=await api('list');
       choose(cycle,list.cycles.map(r=>({...r,name:r.framework+' / '+r.name})),id);
       $('qaNew').hidden=!list.manage;
-      if(!cycle.value){status.textContent='No review cycles in this scope.';return;}
+      if(!cycle.value){prepare(list.manage);status.textContent='No review cycles in this scope.';return;}
       data=await api('detail',{id:cycle.value});
+      prepare(data.manage,data);
       status.textContent='';
       render();
     }catch(e){status.textContent=e.message;}
     finally{busy=false;controls.forEach(el=>el.disabled=false);}
+  }
+  function prepare(manage,detail){
+    if(!scope.value||!window.GGSync?.nativeRecords)return;
+    const rows=manage?[{op:'cycle',label:'New review cycle'}]:[];
+    const current=detail?.cycle;
+    if(manage&&current?.stage==='Draft'){
+      const indicators=detail.indicators.map(({id,name,target})=>({id,name,target}));
+      if(indicators.length||detail.owners.length)rows.push({op:'quality',id:current.id,revision:current.revision,
+        label:current.name,indicators,owners:detail.owners.map(({id,name})=>({id,name}))});
+    }
+    window.GGFlows?.capture('accreditation',school.value,scope.value,scope.selectedOptions[0].text,rows);
   }
   function render(){
     const {cycle:c,stats:s,indicators,manage}=data;

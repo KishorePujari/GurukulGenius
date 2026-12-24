@@ -995,3 +995,10 @@ Sync Center and do not automatically replay with new entries. After pending
 items settle, retry an individual entry with its original ID and timestamp
 or discard it explicitly. If the server record changed, compare online and
 re-enter the corrected transaction; there is no force overwrite.
+
+Migration 193 adds campus accreditation cycles, indicators and assessments.
+Prepare the selected draft while online. The encrypted selection includes
+indicator IDs, labels and targets, owner options and the current revision,
+not review history or supporting documents. Queue one edit per draft and
+refresh it after sync. Evidence, institution-wide changes and review decisions
+require connectivity. Replays check current permissions and campus scope.

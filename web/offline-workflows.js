@@ -5,7 +5,7 @@
   const names={timetable:'Timetable',marks_entry:'Draft marks',planning:'Lesson planning',
     transport:'Bus boarding',hostel:'Hostel attendance',manage_library:'Library loans',
     library_issue:'Issue a book',school_store:'Kit distribution',facilities:'Facilities',
-    support:'Support tickets',fixed_assets:'Physical verification',governance:'Campus compliance'};
+    support:'Support tickets',fixed_assets:'Physical verification',governance:'Campus compliance',accreditation:'Accreditation'};
   const page=k=>k==='library_issue'?'manage_library':k;
   const domain=k=>page(k)==='manage_library'?'library':k;
   window.addEventListener('gg:feed-change',event=>{
@@ -21,6 +21,7 @@
   const owner=()=>JSON.stringify([sync.identity(),generation()]);
   const session=()=>JSON.parse(localStorage.getItem('gg_auth')||'null')?.activeProfile;
   const permission={ticket:'support',respond:'support',observe:'fixed_assets',compliance:'governance',amend:'governance',
+    cycle:'accreditation',indicator:'accreditation',assessment:'accreditation',
     repair:'facilities',progress:'facilities',dispatch:'facilities',notice:'notice_board',marks:'marks_entry',lesson:'planning',roll:'hostel',ride:'transport',handover:'school_store'};
   let chain=Promise.resolve();
   function serial(fn){
@@ -145,6 +146,45 @@
   }
   function editor(container,r){
     const {op}=r;
+    if(op==='cycle'||op==='quality'){
+      const short=(name,maxLength=140)=>field(container,name,null,{minLength:2,maxLength});
+      const date=name=>field(container,name,null,{type:'date',min:'1900-01-01'});
+      const percent=(name,min=1)=>field(container,name,null,{type:'number',min,max:100});
+      if(op==='cycle'){
+        const name=short('Cycle name'),framework=short('Framework'),deadline=date('Review date');
+        return ()=>({op,name:name.value.trim(),framework:framework.value.trim(),deadline:deadline.value});
+      }
+      container.append(element('p','Queue one change for this draft, then sync and reopen it. Attach evidence online.'));
+      const mode=field(container,'Action',[...(r.indicators.length?['Assess indicator']:[]),...(r.owners.length?['Add indicator']:[])]);
+      const fields=element('div');
+      container.append(fields);
+      const base={id:r.id,revision:r.revision};
+      let read;
+      mode.onchange=()=>{
+        fields.replaceChildren();
+        if(mode.value==='Add indicator'){
+          const domain=short('Domain'),name=short('Indicator name'),owner=field(fields,'Owner',r.owners);
+          fields.append(domain.parentElement,name.parentElement);
+          const target=percent('Target'),weight=percent('Weight');
+          fields.append(target.parentElement,weight.parentElement);
+          read=()=>({...base,op:'indicator',domain:domain.value.trim(),name:name.value.trim(),owner:owner.value,
+            target:target.valueAsNumber,weight:weight.valueAsNumber});
+          return;
+        }
+        const indicator=field(fields,'Indicator',r.indicators),score=percent('Score',0),notes=short('Assessment notes',2000);
+        const improvement=short('Corrective action',2000),due=date('Due date');
+        fields.append(score.parentElement,notes.parentElement,improvement.parentElement,due.parentElement);
+        const update=()=>{
+          const gap=score.valueAsNumber<r.indicators[indicator.selectedIndex].target;
+          for(const input of [improvement,due])input.parentElement.hidden=input.disabled=!gap;
+        };
+        indicator.onchange=score.oninput=update;update();
+        read=()=>({...base,op:'assessment',indicator:indicator.value,score:score.valueAsNumber,notes:notes.value.trim(),
+          ...improvement.disabled?{}:{improvement:improvement.value.trim(),due:due.value}});
+      };
+      mode.onchange();
+      return ()=>read();
+    }
     const text=(label,maxLength)=>field(container,label,null,{minLength:3,maxLength,pattern:'.*\\S.*\\S.*\\S.*'});
     const entry=(label,maxLength)=>field(container,label,null,{maxLength,pattern:'.*\\S.*'});
     if(op==='ticket'||op==='respond'){
@@ -251,7 +291,7 @@
 
   const routes={marks_entry:'marks_entry',planning:'academic_planning',transport:'transport',hostel:'hostel',
     manage_library:'manage_library',library_issue:'manage_library',school_store:'school_store',facilities:'facilities',
-    fixed_assets:'fixed_assets',support:'support',governance:'governance'};
+    fixed_assets:'fixed_assets',support:'support',governance:'governance',accreditation:'accreditation'};
   async function render(content,shortcut,route,link){
     await chain;
     const expected=owner();

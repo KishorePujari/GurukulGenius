@@ -13,7 +13,7 @@ const env={PATH:process.env.PATH,LANG:'C',NODE_ENV:'test',ROUTING_MODE:'gateway'
   DATABASE_URL:'postgresql://fixture@localhost/postgres?host='+encodeURIComponent(base),
   DOTENV_CONFIG_PATH:'/dev/null',STUDENT_PII_SECRET:randomUUID(),HEALTH_RECORD_SECRET:randomUUID(),
   JWT_ACCESS_SECRET:randomUUID(),JWT_REFRESH_SECRET:randomUUID(),DEMO_MODE_ENABLED:'false',
-  RELEASE_FIXTURE:base};
+  ENDPOINT_REPORT:process.env.ENDPOINT_REPORT==='1'?'1':'0',RELEASE_FIXTURE:base};
 function run(tool,...args){
   execFileSync(tool,args,{env,stdio:'inherit'});
 }

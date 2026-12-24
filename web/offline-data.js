@@ -305,7 +305,7 @@
     if(route){
       main.querySelector('h2').textContent=({marks_entry:'Draft marks',academic_planning:'Lesson planning',
         transport:'Bus boarding',hostel:'Hostel attendance',manage_library:'Library',school_store:'Kit distribution',facilities:'Facilities',
-        fixed_assets:'Physical verification',support:'Support tickets',governance:'Campus compliance'})[route];
+        fixed_assets:'Physical verification',support:'Support tickets',governance:'Campus compliance',accreditation:'Accreditation'})[route];
       link('Dashboard','dashboard');
       if(!content.childElementCount)content.append(node('p','No saved selection. Open this page online to prepare it for offline use.'));
     }

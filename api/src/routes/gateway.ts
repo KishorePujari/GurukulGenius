@@ -12,9 +12,16 @@ function single(values: unknown[]) {
   return String(present[0] || '');
 }
 
+// Central administration never proxies, but still needs the same session/school binding.
+export function centralAdministration(path:string){
+  return /^\/v1\/(?:security|software-capabilities|routing|licenses|monitoring|auth\/(?:users|roles|password\/reset\/(?:approvals|approval\/review)))(?:\/|$)/i.test(path)||
+    (/^\/v1\/onboarding(?:\/|$)/i.test(path)&&!/^\/v1\/onboarding\/activate\/?$/i.test(path));
+}
+
 export function createGateway(config = { mode, secret, workerCode, targets, placement, getAuthContext }): RequestHandler {
   return async (req,res,next) => {
-    if (config.mode === 'local') return next();
+    const admin=centralAdministration(req.path);
+    if (config.mode === 'local'&&!admin) return next();
     const worker = config.mode === 'worker';
     const fail = (status: number, error: string) => res.status(status).json({ok:false,error});
     const health = /^\/v1\/(health|ready)\/?$/i.test(req.path);
@@ -24,7 +31,7 @@ export function createGateway(config = { mode, secret, workerCode, targets, plac
       || /^\/v1\/fees\/payment-callback\/[a-f0-9-]+\/?$/i.test(req.path)
       || /^\/(v1\/api|api|v1)\/notifications\/callbacks\/delivery\/?$/i.test(req.path)
       || /^\/uploads\/institution-logos\//i.test(req.path);
-    if (central) return worker ? fail(404,'Central endpoint only') : next();
+    if (central && (worker||!admin)) return worker ? fail(404,'Central endpoint only') : next();
     if (worker) {
       const supplied = Buffer.from(req.get('x-gg-gateway') || '');
       const expected = Buffer.from(config.secret);
@@ -38,7 +45,8 @@ export function createGateway(config = { mode, secret, workerCode, targets, plac
     const guest=req.method==='POST'&&(/^\/v1\/public-giving\/(campaign|start|status|cancel|pdf|impact|certificate)$/.test(req.path)||
       /^\/v1\/public-admissions\/(info|apply|save|resume|status|upload|pay|accept)$/.test(req.path));
     if (!guest&&!token) return fail(401,'A single session token is required');
-    const school = single([req.query.institutionId,req.body?.institutionId,req.query.tenantId,req.body?.tenantId]);
+    const schoolPath=admin?req.path.match(/^\/v1\/(?:onboarding\/schools|(?:security|software-capabilities)\/(?:capabilities\/)?institutions)\/([^/]+)\//i)?.[1]:undefined;
+    const school = single([schoolPath,req.query.institutionId,req.body?.institutionId,req.query.tenantId,req.body?.tenantId]);
     if (school === null || (school && !z.string().uuid().safeParse(school).success)) return fail(400,'Invalid school context');
     try {
       let institution:string|null|undefined=school;
@@ -54,6 +62,7 @@ export function createGateway(config = { mode, secret, workerCode, targets, plac
         institution=schoolFor(context.activeProfile,school);
       }
       if (!institution) return fail(403,'Not authorized for institution');
+      if(admin)return profileScope.run(profileId,next);
       if (worker && (req.get('x-gg-profile') !== profileId || req.get('x-gg-school') !== institution)) {
         return fail(409,'School context changed');
       }
@@ -85,7 +94,7 @@ export function createGateway(config = { mode, secret, workerCode, targets, plac
       if ((download || (stream && response.headers.get('content-type')?.startsWith('text/event-stream'))) && response.ok && response.body) {
         if (download) {
           const type=response.headers.get('content-type')||'';
-          if (!/^(image\/(png|jpeg|webp|gif)|application\/octet-stream)$/.test(type)) return fail(502,'Invalid file response');
+          if (!/^(image\/(png|jpeg|webp|gif)|application\/(octet-stream|pdf)|audio\/mpeg|video\/mp4)$/.test(type)) return fail(502,'Invalid file response');
           res.set({'Content-Type':type,'Content-Disposition':'attachment','X-Content-Type-Options':'nosniff'});
         } else res.set({'Content-Type':'text/event-stream','X-Accel-Buffering':'no','Cache-Control':'no-store, no-transform'});
         const reader=response.body.getReader();

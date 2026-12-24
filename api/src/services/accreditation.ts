@@ -1,5 +1,6 @@
 import {z} from 'zod';
-import {transaction,SetupConflict} from '../repositories/onboarding.js';
+import {SetupConflict} from '../repositories/onboarding.js';
+import {workflowTransaction,type Receipt} from '../repositories/offline-workflows.js';
 import type {Client} from '../repositories/people-import.js';
 import {schools} from '../repositories/timetable.js';
 import * as gov from '../repositories/governance.js';
@@ -121,7 +122,7 @@ export async function perform(c:Client,a:Actor,s:gov.Scope,raw:string,body:unkno
   return {id};
 }
 
-export async function accreditation(token:string,raw:string,body:unknown){
+export async function accreditation(token:string,raw:string,body:unknown,receipt?:Receipt){
   const op=operation.parse(raw);
   const s=op==='schools'?undefined:scope.parse(body);
   const auth=await resolveTenantAccessFromToken({token,targetInstitutionId:s?.institutionId,targetCampusId:s?.campusId??undefined});
@@ -131,5 +132,7 @@ export async function accreditation(token:string,raw:string,body:unknown){
   const institutions=await schools(a);
   if(!s)return {schools:institutions};
   if(!institutions.some((r:{id:string})=>r.id===s.institutionId))deny();
-  return transaction(c=>perform(c,a,s,op,body));
+  if(receipt&&(receipt.institutionId!==s.institutionId||receipt.campusId!==s.campusId||
+    !['create','indicator','assess'].includes(op)))deny();
+  return workflowTransaction(receipt,a,c=>perform(c,a,s,op,body));
 }

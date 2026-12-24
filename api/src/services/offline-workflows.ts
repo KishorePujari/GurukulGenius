@@ -10,6 +10,7 @@ import {facilities} from './facilities.js';
 import {assets,observation} from './assets.js';
 import {support} from './support.js';
 import {governance} from './governance.js';
+import {accreditation} from './accreditation.js';
 import {distribution} from './distribution.js';
 import {Confirmed} from '../repositories/offline-workflows.js';
 import {saveReceipt} from '../repositories/notice-receipts.js';
@@ -22,7 +23,13 @@ const base=z.object({requestId:uuid,campusId:uuid,recorded:z.number().int().posi
 const loan={id:uuid,due:day};
 const ticket={studentId:uuid.optional(),message:z.string().trim().min(1).max(2500)};
 const schedule={owner:uuid,due:day,notes:z.string().trim().max(2000)};
+const title=z.string().trim().min(2).max(140),notes=z.string().trim().min(2).max(2000);
+const cycle={id:uuid,revision:z.number().int().positive()},percent=z.number().int().min(1).max(100);
 const operation=z.discriminatedUnion('op',[
+  base.extend({op:z.literal('cycle'),name:title,framework:title,deadline:day}),
+  base.extend({op:z.literal('indicator'),...cycle,name:title,domain:title,owner:uuid,target:percent,weight:percent}),
+  base.extend({op:z.literal('assessment'),...cycle,indicator:uuid,score:z.number().int().min(0).max(100),notes,
+    improvement:notes.optional(),due:day.optional()}),
   base.extend({op:z.literal('ticket'),...ticket,title:z.string().trim().min(1).max(140),
     department:z.enum(['Academics','Finance','Transport','Facilities','General']),priority:z.enum(['Normal','Urgent'])}),
   base.extend({op:z.literal('respond'),...ticket,id:uuid,revision:z.number().int().nonnegative(),action:z.enum(['reply','escalate','reopen'])}),
@@ -69,6 +76,8 @@ async function apply(batch:Batch,item:Batch['items'][number]){
   const body={institutionId,campusId,...values};
   if(recorded>Date.now()+60000 || recorded<Date.now()-28800000)throw new SetupConflict('Expired');
   switch(op){
+    case 'cycle':case 'indicator':case 'assessment':
+      return accreditation(token,op==='cycle'?'create':op==='assessment'?'assess':'indicator',body,receipt);
     case 'ticket':case 'respond':
       if(['PARENT','STUDENT'].includes(role)!==!!item.studentId)throw new AccessDenied('Student scope changed');
       return support(token,item.op==='ticket'?'create':item.action,body,receipt);

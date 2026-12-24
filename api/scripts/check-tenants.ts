@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {db} from '../src/db.js';
 import {app} from '../src/server.js';
+import {boundaries,endpoints} from './endpoint-boundaries.js';
 import {assignmentsForDuty,dutyCount,publishedEvents} from '../src/repositories/offline-data.js';
 import {resolveTenantAccessFromToken,resolveProfileAccess} from '../src/services/tenant-access-service.js';
 import {sharedBinding} from '../src/services/feature-policy.js';
@@ -51,6 +52,7 @@ async function login(s:Awaited<ReturnType<typeof school>>,role:string,mobile:str
 async function roleMatrix(){
   const s=await school('POLICY_MATRIX'),foreign=await school('POLICY_OTHER');
   const roles=(await db.query('SELECT role_code FROM roles WHERE is_active ORDER BY role_code')).rows;
+  await boundaries(app,roles.map(r=>r.role_code),s.institutionId,foreign.institutionId);
   const bindings=(await db.query(`SELECT upper(c.feature_code) AS feature_code,c.allow_institution_override,lower(p.permission_code) AS permission_code FROM product_capabilities c
     LEFT JOIN capability_permission_map m ON m.capability_id=c.id AND m.is_active
     LEFT JOIN rbac_permissions p ON p.id=m.permission_id AND p.is_active WHERE c.is_active`)).rows;
@@ -103,6 +105,16 @@ try {
   const owner=await login(a,'SUPER_ADMIN','9000000011');
   const other=await login(b,'SUPER_ADMIN','9000000012');
   const parent=await login(a,'PARENT','9000000013');
+  const administrative=endpoints(app).filter(key=>/^POST \/v1\/(?:governance|accreditation|store(?:\/assets)?|facilities)\/\w+$/.test(key));
+  assert(administrative.length>=53);
+  for(const key of administrative){
+    const path=key.slice('POST /v1/'.length);
+    await request(path,parent,a,403);
+    await request(path,other,a,403);
+    if(!/\/(schools|campuses|options)$/.test(path))await request(path,owner,{...a,campusId:b.campusId},403);
+    if(process.env.ENDPOINT_REPORT==='1')console.log('Administrative denial checks passed:',key);
+  }
+  console.log('Administrative endpoints checked:',administrative.length);
   const draft={...a,title:'School A announcement',contentText:'Private to A',targetRoles:['PARENT'],requiresAcknowledgement:true};
   const {noticeId}=await request('notices/upsert',owner,draft);
   assert.ok(noticeId);
@@ -189,6 +201,25 @@ try {
   await request(workflows,owner,{...work,items:[amend]});
   const conflicts=await request(workflows,owner,{...work,items:[observation,amend].map(i=>({...i,requestId:randomUUID()}))},409);
   assert.equal(conflicts.review.length,2);
+  const quality=(item:object)=>({...work,items:[{campusId,recorded:Date.now(),requestId:randomUUID(),...item}]});
+  const create=quality({op:'cycle',name:'School review',framework:'Local',deadline:'2028-05-01'});
+  await request(workflows,parent,{...create,role:'PARENT',profileId:activeProfile.profileId},403);
+  await request(workflows,other,create,403);
+  await request(workflows,owner,create);
+  await request(workflows,owner,create);
+  const scopeKeys=[a.institutionId,campusId];
+  const cycles=await db.query('SELECT id,revision FROM quality_cycles WHERE institution_id=$1 AND campus_id=$2',scopeKeys);
+  assert.equal(cycles.rowCount,1);
+  await request(workflows,owner,quality({op:'indicator',...cycles.rows[0],domain:'Learning',name:'Reading',
+    owner:admin.profileId,weight:100,target:80}));
+  const indicators=await db.query(`SELECT q.id,q.revision,i.id AS indicator FROM quality_cycles q JOIN quality_indicators i
+    ON i.cycle_id=q.id AND i.institution_id=q.institution_id AND i.campus_id=q.campus_id
+    WHERE q.institution_id=$1 AND q.campus_id=$2`,scopeKeys);
+  assert.equal(indicators.rowCount,1);
+  const assessment={op:'assessment',...indicators.rows[0],score:70,notes:'Reading sample',improvement:'Practice',due:'2028-04-01'};
+  await request(workflows,owner,quality(assessment));
+  await request(workflows,owner,quality(assessment),409);
+  assert.equal((await db.query('SELECT id FROM quality_reviews WHERE institution_id=$1 AND campus_id=$2',scopeKeys)).rowCount,1);
   await request('sync-telemetry/workflows',owner,work);
   await request('sync-telemetry/workflows',owner,work);
   assert.equal((await db.query('SELECT id FROM facility_orders WHERE institution_id=$1 AND campus_id=$2',

@@ -37,6 +37,7 @@ const path=require('node:path');
       save('facilities',{op:'repair'});
       save('support',{op:'ticket'});
       save('fixed_assets',{op:'observe',kind:'Stock',code:'KIT',id:'round'});
+      save('accreditation',{op:'quality',id:'cycle',revision:1,indicators:[{id:'i',name:'Reading',target:80}],owners:[]});
       GGFlows.capture('governance','s','c','governance',[{op:'compliance',label:'Add requirement'}],[{id:'p',name:'Principal'}]);
       GGFlows.capture('hostel','other','c','Wrong campus',[{label:'wrong'}]);
     });
@@ -44,11 +45,11 @@ const path=require('node:path');
     assert(await page.evaluate(async()=>!!(await GGSync.read('feed:work:school_store'))));
     await page.context().setOffline(true);
     await page.evaluate(()=>GGData.open({...auth,token:'test'},()=>{}));
-    assert.equal(await page.locator('section > details > summary').count(),12);
+    assert.equal(await page.locator('section > details > summary').count(),13);
     await page.getByText('Timetable / timetable').click();
     await page.getByText('Science').waitFor();
     let count=0;
-    for(const k of ['marks_entry','planning','transport','hostel','manage_library','library_issue','school_store','facilities','support','fixed_assets','governance']){
+    for(const k of ['marks_entry','planning','transport','hostel','manage_library','library_issue','school_store','facilities','support','fixed_assets','governance','accreditation']){
       const card=page.locator('section > details').filter({hasText:' / '+k});
       console.log('Testing',k);
       await card.locator(':scope > summary').click();
@@ -65,6 +66,12 @@ const path=require('node:path');
       if(k==='support'){
         await form.getByLabel('Subject').fill('Question');
         await form.getByLabel('Message').fill('Please contact me');
+      }
+      if(k==='accreditation'){
+        await form.getByLabel('Score').fill('70');
+        await form.getByLabel('Assessment notes').fill('Reading sample');
+        await form.getByLabel('Corrective action').fill('Practice');
+        await form.getByLabel('Due date').fill('2028-04-01');
       }
       if(k==='governance'){
         await form.getByLabel('Title').fill('Inspection');
@@ -87,7 +94,7 @@ const path=require('node:path');
       }
     }
     const items=await page.evaluate(()=>jobs.at(-1).body.items);
-    assert.deepEqual(items.map(i=>i.op),['marks','lesson','ride','ride','roll','return','issue','handover','repair','ticket','observe','compliance']);
+    assert.deepEqual(items.map(i=>i.op),['marks','lesson','ride','ride','roll','return','issue','handover','repair','ticket','observe','compliance','assessment']);
     assert.equal(items[10].entry.actual,5);
     assert.equal(items[3].mark,'Alighted');
     assert.equal(items[7].lines[0].quantity,1);
@@ -124,6 +131,6 @@ const path=require('node:path');
     });
     assert.equal(await page.locator('h2').innerText(),'Bus boarding');
     assert.equal(await page.getByText(/Kit distribution/).count(),0);
-    console.log('Offline timetable, ten write workflows and partial conflict reconciliation passed');
+    console.log('Offline timetable, eleven write workflows and partial conflict reconciliation passed');
   }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

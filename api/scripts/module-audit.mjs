@@ -28,6 +28,7 @@ const entry={
 const offline={
   attendance:'Teacher register',homework:'Drafts and family feed with bounded attachments',digital_notice_board:'Read and acknowledge saved notices and attachment bundles',
   support_ticketing:'New tickets, replies, escalation and reopening',governance:'Campus records and inspection findings',
+  accreditation:'Campus review cycles, draft indicators and assessments without evidence',
   facilities:'Reports, assignment and work progress',
   academics:'Timetable and lesson entries',exams:'Draft marks',transport:'Boarding records',hostel:'Roll call',
   library:'Issue, return, renew',store_management:'Kit handover and asset/stock observations',communication:'Private drafts',

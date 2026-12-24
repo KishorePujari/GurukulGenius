@@ -9,19 +9,25 @@ have several profiles; the active profile determines the institution, campus, ro
 ## Functional review
 
 Phase 101: run `npm ci` in `api` (including dev dependencies for the bundled
-PDF.js reader), apply migrations through 192 and rebuild both mobile clients. While online,
+PDF.js reader), apply migrations through 193 and rebuild both mobile clients. While online,
 prepare a selection for marks, lessons, bus boarding, hostel attendance,
 library or kit distribution. Disconnect and open the same menu entry.
 Only saved selections are available. Reconnect and check Sync Center for
 individual conflicts. Open Facilities > Work orders to prepare reports,
 technician assignments and progress updates. Open Support Tickets and select
 a ticket, open a physical verification round in Fixed Assets, and select a
-campus in Governance before disconnecting. Verify PDF viewing and media
+campus in Governance before disconnecting. In Accreditation select a campus
+and open a draft to prepare indicators and assessments. Verify PDF viewing and media
 playback from saved notices and homework on each supported device.
 See [offline limits and recovery](specs/architecture/offline_sync_strategy.md#phase-101-workflow-recovery).
 Run `npm --prefix api run test:release` for the disposable database role and
-capability matrix, gateway isolation and replay checks. This checks shared
-authorization policy, not every endpoint. Run `npm --prefix api run test:ui`
+capability matrix, gateway isolation and replay checks. Set `ENDPOINT_REPORT=1`
+before that command for individual method/path results. Gateway checks use synthetic
+profiles and check session and school selection, not handler permissions. Public,
+callback and account-session contracts are listed separately. Parent and foreign-school
+denials also run through the test API for Governance, Accreditation, Procurement,
+Fixed Assets and Facilities, with foreign campus checks for campus actions.
+This does not certify every handler, record owner or role. Run `npm --prefix api run test:ui`
 for offline form and attachment regressions.
 
 Phase 100 adds [role-based offline downloads](specs/architecture/offline_sync_strategy.md).

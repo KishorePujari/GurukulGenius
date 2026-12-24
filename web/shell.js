@@ -929,7 +929,7 @@
     if (!state.permissionsLoaded) return false;
     if (item.key==='sync_center') return !!window.GG_CONFIG?.nativeApp && !state.isDemo &&
       ['dashboard','attendance_parent','attendance_take','manage_homework','notifications_communication','students','academic_calendar','notice_board','homework_parent',
-        'timetable','marks_entry','planning','transport','hostel','manage_library','school_store','facilities','support','fixed_assets','governance'].some(canSync);
+        'timetable','marks_entry','planning','transport','hostel','manage_library','school_store','facilities','support','fixed_assets','governance','accreditation'].some(canSync);
     const key = item.key === 'readiness' ? 'onboarding' : String(item.key || '').trim();
     if (!key) return true;
     const role = currentRoleCode();
@@ -2680,7 +2680,7 @@
     renderContext(out.activeProfile, out.profiles || []);
     if(window.GGSession){
       const rules=JSON.stringify(['dashboard','academic_calendar','attendance_parent','attendance_take','homework_parent','notice_board','timetable','marks_entry','planning',
-        'transport','hostel','manage_library','school_store','facilities','support','fixed_assets','governance'].map(canSync).concat([...state.activePermissions].sort(),
+        'transport','hostel','manage_library','school_store','facilities','support','fixed_assets','governance','accreditation'].map(canSync).concat([...state.activePermissions].sort(),
         Object.keys(state.activeFeatureFlags).filter(k=>!state.activeFeatureFlags[k].enabled).sort()));
       if(!state.permissionsLoaded || rules!==localStorage.getItem('gg_read_rules'))revokeOfflineReads();
       localStorage.setItem('gg_read_rules',rules);
