@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { syncDraft } from '../services/private-drafts.js';
 import {download,downloadSchema} from '../services/offline-data.js';
 import {upload,workflowBatch} from '../services/offline-workflows.js';
-import { requireModuleAccess } from './_authz.js';
+import {syncHealth} from '../services/sync-telemetry-service.js';
 import {resolveTenantAccessFromToken} from '../services/tenant-access-service.js';
 import {reportSchema,submitDevice} from '../services/device-intelligence.js';
 
@@ -66,16 +66,16 @@ sync_telemetryRouter.post('/draft',async(req,res,next)=>{
 });
 
 sync_telemetryRouter.get('/', async (req, res) => {
-  const gate = await requireModuleAccess(req, res, {
-    moduleName: 'sync-telemetry',
-    viewAnyOf: ['sync_telemetry.view', 'sync_telemetry.manage', 'access_control.manage'],
-    manageAnyOf: ['sync_telemetry.manage', 'access_control.manage']
-  });
-  if (!gate) return;
-  res.json({
-    ok: true,
-    module: 'sync-telemetry',
-    message: 'not implemented',
-    canManage: gate.canManage
-  });
+  res.set('Cache-Control','private, no-store');
+  const token=req.get('authorization')?.match(/^Bearer (\S+)$/i)?.[1];
+  if(!token)return res.status(401).json({ok:false});
+  try{
+    const auth=await resolveTenantAccessFromToken({token});
+    if(!auth.ok)return res.status(401).json({ok:false});
+    const queue=await syncHealth(auth.access);
+    if(!queue)return res.status(403).json({ok:false});
+    return res.json({ok:true,queue});
+  }catch{
+    return res.status(503).json({ok:false,error:'Sync monitoring unavailable'});
+  }
 });

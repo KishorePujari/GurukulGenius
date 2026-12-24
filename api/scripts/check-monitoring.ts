@@ -16,6 +16,17 @@ env.DATABASE_URL=connection.href;
 const store=await import('../src/repositories/monitoring.js');
 try {
   assert.equal((await store.ops.query('SELECT current_schema() AS name')).rows[0].name,schema);
+  const {queueSnapshot}=await import('../src/repositories/mobile-changes.js');
+  const school=randomUUID();
+  await store.ops.query(`CREATE TABLE mobile_change_events(institution_id uuid,created_at timestamptz);
+    CREATE TABLE mobile_change_delivery(institution_id uuid,attempts int,expires timestamptz)`);
+  await store.ops.query(`INSERT INTO mobile_change_events VALUES
+    ($1,now()),($1,now()-interval '2 days'),(gen_random_uuid(),now())`,[school]);
+  await store.ops.query(`INSERT INTO mobile_change_delivery VALUES
+    ($1,0,now()+interval '1 hour'),($1,1,now()+interval '1 hour'),($1,4,now()+interval '1 hour'),($1,5,now()+interval '1 hour'),
+    ($1,5,now()-interval '1 hour'),(gen_random_uuid(),0,now()+interval '1 hour')`,[school]);
+  assert.deepEqual(await queueSnapshot(school,store.ops),
+    {events:1,waiting:1,retrying:2,final:1,truncated:false});
   await store.ops.query(`CREATE TABLE notifications(status text,next_retry_at timestamptz,scheduled_at timestamptz);
     CREATE TABLE notification_delivery_queue(status text,next_attempt_at timestamptz);
     INSERT INTO notifications VALUES('PENDING',NULL,NULL),('QUEUED',NULL,now()+interval '1 hour');

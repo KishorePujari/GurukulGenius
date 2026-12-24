@@ -42,6 +42,10 @@ const path=require('node:path');
           return r.fulfill({json:{ok:true,version:changes.length,rules:changes.at(-1)?.rules||[],
             configured:true,schools:[{id:'school',name:'Test School'}],history:[]}});
         }
+        if(file==='v1/sync-telemetry'){
+          assert.equal(r.request().headers().authorization,'Bearer mock');
+          return r.fulfill({json:{ok:true,queue:{events:2,waiting:3,retrying:4,final:1,truncated:false}}});
+        }
         if(file==='v1/monitoring'){
           assert.equal(r.request().headers().authorization,'Bearer mock');
           return reject?r.fulfill({status:reject,body:''}):r.fulfill({json:{ok:true,
@@ -59,6 +63,8 @@ const path=require('node:path');
       });
       await page.goto('https://localhost/platform_health.html');
       await page.getByRole('button',{name:'Later'}).click();
+      await page.locator('#changeQueue .warn').waitFor();
+      assert.deepEqual(await page.locator('#changeQueue dd').allTextContents(),['2','3','4','1']);
       await page.locator('#releases summary').click();
       await page.fill('#releaseForm [name=minimum]','3');
       await page.fill('#releaseForm [name=latest]','9');

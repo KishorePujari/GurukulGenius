@@ -340,6 +340,17 @@
       escape(g.failures)+' of '+escape(g.samples)+' comparable profiles reported new serious issues.</p>'+progress+riskSummary(g)+
       '<p>Requires 20 profiles and at least 5 failures affecting 20% or more for 2 minutes. Global rules require failures at two schools. Observation lasts 24 hours.</p>';
   }
+  function changeQueue(q){
+    const title='<h3>Mobile sync queue &middot; Active institution</h3>';
+    if(!q||![q.events,q.waiting,q.retrying,q.final].every(n=>Number.isSafeInteger(n)&&n>=0))
+      return title+'<p>Queue status unavailable.</p>';
+    return title+'<dl>'+[['Pending changes',q.events],['Waiting to send',q.waiting],
+      ['In progress or retrying',q.retrying],['Final attempt reached',q.final]]
+      .map(([label,n])=>`<div><dt>${label}</dt><dd>${n.toLocaleString()}</dd></div>`).join('')+
+      '</dl>'+(q.truncated?'<p>Partial counts: a queue exceeded 10,000 entries.</p>':'')+
+      (q.final?'<p class="warn">If final attempts persist, check the notification worker and Firebase delivery errors.</p>':'')+
+      '<p>These counts track server work, not confirmed updates on phones.</p>';
+  }
   function render(data){
     if(policy&&data.rollout?.current>policy.version)
       feedback.textContent='A newer policy is active. Discard and reload before editing or stopping progression.';
@@ -380,6 +391,7 @@
       ${open.map(event).join('')||'No open incidents recorded.'}</article>
       <article class="dash-card" aria-live="polite">${guard(data.rollout)}</article>
       <article class="dash-card">${devices(data.devices)}</article>
+      <article class="dash-card" id="changeQueue">${changeQueue(data.queue)}</article>
       ${regionCards||'<article class="dash-card">No telemetry yet. Check the API and monitor worker.</article>'}
       <article class="dash-card"><h3>Recently resolved</h3>${closed.map(event).join('')||'No recent resolutions.'}</article>`;
   }
@@ -387,11 +399,18 @@
     if(button.disabled || document.hidden)return;
     button.disabled=true;
     try{
-      const res=await fetch(shell.api('/monitoring'),{headers:{Authorization:'Bearer '+shell.getSessionToken()},
-        cache:'no-store',redirect:'error',signal:AbortSignal.timeout(12000)});
+      const token=shell.getSessionToken();
+      const options={headers:{Authorization:'Bearer '+token},cache:'no-store',redirect:'error'};
+      const [res,sync]=await Promise.all([
+        fetch(shell.api('/monitoring'),{...options,signal:AbortSignal.timeout(12000)}),
+        fetch(shell.api('/sync-telemetry'),{...options,signal:AbortSignal.timeout(4000)})
+          .then(r=>r.ok?r.json():null).catch(()=>null)
+      ]);
       if([401,403].includes(res.status))clearPolicy();
       if(!res.ok)throw Error();
-      render(await res.json());
+      const data=await res.json();
+      if(token!==shell.getSessionToken())throw Error();
+      render({...data,queue:sync?.ok?sync.queue:null});
       if(!policy && !loading)void loadRules();
       if(!registry&&!releaseBusy)void loadReleases();
       status.textContent='Updated '+new Date().toLocaleTimeString()+' / Refreshes every 30 seconds';

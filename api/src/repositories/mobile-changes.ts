@@ -2,6 +2,24 @@ import {db} from '../db.js';
 import {env} from '../config.js';
 import type {Client} from './people-import.js';
 
+export async function queueSnapshot(institution:string,c:Client=db){
+  const {rows:[row]}=await c.query(`
+    WITH events AS (
+      SELECT 1 FROM mobile_change_events WHERE institution_id=$1
+        AND created_at>now()-interval '1 day' LIMIT 10001
+    ), deliveries AS (
+      SELECT attempts FROM mobile_change_delivery WHERE institution_id=$1
+        AND expires>now() LIMIT 10001
+    )
+    SELECT (SELECT count(*)::int FROM events) AS events,
+      count(*) FILTER (WHERE attempts=0)::int AS waiting,
+      count(*) FILTER (WHERE attempts BETWEEN 1 AND 4)::int AS retrying,
+      count(*) FILTER (WHERE attempts>=5)::int AS final
+    FROM deliveries`,[institution]);
+  return {events:row.events,waiting:row.waiting,retrying:row.retrying,final:row.final,
+    truncated:row.events>10000 || row.waiting+row.retrying+row.final>10000};
+}
+
 const region=`LEFT JOIN institution_routes rt ON rt.institution_id=i.id
  JOIN routing_servers srv ON srv.code=coalesce(rt.server_code,'LOCAL') AND srv.enabled AND srv.code=$1`;
 const device=`JOIN auth_profiles p ON p.id=d.profile_id AND p.institution_id=d.institution_id

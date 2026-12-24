@@ -1,5 +1,14 @@
 # Platform Health (Phase 40)
 
+## Mobile change queue
+
+GET /v1/sync-telemetry requires a bearer session and the same company software
+management access as Platform Health. Scope is the active institution only.
+Return counts of unexpanded events, unattempted deliveries, attempts 1-4
+and final attempts (5), excluding expired work. Bound each queue scan to
+10,001 entries and flag truncated results. Never expose recipients or tokens.
+Show unavailable separately from zero. A queue snapshot is not proof of receipt.
+
 ## Phase 53: recovery
 
 Apply migration 159 on monitoring storage. Deploy updated clients for round
