@@ -6,6 +6,11 @@ Base:
 ## Lookup and policy
 
 ### GET /lookups
+Optional query: `currentLesson=1`. For an authorized teacher with exactly one
+current lesson in scope, the response includes `currentLesson` with `sectionId`,
+`day` and `period`. Absence is normal. Clients must match the day, institution
+and returned section list; explicit timetable links take precedence.
+
 Returns:
 - attendance statuses
 - attendance modes

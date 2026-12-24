@@ -58,6 +58,7 @@ attendanceRouter.get('/', async (req, res) => {
 });
 
 const lookupsQuerySchema = z.object({
+  currentLesson: z.literal('1').optional(),
   institutionId: z.string().uuid().optional(),
   campusId: z.string().uuid().optional(),
   courseId: z.string().uuid().optional(),
@@ -94,6 +95,7 @@ attendanceRouter.get('/lookups', async (req, res) => {
 
   const out = await listAttendanceLookups({
     token,
+    currentLesson: parsed.data.currentLesson === '1',
     institutionId: parsed.data.institutionId,
     campusId: parsed.data.campusId,
     courseId: parsed.data.courseId,

@@ -1,5 +1,10 @@
 # Homework UI Behavior
 
+## Compact teacher editor (up to 760 CSS pixels)
+Show today's lesson picker only for eligible lessons. Pair course and section;
+place title and description before advanced settings, language and attachments.
+Keep draft, publish and close controls outside the scrolling form.
+
 ## Feed
 - card layout
 - status badges:

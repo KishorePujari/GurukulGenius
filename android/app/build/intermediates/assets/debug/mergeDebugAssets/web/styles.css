@@ -9973,3 +9973,59 @@ body[data-theme='dark'] :focus-visible { outline-color: #84c8ff; }
     transform:translateY(1px);box-shadow:var(--wow-inset);
   }
 }
+
+/* Mobile teaching workflows. The original desktop controls remain in place. */
+.attendance-take-page .at-shell .at-phone {display:none}
+@media screen and (max-width:760px) {
+  #hwModal .hw-modal-layout [hidden] {display:none !important}
+  #hwModal .hw-modal-layout {gap:8px;grid-template-columns:minmax(0,1fr)}
+  #hwModal .hw-modal-layout > .admin-form-grid {
+    grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;
+  }
+  #hwModal .hw-modal-layout > .admin-form-grid > label:not(:has(#hwModalCourse,#hwModalSection)) {grid-column:1/-1}
+  #hwModal .hw-modal-layout :is(select,input,textarea) {min-width:0;max-width:100%;width:100%}
+  #hwModal .hw-advanced-summary {min-height:44px;gap:6px;overflow-wrap:anywhere}
+  #hwModal .hw-advanced-summary::after {content:"+";font-size:1.15rem}
+  #hwModal details[open] > summary::after {content:"−"}
+  #hwAttachments .dash-card-head {display:none}
+  #hwModal .admin-actions .pill {min-height:44px;padding-inline:5px}
+  .attendance-take-page .at-shell {gap:8px;padding:10px}
+  .attendance-take-page .at-shell .at-phone {display:inline-flex;align-items:center;justify-content:center}
+  .attendance-take-page .at-shell .at-head {flex-direction:row;align-items:center;justify-content:space-between;margin:0;flex-wrap:nowrap}
+  .attendance-take-page .at-shell .at-head h3 {font-size:1rem;margin:0}
+  .dashboard-page.attendance-take-page[data-ui-mode][data-theme] .at-shell .at-head::after {display:none}
+  .attendance-take-page .at-shell :is(.pill,select) {min-height:44px}
+  .attendance-take-page .at-shell #atFilters {gap:8px;padding:8px}
+  #atFilters .masters-field:last-child {grid-column:auto}
+  .attendance-take-page .at-shell .at-filters-actions {padding:0;gap:6px;background:none;border:none}
+  .attendance-take-page .at-shell :is(#atHistory:disabled,#atViewSwitch,#atAllPresent,#atAllAbsent,#atClearAll),
+  .attendance-take-page .at-shell:not(.show-history) :is(#atSessionSelect,#atLoadSessionBtn),
+  .attendance-take-page .at-shell:not(.has-roster) :is(#atContext,.at-switch-row,#atSummary,.at-bulk,.at-view-pane),
+  .attendance-take-page .at-shell.compact-class :is(#atFilters,#atLoadBtn,#atMeta),
+  .attendance-take-page .at-shell.compact-class:not(.show-history) .at-filters-actions,
+  .attendance-take-page .at-shell:not(.leave-error):not(.has-leave) #atLeaveNoticeWrap {
+    display:none !important;
+  }
+  .attendance-take-page #atContext {white-space:normal;overflow-wrap:anywhere;line-height:1.3;padding:6px 10px}
+  .attendance-take-page .at-switch-row {gap:6px}
+  .attendance-take-page #atMobileView {width:42%;min-width:0}
+  .attendance-take-page #atProgress {margin:0;font-size:.86rem}
+  .attendance-take-page .at-shell.has-leave #atLeaveNoticeWrap {order:1}
+  .attendance-take-page .at-shell.has-leave #atLeaveNotice {display:none}
+  .attendance-take-page .at-shell .at-summary {grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
+  .attendance-take-page .at-summary .at-chip {font-size:.76rem;padding:4px 6px;gap:3px;white-space:normal;overflow-wrap:anywhere}
+  .attendance-take-page .at-shell .at-approved {font-size:.75rem;font-weight:700;color:var(--text);position:relative}
+  .attendance-take-page .at-shell .at-gallery {grid-template-columns:repeat(auto-fit,minmax(min(98px,100%),1fr));padding:4px 0}
+  .attendance-take-page .at-shell .at-bulk {
+    position:fixed;bottom:calc(74px + env(safe-area-inset-bottom));left:8px;right:8px;z-index:34;
+    padding:6px;border:1px solid var(--line);border-radius:16px;background:var(--surface);
+    box-shadow:0 3px 12px #07142b22;flex-wrap:nowrap;
+  }
+  .attendance-take-page .at-bulk :is(#atSaveBtn,#atBulkMenu) {flex:1;min-width:0;padding-inline:4px;white-space:normal}
+  .dashboard-page.attendance-take-page .dash-shell .dash-main:has(.has-roster) {
+    padding-bottom:calc(166px + env(safe-area-inset-bottom));scroll-padding-bottom:166px;
+  }
+  .attendance-take-page #atStatus {order:-1;margin:0}
+  .attendance-take-page .at-shell #atStatus:empty {display:none}
+  .attendance-take-page .at-shell #atStatus:not([style*="message-error"]) {order:initial}
+}

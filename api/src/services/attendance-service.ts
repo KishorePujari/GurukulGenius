@@ -4,6 +4,7 @@ import {wardTrend} from './ward-trends.js';
 import {SummaryCache} from './summary-cache.js';
 import { linkedStudentIdsForProfile } from '../repositories/timetable.js';
 import { load as loadSchedule } from '../repositories/timetable.js';
+import { dailyWork } from './daily-work.js';
 import { effective, working, patternDay, type Schedule } from './schedule-rules.js';
 import { resolveFeatureFlag } from './tenant-access-service.js';
 import { featureEnabled } from './feature-policy.js';
@@ -559,6 +560,7 @@ export async function getAttendanceCapabilityStatus(input: {
 
 export async function listAttendanceLookups(input: {
   token: string;
+  currentLesson?: boolean;
   institutionId?: string;
   campusId?: string;
   courseId?: string;
@@ -568,6 +570,7 @@ export async function listAttendanceLookups(input: {
       ok: true;
       canManage: boolean;
       canTakeAttendance: boolean;
+      currentLesson?: { sectionId: string; day: string; period: number };
       institutionId: string;
       institutions: Array<{ id: string; name: string }>;
       campuses: Array<{ id: string; name: string }>;
@@ -645,10 +648,15 @@ export async function listAttendanceLookups(input: {
     )
   ]);
 
+  const current = input.currentLesson && canTakeAttendance(resolved.access)
+    ? (await dailyWork(db, resolved.access, scoped.institutionId, campusId)).filter(p => p.phase === 'Now')
+    : [];
+  const lesson = current.length === 1 ? current[0] : undefined;
   return {
     ok: true,
     canManage: canManage(resolved.access),
     canTakeAttendance: canTakeAttendance(resolved.access),
+    currentLesson: lesson && { sectionId: lesson.sectionId, day: lesson.day, period: lesson.period },
     institutionId: scoped.institutionId,
     institutions: (institutionsRes.rows as Array<{ id?: string; name?: string }>).map((x) => ({
       id: String(x.id || ''),

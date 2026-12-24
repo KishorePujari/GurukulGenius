@@ -1,5 +1,11 @@
 # Attendance UI Behavior
 
+## Compact register (up to 760 CSS pixels)
+- Default to a unique current teacher lesson when available; otherwise allow manual selection.
+- After loading, show an editable class summary, History when available, a view picker,
+  counts and approved leave badges. Keep bulk actions and Save above bottom navigation.
+- Changes to section, date or period require reloading before saving.
+
 ## Default Views by Device
 - Desktop: table / review matrix
 - Tablet: gallery-first with optional table

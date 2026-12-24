@@ -61,13 +61,15 @@
     if (!tk) return { ok: false, error: 'Token missing' };
     const institutionId = String(input?.institutionId || '').trim();
     const out = await window.GGShell.getJson(
-      window.GGShell.api(`/attendance/lookups?${buildQuery({ token: tk, institutionId: institutionId || undefined })}`)
+      window.GGShell.api(`/attendance/lookups?${buildQuery({ token: tk, institutionId: institutionId || undefined,
+        currentLesson: input?.currentLesson ? 1 : undefined })}`)
     );
     if (!out || out.ok === false) return out || { ok: false, error: 'Unable to load context' };
     return {
       ok: true,
       canTakeAttendance: Boolean(out.canTakeAttendance),
       data: {
+        currentLesson: out.currentLesson,
         institutions: Array.isArray(out.institutions) ? out.institutions : [],
         campuses: Array.isArray(out.campuses) ? out.campuses : [],
         courses: Array.isArray(out.courses) ? out.courses : [],

@@ -29,8 +29,10 @@
       '<section class="dash-card at-shell">' +
         '<div class="dash-card-head table-actions-head at-head">' +
           '<h3>Attendance Marking</h3>' +
+          '<button type="button" id="atHistory" class="pill at-phone" disabled aria-expanded="false" aria-controls="atSessionSelect atLoadSessionBtn">History</button>' +
         '</div>' +
-        '<div class="admin-filters at-filters">' +
+        '<button type="button" id="atContext" class="pill at-phone" aria-controls="atFilters atLoadBtn" aria-expanded="true"></button>' +
+        '<div id="atFilters" class="admin-filters at-filters">' +
           '<label class="masters-field">Institution<select id="atInstitution"></select></label>' +
           '<label class="masters-field">Campus<select id="atCampus"></select></label>' +
           '<label class="masters-field">Course<select id="atCourse"></select></label>' +
@@ -46,6 +48,7 @@
           '<button id="atLoadSessionBtn" type="button" class="pill">View/Edit Previous</button>' +
         '</div>' +
         '<div class="at-switch-row">' +
+          '<select id="atMobileView" class="at-phone" aria-label="Attendance view"><option value="gallery">Gallery</option><option value="carousel">Carousel</option></select>' +
           '<div id="atViewSwitch" class="at-view-switch" role="group" aria-label="Attendance view selector">' +
             '<button id="atViewTable" type="button" class="pill active" data-view="table">Table</button>' +
             '<button id="atViewGallery" type="button" class="pill" data-view="gallery">Gallery</button>' +
@@ -63,6 +66,7 @@
           '<span class="at-chip at-unmarked">Not Marked <strong id="atCountUnmarked">0</strong></span>' +
         '</div>' +
         '<div class="at-bulk">' +
+          '<button type="button" class="pill at-phone" aria-haspopup="dialog" id="atBulkMenu">Bulk actions</button>' +
           '<button id="atAllPresent" type="button" class="pill">Mark All Present</button>' +
           '<button id="atAllAbsent" type="button" class="pill">Mark All Absent</button>' +
           '<button id="atClearAll" type="button" class="pill">Clear All</button>' +
@@ -207,6 +211,30 @@
     }
   };
   let canManage = false;
+  const phone = matchMedia('(max-width:760px)');
+  const shell = document.querySelector('.at-shell');
+  const context = document.getElementById('atContext');
+  const historyBtn = document.getElementById('atHistory');
+  const mobileView = document.getElementById('atMobileView');
+
+  function showHistory(open) {
+    historyBtn.setAttribute('aria-expanded', String(open));
+    shell.classList.toggle('show-history', open);
+  }
+
+  function expandFilters(expanded) {
+    context.setAttribute('aria-expanded', String(expanded));
+    shell.classList.toggle('compact-class', !expanded);
+    if (expanded) {
+      context.textContent = 'Back to register';
+      return;
+    }
+    const section = state.lookups.sections.find(s => s.id === sectionId());
+    const course = state.lookups.courses.find(c => c.id === section?.courseId);
+    const campus = state.lookups.campuses.find(c => c.id === section?.campusId);
+    context.textContent = [campus?.name, course?.name, el.section.selectedOptions[0]?.textContent,
+      el.date.value, 'P' + el.period.value, 'Change'].filter(Boolean).join(' / ');
+  }
 
   function institutionId() { return String(el.institution.value || '').trim(); }
   function campusId() { return String(el.campus.value || '').trim(); }
@@ -374,6 +402,7 @@
   function setView(viewName, silent) {
     const view = state.supportedViews.includes(viewName) ? viewName : state.supportedViews[0];
     state.currentView = view;
+    mobileView.value = view;
 
     Object.keys(el.panes).forEach((name) => {
       el.panes[name].classList.toggle('hidden', name !== view);
@@ -430,6 +459,8 @@
         options.push(`<option value="${C.escapeHtml(row.sessionId)}">${C.escapeHtml(label)}</option>`);
       });
     el.sessionSelect.innerHTML = options.join('');
+    historyBtn.disabled = !rows.length;
+    if (!rows.length) showHistory(false);
     if (state.sessionId && state.sessionMap.has(state.sessionId)) el.sessionSelect.value = state.sessionId;
   }
 
@@ -525,7 +556,8 @@
   async function loadContext(preferredInstitutionId) {
     C.setStatus(el.status, 'Loading attendance context...');
     const currentSelectedInstitution = String(preferredInstitutionId || institutionId() || '').trim();
-    const out = await C.loadLookups({ institutionId: currentSelectedInstitution || C.getActiveInstitutionId() });
+    const out = await C.loadLookups({ institutionId: currentSelectedInstitution || C.getActiveInstitutionId(),
+      currentLesson: phone.matches && !preferredInstitutionId && !new URLSearchParams(location.search).has('section') });
     if (!out.ok) return C.setStatus(el.status, out.error || 'Unable to load context', true);
     state.lookups = out.data;
     canManage = Boolean(out.canTakeAttendance || out.canManage);
@@ -571,6 +603,7 @@
 
   async function loadApprovedLeaves() {
     state.leaveSet = new Set();
+    shell.classList.remove('leave-error','has-leave');
     const day = String(el.date.value || '').trim();
     if (!day) return;
 
@@ -590,6 +623,7 @@
     if (!out || out.ok === false) {
       if (el.leavesLink) el.leavesLink.href = leaveRoute(false);
       el.leaveNotice.textContent = 'Unable to load leave notices for selected day.';
+      shell.classList.add('leave-error');
       return;
     }
 
@@ -648,7 +682,9 @@
     return true;
   }
 
+  let sessionRequest = 0;
   async function refreshSessionOptions() {
+    const request = ++sessionRequest;
     state.sessionMap = new Map();
     fillSessionSelect();
     if (!sectionId()) return;
@@ -664,7 +700,7 @@
         pageSize: 100
       })}`)
     );
-    if (!out || out.ok === false) return;
+    if (request !== sessionRequest || !out || out.ok === false) return;
     const rows = Array.isArray(out.rows) ? out.rows : [];
     rows.forEach((row) => {
       const id = String(row.session_id || row.sessionId || '').trim();
@@ -847,6 +883,7 @@
         '<span class="at-card-bg"></span>' +
         '<span class="at-avatar-ring at-gallery-ring ' + statusClass(status) + '" data-ring-student="' + C.escapeHtml(sid) + '"><span class="at-avatar">' + studentPhoto(student) + '</span></span>' +
         '<span class="at-card-name">' + C.escapeHtml(student.fullName || '-') + '</span>' +
+        (state.leaveSet.has(sid) ? '<span class="at-phone at-approved">Approved leave</span>' : '') +
         '<span class="at-card-roll">Roll ' + C.escapeHtml(student.rollNumber || student.admissionNumber || '-') + '</span>' +
         '<span class="at-card-status">' + C.escapeHtml(STATUS_LABEL[status] || STATUS_LABEL['']) + '</span>' +
       '</button>'
@@ -950,6 +987,7 @@
           '<div class="at-avatar">' + studentPhoto(current) + '</div>' +
         '</div>' +
         '<h4>' + C.escapeHtml(current.fullName || '-') + '</h4>' +
+        (state.leaveSet.has(String(current.studentId)) ? '<span class="at-phone at-approved">Approved leave</span>' : '') +
         '<p>Roll ' + C.escapeHtml(current.rollNumber || current.admissionNumber || '-') + '</p>' +
         '<span class="at-carousel-status ' + statusClass(currentEntry.status) + '">' + C.escapeHtml(STATUS_LABEL[currentEntry.status] || STATUS_LABEL['']) + '</span>' +
       '</div>';
@@ -1122,6 +1160,8 @@
   async function loadStudents() {
     if(busy) return;
     if(!navigator.onLine) return C.setStatus(el.status,'Reconnect before loading a different class.',true);
+    shell.classList.remove('has-roster','compact-class');
+    showHistory(false);
     loadedKey=null;
     version=null;
     if (!sectionId()) return C.setStatus(el.status, 'Select section first.', true);
@@ -1179,6 +1219,12 @@
     if(state.students.length)await loadExistingEntries();
     else state.sessionId='';
     if(state.students.length && key===registerKey() && version) loadedKey=key;
+    if (state.students.length && key===registerKey()) {
+      shell.classList.add('has-roster');
+      shell.classList.toggle('has-leave', state.students.some(s => state.leaveSet.has(String(s.studentId))));
+      expandFilters(false);
+      calendarNotice();
+    }
     renderTable();
     renderGallery(true);
     renderSeating();
@@ -1298,6 +1344,19 @@
   }
 
   function bind() {
+    historyBtn.onclick = () => showHistory(!shell.classList.contains('show-history'));
+    mobileView.onchange = () => setView(mobileView.value);
+    document.getElementById('atBulkMenu').onclick = e => window.GGShell.mobileActions(e.currentTarget,
+      'Bulk actions', [['atAllPresent'], ['atAllAbsent'], ['atClearAll']]);
+    context.onclick = () => expandFilters(shell.classList.contains('compact-class'));
+    document.getElementById('atFilters').addEventListener('change', event => {
+      shell.classList.remove('has-roster','compact-class');
+      showHistory(false);
+      if (event.target !== el.period) {
+        ++sessionRequest;
+        historyBtn.disabled = true;
+      }
+    }, true);
     el.institution.addEventListener('change', async () => {
       const ok = await ensureCapabilityEnabled(String(el.institution.value || '').trim());
       if (!ok) return;
@@ -1481,6 +1540,13 @@
     });
     await retry();
     const schedule = new URLSearchParams(location.search);
+    const lesson = state.lookups.currentLesson;
+    if (phone.matches && !schedule.has('section') && lesson?.day === el.date.value &&
+        (!schedule.has('institutionId') || schedule.get('institutionId') === institutionId())) {
+      schedule.set('section',lesson.sectionId);
+      schedule.set('institutionId',institutionId());
+      schedule.set('period',String(lesson.period));
+    }
     const selected = state.lookups.sections?.find(row=>row.id===schedule.get('section'));
     if (selected && institutionId()===schedule.get('institutionId')) {
       el.campus.value=selected.campusId;
@@ -1495,7 +1561,8 @@
     if (!canManage) {
       C.setStatus(el.status, 'Read-only access. Attendance can be viewed but not saved.', true);
     }
-    await loadStudents();
+    if (sectionId() || !phone.matches) await loadStudents();
+    else C.setStatus(el.status,'Choose a section to load students.');
     await refreshSessionOptions();
   })();
 })();

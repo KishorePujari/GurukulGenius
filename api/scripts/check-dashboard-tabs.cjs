@@ -35,7 +35,7 @@ const path=require('node:path');
       let roster=[],landing;
       const layout={widgets:['inbox'],actions:['circulars_feed','notifications_communication']};
       await page.addInitScript(p=>localStorage.gg_auth=JSON.stringify({token:'mock',activeProfile:p}),profile);
-      await page.route('**/*',route=>{
+      await page.route('**/*',async route=>{
         const file=new URL(route.request().url()).pathname.slice(1);
         if (/^[a-z_.-]+\.(js|html|css)$/.test(file)||/^assets\/brand\/[\w-]+\.(svg|png)$/.test(file))
           return route.fulfill({path:path.resolve(__dirname,'../../web',file)});
@@ -43,7 +43,12 @@ const path=require('node:path');
         requests.push(file);
         if(file.endsWith('/students/list'))return route.fulfill({json:{ok:true,rows:roster}});
         if(file.endsWith('/attendance/capability-status'))return route.fulfill({json:{ok:true,isEnabled:true}});
+        if(file.endsWith('/attendance/sessions') && new URL(route.request().url()).searchParams.get('pageSize')==='100')
+          return route.fulfill({json:{ok:true,rows:[{sessionId:'prior',attendanceDate:'2026-07-14',periodNo:2}]}});
+        if(file.endsWith('/attendance/leaves'))return route.fulfill({json:{ok:true,rows:[{studentId:'student1'}]}});
         if(file.endsWith('/attendance/lookups'))return route.fulfill({json:{ok:true,canTakeAttendance:true,
+          currentLesson:new URL(route.request().url()).searchParams.has('currentLesson')?
+            {sectionId:'sec',period:3,day:await page.evaluate(()=>window.GGAttendanceCommon.getTodayIso())}:undefined,
           institutions:[{id:'school',name:'School'}],campuses:[{id:'site',name:'Site'}],
           courses:[{id:'c',name:'Class 6'}],academicYears:[{id:'year',name:'Current',isCurrent:true}],
           sections:[{id:'sec',name:'A',campusId:'site',courseId:'c',academicYearId:'year'}]}});
@@ -212,6 +217,14 @@ const path=require('node:path');
       permissions=['dashboard.view','homework.view','homework.manage'];
       await page.goto('https://localhost/manage_homework.html?new=1');
       await page.locator('#hwModalTitleField').waitFor();
+      if(width===390){
+        assert.ok(await page.locator('#hwModalDescription').evaluate(e=>e.getBoundingClientRect().top <
+          document.querySelector('#hwAdvancedDetails').getBoundingClientRect().top));
+        await page.click('#hwAttachments summary');
+        assert.ok(await page.locator('#hwModalAttachmentList').isVisible());
+        await page.click('#hwAttachments summary');
+        await page.locator('#hwModal .admin-modal-body').evaluate(e=>e.scrollTop=0);
+      }
       await checkColors('homework');
       await page.evaluate(()=>window.GGShell.showErrorDialog('Please enter a title.'));
       await checkColors('validation');
@@ -237,7 +250,32 @@ const path=require('node:path');
       roster=[1,2].map(i=>({sectionId:'sec',studentId:'student'+i,rollNumber:i,fullName:'Student '+i}));
       await page.click('#atLoadBtn');
       await page.locator('[data-status-row]').first().waitFor({state:'attached'});
-      await page.click('#atAllPresent');
+      if(width===390){
+        assert.ok(await page.isHidden('#atFilters'));
+        await page.click('#atHistory');
+        await page.locator('#atSessionSelect').waitFor();
+        await page.click('#atHistory');
+        assert.ok(await page.isHidden('#atSessionSelect'));
+        assert.equal(await page.locator('.at-student-card .at-approved:visible').count(),1);
+        assert.ok(await page.locator('#atSaveBtn').evaluate(e=>e.getBoundingClientRect().bottom <=
+          document.querySelector('#mobileBottomNav').getBoundingClientRect().top));
+        await page.click('#atContext');
+        await page.locator('#atFilters').waitFor();
+        await page.click('#atContext');
+        await page.selectOption('#atMobileView','carousel');
+        await page.locator('.at-carousel-card').waitFor();
+        await page.selectOption('#atMobileView','gallery');
+        for (const mode of ['neo','accessible']) for (const theme of ['light','dark']) {
+          const metrics=await page.evaluate(([mode,theme])=>{
+            Object.assign(document.body.dataset,{uiMode:mode,theme});
+            const rect=s=>document.querySelector(s).getBoundingClientRect();
+            return [rect('.at-student-card').top,rect('#atSaveBtn').bottom,rect('#mobileBottomNav').top];
+          },[mode,theme]);
+          assert.ok(metrics[0]>0 && metrics[0]<360 && metrics[1]<=metrics[2],String(metrics));
+        }
+        await page.click('#atBulkMenu');
+        await page.getByRole('button',{name:'Mark All Present',exact:true}).click();
+      }else await page.click('#atAllPresent');
       assert.equal(await page.locator('[data-status=PRESENT][aria-pressed=true].at-status-btn').count(),2);
       assert.ok(await page.isEnabled('#atSaveBtn'));
       if(width===390){
@@ -247,6 +285,12 @@ const path=require('node:path');
         assert.equal(await page.locator('.at-status-btn[aria-pressed=true][data-status=LATE]').count(),1);
       }
       await checkColors('attendance');
+      if(width===390){
+        await page.goto('https://localhost/attendance_take.html');
+        await page.locator('.at-student-card').first().waitFor();
+        assert.equal(await page.inputValue('#atPeriod'),'3');
+        assert.equal(await page.inputValue('#atSection'),'sec');
+      }
       permissions=[];
       await page.goto('https://localhost/personal_settings.html');
       await page.locator('#personalPasswordForm').waitFor();

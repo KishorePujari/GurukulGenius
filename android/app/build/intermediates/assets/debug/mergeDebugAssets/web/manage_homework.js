@@ -850,6 +850,8 @@
   function renderPendingAttachments() {
     if (!(el.modalAttachmentList instanceof HTMLElement)) return;
     const list = Array.isArray(state.pendingAttachments) ? state.pendingAttachments : [];
+    const heading = document.querySelector('#hwAttachments summary');
+    if (heading) heading.textContent = list.length ? 'Attachments (' + list.length + ')' : 'Attachments';
     if (!list.length) {
       el.modalAttachmentList.innerHTML = '<p class="msg">No files selected.</p>';
       return;
@@ -1890,8 +1892,8 @@
     let lastTitle='';
     picker.onchange=()=>{
       const p=choices[picker.value];
-      detail.textContent=p?[picker.selectedOptions[0].text,p.topic].filter(Boolean).join(': '):'';
-      detail.hidden=!p;
+      detail.textContent=p ? (phoneLayout.matches ? p.topic : [picker.selectedOptions[0].text,p.topic].filter(Boolean).join(': ')) : '';
+      detail.hidden=!detail.textContent;
       if(!p)return;
       const section=state.sections.find(x=>x.id===p.sectionId);
       el.modalCampus.value=p.campusId;
@@ -1913,7 +1915,33 @@
   }
 
   function periodKey(p){return [p.day,p.sectionId,p.subjectId,p.period].join(':');}
+  const phoneLayout = matchMedia('(max-width:760px)');
+  const attachments = el.modalAttachmentList.closest('.hw-modal-attachment-box');
+  const attachmentDetails = document.createElement('details');
+  attachmentDetails.id = 'hwAttachments';
+  attachmentDetails.className = 'hw-advanced-details';
+  const attachmentHeading = document.createElement('summary');
+  attachmentHeading.className = 'hw-advanced-summary';
+  attachmentHeading.textContent = 'Attachments';
+  attachmentDetails.append(attachmentHeading);
+  function arrangeEditor() {
+    const title = el.modalTitleField.closest('label');
+    const description = el.modalDescription.closest('label');
+    if (phoneLayout.matches) {
+      description.after(el.advancedDetails, el.languageDetails);
+      attachments.before(attachmentDetails);
+      attachmentDetails.append(attachments);
+    } else if (attachmentDetails.isConnected) {
+      title.before(el.advancedDetails);
+      description.before(el.languageDetails);
+      attachmentDetails.replaceWith(attachments);
+    }
+  }
+  phoneLayout.addEventListener('change', arrangeEditor);
+  arrangeEditor();
+
   function openModal(row,requested) {
+    attachmentDetails.open = false;
     if (window.GGShell.denyIfReadOnly(!state.canCreate, (msg) => setStatus(msg, true), READ_ONLY_REASON)) return;
     const isEdit = Boolean(row);
     privateDraft?.dispose();
@@ -1970,6 +1998,7 @@
     refreshScriptHint();
 
     if (el.modal) el.modal.classList.remove('hidden');
+    if (phoneLayout.matches) el.modal.querySelector('.admin-modal-body').scrollTop = 0;
     if (window.GGShell.clearFieldErrors && el.modal instanceof HTMLElement) window.GGShell.clearFieldErrors(el.modal);
     setModalStatus('');
   }
