@@ -195,25 +195,25 @@
 
   function setStatus(text, isError) {
     statusEl.textContent = String(text || '');
-    statusEl.style.color = isError ? '#b42318' : '';
+    statusEl.style.color = isError ? 'var(--message-error,#b42318)' : '';
   }
 
   function setSectionModalStatus(text, isError) {
     if (!sectionModalStatus) return;
     sectionModalStatus.textContent = String(text || '');
-    sectionModalStatus.style.color = isError ? '#b42318' : '';
+    sectionModalStatus.style.color = isError ? 'var(--message-error,#b42318)' : '';
   }
 
   function setAssignModalStatus(text, isError) {
     if (!assignModalStatus) return;
     assignModalStatus.textContent = String(text || '');
-    assignModalStatus.style.color = isError ? '#b42318' : '';
+    assignModalStatus.style.color = isError ? 'var(--message-error,#b42318)' : '';
   }
 
   function setPolicyModalStatus(text, isError) {
     if (!policyModalStatus) return;
     policyModalStatus.textContent = String(text || '');
-    policyModalStatus.style.color = isError ? '#b42318' : '';
+    policyModalStatus.style.color = isError ? 'var(--message-error,#b42318)' : '';
   }
 
   function selectedInstitutionId() {

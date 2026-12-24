@@ -6,12 +6,33 @@ const path=require('node:path');
   try {
     for (const width of [390,1366]) {
       const page=await browser.newPage({viewport:{width,height:850}});
+      await page.emulateMedia({reducedMotion:'reduce'});
+      const checkColors=async name=>{
+        if(!await page.evaluate(()=>!!window.axe))await page.addScriptTag({path:require.resolve('axe-core/axe.min.js')});
+        for(const mode of ['accessible','neo']){
+          const issues=await page.evaluate(async mode=>{
+            document.body.dataset.uiMode=mode;
+            document.body.dataset.theme='dark';
+            await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+            const result=await axe.run(document,{runOnly:['color-contrast']});
+            return result.violations.flatMap(v=>v.nodes.map(n=>[n.target,n.any[0]?.data?.fgColor,n.any[0]?.data?.bgColor]));
+          },mode);
+          if(issues.length)errors.push(JSON.stringify({name,mode,issues}));
+          for(const field of await page.locator('#rhChoices label:visible,.gg-pref-line:visible,.hw-modal-layout > label:visible').all()){
+            const color=await field.evaluate(el=>getComputedStyle(el).color);
+            assert.notEqual(color,'rgb(51, 65, 85)',name+' has a light-theme label on dark');
+          }
+          if(process.env.REVIEW_SHOTS&&width===390)
+            await page.screenshot({path:path.join(require('node:os').tmpdir(),name+'-'+mode+'.png')});
+        }
+      };
       page.setDefaultTimeout(3500);
       const errors=[],requests=[];
       page.on('pageerror',err=>errors.push(err.message));
       const profile={tenantId:'school',profileId:'self',roleCode:width===390?'PARENT':'TEACHER',name:'Sample User'};
       let permissions=['dashboard.view','notifications.view','circular.view','admissions.approve'];
       let delivery,responded,personal,assigned,changes;
+      let roster=[];
       const layout={widgets:['inbox'],actions:['circulars_feed','notifications_communication']};
       await page.addInitScript(p=>localStorage.gg_auth=JSON.stringify({token:'mock',activeProfile:p}),profile);
       await page.route('**/*',route=>{
@@ -20,6 +41,12 @@ const path=require('node:path');
           return route.fulfill({path:path.resolve(__dirname,'../../web',file)});
         if(!file.startsWith('v1/')) return route.abort();
         requests.push(file);
+        if(file.endsWith('/students/list'))return route.fulfill({json:{ok:true,rows:roster}});
+        if(file.endsWith('/attendance/capability-status'))return route.fulfill({json:{ok:true,isEnabled:true}});
+        if(file.endsWith('/attendance/lookups'))return route.fulfill({json:{ok:true,canTakeAttendance:true,
+          institutions:[{id:'school',name:'School'}],campuses:[{id:'site',name:'Site'}],
+          courses:[{id:'c',name:'Class 6'}],academicYears:[{id:'year',name:'Current',isCurrent:true}],
+          sections:[{id:'sec',name:'A',campusId:'site',courseId:'c',academicYearId:'year'}]}});
         if(file.endsWith('/homework/lookups'))return route.fulfill({json:{ok:true,canCreate:true,viewerType:'TEACHER',
           institutions:[{id:'school',name:'School'}],campuses:[{id:'site',name:'Site'}],
           courses:[{id:'c',name:'Maths'}],subjects:[{id:'sub',name:'Maths'}],
@@ -60,7 +87,9 @@ const path=require('node:path');
           admission:'ADM',invitation:{status:'Manual',link:{token:'a'.repeat(64),name:'Parent',masked:'******1234'}},
           wards:['first','second'].map(studentId=>({studentId,fullName:studentId})),
           preferences:[],messageTypes:[],reminderTypes:[],threads:[],profile:null,
-          rows:feed?[{circularId:'poll',title:'Poll for '+studentId,responseMode:'YES_NO'}]:[]}});
+          rows:feed?[{circularId:'poll',title:'Poll for '+studentId,responseMode:'YES_NO'},
+            {circularId:'options',title:'Choose activities',responseMode:'MULTI_SELECT',
+              responseOptions:[{optionId:'read',optionLabel:'Reading'},{optionId:'play',optionLabel:'Sports'}]}]:[]}});
       });
       const check=async id=>{
         await page.locator('#'+id+'TabBtn.active[aria-selected=true]').waitFor();
@@ -79,6 +108,7 @@ const path=require('node:path');
       await page.keyboard.press('Home');
       assert.equal(await page.evaluate(()=>document.activeElement.id),'dashboardTabBtn');
       await page.click('#rhEdit');
+      await checkColors('editor');
       await page.click('[aria-label="Move Circulars down"]');
       await page.click('#rhSave');
       await page.getByText('Dashboard saved.').waitFor();
@@ -98,6 +128,7 @@ const path=require('node:path');
       await check('profile');
       await page.getByText(/Sample User/).first().waitFor();
       await page.getByText('School alerts',{exact:true}).waitFor();
+      await checkColors('preferences');
       for(const style of ['neo','accessible'])for(const theme of ['dark','light']){
         await page.evaluate(([style,theme])=>{
           document.body.dataset.uiMode=style;
@@ -126,6 +157,12 @@ const path=require('node:path');
       if (width===390) {
         await page.goto('https://localhost/circulars_feed.html');
         await page.getByText('Poll for first').waitFor();
+        const option=page.locator('[data-option-id=read]');
+        await option.click();
+        assert.equal(await option.getAttribute('aria-pressed'),'true');
+        await checkColors('poll');
+        await option.click();
+        assert.equal(await option.getAttribute('aria-pressed'),'false');
         await page.selectOption('#wardSelect','second');
         await page.getByText('Poll for second').waitFor();
         await page.click('[data-action=yes]');
@@ -153,10 +190,16 @@ const path=require('node:path');
       permissions=['dashboard.view','homework.view','homework.manage'];
       await page.goto('https://localhost/manage_homework.html?new=1');
       await page.locator('#hwModalTitleField').waitFor();
+      await checkColors('homework');
+      await page.evaluate(()=>window.GGShell.showErrorDialog('Please enter a title.'));
+      await checkColors('validation');
+      await page.click('#appErrorOkBtn');
       assert.equal(await page.inputValue('#hwModalTitleField'),'Fractions');
+      assert.match(await page.textContent('#hwLessonDetail'),/Fractions/);
       assert.equal(await page.inputValue('#hwModalSection'),'sec');
       await page.fill('#hwModalTitleField','Custom title');
       await page.selectOption('#hwPeriod','');
+      assert.ok(await page.isHidden('#hwLessonDetail'));
       await page.selectOption('#hwPeriod','0');
       assert.equal(await page.inputValue('#hwModalTitleField'),'Custom title');
       await page.focus('#hwCloseBtn');
@@ -164,6 +207,24 @@ const path=require('node:path');
       assert.ok(await page.evaluate(()=>!!document.activeElement.closest('[role=dialog]')));
       await page.keyboard.press('Escape');
       await page.locator('#hwModalTitleField').waitFor({state:'hidden'});
+      permissions=['dashboard.view','attendance.view','attendance.manage'];
+      await page.goto('https://localhost/attendance_take.html?institutionId=school&section=sec');
+      await page.getByText('No enrolled students found for this section.').waitFor();
+      assert.ok(await page.isDisabled('#atSaveBtn'));
+      assert.equal(await page.locator('[data-status-row]').count(),0);
+      roster=[1,2].map(i=>({sectionId:'sec',studentId:'student'+i,rollNumber:i,fullName:'Student '+i}));
+      await page.click('#atLoadBtn');
+      await page.locator('[data-status-row]').first().waitFor({state:'attached'});
+      await page.click('#atAllPresent');
+      assert.equal(await page.locator('[data-status=PRESENT][aria-pressed=true].at-status-btn').count(),2);
+      assert.ok(await page.isEnabled('#atSaveBtn'));
+      if(width===390){
+        assert.equal(await page.locator('.at-card-status:visible').first().textContent(),'Present');
+      }else{
+        await page.locator('.at-status-btn[data-status=LATE]').first().click();
+        assert.equal(await page.locator('.at-status-btn[aria-pressed=true][data-status=LATE]').count(),1);
+      }
+      await checkColors('attendance');
       permissions=[];
       await page.goto('https://localhost/personal_settings.html');
       await page.locator('#personalPasswordForm').waitFor();

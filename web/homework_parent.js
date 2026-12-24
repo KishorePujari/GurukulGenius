@@ -125,7 +125,7 @@
   function setStatus(text, isError) {
     if (!(el.statusMsg instanceof HTMLElement)) return;
     el.statusMsg.textContent = String(text || '');
-    el.statusMsg.style.color = isError ? '#b42318' : '';
+    el.statusMsg.style.color = isError ? 'var(--message-error,#b42318)' : '';
   }
 
   function optionHtml(value, label, selectedValue) {

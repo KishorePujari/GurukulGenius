@@ -234,7 +234,7 @@
   function setStatus(el, text, isError) {
     if (!el) return;
     el.textContent = String(text || '');
-    el.style.color = isError ? '#b42318' : '';
+    el.style.color = isError ? 'var(--message-error,#b42318)' : '';
   }
 
   function parseCsv(input) {

@@ -146,12 +146,12 @@
 
     function setTasksStatus(text, isError) {
       tasksStatus.textContent = String(text || '');
-      tasksStatus.style.color = isError ? '#b42318' : '';
+      tasksStatus.style.color = isError ? 'var(--message-error,#b42318)' : '';
     }
 
     function setAttendanceStatus(text, isError) {
       adStatus.textContent = String(text || '');
-      adStatus.style.color = isError ? '#b42318' : '';
+      adStatus.style.color = isError ? 'var(--message-error,#b42318)' : '';
     }
 
 

@@ -1691,7 +1691,7 @@
   function setMessage(msg, isError) {
     if (!el.message) return;
     el.message.textContent = String(msg || '');
-    el.message.style.color = isError ? '#b42318' : '#0f2f93';
+    el.message.style.color = isError ? 'var(--message-error,#b42318)' : 'var(--message-info,#0f2f93)';
   }
 
   function closeErrorDialog() {

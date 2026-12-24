@@ -164,17 +164,17 @@
 
   function setStatus(text, isError) {
     statusEl.textContent = String(text || '');
-    statusEl.style.color = isError ? '#b42318' : '';
+    statusEl.style.color = isError ? 'var(--message-error,#b42318)' : '';
   }
 
   function setWorkflowStatus(text, isError) {
     workflowStatus.textContent = String(text || '');
-    workflowStatus.style.color = isError ? '#b42318' : '';
+    workflowStatus.style.color = isError ? 'var(--message-error,#b42318)' : '';
   }
 
   function setLeaveStatus(text, isError) {
     leaveStatus.textContent = String(text || '');
-    leaveStatus.style.color = isError ? '#b42318' : '';
+    leaveStatus.style.color = isError ? 'var(--message-error,#b42318)' : '';
   }
 
   function validateSelfProfileInput() {

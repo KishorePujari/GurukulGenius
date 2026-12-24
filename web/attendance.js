@@ -167,7 +167,7 @@
   function setStatus(node, text, isError) {
     if (!node) return;
     node.textContent = String(text || '');
-    node.style.color = isError ? '#b42318' : '';
+    node.style.color = isError ? 'var(--message-error,#b42318)' : '';
   }
 
   function selectedInstitutionId() {

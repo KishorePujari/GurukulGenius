@@ -175,19 +175,19 @@
   function setMsg(t, err) {
     if (!(el.msg instanceof HTMLElement)) return;
     el.msg.textContent = String(t || '');
-    el.msg.style.color = err ? '#b42318' : '';
+    el.msg.style.color = err ? 'var(--message-error,#b42318)' : '';
   }
 
   function setResponseMsg(t, err) {
     if (!(el.responseMsg instanceof HTMLElement)) return;
     el.responseMsg.textContent = String(t || '');
-    el.responseMsg.style.color = err ? '#b42318' : '';
+    el.responseMsg.style.color = err ? 'var(--message-error,#b42318)' : '';
   }
 
   function setResponsesMsg(t, err) {
     if (!(el.responsesMsg instanceof HTMLElement)) return;
     el.responsesMsg.textContent = String(t || '');
-    el.responsesMsg.style.color = err ? '#b42318' : '';
+    el.responsesMsg.style.color = err ? 'var(--message-error,#b42318)' : '';
   }
 
   function readResponsePayload() {

@@ -324,25 +324,6 @@
     return out;
   }
 
-  function makeMockStudents() {
-    const names = [
-      'Aarav Sharma', 'Vivaan Patel', 'Aditya Rao', 'Diya Nair', 'Aanya Verma',
-      'Ishaan Reddy', 'Myra Singh', 'Kabir Gupta', 'Anaya Iyer', 'Reyansh Das',
-      'Saanvi Joshi', 'Arjun Kulkarni', 'Kiara Menon', 'Advik Kumar', 'Avni Chawla',
-      'Shaurya Mishra', 'Riya Pillai', 'Pranav Tiwari', 'Anika Bhat', 'Yuvan Jain',
-      'Nitya Sethi', 'Vihaan Yadav', 'Mahika Shah', 'Krish Banerjee', 'Tara Saxena',
-      'Atharv Ghosh', 'Navya Dutta', 'Rohan Sidhu', 'Mira Kapoor', 'Harshita Kaul'
-    ];
-    return names.map((name, idx) => ({
-      studentId: `00000000-0000-4000-8000-${String(idx + 1).padStart(12, '0')}`,
-      fullName: name,
-      rollNumber: idx + 1,
-      admissionNumber: `ADM${String(idx + 1).padStart(4, '0')}`,
-      studentUniqueId: `STU${String(idx + 1).padStart(5, '0')}`,
-      sectionId: sectionId(),
-      isMock: true
-    }));
-  }
 
   function getEntry(studentId) {
     const key = String(studentId || '');
@@ -503,8 +484,9 @@
     }
     notice.textContent=[blocked,...reasons].filter(Boolean).join(' | ');
     notice.hidden=!notice.textContent;
-    window.GGShell.applyReadOnlyState(el.saveBtn,!canManage||!!blocked,blocked||READ_ONLY_REASON);
-    if(canManage&&!blocked)el.saveBtn.removeAttribute('title');
+    const reason=blocked||(!canManage?READ_ONLY_REASON:!state.students.length?'Load a section with enrolled students.':'');
+    window.GGShell.applyReadOnlyState(el.saveBtn,!!reason,reason);
+    if(!reason)el.saveBtn.removeAttribute('title');
     return blocked;
   }
   let policyRequest=0;
@@ -840,16 +822,16 @@
             '<td>' + C.escapeHtml(student.rollNumber || student.admissionNumber || '-') + '</td>' +
             '<td>' + C.escapeHtml(student.fullName || '-') + '</td>' +
             '<td>' +
-              '<div class="at-status-buttons" data-status-row="' + C.escapeHtml(sid) + '">' +
+              '<div class="at-status-buttons" role="group" aria-label="Attendance for ' + C.escapeHtml(student.fullName || sid) + '" data-status-row="' + C.escapeHtml(sid) + '">' +
                 STATUS_ORDER.slice(1).map((status, statusIndex) => {
                   const isActive = String(entry.status || '') === status;
-                  return '<button type="button" class="pill at-status-btn ' + (isActive ? 'active ' + statusClass(status) : '') + '" data-student-id="' + C.escapeHtml(sid) + '" data-status="' + status + '" data-row-index="' + index + '" data-col-index="' + statusIndex + '">' + STATUS_LABEL[status] + '</button>';
+                  return '<button type="button" aria-pressed="' + isActive + '" class="pill at-status-btn ' + (isActive ? 'active ' + statusClass(status) : '') + '" data-student-id="' + C.escapeHtml(sid) + '" data-status="' + status + '" data-row-index="' + index + '" data-col-index="' + statusIndex + '">' + STATUS_LABEL[status] + '</button>';
                 }).join('') +
               '</div>' +
             '</td>' +
-            '<td><input type="time" class="at-time" data-kind="in" data-student-id="' + C.escapeHtml(sid) + '" value="' + C.escapeHtml(entry.inTime || '') + '" /></td>' +
-            '<td><input type="time" class="at-time" data-kind="out" data-student-id="' + C.escapeHtml(sid) + '" value="' + C.escapeHtml(entry.outTime || '') + '" /></td>' +
-            '<td><input class="at-remarks" data-student-id="' + C.escapeHtml(sid) + '" value="' + C.escapeHtml(entry.remarks || '') + '" placeholder="Optional" /></td>' +
+            '<td><input type="time" aria-label="Arrival time for ' + C.escapeHtml(student.fullName || sid) + '" class="at-time" data-kind="in" data-student-id="' + C.escapeHtml(sid) + '" value="' + C.escapeHtml(entry.inTime || '') + '" /></td>' +
+            '<td><input type="time" aria-label="Departure time for ' + C.escapeHtml(student.fullName || sid) + '" class="at-time" data-kind="out" data-student-id="' + C.escapeHtml(sid) + '" value="' + C.escapeHtml(entry.outTime || '') + '" /></td>' +
+            '<td><input aria-label="Remarks for ' + C.escapeHtml(student.fullName || sid) + '" class="at-remarks" data-student-id="' + C.escapeHtml(sid) + '" value="' + C.escapeHtml(entry.remarks || '') + '" placeholder="Optional" /></td>' +
           '</tr>'
         );
       })
@@ -866,7 +848,7 @@
         '<span class="at-avatar-ring at-gallery-ring ' + statusClass(status) + '" data-ring-student="' + C.escapeHtml(sid) + '"><span class="at-avatar">' + studentPhoto(student) + '</span></span>' +
         '<span class="at-card-name">' + C.escapeHtml(student.fullName || '-') + '</span>' +
         '<span class="at-card-roll">Roll ' + C.escapeHtml(student.rollNumber || student.admissionNumber || '-') + '</span>' +
-        '<span class="at-card-status sr-only">' + C.escapeHtml(STATUS_LABEL[status] || STATUS_LABEL['']) + '</span>' +
+        '<span class="at-card-status">' + C.escapeHtml(STATUS_LABEL[status] || STATUS_LABEL['']) + '</span>' +
       '</button>'
     );
   }
@@ -1005,6 +987,7 @@
       Array.from(statusRow.querySelectorAll('.at-status-btn')).forEach((btn) => {
         const isActive = String(btn.getAttribute('data-status') || '') === entry.status;
         btn.classList.toggle('active', isActive);
+        btn.setAttribute('aria-pressed', String(isActive));
         btn.classList.toggle('is-present', isActive && entry.status === 'PRESENT');
         btn.classList.toggle('is-absent', isActive && entry.status === 'ABSENT');
         btn.classList.toggle('is-late', isActive && entry.status === 'LATE');
@@ -1179,9 +1162,7 @@
     } while (page <= totalPages && page <= 30);
 
     const rawRows = uniqueStudents(allRows.filter((row) => String(row.sectionId || '') === sectionId()));
-    const rows = rawRows.length ? rawRows : makeMockStudents();
-
-    state.students = sortedStudents(rows);
+    state.students = sortedStudents(rawRows);
     state.students.forEach((student) => {
       const sid = String(student.studentId || '');
       state.studentMap.set(sid, student);
@@ -1195,8 +1176,9 @@
       }
     });
 
-    await loadExistingEntries();
-    if(key===registerKey() && version) loadedKey=key;
+    if(state.students.length)await loadExistingEntries();
+    else state.sessionId='';
+    if(state.students.length && key===registerKey() && version) loadedKey=key;
     renderTable();
     renderGallery(true);
     renderSeating();
@@ -1204,8 +1186,8 @@
     renderSummary();
 
     if (!rawRows.length) {
-      el.meta.textContent = 'No section students found. Showing 30 demo students.';
-      C.setStatus(el.status, 'Demo data loaded. Save disabled for demo rows.', true);
+      el.meta.textContent = 'No enrolled students found for this section.';
+      C.setStatus(el.status,calendarNotice()||'Check the section or ask an administrator to verify enrollment.');
     } else {
       el.meta.textContent = `${state.students.length} student(s) ready in ${el.section.options[el.section.selectedIndex]?.textContent || 'section'}.`;
       C.setStatus(el.status,calendarNotice()||(state.sessionId ? 'Loaded existing attendance session. Update and save.' : 'Loaded. Mark and save attendance.'));
@@ -1217,8 +1199,6 @@
     const date = String(el.date.value || '').trim();
     if (!date) return 'Date is required.';
     if (!state.students.length) return 'No students loaded.';
-    const hasDemo = state.students.some((row) => row.isMock);
-    if (hasDemo) return 'Demo data cannot be saved. Select a section with real students.';
 
     return '';
   }

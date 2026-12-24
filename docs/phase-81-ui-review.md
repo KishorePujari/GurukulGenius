@@ -18,6 +18,15 @@ That measurement alone does not establish touch usability.
 
 ## Findings and follow-up
 
+The follow-up dark-mode pass uses `npm run test:ui` from `api/` for additional
+populated fixtures outside the entry-view counts. It checks Classic and Wow in
+the dashboard editor, profile preferences, homework form, error dialog and
+attendance at both widths, plus a multi-select circular at phone width.
+Attendance checks cover an empty section, roster reload, bulk marking and
+changing one desktop row. Theme-specific labels, opaque dialogs and written
+attendance states address problems not apparent on the empty entry screens.
+These tests use synthetic data, not school records.
+
 - Attendance Reports and Capability Dependencies had page initialization problems. Both now render in the fixture.
 - Form controls across administration, attendance and communication lacked accessible names. Labels were added. Check wording with a screen reader in populated forms.
 - Shared navigation and dialogs gained keyboard handling. The separate `test:ui` suite exercises skip navigation, arrow keys, the homework dialog and selected workflows at both widths.

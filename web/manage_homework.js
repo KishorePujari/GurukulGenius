@@ -48,7 +48,8 @@
         bodyHtml:
           '<input id="hwHomeworkId" type="hidden" />' +
           '<div class="hw-modal-layout">' +
-            '<label id="hwPeriodRow" hidden>Today\'s lesson<select id="hwPeriod"></select></label>' +
+            '<label id="hwPeriodRow" hidden>Today\'s lesson<select id="hwPeriod" aria-describedby="hwLessonDetail"></select></label>' +
+            '<small id="hwLessonDetail" hidden></small>' +
             '<div class="admin-form-grid masters-form-grid">' +
             '<label><span>Campus *</span><select id="hwModalCampus"></select></label>' +
             '<label><span>Course *</span><select id="hwModalCourse"></select></label>' +
@@ -749,13 +750,13 @@
   function setStatus(text, isError) {
     if (!(el.statusMsg instanceof HTMLElement)) return;
     el.statusMsg.textContent = String(text || '');
-    el.statusMsg.style.color = isError ? '#b42318' : '';
+    el.statusMsg.style.color = isError ? 'var(--message-error,#b42318)' : '';
   }
 
   function setModalStatus(text, isError) {
     if (!(el.modalMsg instanceof HTMLElement)) return;
     el.modalMsg.textContent = String(text || '');
-    el.modalMsg.style.color = isError ? '#b42318' : '';
+    el.modalMsg.style.color = isError ? 'var(--message-error,#b42318)' : '';
   }
 
   function escapeHtml(value) {
@@ -1869,6 +1870,8 @@
   let privateDraft;
   function preparePeriods(editing,requested){
     const row=document.getElementById('hwPeriodRow'),picker=document.getElementById('hwPeriod');
+    const detail=document.getElementById('hwLessonDetail');
+    detail.hidden=true;
     row.hidden=true;
     picker.onchange=null;
     if(editing)return;
@@ -1882,11 +1885,13 @@
       const section=state.sections.find(x=>x.id===p.sectionId);
       const course=state.courses.find(x=>x.id===section.courseId);
       const subject=state.subjects.find(x=>x.id===p.subjectId);
-      picker.add(new Option([p.phase,'Period '+p.period,course?.name,section.name,subject.name,p.topic].filter(Boolean).join(' / '),String(i)));
+      picker.add(new Option(['Period '+p.period,subject.name,course?.name,section.name,p.phase].filter(Boolean).join(' / '),String(i)));
     }
     let lastTitle='';
     picker.onchange=()=>{
       const p=choices[picker.value];
+      detail.textContent=p?[picker.selectedOptions[0].text,p.topic].filter(Boolean).join(': '):'';
+      detail.hidden=!p;
       if(!p)return;
       const section=state.sections.find(x=>x.id===p.sectionId);
       el.modalCampus.value=p.campusId;
@@ -2078,7 +2083,10 @@
     if (el.modalCampus) el.modalCampus.addEventListener('change', refreshModalSections);
     if (el.modalCourse) el.modalCourse.addEventListener('change', refreshModalSections);
     for(const control of [el.modalCampus,el.modalCourse,el.modalSection,el.modalSubject,el.modalAcademicYear]){
-      control.addEventListener('change',()=>{document.getElementById('hwPeriod').value='';});
+      control.addEventListener('change',()=>{
+        document.getElementById('hwPeriod').value='';
+        document.getElementById('hwLessonDetail').hidden=true;
+      });
     }
     [el.modalAcademicYear, el.modalType, el.modalDifficulty, el.modalEstimated, el.modalMaxMarks, el.modalAllowResubmission, el.modalLanguage, el.modalLanguageSecondary, el.modalTypingMode, el.modalTypingHelper]
       .forEach((field) => {

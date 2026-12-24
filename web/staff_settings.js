@@ -424,12 +424,12 @@
 
   function setStatus(text, isError) {
     statusEl.textContent = String(text || '');
-    statusEl.style.color = isError ? '#b42318' : '';
+    statusEl.style.color = isError ? 'var(--message-error,#b42318)' : '';
   }
 
   function setModalStatus(text, isError) {
     modalStatusEl.textContent = String(text || '');
-    modalStatusEl.style.color = isError ? '#b42318' : '';
+    modalStatusEl.style.color = isError ? 'var(--message-error,#b42318)' : '';
   }
 
   function clearModalErrors() {
@@ -445,7 +445,7 @@
   function setSensitiveReasonStatus(text, isError) {
     if (!sensitiveReasonStatus) return;
     sensitiveReasonStatus.textContent = String(text || '');
-    sensitiveReasonStatus.style.color = isError ? '#b42318' : '';
+    sensitiveReasonStatus.style.color = isError ? 'var(--message-error,#b42318)' : '';
   }
 
   function cleanText(value) {
@@ -982,7 +982,7 @@
     const el = document.getElementById('staffModalWorkflowStatus');
     if (!el) return;
     el.textContent = String(text || '');
-    el.style.color = isError ? '#b42318' : '';
+    el.style.color = isError ? 'var(--message-error,#b42318)' : '';
   }
 
   function clearModalWorkflowQualificationForm() {

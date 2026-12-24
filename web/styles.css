@@ -2045,6 +2045,16 @@ select:focus {
 }
 
 .dashboard-page[data-theme='dark'] {
+  color-scheme:dark;
+  --surface:#192d44;
+  --panel:linear-gradient(162deg,#192d44,#132337);
+  --text:#e6f0ff;
+  --muted:#b3c9e3;
+  --line:#456384;
+  --message-error:#ffb4af;
+  --message-success:#8ee9ba;
+  --message-info:#a6d7ff;
+  color:var(--text);
   --gg-icon-default: #dce8f8;
   --gg-icon-muted: #9fb9d7;
   --gg-icon-border: #2e4461;
@@ -8619,15 +8629,18 @@ a.pill[aria-disabled='true'] {
   min-width: 72px;
 }
 
-.attendance-take-page .at-status-btn.active {
-  color: #fff;
+.attendance-take-page .at-status-btn.is-present { --at-fill:#087346; }
+.attendance-take-page .at-status-btn.is-absent { --at-fill:#be3029; }
+.attendance-take-page .at-status-btn.is-late { --at-fill:#995000; }
+.attendance-take-page .at-status-btn.is-leave { --at-fill:#1565c0; }
+.attendance-take-page .at-status-btn.is-half-day { --at-fill:#6f42c1; }
+.dashboard-page.attendance-take-page[data-ui-mode][data-theme] .at-status-btn.active,
+.dashboard-page[data-ui-mode][data-theme] .pill[data-action="multi-toggle"][aria-pressed=true] {
+  background:var(--at-fill,#1855a5);color:white;border-color:currentColor;font-weight:700;
 }
-
-.attendance-take-page .at-status-btn.active.is-present { background: #079454; border-color: #079454; }
-.attendance-take-page .at-status-btn.active.is-absent { background: #d92d20; border-color: #d92d20; }
-.attendance-take-page .at-status-btn.active.is-late { background: #f57c00; border-color: #f57c00; }
-.attendance-take-page .at-status-btn.active.is-leave { background: #1565c0; border-color: #1565c0; }
-.attendance-take-page .at-status-btn.active.is-half-day { background: #6f42c1; border-color: #6f42c1; }
+.at-status-btn.active::before,.pill[data-action="multi-toggle"][aria-pressed=true]::before {
+  content:"\2713 ";margin-inline-end:3px;
+}
 
 .attendance-take-page .at-time,
 .attendance-take-page .at-remarks {
@@ -9709,6 +9722,38 @@ body[data-theme='dark'] :focus-visible { outline-color: #84c8ff; }
 .dashboard-page[data-theme=light] .ar-chip {background:#fff;}
 .dashboard-page[data-theme=light] #atLeaveNotice,
 .dashboard-page[data-theme=light] :is(.atp-summary-item span,.atp-label-inline) {color:#435f7a;}
+.dashboard-page[data-theme=dark] :is(input,textarea)::placeholder {color:#b3c9e3;opacity:1;}
+.dashboard-page[data-ui-mode][data-theme=dark] .pill:disabled {
+  color:#b8cbe0;background:#22354b;opacity:1;box-shadow:none;cursor:not-allowed;
+}
+.dashboard-page[data-theme=dark] label {color:#cee0f6;}
+.dashboard-page[data-theme=dark] .hint {color:#c6dfff;background:#1a324e;border-color:#38597b;}
+.dashboard-page[data-theme=dark] .admin-modal-card.dash-card {background:#142236;}
+.dashboard-page[data-ui-mode=accessible][data-theme=dark] :where(.dash-card,dialog) :where(input,select,textarea):not(:where([type=checkbox],[type=radio],[type=range],[type=color])) {
+  background-color:#102238;color:var(--text);border-color:#527197;
+}
+.dashboard-page[data-ui-mode=accessible][data-theme=dark] .pill:where(:not(.active,.primary,.create,.danger,.is-active,.ar-chip,[aria-pressed=true],:disabled)) {
+  background-color:#203957;color:#e1efff;border-color:#48688a;
+}
+.dashboard-page[data-theme=dark] :is(select option,select optgroup) {color:var(--text);background:#18273a;}
+.hw-modal-layout > label > :is(input,textarea,select) {
+  padding:.65rem .8rem;border:1px solid var(--line);border-radius:11px;font-family:inherit;
+}
+.dashboard-page[data-theme=dark] #hwSaveBtn:not(:disabled) {background:#225eb7;color:white;border-color:#699fe9;}
+.attendance-take-page .at-card-status {font-weight:700;color:var(--text);}
+.dashboard-page.attendance-take-page[data-theme=dark] .at-avatar {background:#274563;color:#dfedff;}
+.dashboard-page.attendance-take-page[data-theme=dark] :is(.at-time,.at-remarks) {
+  background-color:#102238;color:var(--text);border-color:#527197;
+}
+#hwLessonDetail {color:var(--text);overflow-wrap:anywhere;}
+.dashboard-page[data-theme=dark] .at-carousel-status.is-present {color:#79e5b3;}
+.dashboard-page[data-theme=dark] .at-carousel-status.is-absent {color:var(--message-error);}
+.dashboard-page[data-theme=dark] .at-carousel-status.is-late {color:#ffc580;}
+.dashboard-page[data-theme=dark] .at-carousel-status.is-leave {color:#a9d4ff;}
+.dashboard-page[data-theme=dark] .at-carousel-status.is-half-day {color:#d4baff;}
+.dashboard-page[data-theme=dark] .gg-error-card {background:var(--surface);border-color:#b67176;}
+.dashboard-page[data-theme=dark] :is(.gg-error-head h3,.gg-error-eyebrow,.inline-note.is-error) {color:var(--message-error);}
+.dashboard-page[data-theme=dark] .gg-error-text {color:var(--text);}
 .dashboard-page[data-theme=dark] #atLeaveNoticeWrap {background:#172b42;color:#e7f2ff;}
 .dashboard-page[data-theme=dark] #atLeaveNotice {color:#dbeaff;}
 .dashboard-page[data-ui-mode][data-theme=dark] [id^=arChip] {background:#193552;color:#f0f7ff;}

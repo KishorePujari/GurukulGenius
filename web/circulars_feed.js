@@ -99,7 +99,7 @@
   function setMsg(t, err) {
     if (!(el.msg instanceof HTMLElement)) return;
     el.msg.textContent = String(t || '');
-    el.msg.style.color = err ? '#b42318' : '';
+    el.msg.style.color = err ? 'var(--message-error,#b42318)' : '';
   }
 
   async function loadRows() {
@@ -177,7 +177,7 @@
                     const optionId = String(opt.optionId || opt.option_id || '').trim();
                     const optionLabel = String(opt.optionLabel || opt.option_label || opt.optionCode || opt.option_code || '').trim();
                     if (!optionId || !optionLabel) return '';
-                    const active = draftSet.has(optionId) ? ' style="background:#e7f0ff;border-color:#2f6fed;"' : '';
+                    const active = ' aria-pressed="' + draftSet.has(optionId) + '"';
                     return `<button type="button" class="pill" ${canRespondNow ? '' : 'disabled'} data-action="multi-toggle" data-option-id="${esc(optionId)}" data-id="${esc(String(r.circularId || ''))}" data-institution-id="${esc(rowInstitutionId)}"${active}>${esc(optionLabel)}</button>`;
                   })
                   .join('')
@@ -291,7 +291,7 @@
           ''
         ).trim();
         if (!circularId) return;
-        btnAny.setAttribute('disabled', 'disabled');
+        if(action!=='multi-toggle')btnAny.setAttribute('disabled', 'disabled');
         try {
           if (action === 'ack') {
             await acknowledge(circularId, institutionId);
@@ -329,7 +329,8 @@
             if (cur.has(optionId)) cur.delete(optionId);
             else cur.add(optionId);
             state.multiDraftById[key] = Array.from(cur);
-            await loadRows();
+            btnAny.setAttribute('aria-pressed',String(cur.has(optionId)));
+            return;
           } else if (action === 'multi-submit') {
             const key = String(circularId);
             const selected = Array.isArray(state.multiDraftById[key]) ? state.multiDraftById[key] : [];

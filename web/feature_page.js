@@ -71,7 +71,7 @@
 
   function setStatus(text, isError) {
     statusEl.textContent = String(text || '');
-    statusEl.style.color = isError ? '#b42318' : '';
+    statusEl.style.color = isError ? 'var(--message-error,#b42318)' : '';
   }
 
   async function loadModuleAccess() {
@@ -87,13 +87,13 @@
     const out = await window.GGShell.getJson(window.GGShell.api(`${map.endpoint}?token=` + encodeURIComponent(token)));
     if (!out.ok) {
       accessBadgeEl.textContent = 'Denied';
-      accessBadgeEl.style.color = '#7d2e2e';
+      accessBadgeEl.style.color = 'var(--message-error,#7d2e2e)';
       window.GGShell.applyReadOnlyState(manageBtn, true, readOnlyReason);
       return setStatus(out.error || 'Unable to load module access', true);
     }
     const canManage = Boolean(out.canManage);
     accessBadgeEl.textContent = canManage ? 'Manage' : 'View Only';
-    accessBadgeEl.style.color = canManage ? '#1d5f35' : '#7d2e2e';
+    accessBadgeEl.style.color = canManage ? 'var(--message-success,#1d5f35)' : 'var(--message-error,#7d2e2e)';
     window.GGShell.applyReadOnlyState(manageBtn, !canManage, readOnlyReason);
     setStatus(canManage ? 'Manage access available.' : 'View-only access: modify actions are disabled.');
   }

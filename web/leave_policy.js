@@ -50,12 +50,12 @@
 
   function setPolicyStatus(text, isError) {
     policyStatus.textContent = String(text || '');
-    policyStatus.style.color = isError ? '#b42318' : '';
+    policyStatus.style.color = isError ? 'var(--message-error,#b42318)' : '';
   }
 
   function setRequestStatus(text, isError) {
     requestStatus.textContent = String(text || '');
-    requestStatus.style.color = isError ? '#b42318' : '';
+    requestStatus.style.color = isError ? 'var(--message-error,#b42318)' : '';
   }
 
   function selectedInstitutionId() {
