@@ -33,6 +33,7 @@ test('central entry follows the session and reassignment without replaying write
       placement: async id => ({code:routes.get(id)!,enabled:true})
     }));
     app.use('/v1',rowSync);
+    app.post('/v1/timetable/read',(_req,res)=>res.json({ok:true,days:[{date:'2026-12-22',slots:[]}]}));
     app.get('/v1/notices',(_req,res)=>res.json({ok:true,rows:[{text:'x'.repeat(1200)}]}));
     app.post('/v1/auth/profile/select',(_req,res) => {active=1; res.json({ok:true});});
     app.get('/v1/notifications/inbox/events',(_req,res)=>{
@@ -52,6 +53,11 @@ test('central entry follows the session and reassignment without replaying write
   }
   for (const code of ['A','B']) targets.set(code,await start('worker',code));
   const base = await start('gateway','LOCAL');
+  const week=(baseline:string)=>fetch(base+'/v1/timetable/read',{method:'POST',
+    headers:{Authorization:'Bearer session','X-GG-Rows':baseline,'Content-Type':'application/json'},
+    body:JSON.stringify({institutionId:schools[0],manage:false})});
+  const schedule=await (await week('v2')).json();
+  assert.deepEqual(await (await week('v2,'+schedule.ggParts[0][0])).json(),{ok:true,ggParts:[0]});
   const notices=(baseline:string)=>fetch(base+'/v1/notices',{headers:{Authorization:'Bearer session','X-GG-Rows':baseline}});
   const first=await (await notices('v1')).json();
   assert.equal(first.ggVersions.length,1);

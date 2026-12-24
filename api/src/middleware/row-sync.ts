@@ -29,8 +29,34 @@ export function packRows(body:Record<string,unknown>,header:string){
   return {...body,ggVersions:versions};
 }
 
+const mobileFields:Record<string,string>={
+  'homework':'rows','homework/lookups':'sections','timetable/read':'days'
+};
+
+// Only the already authorized response is compared. A client revision is not an access grant.
+export function mobilePatch(body:Record<string,unknown>,field:string,header:string){
+  const rows=body[field];
+  if(body.ok!==true || !Array.isArray(rows) || rows.length>150 ||
+    !/^v2(?:,[a-f0-9]{32}){0,150}$/.test(header))return body;
+  const previous=new Map(header.split(',').slice(1).map((hash,i)=>[hash,i]));
+  const parts=rows.map(row=>{
+    const hash=createHash('sha256').update(JSON.stringify(row)).digest('hex').slice(0,32);
+    return previous.get(hash)??[hash,row];
+  });
+  if(parts.some(Number.isInteger) && JSON.stringify(parts).length+4>=JSON.stringify(rows).length)return body;
+  const {[field]:_,...meta}=body;
+  return {...meta,ggParts:parts};
+}
+
 export const rowSync:RequestHandler=(req,res,next)=>{
   const header=req.get('X-GG-Rows');
+  const path=req.path.slice(1).replace(/\/$/,'');
+  if(header?.startsWith('v2') && Object.hasOwn(mobileFields,path) &&
+     req.method===(path==='timetable/read'?'POST':'GET')){
+    const send=res.json.bind(res);
+    res.json=body=>send(res.statusCode===200 && body?mobilePatch(body,mobileFields[path],header):body);
+    return next();
+  }
   if(req.method==='GET' && header && paths.has(req.path.slice(1).replace(/\/$/,''))){
     const send=res.json.bind(res);
     res.json=body=>send(res.statusCode===200 && body && !body.ggDelta && !body.ggVersions?

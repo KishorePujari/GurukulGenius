@@ -408,7 +408,19 @@
       if (state.status) params.set('status', state.status);
     }
 
-    const out = await window.GGShell.getJson(window.GGShell.api(`/homework?${params.toString()}`));
+    const sync=window.GGSync;
+    const owner=sync?.identity();
+    const ward=params.get('studentId');
+    const out = ward && sync?.nativeRecords?
+      await window.GGShell.mobileRead('homework',params,'rows',(row,result)=>
+        result.scopedToWards && row.status==='PUBLISHED' && row.institutionId===state.institutionId &&
+        (!state.activeProfile.campusId || state.activeProfile.campusId===row.campusId)):
+      await window.GGShell.getJson(window.GGShell.api(`/homework?${params.toString()}`));
+    if(sync?.nativeRecords && (owner!==sync.identity() || (ward && ward!==window.GGShell.getActiveWard()?.studentId)))return;
+    if(sync?.nativeRecords && ward && out?.ok && (!out.scopedToWards || !out.rows?.length)){
+      await (await sync.vault('feed:homework'))?.remove().catch(()=>{});
+      if(owner!==sync.identity())return;
+    }
 
     if (!out || out.ok === false) {
       setStatus((out && out.error) || 'Unable to load homework.', true);
@@ -478,6 +490,7 @@
     }
     window.addEventListener('gg:ward-changed', async () => {
       if (!isParentLike()) return;
+      el.feed.replaceChildren();
       const activeWard = window.GGShell.getActiveWard?.();
       state.studentId = String(activeWard?.studentId || '').trim();
       renderWardBand();
@@ -502,10 +515,19 @@
       || state.activeProfile?.role_code
     );
     bind();
+    if(window.GGSync?.nativeRecords && ['PARENT','STUDENT'].includes(state.roleCode) && window.GGShell.getActiveWard()){
+      state.viewerType=state.roleCode;
+      state.institutionId=state.activeProfile.tenantId;
+      state.studentId=window.GGShell.getActiveWard().studentId;
+      renderWardBand();
+      renderFilters();
+      await loadRows();
+      return;
+    }
     const ok = await loadInstitutionScope();
     if (!ok) return;
     await loadRows();
   }
 
-  window.GGShell.boot().then(boot);
+  window.GGShell.boot().then(boot).finally(()=>window.GGShell.finishPreview?.());
 })();

@@ -46,6 +46,24 @@ for(const platform of ['android','ios']){
     assert.equal((await store.read(prior)).title,'Monday');
     await store.save(data,10000,prior);
     await assert.rejects(store.save(data,10000,prior));
+    window.GGShell={runtimeEnabled:()=>true};
+    const refresh=(query:string,send:Function)=>window.GGSync.incremental('week',query,'days',send,()=>true);
+    const revision='a'.repeat(32);
+    await refresh('week1',(header:string)=>{
+      assert.equal(header,'v2');
+      return {ok:true,ggParts:[[revision,{id:1}]]};
+    });
+    const reused=await refresh('week1',(header:string)=>{
+      assert.equal(header,'v2,'+revision);
+      return {ok:true,ggParts:[0]};
+    });
+    assert.equal(reused.days[0].id,1);
+    await assert.rejects(refresh('week2',(header:string)=>{
+      assert.equal(header,'v2');
+      profile.campusId='south';
+      return {ok:true,ggParts:[]};
+    }),/Profile changed/);
+    profile.campusId='north';
     const before=count;
     for(const key of ['tenantId','profileId','roleCode','campusId'] as const){
       const old=profile[key];

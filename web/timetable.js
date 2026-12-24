@@ -127,13 +127,28 @@
     if (error) status.scrollIntoView({block:'nearest'});
   };
   async function api(action,body) {
+    const p=shell.getActiveProfile();
+    if(action==='read' && key==='timetable' && window.GGSync?.nativeRecords && p?.tenantId===body.institutionId &&
+      (!p.campusId || p.campusId===body.campusId) && (p.roleCode==='TEACHER' ||
+        (['PARENT','STUDENT'].includes(p.roleCode) && body.studentId))){
+      return window.GGSync.incremental('week',JSON.stringify(body),'days',
+        header=>request(action,body,header),(_,out)=>!out.filters);
+    }
+    return request(action,body);
+  }
+  async function request(action,body,header) {
     if (calendar && !navigator.onLine) throw Object.assign(new Error('No connection. Open this calendar online first.'),{offline:true});
     const response=await fetch(shell.api('/timetable/'+action),{
-      method:'POST',headers:{Authorization:'Bearer '+shell.getSessionToken(),'Content-Type':'application/json'},
+      method:'POST',headers:{Authorization:'Bearer '+shell.getSessionToken(),'Content-Type':'application/json',
+        ...(header?{'X-GG-Rows':header}:{})},
       body:JSON.stringify(body)
     }).catch(()=>{throw Object.assign(new Error('Cannot reach the school server.'),{offline:true});});
     const result=await response.json();
     if (!response.ok || !result.ok) {
+      if(key==='timetable' && window.GGSync?.nativeRecords && [401,403].includes(response.status)){
+        localStorage.setItem('gg_read_epoch',crypto.randomUUID());
+        window.dispatchEvent(new Event('gg:reads-revoked'));
+      }
       if (calendar) await window.GGSync.clear();
       throw new Error(result.error||'Unable to load the schedule.');
     }
@@ -728,4 +743,5 @@
     if (!schools.length) throw new Error('No accessible institution.');
     await getOptions();
   });
+  shell.finishPreview?.();
 })();

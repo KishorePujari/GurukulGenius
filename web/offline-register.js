@@ -66,16 +66,17 @@
     const bar=document.createElement('details'), title=document.createElement('summary');
     const update=async force=>{
       try{
-        const pack=await refresh(force);
+        const pack=await refresh(force || sync.nativeRecords);
         title.textContent=pack?.needsCampus?'Select a campus profile to save class lists.':
           pack?.classes.length?'Offline classes ready: '+pack.classes.length:'No offline classes available';
+        return pack;
       }catch{title.textContent='Unable to refresh offline classes';}
     };
     title.textContent='Preparing offline classes';
     bar.append(title,work.button('Update class lists',()=>update(true)),
       work.button('Open saved classes',()=>location.assign('./attendance_take.html?offline=1')));
     anchor.before(bar);
-    void update(false);
+    return update(false);
   }
 
   async function enqueue(pack,section,periodNo,marks,valid){

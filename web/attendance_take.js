@@ -212,6 +212,7 @@
   };
   let canManage = false;
   let localRegister=null;
+  let initialRoster;
   const phone = matchMedia('(max-width:760px)');
   const shell = document.querySelector('.at-shell');
   const context = document.getElementById('atContext');
@@ -587,12 +588,12 @@
     C.setStatus(el.status, 'Context loaded.');
   }
 
-  async function ensureCapabilityEnabled(institutionId) {
+  async function ensureCapabilityEnabled(requestedInstitution) {
     const q = new URLSearchParams({
       token: C.token(),
       featureCode: REQUIRED_CAPABILITY
     });
-    const inst = String(institutionId || institutionId() || '').trim();
+    const inst = String(requestedInstitution || institutionId() || '').trim();
     if (inst) q.set('institutionId', inst);
     const out = await window.GGShell.getJson(window.GGShell.api('/attendance/capability-status?' + q.toString()));
     if (!out || out.ok === false || !out.isEnabled) {
@@ -1168,7 +1169,7 @@
     if (key === 'backspace' || key === 'delete') setEntry(studentId, { status: '' });
   }
 
-  async function loadStudents() {
+  async function loadStudents(initial=false) {
     if(busy) return;
     if(!navigator.onLine) return C.setStatus(el.status,'Reconnect before loading a different class.',true);
     shell.classList.remove('has-roster','compact-class');
@@ -1180,14 +1181,24 @@
     await refreshEffectivePolicy();
     C.setStatus(el.status, 'Loading students and leave notices...');
     const key=registerKey();
+    const pack=initial===true && initialRoster?await initialRoster:null;
+    if(key!==registerKey() || (pack && owner!==sync.identity()))return;
+    const assigned=pack && pack.institutionId===institutionId() && pack.day===el.date.value &&
+      window.GGRegister.matches(pack,window.GGShell.getActiveProfile()) &&
+      pack.classes.find(c=>c.id===sectionId() && (!campusId() || c.campusId===campusId()));
     state.students = [];
     state.studentMap = new Map();
     state.entryMap = new Map();
     state.carouselIndex = 0;
 
-    await loadApprovedLeaves();
-
     const allRows = [];
+    if(assigned){
+      state.leaveSet=new Set(assigned.students.filter(s=>s.leave).map(s=>s.id));
+      el.leaveNotice.textContent=state.leaveSet.size+' on approved leave';
+      el.leavesLink.href=leaveRoute(false);
+      for(const s of assigned.students)allRows.push({studentId:s.id,sectionId:assigned.id,fullName:s.name,rollNumber:s.roll});
+    }else{
+      await loadApprovedLeaves();
     let page = 1;
     let totalPages = 1;
     do {
@@ -1211,6 +1222,8 @@
       totalPages = Math.max(1, Number(out.totalPages || 1));
       page += 1;
     } while (page <= totalPages && page <= 30);
+    }
+    if(key!==registerKey())return;
 
     const rawRows = uniqueStudents(allRows.filter((row) => String(row.sectionId || '') === sectionId()));
     state.students = sortedStudents(rawRows);
@@ -1614,7 +1627,8 @@
     const capabilityOk = await ensureCapabilityEnabled(activeInstitutionId);
     if (!capabilityOk) return;
     owner=sync.identity();
-    window.GGRegister?.controls(el.status);
+    const roster=window.GGRegister?.controls(el.status);
+    if(sync.nativeRecords)initialRoster=roster;
     await loadContext();
     if (sync.mobile) window.addEventListener('online',retry);
     else window.addEventListener('gg:web-retry',event=>{
@@ -1651,8 +1665,8 @@
     if (!canManage) {
       C.setStatus(el.status, 'Read-only access. Attendance can be viewed but not saved.', true);
     }
-    if (sectionId() || !phone.matches) await loadStudents();
+    if (sectionId() || !phone.matches) await loadStudents(true);
     else C.setStatus(el.status,'Choose a section to load students.');
     await refreshSessionOptions();
-  })();
+  })().finally(()=>window.GGShell.finishPreview?.());
 })();

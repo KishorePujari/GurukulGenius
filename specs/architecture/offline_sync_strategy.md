@@ -852,3 +852,15 @@ live, scoped encrypted copy are required. No permission reconstruction. Recheck
 identity, read generation and expiry on resume and before queueing work. Only
 new attendance registers and private homework drafts can be queued; conflict
 and permission checks remain server authoritative. No new endpoint or schema.
+
+## Phase 95: online first paint
+
+On the four Phase 94 screens an unlocked native session can display a read-only
+projection of fresh encrypted records while the gateway verifies access. Remove
+on scope change, denial, expiry or live replacement. Never infer permissions,
+register versions or publication rights from a snapshot. Refresh assigned
+rosters with the section manifest. For personal timetable and homework reads
+X-GG-Rows v2 carries up to 150 ordered content revisions, never tokens or data.
+The authorized response determines membership. Integers reference the original
+baseline; changed entries carry a revision and value. One bounded disposable
+baseline per endpoint, separate from pending work. No new tables.

@@ -1799,10 +1799,15 @@
     const requested = institutionId() || activeInstitutionId();
     const saved=window.GGShell.savedScreen?.();
     const owner=window.GGSync?.identity(),epoch=localStorage.getItem('gg_read_epoch');
-    const out = saved?.record || await window.GGShell.getJson(window.GGShell.api(`/homework/lookups?${buildQuery({
+    const params=buildQuery({
       token: token(),
       institutionId: requested || undefined
-    })}`));
+    });
+    const p=window.GGShell.getActiveProfile();
+    const out = saved?.record || (window.GGSync?.nativeRecords && p?.roleCode==='TEACHER' && requested===p.tenantId?
+      await window.GGShell.mobileRead('homework/lookups',params,'sections',(s,result)=>result.canCreate &&
+        (!p.campusId || s.campusId===p.campusId) && result.periods?.some(x=>x.sectionId===s.id && x.campusId===s.campusId)):
+      await window.GGShell.getJson(window.GGShell.api('/homework/lookups?'+params)));
 
     if (!out || out.ok === false) {
       setStatus((out && out.error) || 'Unable to load homework context', true);
@@ -2271,6 +2276,7 @@
     });
     bind();
     const ok = await loadLookups();
+    window.GGShell.finishPreview?.();
     if (!ok) return;
     if(window.GGShell.savedScreen?.()){
       el.saveBtn.disabled=el.saveDraftBtn.disabled=true;

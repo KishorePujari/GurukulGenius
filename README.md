@@ -288,6 +288,23 @@ or clear app data while testing pending drafts. Put the Firebase Android client 
 in `android/app/google-services.json` for package `com.evervictus.gurukulgenius`.
 See [Android notes](android/README.md) and [Gradle settings](android/app/build.gradle.kts).
 
+**Phase 95: local-first online startup.** On supported native builds an unlocked
+session can show a read-only preview of saved class lists, homework, draft
+context or lessons while the gateway checks access. There is no preview on a
+cold start without a valid copy. A preview never authorizes writes. The live
+register still checks policy, session and version; the editor does not replace
+unsaved input. Expiry, scope changes and denials dismiss the preview.
+
+Deploy regional API workers and gateway before distributing the shared web
+assets and rebuilding the apps. No migration required. The optional
+`X-GG-Rows: v2` header uses ordered revisions for personal timetable days,
+family homework rows and teacher section lookups. Only eligible rows are
+retained in the encrypted 30-minute baseline. Metadata, permissions and
+other lookups remain live; initial loads, large lists and unsupported servers
+can return full data. Disable via the existing rowSync compatibility switch.
+Attendance uses the separate section manifest. To check online previews and
+offline continuity run `node scripts/check-offline-screens.mjs` from `api`.
+
 **Phase 94:** Android and iOS use the regular Take Attendance, My Homework,
 Add Homework and My Timetable screens during connectivity failures. Deploy
 the shared assets and rebuild both apps for full gateway outages. Sign in

@@ -319,5 +319,50 @@
       };
     });
   }
-  window.GGSync={calendar,lastCalendar,clear,merge,ttl,read,write,identity,mobile,vault,prune};
+  // The baseline is bound to the exact query and the encrypted native owner.
+  async function incremental(resource,query,field,request,retain){
+    if(!nativeRecords || !identity() || !window.GGShell.runtimeEnabled('rowSync'))return request();
+    const owner=identity(),epoch=localStorage.getItem('gg_read_epoch');
+    const current=()=>owner===identity() && epoch===localStorage.getItem('gg_read_epoch');
+    const store=await vault('feed:baseline:'+resource);
+    const previous={};
+    const cached=await store?.read(previous).catch(()=>null);
+    const old=cached?.query===query?cached.parts:[];
+    if(!current())throw Error('Profile changed');
+    let out=await request(['v2',...old.map(part=>part[0])].join(','));
+    if(!current())throw Error('Profile changed');
+    if(!out?.ok){
+      if(out?.denied)await store?.remove().catch(()=>{});
+      return out;
+    }
+    if(!out.ggParts){
+      if(cached)await store.remove().catch(()=>{});
+      if(!current())throw Error('Profile changed');
+      return out;
+    }
+    const parts=[];
+    try{
+      if(!Array.isArray(out.ggParts)||out.ggParts.length>150)throw Error();
+      for(const part of out.ggParts){
+        const pair=Number.isInteger(part)?old[part]:part;
+        if(!Array.isArray(pair)||pair.length!==2||!/^[a-f0-9]{32}$/.test(pair[0])||
+          !pair[1]||typeof pair[1]!=='object')throw Error();
+        parts.push(pair);
+      }
+    }catch{
+      out=await request();
+      if(!current())throw Error('Profile changed');
+      return out;
+    }
+    delete out.ggParts;
+    out[field]=parts.map(pair=>pair[1]);
+    const selected=parts.filter(([,row])=>retain(row,out));
+    if(selected.length && JSON.stringify(selected).length<250000){
+      await store?.save({syncedAt:Date.now(),query,parts:selected},ttl,cached?previous:undefined,!cached).catch(()=>{});
+    }else if(cached)await store?.remove().catch(()=>{});
+    if(!current())throw Error('Profile changed');
+    return out;
+  }
+
+  window.GGSync={calendar,lastCalendar,clear,merge,ttl,read,write,identity,mobile,vault,prune,nativeRecords,incremental};
 })();

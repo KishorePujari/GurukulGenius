@@ -4,7 +4,8 @@ import {productionAsset} from '../../shared/release-web.mjs';
 
 const browser=await chromium.launch({channel:'chrome'});
 try {
-  for(const screen of ['attendance_take','manage_homework','homework_parent','timetable']){
+  for(const online of [false,true,'refresh'])for(const screen of ['attendance_take','manage_homework','homework_parent','timetable']){
+    if(online==='refresh' && screen!=='homework_parent')continue;
     const page=await browser.newPage({viewport:{width:390,height:844}});
     page.setDefaultTimeout(4000);
     const errors=[];
@@ -12,8 +13,8 @@ try {
     await page.route('https://school.test/**',r=>r.fulfill({contentType:'text/html',
       body:'<body data-schedule="timetable" data-title="My Timetable"></body>'}));
     await page.goto('https://school.test/'+screen+'.html');
-    await page.context().setOffline(true);
-    await page.evaluate(screen=>{
+    await page.context().setOffline(!online);
+    await page.evaluate(({screen,online})=>{
       const roleCode=screen==='homework_parent'?'PARENT':'TEACHER';
       const profile={tenantId:'school',campusId:'campus',profileId:'profile',roleCode};
       const auth={session:'opaque',activeProfile:profile};
@@ -21,7 +22,28 @@ try {
       localStorage.gg_active_ward_school_profile='student';
       window.GG_CONFIG={nativeApp:true,API_ROOT:location.origin,API_V1_ROOT:location.origin+'/v1'};
       window.GGSession={read:async()=>({...auth,token:'opaque'})};
-      window.GGBundledScreen=screen!=='homework_parent';
+      window.GGBundledScreen=!online && screen!=='homework_parent';
+      if(online){
+        window.GGSession.renew=async()=>false;
+        window.GGSession.update=async()=>{};
+        window.calls=[];
+        window.fetch=async(url,options)=>{
+          const path=new URL(url).pathname;
+          calls.push(path);
+          if(path==='/v1/auth/me/bootstrap')return new Promise(resolve=>{
+            window.release=()=>resolve(online==='refresh'?Response.json({ok:true,profiles:[profile],activeProfile:profile,
+              snapshot:{...profile,effectivePermissions:['homework.view'],effectiveFeatureFlags:[]}}):
+              Response.json({ok:false,error:'Access denied'},{status:403}));
+          });
+          if(path==='/v1/enrollment/wards')return Response.json({ok:true,wards:[{studentId:'student',fullName:'Student'}]});
+          if(path==='/v1/homework'){
+            window.header=options.headers['X-GG-Rows'];
+            return Response.json({ok:true,scopedToWards:true,ggParts:[['a'.repeat(32),{homeworkId:'new',
+              status:'PUBLISHED',institutionId:'school',campusId:'campus',title:'Updated assignment',dueAt:day}]]});
+          }
+          return Response.json({ok:true,feeds:{}});
+        };
+      }
       const day=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Kolkata'}).format(new Date());
       const section={id:'section',name:'A',label:'Grade A',campusId:'campus',courseId:'course',academicYearId:'year',
         daily:true,taken:[],periods:[],students:[{id:'one',name:'First',roll:'1'},{id:'two',name:'Second',roll:'2',leave:true}]};
@@ -40,10 +62,30 @@ try {
         const data=writes[k]||records[k],expires=Date.now()+60000;
         return data?{payload:JSON.stringify({syncedAt:Date.now(),expires,...data}),expires,revision:'rev'}:{};
       }}}};
-    },screen);
+    },{screen,online});
     for(const file of ['styles.css','timetable.css'])await page.addStyleTag({content:productionAsset(file).toString()});
     for(const name of ['shell','session-sync','offline-work','offline-register','offline-workflows','offline-data','attendance_common',screen])
       await page.addScriptTag({content:productionAsset(name+'.js').toString()});
+    if(online){
+      const preview=page.locator('#localPreview');
+      await preview.waitFor();
+      assert.match(await preview.innerText(),/Grade A|Add Homework|Reading|Mathematics/);
+      assert.equal(await preview.locator('input,button,a').count(),0);
+      await page.evaluate(()=>release());
+      await preview.waitFor({state:'detached'});
+      if(online==='refresh'){
+        await page.getByText('Updated assignment').waitFor();
+        assert.equal(await page.evaluate(()=>header),'v2');
+        assert.equal(await page.locator('#hwpFeed a').count(),1);
+      }else{
+        await page.getByText('Access denied',{exact:true}).waitFor();
+        assert.deepEqual(await page.evaluate(()=>calls),['/v1/auth/me/bootstrap']);
+      }
+      assert.deepEqual(errors,[]);
+      console.log(screen,'online preview and',online==='refresh'?'replacement':'denial','passed');
+      await page.close();
+      continue;
+    }
     await page.locator('#pageAccessStatus').filter({hasText:'Offline'}).waitFor();
     if(screen==='attendance_take'){
       await page.waitForSelector('[data-gallery-student="one"]',{state:'attached'});
