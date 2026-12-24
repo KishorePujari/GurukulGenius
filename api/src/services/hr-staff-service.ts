@@ -280,7 +280,13 @@ function canViewSensitiveStaffFields(access: TenantAccessProfile): boolean {
   return canManage(access);
 }
 
+function staffScope(access:TenantAccessProfile){
+  return access.isCompanyRole||access.roleCodes.some(r=>['SUPER_ADMIN','CHAIRMAN_FOUNDER'].includes(r))
+    ?null:access.allowedCampusIds;
+}
+
 async function ensureStaffInInstitution(input: {
+  access:TenantAccessProfile;
   staffId: string;
   institutionId: string;
 }): Promise<{ ok: true } | { ok: false; error: string }> {
@@ -289,9 +295,10 @@ async function ensureStaffInInstitution(input: {
      FROM staff
      WHERE id = $1::uuid
        AND institution_id = $2::uuid
+       AND ($3::uuid[] IS NULL OR primary_campus_id=ANY($3))
        AND soft_deleted = FALSE
      LIMIT 1`,
-    [cleanText(input.staffId), cleanText(input.institutionId)]
+    [cleanText(input.staffId), cleanText(input.institutionId),staffScope(input.access)]
   );
   if (!out.rowCount) return { ok: false, error: 'Staff not found for institution' };
   return { ok: true };
@@ -416,8 +423,9 @@ export async function listStaffLookups(input: {
       `SELECT id::text AS id, name
        FROM campuses
        WHERE institution_id = $1::uuid
+         AND is_active AND id=ANY($2::uuid[])
        ORDER BY LOWER(name) ASC`,
-      [institutionId]
+      [institutionId,resolved.access.allowedCampusIds]
     ),
     db.query(
       `SELECT id::text AS id, department_code AS code, department_name AS name
@@ -550,8 +558,8 @@ export async function listStaffProfiles(input: {
   const sortByKey = cleanText(input.sortBy).toUpperCase() || 'NAME';
   const sortBy = sortMap[sortByKey] || 's.full_name';
 
-  const where: string[] = ['s.institution_id = $1::uuid'];
-  const params: unknown[] = [scoped.institutionId];
+  const where: string[] = ['s.institution_id = $1::uuid','($2::uuid[] IS NULL OR s.primary_campus_id=ANY($2))'];
+  const params: unknown[] = [scoped.institutionId,staffScope(resolved.access)];
 
   if (search) {
     params.push(`%${search}%`);
@@ -784,6 +792,7 @@ export async function upsertStaffProfile(input: {
 
   const staffId = cleanText(input.staffId);
   const mobileNumber = cleanText(input.mobileNumber);
+  if(staffScope(resolved.access)&&!input.campusId)return {ok:false,error:'Not authorized for institution-wide staff'};
   const firstName = cleanText(input.firstName);
   const middleName = cleanText(input.middleName);
   const lastName = cleanText(input.lastName);
@@ -904,6 +913,7 @@ export async function upsertStaffProfile(input: {
              updated_at = NOW()
          WHERE id = $13::uuid
            AND institution_id = $14::uuid
+           AND ($15::uuid[] IS NULL OR primary_campus_id=ANY($15))
            AND soft_deleted = FALSE
          RETURNING id::text AS id, COALESCE(NULLIF(employee_code, ''), staff_unique_id) AS staff_code`,
         [
@@ -920,7 +930,7 @@ export async function upsertStaffProfile(input: {
           payload.isActive,
           payload.updatedBy,
           staffId,
-          institutionId
+          institutionId,staffScope(resolved.access)
         ]
       );
       const row = (out.rows[0] as { id?: string; staff_code?: string } | undefined) || null;
@@ -1167,9 +1177,10 @@ export async function setStaffActive(input: {
          updated_at = NOW()
      WHERE id = $3::uuid
        AND institution_id = $4::uuid
+       AND ($5::uuid[] IS NULL OR primary_campus_id=ANY($5))
        AND soft_deleted = FALSE
      RETURNING id::text AS id`,
-    [Boolean(input.isActive), resolved.access.accountId, cleanText(input.staffId), scoped.institutionId]
+    [Boolean(input.isActive), resolved.access.accountId, cleanText(input.staffId), scoped.institutionId,staffScope(resolved.access)]
   );
   const row = (out.rows[0] as { id?: string } | undefined) || null;
   if (!row?.id) return { ok: false, error: 'Staff not found for status update' };
@@ -1204,9 +1215,10 @@ export async function archiveStaffProfile(input: {
          updated_at = NOW()
      WHERE id = $2::uuid
        AND institution_id = $3::uuid
+       AND ($4::uuid[] IS NULL OR primary_campus_id=ANY($4))
        AND soft_deleted = FALSE
      RETURNING id::text AS id`,
-    [resolved.access.accountId, cleanText(input.staffId), scoped.institutionId]
+    [resolved.access.accountId, cleanText(input.staffId), scoped.institutionId,staffScope(resolved.access)]
   );
   const row = (out.rows[0] as { id?: string } | undefined) || null;
   if (!row?.id) return { ok: false, error: 'Staff not found for archive' };
@@ -1241,8 +1253,9 @@ export async function restoreStaffProfile(input: {
          updated_at = NOW()
      WHERE id = $2::uuid
        AND institution_id = $3::uuid
+       AND soft_deleted AND ($4::uuid[] IS NULL OR primary_campus_id=ANY($4))
      RETURNING id::text AS id`,
-    [resolved.access.accountId, cleanText(input.staffId), scoped.institutionId]
+    [resolved.access.accountId, cleanText(input.staffId), scoped.institutionId,staffScope(resolved.access)]
   );
   const row = (out.rows[0] as { id?: string } | undefined) || null;
   if (!row?.id) return { ok: false, error: 'Staff not found for restore' };
@@ -1272,7 +1285,7 @@ export async function getStaffWorkflow(input: {
 
   const staffId = cleanText(input.staffId);
   if (!staffId) return { ok: false, error: 'staffId is required' };
-  const exists = await ensureStaffInInstitution({ staffId, institutionId: scoped.institutionId });
+  const exists = await ensureStaffInInstitution({ staffId, institutionId: scoped.institutionId,access:resolved.access });
   if (!exists.ok) return exists;
 
   const [qRes, eRes, aRes, lRes] = await Promise.all([
@@ -1388,7 +1401,7 @@ export async function upsertStaffQualification(input: {
   const scoped = scopeForInstitution(resolved.access, input.institutionId);
   if (!scoped.ok) return scoped;
   const staffId = cleanText(input.staffId);
-  const exists = await ensureStaffInInstitution({ staffId, institutionId: scoped.institutionId });
+  const exists = await ensureStaffInInstitution({ staffId, institutionId: scoped.institutionId,access:resolved.access });
   if (!exists.ok) return exists;
   const canManageNow = canManage(resolved.access);
   const isSelf = canManageNow
@@ -1533,7 +1546,7 @@ export async function deactivateStaffQualification(input: {
   const scoped = scopeForInstitution(resolved.access, input.institutionId);
   if (!scoped.ok) return scoped;
   const staffId = cleanText(input.staffId);
-  const exists = await ensureStaffInInstitution({ staffId, institutionId: scoped.institutionId });
+  const exists = await ensureStaffInInstitution({ staffId, institutionId: scoped.institutionId,access:resolved.access });
   if (!exists.ok) return exists;
   const canManageNow = canManage(resolved.access);
   const isSelf = canManageNow
@@ -1581,7 +1594,7 @@ export async function upsertStaffExperience(input: {
   const scoped = scopeForInstitution(resolved.access, input.institutionId);
   if (!scoped.ok) return scoped;
   const staffId = cleanText(input.staffId);
-  const exists = await ensureStaffInInstitution({ staffId, institutionId: scoped.institutionId });
+  const exists = await ensureStaffInInstitution({ staffId, institutionId: scoped.institutionId,access:resolved.access });
   if (!exists.ok) return exists;
   const canManageNow = canManage(resolved.access);
   const isSelf = canManageNow
@@ -1692,7 +1705,7 @@ export async function deactivateStaffExperience(input: {
   const scoped = scopeForInstitution(resolved.access, input.institutionId);
   if (!scoped.ok) return scoped;
   const staffId = cleanText(input.staffId);
-  const exists = await ensureStaffInInstitution({ staffId, institutionId: scoped.institutionId });
+  const exists = await ensureStaffInInstitution({ staffId, institutionId: scoped.institutionId,access:resolved.access });
   if (!exists.ok) return exists;
   const canManageNow = canManage(resolved.access);
   const isSelf = canManageNow
@@ -1741,7 +1754,7 @@ export async function upsertStaffAttendanceSettings(input: {
   const scoped = scopeForInstitution(resolved.access, input.institutionId);
   if (!scoped.ok) return scoped;
   const staffId = cleanText(input.staffId);
-  const exists = await ensureStaffInInstitution({ staffId, institutionId: scoped.institutionId });
+  const exists = await ensureStaffInInstitution({ staffId, institutionId: scoped.institutionId,access:resolved.access });
   if (!exists.ok) return exists;
 
   const modeRaw = cleanText(input.attendanceMode).toUpperCase();
@@ -1792,7 +1805,7 @@ export async function upsertStaffLeaveBalance(input: {
   const scoped = scopeForInstitution(resolved.access, input.institutionId);
   if (!scoped.ok) return scoped;
   const staffId = cleanText(input.staffId);
-  const exists = await ensureStaffInInstitution({ staffId, institutionId: scoped.institutionId });
+  const exists = await ensureStaffInInstitution({ staffId, institutionId: scoped.institutionId,access:resolved.access });
   if (!exists.ok) return exists;
   const leaveType = cleanText(input.leaveType).toUpperCase();
   if (!leaveType) return { ok: false, error: 'leaveType is required' };
@@ -2350,9 +2363,10 @@ export async function getStaffSensitiveDetails(input: {
      LEFT JOIN staff_bank_details sbd ON sbd.staff_id = s.id
      WHERE s.id = $2::uuid
        AND s.institution_id = $3::uuid
+       AND ($4::uuid[] IS NULL OR s.primary_campus_id=ANY($4))
        AND s.soft_deleted = FALSE
      LIMIT 1`,
-    [secret, staffId, scoped.institutionId]
+    [secret, staffId, scoped.institutionId,staffScope(resolved.access)]
   );
   const row = (out.rows[0] as Record<string, unknown> | undefined) || null;
   if (!row) return { ok: false, error: 'Staff not found for institution' };

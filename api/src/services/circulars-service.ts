@@ -87,6 +87,26 @@ function resolveInstitutionScope(
   return { ok: true, institutionId: own };
 }
 
+function wholeSchool(actor:TenantAccessProfile){
+  return actor.isCompanyRole||actor.roleCodes.some(r=>['SUPER_ADMIN','CHAIRMAN_FOUNDER'].includes(r));
+}
+
+async function permitsCircular(actor:TenantAccessProfile,school:string,id:string,mode:'manage'|'detail'|'respond',student=''){
+  const manager=mode!=='respond'&&canManage(actor);
+  const wards=!manager&&!student?await linkedStudentIdsForProfile(school,actor):[student];
+  const result=await db.query(`SELECT FROM circulars c WHERE c.institution_id=$1 AND c.id=$2
+    AND NOT c.soft_deleted AND c.is_active AND c.circular_code NOT LIKE 'NTC-%'
+    AND (c.campus_id=ANY($3::uuid[]) OR (c.campus_id IS NULL AND $4))
+    AND ($5 OR (c.status='PUBLISHED' AND EXISTS (
+      SELECT FROM circular_audience a WHERE a.circular_id=c.id AND a.is_active
+        AND (a.campus_id IS NULL OR a.campus_id=c.campus_id)
+        AND (a.audience_type='ALL' OR (a.audience_type='ROLE' AND a.role_code=$6)
+          OR (a.audience_type='PROFILE' AND a.profile_id=$7)
+          OR (a.audience_type='WARD' AND a.profile_id::text=ANY($8::text[]))))))`,
+    [school,id,actor.allowedCampusIds,mode!=='manage'||wholeSchool(actor),manager,actor.roleCode,actor.profileId,wards]);
+  return !!result.rowCount;
+}
+
 function resolveCampusScope(
   access: TenantAccessProfile,
   requestedCampusId?: string
@@ -95,24 +115,9 @@ function resolveCampusScope(
   const allowedCampusIds = Array.isArray(access.allowedCampusIds)
     ? access.allowedCampusIds.map((x) => cleanText(x)).filter(Boolean)
     : [];
-  const allowedSet = new Set(allowedCampusIds);
-  const profileCampusId = cleanText(access.campusId);
-
-  if (requested) {
-    if (allowedSet.size && !allowedSet.has(requested) && !access.isCompanyRole && !access.isInstitutionAdminRole) {
-      return { ok: false, error: 'Not authorized for campus' };
-    }
-    if (!allowedSet.size && profileCampusId && !access.isCompanyRole && !access.isInstitutionAdminRole && requested !== profileCampusId) {
-      return { ok: false, error: 'Not authorized for campus' };
-    }
-    return { ok: true, campusId: requested };
-  }
-
-  if (!access.isCompanyRole && !access.isInstitutionAdminRole) {
-    if (allowedCampusIds.length === 1) return { ok: true, campusId: allowedCampusIds[0] };
-    if (profileCampusId) return { ok: true, campusId: profileCampusId };
-  }
-  return { ok: true, campusId: '' };
+  if(requested&&!allowedCampusIds.includes(requested))return {ok:false,error:'Not authorized for campus'};
+  if(!requested&&!wholeSchool(access)&&allowedCampusIds.length===1)return {ok:true,campusId:allowedCampusIds[0]};
+  return {ok:true,campusId:requested};
 }
 
 
@@ -179,7 +184,7 @@ export async function listCircularLookups(input: {
          AND is_active = TRUE
          AND ($2::uuid[] IS NULL OR id = ANY($2::uuid[]))
        ORDER BY name ASC`,
-      [scoped.institutionId, allowedCampusIds.length ? allowedCampusIds : null]
+      [scoped.institutionId, allowedCampusIds]
     ),
     db.query(
       `SELECT role_code, role_name
@@ -237,8 +242,7 @@ export async function listCirculars(input: {
   if (!resolved.ok) return resolved;
   const activeRoleCode = normalizeRoleCode(resolved.access.roleCode);
   const isParentOrStudent = activeRoleCode === 'PARENT' || activeRoleCode === 'STUDENT';
-  const allowScopedFeed = Boolean(input.forMe) && isParentOrStudent;
-  if (!canView(resolved.access) && !allowScopedFeed) return { ok: false, error: 'Not allowed to view circulars' };
+  if (!canView(resolved.access)) return { ok: false, error: 'Not allowed to view circulars' };
 
   const scoped = resolveInstitutionScope(resolved.access, input.institutionId);
   if (!scoped.ok) return scoped;
@@ -272,7 +276,9 @@ export async function listCirculars(input: {
   const params: Array<string | number | string[] | null> = [scoped.institutionId];
   let idx = 2;
 
-  if (!canManage(resolved.access) && status !== 'DRAFT') {
+  where.push("c.circular_code NOT LIKE 'NTC-%'",`(c.campus_id IS NULL OR c.campus_id=ANY($${idx++}::uuid[]))`);
+  params.push(resolved.access.allowedCampusIds);
+  if (!canManage(resolved.access)) {
     where.push("c.status = 'PUBLISHED'");
   } else if (status) {
     where.push(`c.status = $${idx++}`);
@@ -295,35 +301,14 @@ export async function listCirculars(input: {
     idx += 1;
   }
 
-  const applyAudienceFilter =
-    Boolean(input.forMe) || (!resolved.access.isCompanyRole && !resolved.access.isInstitutionAdminRole && !canManage(resolved.access));
-
-  if (applyAudienceFilter) {
-    where.push(
-      `(
-         c.created_by = $${idx + 3}::uuid
-         OR EXISTS (
-         SELECT 1
-         FROM circular_audience ca
-         LEFT JOIN students s ON s.id = ca.profile_id
-         WHERE ca.circular_id = c.id
-           AND ca.is_active = TRUE
-           AND (
-             (ca.audience_type = 'ROLE' AND ca.role_code = $${idx})
-             OR (ca.audience_type = 'PROFILE' AND ca.profile_id = $${idx + 1}::uuid)
-             OR (ca.audience_type = 'WARD' AND ca.profile_id::text = ANY($${idx + 2}::text[]))
-             OR ca.audience_type = 'ALL'
-           )
-       )
-       )`
-    );
-    params.push(
-      activeRoleCode,
-      cleanText(resolved.access.profileId),
-      selectedStudentId ? [selectedStudentId] : wardStudentIds.length ? wardStudentIds : [''],
-      cleanText(resolved.access.accountId)
-    );
-    idx += 4;
+  if(input.forMe||!canManage(resolved.access)){
+    where.push(`EXISTS (SELECT FROM circular_audience ca WHERE ca.circular_id=c.id AND ca.is_active
+      AND (ca.campus_id IS NULL OR ca.campus_id=c.campus_id)
+      AND (ca.audience_type='ALL' OR (ca.audience_type='ROLE' AND ca.role_code=$${idx})
+        OR (ca.audience_type='PROFILE' AND ca.profile_id=$${idx+1})
+        OR (ca.audience_type='WARD' AND ca.profile_id::text=ANY($${idx+2}::text[]))))`);
+    params.push(activeRoleCode,resolved.access.profileId,selectedStudentId?[selectedStudentId]:wardStudentIds);
+    idx+=3;
   }
 
   const countRes = await db.query(
@@ -377,13 +362,13 @@ export async function listCirculars(input: {
              WHEN cr.response_mode = 'MULTI_SELECT' THEN COALESCE((
                SELECT STRING_AGG(COALESCE(cro2.option_label, cro2.option_code), ', ' ORDER BY COALESCE(cro2.sort_order, 0), COALESCE(cro2.option_label, cro2.option_code))
                FROM circular_multi_select_responses cmsr
-               JOIN circular_response_options cro2 ON cro2.id = cmsr.option_id
+               JOIN circular_response_options cro2 ON cro2.id = cmsr.option_id AND cro2.circular_id=cr.circular_id
                WHERE cmsr.circular_response_id = cr.id
              ), 'Submitted')
              ELSE 'Submitted'
            END
          FROM circular_responses cr
-         LEFT JOIN circular_response_options cro ON cro.id = cr.selected_option_id
+         LEFT JOIN circular_response_options cro ON cro.id = cr.selected_option_id AND cro.circular_id=cr.circular_id
          WHERE cr.circular_id = c.id
            AND cr.profile_id = $${idx}::uuid
            AND cr.student_id IS NOT DISTINCT FROM $${idx + 1}::uuid
@@ -435,7 +420,7 @@ export async function listCirculars(input: {
                COALESCE(cro.option_label, cro.option_code, 'Submitted') AS option_label,
                COUNT(*)::int AS cnt
              FROM circular_responses crs
-             LEFT JOIN circular_response_options cro ON cro.id = crs.selected_option_id
+             LEFT JOIN circular_response_options cro ON cro.id = crs.selected_option_id AND cro.circular_id=crs.circular_id
              WHERE crs.circular_id = c.id
              GROUP BY COALESCE(cro.option_label, cro.option_code, 'Submitted')
            ) s
@@ -448,7 +433,7 @@ export async function listCirculars(input: {
                COUNT(*)::int AS cnt
              FROM circular_multi_select_responses cmsr
              JOIN circular_responses crm ON crm.id = cmsr.circular_response_id
-             LEFT JOIN circular_response_options cro ON cro.id = cmsr.option_id
+             LEFT JOIN circular_response_options cro ON cro.id = cmsr.option_id AND cro.circular_id=crm.circular_id
              WHERE crm.circular_id = c.id
              GROUP BY COALESCE(cro.option_label, cro.option_code, 'Submitted')
            ) s
@@ -570,6 +555,14 @@ export async function upsertCircular(input: {
   const targetProfileIds = (Array.isArray(input.targetProfileIds) ? input.targetProfileIds : [])
     .map((x) => cleanText(x))
     .filter(Boolean);
+  if(!campusScoped.campusId&&!wholeSchool(resolved.access))return {ok:false,error:'Not authorized for school-wide circulars'};
+  if(circularId&&!await permitsCircular(resolved.access,scoped.institutionId,circularId,'manage'))
+    return {ok:false,error:'Circular not found'};
+  if(targetProfileIds.length){
+    const profiles=await db.query(`SELECT id FROM auth_profiles WHERE institution_id=$1 AND is_active
+      AND id=ANY($2::uuid[]) AND ($3::uuid IS NULL OR campus_id=$3)`,[scoped.institutionId,targetProfileIds,campusScoped.campusId||null]);
+    if(profiles.rowCount!==new Set(targetProfileIds).size)return {ok:false,error:'Not authorized for audience'};
+  }
   const responseOptions = (Array.isArray(input.responseOptions) ? input.responseOptions : [])
     .map((x, idx) => ({
       optionCode: cleanText(x.optionCode) || `OPT_${String(idx + 1).padStart(2, '0')}`,
@@ -634,7 +627,7 @@ export async function upsertCircular(input: {
   );
   if (!existingRes.rowCount) return { ok: false, error: 'Circular not found' };
 
-  await db.query(
+  const changed = await db.query(
     `UPDATE circulars
      SET campus_id = NULLIF($2,'')::uuid,
          title = $3,
@@ -648,7 +641,9 @@ export async function upsertCircular(input: {
          status = $11,
          updated_by = NULLIF($12,'')::uuid,
          updated_at = NOW()
-     WHERE id = $1::uuid`,
+     WHERE id = $1::uuid AND institution_id=$13 AND NOT soft_deleted AND is_active
+       AND circular_code NOT LIKE 'NTC-%'
+       AND ((campus_id IS NULL AND $14) OR campus_id=ANY($15::uuid[]))`,
     [
       circularId,
       campusScoped.campusId,
@@ -661,9 +656,10 @@ export async function upsertCircular(input: {
       Boolean(input.requiresAcknowledgement),
       Boolean(input.requiresResponse),
       status,
-      cleanText(resolved.access.profileId)
+      cleanText(resolved.access.profileId), scoped.institutionId, wholeSchool(resolved.access), resolved.access.allowedCampusIds
     ]
   );
+  if (!changed.rowCount) return { ok:false, error:'Circular not found' };
   await replaceAudience({ circularId, targetRoles, targetProfileIds, institutionId: scoped.institutionId, campusId: campusScoped.campusId });
   await replaceResponseOptions({ circularId, responseMode, options: responseOptions });
   await addAuditLog({
@@ -729,6 +725,28 @@ async function replaceAudience(input: {
   }
 }
 
+async function circularRecipients(school:string, id:string, actor:TenantAccessProfile, pending:boolean, targets?:string[]) {
+  const result:{rows:{id:string;campus_id:string|null}[]}=await db.query(`
+    SELECT p.id,c.campus_id FROM circulars c
+    JOIN auth_profiles p ON p.institution_id=c.institution_id AND p.is_active
+      AND (c.campus_id IS NULL OR p.campus_id=c.campus_id)
+    WHERE c.institution_id=$1 AND c.id=$2 AND c.is_active AND NOT c.soft_deleted
+      AND c.status='PUBLISHED' AND c.circular_code NOT LIKE 'NTC-%'
+      AND ((c.campus_id IS NULL AND $3) OR c.campus_id=ANY($4::uuid[]))
+      AND ($5::uuid[] IS NULL OR p.id=ANY($5))
+      AND EXISTS (SELECT FROM circular_audience a WHERE a.circular_id=c.id AND a.is_active
+        AND (a.campus_id IS NULL OR a.campus_id=p.campus_id)
+        AND (a.audience_type='ALL' OR (a.audience_type='PROFILE' AND a.profile_id=p.id)
+          OR (a.audience_type='ROLE' AND EXISTS (
+            SELECT FROM auth_profile_roles pr JOIN roles r ON r.id=pr.role_id
+            WHERE pr.profile_id=p.id AND pr.is_active AND r.is_active AND r.role_code=a.role_code))))
+      AND (NOT $6 OR (
+        NOT EXISTS (SELECT FROM circular_acknowledgements WHERE circular_id=c.id AND profile_id=p.id)
+        AND NOT EXISTS (SELECT FROM circular_responses WHERE circular_id=c.id AND profile_id=p.id)))`,
+    [school,id,wholeSchool(actor),actor.allowedCampusIds,targets??null,pending]);
+  return {campusId:result.rows[0]?.campus_id??undefined,targetProfileIds:result.rows.map(p=>p.id)};
+}
+
 export async function publishCircular(input: {
   token: string;
   institutionId?: string;
@@ -743,6 +761,8 @@ export async function publishCircular(input: {
   const circularId = cleanText(input.circularId);
   if (!circularId) return { ok: false, error: 'circularId is required' };
 
+  if(!await permitsCircular(resolved.access,scoped.institutionId,circularId,'manage'))
+    return {ok:false,error:'Circular not found'};
   const rowRes = await db.query(
     `SELECT id::text AS circular_id, title, content_text, status
      FROM circulars
@@ -757,14 +777,18 @@ export async function publishCircular(input: {
     return { ok: true, circularId, status: 'PUBLISHED' };
   }
 
-  await db.query(
+  const published = await db.query(
     `UPDATE circulars
      SET status = 'PUBLISHED',
          updated_by = NULLIF($2,'')::uuid,
          updated_at = NOW()
-     WHERE id = $1::uuid`,
-    [circularId, cleanText(resolved.access.profileId)]
+     WHERE id = $1::uuid AND institution_id=$3 AND NOT soft_deleted AND is_active
+       AND circular_code NOT LIKE 'NTC-%'
+       AND ((campus_id IS NULL AND $4) OR campus_id=ANY($5::uuid[]))
+     RETURNING title,content_text`,
+    [circularId, cleanText(resolved.access.profileId),scoped.institutionId,wholeSchool(resolved.access),resolved.access.allowedCampusIds]
   );
+  if (!published.rowCount) return {ok:false,error:'Circular not found'};
 
   await addAuditLog({
     institutionId: scoped.institutionId,
@@ -774,16 +798,18 @@ export async function publishCircular(input: {
     actorRoleCode: normalizeRoleCode(resolved.access.roleCode)
   });
 
-  // Trigger communication stream notification on publish.
+  const recipients=await circularRecipients(scoped.institutionId,circularId,resolved.access,false);
+  if (!recipients.targetProfileIds.length) return {ok:true,circularId,status:'PUBLISHED',notification:'No matching recipients'};
   const notify = await sendCommunicationMessage({
+    ...recipients,
     token: cleanText(input.token),
-    title: `Circular: ${cleanText(row.title)}`,
-    body: cleanText(row.content_text).slice(0, 4000),
+    title: `Circular: ${cleanText(published.rows[0].title)}`,
+    body: cleanText(published.rows[0].content_text).slice(0, 4000),
     threadType: 'CIRCULAR',
     messageType: 'CIRCULAR',
     priority: 'NORMAL',
     notificationCode: 'CIRCULAR_PUBLISHED'
-  }, 'publication');
+  }, 'publication', scoped.institutionId);
 
   return {
     ok: true,
@@ -820,6 +846,8 @@ export async function getCircularDetail(input: {
     }
   }
 
+  if(!await permitsCircular(resolved.access,scoped.institutionId,circularId,'detail',selectedStudentId))
+    return {ok:false,error:'Circular not found'};
   const detailRes = await db.query(
     `SELECT
        c.id::text AS circular_id,
@@ -837,7 +865,7 @@ export async function getCircularDetail(input: {
        c.due_at,
        c.created_at,
        c.updated_at,
-       COALESCE(up.display_name, ac.mobile, '-') AS created_by_name
+       COALESCE(up.display_name, '-') AS created_by_name
      FROM circulars c
      LEFT JOIN campuses cp ON cp.id = c.campus_id
      LEFT JOIN auth_profiles up ON up.id = c.created_by
@@ -906,7 +934,7 @@ export async function getCircularDetail(input: {
     ok: true,
     row: {
       ...detailRes.rows[0],
-      audience: audienceRes.rows,
+      audience: canManage(resolved.access)?audienceRes.rows:[],
       attachments: attachmentRes.rows,
       ackedByMe: ackRes.rowCount > 0,
       ackedAt: ackRes.rows[0]?.acked_at || null,
@@ -936,6 +964,8 @@ export async function acknowledgeCircular(input: {
   if (!scoped.ok) return scoped;
   const circularId = cleanText(input.circularId);
 
+  if(!await permitsCircular(resolved.access,scoped.institutionId,circularId,'respond'))
+    return {ok:false,error:'Circular not found'};
   const exists = await db.query(
     `SELECT id::text AS id, response_mode, requires_acknowledgement
      FROM circulars
@@ -997,7 +1027,7 @@ export async function submitCircularResponse(input: {
   if (!resolved.ok) return resolved;
   const activeRoleCode = normalizeRoleCode(resolved.access.roleCode);
   const allowScopedResponse = activeRoleCode === 'PARENT' || activeRoleCode === 'STUDENT';
-  if (!canResponse(resolved.access) && !allowScopedResponse) {
+  if (!canResponse(resolved.access)) {
     return { ok: false, error: 'Not allowed to submit circular responses' };
   }
 
@@ -1019,6 +1049,8 @@ export async function submitCircularResponse(input: {
     }
   }
 
+  if(!await permitsCircular(resolved.access,scoped.institutionId,circularId,'respond',selectedStudentId))
+    return {ok:false,error:'Circular not found'};
   // Validate circular exists and response mode matches
   const circularRes = await db.query(
     `SELECT response_mode, requires_response FROM circulars
@@ -1037,7 +1069,15 @@ export async function submitCircularResponse(input: {
   if (responseMode === 'QUANTITY' && input.quantityValue === undefined) return { ok: false, error: 'quantityValue required' };
   if (responseMode === 'CONSENT' && input.consentValue === undefined) return { ok: false, error: 'consentValue required' };
 
-  // Insert/update response
+  if(input.selectedOptionId&&responseMode!=='SINGLE_SELECT'||input.multiSelectOptionIds&&responseMode!=='MULTI_SELECT')
+    return {ok:false,error:'Invalid option type'};
+  if(responseMode==='SINGLE_SELECT'||responseMode==='MULTI_SELECT'){
+    const options=input.selectedOptionId?[input.selectedOptionId]:input.multiSelectOptionIds||[];
+    const valid=await db.query(`SELECT o.id FROM circular_response_options o JOIN circulars c ON c.id=o.circular_id
+      WHERE c.institution_id=$1 AND c.id=$2 AND o.is_active AND o.id=ANY($3::uuid[])`,
+      [scoped.institutionId,circularId,options]);
+    if(!options.length||valid.rowCount!==options.length)return {ok:false,error:'Invalid circular option'};
+  }
   const upsertRes = await db.query(
     `INSERT INTO circular_responses
       (circular_id, profile_id, student_id, response_mode, yes_no_value, selected_option_id, free_text_value, quantity_value, consent_value, submitted_at, updated_at)
@@ -1105,6 +1145,8 @@ export async function remindCircular(input: {
   if (!scoped.ok) return scoped;
   const circularId = cleanText(input.circularId);
 
+  if(!await permitsCircular(resolved.access,scoped.institutionId,circularId,'manage'))
+    return {ok:false,error:'Circular not found'};
   // Get circular details
   const circularRes = await db.query(
     `SELECT title, content_text FROM circulars
@@ -1114,26 +1156,8 @@ export async function remindCircular(input: {
   if (!circularRes.rowCount) return { ok: false, error: 'Circular not found' };
   const circular = circularRes.rows[0];
 
-  // Get target profiles (either specified or all pending)
-  let targetProfiles: string[] = [];
-  if (input.targetProfileIds?.length) {
-    targetProfiles = input.targetProfileIds.map(x => cleanText(x));
-  } else {
-    // Get all profiles that haven't acknowledged/responded
-    const pendingRes = await db.query(
-      `SELECT DISTINCT ca.profile_id::text AS profile_id
-       FROM circular_audience ca
-       LEFT JOIN circular_acknowledgements ack ON ack.circular_id = ca.circular_id AND ack.profile_id = ca.profile_id
-       LEFT JOIN circular_responses resp ON resp.circular_id = ca.circular_id AND resp.profile_id = ca.profile_id
-       WHERE ca.circular_id = $1::uuid
-         AND ca.is_active = TRUE
-         AND ack.id IS NULL
-         AND resp.id IS NULL`,
-      [circularId]
-    );
-    targetProfiles = pendingRes.rows.map((row: any) => cleanText(row.profile_id));
-  }
-
+  const recipients=await circularRecipients(scoped.institutionId,circularId,resolved.access,true,input.targetProfileIds);
+  const targetProfiles=recipients.targetProfileIds;
   if (!targetProfiles.length) return { ok: true, remindedCount: 0 };
 
   // Send reminder notification
@@ -1145,8 +1169,9 @@ export async function remindCircular(input: {
     messageType: 'CIRCULAR',
     priority: 'HIGH',
     notificationCode: 'CIRCULAR_REMINDER',
+    campusId: recipients.campusId,
     targetProfileIds: targetProfiles
-  }, 'publication');
+  }, 'publication', scoped.institutionId);
 
   // Update last_reminder_at for compliance status
   for (const profileId of targetProfiles) {
@@ -1215,8 +1240,9 @@ export async function getCircularCompliance(input: {
     'c.soft_deleted = FALSE',
     'c.is_active = TRUE'
   ];
-  const params: Array<string | number | null> = [scoped.institutionId];
-  let idx = 2;
+  const params: Array<string | number | string[] | null> = [scoped.institutionId,resolved.access.allowedCampusIds];
+  where.push("c.circular_code NOT LIKE 'NTC-%'",'(c.campus_id IS NULL OR c.campus_id=ANY($2::uuid[]))');
+  let idx = 3;
   if (campusScoped.campusId) {
     where.push(`(c.campus_id IS NULL OR c.campus_id = $${idx++}::uuid)`);
     params.push(campusScoped.campusId);
@@ -1250,25 +1276,12 @@ export async function getCircularCompliance(input: {
   );
 
   const summaryRes = await db.query(
-    `SELECT
-       COUNT(*)::int AS total_circulars,
-       COUNT(*) FILTER (WHERE status = 'PUBLISHED')::int AS published_circulars,
-       (SELECT COUNT(*)::int FROM circular_acknowledgements ca
-         JOIN circulars c2 ON c2.id = ca.circular_id
-         WHERE c2.institution_id = $1::uuid
-           AND c2.soft_deleted = FALSE
-           AND c2.is_active = TRUE) AS total_acknowledged,
-       (SELECT COUNT(*)::int FROM circular_audience a
-         JOIN circulars c3 ON c3.id = a.circular_id
-         WHERE c3.institution_id = $1::uuid
-           AND c3.soft_deleted = FALSE
-           AND c3.is_active = TRUE
-           AND a.is_active = TRUE) AS total_audience_links
-     FROM circulars c
-     WHERE c.institution_id = $1::uuid
-       AND c.soft_deleted = FALSE
-       AND c.is_active = TRUE`,
-    [scoped.institutionId]
+    `WITH visible AS (SELECT c.id,c.status FROM circulars c WHERE ${where.join(' AND ')})
+     SELECT count(*)::int AS total_circulars,
+       count(*) FILTER (WHERE status='PUBLISHED')::int AS published_circulars,
+       (SELECT count(*)::int FROM circular_acknowledgements a JOIN visible v ON v.id=a.circular_id) AS total_acknowledged,
+       (SELECT count(*)::int FROM circular_audience a JOIN visible v ON v.id=a.circular_id WHERE a.is_active) AS total_audience_links
+     FROM visible`,params
   );
 
   const s = summaryRes.rows[0] as any;
@@ -1316,6 +1329,8 @@ export async function getCircularResponses(input: {
   const pageSize = normalizePageSize(input.pageSize);
   const offset = (page - 1) * pageSize;
 
+  if(!await permitsCircular(resolved.access,scoped.institutionId,circularId,'manage'))
+    return {ok:false,error:'Circular not found'};
   // Verify circular exists
   const circularRes = await db.query(
     `SELECT id FROM circulars WHERE id = $1::uuid AND institution_id = $2::uuid AND soft_deleted = FALSE`,
@@ -1359,9 +1374,9 @@ export async function getCircularResponses(input: {
      FROM circular_responses cr
      LEFT JOIN auth_profiles up ON up.id = cr.profile_id
      LEFT JOIN auth_accounts ac ON ac.id = up.account_id
-     LEFT JOIN circular_response_options cro_single ON cro_single.id = cr.selected_option_id
+     LEFT JOIN circular_response_options cro_single ON cro_single.id = cr.selected_option_id AND cro_single.circular_id=cr.circular_id
      LEFT JOIN circular_multi_select_responses msr ON msr.circular_response_id = cr.id
-     LEFT JOIN circular_response_options cro ON cro.id = msr.option_id
+     LEFT JOIN circular_response_options cro ON cro.id = msr.option_id AND cro.circular_id=cr.circular_id
      WHERE cr.circular_id = $1::uuid
      GROUP BY cr.id, up.display_name, ac.mobile, cro_single.option_label
      ORDER BY cr.submitted_at DESC

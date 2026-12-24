@@ -366,6 +366,7 @@ function resolveToken(req: { headers: Record<string, unknown>; query: Record<str
 
 function statusFromError(error: string): number {
   const text = String(error || '').toLowerCase();
+  if(text.includes('not found'))return 404;
   if (text.includes('capability') || text.includes('feature')) return 403;
   if (text.includes('not allowed') || text.includes('not authorized')) return 403;
   if (text.includes('token') || text.includes('expired') || text.includes('unauthorized')) return 401;

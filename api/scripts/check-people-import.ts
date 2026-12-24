@@ -204,7 +204,8 @@ try {
   assert.equal((await schedules.personal(client,term,parent,randomUUID())).sections.size,0);
   const family={...parent,tenantId:term.institutionId};
   assert.equal((await schedules.wards(term.institutionId,family,client)).length,2);
-  assert.equal((await schedules.options(term.institutionId,parent,undefined,client)).campuses[0].id,campusId);
+  assert.equal((await schedules.options(term.institutionId,family,undefined,client)).campuses[0].id,campusId);
+  assert.deepEqual((await schedules.options(term.institutionId,{...family,tenantId:randomUUID()},undefined,client)).campuses,[]);
   const monday='2026-04-06';
   await client.query('SAVEPOINT calendar_test');
   await client.query("UPDATE feature_flags SET is_enabled=true WHERE feature_code='TIMETABLE' AND scope_type='PRODUCT'");

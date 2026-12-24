@@ -1,4 +1,6 @@
 import { db } from '../db.js';
+import {linkedStudentIdsForProfile} from '../repositories/timetable.js';
+import type {TenantAccessProfile} from './tenant-access-service.js';
 import { env } from '../config.js';
 import * as medical from '../repositories/school-health.js';
 import { assertTenantPermission, hasAnyPermission, resolveTenantAccessFromToken } from './tenant-access-service.js';
@@ -316,6 +318,10 @@ function rowToOverridePolicy(row: Record<string, unknown>): StudentFieldPolicyOv
   };
 }
 
+function studentManager(actor:TenantAccessProfile){
+  return !['PARENT','STUDENT','TEACHER'].includes(actor.roleCode)&&actor.permissions.includes('students.manage');
+}
+
 export async function studentsServiceHealth(): Promise<{ ok: boolean; module: string }> {
   return { ok: true, module: 'students-service' };
 }
@@ -356,9 +362,10 @@ export async function listStudentLookups(input: {
       `SELECT id::text AS id, name
        FROM campuses
        WHERE institution_id = $1::uuid
+         AND id=ANY($2::uuid[])
          AND is_active = TRUE
        ORDER BY name ASC`,
-      [institutionId]
+      [institutionId,auth.access.allowedCampusIds]
     ),
     db.query(
       `SELECT id::text AS id, board_name
@@ -394,16 +401,17 @@ export async function listStudentLookups(input: {
        JOIN campuses c
          ON c.id = cco.campus_id
        WHERE c.institution_id = $1::uuid
+         AND c.id=ANY($2::uuid[]) AND c.is_active AND cco.institution_id=$1 AND cs.campus_id=c.id
          AND cs.is_active = TRUE
          AND cco.is_active = TRUE
        ORDER BY cco.campus_id, cco.course_id, cs.sort_order ASC, cs.section_name ASC`,
-      [institutionId]
+      [institutionId,auth.access.allowedCampusIds]
     )
   ]);
 
   return {
     ok: true,
-    canManage: hasAnyPermission(auth.access.permissions, ['students.manage']),
+    canManage: studentManager(auth.access),
     institutionId,
     institutions: (institutionRows.rows as Array<{ id?: string; name?: string }>).map((x) => ({
       id: String(x.id || ''),
@@ -479,9 +487,25 @@ export async function listStudents(input: {
 
   const params: unknown[] = [institutionId];
   const where: string[] = ['s.institution_id = $1::uuid'];
-  if (!auth.access.isCompanyRole && !auth.access.isInstitutionAdminRole) {
+  if(['PARENT','STUDENT'].includes(auth.access.roleCode)){
+    params.push(await linkedStudentIdsForProfile(institutionId,auth.access));
+    where.push(`s.id=ANY($${params.length}::uuid[])`);
+  }else{
     params.push(auth.access.allowedCampusIds);
     where.push(`s.campus_id = ANY($${params.length}::uuid[])`);
+  }
+  if(auth.access.roleCode==='TEACHER'){
+    params.push(auth.access.accountId);
+    where.push(`s.is_active AND NOT s.soft_deleted AND EXISTS (
+      SELECT FROM staff st JOIN staff_contacts sc ON sc.staff_id=st.id
+      JOIN auth_accounts actor ON actor.id=$${params.length} AND (actor.mobile=sc.mobile_primary OR sc.mobile_lookup=contact_index(actor.mobile))
+      WHERE st.institution_id=s.institution_id AND st.is_active AND NOT st.soft_deleted AND (
+        EXISTS (SELECT FROM class_section_staff_assignments m WHERE m.staff_id=st.id AND m.institution_id=s.institution_id
+          AND m.campus_course_section_id=sad.campus_course_section_id AND m.is_active
+          AND current_date BETWEEN coalesce(m.valid_from,current_date) AND coalesce(m.valid_to,current_date))
+        OR EXISTS (SELECT FROM staff_teaching_assignments m WHERE m.staff_id=st.id
+          AND m.campus_course_section_id=sad.campus_course_section_id AND m.is_active
+          AND current_date BETWEEN coalesce(m.valid_from,current_date) AND coalesce(m.valid_to,current_date))))`);
   }
   if (search) {
     params.push(`%${search}%`);
@@ -516,7 +540,7 @@ export async function listStudents(input: {
     `SELECT COUNT(*)::int AS total
      FROM students s
      LEFT JOIN student_academic_details sad
-       ON sad.student_id = s.id
+       ON sad.student_id = s.id AND sad.institution_id=s.institution_id AND sad.campus_id=s.campus_id
       AND sad.is_current = TRUE
       AND sad.is_active = TRUE
      ${whereSql}`,
@@ -555,17 +579,17 @@ export async function listStudents(input: {
        gid.pan_masked
      FROM students s
      LEFT JOIN campuses c
-       ON c.id = s.campus_id
+       ON c.id = s.campus_id AND c.institution_id=s.institution_id
      LEFT JOIN student_academic_details sad
-       ON sad.student_id = s.id
+       ON sad.student_id = s.id AND sad.institution_id=s.institution_id AND sad.campus_id=s.campus_id
       AND sad.is_current = TRUE
       AND sad.is_active = TRUE
      LEFT JOIN institution_academic_years ay
-       ON ay.id = sad.academic_year_id
+       ON ay.id = sad.academic_year_id AND ay.institution_id=s.institution_id
      LEFT JOIN institution_courses ic
-       ON ic.id = sad.course_id
+       ON ic.id = sad.course_id AND ic.institution_id=s.institution_id
      LEFT JOIN campus_course_sections cs
-       ON cs.id = sad.campus_course_section_id
+       ON cs.id = sad.campus_course_section_id AND cs.campus_id=s.campus_id
      LEFT JOIN student_government_ids gid
        ON gid.student_id = s.id
      ${whereSql}
@@ -577,7 +601,7 @@ export async function listStudents(input: {
 
   return {
     ok: true,
-    canManage: hasAnyPermission(auth.access.permissions, ['students.manage']),
+    canManage: studentManager(auth.access),
     page,
     pageSize,
     total,
@@ -615,14 +639,19 @@ export async function upsertStudent(input: {
   payload: StudentPayload;
 }): Promise<{ ok: true; studentId: string } | { ok: false; error: string }> {
   const payload = (input.payload || {}) as StudentPayload;
+  const destination=cleanText(payload.campusId||payload.academic?.campusId);
+  if(!destination||payload.academic?.campusId&&destination!==payload.academic.campusId)
+    return {ok:false,error:'Invalid campus selection'};
   const auth = await assertTenantPermission({
     token: input.token,
+    targetCampusId:destination,
     targetInstitutionId: payload.institutionId,
     anyOf: ['students.manage'],
     errorMessage: 'Not allowed to manage students'
   });
   if (!auth.ok) return auth;
 
+  if(!studentManager(auth.access))return {ok:false,error:'Not allowed to manage students'};
   const institutionId = resolveInstitutionId(auth.access, payload.institutionId);
   if (!institutionId) return { ok: false, error: 'Institution context is required' };
 
@@ -682,9 +711,10 @@ export async function upsertStudent(input: {
              updated_at = NOW()
          WHERE id = $17::uuid
            AND institution_id = $18::uuid
+           AND campus_id=ANY($19::uuid[])
          RETURNING id::text AS student_id`,
         [
-          cleanText(payload.campusId),
+          destination,
           cleanText(identity.admissionNumber),
           firstName,
           middleName,
@@ -701,7 +731,7 @@ export async function upsertStudent(input: {
           payload.isActive === undefined ? true : Boolean(payload.isActive),
           actorAccountId,
           resolvedStudentId,
-          institutionId
+          institutionId,auth.access.allowedCampusIds
         ]
       );
       if (!updateRes.rowCount) throw new Error('Student not found for institution');
@@ -723,7 +753,7 @@ export async function upsertStudent(input: {
         RETURNING id::text AS student_id`,
         [
           institutionId,
-          cleanText(payload.campusId),
+          destination,
           uniqueId,
           cleanText(identity.admissionNumber),
           firstName,
@@ -1152,7 +1182,7 @@ export async function getStudentSensitiveDetails(input: {
     }
   | { ok: false; error: string }
 > {
-  const resolved = await resolveTenantAccessFromToken({ token: input.token });
+  const resolved = await resolveTenantAccessFromToken({ token: input.token,targetInstitutionId:input.institutionId });
   if (!resolved.ok) return resolved;
   if (!hasAnyPermission(resolved.access.permissions, ['students.view', 'students.manage'])) {
     return { ok: false, error: 'Not allowed to view students' };
@@ -1185,8 +1215,9 @@ export async function getStudentSensitiveDetails(input: {
      LEFT JOIN student_government_ids gid ON gid.student_id = s.id
      WHERE s.id = $2::uuid
        AND s.institution_id = $3::uuid
+       AND s.campus_id=ANY($4::uuid[])
      LIMIT 1`,
-    [secret, studentId, institutionId]
+    [secret, studentId, institutionId,resolved.access.allowedCampusIds]
   );
   const srow = (studentRes.rows[0] as Record<string, unknown> | undefined) || null;
   if (!srow) return { ok: false, error: 'Student not found for institution' };
@@ -1201,8 +1232,9 @@ export async function getStudentSensitiveDetails(input: {
        CASE WHEN pan_encrypted IS NULL THEN NULL ELSE pgp_sym_decrypt(pan_encrypted, $1)::text END AS pan_number
      FROM student_parents
      WHERE student_id = $2::uuid
+       AND EXISTS(SELECT FROM students WHERE id=$2 AND institution_id=$3 AND campus_id=ANY($4::uuid[]))
      ORDER BY parent_type ASC`,
-    [secret, studentId]
+    [secret, studentId,institutionId,resolved.access.allowedCampusIds]
   );
 
   await db.query(
@@ -1265,6 +1297,7 @@ export async function archiveStudent(input: {
     errorMessage: 'Not allowed to manage students'
   });
   if (!auth.ok) return auth;
+  if(!studentManager(auth.access))return {ok:false,error:'Not allowed to manage students'};
   const institutionId = resolveInstitutionId(auth.access, input.institutionId);
   if (!institutionId) return { ok: false, error: 'Institution context is required' };
   const out = await db.query(
@@ -1275,9 +1308,10 @@ export async function archiveStudent(input: {
          updated_at = NOW()
      WHERE id = $2::uuid
        AND institution_id = $3::uuid
+       AND campus_id=ANY($4::uuid[])
        AND soft_deleted = FALSE
      RETURNING id::text AS id`,
-    [cleanText(auth.access.accountId), cleanText(input.studentId), institutionId]
+    [cleanText(auth.access.accountId), cleanText(input.studentId), institutionId,auth.access.allowedCampusIds]
   );
   if (!out.rowCount) return { ok: false, error: 'Student not found for archive' };
   return { ok: true };
@@ -1295,6 +1329,7 @@ export async function restoreStudent(input: {
     errorMessage: 'Not allowed to manage students'
   });
   if (!auth.ok) return auth;
+  if(!studentManager(auth.access))return {ok:false,error:'Not allowed to manage students'};
   const institutionId = resolveInstitutionId(auth.access, input.institutionId);
   if (!institutionId) return { ok: false, error: 'Institution context is required' };
   try {
@@ -1306,8 +1341,9 @@ export async function restoreStudent(input: {
          updated_at = NOW()
      WHERE id = $2::uuid
        AND institution_id = $3::uuid
+       AND campus_id=ANY($4::uuid[]) AND soft_deleted
      RETURNING id::text AS id`,
-    [cleanText(auth.access.accountId), cleanText(input.studentId), institutionId]
+    [cleanText(auth.access.accountId), cleanText(input.studentId), institutionId,auth.access.allowedCampusIds]
   );
     if (!out.rowCount) return { ok: false, error: 'Student not found for restore' };
     return { ok: true };

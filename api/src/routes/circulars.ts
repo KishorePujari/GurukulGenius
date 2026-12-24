@@ -134,7 +134,7 @@ circularsRouter.get('/:id', async (req, res) => {
   if (!parsed.success) return sendZodValidationError(res, parsed.error, 'query');
 
   const circularId = String(req.params.id || '').trim();
-  if (!circularId) return sendBadRequest(res, 'Circular id is required', 'id');
+  if (!z.string().uuid().safeParse(circularId).success) return sendBadRequest(res, 'Circular id is required', 'id');
 
   const out = await getCircularDetail({
     token,
@@ -232,7 +232,7 @@ circularsRouter.get('/:id/responses', async (req, res) => {
   if (!parsed.success) return sendZodValidationError(res, parsed.error, 'query');
 
   const circularId = String(req.params.id || '').trim();
-  if (!circularId) return sendBadRequest(res, 'Circular id is required', 'id');
+  if (!z.string().uuid().safeParse(circularId).success) return sendBadRequest(res, 'Circular id is required', 'id');
 
   const out = await getCircularResponses({
     token,

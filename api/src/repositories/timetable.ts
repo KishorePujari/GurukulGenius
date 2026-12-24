@@ -45,13 +45,14 @@ export async function options(id:string,actor:TenantAccessProfile,student?:strin
     WHERE i.id=$1 AND i.is_active AND i.launch_state NOT IN ('SUSPENDED','ARCHIVED') AND c.is_active AND (
       (NOT $2 AND c.id=ANY($3::uuid[]) AND (NOT $4 OR c.id=$5 OR EXISTS (
         SELECT FROM auth_profile_campuses m WHERE m.profile_id=$6 AND m.campus_id=c.id AND m.is_active)))
-      OR ($2 AND EXISTS(SELECT FROM students st JOIN auth_accounts a ON a.id=$7
+      OR ($2 AND i.id=$10 AND ($5::uuid IS NULL OR c.id=$5) AND EXISTS(
+        SELECT FROM students st JOIN auth_accounts a ON a.id=$7 AND a.is_active AND NOT a.is_locked
         WHERE st.institution_id=i.id AND st.campus_id=c.id AND st.is_active AND NOT st.soft_deleted
         AND ($8::uuid IS NULL OR st.id=$8) AND (
           ($9='STUDENT' AND st.student_mobile=a.mobile) OR ($9='PARENT' AND EXISTS(
             SELECT FROM student_parents p WHERE p.student_id=st.id AND
               (p.mobile_number=a.mobile OR p.mobile_lookup=contact_index(a.mobile)))))))
-    ) ORDER BY c.name`,[id,family,actor.allowedCampusIds,restricted,actor.campusId,actor.profileId,actor.accountId,student,actor.roleCode])).rows;
+    ) ORDER BY c.name`,[id,family,actor.allowedCampusIds,restricted,actor.campusId,actor.profileId,actor.accountId,student,actor.roleCode,actor.tenantId])).rows;
   const years=(await client.query(`SELECT id,display_name AS name,start_date::text AS start,end_date::text AS end,is_current AS current
     FROM institution_academic_years WHERE institution_id=$1 AND is_active ORDER BY is_current DESC,start_date DESC`,[id])).rows;
   return {campuses,years};

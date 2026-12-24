@@ -119,7 +119,7 @@ noticesRouter.get('/:id', async (req, res) => {
   const parsed = detailQuerySchema.safeParse(req.query);
   if (!parsed.success) return sendZodValidationError(res, parsed.error, 'query');
   const noticeId = String(req.params.id || '').trim();
-  if (!noticeId) return sendBadRequest(res, 'Notice id is required', 'id');
+  if (!z.string().uuid().safeParse(noticeId).success) return sendBadRequest(res, 'Invalid notice id', 'id');
 
   const out = await getNoticeDetail({
     token,
@@ -159,7 +159,7 @@ noticesRouter.post('/archive', async (req, res) => {
 
 noticesRouter.post('/:id/attachments', async (req, res) => {
   const noticeId = String(req.params.id || '').trim();
-  if (!noticeId) return sendBadRequest(res, 'Notice id is required', 'id');
+  if (!z.string().uuid().safeParse(noticeId).success) return sendBadRequest(res, 'Invalid notice id', 'id');
 
   const parsed = attachmentUpsertSchema.safeParse(req.body);
   if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');

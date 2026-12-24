@@ -27,7 +27,12 @@ profiles and check session and school selection, not handler permissions. Public
 callback and account-session contracts are listed separately. Parent and foreign-school
 denials also run through the test API for Governance, Accreditation, Procurement,
 Fixed Assets and Facilities, with foreign campus checks for campus actions.
-The report prints one MATRIX row per protected method/path and active role.
+The default summary lists missing role decisions by API module. With
+`ENDPOINT_REPORT=1` the report prints one MATRIX row per protected method/path
+and active role. Additional record fixtures check linked and unrelated students,
+revoked family access, out-of-campus staff, notice ownership boundaries,
+restricted circular audiences and poll options belonging to a different circular.
+These checks cover specific workflows, not every role and object combination.
 Role 200/403 means the authenticated fixture matched an expected response;
 campus denial is a separate check. School=gateway is not a handler-level
 ownership check. Untested means no fixture asserted that decision. For a

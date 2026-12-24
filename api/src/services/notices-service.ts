@@ -1,3 +1,5 @@
+import {transaction} from '../repositories/onboarding.js';
+import type {Client} from '../repositories/people-import.js';
 import { noticeVisibility } from '../repositories/private-files.js';
 import {saveReceipt} from '../repositories/notice-receipts.js';
 import { requestedScope } from './tenant-access-service.js';
@@ -89,6 +91,18 @@ function resolveInstitutionScope(
   return { ok: true, institutionId: own };
 }
 
+function institutionManager(access:TenantAccessProfile){
+  return access.isCompanyRole || access.roleCodes.some(role=>['SUPER_ADMIN','CHAIRMAN_FOUNDER'].includes(role));
+}
+
+async function lockNotice(client:Client,access:TenantAccessProfile,institution:string,id:string){
+  const result=await client.query(`SELECT id FROM circulars
+    WHERE id=$1 AND institution_id=$2 AND NOT soft_deleted AND is_active AND circular_code LIKE 'NTC-%'
+      AND ((campus_id IS NULL AND $3) OR campus_id=ANY($4::uuid[])) FOR UPDATE`,
+    [id,institution,institutionManager(access),access.allowedCampusIds]);
+  return !!result.rowCount;
+}
+
 function resolveCampusScope(
   access: TenantAccessProfile,
   requestedCampusId?: string
@@ -97,24 +111,10 @@ function resolveCampusScope(
   const allowedCampusIds = Array.isArray(access.allowedCampusIds)
     ? access.allowedCampusIds.map((x) => cleanText(x)).filter(Boolean)
     : [];
-  const allowedSet = new Set(allowedCampusIds);
-  const profileCampusId = cleanText(access.campusId);
-
-  if (requested) {
-    if (allowedSet.size && !allowedSet.has(requested) && !access.isCompanyRole && !access.isInstitutionAdminRole) {
-      return { ok: false, error: 'Not authorized for campus' };
-    }
-    if (!allowedSet.size && profileCampusId && !access.isCompanyRole && !access.isInstitutionAdminRole && requested !== profileCampusId) {
-      return { ok: false, error: 'Not authorized for campus' };
-    }
-    return { ok: true, campusId: requested };
-  }
-
-  if (!access.isCompanyRole && !access.isInstitutionAdminRole) {
-    if (allowedCampusIds.length === 1) return { ok: true, campusId: allowedCampusIds[0] };
-    if (profileCampusId) return { ok: true, campusId: profileCampusId };
-  }
-  return { ok: true, campusId: '' };
+  if(requested&&!allowedCampusIds.includes(requested))return {ok:false,error:'Not authorized for campus'};
+  if(!requested&&!institutionManager(access)&&allowedCampusIds.length===1)
+    return {ok:true,campusId:allowedCampusIds[0]};
+  return {ok:true,campusId:requested};
 }
 
 async function addAuditLog(input: {
@@ -124,8 +124,8 @@ async function addAuditLog(input: {
   actorProfileId?: string;
   actorRoleCode?: string;
   metaJson?: Record<string, unknown>;
-}): Promise<void> {
-  await db.query(
+},client:Client): Promise<void> {
+  await client.query(
     `INSERT INTO circular_audit_logs
       (institution_id, circular_id, action, actor_profile_id, actor_role_code, meta_json, created_at)
      VALUES ($1::uuid, NULLIF($2,'')::uuid, $3, NULLIF($4,'')::uuid, NULLIF($5,''), $6::jsonb, NOW())`,
@@ -145,10 +145,10 @@ async function replaceAudience(input: {
   targetRoles: string[];
   institutionId: string;
   campusId?: string;
-}): Promise<void> {
-  await db.query(`DELETE FROM circular_audience WHERE circular_id = $1::uuid`, [input.noticeId]);
+},client:Client): Promise<void> {
+  await client.query(`DELETE FROM circular_audience WHERE circular_id = $1::uuid`, [input.noticeId]);
   if (!input.targetRoles.length) {
-    await db.query(
+    await client.query(
       `INSERT INTO circular_audience
         (circular_id, audience_type, campus_id, is_active, created_at)
        VALUES ($1::uuid, 'ALL', NULLIF($2,'')::uuid, TRUE, NOW())`,
@@ -157,7 +157,7 @@ async function replaceAudience(input: {
     return;
   }
   for (const roleCode of input.targetRoles) {
-    await db.query(
+    await client.query(
       `INSERT INTO circular_audience
         (circular_id, audience_type, role_code, campus_id, is_active, created_at)
        VALUES ($1::uuid, 'ROLE', $2, NULLIF($3,'')::uuid, TRUE, NOW())`,
@@ -208,7 +208,7 @@ export async function listNoticeLookups(input: {
          AND is_active = TRUE
          AND ($2::uuid[] IS NULL OR id = ANY($2::uuid[]))
        ORDER BY name ASC`,
-      [scoped.institutionId, allowedCampusIds.length ? allowedCampusIds : null]
+      [scoped.institutionId, allowedCampusIds]
     ),
     db.query(
       `SELECT role_code, role_name
@@ -510,93 +510,88 @@ export async function upsertNotice(input: {
 
   if (title.length < 3) return { ok: false, error: 'Title is required' };
 
-  if (!noticeId) {
-    const codeSeedRes = await db.query(
-      `SELECT COUNT(*)::int AS total
-       FROM circulars
-       WHERE institution_id = $1::uuid
-         AND soft_deleted = FALSE
-         AND circular_code LIKE 'NTC-%'`,
-      [scoped.institutionId]
-    );
-    const code = `${NOTICE_CODE_PREFIX}${String(Number(codeSeedRes.rows[0]?.total || 0) + 1).padStart(5, '0')}`;
-    const insertRes = await db.query(
-      `INSERT INTO circulars
-        (institution_id, campus_id, circular_code, title, content_text, circular_type, priority_level, response_mode, due_at, requires_acknowledgement, requires_response, status, created_by, updated_by, created_at, updated_at)
-       VALUES ($1::uuid, NULLIF($2,'')::uuid, $3, $4, $5, 'INFORMATION', $6, 'NONE', NULLIF($7,'')::timestamptz, $10, FALSE, $8, NULLIF($9,'')::uuid, NULLIF($9,'')::uuid, NOW(), NOW())
-       RETURNING id::text AS id`,
+  if(!campusScoped.campusId&&!institutionManager(resolved.access))
+    return {ok:false,error:'Not authorized for institution-wide notices'};
+  return transaction(async client=>{
+    if (!noticeId) {
+      const codeSeedRes = await client.query(
+        `SELECT COUNT(*)::int AS total
+         FROM circulars
+         WHERE institution_id = $1::uuid
+           AND soft_deleted = FALSE
+           AND circular_code LIKE 'NTC-%'`,
+        [scoped.institutionId]
+      );
+      const code = `${NOTICE_CODE_PREFIX}${String(Number(codeSeedRes.rows[0]?.total || 0) + 1).padStart(5, '0')}`;
+      const insertRes = await client.query(
+        `INSERT INTO circulars
+          (institution_id, campus_id, circular_code, title, content_text, circular_type, priority_level, response_mode, due_at, requires_acknowledgement, requires_response, status, created_by, updated_by, created_at, updated_at)
+         VALUES ($1::uuid, NULLIF($2,'')::uuid, $3, $4, $5, 'INFORMATION', $6, 'NONE', NULLIF($7,'')::timestamptz, $10, FALSE, $8, NULLIF($9,'')::uuid, NULLIF($9,'')::uuid, NOW(), NOW())
+         RETURNING id::text AS id`,
+        [
+          scoped.institutionId,
+          campusScoped.campusId,
+          code,
+          title,
+          contentText,
+          priorityLevel,
+          visibleUntil,
+          status,
+          cleanText(resolved.access.profileId),input.requiresAcknowledgement??false
+        ]
+      );
+      const newId = cleanText(insertRes.rows[0]?.id);
+      await replaceAudience({ noticeId: newId, targetRoles, institutionId: scoped.institutionId, campusId: campusScoped.campusId },client);
+      await addAuditLog({
+        institutionId: scoped.institutionId,
+        noticeId: newId,
+        action: 'NOTICE_CREATE',
+        actorProfileId: cleanText(resolved.access.profileId),
+        actorRoleCode: normalizeRoleCode(resolved.access.roleCode),
+        metaJson: { status }
+      },client);
+      return { ok: true as const, noticeId: newId, status };
+    }
+
+    if(!await lockNotice(client,resolved.access,scoped.institutionId,noticeId))return {ok:false as const,error:'Notice not found'};
+
+    await client.query(
+      `UPDATE circulars
+       SET campus_id = NULLIF($2,'')::uuid,
+           title = $3,
+           content_text = $4,
+           circular_type = 'INFORMATION',
+           priority_level = $5,
+           response_mode = 'NONE',
+           due_at = NULLIF($6,'')::timestamptz,
+           requires_acknowledgement = COALESCE($9,requires_acknowledgement),
+           requires_response = FALSE,
+           status = $7,
+           updated_by = NULLIF($8,'')::uuid,
+           updated_at = NOW()
+       WHERE id = $1::uuid AND institution_id=$10::uuid`,
       [
-        scoped.institutionId,
+        noticeId,
         campusScoped.campusId,
-        code,
         title,
         contentText,
         priorityLevel,
         visibleUntil,
         status,
-        cleanText(resolved.access.profileId),input.requiresAcknowledgement??false
+        cleanText(resolved.access.profileId),input.requiresAcknowledgement??null,scoped.institutionId
       ]
     );
-    const newId = cleanText(insertRes.rows[0]?.id);
-    await replaceAudience({ noticeId: newId, targetRoles, institutionId: scoped.institutionId, campusId: campusScoped.campusId });
+    await replaceAudience({ noticeId, targetRoles, institutionId: scoped.institutionId, campusId: campusScoped.campusId },client);
     await addAuditLog({
       institutionId: scoped.institutionId,
-      noticeId: newId,
-      action: 'NOTICE_CREATE',
+      noticeId,
+      action: 'NOTICE_UPDATE',
       actorProfileId: cleanText(resolved.access.profileId),
       actorRoleCode: normalizeRoleCode(resolved.access.roleCode),
       metaJson: { status }
-    });
-    return { ok: true, noticeId: newId, status };
-  }
-
-  const existingRes = await db.query(
-    `SELECT id::text AS id
-     FROM circulars
-     WHERE id = $1::uuid
-       AND institution_id = $2::uuid
-       AND soft_deleted = FALSE
-       AND circular_code LIKE 'NTC-%'`,
-    [noticeId, scoped.institutionId]
-  );
-  if (!existingRes.rowCount) return { ok: false, error: 'Notice not found' };
-
-  await db.query(
-    `UPDATE circulars
-     SET campus_id = NULLIF($2,'')::uuid,
-         title = $3,
-         content_text = $4,
-         circular_type = 'INFORMATION',
-         priority_level = $5,
-         response_mode = 'NONE',
-         due_at = NULLIF($6,'')::timestamptz,
-         requires_acknowledgement = COALESCE($9,requires_acknowledgement),
-         requires_response = FALSE,
-         status = $7,
-         updated_by = NULLIF($8,'')::uuid,
-         updated_at = NOW()
-     WHERE id = $1::uuid AND institution_id=$10::uuid`,
-    [
-      noticeId,
-      campusScoped.campusId,
-      title,
-      contentText,
-      priorityLevel,
-      visibleUntil,
-      status,
-      cleanText(resolved.access.profileId),input.requiresAcknowledgement??null,scoped.institutionId
-    ]
-  );
-  await replaceAudience({ noticeId, targetRoles, institutionId: scoped.institutionId, campusId: campusScoped.campusId });
-  await addAuditLog({
-    institutionId: scoped.institutionId,
-    noticeId,
-    action: 'NOTICE_UPDATE',
-    actorProfileId: cleanText(resolved.access.profileId),
-    actorRoleCode: normalizeRoleCode(resolved.access.roleCode),
-    metaJson: { status }
+    },client);
+    return { ok: true as const, noticeId, status };
   });
-  return { ok: true, noticeId, status };
 }
 
 export async function publishNotice(input: {
@@ -612,28 +607,31 @@ export async function publishNotice(input: {
   if (!scoped.ok) return scoped;
   const noticeId = cleanText(input.noticeId);
 
-  const res = await db.query(
-    `UPDATE circulars
-     SET status = 'PUBLISHED',
-         updated_by = NULLIF($3,'')::uuid,
-         updated_at = NOW()
-     WHERE id = $1::uuid
-       AND institution_id = $2::uuid
-       AND soft_deleted = FALSE
-       AND circular_code LIKE 'NTC-%'
-     RETURNING id::text AS id`,
-    [noticeId, scoped.institutionId, cleanText(resolved.access.profileId)]
-  );
-  if (!res.rowCount) return { ok: false, error: 'Notice not found' };
+  return transaction(async client=>{
+    if(!await lockNotice(client,resolved.access,scoped.institutionId,noticeId))return {ok:false as const,error:'Notice not found'};
+    const res = await client.query(
+      `UPDATE circulars
+       SET status = 'PUBLISHED',
+           updated_by = NULLIF($3,'')::uuid,
+           updated_at = NOW()
+       WHERE id = $1::uuid
+         AND institution_id = $2::uuid
+         AND soft_deleted = FALSE
+         AND circular_code LIKE 'NTC-%'
+       RETURNING id::text AS id`,
+      [noticeId, scoped.institutionId, cleanText(resolved.access.profileId)]
+    );
+    if (!res.rowCount) return { ok: false as const, error: 'Notice not found' };
 
-  await addAuditLog({
-    institutionId: scoped.institutionId,
-    noticeId,
-    action: 'NOTICE_PUBLISH',
-    actorProfileId: cleanText(resolved.access.profileId),
-    actorRoleCode: normalizeRoleCode(resolved.access.roleCode)
+    await addAuditLog({
+      institutionId: scoped.institutionId,
+      noticeId,
+      action: 'NOTICE_PUBLISH',
+      actorProfileId: cleanText(resolved.access.profileId),
+      actorRoleCode: normalizeRoleCode(resolved.access.roleCode)
+    },client);
+    return { ok: true as const, noticeId, status: 'PUBLISHED' as const };
   });
-  return { ok: true, noticeId, status: 'PUBLISHED' };
 }
 
 export async function archiveNotice(input: {
@@ -649,28 +647,31 @@ export async function archiveNotice(input: {
   if (!scoped.ok) return scoped;
   const noticeId = cleanText(input.noticeId);
 
-  const res = await db.query(
-    `UPDATE circulars
-     SET status = 'ARCHIVED',
-         updated_by = NULLIF($3,'')::uuid,
-         updated_at = NOW()
-     WHERE id = $1::uuid
-       AND institution_id = $2::uuid
-       AND soft_deleted = FALSE
-       AND circular_code LIKE 'NTC-%'
-     RETURNING id::text AS id`,
-    [noticeId, scoped.institutionId, cleanText(resolved.access.profileId)]
-  );
-  if (!res.rowCount) return { ok: false, error: 'Notice not found' };
+  return transaction(async client=>{
+    if(!await lockNotice(client,resolved.access,scoped.institutionId,noticeId))return {ok:false as const,error:'Notice not found'};
+    const res = await client.query(
+      `UPDATE circulars
+       SET status = 'ARCHIVED',
+           updated_by = NULLIF($3,'')::uuid,
+           updated_at = NOW()
+       WHERE id = $1::uuid
+         AND institution_id = $2::uuid
+         AND soft_deleted = FALSE
+         AND circular_code LIKE 'NTC-%'
+       RETURNING id::text AS id`,
+      [noticeId, scoped.institutionId, cleanText(resolved.access.profileId)]
+    );
+    if (!res.rowCount) return { ok: false as const, error: 'Notice not found' };
 
-  await addAuditLog({
-    institutionId: scoped.institutionId,
-    noticeId,
-    action: 'NOTICE_ARCHIVE',
-    actorProfileId: cleanText(resolved.access.profileId),
-    actorRoleCode: normalizeRoleCode(resolved.access.roleCode)
+    await addAuditLog({
+      institutionId: scoped.institutionId,
+      noticeId,
+      action: 'NOTICE_ARCHIVE',
+      actorProfileId: cleanText(resolved.access.profileId),
+      actorRoleCode: normalizeRoleCode(resolved.access.roleCode)
+    },client);
+    return { ok: true as const, noticeId, status: 'ARCHIVED' as const };
   });
-  return { ok: true, noticeId, status: 'ARCHIVED' };
 }
 
 async function persistNoticeAttachment(input: {
@@ -746,77 +747,68 @@ export async function addNoticeAttachment(input: {
   const fileName = cleanText(input.fileName);
   if (!fileName) return { ok: false, error: 'fileName is required' };
 
-  const noticeOut = await db.query(
-    `SELECT id
-     FROM circulars
-     WHERE id = $1::uuid
-       AND institution_id = $2::uuid
-       AND soft_deleted = FALSE
-       AND circular_code LIKE 'NTC-%'
-     LIMIT 1`,
-    [noticeId, scoped.institutionId]
-  );
-  if (!noticeOut.rows.length) return { ok: false, error: 'Notice not found' };
+  return transaction(async client=>{
+    if(!await lockNotice(client,resolved.access,scoped.institutionId,noticeId))return {ok:false as const,error:'Notice not found'};
+    let persisted: {
+      fileUrl: string | null;
+      fileName: string;
+      mimeType: string | null;
+      storageProvider: string | null;
+    };
+    try {
+      persisted = await persistNoticeAttachment({
+        noticeId,
+        fileName,
+        fileUrl: input.fileUrl,
+        fileDataUrl: input.fileDataUrl,
+        mimeType: input.mimeType
+      });
+    } catch (err) {
+      return { ok: false as const, error: String((err as Error)?.message || 'Unable to save attachment') };
+    }
 
-  let persisted: {
-    fileUrl: string | null;
-    fileName: string;
-    mimeType: string | null;
-    storageProvider: string | null;
-  };
-  try {
-    persisted = await persistNoticeAttachment({
+    const out = await client.query(
+      `INSERT INTO circular_attachments (
+         circular_id,
+         file_name,
+         file_type,
+         mime_type,
+         file_url,
+         storage_provider,
+         created_by,
+         created_at
+       )
+       VALUES (
+         $1::uuid,
+         $2,
+         NULLIF($3, ''),
+         NULLIF($4, ''),
+         NULLIF($5, ''),
+         NULLIF($6, ''),
+         NULLIF($7, '')::uuid,
+         NOW()
+       )
+       RETURNING id::text AS id`,
+      [
+        noticeId,
+        persisted.fileName,
+        cleanText(input.fileType) || (String(persisted.mimeType || '').includes('pdf') ? 'PDF' : 'IMAGE'),
+        persisted.mimeType || '',
+        persisted.fileUrl || '',
+        cleanText(input.storageProvider) || persisted.storageProvider || '',
+        cleanText(resolved.access.profileId)
+      ]
+    );
+
+    await addAuditLog({
+      institutionId: scoped.institutionId,
       noticeId,
-      fileName,
-      fileUrl: input.fileUrl,
-      fileDataUrl: input.fileDataUrl,
-      mimeType: input.mimeType
-    });
-  } catch (err) {
-    return { ok: false, error: String((err as Error)?.message || 'Unable to save attachment') };
-  }
+      action: 'NOTICE_ATTACHMENT_ADD',
+      actorProfileId: cleanText(resolved.access.profileId),
+      actorRoleCode: normalizeRoleCode(resolved.access.roleCode),
+      metaJson: { fileName: persisted.fileName, mimeType: persisted.mimeType }
+    },client);
 
-  const out = await db.query(
-    `INSERT INTO circular_attachments (
-       circular_id,
-       file_name,
-       file_type,
-       mime_type,
-       file_url,
-       storage_provider,
-       created_by,
-       created_at
-     )
-     VALUES (
-       $1::uuid,
-       $2,
-       NULLIF($3, ''),
-       NULLIF($4, ''),
-       NULLIF($5, ''),
-       NULLIF($6, ''),
-       NULLIF($7, '')::uuid,
-       NOW()
-     )
-     RETURNING id::text AS id`,
-    [
-      noticeId,
-      persisted.fileName,
-      cleanText(input.fileType) || (String(persisted.mimeType || '').includes('pdf') ? 'PDF' : 'IMAGE'),
-      persisted.mimeType || '',
-      persisted.fileUrl || '',
-      cleanText(input.storageProvider) || persisted.storageProvider || '',
-      cleanText(resolved.access.profileId)
-    ]
-  );
-
-  await addAuditLog({
-    institutionId: scoped.institutionId,
-    noticeId,
-    action: 'NOTICE_ATTACHMENT_ADD',
-    actorProfileId: cleanText(resolved.access.profileId),
-    actorRoleCode: normalizeRoleCode(resolved.access.roleCode),
-    metaJson: { fileName: persisted.fileName, mimeType: persisted.mimeType }
+    return { ok: true as const, attachmentId: cleanText(out.rows[0]?.id) };
   });
-
-  return { ok: true, attachmentId: cleanText(out.rows[0]?.id) };
 }
