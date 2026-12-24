@@ -78,6 +78,30 @@ const path=require('node:path');
       await GGFlows.retry();
     });
     assert.equal(await page.evaluate(()=>!!window.unexpectedRetry),false);
+    const deadline=await page.evaluate(async()=>(await GGFlows.summary()).expires);
+    await page.evaluate(async()=>{
+      await GGFlows.notice({institutionId:'s',noticeId:'next',revision:'v'},'read');
+      window.fetch=async(url,init)=>{
+        const items=JSON.parse(init.body).items;
+        window.replayed=items.map(i=>i.op);
+        return Response.json({ok:true,accepted:items.map(i=>i.requestId),review:[]});
+      };
+      await GGFlows.retry();
+    });
+    assert.deepEqual(await page.evaluate(()=>replayed),['notice']);
+    assert.equal(await page.evaluate(async()=>(await GGFlows.summary()).expires),deadline);
+    assert.equal(await page.evaluate(async()=>(await GGFlows.summary()).conflicts),1);
+    await page.evaluate(()=>GGFlows.panel(document.querySelector('h2')));
+    await page.getByText(/Needs review: marks/).click();
+    await page.getByRole('button',{name:'Retry this entry'}).click();
+    await page.waitForFunction(async()=>!(await GGFlows.summary()).count);
+    assert.deepEqual(await page.evaluate(()=>replayed),['marks']);
+    await page.evaluate(async()=>{
+      history.replaceState(null,'','/transport.html');
+      await GGData.open({...auth,token:'test'},()=>{});
+    });
+    assert.equal(await page.locator('h2').innerText(),'Bus boarding');
+    assert.equal(await page.getByText(/Kit distribution/).count(),0);
     console.log('Offline timetable, six write workflows and partial conflict reconciliation passed');
   }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

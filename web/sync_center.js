@@ -237,8 +237,9 @@
       const extra=await window.GGFlows?.summary();
       if(!valid())return;
       window.dispatchEvent(new Event('gg:workflow-render'));
-      const ready=items.filter(i=>i.pending&&!i.review).length+(extra&&!extra.review?extra.count:0);
-      const blocked=items.filter(i=>i.review).length+(extra?.review?extra.count:0);
+      const conflicts=extra?.conflicts??(extra?.review?extra.count:0);
+      const ready=items.filter(i=>i.pending&&!i.review).length+(extra?.count||0)-conflicts;
+      const blocked=items.filter(i=>i.review).length+conflicts;
       summary.textContent=ready+blocked?ready+' awaiting sync · '+blocked+(blocked===1?' needs review':' need review'):'No uploads waiting';
       all.disabled=!ready || !navigator.onLine;
       all.hidden=!extra?.count&&!items.some(i=>!i.snapshot);

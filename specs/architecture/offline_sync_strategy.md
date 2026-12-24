@@ -939,3 +939,27 @@ only for eligible signals. Do not start extra periodic timers on those pages.
 Retry failed reads after 5, 20 and 80 seconds, without replaying visible
 form updates. Recheck the profile, ward and read epoch before acknowledging
 a refresh. Locked clients only retain markers; private reads wait for unlock.
+
+## Phase 101 workflow recovery
+
+Native navigation falls back on connectivity failure or a trusted main-page
+5xx, not an authorization denial. Marks, lesson planning, boarding, hostel
+attendance, library transactions and kit distribution use the selected
+module's prepared records, not the full online administration screen.
+Prepare the selection online first. Roles without a grant do not gain one
+through offline mode. Payments and unsupported actions require connectivity.
+
+Native feed requests may opt into images outside data saver mode. At most
+two records per feed qualify, each with one private local PNG or JPEG up to
+128 KiB. File access is checked again before inclusion. The encrypted feed
+holds the bytes, not a public URL. No external downloads, PDFs, videos or
+multiple attachments are provisioned. Migration 190 updates notice versions
+when attachments change; refresh before acknowledging a changed notice.
+
+Workflow batches expire eight hours from the first queued entry, including
+items added while a conflict remains. Check the displayed deadline.
+On reconnect accepted entries leave the queue. Conflicts require review in
+Sync Center and do not automatically replay with new entries. After pending
+items settle, retry an individual entry with its original ID and timestamp
+or discard it explicitly. If the server record changed, compare online and
+re-enter the corrected transaction; there is no force overwrite.

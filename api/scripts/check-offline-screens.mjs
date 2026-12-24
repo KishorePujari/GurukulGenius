@@ -67,7 +67,8 @@ try {
         'feed:notices':{rows:[{id:'notice',title:'School update',body:'Reading reminders',date:day,
           noticeVersion:'version',requiresAcknowledgement:true}]},
         'teacher-roster':{day,profileId:'profile',institutionId:'school',classes:[section]},
-        'feed:homework':{rows:[{title:'Reading',body:'Read <b>carefully</b>',date:day}]},
+        'feed:homework':{rows:[{id:'reading',title:'Reading',body:'Read <b>carefully</b>',date:day,hasAttachments:true,
+          image:'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='}]},
         'feed:timetable':{rows:[{id:day,body:'09:00-10:00 Mathematics'}]},
         'feed:homework-editor':{canCreate:true,institutions:[{id:'school',name:'School'}],
           campuses:[{id:'campus',name:'Main'}],courses:[{id:'course',name:'Grade'}],sections:[section],
@@ -113,7 +114,7 @@ try {
         await page.waitForTimeout(650);
         assert.equal(await page.evaluate(()=>calls.filter(p=>p==='/v1/homework').length),2);
         assert.deepEqual(await page.evaluate(()=>downloads.map(d=>Object.keys(d).sort())),
-          [['campusId','homework','institutionId','profileId','role','ward']]);
+          [['campusId','homework','images','institutionId','profileId','role','ward']]);
         await page.evaluate(()=>{
           downloads.length=0;
           delete window.GGData;
@@ -131,7 +132,7 @@ try {
         await page.waitForFunction(()=>writes['feed:notices']?.signal==='a'.repeat(32),null,{timeout:9000});
         assert.equal(await page.locator('#unsaved').inputValue(),'Keep my work');
         assert.deepEqual(await page.evaluate(()=>downloads.map(d=>[d.institutionId,Object.keys(d).sort()])),
-          Array(2).fill(['school',['campusId','institutionId','notices','profileId','role']]));
+          Array(2).fill(['school',['campusId','images','institutionId','notices','profileId','role']]));
       }else{
         await page.getByText('Access denied',{exact:true}).waitFor();
         assert.deepEqual(await page.evaluate(()=>calls),['/v1/auth/me/bootstrap']);
@@ -157,6 +158,7 @@ try {
       assert.equal(await page.evaluate(()=>Object.values(writes)[0].value.fields.hwModalTitleField),'Private Title');
     }else if(screen==='homework_parent'){
       await page.getByText('Read <b>carefully</b>').waitFor();
+      await page.waitForFunction(()=>document.querySelector('#hwpFeed img')?.naturalWidth===1);
       assert.equal(await page.locator('#hwpFeed a').count(),0);
     }else if(screen==='attendance_parent'){
       await page.getByText('Period 1: PRESENT').waitFor();

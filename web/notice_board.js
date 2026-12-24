@@ -133,7 +133,7 @@
           <summary>Open notice</summary>
           <p class="msg">${esc(row.contentText || '').replace(/\n/g, '<br/>')}</p>
           ${renderAttachments(row.attachments)}
-          ${row.hasAttachments?'<p>Reconnect to review attachments before acknowledging.</p>':''}
+          ${row.hasAttachments&&!row.image?'<p>Reconnect to review attachments before acknowledging.</p>':''}
           ${row.requiresAcknowledgement&&!row.acknowledgedAt&&!row.hasAttachments?'<button type="button" class="pill">Acknowledge</button>':''}
         </details>
         <small role="status">${row.acknowledgedAt?'Acknowledged':row.requiresAcknowledgement?'Acknowledgement required':row.readAt?'Read':'Unread'}</small>
@@ -142,7 +142,24 @@
     el.body.querySelectorAll('details[data-notice]').forEach((details,i)=>{
       const row=state.rows[i];
       const status=details.nextElementSibling;
-      const button=details.querySelector('button');
+      let button=details.querySelector('button');
+      if(row.image){
+        const image=document.createElement('img');
+        image.alt='Notice attachment';
+        image.style.maxWidth='100%';
+        image.onload=()=>{
+          if(!row.requiresAcknowledgement||row.acknowledgedAt||button)return;
+          button=document.createElement('button');
+          button.type='button';
+          button.className='pill';
+          button.textContent='Acknowledge';
+          button.onclick=()=>record('acknowledge');
+          details.append(button);
+        };
+        image.onerror=()=>image.replaceWith('Reconnect to review the attachment.');
+        image.src=row.image;
+        details.append(image);
+      }
       async function record(action){
         if(!details.isConnected||row.acknowledgedAt||(action==='read'&&row.readAt))return;
         if(button)button.disabled=true;

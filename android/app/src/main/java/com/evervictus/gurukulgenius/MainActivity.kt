@@ -210,6 +210,16 @@ class MainActivity : AppCompatActivity() {
           showOffline()
           return
         }
+        loadPrepared(request)
+      }
+
+      override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: android.webkit.WebResourceResponse) {
+        if (!request.isForMainFrame || !biometricUnlocked || response.statusCode !in 500..599 ||
+            !BuildConfig.WEB_BASE_URL.startsWith("https://") || !trusted(request.url.toString())) return
+        loadPrepared(request)
+      }
+
+      private fun loadPrepared(request: WebResourceRequest) {
         runCatching {
           val nonce = java.util.UUID.randomUUID().toString().replace("-", "")
           val screen = when(request.url.path) {
@@ -230,9 +240,15 @@ class MainActivity : AppCompatActivity() {
               "<script nonce='$nonce'>$text</script>"
             }
           val html = """<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-            <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-$nonce'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+            <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; script-src 'nonce-$nonce'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
             $styles<body data-schedule="$screen" data-title="My Timetable"><script nonce="$nonce">window.GGBundledScreen=true;</script>"""
-          val base = if(screen=="offline-reader") BuildConfig.WEB_BASE_URL else resolveAppUrl("/$screen.html")
+          val prepared = setOf("/marks_entry.html","/academic_planning.html","/manage_library.html","/transport.html","/hostel.html","/school_store.html")
+          val requestedPath = request.url.path.orEmpty()
+          val base = when {
+            screen!="offline-reader" -> resolveAppUrl("/$screen.html")
+            requestedPath in prepared -> resolveAppUrl(requestedPath)
+            else -> BuildConfig.WEB_BASE_URL
+          }
           webView.loadDataWithBaseURL(base,html+scripts,"text/html","UTF-8",null)
         }.onFailure { showOffline() }
       }

@@ -360,7 +360,7 @@
         const tone = dayTone(key);
         const cards = list.map((row) => {
           return (
-            '<article class="dash-card card-grid-item hwp-card">' +
+            `<article class="dash-card card-grid-item hwp-card" data-saved-id="${escapeHtml(row.saved?row.id||'':'')}">` +
               `<div class="dash-card-head hwp-card-head"><h3>${escapeHtml(row.title || '-')}</h3></div>` +
               (row.saved ? `<p class="msg hwp-line" style="white-space:pre-line">${escapeHtml(row.body)}</p>` :
               `<p class="msg hwp-line"><strong>${escapeHtml(row.subjectName || '-')}</strong> • ${escapeHtml(row.courseName || '-')} • ${escapeHtml(row.sectionName || '-')}</p>`) +
@@ -511,7 +511,19 @@
       el.refreshBtn.onclick=()=>location.reload();
       state.rows=saved.record.rows.map(r=>({...r,saved:true,dueAt:r.date}));
       renderFeed();
-      setStatus('Showing saved assignments. Reconnect for attachments and submissions.');
+      const cards=el.feed.querySelectorAll('.hwp-card');
+      for(const card of cards){
+        const row=state.rows.find(r=>r.id===card.dataset.savedId);
+        if(!row?.hasAttachments)continue;
+        if(!row.image){card.append('Reconnect to see attachments.');continue;}
+        const image=document.createElement('img');
+        image.alt='Homework attachment';
+        image.style.maxWidth='100%';
+        image.onerror=()=>image.replaceWith('Reconnect to see the attachment.');
+        image.src=row.image;
+        card.append(image);
+      }
+      setStatus('Showing saved assignments. Reconnect to submit work.');
       return;
     }
     state.activeProfile = window.GGShell.getActiveProfile?.() || null;

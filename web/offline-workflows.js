@@ -65,16 +65,25 @@
     return window.GGBackground?.(command);
   }
 
-  async function flush(valid,manual=false){
+  const blocked=record=>record?.review?record.body.items:record?.blocked||[];
+  function reconciled(saved,items,reasons={}){
+    if(!items.length)return {syncedAt:Date.now(),confirmed:true};
+    return {...saved,blocked:[],body:{...saved.body,items},review:true,
+      reasons:Object.fromEntries(items.map(i=>[i.requestId,reasons[i.requestId]||saved.reasons?.[i.requestId]])),
+      labels:Object.fromEntries(items.map(i=>[i.requestId,saved.labels?.[i.requestId]||'']))};
+  }
+  async function flush(valid,selected){
     const store=await sync.vault(queue),prev={};
     const saved=await store?.read(prev);
-    if(!saved?.body || !valid() || (saved.review&&!manual))return;
-    const {body}=saved,p=session();
+    if(!saved?.body || !valid() || (saved.review&&!selected))return;
+    const p=session(),held=blocked(saved);
+    const body=selected?{...saved.body,items:held.filter(i=>i.requestId===selected)}:saved.body;
+    if(selected&&(!saved.review||!body.items.length))return;
     if(body.profileId!==p.profileId || body.institutionId!==p.tenantId || body.role!==p.roleCode)return;
-    const status=await handoff(saved,'status');
+    const status=selected?null:await handoff(saved,'status');
     if(!valid())return;
     if(status==='ok'){
-      await store.save({syncedAt:Date.now(),confirmed:true},lifetime,prev);
+      await store.save(reconciled(saved,held),lifetime,prev);
       return;
     }
     if(!navigator.onLine || !valid() || !shell.api)return;
@@ -87,10 +96,12 @@
       const out=await res.json();
       if(!valid() || !Array.isArray(out.accepted) || !Array.isArray(out.review))return;
       const remaining=body.items.filter(x=>!out.accepted.includes(x.requestId));
-      if(remaining.some(x=>!out.review.includes(x.requestId)))return;
-      await store.save(remaining.length?{...saved,body:{...body,items:remaining},review:true}:
-        {syncedAt:Date.now(),confirmed:true},lifetime,prev);
-      await handoff(saved,'cancel');
+      if(out.accepted.length+out.review.length!==body.items.length||
+        remaining.some(x=>!out.review.includes(x.requestId))||
+        body.items.some(i=>out.review.includes(i.requestId)===out.accepted.includes(i.requestId)))return;
+      const conflicts=held.filter(i=>i.requestId!==selected).concat(remaining);
+      await store.save(reconciled(saved,conflicts,out.reasons),lifetime,prev);
+      if(!selected)await handoff(saved,'cancel');
     }finally{clearTimeout(timer);}
   }
   const retry=()=>serial(flush).catch(()=>{});
@@ -99,18 +110,19 @@
       const store=await sync.vault(queue),prev={};
       const saved=await store.read(prev),p=session();
       if(!valid() || expected!==owner())throw Error('Session changed.');
-      if(saved?.review)throw Error('Review conflicting records in Sync Center first.');
-      const entries=saved?.body?.items||[];
+      const held=blocked(saved),entries=saved?.review?[]:saved?.body?.items||[];
+      if(held.length && saved.epoch!==generation())throw Error('Review older work in Sync Center first.');
       if(item.op==='notice' && entries.some(x=>x.op==='notice'&&x.noticeId===item.noticeId&&x.revision===item.revision&&
          (x.action===item.action||x.action==='acknowledge')))return 'Saved locally. Waiting to sync.';
-      if(entries.length>=100)throw Error('Reconnect to sync pending records first.');
+      if(entries.length+held.length>=100)throw Error('Reconnect to sync pending records first.');
       const recorded=Date.now(),requestId=crypto.randomUUID();
       const body={institutionId:p.tenantId,profileId:p.profileId,role:p.roleCode,requestId:crypto.randomUUID(),
         items:[...entries,{...item,recorded,requestId}]};
-      if(JSON.stringify(body).length>180000)throw Error('Upload pending work first.');
-      const record={syncedAt:entries.length?saved.syncedAt:recorded,body,epoch:generation(),
+      if(JSON.stringify(body).length+JSON.stringify(held).length>180000)throw Error('Upload pending work first.');
+      const record={syncedAt:entries.length||held.length?saved.syncedAt:recorded,body,epoch:generation(),
+        blocked:held,reasons:saved?.reasons,
         labels:{...(saved?.epoch===generation()?saved.labels:{}),[requestId]:label}};
-      await store.save(record,lifetime,saved?prev:undefined);
+      await store.save(record,lifetime,saved?prev:undefined,!saved);
       if(!valid())throw Error('Session changed.');
       const result=await handoff(record,'queue');
       return 'Saved locally until '+new Date(record.syncedAt+lifetime).toLocaleTimeString()+
@@ -180,16 +192,24 @@
     }
   }
 
-  async function render(content,shortcut){
+  const routes={marks_entry:'marks_entry',planning:'academic_planning',transport:'transport',hostel:'hostel',
+    manage_library:'manage_library',library_issue:'manage_library',school_store:'school_store'};
+  async function render(content,shortcut,route,link){
     await chain;
     const expected=owner();
     let expires=Infinity;
     for(const [k,name] of Object.entries(names)){
+      if(route&&routes[k]!==route)continue;
       if(k==='timetable' && shell.savedScreen)continue;
       const pack=await sync.read(key(k));
       if(!pack?.rows?.length || pack.expires<=Date.now() || pack.syncedAt>Date.now() || owner()!==expected)continue;
       expires=Math.min(pack.expires,expires);
+      if(!route&&link&&routes[k]){
+        link(name,routes[k]);
+        continue;
+      }
       const card=element('details');
+      if(route)card.open=true;
       card.className='dash-card';
       card.append(element('summary',name+' / '+pack.title),element('p','Saved '+new Date(pack.syncedAt).toLocaleString()));
       content.append(card);
@@ -269,9 +289,38 @@
       if(!box.isConnected)anchor.after(box);
       box.replaceChildren(element('h3',record.review?'Review conflicting records':'Pending offline records'),
         element('p','Expires '+new Date(record.syncedAt+lifetime).toLocaleString()));
-      for(const item of record.body.items){
+      const held=blocked(record);
+      for(const item of [...(record.review?[]:record.body.items),...held]){
         const row=element('details');
-        row.append(element('summary',item.op+' / '+new Date(item.recorded).toLocaleTimeString()));
+        const conflict=held.includes(item);
+        row.append(element('summary',(conflict?'Needs review: ':'Pending: ')+item.op+' / '+new Date(item.recorded).toLocaleTimeString()));
+        if(conflict){
+          const explanations={access:'Your access changed.',invalid:'The entry needs correction.',expired:'The offline save period ended.'};
+          row.append(element('p',explanations[record.reasons?.[item.requestId]]||'The server could not accept this version. Compare it with the latest record.'));
+          if(!record.review)row.append(element('p','Finish syncing pending items before retrying this entry.'));
+          else if(record.epoch===generation()&&can(permission[item.op]||'manage_library'))
+            row.append(window.GGWork.button('Retry this entry',async()=>{
+              if(expected!==owner())return;
+              await serial(valid=>flush(valid,item.requestId)).catch(()=>{});
+              await show();
+              window.dispatchEvent(new Event('gg:workflow-sync'));
+            }));
+          row.append(window.GGWork.button('Discard this conflict',async()=>{
+            if(expected!==owner()||!confirm('Discard only this unsynced entry?'))return;
+            await serial(async valid=>{
+              const store=await sync.vault(queue),prev={};
+              const latest=await store.read(prev);
+              if(!valid()||latest?.body?.requestId!==record.body.requestId)return;
+              const rest=blocked(latest).filter(i=>i.requestId!==item.requestId);
+              const next=latest.review?reconciled(latest,rest):{...latest,blocked:rest};
+              if(next.labels)delete next.labels[item.requestId];
+              if(next.reasons)delete next.reasons[item.requestId];
+              await store.save(next,lifetime,prev);
+            });
+            await show();
+            window.dispatchEvent(new Event('gg:workflow-sync'));
+          }));
+        }
         if(record.epoch===generation() && can(permission[item.op]||'manage_library')){
           row.append(element('p',record.labels[item.requestId]));
           if(record.review)row.append(element('p',item.topic?item.topic+' / '+item.activity:
@@ -280,18 +329,8 @@
         }
         box.append(row);
       }
-      box.append(window.GGWork.button('Retry and verify',async()=>{
-        await serial(valid=>flush(valid,true)).catch(()=>{});
-        await show();
-        window.dispatchEvent(new Event('gg:workflow-sync'));
-      }));
-      if(record.review)box.append(window.GGWork.button('Discard reviewed conflicts',async()=>{
-        if(expected!==owner() || !confirm('Discard all listed conflicts? Confirmed records are not reversed.'))return;
-        await serial(async valid=>{
-          const store=await sync.vault(queue);
-          const latest=await store.read();
-          if(valid() && latest?.review && latest.body.requestId===record.body.requestId)await store.remove();
-        });
+      if(!record.review)box.append(window.GGWork.button('Retry and verify',async()=>{
+        await retry();
         await show();
         window.dispatchEvent(new Event('gg:workflow-sync'));
       }));
@@ -311,8 +350,9 @@
     return enqueue({op:'notice',campusId:p.campusId||null,noticeId:row.noticeId,revision:row.revision,action},
       action==='read'?'Notice read':'Notice acknowledgement',owner());
   }
-  window.GGFlows={capture,render,retry,panel,notice,summary:async()=>{
+  window.GGFlows={capture,render,retry,panel,notice,routes,summary:async()=>{
     const record=await sync.read(queue);
-    return {count:record?.body?.items?.length||0,review:!!record?.review,expires:record?.syncedAt+lifetime};
+    const conflicts=blocked(record).length;
+    return {count:(record?.review?0:record?.body?.items?.length||0)+conflicts,conflicts,review:!!record?.review,expires:record?.syncedAt+lifetime};
   }};
 })();

@@ -27,6 +27,11 @@
       const extra=name==='notices'?{noticeVersion:row.noticeVersion,requiresAcknowledgement:row.requiresAcknowledgement,
         priorityLevel:row.priorityLevel,campusId:row.campusId,readAt:row.readAt,acknowledgedAt:row.acknowledgedAt,
         hasAttachments:row.hasAttachments}:{};
+      if(['notices','homework'].includes(name)){
+        extra.hasAttachments=!!row.hasAttachments;
+        if(sync.nativeRecords&&typeof row.image==='string'&&row.image.length<175000&&
+          /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/.test(row.image))extra.image=row.image;
+      }
       map.set(row.id,{id:row.id,title:row.title,body:row.body,revision:row.revision,date:row.date,until:row.until,...extra});
     }
     return change.order.map(id=>{
@@ -68,6 +73,7 @@
       requested.push({name,store,previous,signal});
     }
     if(!requested.length || !current())return;
+    if(sync.nativeRecords&&(input.homework||input.notices)&&!navigator.connection?.saveData)input.images=true;
     const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15000);
     try{
       const res=await fetch(shell.api('/sync-telemetry/download'),{method:'POST',cache:'no-store',redirect:'error',
@@ -147,7 +153,14 @@
     menu.setAttribute('aria-label','Offline menu');
     main.className='dash-main';
     main.append(node('h2','Dashboard'),node('p','Offline. Queued changes need a connection to sync.'),menu,back,content);
-    const link=(title,page)=>menu.append(window.GGWork.button(title,()=>location.assign('./'+page+'.html')));
+    const path=(window.GGPreparedRoute||location.pathname.split('/').pop()).replace(/\.html$/,'');
+    const route=Object.values(window.GGFlows?.routes||{}).includes(path)?path:null;
+    const linked=new Set();
+    const link=(title,page)=>{
+      if(linked.has(page))return;
+      linked.add(page);
+      menu.append(window.GGWork.button(title,()=>location.assign('./'+page+'.html')));
+    };
     const shortcut=(title,target)=>menu.append(window.GGWork.button(title,()=>{
       if(owner!==sync.identity() || epoch!==localStorage.getItem('gg_read_epoch') || Date.now()>=expiry)return;
       if(target.tagName==='DETAILS')target.open=true;
@@ -155,15 +168,21 @@
       target.tabIndex=-1;
       target.focus({preventScroll:true});
     }));
-    let expiry=await window.GGFlows?.render(content,shortcut)??Infinity;
+    let expiry=await window.GGFlows?.render(content,route?null:shortcut,route,shell.savedScreen?link:null)??Infinity;
+    if(route){
+      main.querySelector('h2').textContent=({marks_entry:'Draft marks',academic_planning:'Lesson planning',
+        transport:'Bus boarding',hostel:'Hostel attendance',manage_library:'Library',school_store:'Kit distribution'})[route];
+      link('Dashboard','dashboard');
+      if(!content.childElementCount)content.append(node('p','No saved selection. Open this page online to prepare it for offline use.'));
+    }
     let linkedWeek=false;
-    for(const [name,policy] of Object.entries(feeds)){
+    for(const [name,policy] of Object.entries(route?{}:feeds)){
       const copy=await sync.read(key(name));
       if(!copy || copy.expires<=Date.now() || copy.syncedAt>Date.now())continue;
       const records=copy.rows.filter(valid);
       if(!records.length)continue;
       expiry=Math.min(expiry,copy.expires);
-      if(window.GGShell?.savedScreen && (name==='timetable' || name==='homework' || name==='notices')){
+      if(window.GGShell?.savedScreen && ['timetable','homework','notices','attendance'].includes(name)){
         if(name==='timetable')linkedWeek=true;
         link(policy.name,policy.page);
         continue;
@@ -195,14 +214,14 @@
         content.append(card);
       }
     }
-    if(window.GGShell?.savedScreen && !linkedWeek && ['TEACHER','PARENT','STUDENT'].includes(auth.activeProfile?.roleCode)){
+    if(!route && window.GGShell?.savedScreen && !linkedWeek && ['TEACHER','PARENT','STUDENT'].includes(auth.activeProfile?.roleCode)){
       const week=await sync.read('feed:work:timetable');
       if(week?.rows?.length && week.expires>Date.now()){
         link('Timetable','timetable');
         expiry=Math.min(expiry,week.expires);
       }
     }
-    const roster=auth.activeProfile?.roleCode==='TEACHER' && await sync.read('teacher-roster');
+    const roster=!route&&auth.activeProfile?.roleCode==='TEACHER' && await sync.read('teacher-roster');
     if(owner!==sync.identity() || epoch!==localStorage.getItem('gg_read_epoch'))return false;
     if(roster?.classes?.length && roster.expires>Date.now() && window.GGRegister?.matches(roster,auth.activeProfile)){
       expiry=Math.min(expiry,roster.expires);
@@ -232,7 +251,7 @@
       content.append(directory);
       shortcut('My students',directory);
     }
-    if(window.GGShell?.savedScreen && auth.activeProfile?.roleCode==='TEACHER'){
+    if(!route && window.GGShell?.savedScreen && auth.activeProfile?.roleCode==='TEACHER'){
       const editor=await sync.read('feed:homework-editor');
       if(editor?.expires>Date.now()){link('Add Homework','manage_homework');expiry=Math.min(expiry,editor.expires);}
       if(roster?.classes?.length){link('Take attendance','attendance_take');expiry=Math.min(expiry,roster.expires);}

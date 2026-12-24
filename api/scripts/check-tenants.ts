@@ -108,8 +108,20 @@ try {
   await request(detail+'?institutionId='+a.institutionId,other,undefined,403);
   await request('notices/archive',other,{institutionId:a.institutionId,noticeId},403);
   assert.equal((await request(detail,parent)).row.status,'PUBLISHED');
+  const attachment=await db.query(`INSERT INTO circular_attachments(circular_id,file_name,file_url)
+    VALUES($1,'Remote file','https://example.invalid/private.png') RETURNING id`,[noticeId]);
+  const latest=(await request('notices',parent)).rows[0];
+  assert.notEqual(latest.revision,current.revision);
+  const stale=await request('sync-telemetry/workflows',parent,offline,409);
+  assert.equal(stale.reasons[offline.items[0].requestId],'changed');
+  const preview=await request(download,parent,{...a,role:'PARENT',profileId:activeProfile.profileId,images:true,notices:[]});
+  assert.equal(preview.feeds.notices.changed[0].hasAttachments,true);
+  assert(!JSON.stringify(preview).includes('example.invalid'));
+  await db.query('DELETE FROM circular_attachments WHERE id=$1 AND circular_id=$2',[attachment.rows[0].id,noticeId]);
+  const removed=(await request('notices',parent)).rows[0];
+  assert.notEqual(removed.revision,latest.revision);
   await request('notices/upsert',owner,{...edited,visibleUntil:'2020-01-01T00:00:00Z'});
-  await request('notices/receipt',parent,{...ack,revision:current.revision},404);
+  await request('notices/receipt',parent,{...ack,revision:removed.revision},404);
   assert.equal((await request('notices',parent)).total,0);
   await request('notices/archive',owner,{institutionId:a.institutionId,noticeId});
   assert.equal((await request('notices',parent)).total,0);

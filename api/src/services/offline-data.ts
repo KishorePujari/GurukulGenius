@@ -1,4 +1,6 @@
 import {createHash} from 'node:crypto';
+import {open} from 'node:fs/promises';
+import {parseFile,privateFile} from './private-files.js';
 import {z} from 'zod';
 import {db} from '../db.js';
 import {assignments,notices,familyRegister,publishedEvents,assignmentsForDuty,dutyCount,type OfflineRow} from '../repositories/offline-data.js';
@@ -18,7 +20,7 @@ const versions=(max:number)=>z.array(z.object({
 export const downloadSchema=z.object({
   institutionId:z.string().uuid(),profileId:z.string().uuid(),campusId:z.string().uuid().nullable(),
   role:z.string().min(1).max(80),ward:z.string().uuid().optional(),
-  notices:known.optional(),homework:known.optional(),timetable:academicVersions.optional(),
+  notices:known.optional(),homework:known.optional(),timetable:academicVersions.optional(),images:z.boolean().optional(),
   attendance:versions(32).optional(),calendar:versions(40).optional(),workspace:versions(32).optional()
 }).strict().refine(x=>x.notices || x.homework || x.timetable || x.attendance || x.calendar || x.workspace);
 
@@ -82,6 +84,40 @@ async function academicRows(token:string,a:TenantAccessProfile,student?:string):
   }
   if(subjects.size)rows.unshift({id:'subjects',title:'My subjects',body:[...subjects].sort().join('\n'),date:year.start,until:null});
   return rows;
+}
+
+// Only a single local image per record; never fetch external URLs or expose storage paths.
+async function attachmentDelta(token:string,school:string,kind:'notice'|'homework',rows:OfflineRow[],
+  versions:z.infer<typeof known>,images=false){
+  let slots=2;
+  const paths=new Map<string,string>();
+  const safe=rows.map(({filePath,fileVersion,...row})=>{
+    const file=images&&filePath&&parseFile(school,filePath);
+    if(!file||file.id!==row.id||file.kind!==kind+'-attachments'||!['image/png','image/jpeg'].includes(file.type)||slots<=0)return row;
+    slots--;
+    paths.set(row.id,filePath!);
+    return {...row,imageRevision:createHash('sha256').update(filePath+':'+fileVersion).digest('hex')};
+  });
+  const result=delta(safe,versions);
+  for(const row of result.changed){
+    const path=paths.get(row.id);
+    if(!path)continue;
+    try{
+      const authorized=await privateFile(token,school,path);
+      if(!authorized)continue;
+      const file=await open(authorized.filename,'r');
+      try{
+        const size=(await file.stat()).size;
+        if(size<12||size>128*1024)continue;
+        const bytes=Buffer.alloc(size);
+        if((await file.read(bytes,0,size,0)).bytesRead!==size)continue;
+        const magic=authorized.type==='image/png'?'89504e470d0a1a0a':'ffd8ff';
+        if(!bytes.toString('hex',0,magic.length/2).startsWith(magic))continue;
+        Object.assign(row,{image:'data:'+authorized.type+';base64,'+bytes.toString('base64')});
+      }finally{await file.close();}
+    }catch{ /* A missing attachment must not prevent the authorized text download. */ }
+  }
+  return result;
 }
 
 const labels:Record<string,string>={students:'Active students',library:'Issued books',fees:'Open invoices',
@@ -159,7 +195,7 @@ export async function download(token:string,input:z.infer<typeof downloadSchema>
   }
   if(input.timetable)output.timetable=delta(await academicRows(token,a,input.ward),input.timetable);
   if(input.notices && a.permissions.includes('noticeboard.view') && !a.disabledFeatures.has('DIGITAL_NOTICE_BOARD'))
-    output.notices=delta(await notices(db,a),input.notices);
+    output.notices=await attachmentDelta(token,a.tenantId,'notice',await notices(db,a),input.notices,input.images);
   if(input.homework && input.ward && ['PARENT','STUDENT'].includes(a.roleCode) &&
       a.permissions.includes('homework.view') && !a.disabledFeatures.has('HOMEWORK') && !a.disabledFeatures.has('COMMUNICATION_HOMEWORK')){
     if(ward && (!a.allowedCampusIds.length || a.allowedCampusIds.includes(ward.campusId))){
@@ -168,7 +204,7 @@ export async function download(token:string,input:z.infer<typeof downloadSchema>
       if(scoped.ok && scoped.access.profileId===a.profileId && scoped.access.tenantId===a.tenantId &&
         scoped.access.permissions.includes('homework.view') && !scoped.access.disabledFeatures.has('HOMEWORK') &&
         !scoped.access.disabledFeatures.has('COMMUNICATION_HOMEWORK'))
-        output.homework=delta(await assignments(db,a.tenantId,ward.campusId,ward.studentId),input.homework);
+        output.homework=await attachmentDelta(token,a.tenantId,'homework',await assignments(db,a.tenantId,ward.campusId,ward.studentId),input.homework,input.images);
     }
   }
   return output;

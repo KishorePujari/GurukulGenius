@@ -2,7 +2,8 @@ import type {Client} from './people-import.js';
 import type {TenantAccessProfile} from '../services/tenant-access-service.js';
 import {noticeVisibility} from './private-files.js';
 
-export type OfflineRow={id:string;title:string;body:string;date:string;until:string|null};
+export type OfflineRow={id:string;title:string;body:string;date:string;until:string|null;
+  filePath?:string;fileVersion?:string;hasAttachments?:boolean};
 
 export async function familyRegister(c:Client,school:string,campus:string,student:string,today:string):Promise<OfflineRow[]>{
   const args=[school,campus,student,today];
@@ -74,8 +75,11 @@ export async function notices(c:Client,a:TenantAccessProfile):Promise<OfflineRow
     c.notice_revision AS "noticeVersion",c.requires_acknowledgement AS "requiresAcknowledgement",
     c.priority_level AS "priorityLevel",c.campus_id AS "campusId",
     r.read_at AS "readAt",r.acknowledged_at AS "acknowledgedAt",
-    EXISTS(SELECT FROM circular_attachments t WHERE t.circular_id=c.id) AS "hasAttachments",
+    files.total>0 AS "hasAttachments",files.path AS "filePath",files.version AS "fileVersion",
     c.created_at AS date,c.due_at AS until FROM circulars c
+    CROSS JOIN LATERAL (SELECT count(*) AS total,
+      CASE WHEN count(*)=1 THEN min(t.file_url) END AS path,max(t.id::text) AS version
+      FROM circular_attachments t WHERE t.circular_id=c.id) files
     LEFT JOIN notice_receipts r ON r.institution_id=c.institution_id AND r.notice_id=c.id
       AND r.revision=c.notice_revision AND r.profile_id=$${params.length}
     WHERE c.institution_id=$1 AND c.is_active AND NOT c.soft_deleted AND c.circular_code LIKE 'NTC-%'
@@ -85,7 +89,11 @@ export async function notices(c:Client,a:TenantAccessProfile):Promise<OfflineRow
 
 export async function assignments(c:Client,school:string,campus:string,student:string):Promise<OfflineRow[]>{
   return (await c.query(`SELECT h.id,left(h.title,200) AS title,left(coalesce(h.description,''),4000) AS body,
+    files.total>0 AS "hasAttachments",files.path AS "filePath",files.version AS "fileVersion",
     h.due_at AS date,NULL AS until FROM homework h
+    CROSS JOIN LATERAL (SELECT count(*) AS total,
+      CASE WHEN count(*)=1 THEN min(t.file_url) END AS path,max(t.updated_at::text) AS version
+      FROM homework_attachments t WHERE t.homework_id=h.id AND t.is_active) files
     WHERE h.institution_id=$1 AND h.campus_id=$2 AND h.is_active AND h.status='PUBLISHED'
     AND h.due_at BETWEEN now()-interval '1 day' AND now()+interval '7 days'
     AND EXISTS(SELECT FROM student_academic_details d WHERE d.institution_id=h.institution_id

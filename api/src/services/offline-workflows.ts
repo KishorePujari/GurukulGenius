@@ -68,6 +68,7 @@ export async function upload(batch:Batch){
      (['PARENT','STUDENT'].includes(a.roleCode)&&batch.items.some(i=>i.op!=='notice')))
     return {status:403,ok:false,error:'Access denied'};
   const accepted:string[]=[],review:string[]=[];
+  const reasons:Record<string,string>={};
   for(const item of batch.items){
     try{
       if(item.op==='notice'){
@@ -81,11 +82,13 @@ export async function upload(batch:Batch){
       if(error instanceof SetupConflict || error instanceof AccessDenied || error instanceof z.ZodError ||
         (error as {code?:string}).code==='23505'){
         review.push(item.requestId);
+        reasons[item.requestId]=error instanceof AccessDenied?'access':
+          error instanceof z.ZodError?'invalid':item.recorded<Date.now()-28800000?'expired':'changed';
         continue;
       }
       if(!(error instanceof Confirmed))throw error;
     }
     accepted.push(item.requestId);
   }
-  return {status:review.length?409:200,ok:!review.length,accepted,review};
+  return {status:review.length?409:200,ok:!review.length,accepted,review,reasons};
 }

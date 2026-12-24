@@ -680,6 +680,12 @@ final class PushDelegate: NSObject, UIApplicationDelegate, ObservableObject,
     func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse,
                  decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
         let response = navigationResponse.response
+        if navigationResponse.isForMainFrame, let http = response as? HTTPURLResponse,
+           (500...599).contains(http.statusCode), let url = http.url, Self.trustedPage(url) {
+            decisionHandler(.cancel)
+            loadPrepared(url)
+            return
+        }
         let valid = navigationResponse.isForMainFrame && (response.url?.absoluteString == "about:blank" ||
             (Self.trustedPage(response.url) && response.mimeType == "text/html"))
         decisionHandler(valid ? .allow : .cancel)
@@ -691,29 +697,37 @@ final class PushDelegate: NSObject, UIApplicationDelegate, ObservableObject,
               [NSURLErrorNotConnectedToInternet, NSURLErrorNetworkConnectionLost, NSURLErrorTimedOut,
                NSURLErrorCannotFindHost, NSURLErrorCannotConnectToHost].contains(e.code),
               (try? store.read("session")) != nil else { offline(); return }
+        loadPrepared(e.userInfo[NSURLErrorFailingURLErrorKey] as? URL)
+    }
+
+    private func loadPrepared(_ failed: URL?) {
+        guard !locked, (try? store.read("session")) != nil else { offline(); return }
         do {
-            let failed = e.userInfo[NSURLErrorFailingURLErrorKey] as? URL
             let routes = ["/attendance_take.html":"attendance_take","/homework_parent.html":"homework_parent",
                           "/attendance_parent.html":"attendance_parent",
                           "/manage_homework.html":"manage_homework","/notice_board.html":"notice_board","/timetable.html":"timetable"]
             guard failed == nil || Self.trustedPage(failed) else { offline(); return }
+            let prepared = ["marks_entry.html","academic_planning.html","manage_library.html","transport.html","hostel.html","school_store.html"]
+            let page = failed?.lastPathComponent ?? ""
+            let route = prepared.contains(page) ? page : ""
             let screen = routes[failed?.path ?? ""] ?? "offline-reader"
             let styles = try ["styles","timetable"].map { name -> String in
-                guard let path = Bundle.main.url(forResource: name, withExtension: "css") else { throw error }
+                guard let path = Bundle.main.url(forResource: name, withExtension: "css") else { throw CocoaError(.fileNoSuchFile) }
                 return "<style>" + (try String(contentsOf: path, encoding: .utf8)) + "</style>"
             }.joined()
             let names = ["config","shell","session-sync","offline-work","offline-register","offline-workflows","offline-data","attendance_common",screen]
             let scripts = try names.map { name -> String in
-                guard let path = Bundle.main.url(forResource: name, withExtension: "js") else { throw error }
+                guard let path = Bundle.main.url(forResource: name, withExtension: "js") else { throw CocoaError(.fileNoSuchFile) }
                 return try String(contentsOf: path, encoding: .utf8)
             }
             let nonce = UUID().uuidString.replacingOccurrences(of: "-", with: "")
             let html = """
             <!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-            <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-\(nonce)'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
-            \(styles)<body data-schedule="\(screen)" data-title="My Timetable"><script nonce="\(nonce)">window.GGBundledScreen=true;</script>
+            <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; script-src 'nonce-\(nonce)'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+            \(styles)<body data-schedule="\(screen)" data-title="My Timetable"><script nonce="\(nonce)">window.GGBundledScreen=true;window.GGPreparedRoute='\(route)';</script>
             """
-            let base = screen == "offline-reader" ? Self.webRoot : Self.webRoot.appendingPathComponent(screen + ".html")
+            let fallback = prepared.contains(page) ? Self.webRoot.appendingPathComponent(page) : Self.webRoot
+            let base = screen == "offline-reader" ? fallback : Self.webRoot.appendingPathComponent(screen + ".html")
             browser?.loadHTMLString(html + scripts.map { "<script nonce='\(nonce)'>" + $0 + "</script>" }.joined(), baseURL: base)
         } catch { offline() }
     }

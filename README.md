@@ -8,6 +8,12 @@ have several profiles; the active profile determines the institution, campus, ro
 
 ## Functional review
 
+Phase 101: apply migration 190 and rebuild both mobile clients. While online,
+prepare a selection for marks, lessons, bus boarding, hostel attendance,
+library or kit distribution. Disconnect and open the same menu entry.
+Only saved selections are available. Reconnect and check Sync Center for
+individual conflicts. See [offline limits and recovery](specs/architecture/offline_sync_strategy.md#phase-101-workflow-recovery).
+
 Phase 100 adds [role-based offline downloads](specs/architecture/offline_sync_strategy.md).
 Apply migration 189 and rebuild the native apps. Sign in online, select the
 school and child where applicable, then check Sync Center > Refresh offline data.
@@ -21,7 +27,7 @@ Route matches are discovery aids, not proof that the requirements pass.
 Migration 188 adds versioned notice receipts. Rebuild both mobile clients for
 offline Notice Board support. The active profile can search its latest 15 saved
 notices for up to eight hours. Reads and explicit acknowledgements queue for
-revalidation; reconnect to review attachments. Payments still require a server.
+revalidation; reconnect for attachments not saved locally. Payments still require a server.
 
 ## Staging and release management
 
