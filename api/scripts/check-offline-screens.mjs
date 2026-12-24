@@ -10,7 +10,9 @@ try {
     page.setDefaultTimeout(4000);
     const errors=[];
     page.on('pageerror',e=>{errors.push(e.message);console.error(screen,e.stack);});
-    await page.route('https://school.test/**',r=>r.fulfill({contentType:'text/html',
+    await page.route('https://school.test/**',r=>r.request().url().endsWith('/offline-data.js')
+      ?r.fulfill({contentType:'application/javascript',body:productionAsset('offline-data.js')})
+      :r.fulfill({contentType:'text/html',
       body:'<body data-schedule="timetable" data-title="My Timetable"></body>'}));
     await page.goto('https://school.test/'+screen+'.html');
     await page.context().setOffline(!online);
@@ -33,11 +35,16 @@ try {
           calls.push(path);
           if(path==='/v1/sync-telemetry/download'){
             downloads.push(JSON.parse(options.body));
+            if(window.failOnce){
+              window.failOnce=false;
+              return new Response('',{status:503});
+            }
+            if(downloads.at(-1).notices)return Response.json({ok:true,feeds:{notices:{order:[],changed:[]}}});
             return Response.json({ok:true,feeds:{homework:{order:[],changed:[]}}});
           }
           if(path==='/v1/auth/me/bootstrap')return new Promise(resolve=>{
             window.release=()=>resolve(online==='refresh'?Response.json({ok:true,profiles:[profile],activeProfile:profile,
-              snapshot:{...profile,effectivePermissions:['homework.view'],effectiveFeatureFlags:[]}}):
+              snapshot:{...profile,effectivePermissions:['homework.view','noticeboard.view'],effectiveFeatureFlags:[]}}):
               Response.json({ok:false,error:'Access denied'},{status:403}));
           });
           if(path==='/v1/enrollment/wards')return Response.json({ok:true,wards:[{studentId:'student',fullName:'Student'}]});
@@ -101,6 +108,24 @@ try {
         assert.equal(await page.evaluate(()=>calls.filter(p=>p==='/v1/homework').length),2);
         assert.deepEqual(await page.evaluate(()=>downloads.map(d=>Object.keys(d).sort())),
           [['campusId','homework','institutionId','profileId','role','ward']]);
+        await page.evaluate(()=>{
+          downloads.length=0;
+          delete window.GGData;
+          window.failOnce=true;
+          const edit=document.createElement('input');
+          edit.id='unsaved';
+          edit.value='Keep my work';
+          document.body.append(edit);
+          const recipient=hint.split(':')[1];
+          GGShell.receiveHints(['notices:'+recipient+':'+ 'a'.repeat(32),
+            'notices:'+ '0'.repeat(32)+':'+ 'b'.repeat(32)]);
+        });
+        await page.waitForFunction(()=>downloads.length===1);
+        assert.equal(await page.evaluate(()=>localStorage.gg_hint_notices),undefined);
+        await page.waitForFunction(()=>writes['feed:notices']?.signal==='a'.repeat(32),null,{timeout:9000});
+        assert.equal(await page.locator('#unsaved').inputValue(),'Keep my work');
+        assert.deepEqual(await page.evaluate(()=>downloads.map(d=>[d.institutionId,Object.keys(d).sort()])),
+          Array(2).fill(['school',['campusId','institutionId','notices','profileId','role']]));
       }else{
         await page.getByText('Access denied',{exact:true}).waitFor();
         assert.deepEqual(await page.evaluate(()=>calls),['/v1/auth/me/bootstrap']);

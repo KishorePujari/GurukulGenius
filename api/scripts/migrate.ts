@@ -14,6 +14,18 @@ async function run() {
   const client = await db.connect();
 
   try {
+    const stage=process.env.DEPLOY_ENV || env.NODE_ENV;
+    if(!['development','test','staging','production'].includes(stage) ||
+       (stage==='production' && !process.env.DEPLOY_ENV))throw Error('Explicit deployment environment required');
+    await client.query("SELECT pg_advisory_lock(987001)");
+    const {rows:[identity]}=await client.query("SELECT current_database() AS name,to_regclass('public.deployment_identity') AS bound");
+    if(['production','staging'].includes(stage) && process.env.GG_DATABASE_NAME!==identity.name)
+      throw Error('Expected GG_DATABASE_NAME to match the deployment database');
+    if(identity.bound){
+      const match=await client.query('SELECT FROM deployment_identity WHERE environment=$1 AND database_name=current_database()',[stage]);
+      if(!match.rowCount)throw Error('Database environment mismatch');
+    }
+    await client.query("SELECT set_config('gg.deploy_env',$1,false)",[stage]);
     await client.query(
       `create table if not exists schema_migrations (
         id text primary key,
@@ -46,7 +58,7 @@ async function run() {
       }
     }
   } finally {
-    client.release();
+    client.release(true);
   }
 }
 

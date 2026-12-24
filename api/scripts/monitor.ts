@@ -2,10 +2,11 @@ import * as store from '../src/repositories/monitoring.js';
 import {deviceWarnings} from '../src/services/device-intelligence.js';
 import {watchRollout} from '../src/services/rollout.js';
 import {mode} from '../src/services/routing.js';
-import {db} from '../src/db.js';
+import {db,verifyDeploymentDatabase} from '../src/db.js';
 import {dispatch,expected,issues,summary} from '../src/services/monitoring.js';
 import {setTimeout as wait} from 'node:timers/promises';
 
+await verifyDeploymentDatabase();
 const required=expected(process.env.MONITOR_WORKERS??'notifications,fees');
 const endpoint=process.env.MONITOR_ALERT_URL;
 if(endpoint && new URL(endpoint).protocol!=='https:') throw Error('Monitoring webhook requires HTTPS');

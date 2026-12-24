@@ -8,6 +8,18 @@ if [ "$CONFIGURATION" != Debug ]; then
 fi
 
 file="GoogleService-Info.plist"
+source_plist="$SRCROOT/$file"
+if [ "${GG_STAGING:-NO}" = YES ]; then
+  source_plist="$SRCROOT/staging/$file"
+  [ "$CONFIGURATION" = Release ] && [ "$PRODUCT_BUNDLE_IDENTIFIER" = com.evervictus.gurukulgenius.staging ] &&
+    [ -f "$source_plist" ] && [ -n "${GG_STAGING_PROJECT:-}" ] && [ -n "${GG_PRODUCTION_PROJECT:-}" ] &&
+    [ "$GG_STAGING_PROJECT" != "$GG_PRODUCTION_PROJECT" ] &&
+    [ -n "${GG_PRODUCTION_ORIGIN:-}" ] && [ "$GG_WEB_ORIGIN" != "$GG_PRODUCTION_ORIGIN" ] &&
+    [ "$(/usr/bin/plutil -extract PROJECT_ID raw -o - "$source_plist")" = "$GG_STAGING_PROJECT" ] ||
+    { echo "error: Dedicated staging Firebase, gateway and bundle settings required."; exit 1; }
+elif [ "$PRODUCT_BUNDLE_IDENTIFIER" = com.evervictus.gurukulgenius.staging ]; then
+  echo "error: Apply Staging.xcconfig for staging builds."; exit 1
+fi
 scripts="$SRCROOT/../web"
 if [ "$CONFIGURATION" != Debug ]; then
   scripts=$(mktemp -d)
@@ -18,13 +30,13 @@ for asset in config.js session-sync.js offline-work.js offline-register.js offli
   /usr/bin/install -m 644 "$scripts/$asset" "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/$asset"
 done
 output="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/$file"
-if [ -f "$SRCROOT/$file" ]; then
-  bundle=$(/usr/libexec/PlistBuddy -c "Print :BUNDLE_ID" "$SRCROOT/$file")
+if [ -f "$source_plist" ]; then
+  bundle=$(/usr/libexec/PlistBuddy -c "Print :BUNDLE_ID" "$source_plist")
   if [ "$bundle" != "$PRODUCT_BUNDLE_IDENTIFIER" ]; then
     echo "error: Firebase iOS bundle identifier does not match the app target."
     exit 1
   fi
-  /usr/bin/install -m 644 "$SRCROOT/$file" "$output"
+  /usr/bin/install -m 644 "$source_plist" "$output"
 elif [ -f "$output" ]; then
   echo "error: Firebase configuration removed. Clean Build Folder before rebuilding."
   exit 1

@@ -12,7 +12,7 @@ final class OfflineDatabase {
     let scratch=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     private let testKey=SymmetricKey(size:.bits256)
     #endif
-    private let service = "com.evervictus.gurukulgenius.records.v1"
+    private let service = (Bundle.main.bundleIdentifier ?? "com.evervictus.gurukulgenius") + ".records.v1"
     private var directory: URL {
         #if os(macOS) && DATABASE_TEST
         scratch

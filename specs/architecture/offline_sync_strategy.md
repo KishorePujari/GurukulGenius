@@ -871,9 +871,10 @@ The queued FCM alert may include gg_refresh = scope:recipient:event.
 Scope is homework, timetable, roster or notices. Recipient and event are
 the first 16 SHA-256 bytes in hex of institutionId:profileId and delivery ID
 respectively. These are routing hints, never authentication or query inputs.
-Keep only the latest hint per scope in app preferences. A newer delivery can
-supersede a missed hint, including for a different profile. Periodic checks
-remain necessary. Do not rely on receipt of an alert for access revocation.
+Keep the latest hint per recipient and scope in app preferences, up to 40
+recent pairs. Older per-scope entries are read during upgrade. Periodic
+checks remain necessary for eviction or missed delivery. Do not rely on
+receipt of an alert for access revocation.
 
 The unlocked trusted page compares the active recipient, coalesces for 400 ms
 and checks permissions, network and data saver before requesting revisions.
@@ -908,3 +909,9 @@ expired work after 24 hours. With Firebase disabled no pushes are attempted.
 changes-v1 is a silent invalidation, not recover-v1 and not a user alert.
 An offline working copy with a different signal must be prepared again;
 pending mutations retain their independent encrypted queue and conflict rules.
+
+On authenticated mobile pages, load missing native feed or roster readers
+only for eligible signals. Do not start extra periodic timers on those pages.
+Retry failed reads after 5, 20 and 80 seconds, without replaying visible
+form updates. Recheck the profile, ward and read epoch before acknowledging
+a refresh. Locked clients only retain markers; private reads wait for unlock.

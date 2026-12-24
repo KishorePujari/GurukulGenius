@@ -1,17 +1,17 @@
 import dotenv from 'dotenv';
 
-dotenv.config();
+if(!process.env.DEPLOY_ENV)dotenv.config();
 if ((process.env.NODE_ENV || 'development') === 'development' && !process.env.DEPLOY_ENV) {
   const local = dotenv.config({path: '.env.firebase', processEnv: {}}).parsed;
   for (const key of ['GOOGLE_APPLICATION_CREDENTIALS', 'FIREBASE_PUSH']) {
     if (local?.[key] && process.env[key] === undefined) process.env[key] = local[key];
   }
 }
-if (!process.env.STUDENT_PII_SECRET && (process.env.NODE_ENV || 'development') === 'development') {
+if (!process.env.DEPLOY_ENV && !process.env.STUDENT_PII_SECRET && (process.env.NODE_ENV || 'development') === 'development') {
   const local = dotenv.config({path: '.env.students', processEnv: {}}).parsed;
   if (local?.STUDENT_PII_SECRET) process.env.STUDENT_PII_SECRET = local.STUDENT_PII_SECRET;
 }
-if (!process.env.HEALTH_RECORD_SECRET && (process.env.NODE_ENV || 'development') === 'development') {
+if (!process.env.DEPLOY_ENV && !process.env.HEALTH_RECORD_SECRET && (process.env.NODE_ENV || 'development') === 'development') {
   const local = dotenv.config({path: '.env.health', processEnv: {}}).parsed;
   if (local?.HEALTH_RECORD_SECRET) process.env.HEALTH_RECORD_SECRET = local.HEALTH_RECORD_SECRET;
 }

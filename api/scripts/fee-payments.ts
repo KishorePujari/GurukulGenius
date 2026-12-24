@@ -1,5 +1,5 @@
 import {setTimeout as wait} from 'node:timers/promises';
-import {db} from '../src/db.js';
+import {db,verifyDeploymentDatabase} from '../src/db.js';
 import {runGivingPayments} from '../src/services/giving-payments.js';
 import {admissionPayments} from '../src/services/admission-portal.js';
 import {runGivingRefunds} from '../src/services/giving-refunds.js';
@@ -11,6 +11,7 @@ import {recurring} from '../src/services/accounting.js';
 import {runFacilities} from '../src/services/facilities.js';
 
 import {tracked} from '../src/services/monitoring.js';
+await verifyDeploymentDatabase();
 const stop=new AbortController();
 for (const signal of ['SIGINT','SIGTERM']) process.once(signal,()=>stop.abort());
 try {

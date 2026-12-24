@@ -14,6 +14,7 @@ export type Payment = {reference:string;provider:string|null;amount:number};
 export function paymentMode(e:NodeJS.ProcessEnv=process.env) {
   if (!e.RAZORPAY_KEY_SECRET) return 'disabled';
   if (e.RAZORPAY_KEY_ID?.startsWith('rzp_test_')) return 'test';
+  if (e.DEPLOY_ENV==='staging') return 'disabled';
   return e.RAZORPAY_KEY_ID?.startsWith('rzp_live_') && e.BILLING_ALLOW_LIVE==='true'?'live':'disabled';
 }
 

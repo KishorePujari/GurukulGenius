@@ -1,4 +1,5 @@
 import express from 'express';
+import {verifyDeploymentDatabase} from './db.js';
 import {measure,startMetrics} from './services/monitoring.js';
 import {rowSync} from './middleware/row-sync.js';
 import {compatibilityGate} from './middleware/compatibility.js';
@@ -183,6 +184,7 @@ app.use('/v1', (_req, res) => {
 
 export {app};
 if(env.NODE_ENV!=='test'){
+  await verifyDeploymentDatabase();
   const server=app.listen(env.PORT,process.env.GG_TEST_BIND==='127.0.0.1'?'127.0.0.1':'0.0.0.0', () => {
     startMetrics();
     console.log(`API running on http://localhost:${env.PORT}`);

@@ -1,5 +1,5 @@
 buildscript {
-  if (file("google-services.json").isFile) {
+  if (file("google-services.json").isFile || file("src/staging/google-services.json").isFile) {
     repositories { google(); mavenCentral() }
     dependencies { classpath("com.google.gms:google-services:4.4.2") }
   }
@@ -11,7 +11,7 @@ plugins {
   id("org.jetbrains.kotlin.kapt")
 }
 
-if (file("google-services.json").isFile) {
+if (file("google-services.json").isFile || file("src/staging/google-services.json").isFile) {
   apply(plugin = "com.google.gms.google-services")
 }
 
@@ -52,6 +52,13 @@ android {
     debug {
       buildConfigField("boolean", "DEBUG_WEBVIEW", "true")
     }
+    create("staging") {
+      initWith(getByName("release"))
+      applicationIdSuffix = ".staging"
+      versionNameSuffix = "-staging"
+      manifestPlaceholders["launcherName"] = "Gurukul Genius Staging"
+      matchingFallbacks += "release"
+    }
   }
 
   compileOptions {
@@ -71,6 +78,10 @@ android {
   sourceSets.getByName("main").assets.setSrcDirs(emptyList<String>())
   sourceSets.getByName("debug").assets.setSrcDirs(listOf(layout.buildDirectory.dir("generated/debugAssets")))
   sourceSets.getByName("release").assets.setSrcDirs(listOf(layout.buildDirectory.dir("generated/releaseAssets")))
+  sourceSets.getByName("staging").apply {
+    assets.setSrcDirs(listOf(layout.buildDirectory.dir("generated/releaseAssets")))
+    res.srcDir("src/release/res")
+  }
 }
 
 val syncWebAssets by tasks.registering(Sync::class) {
@@ -108,6 +119,25 @@ tasks.matching { it.name == "preDebugBuild" }.configureEach {
 }
 tasks.matching { it.name == "preReleaseBuild" }.configureEach {
   dependsOn(packageReleaseWeb)
+}
+val stagingProject = providers.gradleProperty("GG_STAGING_PROJECT")
+val productionProject = providers.gradleProperty("GG_PRODUCTION_PROJECT")
+val productionOrigin = providers.gradleProperty("GG_PRODUCTION_ORIGIN")
+val stagingConfig = file("src/staging/google-services.json")
+val validateStaging by tasks.registering {
+  doLast {
+    check(stagingConfig.isFile) { "Missing dedicated staging google-services.json" }
+    val config = groovy.json.JsonSlurper().parse(stagingConfig) as Map<*, *>
+    val project = (config["project_info"] as Map<*, *>)["project_id"]
+    check(stagingProject.get().isNotBlank() && project == stagingProject.get() &&
+      productionProject.get().isNotBlank() && project != productionProject.get() &&
+      apiRootFromProp.get() != productionOrigin.get() && productionOrigin.get().startsWith("https://")) {
+      "Separate staging Firebase project and gateway required"
+    }
+  }
+}
+tasks.matching { it.name == "preStagingBuild" }.configureEach {
+  dependsOn(packageReleaseWeb, validateStaging)
 }
 
 dependencies {

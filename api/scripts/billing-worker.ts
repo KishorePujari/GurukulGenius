@@ -1,9 +1,10 @@
 import {tracked} from '../src/services/monitoring.js';
 import { runBilling } from '../src/services/billing.js';
-import { db } from '../src/db.js';
+import { db,verifyDeploymentDatabase } from '../src/db.js';
 
 import { setTimeout as wait } from 'node:timers/promises';
 
+await verifyDeploymentDatabase();
 const stop=new AbortController();
 const recurring=process.argv.includes('--watch');
 process.once('SIGTERM',()=>stop.abort());

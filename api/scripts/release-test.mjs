@@ -1,9 +1,9 @@
-import {execFileSync} from 'node:child_process';
+import {execFileSync,spawnSync} from 'node:child_process';
+import assert from 'node:assert/strict';
 import {mkdtemp,rm} from 'node:fs/promises';
 import {join} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {Client} from 'pg';
-import {readFile} from 'node:fs/promises';
 
 process.umask(0o077);
 const base=await mkdtemp('/tmp/gg-ci-');
@@ -26,17 +26,18 @@ try{
   run(join(bin,'initdb'),'-D',data,'-U','fixture','--auth-local=trust','--auth-host=reject','--encoding=UTF8','--locale=C');
   run(join(bin,'pg_ctl'),'-D',data,'-l',join(base,'db.log'),'-o',"-c listen_addresses='' -k "+base,'-w','start');
   started=true;
-  run(process.execPath,'--import','tsx','scripts/migrate.ts','010_campus_profile_fields.sql');
   const client=new Client({connectionString:env.DATABASE_URL});
   await client.connect();
-  try {
-    for(const name of ['001_default_roles','002_default_permissions','003_feature_catalog','004_access_control_expansion'])
-      await client.query(await readFile('sql/seeds/'+name+'.sql','utf8'));
-  } finally {await client.end();}
-  script('migrate.ts');
-  script('migrate.ts');
-  script('check-capability-onboarding.mjs');
+  try {await client.query('CREATE DATABASE gg_staging');} finally {await client.end();}
+  env.DATABASE_URL=env.DATABASE_URL.replace('/postgres?','/gg_staging?');
   env.DEPLOY_ENV='staging';
+  env.GG_DATABASE_NAME='gg_staging';
+  script('staging-init.mjs');
+  script('staging-init.mjs');
+  const mismatch=spawnSync(process.execPath,['--import','tsx','scripts/migrate.ts'],
+    {env:{...env,DEPLOY_ENV:'production'},encoding:'utf8'});
+  assert.match(mismatch.stderr,/Database environment mismatch/);
+  script('check-capability-onboarding.mjs');
   script('check-tenants.ts');
   delete env.DEPLOY_ENV;
   script('check-edge.mjs');

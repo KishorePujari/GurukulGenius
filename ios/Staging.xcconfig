@@ -1,0 +1,4 @@
+// Apply over Release using -xcconfig Staging.xcconfig.
+PRODUCT_BUNDLE_IDENTIFIER = com.evervictus.gurukulgenius.staging
+GG_APP_NAME = Gurukul Genius Staging
+GG_STAGING = YES

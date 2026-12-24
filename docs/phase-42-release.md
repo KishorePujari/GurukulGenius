@@ -1,5 +1,7 @@
 # Phase 42: API and web release gates
 
+Deployment instructions below are historical. Use [Phase 98](phase-98-staging.md) for promotion and rollback.
+
 ## Local validation
 
 Use current Node 24 LTS (at least 24.12 for the locked Firebase dependency), Chrome, tar and PostgreSQL 16 including pgcrypto. Run as a non-root user in api/, preferably in a clean checkout. npm ci replaces node_modules; do not run it over local dependency edits. Set PG_BIN to the PostgreSQL binaries directory if not on PATH. Mac default: /Library/PostgreSQL/16/bin.

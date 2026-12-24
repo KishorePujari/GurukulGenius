@@ -15,7 +15,7 @@ final class NoRedirect: NSObject, URLSessionTaskDelegate {
 final class OfflineJobs: NSObject, WKScriptMessageHandlerWithReply {
     weak var shell: PushDelegate?
     static let shared = OfflineJobs()
-    private let identifier = "com.evervictus.gurukulgenius.offline"
+    private let identifier = (Bundle.main.bundleIdentifier ?? "com.evervictus.gurukulgenius") + ".offline"
     private let kinds = ["attendance", "homework", "message", "workflows"]
     private var gateway: URL?
     private var registered = false

@@ -31,12 +31,13 @@ export function open(school:string,name:string,data:Buffer){
   decipher.setAuthTag(data.subarray(-16));
   const cfg=input.parse(JSON.parse(Buffer.concat([decipher.update(data.subarray(12,-16)),decipher.final()]).toString()));
   const mode=cfg.key.startsWith('rzp_live_')?'live':'test';
-  if(cfg.name!==name||mode==='live'&&!cfg.allowLive) throw new SetupConflict('Account unavailable.');
+  if(cfg.name!==name||mode==='live'&&(!cfg.allowLive||process.env.DEPLOY_ENV==='staging')) throw new SetupConflict('Account unavailable.');
   return {...cfg,mode,fingerprint:fingerprint(cfg.key)};
 }
 export async function verifyAccount(school:string,body:unknown){
   const cfg=input.parse(body);
   const mode=cfg.key.startsWith('rzp_live_')?'live':'test';
+  if(mode==='live'&&process.env.DEPLOY_ENV==='staging') throw new SetupConflict('Staging requires test credentials.');
   if(mode==='live'&&!cfg.allowLive) throw new SetupConflict('Confirm that this is a live account.');
   if(cfg.secret===cfg.webhook) throw new SetupConflict('Use a separate webhook secret.');
   const encrypted=seal(school,cfg.name,cfg);

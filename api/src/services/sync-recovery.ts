@@ -1,4 +1,5 @@
 import {env} from '../config.js';
+import {firebaseMessaging} from './firebase-client.js';
 import {mode,workerCode} from './routing.js';
 import * as repo from '../repositories/sync-recovery.js';
 import type {MulticastMessage} from 'firebase-admin/messaging';
@@ -25,9 +26,7 @@ export async function processRecovery(){
   const tokens=[...new Set(batch.map(row=>row.token))];
   let success=new Set<string>();
   try{
-    const {getApps,initializeApp}=await import('firebase-admin/app');
-    const {getMessaging}=await import('firebase-admin/messaging');
-    const result=await getMessaging(getApps()[0]??initializeApp()).sendEachForMulticast(recoveryMessage(tokens));
+    const result=await (await firebaseMessaging()).sendEachForMulticast(recoveryMessage(tokens));
     success=new Set(tokens.filter((_,i)=>result.responses[i].success));
     if(result.failureCount)console.warn('sync_signal_failed',{count:result.failureCount});
   }finally{

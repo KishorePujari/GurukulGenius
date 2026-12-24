@@ -1,4 +1,5 @@
 import {createHash} from 'node:crypto';
+import {firebaseMessaging} from './firebase-client.js';
 import type {ProviderSendInput,ProviderSendResult} from './notification-providers-service.js';
 import type {MulticastMessage} from 'firebase-admin/messaging';
 import {mobileTokens,retireTokens} from '../repositories/push-devices.js';
@@ -50,9 +51,7 @@ export async function sendFirebase(input:ProviderSendInput):Promise<ProviderSend
     const profile=input.recipient.profileId;
     const tokens=[...new Set(input.recipient.deviceTokens??await mobileTokens(input.institutionId,profile))];
     if (!tokens.length) return fail('NO_MOBILE_DEVICES');
-    const {getApps,initializeApp}=await import('firebase-admin/app');
-    const {getMessaging}=await import('firebase-admin/messaging');
-    const messaging=getMessaging(getApps()[0]??initializeApp());
+    const messaging=await firebaseMessaging();
     let accepted:string|undefined;
     for (let start=0;start<tokens.length;start+=500) {
       const batch=tokens.slice(start,start+500);

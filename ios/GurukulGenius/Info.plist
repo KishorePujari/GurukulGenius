@@ -14,7 +14,7 @@
     <key>NSFaceIDUsageDescription</key><string>Unlock your saved $(GG_APP_NAME) session.</string>
     <key>NSLocationWhenInUseUsageDescription</key><string>Share bus location during an assigned trip with school transport staff and eligible families when you choose Start sharing.</string>
     <key>BGTaskSchedulerPermittedIdentifiers</key>
-    <array><string>com.evervictus.gurukulgenius.offline</string></array>
+    <array><string>$(PRODUCT_BUNDLE_IDENTIFIER).offline</string></array>
     <key>UIBackgroundModes</key>
     <array><string>processing</string><string>remote-notification</string><string>location</string></array>
     <key>UILaunchScreen</key><dict/>

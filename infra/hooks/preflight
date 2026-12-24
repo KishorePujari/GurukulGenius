@@ -38,6 +38,12 @@ for version in "$candidate" "$current"; do
       const db=new Client({connectionString:process.env.DATABASE_URL,connectionTimeoutMillis:5000,statement_timeout:5000});
       await db.connect();
       try{
+        const marker=await db.query("SELECT to_regclass($1) AS bound",["public.deployment_identity"]);
+        if(marker.rows[0].bound){
+          const match=await db.query("SELECT FROM deployment_identity WHERE environment=$1 AND database_name=$2 AND database_name=current_database()",
+            [process.env.DEPLOY_ENV,process.env.GG_DATABASE_NAME]);
+          if(match.rowCount!==1)throw Error("Database deployment identity mismatch");
+        }
         const rows=(await db.query("SELECT id FROM schema_migrations")).rows;
         const applied=new Set(rows.map(r=>r.id));
         if(readdirSync("sql/migrations").some(f=>f.endsWith(".sql")&&!applied.has(f)))throw Error("Missing schema migration");

@@ -19,8 +19,11 @@ class GGFirebaseMessagingService : FirebaseMessagingService() {
     data["gg_refresh"]?.takeIf {
       it.matches(Regex("(homework|timetable|roster|notices|marks_entry|planning|transport|hostel|library|school_store):[a-f0-9]{32}:[a-f0-9]{32}"))
     }?.let { hint ->
-      getSharedPreferences("sync_hints", MODE_PRIVATE).edit()
-        .putString(hint.substringBefore(':'), hint).apply()
+      val prefs = getSharedPreferences("sync_hints", MODE_PRIVATE)
+      val key = hint.substringBeforeLast(':')
+      val recent = prefs.getString("recent", null)?.split(',') ?: prefs.all.values.filterIsInstance<String>()
+      val updated = (recent.filterNot { it.substringBeforeLast(':') == key } + hint).takeLast(40)
+      prefs.edit().clear().putString("recent", updated.joinToString(",")).apply()
     }
     if ("gg_sync" in data) return
     OfflineJob.signal(applicationContext)

@@ -20,6 +20,21 @@ export function policyIssues(site,config){
   if(keys.some(s=>s.trim().length<32||s.trim()!==s)||new Set(keys).size!==keys.length)
     problems.push('Provide six distinct private secrets of at least 32 characters');
   const db=URL.canParse(get('DATABASE_URL'))?new URL(get('DATABASE_URL')):null;
+  if(!get('GG_DATABASE_NAME') || db?.pathname!=='/'+get('GG_DATABASE_NAME') ||
+    (site.environment==='staging')!==get('GG_DATABASE_NAME').endsWith('_staging') ||
+    ['database','dbname'].some(k=>db.searchParams.has(k)))
+    problems.push('Bind the correct database name; reserve _staging for staging');
+  if(site.environment==='staging' && (get('NOTIF_PROVIDER_MODE')!=='mock' ||
+    get('BILLING_ALLOW_LIVE')==='true'||['RAZORPAY_KEY_ID','FEE_RAZORPAY_SCHOOLS','FEE_RAZORPAY_ACCOUNTS']
+      .some(key=>get(key).includes('rzp_live_'))))
+    problems.push('Staging requires mock messaging and sandbox payment credentials');
+  if(get('FIREBASE_PUSH')==='true'){
+    const project=get('GOOGLE_CLOUD_PROJECT');
+    if(!/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(project) ||
+      (site.environment==='staging')!==project.endsWith('-staging') ||
+      ['GCLOUD_PROJECT','FIREBASE_CONFIG'].some(k=>get(k)))
+      problems.push('Pin GOOGLE_CLOUD_PROJECT and reserve -staging for staging Firebase');
+  }
   if(!db?.hostname||placeholder(db.hostname)||db.pathname.length<2||
     db.searchParams.getAll('sslmode').join(',')!=='verify-full'||
     ['ssl','host','connectionString'].some(k=>db.searchParams.has(k)))

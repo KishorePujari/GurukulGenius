@@ -16,7 +16,7 @@ export function merchants(raw=process.env.FEE_RAZORPAY_SCHOOLS) {
   try {
     for (const [id,value] of Object.entries(z.record(z.string().uuid(),credentials).parse(JSON.parse(raw)))) {
       const mode=value.key.startsWith('rzp_test_')?'test':'live';
-      if (mode==='test'||value.allowLive) result.set(id,{...value,mode});
+      if (mode==='test'||(value.allowLive&&process.env.DEPLOY_ENV!=='staging')) result.set(id,{...value,mode});
     }
   } catch { console.error('invalid_fee_merchant_configuration'); }
   return result;
@@ -25,7 +25,7 @@ export function accounts(){
   const result=new Map<string,Map<string,z.infer<typeof credentials>&{mode:string;fingerprint:string}>>();
   function add(school:string,name:string,value:z.infer<typeof credentials>){
     const mode=value.key.startsWith('rzp_test_')?'test':'live';
-    if(mode==='live'&&!value.allowLive) return;
+    if(mode==='live'&&(!value.allowLive||process.env.DEPLOY_ENV==='staging')) return;
     if(!result.has(school)) result.set(school,new Map());
     const fingerprint=createHash('sha256').update(value.key).digest('hex');
     result.get(school)!.set(name,{...value,mode,fingerprint});

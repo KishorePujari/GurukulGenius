@@ -1,4 +1,5 @@
 import {env} from '../config.js';
+import {firebaseMessaging} from './firebase-client.js';
 import {mode,workerCode} from './routing.js';
 import * as queue from '../repositories/mobile-changes.js';
 import {refreshHint} from './firebase-push.js';
@@ -45,9 +46,7 @@ export async function processChanges(){
   if(!rows.length)return expanded;
   let success=rows.map(()=>false);
   try{
-    const {getApps,initializeApp}=await import('firebase-admin/app');
-    const {getMessaging}=await import('firebase-admin/messaging');
-    const result=await getMessaging(getApps()[0]??initializeApp()).sendEach(rows.map(changeMessage));
+    const result=await (await firebaseMessaging()).sendEach(rows.map(changeMessage));
     success=result.responses.map(r=>r.success);
     if(result.failureCount)console.warn('mobile_change_failed',{count:result.failureCount});
   }finally{

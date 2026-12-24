@@ -8,7 +8,7 @@ on:
       operation:
         description: Release action
         type: choice
-        options: [validate, deploy, rollback, container-stage, container-promote, container-rollback]
+        options: [validate, rollback, container-stage, container-promote, container-rollback]
         default: validate
         required: true
       placement:
@@ -56,6 +56,8 @@ jobs:
         run: npm run backup:test
       - name: Phone and desktop browser regressions
         run: npm run test:ui
+      - name: Mobile sync, retry and profile isolation
+        run: node scripts/check-offline-screens.mjs
       - name: Compile and package tested commit
         run: npm run release:pack
       - name: Verify packaged application in isolation
@@ -101,14 +103,13 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  production:
+  legacy-rollback:
     needs: api-quality-gates
     if: >-
       always() && !cancelled() && github.event_name == 'workflow_dispatch' &&
       github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
       github.ref_protected && vars.GG_DEPLOY_ENABLED == 'true' &&
-      ((inputs.operation == 'deploy' && needs.api-quality-gates.result == 'success') ||
-      inputs.operation == 'rollback')
+      inputs.operation == 'rollback' && vars.GG_CONTAINERS_ENABLED != 'true'
     environment: production
     concurrency:
       group: gurukul-production
@@ -120,11 +121,6 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: api/scripts
-      - uses: actions/download-artifact@v4
-        if: inputs.operation == 'deploy'
-        with:
-          name: release-${{ github.sha }}
-          path: candidate
       - name: Switch release, verify readiness and recover on failure
         env:
           OPERATION: ${{ inputs.operation }}
@@ -158,7 +154,10 @@ jobs:
           GG_DIGEST: ${{ needs.api-quality-gates.outputs.image_digest }}
           GG_PLACEMENT: ${{ inputs.placement }}
           BUILD_ID: ${{ needs.api-quality-gates.outputs.build_id }}
-        run: node infra/rollout.mjs deploy staging candidate "$BUILD_ID"
+        run: |
+          node infra/rollout.mjs deploy staging candidate "$BUILD_ID"
+          node infra/rollout.mjs review staging "$BUILD_ID"
+          echo "Staging verified: $BUILD_ID ($GG_PLACEMENT), SHA-256 $GG_DIGEST" >> "$GITHUB_STEP_SUMMARY"
 
   container-production:
     needs: [api-quality-gates, container-staging]
@@ -168,6 +167,12 @@ jobs:
     concurrency: gurukul-production
     timeout-minutes: 25
     steps:
+      - name: Require explicit approval of the exact staged build and placement
+        env:
+          APPROVED: ${{ secrets.GG_APPROVED_CANDIDATE }}
+          BUILD_ID: ${{ needs.api-quality-gates.outputs.build_id }}
+          PLACEMENT: ${{ inputs.placement }}
+        run: test "$APPROVED" = "$BUILD_ID:$PLACEMENT"
       - uses: actions/checkout@v4
         with:
           persist-credentials: false

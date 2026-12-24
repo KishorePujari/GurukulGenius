@@ -4,6 +4,7 @@
 /.env.firebase
 /.env.students
 /.env
+/.env.staging.local
 /.env.backup
 /backups/
 /release/

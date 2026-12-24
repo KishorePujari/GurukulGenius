@@ -18,7 +18,16 @@ const config=site=>['DEPLOY_ENV='+site.environment,'DATABASE_URL=postgresql://db
 const gateway={...example('production'),host:'portal.school.edu',publicHost:'portal.school.edu'};
 const settings=()=>config(gateway).replace('postgresql://db/fixture','postgresql://db/fixture?sslmode=verify-full')+
   '\nHEALTH_RECORD_SECRET='+randomUUID()+'\nGOVERNANCE_DOCUMENT_SECRET='+randomUUID()+
-  '\nMONITOR_ALERT_URL=https://alerts.school.edu/hook\nFIREBASE_PUSH=true';
+  '\nMONITOR_ALERT_URL=https://alerts.school.edu/hook\nFIREBASE_PUSH=true\nGG_DATABASE_NAME=fixture\nGOOGLE_CLOUD_PROJECT=school-prod';
+test('staging forbids production databases, Firebase projects and live providers',()=>{
+  const site={...gateway,environment:'staging'};
+  const values=validate(site,'staging',settings().replace('DEPLOY_ENV=production','DEPLOY_ENV=staging')
+    .replaceAll('fixture','gg_staging').replace('school-prod','school-staging')+'\nNOTIF_PROVIDER_MODE=mock');
+  assert.deepEqual(policyIssues(site,values),[]);
+  for(const [key,value] of Object.entries({GG_DATABASE_NAME:'gg',GOOGLE_CLOUD_PROJECT:'school-prod',
+    NOTIF_PROVIDER_MODE:'live',RAZORPAY_KEY_ID:'rzp_live_blocked',BILLING_ALLOW_LIVE:'true'}))
+    assert.ok(policyIssues(site,new Map(values).set(key,value)).length,key);
+});
 const proof=()=>({time:new Date().toISOString(),event:'healthy',region:gateway.region,environment:'production',
   replicated:true,verified:Date.now(),drilled:Date.now()});
 

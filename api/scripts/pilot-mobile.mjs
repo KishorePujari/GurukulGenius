@@ -9,8 +9,11 @@ import {verifyAndroidAssets} from './check-android-assets.mjs';
 
 process.env.PATH=androidPath(process.env);
 
-const [origin,apk,app]=process.argv.slice(2);
-const id='com.evervictus.gurukulgenius';
+const [origin,apk,app,variant='release']=process.argv.slice(2);
+assert.ok(['staging','release'].includes(variant));
+const namespace='com.evervictus.gurukulgenius';
+const staging=variant==='staging';
+const id=namespace+(staging?'.staging':'');
 const run=(tool,...args)=>execFileSync(tool,args,{encoding:'utf8',timeout:60000,
   maxBuffer:32*1024*1024,stdio:['ignore','pipe','pipe']}).trim();
 const digest=file=>createHash('sha256').update(readFileSync(file)).digest('hex');
@@ -43,7 +46,7 @@ check('Android package, non-debug build and messaging service',()=>{
   return run('apkanalyzer','manifest','version-code',android);
 });
 check('Android compiled gateway and Firebase resources',()=>{
-  const code=run('apkanalyzer','dex','code','--class',id+'.MainActivity',android);
+  const code=run('apkanalyzer','dex','code','--class',namespace+'.MainActivity',android);
   assert.ok(code.includes('"'+origin+'"') && code.includes('"'+origin+'/index.html"'));
   assert.match(run('aapt2','dump','resources',android),/string\/google_app_id/);
 });
@@ -61,6 +64,11 @@ check('iOS package, gateway and Firebase bundle',()=>{
   assert.equal(value('Info.plist','CFBundleIdentifier'),id);
   assert.equal(value('Info.plist','GGWebOrigin'),origin);
   assert.equal(value('GoogleService-Info.plist','BUNDLE_ID'),id);
+  const project=value('GoogleService-Info.plist','PROJECT_ID');
+  assert.equal(project.endsWith('-staging'),staging);
+  if(process.env.GG_EXPECTED_PROJECT)assert.equal(project,process.env.GG_EXPECTED_PROJECT);
+  assert.ok(run('aapt2','dump','resources',android).includes('"'+project+'"'));
+  assert.equal(value('Info.plist','BGTaskSchedulerPermittedIdentifiers.0'),id+'.offline');
   assert.ok(value('GoogleService-Info.plist','GOOGLE_APP_ID'));
   if(process.env.PILOT_BUILD) assert.equal(value('Info.plist','CFBundleVersion'),process.env.PILOT_BUILD);
   return value('Info.plist','CFBundleVersion');

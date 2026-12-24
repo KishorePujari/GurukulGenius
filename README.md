@@ -6,6 +6,13 @@ have several profiles; the active profile determines the institution, campus, ro
 
 [Local setup](#local-setup) | [Database](#database) | [Architecture](#architecture) | [Mobile](#mobile) | [Testing](#testing) | [Operations](#operations) | [Troubleshooting](#troubleshooting)
 
+## Staging and release management
+
+See the [Phase 98 runbook](docs/phase-98-staging.md) for the dedicated database,
+side-by-side mobile apps, Firebase configuration, release gates and rollback.
+For an existing local staging database, run `npm --prefix api run staging:local:migrate`.
+Never point staging at a production database or use real school records as fixtures.
+
 ## Local setup
 
 Use Node.js 24 with npm, PostgreSQL 16 and a POSIX shell (macOS or Linux). Docker Compose
@@ -303,6 +310,12 @@ are marked stale instead of overwriting work. Reopen the selection online
 to prepare a fresh copy. Normal reconciliation remains necessary for missed
 pushes, time-based changes and dependencies outside the trigger list.
 The existing visible notifications remain separate from silent delivery.
+
+Updated Android and iOS builds keep 40 recent recipient/workflow hints.
+Eligible unlocked pages load missing encrypted readers on demand, so a notice
+can refresh while taking attendance. Locked devices defer private reads
+until unlock. Run `node scripts/check-offline-screens.mjs` from `api` to test
+cross-school filtering, reader loading, transient failure and edit retention.
 
 Run `node --import tsx --test tests/mobile-changes.test.ts` for payload
 and scope checks. Set `TEST_CHANGE_DB=1` only on a migrated local fixture

@@ -1,6 +1,11 @@
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
+
+function browserContext() {
+  return { window: { addEventListener() {} }, document: { addEventListener() {} },
+    navigator: {}, localStorage: { getItem: () => null } };
+}
 import { sharedBinding, communicationActions } from '../src/services/feature-policy.js';
 import assert from 'node:assert/strict';
 import { attendanceBlocked, attendanceFeatures, effectiveFlag, featureEnabled, hrBlocked, hrFeatures } from '../src/services/feature-policy.js';
@@ -9,7 +14,7 @@ test('account, role and override administration have separate gates', () => {
   const script = readFileSync(new URL('../../web/shell.js', import.meta.url), 'utf8');
   const shell = runInNewContext(script.replace('window.GGShell = {',
     'return {state, isItemAllowedByPermission, normalizeFeatureFlags}; window.GGShell = {'),
-    { window: {}, localStorage: { getItem: () => null } });
+    browserContext());
   shell.state.permissionsLoaded = true;
   const pages = [
     ['users', 'users.manage', 'USERS_MANAGEMENT'],
@@ -51,7 +56,7 @@ test('HR workflow switches agree with the sidebar and preserve shared lookups', 
   const script = readFileSync(new URL('../../web/shell.js', import.meta.url), 'utf8');
   const shell = runInNewContext(script.replace('window.GGShell = {',
     'return {state, isItemAllowedByPermission, normalizeFeatureFlags}; window.GGShell = {'),
-    { window: {}, localStorage: { getItem: () => null } });
+    browserContext());
   shell.state.permissionsLoaded = true;
   const pages = {
     STAFF_MANAGEMENT: 'staff_settings', HR_SETTINGS: 'hr_settings',
@@ -94,7 +99,7 @@ test('shell respects empty effective permissions and disabled flags', () => {
   const script = readFileSync(new URL('../../web/shell.js', import.meta.url), 'utf8');
   const shell = runInNewContext(script.replace('window.GGShell = {',
     'return {state, isItemAllowedByPermission, normalizeFeatureFlags}; window.GGShell = {'),
-    { window: {}, localStorage: { getItem: () => null } });
+    browserContext());
   const allowed = () => shell.isItemAllowedByPermission({ key: 'notice_board' });
   shell.state.activeProfile = { permissions: ['noticeboard.view'] };
   assert.equal(allowed(), false);
@@ -110,7 +115,7 @@ test('class sections require academic access, independently of homework', () => 
   const script = readFileSync(new URL('../../web/shell.js', import.meta.url), 'utf8');
   const shell = runInNewContext(script.replace('window.GGShell = {',
     'return {state, isItemAllowedByPermission, normalizeFeatureFlags}; window.GGShell = {'),
-    { window: {}, localStorage: { getItem: () => null } });
+    browserContext());
   const allowed = () => shell.isItemAllowedByPermission({ key: 'class_sections' });
   shell.state.permissionsLoaded = true;
   shell.state.activePermissions = ['access_control.manage'];

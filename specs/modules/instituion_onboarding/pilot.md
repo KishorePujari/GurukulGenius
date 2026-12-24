@@ -1,5 +1,9 @@
 # Pilot school launch (Phase 44)
 
+Before pilot approval, rehearse onboarding with synthetic records and the
+[dedicated staging apps and release checklist](../../../docs/phase-98-staging.md).
+Never transfer staging approvals or user sessions to production.
+
 Platform Settings > Institution Readiness. Applies to **all new launches** on production runtimes,
 including staging. Development retains the standard checklist. To preview blockers locally set
 DEPLOY_ENV=staging and ROUTING_MODE=gateway on an isolated test instance; this is not a verified build.

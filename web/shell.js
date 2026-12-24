@@ -2722,7 +2722,21 @@
     startInbox();
   }
 
-  let helpers;
+  const loadingHelpers=new Map();
+  function loadHelper(name,file){
+    if(window[name])return Promise.resolve();
+    if(!loadingHelpers.has(name)){
+      const task=new Promise((resolve,reject)=>{
+        const script=document.createElement('script');
+        script.onload=()=>window[name]?resolve():reject(Error('Helper unavailable'));
+        script.onerror=reject;
+        script.src='./'+file+'.js';
+        document.head.append(script);
+      }).finally(()=>loadingHelpers.delete(name));
+      loadingHelpers.set(name,task);
+    }
+    return loadingHelpers.get(name);
+  }
   let diagnostics;
   async function startDiagnostics(){
     if (!diagnostics) diagnostics=new Promise((resolve,reject)=>{
@@ -2737,19 +2751,8 @@
   }
   async function resumeWebWork(mobile=false){
     if (!mobile && (!sessionStorage.getItem('gg_pending_web') || !sessionStorage.getItem('gg_snapshot_key'))) return;
-    if (!helpers) helpers=(async()=>{
-      for (const [name,file] of [['GGSync','session-sync'],['GGWork','offline-work']]) {
-        if (window[name]) continue;
-        await new Promise((resolve,reject)=>{
-          const script=document.createElement('script');
-          script.onload=resolve;
-          script.onerror=reject;
-          script.src='./'+file+'.js';
-          document.head.append(script);
-        });
-      }
-    })();
-    await helpers;
+    await loadHelper('GGSync','session-sync');
+    await loadHelper('GGWork','offline-work');
     if (mobile) await window.GGWork.recoverMobileDrafts();
     else await window.GGWork.resumeRecovery();
   }
@@ -2928,14 +2931,13 @@
     library:'manage_library',school_store:'school_store',planning:'planning',transport:'transport',
     hostel:'hostel',marks_entry:'marks_entry'};
   let changes=0;
-  const hints=new Map(), pendingHints=new Set();
+  const hints=new Map(), pendingHints=new Set(), retries=new Map();
   let target='',boundProfile,registeredProfile,hintTimer,hasBridge=false;
   function pushReady(){
     return hasBridge && registeredProfile && registeredProfile===state.activeProfile;
   }
   function marker(name){
-    const hint=hints.get(name);
-    return boundProfile===state.activeProfile && hint?.target===target?hint.id:'';
+    return boundProfile===state.activeProfile && target? hints.get(name+':'+target)||'':'';
   }
   async function recipientHash(profile){
     if(!profile || !crypto.subtle)return '';
@@ -2945,18 +2947,23 @@
   }
   async function savedMarker(name,profile){
     const recipient=await recipientHash(profile);
-    const hint=hints.get(name);
-    return recipient && hint?.target===recipient?hint.id:'';
+    return hints.get(name+':'+recipient)||'';
   }
   async function bindHints(profile){
     const recipient=await recipientHash(profile);
     if(profile!==state.activeProfile)return;
     target=recipient;
     boundProfile=profile;
+    pendingHints.clear();
+    for(const name of Object.keys(hintPages))queueHint(name);
     scheduleHints();
   }
+  function queueHint(name){
+    const id=marker(name);
+    if(id && localStorage.getItem('gg_hint_'+name)!==id)pendingHints.add(name);
+  }
   function receiveHints(values,version){
-    if(!window.GG_CONFIG?.nativeApp || !Array.isArray(values) || values.length>10)return;
+    if(!window.GG_CONFIG?.nativeApp || !Array.isArray(values) || values.length>40)return;
     hasBridge=true;
     if(version===1 && !changes){
       changes=1;
@@ -2965,33 +2972,81 @@
     for(const value of values){
       if(typeof value!=='string'|| !/^(homework|timetable|roster|notices|marks_entry|planning|transport|hostel|library|school_store):[a-f0-9]{32}:[a-f0-9]{32}$/.test(value))continue;
       const [name,recipient,id]=value.split(':');
-      if(hints.get(name)?.id===id)continue;
-      hints.set(name,{target:recipient,id});
-      // Page startup already loads the visible view and checks the encrypted feed markers.
-      if(localStorage.getItem('gg_hint_'+name)!==id){
-        localStorage.setItem('gg_hint_'+name,id);
-        pendingHints.add(name);
-      }
+      const key=name+':'+recipient;
+      if(hints.get(key)===id)continue;
+      hints.delete(key);
+      hints.set(key,id);
+      if(hints.size>40)hints.delete(hints.keys().next().value);
+      if(recipient===target)queueHint(name);
     }
     scheduleHints();
+  }
+  function readyForHints(){
+    return !document.hidden && navigator.onLine && !state.isDemo && state.permissionsLoaded &&
+      target && boundProfile===state.activeProfile && !navigator.connection?.saveData &&
+      !/2g/.test(navigator.connection?.effectiveType||'');
+  }
+  async function refreshHints(names,roster){
+    const profile=boundProfile,context=readContext(),epoch=localStorage.getItem('gg_read_epoch');
+    const ids=names.map(marker);
+    const current=()=>profile===boundProfile && context===readContext() &&
+      epoch===localStorage.getItem('gg_read_epoch') && readyForHints();
+    try{
+      await loadHelper('GGSync','session-sync');
+      if(!window.GGSync.nativeRecords)return;
+      if(roster){
+        await loadHelper('GGWork','offline-work');
+        await loadHelper('GGRegister','offline-register');
+      }else await loadHelper('GGData','offline-data');
+      if(!current())return;
+      if(roster)await window.GGRegister.refresh(false,true);
+      else await window.GGData.refresh(false,names);
+      if(!current())return;
+      names.forEach((name,i)=>{
+        if(marker(name)!==ids[i])return;
+        retries.delete(name);
+        localStorage.setItem('gg_hint_'+name,ids[i]);
+      });
+    }catch(error){
+      if(!current() || error?.message==='Access unavailable')return;
+      names.forEach((name,i)=>{
+        if(marker(name)!==ids[i])return;
+        const retry=retries.get(name);
+        const count=retry?.id===ids[i]?retry.count:0;
+        if(count>=3)return;
+        retries.set(name,{id:ids[i],count:count+1});
+        setTimeout(()=>{
+          if(marker(name)!==ids[i])return;
+          queueHint(name);
+          scheduleHints();
+        },5000*4**count);
+      });
+    }finally{
+      if(!current() && profile===boundProfile){
+        names.forEach(queueHint);
+        scheduleHints();
+      }
+    }
   }
   function scheduleHints(){
     if(!pendingHints.size || hintTimer)return;
     hintTimer=setTimeout(()=>{
       hintTimer=null;
-      if(document.hidden || !navigator.onLine || state.isDemo || !state.permissionsLoaded ||
-         !target || boundProfile!==state.activeProfile || navigator.connection?.saveData ||
-         /2g/.test(navigator.connection?.effectiveType||''))return;
+      if(!readyForHints())return;
       const names=[...pendingHints].filter(name=>marker(name) && canSync(hintPages[name]));
       pendingHints.clear();
       if(!names.length)return;
-      if(names.includes('roster'))void window.GGRegister?.refresh(false,true).catch(()=>{});
+      if(names.includes('roster'))void refreshHints(['roster'],true);
       const feeds=names.filter(name=>['notices','homework','timetable'].includes(name));
-      if(feeds.length)void window.GGData?.refresh(false,feeds).catch(()=>{});
-      for(const name of names)window.dispatchEvent(new CustomEvent('gg:feed-change',{detail:name}));
+      if(feeds.length)void refreshHints(feeds,false);
+      for(const name of names){
+        if(!feeds.includes(name) && name!=='roster')localStorage.setItem('gg_hint_'+name,marker(name));
+        if(retries.get(name)?.id!==marker(name))window.dispatchEvent(new CustomEvent('gg:feed-change',{detail:name}));
+      }
     },400);
   }
   window.addEventListener('online',scheduleHints);
+  navigator.connection?.addEventListener?.('change',scheduleHints);
   document.addEventListener('visibilitychange',scheduleHints);
 
   async function registerNativePushToken(activeProfile) {

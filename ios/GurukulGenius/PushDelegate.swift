@@ -166,20 +166,25 @@ final class PushDelegate: NSObject, UIApplicationDelegate, ObservableObject,
     private var pendingPage: String?
     private var pendingThread: String?
 
+    private var recentHints: [String] {
+        let defaults = UserDefaults.standard
+        if let recent = defaults.stringArray(forKey: "syncHints") { return recent }
+        return Array((defaults.dictionary(forKey: "syncHints") as? [String:String] ?? [:]).values)
+    }
+
     private func sendHints() {
         guard !locked, let browser, Self.trustedPage(browser.url) else { return }
-        let hints = UserDefaults.standard.dictionary(forKey: "syncHints") as? [String:String] ?? [:]
         browser.callAsyncJavaScript("window.GGShell?.receiveHints?.(hints, 1)",
-            arguments: ["hints": Array(hints.values)], in: nil, in: .page, completionHandler: nil)
+            arguments: ["hints": recentHints], in: nil, in: .page, completionHandler: nil)
     }
 
     private func recordHint(_ info: [AnyHashable:Any]) {
         guard let hint = info["gg_refresh"] as? String, hint.count <= 80,
               hint.range(of: #"^(homework|timetable|roster|notices|marks_entry|planning|transport|hostel|library|school_store):[a-f0-9]{32}:[a-f0-9]{32}$"#,
                          options: .regularExpression) != nil else { return }
-        var hints = UserDefaults.standard.dictionary(forKey: "syncHints") as? [String:String] ?? [:]
-        hints[String(hint.prefix { $0 != ":" })] = hint
-        UserDefaults.standard.set(hints, forKey: "syncHints")
+        let key = hint.dropLast(32)
+        let updated = recentHints.filter { !$0.hasPrefix(key) } + [hint]
+        UserDefaults.standard.set(Array(updated.suffix(40)), forKey: "syncHints")
         sendHints()
     }
 

@@ -1,3 +1,4 @@
+import {verifyDeploymentDatabase} from '../src/db.js';
 import {tracked} from '../src/services/monitoring.js';
 import { deliverInvitations } from '../src/services/invitation-delivery.js';
 import {processReports} from '../src/services/executive-reporting.js';
@@ -134,6 +135,7 @@ process.on('SIGTERM', () => {
   shutdown('SIGTERM').catch(() => process.exit(1));
 });
 
+await verifyDeploymentDatabase();
 console.log(`[notifications-worker] started intervalMs=${intervalMs} batchLimit=${limit}`);
 const disconnect=listen('gg_delivery',wake,wake);
 wake();
