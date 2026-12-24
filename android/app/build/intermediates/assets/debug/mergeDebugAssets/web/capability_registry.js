@@ -18,8 +18,8 @@
         '</div>' +
         '<div class="admin-filters">' +
           '<input id="capRegistrySearchInput" placeholder="Search code/name/module" />' +
-          '<select id="capRegistryModuleFilter"><option value="">All Modules</option></select>' +
-          '<select id="capRegistryActiveFilter"><option value="">All Status</option><option value="true">Active</option><option value="false">Inactive</option></select>' +
+          '<select id="capRegistryModuleFilter" aria-label="Module"><option value="">All Modules</option></select>' +
+          '<select id="capRegistryActiveFilter" aria-label="Active status"><option value="">All Status</option><option value="true">Active</option><option value="false">Inactive</option></select>' +
           '<button id="capRegistryLoadBtn" type="button" class="pill">Load</button>' +
         '</div>' +
         '<div class="table-wrap">' +
@@ -87,11 +87,11 @@
   }
   function setStatus(text, isError) {
     statusEl.textContent = String(text || '');
-    statusEl.style.color = isError ? '#b42318' : '';
+    statusEl.style.color = isError ? 'var(--message-error,#b42318)' : '';
   }
   function setModalStatus(text, isError) {
     modalStatus.textContent = String(text || '');
-    modalStatus.style.color = isError ? '#b42318' : '';
+    modalStatus.style.color = isError ? 'var(--message-error,#b42318)' : '';
   }
   function normalizeCode(value) {
     return String(value || '').trim().toUpperCase().replace(/[^A-Z0-9_]+/g, '_').replace(/^_+|_+$/g, '');

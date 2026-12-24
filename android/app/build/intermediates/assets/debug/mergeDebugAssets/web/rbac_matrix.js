@@ -14,10 +14,10 @@
         <div class="admin-filters">
           <input id="rbacSearchInput" type="text" placeholder="Search permission / module..." />
           <input id="rbacCapabilitySearchInput" type="text" placeholder="Filter by capability code..." />
-          <select id="rbacModuleSelect">
+          <select id="rbacModuleSelect" aria-label="Module">
             <option value="">All modules</option>
           </select>
-          <select id="rbacBulkRoleSelect">
+          <select id="rbacBulkRoleSelect" aria-label="Role for bulk changes">
             <option value="">Bulk role</option>
           </select>
           <button id="rbacAllowModuleBtn" type="button" class="pill">Allow All In Module</button>
@@ -58,7 +58,7 @@
 
   function setStatus(text, isError) {
     statusEl.textContent = String(text || '');
-    statusEl.style.color = isError ? '#b42318' : '';
+    statusEl.style.color = isError ? 'var(--message-error,#b42318)' : '';
   }
 
   function escapeHtml(value) {

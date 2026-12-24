@@ -164,17 +164,17 @@
 
   function setStatus(text, isError) {
     statusEl.textContent = String(text || '');
-    statusEl.style.color = isError ? '#b42318' : '';
+    statusEl.style.color = isError ? 'var(--message-error,#b42318)' : '';
   }
 
   function setWorkflowStatus(text, isError) {
     workflowStatus.textContent = String(text || '');
-    workflowStatus.style.color = isError ? '#b42318' : '';
+    workflowStatus.style.color = isError ? 'var(--message-error,#b42318)' : '';
   }
 
   function setLeaveStatus(text, isError) {
     leaveStatus.textContent = String(text || '');
-    leaveStatus.style.color = isError ? '#b42318' : '';
+    leaveStatus.style.color = isError ? 'var(--message-error,#b42318)' : '';
   }
 
   function validateSelfProfileInput() {
@@ -206,47 +206,46 @@
   }
 
   function renderPreferences(items) {
-    pane.innerHTML = '';
+    pane.replaceChildren();
     draft.clear();
-
-    if (!Array.isArray(items) || !items.length) {
-      pane.innerHTML = '<div class="notif-row"><div class="notif-name">No notification settings found.</div></div>';
-      return;
-    }
-
-    items.forEach((item) => {
-      const code = String(item.notificationCode || '');
-      const enabled = Boolean(item.enabled);
-      const editable = Boolean(item.isEditable);
-      draft.set(code, enabled);
-
-      const row = document.createElement('section');
-      row.className = 'notif-row';
-      row.innerHTML = `
-        <div class="notif-top">
-          <div class="notif-name">${item.notificationName || code}</div>
-          <input class="notif-toggle" type="checkbox" ${enabled ? 'checked' : ''} ${editable ? '' : 'disabled'} />
-        </div>
-        <div class="notif-desc">${item.description || ''}</div>
-        <div class="notif-meta">Code: ${code} • Source: ${item.source || '-'}</div>
-        <div class="notif-meta ${editable ? '' : 'notif-lock'}">${editable ? '' : (item.lockReason || 'Locked by policy')}</div>
-      `;
-
-      const toggle = row.querySelector('.notif-toggle');
-      if (toggle) {
-        toggle.addEventListener('change', () => {
-          draft.set(code, Boolean(toggle.checked));
+    saveBtn.disabled=true;
+    saveBtn.hidden=!items.some(item=>item.isEditable);
+    const add=(parent,tag,text)=>{
+      const node=document.createElement(tag);
+      node.textContent=text;
+      parent.append(node);
+      return node;
+    };
+    for(const optional of [false,true]){
+      const rows=items.filter(item=>optional?item.isEditable:!item.isEditable&&item.enabled);
+      if(!rows.length)continue;
+      const group=add(pane,'section','');
+      add(group,'h4',optional?'Optional':'Required');
+      if(!optional)add(group,'p','Always on for your role. Device alerts also depend on your phone settings.');
+      for(const item of rows){
+        const line=add(group,optional?'label':'div',item.notificationName);
+        line.className='gg-pref-line';
+        if(!optional)continue;
+        const toggle=document.createElement('input');
+        toggle.type='checkbox';
+        toggle.checked=item.enabled;
+        toggle.addEventListener('change',()=>{
+          if(toggle.checked===item.enabled)draft.delete(item.notificationCode);
+          else draft.set(item.notificationCode,toggle.checked);
+          saveBtn.disabled=!draft.size;
         });
+        line.append(toggle);
       }
-
-      pane.appendChild(row);
-    });
+    }
+    if(!pane.childElementCount)add(pane,'p','No notification choices for this role.');
   }
 
   async function loadPage() {
     setStatus('Loading personal settings...');
     const token = window.GGShell.getSessionToken();
-    const out = await window.GGShell.getJson(window.GGShell.api('/notifications/preferences?token=' + encodeURIComponent(token)));
+    const out = await fetch(window.GGShell.api('/notifications/preferences'),{
+      headers:{Authorization:'Bearer '+token},cache:'no-store'
+    }).then(r=>r.json()).catch(()=>({ok:false}));
     if (!out.ok) return setStatus(out.error || 'Failed to load settings', true);
     renderPreferences(out.preferences || []);
     setStatus('Loaded.');
@@ -263,7 +262,7 @@
     });
     if (!out.ok) return setStatus(out.error || 'Failed to save settings', true);
     renderPreferences(out.preferences || []);
-    setStatus('Preferences saved.');
+    setStatus(out.skipped?.length?'Some choices are no longer available. Review the refreshed settings.':'Preferences saved.',!!out.skipped?.length);
   }
 
   async function changePassword() {
@@ -632,14 +631,27 @@
       active.name,window.GGShell.roleLabel(active),active.tenantName,active.campusName
     ].filter(Boolean).join(' | ');
     await loadPage();
-    if (['PARENT','STUDENT'].includes(active.roleCode)) return;
+    if (['PARENT','STUDENT','ALUMNI_USER','VENDOR'].includes(active.roleCode)||
+        !window.GGShell.canUse(null,'STAFF_MANAGEMENT')) return;
     await loadStaffProfile();
     if (!selfStaffId) return;
-    document.getElementById('personalStaffCard').classList.remove('hidden');
-    personalWorkflowCard.classList.remove('hidden');
-    personalLeaveCard.classList.remove('hidden');
-    await loadMyWorkflow();
-    await loadMyLeave();
+    const focus=new URLSearchParams(location.search).get('focus');
+    function reveal(card,title,key,load){
+      const details=document.createElement('details');
+      const summary=document.createElement('summary');
+      summary.textContent=title;
+      details.className='dash-card profile-group';
+      card.before(details);
+      details.append(summary,card);
+      card.classList.remove('hidden','dash-card');
+      if(load)details.addEventListener('toggle',()=>{if(details.open)void load();});
+      details.open=focus===key;
+    }
+    reveal(document.getElementById('personalStaffCard'),'Staff profile','profile');
+    if(window.GGShell.canUse(null,'WORKFLOW_APPROVALS'))
+      reveal(personalWorkflowCard,'Qualifications and experience','workflow',loadMyWorkflow);
+    if(window.GGShell.canUse('staff.leave.self','LEAVE_POLICY_MANAGEMENT'))
+      reveal(personalLeaveCard,'My leave','leave',loadMyLeave);
     applyTaskFocusFromQuery();
   })();
 })();

@@ -14,16 +14,16 @@
         '<div class="admin-filters">' +
           '<select id="acInstitution"></select>' +
           '<select id="acCampus"></select>' +
-          '<select id="acSection"></select>' +
-          '<select id="acStatus"><option value=\"\">All Status</option><option value=\"PENDING\">Pending</option><option value=\"APPROVED\">Approved</option><option value=\"REJECTED\">Rejected</option><option value=\"CANCELLED\">Cancelled</option></select>' +
-          '<input id="acFromDate" type="date" />' +
-          '<input id="acToDate" type="date" />' +
+          '<select id="acSection" aria-label="Section"></select>' +
+          '<select id="acStatus" aria-label="Status"><option value=\"\">All Status</option><option value=\"PENDING\">Pending</option><option value=\"APPROVED\">Approved</option><option value=\"REJECTED\">Rejected</option><option value=\"CANCELLED\">Cancelled</option></select>' +
+          '<input id="acFromDate" aria-label="From date" type="date" />' +
+          '<input id="acToDate" aria-label="To date" type="date" />' +
           '<button id="acLoadBtn" type="button" class="pill">Load</button>' +
         '</div>' +
         '<div class="table-pager-controls">' +
           '<div id="acPageMeta" class="page-meta"></div>' +
           '<div class="table-pager-right">' +
-            '<select id="acPageSize"><option value="10" selected>10</option><option value="20">20</option><option value="50">50</option></select>' +
+            '<select id="acPageSize" aria-label="Records per page"><option value="10" selected>10</option><option value="20">20</option><option value="50">50</option></select>' +
             '<button id="acPrevBtn" type="button" class="pill">Prev</button>' +
             '<button id="acNextBtn" type="button" class="pill">Next</button>' +
           '</div>' +

@@ -24,12 +24,12 @@
       '<section class="dash-card at-shell ar-shell">' +
         '<div class="dash-card-head table-actions-head at-head"><h3>Attendance Review Matrix</h3></div>' +
         '<div class="admin-filters at-filters ar-filters">' +
-          '<select id="arInstitution"></select>' +
-          '<select id="arCampus"></select>' +
-          '<select id="arCourse"></select>' +
-          '<select id="arSection"></select>' +
-          '<select id="arAcademicYear"></select>' +
-          '<input id="arMonth" type="month" />' +
+          '<select id="arInstitution" aria-label="Institution"></select>' +
+          '<select id="arCampus" aria-label="Campus"></select>' +
+          '<select id="arCourse" aria-label="Course"></select>' +
+          '<select id="arSection" aria-label="Section"></select>' +
+          '<select id="arAcademicYear" aria-label="Academic year"></select>' +
+          '<input id="arMonth" aria-label="Month" type="month" />' +
         '</div>' +
         '<div class="at-filters-actions ar-actions">' +
           '<button id="arPrevMonthBtn" type="button" class="pill">Prev Month</button>' +

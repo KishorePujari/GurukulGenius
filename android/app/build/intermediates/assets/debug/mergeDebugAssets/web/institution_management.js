@@ -13,7 +13,7 @@
           '<h3>Institution Management</h3>' +
           '<button id="openInstitutionCreateBtn" type="button" class="pill cta-create-inst"><span class="cta-create-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M11 5h2v14h-2zM5 11h14v2H5z"/></svg></span><span>Add Institution</span><span class="cta-create-sheen" aria-hidden="true"></span></button>' +
         '</div>' +
-        '<div class="admin-filters"><input id="institutionSearchInput" placeholder="Search tenant/name/title/timezone" /><select id="institutionPageSizeInput"><option value="10" selected>10</option><option value="20">20</option><option value="50">50</option></select><button id="loadInstitutionsBtn" type="button" class="pill">Load</button><button id="institutionPrevBtn" type="button" class="pill">Prev</button><button id="institutionNextBtn" type="button" class="pill">Next</button></div>' +
+        '<div class="admin-filters"><input id="institutionSearchInput" placeholder="Search tenant/name/title/timezone" /><select id="institutionPageSizeInput" aria-label="Institutions per page"><option value="10" selected>10</option><option value="20">20</option><option value="50">50</option></select><button id="loadInstitutionsBtn" type="button" class="pill">Load</button><button id="institutionPrevBtn" type="button" class="pill">Prev</button><button id="institutionNextBtn" type="button" class="pill">Next</button></div>' +
         '<p id="institutionsPageMeta" class="msg"></p>' +
         '<div class="table-wrap"><table class="entity-table"><thead><tr><th>Tenant ID</th><th>Institution Name</th><th>Title</th><th>Short Title</th><th>Timezone</th><th>Currency</th><th>Active</th><th>Actions</th></tr></thead><tbody id="institutionsTableBody"></tbody></table></div>' +
         '<p id="institutionsStatus" class="msg"></p>' +
@@ -245,13 +245,13 @@
 
   function setPageStatus(text, isError) {
     statusEl.textContent = String(text || '');
-    statusEl.style.color = isError ? '#b42318' : '';
+    statusEl.style.color = isError ? 'var(--message-error,#b42318)' : '';
   }
 
   function setModalStatus(text, isError) {
     if (!modalStatusEl) return;
     modalStatusEl.textContent = String(text || '');
-    modalStatusEl.style.color = isError ? '#b42318' : '';
+    modalStatusEl.style.color = isError ? 'var(--message-error,#b42318)' : '';
   }
 
   function clearModalErrors() {

@@ -10,7 +10,7 @@
         heading: 'Campuses',
         addBtnId: 'openCampusCreateBtn',
         addBtnLabel: 'Add Campus',
-        filtersHtml: '<select id="campusInstitutionSelect"></select><input id="campusSearchInput" placeholder="Search code/name" /><select id="campusPageSizeInput"><option value="10" selected>10</option><option value="20">20</option><option value="50">50</option></select><button id="loadCampusesBtn" type="button" class="pill">Load</button><button id="campusPrevBtn" type="button" class="pill">Prev</button><button id="campusNextBtn" type="button" class="pill">Next</button>',
+        filtersHtml: '<select id="campusInstitutionSelect" aria-label="Institution"></select><input id="campusSearchInput" placeholder="Search code/name" /><select id="campusPageSizeInput" aria-label="Records per page"><option value="10" selected>10</option><option value="20">20</option><option value="50">50</option></select><button id="loadCampusesBtn" type="button" class="pill">Load</button><button id="campusPrevBtn" type="button" class="pill">Prev</button><button id="campusNextBtn" type="button" class="pill">Next</button>',
         pageMetaId: 'campusesPageMeta',
         tableHeadHtml: '<tr><th>Code</th><th>Name</th><th>City</th><th>Contact</th><th>Active</th><th>Actions</th></tr>',
         tableBodyId: 'campusesTableBody',
@@ -300,13 +300,13 @@
 
   function setStatus(text, isError) {
     statusEl.textContent = String(text || '');
-    statusEl.style.color = isError ? '#b42318' : '';
+    statusEl.style.color = isError ? 'var(--message-error,#b42318)' : '';
   }
 
   function setModalStatus(text, isError) {
     if (!modalStatusEl) return;
     modalStatusEl.textContent = String(text || '');
-    modalStatusEl.style.color = isError ? '#b42318' : '';
+    modalStatusEl.style.color = isError ? 'var(--message-error,#b42318)' : '';
   }
 
   function clearModalErrors() {
@@ -322,19 +322,19 @@
   function setSectionsStatus(text, isError) {
     if (!sectionsStatusEl) return;
     sectionsStatusEl.textContent = String(text || '');
-    sectionsStatusEl.style.color = isError ? '#b42318' : '';
+    sectionsStatusEl.style.color = isError ? 'var(--message-error,#b42318)' : '';
   }
 
   function setSectionEditorStatus(text, isError) {
     if (!sectionEditorStatusEl) return;
     sectionEditorStatusEl.textContent = String(text || '');
-    sectionEditorStatusEl.style.color = isError ? '#b42318' : '';
+    sectionEditorStatusEl.style.color = isError ? 'var(--message-error,#b42318)' : '';
   }
 
   function setSectionAssignStatus(text, isError) {
     if (!sectionAssignStatusEl) return;
     sectionAssignStatusEl.textContent = String(text || '');
-    sectionAssignStatusEl.style.color = isError ? '#b42318' : '';
+    sectionAssignStatusEl.style.color = isError ? 'var(--message-error,#b42318)' : '';
   }
 
   function token() {

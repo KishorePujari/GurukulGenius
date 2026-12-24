@@ -9582,6 +9582,24 @@ body[data-theme='dark'] :focus-visible { outline-color: #84c8ff; }
   .dash-top-actions .profile-combo { flex: 1 1 0; min-width: 0; }
 }
 
+.mobile-page-name {display:none}
+.dashboard-page dialog.mobile-actions-sheet {
+  position:fixed;inset:auto 0 0;margin:0 auto;width:min(100%,440px);max-width:100%;
+  max-height:90vh;max-height:90dvh;overflow:auto;overscroll-behavior:contain;
+  padding:16px 14px calc(12px + env(safe-area-inset-bottom));border:1px solid var(--line);
+  border-radius:22px 22px 0 0;background:var(--surface);color:var(--text);
+}
+.mobile-actions-sheet::backdrop {background:#07142b80}
+.mobile-actions-sheet strong {display:block;padding:4px 12px 10px}
+.dashboard-page .mobile-actions-sheet :is(a,button) {
+  display:flex;align-items:center;width:100%;min-height:46px;text-align:start;padding:8px 12px;text-decoration:none;
+  border:0;border-top:1px solid var(--line);background:transparent;color:inherit;font:inherit;
+}
+.dashboard-page .mobile-actions-sheet button:last-child {justify-content:center;font-weight:700}
+.dashboard-page .mobile-actions-sheet :is(a,button):focus-visible {outline:2px solid currentColor;outline-offset:-3px}
+.dashboard-page[data-ui-mode=neo] .mobile-actions-sheet :is(a,button) {
+  border-radius:12px;margin-top:6px;background:var(--wow-face);box-shadow:var(--wow-touch);
+}
 @media (max-width: 760px) {
   .dashboard-page .dash-shell .dash-main {
     padding-top: calc(max(var(--header-height, 60px), var(--toolbar-min, 60px)) + 10px);
@@ -9595,42 +9613,48 @@ body[data-theme='dark'] :focus-visible { outline-color: #84c8ff; }
     grid-template-columns: auto minmax(0,1fr);
     gap: 8px;
     min-height: 0;
-    padding: calc(8px + env(safe-area-inset-top)) 10px 8px;
+    padding: calc(8px + var(--header-safe-top, env(safe-area-inset-top, 0px))) 10px 8px;
   }
   .dash-top-left { align-self: start; }
-  .dash-shell:has(.dash-top-actions .profile-combo:not(.hidden)) { --toolbar-min: 106px; }
+  .dashboard-page .dashboard-top-tabs-shell { display:none; }
+  .dash-top-actions:not(:has(.profile-combo:not(.hidden))) .mobile-page-name {
+    display:block;flex:1;min-width:0;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  }
   .dashboard-page .dash-top-actions {
-    display: grid;
-    grid-template-columns: repeat(5, minmax(0,1fr));
+    display: flex;
+    min-width: 0;
     max-width: none;
     justify-items: end;
     gap: 6px;
     padding: 0;
     overflow: visible;
   }
-  .dash-top-actions .profile-combo {
-    grid-row: 2;
-    grid-column: 1 / -1;
-    width: 100%;
+  .dashboard-page .dash-top-actions .profile-combo {
+    flex: 1 1 0;
+    min-width: 0;
     max-width: none;
     text-overflow: ellipsis;
+    order: -1;
+    height: 44px;
   }
-  .dash-top-actions:has(#wardSelect:not(.hidden)) #profileSelect { grid-column: 1 / 4; }
-  .dash-top-actions:has(#profileSelect:not(.hidden)) #wardSelect { grid-column: 4 / -1; }
-  .dash-top-actions:has(.profile-combo:not(.hidden)) {
-    margin-left: -48px;
-    grid-template-columns: 42px repeat(5, minmax(0,1fr));
+  .dash-top-actions :is(#refreshContextBtn,#uiModeToggleBtn,#themeToggleBtn,#logoutBtn) {display:none !important}
+  .dashboard-page .dash-top-strip :is(#mobileMenuBtn,#inboxBell,#userAvatarBtn) {
+    width:44px !important;min-width:44px !important;height:44px !important;
   }
-  .dash-top-actions:has(.profile-combo:not(.hidden))::before { content: ''; grid-row: 1; }
-  .dash-top-actions:has(#inboxBell:not([hidden])) #refreshContextBtn { display:none !important; }
+  @media (max-width:420px) {
+    .dash-top-actions:has(#profileSelect:not(.hidden)) .ward-combo:not(.hidden) {
+      order:1;flex-basis:100%;
+    }
+    .dash-top-actions:has(#profileSelect:not(.hidden)):has(#wardSelect:not(.hidden)) {flex-wrap:wrap}
+  }
   .dash-top-left { position: relative; z-index: 1; }
   .dashboard-page .dash-sidebar { z-index: 62; visibility: hidden; }
   .dashboard-page .nav-open .dash-sidebar { visibility: visible; }
   .nav-backdrop { z-index: 61; }
   .dashboard-page .powered-footer, .dashboard-page .bot-launcher, .dashboard-page .bot-nudge { display: none; }
   .mobile-bottom-nav-shell { bottom: calc(8px + env(safe-area-inset-bottom)); }
-  .mobile-bottom-nav { grid-template-columns: repeat(auto-fit, minmax(0,1fr)); gap: 4px; }
-  .mobile-bottom-btn { min-width: 0; }
+  .mobile-bottom-nav { display:flex; gap:4px; }
+  .mobile-bottom-btn { min-width:0;flex:1 1 0; }
   .mobile-bottom-btn > span { max-width: 100%; overflow-wrap: anywhere; }
   .dashboard-page .admin-filters { padding: 10px; gap: 10px; }
   .dashboard-page .feed-toolbar-actions {

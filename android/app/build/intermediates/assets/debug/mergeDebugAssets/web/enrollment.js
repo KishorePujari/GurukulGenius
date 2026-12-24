@@ -149,10 +149,116 @@
     if(e.kind==='Exempt')return 'Exempt: '+e.reason;
     return [e.kind,dateTime(e.at),e.venue,e.marks==null?'Pass: '+e.pass+'/'+e.maximum:'Score: '+e.marks+'/'+e.maximum].join(' / ');
   }
+  const when=value=>value?new Date(value).toLocaleString():'Not scheduled';
+  const localTime=value=>{
+    const date=new Date(value);
+    return new Date(date.getTime()-date.getTimezoneOffset()*60000).toISOString().slice(0,16);
+  };
+  async function crm(filter='Open',page=1){
+    const d=await api('crm',{filter,page}),m=d.metrics;
+    const queues=['Open','Mine','Due','Unassigned','Escalated','Incomplete','Payment','Documents','Offer','Accepted','Waiting'];
+    const metrics={'Enquiries':m.total,'Enrolled':m.admitted,'Conversion':(m.total>0?100*m.admitted/m.total:0).toFixed(1)+'%',
+      'Callbacks due':m.due,'Incomplete':m.incomplete,'Unpaid':m.unpaid,'Offers pending':m.offers,'Waitlisted':m.waiting};
+    if(m.collected!=null)metrics['Fees received']='INR '+(m.collected/100).toLocaleString('en-IN');
+    const action=(id,text)=>'<button class="pill" type="button" id="'+id+'">'+text+'</button>';
+    modal('Admissions CRM','<div id="crmBoard"><div class="metrics">'+Object.entries(metrics).map(([k,v])=>
+      '<div>'+k+'<strong>'+esc(v)+'</strong></div>').join('')+'</div>'+
+      '<details><summary>Sources, seats and counsellor workload</summary>'+
+      d.sources.map(x=>'<p>'+esc(x.source)+': '+esc(x.admitted)+' enrolled of '+esc(x.total)+'</p>').join('')+
+      data.sections.map(t=>'<p>'+esc(sectionName(t))+': '+t.used+' occupied or reserved / '+(t.seats??'unlimited')+'</p>').join('')+
+      d.team.map(t=>'<p>'+esc(t.name)+': '+t.workload+' open, '+t.admitted+' enrolled</p>').join('')+'</details>'+
+      (!d.team.length?'<p>No counsellors on rotation. School admissions managers can join to receive assignments and reminders.</p>':'')+
+      '<div class="line">'+(d.local?action('joinTeam',d.joined?'Leave rotation':'Join rotation'):'')+
+      (data.access.approve?action('seatAuto','Seat automation: '+(d.automate?'On':'Off')):'')+'</div>'+
+      '<div class="line">'+select('queue','Queue',choices(queues))+action('crmPrev','Prev')+' Page '+page+' '+action('crmNext','Next')+'</div>'+
+      (d.items.map((x,i)=>'<section class="record"><div class="identity"><strong>'+esc(x.applicant)+'</strong><small>'+
+        esc([x.masked,x.source,x.status,x.task,d.team.find(t=>t.id===x.advisor)?.name||'Unassigned'].filter(Boolean).join(' | '))+
+        '</small><small>'+esc((x.escalated?'Escalated | ':'')+'Callback: '+when(x.callback)+(x.task==='Offer'?' | Expires: '+when(x.expires):''))+
+        '</small></div>'+action('follow'+i,'Follow up')+action('viewCase'+i,'Open case')+'</section>').join('')||'<p>No matching applications.</p>')+'</div>');
+    const back=()=>crm(filter,page);
+    form.elements.queue.value=filter;
+    form.elements.queue.onchange=e=>run(()=>crm(e.target.value));
+    $('crmPrev').disabled=page===1;$('crmNext').disabled=!d.more;
+    $('crmPrev').onclick=()=>run(()=>crm(filter,page-1));$('crmNext').onclick=()=>run(()=>crm(filter,page+1));
+    if(d.local)$('joinTeam').onclick=()=>run(async()=>{await api('crmSettings',{join:!d.joined});await back();});
+    if(data.access.approve)$('seatAuto').onclick=()=>modal('Seat automation',
+      '<p>When enabled, expired, unaccepted offers in this campus are cancelled, including existing offers. Vacancies go to waiting applicants in queue order. No automatic refunds or approvals.</p>',
+      d.automate?'Disable automation':'Enable automation',async()=>{await api('crmSettings',{automate:!d.automate});await back();});
+    d.items.forEach((x,i)=>{
+      $('viewCase'+i).onclick=()=>run(async()=>{
+        dialog.close();query=$('regQuery').value=x.applicant.slice(0,80);$('regStage').value=x.status;number=1;await load();
+      });
+      $('follow'+i).onclick=()=>run(async()=>{
+        const ref={id:x.id,version:x.version};
+        const {history}=await api('crmHistory',ref);
+        modal('Follow up: '+x.applicant,'<div id="crmBoard"><div class="line">'+esc(x.masked)+action('crmCall','Call guardian')+action('crmBack','Back to queue')+'</div>'+
+          '<div class="fields"><label>Counsellor<select name="advisor"><option value="">Automatic</option>'+opts(d.team)+'</select></label>'+
+          select('outcome','Outcome',choices(['Assigned','Called','No answer','Visit planned','Interested','Documents requested','Payment reminder','Completed']))+
+          input('callback','Next callback (local time)','type="datetime-local" value="'+localTime(x.callback&&Date.parse(x.callback)>Date.now()?x.callback:Date.now()+86400000)+'"')+
+          '</div><label>Internal note<textarea name="note" maxlength="500" rows="3"></textarea></label>'+
+          '<small>Completed closes the callback, not the application.</small>'+
+          history.map(h=>'<div class="record">'+esc([when(h.created),h.actor||'System',h.outcome,h.advisor,h.note,h.callback&&when(h.callback)].filter(Boolean).join(' | '))+'</div>').join('')+'</div>',
+          'Save follow-up',async v=>{
+            await api('followUp',{...ref,...v,advisor:v.advisor||null,callback:v.callback?new Date(v.callback).toISOString():null});
+            await load();await back();
+          });
+        form.elements.advisor.value=x.advisor||'';
+        form.elements.outcome.onchange=()=>{form.elements.callback.disabled=form.elements.outcome.value==='Completed';};
+        $('crmBack').onclick=()=>run(back);
+        $('crmCall').onclick=()=>run(async()=>{
+          const {mobile}=await api('crmCall',ref);
+          if(/^\d{10}$/.test(mobile))location.href='tel:'+mobile;
+        });
+      });
+    });
+  }
   async function admission(op,r) {
+    if(op==='crm')return crm();
     const available=sections(data.sections);
     const section=select('section','Section',available);
     const submit=v=>send(op,{...v,id:r.id,version:r.version});
+    if(op==='merit'||op==='portal'){
+      return modal(op==='merit'?'Section merit list':'Public applications',section,'Continue',async({section})=>{
+        const title=available.find(t=>t.id===section).name;
+        if(op==='merit'){
+          async function show(page){
+            const out=await api('merit',{section,page});
+            modal('Merit list: '+title,'<p>Passing results by percentage. Ties share a rank. Exempt applicants are not ranked.</p>'+
+              (out.rows.map(x=>'<p><strong>'+esc(x.position)+'. '+esc(x.applicant)+'</strong> | '+esc(x.percent)+'% | '+esc(x.status)+'</p>').join('')||'No passing results yet.')+
+              '<div class="line"><button type="button" class="pill" id="rankBack">Prev</button><span>Page '+page+'</span><button type="button" class="pill" id="rankNext">Next</button></div>');
+            $('rankBack').disabled=page===1;$('rankNext').disabled=!out.more;
+            $('rankBack').onclick=()=>run(()=>show(page-1));$('rankNext').onclick=()=>run(()=>show(page+1));
+          }
+          return show(1);
+        }
+        const {current,finance,plans}=await api('portal',{section});
+        const link=id=>{
+          const url=new URL('/apply.html',new URL(shell.api('/enrollment/list'),location.href));
+          url.search=new URLSearchParams({institutionId:school.value,campusId:campus.value,portal:id});
+          return '<label>Share this application link<input readonly value="'+esc(url.href)+'"></label>';
+        };
+        modal(title,(current?.enabled?link(current.id):'')+
+          '<p>Changes apply to new applications only. Existing applicants retain access to their tracking page.</p>'+
+          '<label class="tick"><input type="checkbox" name="open" '+(current?.enabled?'checked':'')+'> Accept public applications</label>'+
+          (finance?'<div class="fields">'+input('amount','Application fee (INR)','type="number" step="0.01" min="0" max="100000" required value="'+(current?.amount||0)/100+'"')+
+            '<label>Invoice on enrollment<select name="plan"><option value="">No automatic invoice</option>'+
+            opts(plans.map(p=>({id:p.id,name:p.name+' | INR '+p.total/100})))+'</select></label></div>':
+            '<p>Application fee: INR '+(current?.amount||0)/100+'. Fee settings require fee plan access.</p>'),
+          'Save intake',async v=>{
+            const result=await api('publish',{section,open:!!v.open,amount:finance?Math.round(Number(v.amount)*100):current?.amount||0,
+              plan:finance?v.plan||null:current?.plan||null});
+            modal(v.open?'Applications open':'Applications closed',v.open?link(result.id):'<p>New applications are closed.</p>');
+          });
+        if(finance)form.elements.plan.value=current?.plan||'';
+      });
+    }
+    if(op==='proofs'){
+      const {files}=await api(op,{id:r.id,version:r.version});
+      return modal('Document copies: '+r.name,files.map(f=>'<h3>'+esc(f.kind)+'</h3><img style="width:100%" alt="'+esc(f.kind)+' proof" src="data:image/jpeg;base64,'+esc(f.image)+'">').join('')||'No copies uploaded. Verify originals in person.');
+    }
+    if(op==='offer')return modal('Offer admission: '+r.name,
+      '<p>The letter will appear on the applicant’s private tracking page. The seat remains reserved until approval, rejection or cancellation.</p>'+
+      input('days','Valid for (days)','type="number" required min="1" max="90" value="7"'),'Issue offer',v=>submit({days:Number(v.days)}));
     if(op==='apply'||op==='details'){
       const info=await api('details',{id:r.id,version:r.version});
       const f=info.form||{};
@@ -191,6 +297,7 @@
     }
     if (op==='enquire') {
       modal('New enquiry',`<div class="fields">${section}
+        ${data.access.manage?select('source','Source',choices(['Walk-in','Telephone','Referral','Website'])):''}
         ${input('first','First name','required maxlength="80"')}${input('last','Last name','maxlength="80"')}
         ${select('relation','Relationship',choices(['Father','Mother']))}
         ${input('parent','Parent name','required maxlength="80"')}
@@ -210,8 +317,9 @@
     } else {
       const labels={reserve:'Check and reserve seat',cancel:'Cancel application',verify:'Verify documents',approve:'Approve admission'};
       const extra={reserve:'A full section places this applicant on the waiting list.',cancel:'This releases any reserved seat.',
-        approve:'<p>Verified: '+esc(r.documents)+'</p><div class="fields">'+roll+input('plan','Fee plan reference','required maxlength="80"')+
-          '</div><p>Creates the enrolment and records the plan. No invoice will be generated.</p>'+
+        approve:'<p>Verified: '+esc(r.documents)+'</p><div class="fields">'+roll+
+          (r.intake?.plan?'<input type="hidden" name="plan" value="Configured"></div><p>Enrolls and issues the configured fee plan invoices.</p>':
+          input('plan','Fee plan reference','required maxlength="80"')+'</div><p>No invoice will be generated.</p>')+
           (data.inviteChannels?.length?select('delivery','New parent access',[
             ...data.inviteChannels.map(id=>({id,name:id==='SMS'?'Send SMS':'Create private link'})),
             {id:'NONE',name:'Invite later'}
@@ -220,14 +328,102 @@
         v=>send(op,{...v,confirmed:v.confirmed==='on',id:r.id,version:r.version}));
     }
   }
-  function certificate(x) {
+  const docNumber=x=>'GG-'+String(x.serial).padStart(7,'0');
+  window.addEventListener('beforeprint',()=>{
+    const sheets=dialog.open&&form.querySelector('.docSheets');
+    if(sheets)document.body.append(sheets);
+  });
+  window.addEventListener('afterprint',()=>{
+    const sheets=document.querySelector('body>.docSheets');
+    if(sheets)$('regFields').append(sheets);
+  });
+  const docDate=v=>new Date(v).toLocaleDateString('en-IN',{timeZone:'Asia/Kolkata'});
+  function documentMarkup(x){
     const d=x.details;
+    const qr='<img class="docQr" alt="Verification reference" src="'+esc(x.qr)+'">';
+    if(x.kind==='ID Card')return `<article class="studentCard">
+      <header><strong>${esc(d.school)}</strong><small>${esc(d.campus)} | Student ID</small></header>
+      <div class="cardDetails"><div class="portrait">Photo</div><div><strong>${esc(d.name)}</strong>
+        <div>${esc(d.admission)}</div><div>${esc([d.course,d.label,d.roll&&'Roll '+d.roll].filter(Boolean).join(' / '))}</div></div>${qr}</div>
+      <footer>${docNumber(x)} &middot; ${esc(d.term)} &middot; Until ${docDate(d.expiry)}</footer></article>`;
     const line=x.kind==='Transfer'?'has left this institution':x.kind==='Study'?'studied at this institution':'is enrolled at this institution';
-    modal('Certificate preview',`<section class="certificate"><h2>${esc(d.school)}</h2><p>${esc(d.campus)}</p>
-      <h3>${esc(x.kind)} Certificate</h3>
+    return `<article class="studentCert"><header><h2>${esc(d.school)}</h2>${esc(d.campus)}</header>
+      <p>${docNumber(x)} &middot; Issued ${docDate(x.date)}</p><h3>${esc(x.kind)} Certificate</h3>
       <p>This is to certify that <strong>${esc(d.name)}</strong>, admission number ${esc(d.admission)}, ${line}.</p>
-      <p>${esc(sectionName(d))}</p><p>Issued ${new Date(x.date).toLocaleDateString('en-IN')}</p>
-      <p>Reference: ${esc(x.id)}</p><br><br><p>Authorised signatory</p></section>`,'Print / Save PDF',()=>window.print());
+      <p>${esc(sectionName(d))}</p><footer>${qr}<strong>${esc(d.signer||'Authorised signatory')}</strong></footer>
+      <small>Reference: ${esc(x.id)}</small></article>`;
+  }
+  async function previewDocuments(docs){
+    modal('Document preview','<p id="docHint"></p><div class="docSheets">'+docs.map(documentMarkup).join('')+'</div>',
+      'Print / Save PDF',()=>window.print());
+    const cards=Array.from(document.querySelectorAll('.studentCard'));
+    const hint=$('docHint');
+    if(!cards.length)return;
+    hint.textContent='Loading photos...';
+    let missing=0,next=0;
+    async function photos(){
+      while(next<cards.length&&dialog.open){
+        const i=next++,path=docs[i].photo;
+        if(!path){missing++;continue;}
+        try{
+          const res=await fetch(shell.api('/files/read'),{method:'POST',cache:'no-store',redirect:'error',
+            headers:{Authorization:'Bearer '+shell.getSessionToken(),'Content-Type':'application/json'},
+            body:JSON.stringify({institutionId:school.value,path})});
+          if(!res.ok)throw Error();
+          const blob=await res.blob();
+          if(!/^image\/(jpeg|png|webp)$/.test(blob.type))throw Error();
+          const img=new Image();img.alt='Student photo';
+          img.src=URL.createObjectURL(blob);
+          try{await img.decode();cards[i].querySelector('.portrait').replaceChildren(img);}
+          finally{URL.revokeObjectURL(img.src);}
+        }catch{missing++;}
+      }
+    }
+    await Promise.all(Array.from({length:4},photos));
+    const outside=docs.filter(x=>x.state!=='Valid').length;
+    hint.textContent=[missing&&missing+' photo(s) unavailable. Check student records and photo access.',
+      outside&&outside+' card(s) outside their valid placement or year.','Print at 100% scale.'].filter(Boolean).join(' ');
+  }
+  async function openDocument(reference){
+    const out=await api('documentRead',{reference});
+    await previewDocuments([out.document]);
+  }
+  async function documentTools(){
+    const {config}=await api('documentSettings');
+    const toggle=(key,text)=>'<label class="tick"><input type="checkbox" name="'+key+'" '+(config[key]?'checked':'')+'>'+text+'</label>';
+    modal('Student documents','<div class="line"><button type="button" class="pill" id="docBatch">Section batch</button>'+
+      '<button type="button" class="pill" id="docVerify">Verify reference</button></div>'+
+      '<h4>Automatic issuance for this campus</h4><p>Applies to future events. Issued documents appear in student history.</p>'+
+      toggle('cards','ID card on admission or placement change')+toggle('bonafide','Bonafide certificate on admission')+
+      toggle('transfer','Transfer certificate after cleared exit or graduation')+
+      input('signer','Certificate signature title','required maxlength="65" value="'+esc(config.signer)+'"'),
+      'Save settings',v=>send('documentSettings',{config:{signer:v.signer,cards:!!v.cards,transfer:!!v.transfer,bonafide:!!v.bonafide}}));
+    $('docVerify').onclick=()=>modal('Verify document',input('reference','Scan or paste the QR reference','required maxlength="36"'),
+      'Verify',async v=>{
+        const {document:x}=await api('documentVerify',v);
+        modal('Verification: '+x.state,'<p>'+esc([docNumber(x),x.kind,x.name,x.admission,x.term,docDate(x.date)].filter(Boolean).join(' | '))+'</p>');
+      });
+    $('docBatch').disabled=!data.sections.length;
+    $('docBatch').onclick=()=>modal('Section batch','<div class="fields">'+select('section','Section',sections(data.sections))+
+      select('kind','Document',choices(['ID Card','Bonafide','Study']))+'</div>','Choose students',v=>documentRoster(v,1));
+  }
+  async function documentRoster(v,page){
+    const {rows,more}=await api('documentRoster',{section:v.section,page});
+    modal(v.kind+' / Page '+page,'<p>Generate up to 50 at a time. Matching documents are reused. Changing pages resets selection.</p>'+
+      '<div class="line"><button type="button" id="docPrev" class="pill">Prev</button><button type="button" id="docNext" class="pill">Next</button></div>'+
+      '<label class="tick"><input type="checkbox" id="docAll">Select this page</label>'+
+      (rows.map(x=>'<label class="tick"><input type="checkbox" name="pupil" value="'+esc(x.id)+'">'+
+        esc([x.roll,x.name,x.admission].filter(Boolean).join(' | '))+'</label>').join('')||'No active placements.'),
+      rows.length?'Generate selected':'',async()=>{
+        const ids=new FormData(form).getAll('pupil');
+        if(!ids.length)throw Error('Select at least one student.');
+        const out=await api('documentBatch',{...v,ids});
+        await previewDocuments(out.documents);
+      });
+    $('docPrev').disabled=page===1;$('docNext').disabled=!more;
+    $('docPrev').onclick=()=>run(()=>documentRoster(v,page-1));
+    $('docNext').onclick=()=>run(()=>documentRoster(v,page+1));
+    $('docAll').onchange=e=>form.querySelectorAll('[name=pupil]').forEach(x=>x.checked=e.target.checked);
   }
   async function batchHistory(page=1){
     const {batches,more}=await api('yearHistory',{page});
@@ -349,6 +545,7 @@
     }
   }
   async function lifecycle(op,r) {
+    if(op==='documents')return documentTools();
     if(op==='transition')return transitionStart();
     if(op==='batches')return batchHistory();
     const key={id:r.id,revision:r.revision};
@@ -359,13 +556,20 @@
         <small>${esc(sectionName(x.details.snapshot||x.details))} ${x.details.next?' to '+esc(sectionName(x.details.next)):''}</small>
         <p>${esc(x.details.reason||x.details.plan||'')}</p>
         ${x.details.batch?'<small>Roll '+esc(x.details.snapshot.roll)+' / '+esc(x.details.next?.roll||'Graduated')+' / Batch '+esc(x.details.batch)+'</small>':''}
-        ${data.access.issue&&['Transfer','Study','Bonafide'].includes(x.kind)?btn('print'+i,'Open certificate'):''}</section>`).join('')||'No recorded events.');
-      form.querySelectorAll('[data-op^=print]').forEach(b=>b.onclick=()=>certificate(history[Number(b.dataset.op.slice(5))]));
+        ${data.access.issue&&x.serial?docNumber(x)+' '+(x.revoked?'Revoked':btn('print'+i,'Open document')+btn('printRevoke'+i,'Revoke')):''}</section>`).join('')||'No recorded events.');
+      form.querySelectorAll('[data-op^=print]').forEach(b=>b.onclick=()=>{
+        const revoke=b.dataset.op.startsWith('printRevoke');
+        const x=history[Number(b.dataset.op.slice(revoke?11:5))];
+        if(!revoke)return run(()=>openDocument(x.id));
+        modal('Revoke '+docNumber(x)+'?','<p>This permanently invalidates the reference.</p>'+
+          select('reason','Reason',choices(['Lost','Incorrect details','Damaged','Issued in error'])),
+          'Revoke document',v=>send('documentRevoke',{...v,reference:x.id}));
+      });
     } else if (op==='issue') {
-      modal('Issue certificate: '+r.name,select('kind','Certificate',choices(r.status==='Active'?['Bonafide','Study']:['Transfer','Study'])),
+      modal('Issue document: '+r.name,select('kind','Document',choices(r.status==='Active'?['ID Card','Bonafide','Study']:['Transfer','Study'])),
         'Issue',async v=>{
           const out=await api('issue',{...key,...v});
-          certificate(out.history[0]);
+          await openDocument(out.reference);
         });
     } else if (op==='exit') {
       modal('Close enrolment: '+r.name,select('kind','Exit type',choices(['Withdrawn','Alumni']))+reason+clearance,
@@ -390,16 +594,18 @@
     const a=data.access,stage=r.status;
     if (life) return btn('history','History')+
       (a.promote&&stage==='Active'?btn('move','Move')+btn('exit','Exit'):'')+
-      (a.issue&&stage!=='Inactive'?btn('issue','Certificate'):'');
+      (a.issue&&stage!=='Inactive'?btn('issue','Issue document'):'');
     const details=a.manage||a.approve||a.parent?btn('details','View form'):'';
     if (['Cancelled','Admitted','Rejected'].includes(stage)) return details;
+    if(r.intake?.amount&&!r.intake.paid)return details+(a.manage?btn('cancel','Cancel'):'');
+    if(r.intake&&stage==='Verified'&&!r.intake.accepted)return details+(a.approve?btn('offer',r.intake.expires?'Reissue offer':'Issue offer',true)+btn('reject','Reject'):'')+(a.manage?btn('cancel','Cancel'):'');
     return details+((a.manage||a.parent)&&['Enquiry','Applied'].includes(stage)?btn('apply',stage==='Enquiry'?'Apply':'Edit form',true):'')+
       (a.manage&&['Applied','Scheduled','Unsuccessful'].includes(stage)?btn('schedule',stage==='Applied'?'Schedule assessment':'Reschedule'):'')+
       (a.manage&&stage==='Scheduled'?btn('score','Record result',true):'')+
       (a.approve&&stage==='Applied'?btn('exempt','Exempt'):'')+
       (a.approve?btn('reject','Reject'):'')+
       (a.manage&&['Qualified','Waiting'].includes(stage)?btn('reserve',stage==='Waiting'?'Retry seat':'Reserve',true):'')+
-      (a.manage&&stage==='Reserved'?btn('verify','Verify',true):'')+
+      (a.manage&&stage==='Reserved'?(r.intake?btn('proofs','Review copies'):'')+btn('verify','Verify',true):'')+
       (a.approve&&stage==='Verified'?btn('approve','Approve',true):'')+(a.manage?btn('cancel','Cancel'):'');
   }
   async function load() {
@@ -409,7 +615,9 @@
     const a=data.access;
     if(life&&a.promote)tools.innerHTML=btn('batches','Transition history')+
       (data.sections.length?btn('transition','Academic year transition',true):'');
-    if (!life&&data.sections.length) tools.innerHTML=(a.manage?btn('capacity','Seat limits'):'')+
+    if(life&&a.issue)tools.insertAdjacentHTML('beforeend',btn('documents','Documents'));
+    if (!life&&data.sections.length) tools.innerHTML=(a.manage?btn('crm','Admissions CRM')+btn('portal','Public applications')+btn('capacity','Seat limits'):'')+
+      (a.manage||a.approve?btn('merit','Merit list'):'')+
       (a.manage||a.parent?btn('enquire','New enquiry',true):'');
     $('regCount').textContent='Page '+number+' | '+data.items.length+' shown';
     search.querySelector('[data-op=prev]').disabled=number===1;
@@ -417,6 +625,8 @@
     records.innerHTML=data.items.map((r,i)=>{
       const t=data.sections.find(x=>x.id===r.section);
       return `<section class="record" data-index="${i}"><div class="identity"><strong>${esc(r.name)}</strong>
+        ${r.intake?'<small>Public application | '+(r.intake.amount?'INR '+r.intake.amount/100+(r.intake.paid?' paid':' pending'):'No application fee')+
+          (r.intake.accepted?' | Offer accepted':r.intake.expires?' | Offer expires '+new Date(r.intake.expires).toLocaleString():'')+(r.intake.invoice?' | Invoiced':'')+'</small>':''}
         <small>${esc([r.admission,r.source,r.masked,t&&sectionName(t),r.plan].filter(Boolean).join(' | '))}</small>
         ${life?'':'<small>'+esc([examInfo(r.assessment),r.reason,...Object.entries(r.checks||{}).map(([k,v])=>k+': '+v)].filter(Boolean).join(' | '))+'</small>'}</div>
         <span class="badge">${esc(r.status)}</span><div class="line">${actions(r)}</div></section>`;

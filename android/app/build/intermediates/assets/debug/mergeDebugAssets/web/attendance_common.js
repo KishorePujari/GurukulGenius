@@ -42,7 +42,7 @@
   function setStatus(node, text, isError) {
     if (!node) return;
     node.textContent = String(text || '');
-    node.style.color = isError ? '#b42318' : '';
+    node.style.color = isError ? 'var(--message-error,#b42318)' : '';
   }
 
   function fillSelect(node, items, toValue, toLabel, includeEmpty, emptyLabel) {
@@ -53,6 +53,7 @@
       options.push(`<option value="${escapeHtml(toValue(item))}">${escapeHtml(toLabel(item))}</option>`);
     });
     node.innerHTML = options.join('');
+    if (/^(at|ar|arpt|ac|ap)(Institution|Campus)$/.test(node.id)) window.GGShell.selectContext(node);
   }
 
   async function loadLookups(input) {

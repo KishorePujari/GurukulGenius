@@ -106,7 +106,7 @@
   function setMsg(t, err) {
     if (!(el.msg instanceof HTMLElement)) return;
     el.msg.textContent = String(t || '');
-    el.msg.style.color = err ? '#b42318' : '';
+    el.msg.style.color = err ? 'var(--message-error,#b42318)' : '';
   }
 
   function fillSelect(selectEl, rows, allLabel, value) {
@@ -128,6 +128,8 @@
     if (!state.institutionId) state.institutionId = String(out.institutionId || state.institutions[0]?.id || '');
     fillSelect(el.institution, state.institutions, state.institutions.length > 1 ? 'All Institutions' : '', state.institutionId);
     fillSelect(el.campus, state.campuses, 'All Campuses', state.campusId);
+    state.institutionId=window.GGShell.selectContext(el.institution);
+    state.campusId=window.GGShell.selectContext(el.campus);
     if (el.institution instanceof HTMLSelectElement) el.institution.disabled = state.institutions.length <= 1;
   }
 

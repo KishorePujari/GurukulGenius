@@ -7,8 +7,10 @@
     <link rel="icon" type="image/png" sizes="32x32" href="./assets/brand/favicon-32x32.png" />
     <link rel="apple-touch-icon" href="./assets/brand/apple-touch-icon.png" />
     <link rel="stylesheet" href="./styles.css" />
+    <link rel="stylesheet" href="./public-theme.css">
   </head>
   <body class="login-page">
+    <script src="./public-theme.js"></script>
     <main class="login-screen">
       <section class="login-shell">
         <header class="login-hero">
@@ -56,7 +58,9 @@
 
           <div class="login-links">
             <a id="forgotPasswordLink" href="./forgot_password.html" class="text-link">Forgot password?</a>
+            <!-- DEV_ONLY -->
             <button id="demoModeLink" style="display:none" type="button" class="btn light demo-cta">Try Demo Experience</button>
+            <!-- END_DEV_ONLY -->
           </div>
 
           <p id="message" class="msg" role="status"></p>

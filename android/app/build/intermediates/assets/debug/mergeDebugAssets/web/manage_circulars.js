@@ -151,13 +151,13 @@
   function setMsg(t, err) {
     if (!(el.msg instanceof HTMLElement)) return;
     el.msg.textContent = String(t || '');
-    el.msg.style.color = err ? '#b42318' : '';
+    el.msg.style.color = err ? 'var(--message-error,#b42318)' : '';
   }
 
   function setFormMsg(t, err) {
     if (!(el.formMsg instanceof HTMLElement)) return;
     el.formMsg.textContent = String(t || '');
-    el.formMsg.style.color = err ? '#b42318' : '';
+    el.formMsg.style.color = err ? 'var(--message-error,#b42318)' : '';
   }
 
   function fillSelect(selectEl, rows, allLabel, value) {
@@ -241,6 +241,9 @@
     fillSelect(el.institution, state.institutions, state.institutions.length > 1 ? 'All Institutions' : '', state.institutionId);
     fillSelect(el.formInstitution, state.institutions, '', state.institutionId);
     fillSelect(el.campus, state.campuses, 'All Campuses', state.campusId);
+    state.institutionId=window.GGShell.selectContext(el.institution);
+    state.campusId=window.GGShell.selectContext(el.campus);
+    window.GGShell.selectContext(el.formInstitution);
     fillSelect(el.formCampus, state.campuses, 'All Campuses', state.campusId);
     if (el.institution instanceof HTMLSelectElement) el.institution.disabled = state.institutions.length <= 1;
     if (el.formInstitution instanceof HTMLSelectElement) el.formInstitution.disabled = state.institutions.length <= 1;

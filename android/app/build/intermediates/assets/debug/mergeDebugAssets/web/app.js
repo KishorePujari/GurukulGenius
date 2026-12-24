@@ -11,7 +11,9 @@ const otpStepHint = document.getElementById('otpStepHint');
 const sendOtpBtn = document.getElementById('sendOtpBtn');
 const loginSubmitBtn = document.getElementById('loginSubmitBtn');
 const forgotPasswordLink = document.getElementById('forgotPasswordLink');
+// DEV_ONLY
 const demoModeLink = document.getElementById('demoModeLink');
+// END_DEV_ONLY
 const waitOverlay = document.getElementById('waitOverlay');
 const waitTitle = document.getElementById('waitTitle');
 const waitText = document.getElementById('waitText');
@@ -26,7 +28,7 @@ let otpCooldownTimer = null;
 
 function setMessage(msg, isError = false) {
   messageEl.textContent = msg;
-  messageEl.style.color = isError ? '#b42318' : '#0f2f93';
+  messageEl.style.color = isError ? 'var(--message-error,#b42318)' : 'var(--message-info,#0f2f93)';
 }
 
 function friendlyAuthError(raw, fallback) {
@@ -372,12 +374,14 @@ modeOtpText.addEventListener('click', async () => {
   setAuthMode('otp');
 });
 
+// DEV_ONLY
 fetch(api('/auth/demo/roles'),{cache:'no-store'}).then(response=>response.ok?response.json():null)
   .then(result=>{ if(result?.ok && result.roles?.length) demoModeLink.style.removeProperty('display'); })
   .catch(()=>{ /* Demo is optional. */ });
 demoModeLink.addEventListener('click', () => {
   window.location.href = './demo_login.html';
 });
+// END_DEV_ONLY
 
 setAuthMode('password');
 applyOtpSwitchState();

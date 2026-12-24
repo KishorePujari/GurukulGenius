@@ -162,7 +162,8 @@ window.GGDashboard=function(root,attendance,loadAttendance){
       <div class="rh-row"><div><small>${esc(calendar.format(now()))} · ${esc(profile.roleName||profile.roleCode.replaceAll('_',' '))}</small>
         <h2 id="rhGreeting"></h2>
         ${model.student?'<strong>'+esc(model.student)+'</strong>':''}</div>
-        <div class="rh-row">${model.campuses.length>1?'<select aria-label="Dashboard campus" id="rhCampus">'+model.campuses.map(x=>option(x.id,x.name)).join('')+'</select>':''}
+        <button id="rhOptions" type="button" aria-haspopup="dialog" aria-label="Dashboard options" class="pill">&hellip;</button>
+        <div class="rh-row rh-tools">${model.campuses.length>1?'<select aria-label="Dashboard campus" id="rhCampus">'+model.campuses.map(x=>option(x.id,x.name)).join('')+'</select>':''}
         ${button('rhEdit','Personalize')}${model.canManage?button('rhAssign','Assign dashboards'):''}${button('rhRefresh','Refresh')}</div>
       </div>
       <section id="rhFocus" aria-labelledby="rhFocusTitle" hidden>
@@ -179,6 +180,9 @@ window.GGDashboard=function(root,attendance,loadAttendance){
       $('rhCampus').onchange=e=>{campus=e.target.value;load();};
     }
     $('rhRefresh').onclick=()=>load();
+    $('rhOptions').onclick=e=>window.GGShell.mobileActions(e.currentTarget,'Dashboard options',[
+      ['rhEdit','Personalize'],['rhAssign','Assign dashboards'],['rhRefresh','Refresh']
+    ]);
     $('rhEdit').onclick=()=>editor();
     if($('rhAssign'))$('rhAssign').onclick=async e=>{
       const v=generation;e.target.disabled=true;

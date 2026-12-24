@@ -10,7 +10,7 @@
         '<div class="dash-card-head"><h3>Institution HR Validation Rules</h3><div><button id="loadHrRulesBtn" type="button" class="pill">Load</button><button id="saveHrRulesBtn" type="button" class="pill">Save</button></div></div>' +
         '<p class="msg">Configure mandatory fields and compliance regex checks (PAN/Aadhaar/Email).</p>' +
         '<div class="admin-filters">' +
-          '<select id="hrInstitutionSelect"></select>' +
+          '<select id="hrInstitutionSelect" aria-label="Institution"></select>' +
         '</div>' +
         '<div class="admin-form-grid">' +
           '<label>Require PAN<select id="hrRequirePanInput"><option value="false">false</option><option value="true">true</option></select></label>' +
@@ -81,7 +81,7 @@
 
   function setStatus(text, isError) {
     statusEl.textContent = String(text || '');
-    statusEl.style.color = isError ? '#b42318' : '';
+    statusEl.style.color = isError ? 'var(--message-error,#b42318)' : '';
   }
 
   function boolValue(value) {

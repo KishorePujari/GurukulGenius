@@ -2,22 +2,14 @@
   'use strict';
 
   window.GGShell.mountPage({
-    title: 'Analytic Overview',
+    title: 'Dashboard',
     activeNav: 'dashboard',
     contentHtml: `
 
 
       <section id="dashboardTabPane">
-        <article class="dash-card dashboard-subtabs-card">
-          <div class="dashboard-subtabs" role="tablist" aria-label="Dashboard sections">
-            <button id="dashSubAttendanceBtn" class="dashboard-subtab-btn active" type="button" role="tab" aria-selected="true">Attendance</button>
-            <button id="dashSubAcademicsBtn" class="dashboard-subtab-btn" type="button" role="tab" aria-selected="false">Academics</button>
-            <button id="dashSubFinanceBtn" class="dashboard-subtab-btn" type="button" role="tab" aria-selected="false">Finance</button>
-            <button id="dashSubOpsBtn" class="dashboard-subtab-btn" type="button" role="tab" aria-selected="false">Operations</button>
-          </div>
-        </article>
-
-        <section id="dashSubAttendancePane" class="dashboard-subpane">
+        <section id="roleHome" aria-label="My dashboard"></section>
+        <section id="dashSubAttendancePane" class="dashboard-subpane hidden">
           <article class="dash-card ad-shell">
             <div class="dash-card-head">
               <h3>Attendance Insights</h3>
@@ -93,21 +85,13 @@
           </article>
         </section>
 
-        <section id="dashSubAcademicsPane" class="dashboard-subpane hidden">
-          <article class="dash-card"><div class="dash-card-head"><h3>Academics</h3></div><p class="msg">Coming next.</p></article>
-        </section>
-        <section id="dashSubFinancePane" class="dashboard-subpane hidden">
-          <article class="dash-card"><div class="dash-card-head"><h3>Finance</h3></div><p class="msg">Coming next.</p></article>
-        </section>
-        <section id="dashSubOpsPane" class="dashboard-subpane hidden">
-          <article class="dash-card"><div class="dash-card-head"><h3>Operations</h3></div><p class="msg">Coming next.</p></article>
-        </section>
       </section>
 
       <section id="tasksTabPane" class="dash-card hidden">
-        <div class="dash-card-head"><h3>Action Tasks</h3><button id="tasksLoadBtn" type="button" class="pill">Refresh</button></div>
-        <div id="tasksListWrap" class="table-wrap"></div>
-        <p id="tasksStatus" class="msg"></p>
+        <div class="dash-card-head"><h2>Today's Work</h2><button id="tasksLoadBtn" type="button" class="pill">Refresh</button></div>
+        <div id="dailyActions"></div>
+        <div id="tasksListWrap"></div>
+        <p id="tasksStatus" class="msg" role="status"></p>
       </section>
     `
   });
@@ -118,35 +102,12 @@
     const dashboardTabBtn = document.getElementById('dashboardTabBtn');
     const tasksTabBtn = document.getElementById('tasksTabBtn');
     const dashboardPane = document.getElementById('dashboardTabPane');
-    const profile=window.GGShell.getActiveProfile();
-    if (profile?.roleCode==='PARENT' && profile.profileId) {
-      const key='gg_parent_welcome_'+profile.tenantId+'_'+profile.profileId;
-      let dismissed=false;
-      try { dismissed=localStorage.getItem(key)==='1'; } catch {}
-      if (!dismissed) {
-        const welcome=document.createElement('article');
-        welcome.className='dash-card';
-        welcome.innerHTML='<h3>Welcome to Gurukul Genius</h3><p>Choose your school from the profile menu and your child from the selector at the top. If a child is missing, ask the school to check your registered mobile number.</p><button class="pill" type="button">Got it</button>';
-        welcome.querySelector('button').onclick=()=>{
-          welcome.remove();
-          try { localStorage.setItem(key,'1'); } catch {}
-        };
-        dashboardPane.prepend(welcome);
-      }
-    }
     const tasksPane = document.getElementById('tasksTabPane');
     const tasksLoadBtn = document.getElementById('tasksLoadBtn');
     const tasksListWrap = document.getElementById('tasksListWrap');
     const tasksStatus = document.getElementById('tasksStatus');
 
-    const dashSubAttendanceBtn = document.getElementById('dashSubAttendanceBtn');
-    const dashSubAcademicsBtn = document.getElementById('dashSubAcademicsBtn');
-    const dashSubFinanceBtn = document.getElementById('dashSubFinanceBtn');
-    const dashSubOpsBtn = document.getElementById('dashSubOpsBtn');
-    const dashSubAttendancePane = document.getElementById('dashSubAttendancePane');
-    const dashSubAcademicsPane = document.getElementById('dashSubAcademicsPane');
-    const dashSubFinancePane = document.getElementById('dashSubFinancePane');
-    const dashSubOpsPane = document.getElementById('dashSubOpsPane');
+    const dashSubAttendancePane=document.getElementById('dashSubAttendancePane');
 
     const adInstitutionInput = document.getElementById('adInstitutionInput');
     const adCampusInput = document.getElementById('adCampusInput');
@@ -185,32 +146,14 @@
 
     function setTasksStatus(text, isError) {
       tasksStatus.textContent = String(text || '');
-      tasksStatus.style.color = isError ? '#b42318' : '';
+      tasksStatus.style.color = isError ? 'var(--message-error,#b42318)' : '';
     }
 
     function setAttendanceStatus(text, isError) {
       adStatus.textContent = String(text || '');
-      adStatus.style.color = isError ? '#b42318' : '';
+      adStatus.style.color = isError ? 'var(--message-error,#b42318)' : '';
     }
 
-    function setDashboardSubTab(tabName) {
-      const isAttendance = tabName === 'attendance';
-      const isAcademics = tabName === 'academics';
-      const isFinance = tabName === 'finance';
-      const isOps = tabName === 'ops';
-      dashSubAttendanceBtn.classList.toggle('active', isAttendance);
-      dashSubAcademicsBtn.classList.toggle('active', isAcademics);
-      dashSubFinanceBtn.classList.toggle('active', isFinance);
-      dashSubOpsBtn.classList.toggle('active', isOps);
-      dashSubAttendanceBtn.setAttribute('aria-selected', isAttendance ? 'true' : 'false');
-      dashSubAcademicsBtn.setAttribute('aria-selected', isAcademics ? 'true' : 'false');
-      dashSubFinanceBtn.setAttribute('aria-selected', isFinance ? 'true' : 'false');
-      dashSubOpsBtn.setAttribute('aria-selected', isOps ? 'true' : 'false');
-      dashSubAttendancePane.classList.toggle('hidden', !isAttendance);
-      dashSubAcademicsPane.classList.toggle('hidden', !isAcademics);
-      dashSubFinancePane.classList.toggle('hidden', !isFinance);
-      dashSubOpsPane.classList.toggle('hidden', !isOps);
-    }
 
     function setTab(mode) {
       const isTasks = mode === 'tasks';
@@ -229,6 +172,8 @@
     }
 
     function taskActionHref(taskType) {
+      if(taskType==='STUDENT_LEAVE_APPROVALS')return './attendance_leaves.html?status=PENDING';
+      if(taskType==='MY_PROFILE_COMPLETION')return './personal_settings.html?source=tasks&focus=profile';
       const key = String(taskType || '').trim().toUpperCase();
       if (key === 'QUALIFICATION_APPROVALS' || key === 'EXPERIENCE_APPROVALS') {
         return './workflow_approvals.html?source=tasks&status=PENDING';
@@ -439,11 +384,10 @@
       attendanceState.institutionId = String(out.institutionId || institutionId || '');
 
       populateSelect(adInstitutionInput, attendanceState.institutions, attendanceState.institutionId, 'All Institutions');
+      attendanceState.institutionId=window.GGShell.selectContext(adInstitutionInput);
       const previousCampus = attendanceState.campusId;
       populateSelect(adCampusInput, attendanceState.campuses, previousCampus, 'All Campuses');
-      if (previousCampus && !attendanceState.campuses.some((x) => x.id === previousCampus)) {
-        attendanceState.campusId = '';
-      }
+      attendanceState.campusId=window.GGShell.selectContext(adCampusInput);
       return { ok: true };
     }
 
@@ -543,22 +487,32 @@
       });
     }
 
+    let taskGeneration=0;
     async function loadTasks() {
-      const active = window.GGShell.getActiveProfile() || {};
-      const q = new URLSearchParams({
-        token: window.GGShell.getSessionToken(),
-        institutionId: String(active.tenantId || '')
-      });
+      const generation=++taskGeneration;
+      const shell=window.GGShell;
+      const active=shell.getActiveProfile();
+      const family=['PARENT','STUDENT','VENDOR','ALUMNI_USER'].includes(active.roleCode);
+      tasksListWrap.replaceChildren();
       setTasksStatus('Loading tasks...');
-      const out = await window.GGShell.getJson(window.GGShell.api('/hr-staff/tasks?' + q.toString()));
-      if (!out.ok) return setTasksStatus(out.error || 'Unable to load tasks', true);
-      const rows = Array.isArray(out.rows) ? out.rows : [];
-      tasksListWrap.innerHTML = '<table class="entity-table"><thead><tr><th>Task</th><th>Priority</th><th>Due</th><th>Count</th><th>Open</th><th>Task Action</th></tr></thead><tbody>' +
-        (rows.map((row) => {
+      if(family){setTasksStatus('');return;}
+      const read=async(path,filters={})=>{
+        const query=new URLSearchParams({institutionId:active.tenantId,...filters});
+        return fetch(shell.api(path+'?'+query),{cache:'no-store',headers:{Authorization:'Bearer '+shell.getSessionToken()}})
+          .then(r=>r.json()).catch(()=>({ok:false}));
+      };
+      const [out,leaves]=await Promise.all([read('/hr-staff/tasks'),
+        shell.canOpen('attendance_leaves')?read('/attendance/leaves',{status:'PENDING',pageSize:'5'}):null]);
+      if(generation!==taskGeneration||active.profileId!==shell.getActiveProfile()?.profileId)return;
+      const rows=(out.ok&&Array.isArray(out.rows)?out.rows:[]).filter(row=>!row.isApprovalTask||
+        shell.canOpen(row.taskType==='LEAVE_APPROVALS'?'leave_policy':'workflow_approvals'));
+      if(leaves?.ok&&leaves.canReview&&leaves.total>0)rows.unshift({taskType:'STUDENT_LEAVE_APPROVALS',
+        label:leaves.total+' student leave requests',priority:'HIGH',isApprovalTask:true});
+      const card=row=>{
           const href = taskActionHref(row.taskType);
           const taskType = String(row.taskType || '');
           const isDone = Boolean(row.done);
-          const isSnoozed = Boolean(row.snoozedUntil);
+          const isSnoozed = Date.parse(row.snoozedUntil)>Date.now();
           const taskAction = isDone || isSnoozed
             ? `<button type="button" class="pill" data-task-action="reset" data-task-type="${escapeHtml(taskType)}">Reset</button>`
             : (Boolean(row.canMarkDone) || Boolean(row.canSnooze)
@@ -566,11 +520,19 @@
                 `${row.canSnooze ? `<button type="button" class="pill" data-task-action="snooze" data-task-type="${escapeHtml(taskType)}">Snooze 2d</button>` : ''}`
               : '<span class="task-muted">Auto</span>');
           const taskLabel = `${escapeHtml(row.label || row.taskType || '-')}${isDone ? ' <span class="task-muted">(Done)</span>' : ''}${isSnoozed ? ` <span class="task-muted">(Snoozed until ${escapeHtml(formatDate(row.snoozedUntil))})</span>` : ''}`;
-          return `<tr><td>${taskLabel}</td><td>${priorityChip(row.priority)}</td><td>${escapeHtml(formatDate(row.dueDate))}</td><td>${escapeHtml(row.count || 0)}</td><td><a class="pill" href="${href}">Open</a></td><td>${taskAction}</td></tr>`;
-        }).join('') || '<tr><td colspan="6">No pending tasks.</td></tr>') +
-        '</tbody></table>';
+          return `<article class="work-line"><strong>${taskLabel}</strong>${priorityChip(row.priority)}
+            <a class="pill" href="${href}" aria-label="Open ${escapeHtml(row.label)}">${row.isApprovalTask?'Review':'Open'}</a>
+            ${row.isApprovalTask?'':taskAction}</article>`;
+      };
+      const approvals=rows.filter(x=>x.isApprovalTask);
+      const pending=rows.filter(x=>!x.isApprovalTask&&x.visible!==false);
+      const later=rows.filter(x=>!x.isApprovalTask&&x.visible===false);
+      tasksListWrap.innerHTML=(approvals.length?'<h3>Approvals</h3>'+approvals.map(card).join(''):'')+
+        (pending.length?'<h3>My tasks</h3>'+pending.map(card).join(''):'')+
+        (later.length?'<details><summary>Done or snoozed ('+later.length+')</summary>'+later.map(card).join('')+'</details>':'');
       bindTaskActions();
-      setTasksStatus('Loaded.');
+      const failed=!out.ok||(leaves&&!leaves.ok);
+      setTasksStatus(failed?'Some tasks could not be loaded. Refresh to retry.':pending.length||approvals.length?'':'No pending tasks.',!!failed);
     }
 
     function bindAttendanceEvents() {
@@ -605,13 +567,11 @@
     showSelectedTab();
     tasksLoadBtn.addEventListener('click', loadTasks);
 
-    dashSubAttendanceBtn.addEventListener('click', () => setDashboardSubTab('attendance'));
-    dashSubAcademicsBtn.addEventListener('click', () => setDashboardSubTab('academics'));
-    dashSubFinanceBtn.addEventListener('click', () => setDashboardSubTab('finance'));
-    dashSubOpsBtn.addEventListener('click', () => setDashboardSubTab('ops'));
-
-    setDashboardSubTab('attendance');
     bindAttendanceEvents();
-    await loadAttendanceDashboard();
+    window.GGDashboard(document.getElementById('roleHome'),dashSubAttendancePane,campusId=>{
+      attendanceState.institutionId=window.GGShell.getActiveProfile().tenantId;
+      attendanceState.campusId=campusId||'';
+      return loadAttendanceDashboard();
+    });
   })();
 })();

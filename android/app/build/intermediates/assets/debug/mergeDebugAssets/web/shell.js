@@ -217,7 +217,9 @@
             { key: 'users', href: './users.html', label: 'Users', roleClass: 'admin-access-only', icon: '<path d="M16 13c2 0 3.5-1.6 3.5-3.5S18 6 16 6s-3.5 1.6-3.5 3.5S14 13 16 13zm-8 0c2 0 3.5-1.6 3.5-3.5S10 6 8 6 4.5 7.6 4.5 9.5 6 13 8 13zm0 2c-2.8 0-5 1.7-5 3.8V21h10v-2.2C13 16.7 10.8 15 8 15zm8 0c-.9 0-1.8.2-2.5.5 1.2.8 2 2 2 3.3V21H21v-2.2c0-2.1-2.2-3.8-5-3.8z"/>' },
             { key: 'user_access_overrides', href: './user_access_overrides.html', label: 'User Overrides', roleClass: 'admin-access-only', icon: '<path d="M12 4a4 4 0 1 1-4 4 4 4 0 0 1 4-4zm-7 14c0-3.3 3.1-5 7-5s7 1.7 7 5v2H5z"/>' },
             { key: 'access_audit', href: './access_audit.html', label: 'Access Audit', roleClass: 'admin-access-only', icon: '<path d="M12 3a9 9 0 1 0 9 9 9 9 0 0 0-9-9zm1 5v5.2l3.2 1.9-1 1.7-4.2-2.5V8z"/>' },
+            // DEV_ONLY
             { key: 'access_debug', href: './access_debug.html', label: 'Access Debug', roleClass: 'admin-access-only', icon: '<path d="M7 3h10v3h3v15H4V6h3zm1 5v2h8V8zm0 4v2h8v-2z"/>' }
+            // END_DEV_ONLY
           ]
         },
         { key: 'courses_master', href: './courses_master.html', label: 'Courses', roleClass: 'admin-access-only', icon: '<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15.5a2.5 2.5 0 0 0-2.5-2.5H6.5A2.5 2.5 0 0 0 4 18.5zm2.5-.5A.5.5 0 0 0 6 5.5V16a3.9 3.9 0 0 1 1.5-.3H18V5z"/>' },
@@ -240,15 +242,22 @@
     }
   ];
 
-  const GROUP_TITLE_MAP = {
-    'Platform Settings': 'Platform Settings',
-    Operations: 'Operations',
-    Settings: 'Settings',
-    Insights: 'Insights',
-    'My Space': 'My Space'
+  const MENU_GROUPS = {
+    'My Space':['personal_settings','my_payslips','support','surveys','alumni'],
+    Academics:['manage_homework','exams_dashboard','manage_exams','marks_entry','exam_reports','timetable','academic_calendar','manage_academic_calendar','manage_timetable','teacher_substitutions','planning','lms','library','manage_library'],
+    Communication:['notifications_communication','manage_circulars','manage_notice_board'],
+    People:['students','student_lifecycle','invitations','staff_settings','staff_attendance','workflow_approvals'],
+    Finance:['fees_collections','finance_payroll','giving'],
+    Insights:['executive','governance','accreditation','attendance_compliance','attendance_reports','circular_compliance']
   };
+  const menuGroup=new Map(Object.entries(MENU_GROUPS).flatMap(([heading,keys])=>keys.map(key=>[key,heading])));
 
   const GROUP_ICON_MAP = {
+    Academics:'<path d="M1 8l11-5 11 5-11 5zM5 12l7 3 7-3v5l-7 4-7-4z"/>',
+    Communication:'<path d="M3 4h18v13H9l-6 4z"/>',
+    People:'<path d="M9 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8M1 21v-3q8-9 16 0v3zM16 5a3 3 0 0 1 0 6zM17 14q6 1 6 7h-4q0-5-2-7"/>',
+    Finance:'<path d="M2 9l10-6 10 6v1H2zM4 12h3v7H4zm7 0h2v7h-2zm6 0h3v7h-3zM2 20h20v2H2z"/>',
+    Pinned:'<path d="M12 2l3 7 8 1-6 5 2 7-7-4-7 4 2-7-6-5 8-1z"/>',
     'Platform Settings': '<path d="M12 2a3 3 0 0 1 3 3v1.2a6.8 6.8 0 0 1 1.4.6l.9-.9a2 2 0 1 1 2.8 2.8l-.9.9a6.8 6.8 0 0 1 .6 1.4H21a2 2 0 1 1 0 4h-1.2a6.8 6.8 0 0 1-.6 1.4l.9.9a2 2 0 1 1-2.8 2.8l-.9-.9a6.8 6.8 0 0 1-1.4.6V21a3 3 0 0 1-6 0v-1.2a6.8 6.8 0 0 1-1.4-.6l-.9.9a2 2 0 1 1-2.8-2.8l.9-.9a6.8 6.8 0 0 1-.6-1.4H3a2 2 0 1 1 0-4h1.2a6.8 6.8 0 0 1 .6-1.4l-.9-.9a2 2 0 1 1 2.8-2.8l.9.9a6.8 6.8 0 0 1 1.4-.6V5a3 3 0 0 1 3-3zm0 7a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"/>',
     Settings: '<path d="M4 4h16v16H4zm3 3v2h10V7zm0 4v2h10v-2zm0 4v2h6v-2z"/>',
     Operations: '<path d="M4 11.5 12 5l8 6.5V20a1 1 0 0 1-1 1h-4.8v-5.3a2.2 2.2 0 0 0-4.4 0V21H5a1 1 0 0 1-1-1z"/>',
@@ -256,7 +265,7 @@
     'My Space': '<path d="M12 12a5 5 0 1 0-5-5 5 5 0 0 0 5 5zm0 2c-4.3 0-8 2.1-8 4.5V21h16v-2.5c0-2.4-3.7-4.5-8-4.5z"/>'
   };
 
-  const GROUP_ORDER = ['Operations', 'Insights', 'Settings', 'My Space', 'Platform Settings'];
+  const GROUP_ORDER = ['My Space','Academics','Communication','Operations','People','Finance','Insights','Settings','Platform Settings'];
 
   const GROUP_ITEM_ORDER = {
     Operations: ['dashboard', 'homework_parent', 'circulars_feed', 'notice_board', 'attendance_parent', 'manage_homework', 'manage_circulars', 'manage_notice_board', 'invitations', 'attendance_suite', 'exams_dashboard', 'manage_exams', 'marks_entry', 'exam_reports', 'timetable', 'academic_calendar', 'manage_academic_calendar', 'manage_timetable', 'teacher_substitutions', 'staff_attendance','my_payslips','fees_collections', 'transport', 'notifications_communication'],
@@ -268,31 +277,15 @@
 
   const CHILD_ITEM_ORDER = {
     masters_data_platform: ['boards_master', 'countries_master', 'states_master', 'academic_years_master', 'qualifications_master', 'departments_master', 'designations_master', 'roles_master'],
-    access_control: ['users', 'user_access_overrides', 'rbac_matrix_institution', 'class_assignment_roles_institution', 'access_audit', 'access_debug'],
+    access_control: ['users', 'user_access_overrides', 'rbac_matrix_institution', 'class_assignment_roles_institution', 'access_audit',
+      // DEV_ONLY
+      'access_debug'
+      // END_DEV_ONLY
+    ],
     attendance_suite: ['attendance_take', 'attendance_review', 'attendance_leaves'],
     finance_payroll: ['finance_dashboard','expense_books','payment_accounts','salary_settings', 'payroll_processing']
   };
 
-  const ROLE_NAV_KEYS = {
-    COMPANY_CEO: ['dashboard', 'homework_parent', 'circulars_feed', 'notice_board', 'manage_circulars', 'manage_notice_board', 'company_config', 'institution_config', 'onboarding', 'readiness', 'licenses', 'server_routing', 'platform_health', 'capability_registry', 'capability_features', 'capability_dependencies', 'institution_management', 'campus_management', 'class_assignment_roles_software', 'rbac_matrix', 'masters_data_platform', 'boards_master', 'countries_master', 'states_master', 'academic_years_master', 'qualifications_master', 'departments_master', 'designations_master', 'roles_master', 'manage_homework', 'access_control', 'class_assignment_roles_institution', 'rbac_matrix_institution', 'users', 'user_access_overrides', 'access_audit', 'access_debug', 'attendance_compliance', 'circular_compliance', 'attendance_reports', 'attendance_corrections', 'leaves_root', 'personal_settings'],
-    COMPANY_ASSOCIATE: ['dashboard', 'homework_parent', 'circulars_feed', 'notice_board', 'manage_circulars', 'manage_notice_board', 'company_config', 'institution_config', 'onboarding', 'readiness', 'licenses', 'server_routing', 'platform_health', 'capability_registry', 'capability_features', 'capability_dependencies', 'institution_management', 'campus_management', 'class_assignment_roles_software', 'rbac_matrix', 'masters_data_platform', 'boards_master', 'countries_master', 'states_master', 'academic_years_master', 'qualifications_master', 'departments_master', 'designations_master', 'roles_master', 'manage_homework', 'access_control', 'class_assignment_roles_institution', 'rbac_matrix_institution', 'users', 'user_access_overrides', 'access_audit', 'access_debug', 'attendance_compliance', 'circular_compliance', 'attendance_reports', 'attendance_corrections', 'leaves_root', 'personal_settings'],
-    CHAIRMAN_FOUNDER: ['dashboard', 'homework_parent', 'circulars_feed', 'notice_board', 'manage_circulars', 'manage_notice_board', 'students', 'manage_homework', 'attendance_suite', 'attendance_take', 'attendance_review', 'attendance_leaves', 'exams_dashboard', 'manage_exams', 'marks_entry', 'exam_reports', 'timetable', 'academic_calendar', 'manage_academic_calendar', 'manage_timetable', 'teacher_substitutions', 'fees_collections', 'transport', 'notifications_communication', 'staff_settings', 'workflow_approvals', 'leave_policy', 'finance_payroll', 'salary_settings', 'payroll_processing', 'access_control', 'class_assignment_roles_institution', 'rbac_matrix_institution', 'users', 'user_access_overrides', 'access_audit', 'courses_master', 'subjects_master', 'attendance_policy', 'attendance_compliance', 'circular_compliance', 'attendance_reports', 'attendance_corrections', 'leaves_root', 'personal_settings'],
-    SUPER_ADMIN: ['dashboard', 'homework_parent', 'circulars_feed', 'notice_board', 'manage_circulars', 'manage_notice_board', 'students', 'manage_homework', 'attendance_suite', 'attendance_take', 'attendance_review', 'attendance_leaves', 'exams_dashboard', 'manage_exams', 'marks_entry', 'exam_reports', 'timetable', 'academic_calendar', 'manage_academic_calendar', 'manage_timetable', 'teacher_substitutions', 'fees_collections', 'transport', 'notifications_communication', 'hr_settings', 'staff_settings', 'workflow_approvals', 'leave_policy', 'finance_payroll', 'salary_settings', 'payroll_processing', 'access_control', 'class_assignment_roles_institution', 'rbac_matrix_institution', 'users', 'user_access_overrides', 'access_audit', 'courses_master', 'subjects_master', 'attendance_policy', 'attendance_compliance', 'circular_compliance', 'attendance_reports', 'attendance_corrections', 'leaves_root', 'personal_settings'],
-    CAMPUS_ADMIN: ['dashboard', 'homework_parent', 'circulars_feed', 'notice_board', 'manage_circulars', 'manage_notice_board', 'students', 'manage_homework', 'attendance_suite', 'attendance_take', 'attendance_review', 'attendance_leaves', 'exams_dashboard', 'manage_exams', 'marks_entry', 'exam_reports', 'timetable', 'academic_calendar', 'manage_academic_calendar', 'manage_timetable', 'teacher_substitutions', 'fees_collections', 'transport', 'notifications_communication', 'hr_settings', 'staff_settings', 'workflow_approvals', 'leave_policy', 'finance_payroll', 'salary_settings', 'payroll_processing', 'access_control', 'class_assignment_roles_institution', 'rbac_matrix_institution', 'users', 'user_access_overrides', 'courses_master', 'subjects_master', 'attendance_policy', 'attendance_compliance', 'circular_compliance', 'attendance_reports', 'attendance_corrections', 'leaves_root', 'personal_settings'],
-    PRINCIPAL: ['dashboard', 'homework_parent', 'circulars_feed', 'notice_board', 'manage_circulars', 'manage_notice_board', 'students', 'manage_homework', 'attendance_suite', 'attendance_take', 'attendance_review', 'attendance_leaves', 'exams_dashboard', 'manage_exams', 'marks_entry', 'exam_reports', 'timetable', 'academic_calendar', 'manage_academic_calendar', 'manage_timetable', 'teacher_substitutions', 'fees_collections', 'transport', 'notifications_communication', 'staff_settings', 'workflow_approvals', 'leave_policy', 'access_control', 'class_assignment_roles_institution', 'rbac_matrix_institution', 'users', 'user_access_overrides', 'courses_master', 'subjects_master', 'attendance_policy', 'attendance_compliance', 'circular_compliance', 'attendance_reports', 'attendance_corrections', 'leaves_root', 'personal_settings'],
-    TEACHER: ['dashboard', 'homework_parent', 'circulars_feed', 'notice_board', 'manage_circulars', 'manage_notice_board', 'students', 'manage_homework', 'attendance_suite', 'attendance_take', 'attendance_review', 'attendance_leaves', 'exams_dashboard', 'manage_exams', 'marks_entry', 'exam_reports', 'timetable', 'academic_calendar', 'manage_academic_calendar', 'manage_timetable', 'teacher_substitutions', 'notifications_communication', 'leaves_root', 'personal_settings'],
-    PARENT: ['dashboard', 'homework_parent', 'circulars_feed', 'notice_board', 'attendance_parent', 'leaves_root', 'fees_collections', 'exams_dashboard', 'manage_exams', 'marks_entry', 'exam_reports', 'timetable', 'academic_calendar', 'manage_academic_calendar', 'manage_timetable', 'teacher_substitutions', 'transport', 'notifications_communication', 'personal_settings'],
-    STUDENT: ['dashboard', 'homework_parent', 'attendance_parent', 'leaves_root', 'exams_dashboard', 'manage_exams', 'marks_entry', 'exam_reports', 'timetable', 'academic_calendar', 'manage_academic_calendar', 'manage_timetable', 'teacher_substitutions', 'transport', 'notifications_communication', 'personal_settings'],
-    HR_ADMIN: ['dashboard', 'homework_parent', 'staff_settings', 'hr_settings', 'workflow_approvals', 'leave_policy', 'finance_payroll', 'salary_settings', 'payroll_processing', 'personal_settings'],
-    FEE_COLLECTOR: ['dashboard', 'homework_parent', 'fees_collections', 'notifications_communication', 'personal_settings'],
-    LIBRARIAN: ['dashboard', 'homework_parent', 'students', 'notifications_communication', 'personal_settings'],
-    SECURITY: ['dashboard', 'homework_parent', 'transport', 'notifications_communication', 'personal_settings'],
-    DRIVER: ['dashboard', 'homework_parent', 'transport', 'notifications_communication', 'personal_settings'],
-    FRONT_DESK: ['dashboard', 'homework_parent', 'students', 'notifications_communication', 'personal_settings'],
-    ATTENDANT: ['dashboard', 'homework_parent', 'students', 'attendance_suite', 'attendance_take', 'attendance_review', 'leaves_root', 'notifications_communication', 'personal_settings'],
-    HOSTEL_WARDEN: ['dashboard', 'homework_parent', 'students', 'attendance_suite', 'attendance_take', 'attendance_review', 'leaves_root', 'notifications_communication', 'personal_settings'],
-    USER: ['dashboard', 'homework_parent', 'personal_settings']
-  };
 
   const NAV_PERMISSION_RULES = {
     class_sections: { anyOf: ['academics.view', 'academics.manage'] },
@@ -361,7 +354,9 @@
     rbac_matrix_institution: { anyOf: ['rbac.manage'] },
     class_assignment_roles_institution: { anyOf: ['class_roles.institution.manage', 'academics.manage'] },
     access_audit: { anyOf: ['access.audit.view', 'audit.view'] },
+    // DEV_ONLY
     access_debug: { anyOf: ['access.debug.view', 'users.manage', 'rbac.manage'] },
+    // END_DEV_ONLY
 
     courses_master: { anyOf: ['courses.manage', 'academics.manage', 'academics.view'] },
     subjects_master: { anyOf: ['subjects.manage', 'academics.manage', 'academics.view'] },
@@ -695,7 +690,7 @@
     if (!el.wardSelect) return;
     const wards = Array.isArray(state.wards) ? state.wards : [];
     const canShow = isWardAwareRole(currentRoleCode()) && wards.length > 0;
-    el.wardSelect.classList.toggle('hidden', !canShow);
+    el.wardSelect.classList.toggle('hidden', !canShow || wards.length===1);
     el.wardSelect.innerHTML = '';
     if (!canShow) return;
 
@@ -792,9 +787,14 @@
     return item.children.some((child) => String(child.key || '') === String(activeNavKey || ''));
   }
 
+  function sectionStorageKey(){
+    const p=state.activeProfile;
+    return ['gg_nav_sections',p?.tenantId,p?.campusId,p?.profileId,p?.roleCode].join(':');
+  }
+
   function readNavSections() {
     try {
-      const parsed = JSON.parse(localStorage.getItem('gg_nav_sections') || '{}');
+      const parsed = JSON.parse(localStorage.getItem(sectionStorageKey()) || '{}');
       if (!parsed || typeof parsed !== 'object') return {};
       return parsed;
     } catch (_err) {
@@ -804,18 +804,46 @@
 
   function saveNavSections() {
     try {
-      localStorage.setItem('gg_nav_sections', JSON.stringify(state.navSections || {}));
+      localStorage.setItem(sectionStorageKey(), JSON.stringify(state.navSections || {}));
     } catch (_err) {
       // ignore
     }
   }
 
-  function allowedNavKeysForRole(roleCode) {
-    return null;
+  function roleGates(role){
+    const company=SOFTWARE_ADMIN_ROLES.has(role),institution=INSTITUTION_ADMIN_ROLES.has(role);
+    return {
+      'company-admin-only':company,'institution-admin-only':institution,
+      'institution-capability-only':company||HIGH_INSTITUTION_PROFILE_ROLES.has(role),
+      'campus-profile-only':company||HIGH_INSTITUTION_PROFILE_ROLES.has(role),
+      'admin-access-only':company||institution
+    };
   }
 
-  function isItemAllowedByRole(item, allowedSet) {
-    return true;
+  function navigationFor(role){
+    const gates=roleGates(role);
+    const seen=new Set(),groups=new Map(),rootItems=[];
+    const root=new Set(['dashboard','homework_parent','attendance_parent','leaves_root','circulars_feed','notice_board']);
+    if(['DRIVER','ATTENDANT','PARENT','STUDENT'].includes(role))root.add('transport');
+    if(['PARENT','STUDENT'].includes(role))root.add('fees_collections');
+    function visible(item){
+      if(!item.key||seen.has(item.key)||(item.roleClass&&!gates[item.roleClass])||!isItemAllowedByPermission(item))return null;
+      seen.add(item.key);
+      if(!item.children)return item;
+      const children=item.children.map(visible).filter(Boolean);
+      return children.length?{...item,children}:null;
+    }
+    for(const group of NAV_ITEMS)for(const source of group.items){
+      const item=visible(source);
+      if(!item)continue;
+      if(root.has(item.key)){rootItems.push(item);continue;}
+      const heading=menuGroup.get(item.key)||group.group;
+      if(!groups.has(heading))groups.set(heading,[]);
+      groups.get(heading).push(item);
+    }
+    const mergedGroups=Array.from(groups,([heading,items])=>({heading,items}));
+    const destinations=[...rootItems,...mergedGroups.flatMap(g=>g.items.flatMap(i=>i.children||[i]))];
+    return {mergedGroups,rootItems,destinations};
   }
 
   function normalizePermissionCode(value) {
@@ -921,8 +949,10 @@
     if(key==='visitor'&&['STUDENT','VENDOR'].includes(role))return false;
     if(key==='school_store'&&role==='VENDOR'&&!getCurrentPermissionSet().has('store.fulfil'))return false;
     if (['my_payslips','payroll_processing','salary_settings','staff_attendance','manage_library','manage_exams','marks_entry','exam_reports'].includes(key) && ['PARENT','STUDENT'].includes(role)) return false;
+    // DEV_ONLY
     const navDebug = String(localStorage.getItem('gg_nav_debug') || '').toLowerCase() === '1';
     const shouldDebug = navDebug && (key === 'circulars_feed' || key === 'manage_circulars' || key === 'attendance_suite');
+    // END_DEV_ONLY
     const featureRule = NAV_FEATURE_RULES[key];
     if (Array.isArray(featureRule) && featureRule.length) {
       const featureFlags = state.activeFeatureFlags && typeof state.activeFeatureFlags === 'object'
@@ -943,6 +973,7 @@
     if (key === 'payment_accounts' && ['PARENT','STUDENT'].includes(role)) return false;
     if (key === 'onboarding') return COMPANY_ROLES.has(role) && anyOf.every(p => current.has(p));
     const permissionOk = anyOf.some((permission) => current.has(normalizePermissionCode(permission)));
+    // DEV_ONLY
     if (shouldDebug) {
       console.log('[GG NAV DEBUG] permission check', {
         key,
@@ -951,6 +982,7 @@
         currentPermissions: Array.from(current)
       });
     }
+    // END_DEV_ONLY
     if (permissionOk) return true;
     return false;
   }
@@ -990,17 +1022,14 @@
   }
 
   function mobileTabsForRole(roleCode) {
-    const key = normalizeRoleCode(roleCode);
-    const tabs = MOBILE_PROFILE_TABS[key] || MOBILE_PROFILE_TABS.DEFAULT;
-    const base = Array.isArray(tabs) && tabs.length ? tabs : MOBILE_PROFILE_TABS.DEFAULT;
-    const filtered = base.filter((tabKey) => {
-      if (tabKey === 'notifications') return isItemAllowedByPermission({ key: 'notifications_communication' });
-      if (tabKey === 'tasks') return isItemAllowedByPermission({ key: 'workflow_approvals' });
-      const navItem = findNavItemByKey(tabKey);
-      if (!navItem) return true;
-      return isItemAllowedByPermission(navItem);
-    });
-    return filtered.length ? filtered : ['dashboard', 'more'];
+    const role=normalizeRoleCode(roleCode);
+    const allowed=new Set(navigationFor(role).destinations.map(x=>x.key));
+    const primary=(MOBILE_PROFILE_TABS[role]||MOBILE_PROFILE_TABS.DEFAULT)[1];
+    const tabs=allowed.has('dashboard')?['dashboard','tasks']:[];
+    if(primary!=='tasks'&&allowed.has(primary))tabs.push(primary);
+    if(allowed.has('notifications_communication'))tabs.push('notifications');
+    if(tabs.length<4)tabs.push('guru');
+    return [...tabs,'more'];
   }
 
   function mobileTabMeta(tabKey) {
@@ -1008,8 +1037,8 @@
     if (key === 'tasks') {
       return {
         key,
-        label: 'Tasks',
-        route: './workflow_approvals.html',
+        label: 'Today',
+        route: './dashboard.html#tasks',
         icon: '<path d="M4 4h16v4H4zm0 6h16v10H4zm3 2v2h4v-2zm0 4v2h7v-2z"/>'
       };
     }
@@ -1062,7 +1091,7 @@
         <div class="dashboard-tabbar dashboard-tabbar-browser" role="tablist" aria-label="Dashboard tabs">
           <button id="dashboardTabBtn" class="dashboard-tab-btn active" type="button" role="tab" aria-selected="true">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11.5 12 5l8 6.5V20a1 1 0 0 1-1 1h-4.8v-5.3a2.2 2.2 0 0 0-4.4 0V21H5a1 1 0 0 1-1-1z"/></svg>
-            <span>Dashboard</span>
+            <span class="wide-tab-label">Dashboard</span><span class="compact-tab-label">Home</span>
           </button>
           <button id="tasksTabBtn" class="dashboard-tab-btn" type="button" role="tab" aria-selected="false">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v2h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h3zm0 4H4v12h16V7h-3v2H7zm2 4h6v2H9zm0 4h6v2H9z"/></svg>
@@ -1070,7 +1099,7 @@
           </button>
           <button id="notificationsTabBtn" class="dashboard-tab-btn" type="button" role="tab" aria-selected="false">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22a2.5 2.5 0 0 0 2.4-2h-4.8A2.5 2.5 0 0 0 12 22zm7-6V11a7 7 0 1 0-14 0v5L3 18v1h18v-1z"/></svg>
-            <span>Notifications</span>
+            <span class="wide-tab-label">Notifications</span><span class="compact-tab-label">Alerts</span>
           </button>
           <button id="profileTabBtn" class="dashboard-tab-btn" type="button" role="tab" aria-selected="false">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12a5 5 0 1 0-5-5 5 5 0 0 0 5 5zm0 2c-4.3 0-8 2.1-8 4.5V21h16v-2.5c0-2.4-3.7-4.5-8-4.5z"/></svg>
@@ -1086,12 +1115,21 @@
   }
 
   function selectTopTab(mode) {
+    if(mode==='tasks'||mode==='dashboard'){
+      for(const btn of document.querySelectorAll('#mobileBottomNav [data-mobile-route^="./dashboard.html"]')){
+        const active=btn.dataset.mobileRoute.endsWith('#tasks')===(mode==='tasks');
+        btn.classList.toggle('active',active);
+        if(active)btn.setAttribute('aria-current','page');
+        else btn.removeAttribute('aria-current');
+      }
+    }
     const bar=document.querySelector('.dashboard-top-tabs-shell .dashboard-tabbar');
     if (!bar) return;
     for (const tab of bar.querySelectorAll('.dashboard-tab-btn')) {
       const selected=tab.id===mode+'TabBtn';
       tab.classList.toggle('active',selected);
       tab.setAttribute('aria-selected',String(selected));
+      tab.tabIndex=selected?0:-1;
       if (selected && bar.clientWidth) bar.scrollLeft=tab.offsetLeft-bar.offsetLeft-(bar.clientWidth-tab.offsetWidth)/2;
     }
   }
@@ -1100,6 +1138,16 @@
     const bar=document.querySelector('.dashboard-top-tabs-shell');
     if (!bar) return;
     document.body.classList.add('dashboard-with-top-tabs');
+    bar.addEventListener('keydown',event=>{
+      if(!['ArrowRight','ArrowLeft','Home','End'].includes(event.key))return;
+      const tabs=[...bar.querySelectorAll('[role=tab]:not([hidden]):not(:disabled)')].filter(t=>t.getClientRects().length);
+      const index=tabs.indexOf(event.target);
+      if(index<0)return;
+      event.preventDefault();
+      const next=event.key==='Home'?0:event.key==='End'?tabs.length-1:
+        (index+tabs.length+(event.key==='ArrowRight'?1:-1))%tabs.length;
+      tabs[next].focus();
+    });
     const dashboard=document.getElementById('dashboardTabBtn');
     const tasks=document.getElementById('tasksTabBtn');
     const notifications=document.getElementById('notificationsTabBtn');
@@ -1136,7 +1184,9 @@
       const meta = mobileTabMeta(tabKey);
       const isMore = meta.key === 'more';
       const isGuru = meta.key === 'guru';
-      const isActive = !isMore && (meta.key === activeKey || meta.route === window.location.pathname.split('/').pop());
+      const current = activeKey==='notifications_communication'?'notifications':
+        activeKey==='dashboard'&&location.hash==='#tasks'?'tasks':activeKey;
+      const isActive = !isMore && meta.key === current;
       const cls = ['mobile-bottom-btn'];
       if (isActive) cls.push('active');
       const attr = isMore
@@ -1144,43 +1194,92 @@
         : isGuru
           ? ' data-mobile-action="guru"'
           : ` data-mobile-route="${escapeAttr(meta.route)}"`;
-      const labelAttr = escapeAttr(meta.label);
-      return `<button type="button" class="${cls.join(' ')}" title="${labelAttr}" aria-label="${labelAttr}"${attr}>${iconSvg(meta.icon)}<span>${meta.label}</span></button>`;
+      const labelAttr = escapeAttr(({notifications:'Alerts',attendance_take:'Roll call',attendance_parent:'Attendance',
+        staff_settings:'Staff',fees_collections:'Fees'})[meta.key]||meta.label);
+      return `<button type="button" class="${cls.join(' ')}" title="${labelAttr}" aria-label="${labelAttr}"${isActive?' aria-current="page"':''}${attr}>${iconSvg(meta.icon)}<span>${labelAttr}</span></button>`;
     }).join('');
     return `<div id="mobileBottomNav" class="mobile-bottom-nav-shell"><nav class="mobile-bottom-nav" aria-label="Mobile quick navigation">${html}</nav></div>`;
   }
 
-  function renderNav(activeNavKey, roleCode) {
-    const mergedGroups = [];
-    const mergedIndex = new Map();
-    const mergedSeen = new Map();
-    NAV_ITEMS.forEach((group) => {
-      const heading = GROUP_TITLE_MAP[group.group] || group.group;
-      if (!mergedIndex.has(heading)) {
-        mergedIndex.set(heading, mergedGroups.length);
-        mergedGroups.push({ heading, items: [] });
-        mergedSeen.set(heading, new Set());
+  function openPageFinder(){
+    const profile=state.activeProfile,version=contextVersion;
+    if(!profile||!state.permissionsLoaded)return;
+    const role=currentRoleCode(),{destinations}=navigationFor(role);
+    const dialog=document.createElement('dialog');
+    dialog.id='pageFinder';
+    dialog.className='dash-card';
+    dialog.setAttribute('aria-labelledby','finderTitle');
+    dialog.innerHTML=`<div class="dash-card-head"><h3 id="finderTitle">Find a page</h3>
+      <button type="button" class="pill">Close</button></div>
+      <input type="search" aria-label="Search pages" placeholder="Search pages" autofocus>
+      <p role="status"></p><div class="finder-results"></div>`;
+    const search=dialog.querySelector('input'),results=dialog.querySelector('.finder-results');
+    const status=dialog.querySelector('p');
+    const editable=state.pins!==null&&!state.isDemo;
+    let saving=false;
+    const allowedPins=()=>state.pins?.filter(key=>destinations.some(d=>d.key===key))||[];
+    async function toggle(item){
+      if(saving||version!==contextVersion)return;
+      const pins=allowedPins().filter(key=>key!==item.key);
+      if(!state.pins.includes(item.key))pins.push(item.key);
+      if(pins.length>5){status.textContent='Unpin a page first. You can pin up to five.';return;}
+      saving=true;
+      status.textContent='Saving shortcuts...';
+      try{
+        const response=await fetch(api('/auth/me/navigation'),{method:'POST',headers:{
+          Authorization:'Bearer '+state.sessionToken,'Content-Type':'application/json'
+        },body:JSON.stringify({institutionId:profile.tenantId,campusId:profile.campusId||null,profileId:profile.profileId,pins})});
+        if(!response.ok||!(await response.json()).ok)throw Error();
+        if(version!==contextVersion)return;
+        state.pins=pins;
+        document.querySelector('.dash-nav').innerHTML=renderNav(state.activeNavKey,role);
+        render();
+        results.querySelector('[data-key="'+item.key+'"]')?.focus();
+      }catch{status.textContent='Could not save shortcuts. Check your connection and retry.';}
+      finally{saving=false;}
+    }
+    function render(){
+      const q=search.value.trim().toLowerCase();
+      results.replaceChildren();
+      for(const item of destinations){
+        if(!item.label.toLowerCase().includes(q))continue;
+        const row=document.createElement('div'),link=document.createElement('a');
+        link.href=roleAwareNavHref(item,item.href,role);
+        link.textContent=item.label;
+        row.append(link);
+        if(editable){
+          const button=document.createElement('button');
+          button.className='pill';button.dataset.key=item.key;
+          button.textContent=state.pins.includes(item.key)?'Unpin':'Pin';
+          button.setAttribute('aria-label',button.textContent+' '+item.label);
+          button.onclick=()=>toggle(item);row.append(button);
+        }
+        results.append(row);
       }
-      const idx = mergedIndex.get(heading);
-      const seen = mergedSeen.get(heading);
-      const sourceItems = Array.isArray(group.items) ? group.items : [];
-      sourceItems.forEach((item) => {
-        const itemKey = String(item?.key || '').trim();
-        if (!itemKey || seen.has(itemKey)) return;
-        if (Array.isArray(item.children) && item.children.length) {
-          const children = item.children.filter((child) => isItemAllowedByPermission(child));
-          if (!children.length) return;
-          if (!isItemAllowedByPermission(item)) return;
-          mergedGroups[idx].items.push({ ...item, children });
-          seen.add(itemKey);
-          return;
-        }
-        if (isItemAllowedByPermission(item)) {
-          mergedGroups[idx].items.push(item);
-          seen.add(itemKey);
-        }
-      });
-    });
+      status.textContent=!results.children.length?'No matching pages.':editable?allowedPins().length+' of 5 pages pinned':'';
+    }
+    dialog.querySelector('button').onclick=()=>dialog.close();
+    dialog.onclose=()=>dialog.remove();
+    search.oninput=render;
+    document.body.append(dialog);render();dialog.showModal();
+  }
+
+  // Use only with scoped lookup controls, never with optional publication audiences.
+  function selectContext(field,{hideSingle=true,preferred}={}){
+    if(!(field instanceof HTMLSelectElement)||field.multiple)return '';
+    const ids=new Set(Array.from(field.options).filter(o=>!o.disabled&&o.value).map(o=>o.value));
+    const only=ids.size===1;
+    if(only)field.value=ids.values().next().value;
+    else if(!field.value&&preferred&&ids.has(preferred))field.value=preferred;
+    const container=field.closest('label')||field;
+    container.classList.toggle('gg-single-context',only&&hideSingle);
+    return field.value;
+  }
+
+  function renderNav(activeNavKey, roleCode) {
+    const {mergedGroups,rootItems,destinations}=navigationFor(roleCode);
+    const shortcuts=state.pins?.map(key=>destinations.find(i=>i.key===key)).filter(Boolean)||[];
+    if(shortcuts.length)mergedGroups.push({heading:'Pinned',items:shortcuts.map(({id,...item})=>item)});
 
     const rankByOrder = (key, orderList) => {
       const idx = orderList.indexOf(key);
@@ -1196,7 +1295,7 @@
     };
 
     mergedGroups.forEach((group) => {
-      const orderList = GROUP_ITEM_ORDER[group.heading] || [];
+      const orderList = MENU_GROUPS[group.heading] || GROUP_ITEM_ORDER[group.heading] || [];
       if (orderList.length) group.items = sortByOrder(group.items, orderList);
       group.items = group.items.map((item) => {
         if (!Array.isArray(item.children) || !item.children.length) return item;
@@ -1207,41 +1306,12 @@
     });
 
     const groupRank = (heading) => {
+      if(heading==='Pinned')return -1;
       const idx = GROUP_ORDER.indexOf(heading);
       return idx === -1 ? Number.MAX_SAFE_INTEGER : idx;
     };
     mergedGroups.sort((a, b) => groupRank(a.heading) - groupRank(b.heading));
 
-    const ROOT_NAV_KEYS = new Set(['dashboard', 'homework_parent', 'circulars_feed', 'notice_board', 'attendance_parent', 'leaves_root', 'exams_dashboard', 'timetable', 'academic_calendar']);
-    const rootItems = [];
-    ROOT_NAV_KEYS.add('executive');
-    ROOT_NAV_KEYS.add('governance');
-    ROOT_NAV_KEYS.add('accreditation');
-    ROOT_NAV_KEYS.add('surveys');
-    ROOT_NAV_KEYS.add('alumni');
-    ROOT_NAV_KEYS.add('giving');
-    ROOT_NAV_KEYS.add('support');
-    ROOT_NAV_KEYS.add('library');
-    if (['PARENT','STUDENT','DRIVER','ATTENDANT'].includes(roleCode)) ROOT_NAV_KEYS.add('transport');
-    if (roleCode === 'PARENT') ROOT_NAV_KEYS.add('admissions');
-    ROOT_NAV_KEYS.add('my_payslips');
-    if (['PARENT','STUDENT'].includes(roleCode)) ROOT_NAV_KEYS.add('fees_collections');
-    if (['PARENT','STUDENT'].includes(roleCode)) ROOT_NAV_KEYS.add('school_store');
-    if(['PARENT','STUDENT','TEACHER'].includes(roleCode))ROOT_NAV_KEYS.add('lms');
-    if(['PARENT','STUDENT','TEACHER'].includes(roleCode))ROOT_NAV_KEYS.add('planning');
-    if(['PARENT','STUDENT','HOSTEL_WARDEN'].includes(roleCode))ROOT_NAV_KEYS.add('hostel');
-    if(roleCode==='PARENT')ROOT_NAV_KEYS.add('school_health');
-    if(roleCode==='PARENT')ROOT_NAV_KEYS.add('visitor');
-    mergedGroups.forEach((group) => {
-      if (!Array.isArray(group.items)) return;
-      group.items = group.items.filter((item) => {
-        if (Array.isArray(item.children) && item.children.length) return true;
-        const key = String(item && item.key || '');
-        if (!ROOT_NAV_KEYS.has(key)) return true;
-        rootItems.push(item);
-        return false;
-      });
-    });
 
     if (isItemAllowedByPermission({key:'sync_center'})) rootItems.push({
       key:'sync_center',href:'./sync_center.html',label:'Sync Center',
@@ -1266,7 +1336,7 @@
           const persisted = Object.prototype.hasOwnProperty.call(state.navSections, parentKey)
             ? Boolean(state.navSections[parentKey])
             : null;
-          const isOpen = persisted === null ? parentActive : persisted === true;
+          const isOpen = parentActive || persisted === true;
           const parentClasses = ['nav-parent'];
           if (isOpen) parentClasses.push('open');
           if (item.roleClass) parentClasses.push(item.roleClass);
@@ -1292,7 +1362,7 @@
                 <span class="nav-label">${item.label}</span>
                 <span class="nav-caret">⌄</span>
               </button>
-              <div class="dash-sub-nav">${childLinks}</div>
+              <div class="dash-sub-nav" tabindex="0" role="group" aria-label="${itemLabelAttr}">${childLinks}</div>
             </div>
           `;
         }
@@ -1316,8 +1386,7 @@
       const persisted = Object.prototype.hasOwnProperty.call(state.navSections, groupKey)
         ? Boolean(state.navSections[groupKey])
         : null;
-      let isOpen = persisted === null ? true : persisted === true;
-      if (heading === 'Operations') isOpen = true;
+      const isOpen = groupActive || (persisted ?? (heading==='Pinned'));
       const headingAttr = escapeAttr(heading);
       if (!links) return '';
       return `
@@ -1327,7 +1396,7 @@
             <span class="nav-label">${heading}</span>
             <span class="nav-caret">⌄</span>
           </button>
-          <div class="dash-sub-nav">${links}</div>
+          <div class="dash-sub-nav" tabindex="0" role="group" aria-label="${headingAttr}">${links}</div>
         </div>
       `;
     }).filter(Boolean).join('');
@@ -1359,8 +1428,8 @@
     personalPreferencesCard() {
       return `
         <article class="dash-card">
-          <div class="dash-card-head"><h3>My Notification Preferences</h3><div><button id="personalPrefsRefreshBtn" type="button" class="pill">Refresh</button><button id="personalPrefsSaveBtn" type="button" class="pill">Save</button></div></div>
-          <p id="personalStatus" class="msg"></p>
+          <div class="dash-card-head"><h3>Notifications</h3><div><button id="personalPrefsRefreshBtn" type="button" class="pill">Refresh</button><button id="personalPrefsSaveBtn" type="button" class="pill" disabled>Save</button></div></div>
+          <p id="personalStatus" role="status" class="msg"></p>
           <div id="personalPreferencesPane" class="notification-list"></div>
         </article>
       `;
@@ -1388,9 +1457,9 @@
         <article class="dash-card">
           ${topActionsHtml}
           <div class="admin-filters">${opts.filtersHtml}</div>
-          <p id="${opts.pageMetaId}" class="msg"></p>
+          <p ${opts.pageMetaId?'id="'+opts.pageMetaId+'"':''} class="msg"></p>
           <div class="table-wrap"><table class="entity-table"><thead>${opts.tableHeadHtml}</thead><tbody id="${opts.tableBodyId}"></tbody></table></div>
-          <p id="${opts.statusId}" class="msg"></p>
+          <p ${opts.statusId?'id="'+opts.statusId+'"':''} class="msg" role="status"></p>
         </article>
       `;
     },
@@ -1398,8 +1467,8 @@
       const actionsHtml = opts.actionsHtml || `<button id="${opts.saveBtnId}" type="button" class="pill">Save</button><button id="${opts.closeBtnId}" type="button" class="pill">Close</button>`;
       return `
         <div id="${opts.id}" class="admin-modal hidden">
-          <section class="admin-modal-card dash-card">
-            <div class="dash-card-head"><h3 id="${opts.titleId}">${opts.title}</h3></div>
+          <section class="admin-modal-card dash-card" role="dialog" aria-modal="true" tabindex="-1" aria-labelledby="${opts.titleId||opts.id+'Heading'}">
+            <div class="dash-card-head"><h3 id="${opts.titleId||opts.id+'Heading'}">${opts.title}</h3></div>
             <div class="admin-modal-body">${opts.bodyHtml}</div>
             <div class="admin-actions">${actionsHtml}</div>
           </section>
@@ -1424,11 +1493,13 @@
 
     document.body.className = 'dashboard-page';
     document.body.innerHTML = `
+      <a href="#pageContent" class="gg-skip">Skip to content</a>
       <main class="dash-shell">
         <aside class="dash-sidebar" id="mainSidebar" aria-label="Main navigation">
           <div class="dash-brand-meta"><div class="dash-logo"><img id="sidebarLogoImg" src="./assets/brand/logo-mark-64.png" alt="Organization logo" /></div><p id="sidebarBrandName" class="dash-brand-name">Gurukul Genius</p></div>
           <button id="navToggleBtn" class="nav-toggle-btn" type="button" aria-pressed="false" title="Pin sidebar" aria-label="Toggle sidebar"></button>
-          <nav class="dash-nav">${renderNav(activeNav, currentRoleCode())}</nav>
+          <button id="findPage" type="button" class="pill" hidden>Find a page</button>
+          <nav class="dash-nav" tabindex="0" aria-label="Pages">${renderNav(activeNav, currentRoleCode())}</nav>
         </aside>
 
         <div class="dash-top-strip">
@@ -1436,7 +1507,8 @@
             <button id="mobileMenuBtn" type="button" class="icon-action mobile-only" title="Menu"><svg viewBox="0 0 24 24"><path d="M4 7h16v2H4zm0 5h16v2H4zm0 5h16v2H4z"/></svg><span>Menu</span></button>
           </div>
           <div class="dash-top-actions" role="toolbar" aria-label="Page actions">
-            <select id="profileSelect" class="profile-combo hidden" aria-label="Switch role or kid profile"></select>
+            <span class="mobile-page-name" aria-hidden="true">${safeTitle}</span>
+            <select id="profileSelect" class="profile-combo hidden" aria-label="Switch school, campus or role"></select>
             <button id="inboxBell" hidden type="button" class="icon-action" title="Notifications" aria-label="Notifications">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a2 2 0 0 0-2 2v.3A7 7 0 0 0 5 11v4l-2 2v1h18v-1l-2-2v-4a7 7 0 0 0-5-6.7V4a2 2 0 0 0-2-2M9 20a3 3 0 0 0 6 0z"/></svg>
               <b hidden aria-hidden="true"></b>
@@ -1450,11 +1522,12 @@
           </div>
         </div>
 
-        <section class="dash-main">
+        <section class="dash-main" id="pageContent" tabindex="-1" aria-label="${escapeAttr(title)}">
           <aside id="inboxAlert" hidden>
             <strong role="status"></strong><a href="./notifications_communication.html#inboxCard">View inbox</a>
             <button type="button" class="pill">Dismiss</button>
           </aside>
+          <!-- DEV_ONLY -->
           <div id="demoSessionBanner" class="demo-session-banner hidden">
             <div class="demo-session-meta">
               <strong>Demo Mode</strong>
@@ -1467,6 +1540,7 @@
               <button id="demoExitBtn" type="button" class="pill">Exit Demo</button>
             </div>
           </div>
+          <!-- END_DEV_ONLY -->
           <div class="dash-topbar"><h1 class="dash-top-title">${safeTitle}</h1></div>
           <p id="pageAccessStatus" role="status">Checking access...</p>
           <section class="dash-grid" style="grid-template-columns:1fr;display:none;">
@@ -1520,16 +1594,78 @@
 
     collectElements();
     const strip = document.querySelector('.dash-top-strip');
+    // Android's fitsSystemWindows already places the WebView below the status bar.
+    if (window.GGNative?.sessionGateway && !window.webkit?.messageHandlers?.ggSession) {
+      strip.style.setProperty('--header-safe-top', '0px');
+    }
     setupTopTabs(activeNav);
     const syncHeader = () => {
       el.dashShell.style.setProperty('--header-height', strip.offsetHeight + 'px');
     };
     syncHeader();
-    if (window.ResizeObserver) new ResizeObserver(syncHeader).observe(strip);
+    if (window.ResizeObserver) new ResizeObserver(syncHeader).observe(strip, { box: 'border-box' });
     el.mobileMenuBtn.setAttribute('aria-controls', 'mainSidebar');
     el.mobileMenuBtn.setAttribute('aria-expanded', 'false');
     bindErrorDialog();
     applyPageTitleInFirstCard(title, activeNav);
+    setupKeyboardAccess();
+  }
+
+  function setupKeyboardAccess(){
+    const grid=document.querySelector('.dash-grid');
+    const watched=new WeakSet();
+    const resize=new ResizeObserver(entries=>{
+      for(const {target} of entries){
+        const wrap=target.closest('.table-wrap');
+        if(!wrap)continue;
+        wrap.tabIndex=wrap.scrollWidth>wrap.clientWidth||wrap.scrollHeight>wrap.clientHeight?0:-1;
+      }
+    });
+    function watch(node){
+      if(!(node instanceof Element))return;
+      for(const table of [node,...node.querySelectorAll('.table-wrap table')]){
+        if(!table.matches('.table-wrap table')||watched.has(table))continue;
+        watched.add(table);
+        const wrap=table.closest('.table-wrap');
+        wrap.setAttribute('role','region');
+        if(!wrap.hasAttribute('aria-label'))wrap.setAttribute('aria-label',
+          wrap.closest('article')?.querySelector('h2,h3')?.textContent.trim()||document.title);
+        resize.observe(wrap);
+        resize.observe(table);
+      }
+    }
+    watch(grid);
+    new MutationObserver(records=>records.forEach(r=>r.addedNodes.forEach(watch))).observe(grid,{childList:true,subtree:true});
+    const focusable='button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),a[href],summary,[tabindex="0"]';
+    for(const modal of grid.querySelectorAll('.admin-modal')){
+      const panel=modal.querySelector('[role="dialog"]');
+      if(!panel)continue;
+      let trigger;
+      new MutationObserver(()=>{
+        if(modal.classList.contains('hidden')){
+          trigger?.focus();
+          trigger=null;
+        }else if(!trigger){
+          trigger=document.activeElement;
+          panel.focus();
+        }
+      }).observe(modal,{attributes:true,attributeFilter:['class']});
+    }
+    document.addEventListener('keydown',e=>{
+      if(e.defaultPrevented||!['Escape','Tab'].includes(e.key))return;
+      const box=e.target.closest('.admin-modal')||(innerWidth<=760&&state.navOpen?el.dashSidebar:null);
+      if(!box)return;
+      if(e.key==='Escape'){
+        box.querySelector('.admin-actions button[id*="close" i]')?.click();
+        return;
+      }
+      const list=[...box.querySelectorAll(focusable)].filter(x=>x.tabIndex>=0&&x.getClientRects().length&&getComputedStyle(x).visibility==='visible');
+      if(!list.length)return;
+      if(!list.includes(e.target)||e.target===(e.shiftKey?list[0]:list.at(-1))){
+        e.preventDefault();
+        (e.shiftKey?list.at(-1):list[0]).focus();
+      }
+    });
   }
 
   function applyPageTitleInFirstCard(title, activeNav) {
@@ -1560,7 +1696,7 @@
   function setMessage(msg, isError) {
     if (!el.message) return;
     el.message.textContent = String(msg || '');
-    el.message.style.color = isError ? '#b42318' : '#0f2f93';
+    el.message.style.color = isError ? 'var(--message-error,#b42318)' : 'var(--message-info,#0f2f93)';
   }
 
   function closeErrorDialog() {
@@ -2028,34 +2164,18 @@
   }
 
   function applyRoleGatedNav() {
-    const role = currentRoleCode();
-    const showCompany = SOFTWARE_ADMIN_ROLES.has(role);
-    const showInstitution = INSTITUTION_ADMIN_ROLES.has(role);
-    const showInstitutionCapability = showCompany || role === 'CHAIRMAN_FOUNDER' || role === 'SUPER_ADMIN';
-    const showCampusProfile = showCompany || HIGH_INSTITUTION_PROFILE_ROLES.has(role);
-    const showAdminAccess = showCompany || showInstitution;
-    if (el.navCompanyConfigBtn) el.navCompanyConfigBtn.classList.toggle('hidden', !showCompany);
-    if (el.navInstitutionConfigBtn) el.navInstitutionConfigBtn.classList.toggle('hidden', !showInstitutionCapability);
-    document.querySelectorAll('.company-admin-only').forEach((node) => node.classList.toggle('hidden', !showCompany));
-    document.querySelectorAll('.institution-admin-only').forEach((node) => node.classList.toggle('hidden', !showInstitution));
-    document.querySelectorAll('.institution-capability-only').forEach((node) => node.classList.toggle('hidden', !showInstitutionCapability));
-    document.querySelectorAll('.campus-profile-only').forEach((node) => node.classList.toggle('hidden', !showCampusProfile));
-    document.querySelectorAll('.admin-access-only').forEach((node) => node.classList.toggle('hidden', !showAdminAccess));
-    document.querySelectorAll('.nav-parent').forEach((parent) => {
-      const visibleChildCount = parent.querySelectorAll('.dash-sub-nav .dash-nav-btn:not(.hidden)').length;
-      parent.classList.toggle('hidden', visibleChildCount === 0);
-      if (visibleChildCount === 0) return;
-      const key = String(parent.getAttribute('data-nav-parent') || '').trim();
-      if (!key) return;
-      const persisted = Object.prototype.hasOwnProperty.call(state.navSections, key)
-        ? Boolean(state.navSections[key])
-        : parent.classList.contains('open');
-      setNavParentOpen(parent, persisted);
-    });
+    for(const [name,shown] of Object.entries(roleGates(currentRoleCode()))){
+      document.querySelectorAll('.'+name).forEach(node=>node.classList.toggle('hidden',!shown));
+    }
   }
 
   function renderContext(activeProfile, profiles) {
     state.activeProfile = activeProfile || null;
+    state.navSections=readNavSections();
+    document.getElementById('pageFinder')?.remove();
+    const finder=document.getElementById('findPage');
+    finder.hidden=!state.permissionsLoaded;
+    finder.onclick=openPageFinder;
     state.profiles = Array.isArray(profiles) ? profiles : [];
     state.activeNavKey = String(state.activeNavKey || 'dashboard');
 
@@ -2094,11 +2214,14 @@
       return;
     }
 
-    profiles.forEach((p) => {
+    const varies=key=>new Set(profiles.map(p=>p[key]||'')).size>1;
+    const school=varies('tenantId'),role=varies('roleCode'),site=varies('campusId');
+    const labels=profiles.map(p=>[school&&p.tenantName,role&&roleLabel(p),site&&(p.campusName||'Institution-wide')]
+      .filter(Boolean).join(' / ')||roleLabel(p));
+    profiles.forEach((p,index) => {
       const opt = document.createElement('option');
       opt.value = p.profileId;
-      const campus = p.campusName || p.campusId || '-';
-      opt.textContent = [p.tenantName,roleLabel(p),campus].filter(Boolean).join(' / ');
+      opt.textContent = labels[index]+(labels.indexOf(labels[index])!==labels.lastIndexOf(labels[index])?' ('+(index+1)+')':'');
       if (p.profileId === activeProfile.profileId) opt.selected = true;
       el.profileSelect.appendChild(opt);
     });
@@ -2347,6 +2470,7 @@
       demoInstitutionCode: String(auth.demoInstitutionCode || '')
     });
 
+    state.pins=Array.isArray(out.navigation?.pins)?out.navigation.pins:null;
     renderContext(out.activeProfile, out.profiles || []);
     const status = document.getElementById('pageAccessStatus');
     if (status) {
@@ -2552,6 +2676,7 @@
       const out = await response.json();
       if (!out.ok || request.signal.aborted || profile !== state.activeProfile?.profileId || token !== state.sessionToken) return;
       const count = Number(out.unreadMessages || 0);
+      window.dispatchEvent(new CustomEvent('gg:inbox-count',{detail:{profileId:profile,count}}));
       const badge = bell.querySelector('b');
       bell.hidden = false;
       badge.hidden = !count;
@@ -2955,6 +3080,47 @@
     el.botNudge?.classList.remove('hidden');
   }
 
+  // Delegate to the original controls so permission checks and pending-work prompts stay intact.
+  function mobileActions(trigger, title, actions, showProfile = false) {
+    const sheet = document.createElement('dialog');
+    sheet.className = 'mobile-actions-sheet';
+    sheet.setAttribute('aria-label', title);
+    const heading = document.createElement('strong');
+    heading.textContent = title;
+    sheet.append(heading);
+    if (showProfile) {
+      const profile = document.createElement('a');
+      profile.href = './personal_settings.html';
+      profile.textContent = 'My profile';
+      sheet.append(profile);
+    }
+    for (const [id, label] of actions) {
+      const control = document.getElementById(id);
+      if (!control || control.disabled || control.hidden) continue;
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = label || control.title || control.textContent.trim();
+      button.onclick = () => {
+        sheet.close();
+        control.click();
+      };
+      sheet.append(button);
+    }
+    const cancel = document.createElement('button');
+    cancel.type = 'button';
+    cancel.textContent = 'Cancel';
+    cancel.onclick = () => sheet.close();
+    sheet.append(cancel);
+    sheet.addEventListener('click', event => {
+      const bounds = sheet.getBoundingClientRect();
+      if (event.target === sheet && (event.clientY < bounds.top || event.clientX < bounds.left || event.clientX > bounds.right)) sheet.close();
+    });
+    sheet.onclose = () => sheet.remove();
+    document.body.append(sheet);
+    trigger.focus({preventScroll:true});
+    sheet.showModal();
+  }
+
   function bindBaseEvents() {
     if (state.bound) return;
     state.bound = true;
@@ -3006,7 +3172,22 @@
     }
 
     if (el.userAvatarBtn) {
+      const phone = matchMedia('(max-width: 760px)');
+      const describeAvatar = () => {
+        el.userAvatarBtn.setAttribute('aria-label', phone.matches ? 'Profile and settings' : 'User profile');
+        if (phone.matches) el.userAvatarBtn.setAttribute('aria-haspopup','dialog');
+        else el.userAvatarBtn.removeAttribute('aria-haspopup');
+      };
+      describeAvatar();
+      phone.addEventListener('change', describeAvatar);
       el.userAvatarBtn.addEventListener('click', () => {
+        if (phone.matches) {
+          mobileActions(el.userAvatarBtn, 'Profile and settings', [
+            ['botLauncher','GURU'],
+            ['uiModeToggleBtn'], ['themeToggleBtn'], ['refreshContextBtn','Refresh context'], ['logoutBtn','Log out']
+          ], true);
+          return;
+        }
         window.location.href = './personal_settings.html';
       });
     }
@@ -3139,6 +3320,7 @@
       });
     }
 
+    // DEV_ONLY
     if (el.demoSwitchRoleBtn) {
       el.demoSwitchRoleBtn.addEventListener('click', () => {
         window.location.href = './demo_login.html';
@@ -3163,8 +3345,15 @@
         goToLogin('logged-out');
       });
     }
+    // END_DEV_ONLY
 
     if (el.dashSidebar) {
+      el.dashSidebar.addEventListener('focusin',()=>{
+        if(innerWidth>760&&!state.navPinned)setNavOpen(true);
+      });
+      el.dashSidebar.addEventListener('focusout',e=>{
+        if(innerWidth>760&&!state.navPinned&&!el.dashSidebar.contains(e.relatedTarget))setNavOpen(false);
+      });
       el.dashSidebar.addEventListener('mouseenter', () => {
         if (window.innerWidth > 760 && !state.navPinned) setNavOpen(true);
       });
@@ -3257,9 +3446,19 @@
   }
 
   window.GGShell = {
+    mobileActions,
+    dashboardLinks:()=>navigationFor(currentRoleCode()).destinations.map(item=>({
+      key:item.key,label:item.label,href:roleAwareNavHref(item,item.href,currentRoleCode()),icon:item.icon
+    })),
+    selectContext,
     fileAttributes,setPhoto,
     selectTopTab,
     canOpen:key=>isItemAllowedByPermission({key}),
+    canUse:(permission,feature)=>{
+      const flag=state.activeFeatureFlags?.[normalizeFeatureCode(feature)];
+      return state.permissionsLoaded&&(!permission||getCurrentPermissionSet().has(normalizePermissionCode(permission)))&&
+        (flag==null||isFeatureEnabled(flag));
+    },
     canSync,
     runtimeEnabled,
     compatibilityRevision:()=>appliedRevision,

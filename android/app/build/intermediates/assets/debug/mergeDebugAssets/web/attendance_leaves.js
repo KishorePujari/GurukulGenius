@@ -19,12 +19,12 @@
           '<button id="alLoadBtn" type="button" class="pill">Load Requests</button>' +
         '</div>' +
         '<div class="admin-filters">' +
-          '<select id="alInstitution"></select>' +
-          '<select id="alCampus"></select>' +
-          '<select id="alStudent"></select>' +
-          '<input id="alFrom" type="date" />' +
-          '<input id="alTo" type="date" />' +
-          '<select id="alStatusFilter"><option value="">All Status</option><option value="PENDING">PENDING</option><option value="APPROVED">APPROVED</option><option value="REJECTED">REJECTED</option><option value="CANCELLED">CANCELLED</option></select>' +
+          '<select id="alInstitution" aria-label="Institution"></select>' +
+          '<select id="alCampus" aria-label="Campus"></select>' +
+          '<select id="alStudent" aria-label="Student"></select>' +
+          '<input id="alFrom" aria-label="Leave start date" type="date" />' +
+          '<input id="alTo" aria-label="Leave end date" type="date" />' +
+          '<select id="alStatusFilter" aria-label="Status"><option value="">All Status</option><option value="PENDING">PENDING</option><option value="APPROVED">APPROVED</option><option value="REJECTED">REJECTED</option><option value="CANCELLED">CANCELLED</option></select>' +
         '</div>' +
         '<div id="alRequestCard" class="dash-card" style="margin-top:16px;">' +
           '<div class="dash-card-head table-actions-head"><h3>Apply For Leave</h3></div>' +
@@ -56,6 +56,7 @@
     body: document.getElementById('alBody'),
     status: document.getElementById('alStatus')
   };
+  if(preferredMode==='reviewer'&&params.get('status')==='PENDING')el.statusFilter.value='PENDING';
 
   const state = {
     mode: preferredMode,

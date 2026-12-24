@@ -101,13 +101,13 @@
   function setStatus(text, isError) {
     if (!(el.status instanceof HTMLElement)) return;
     el.status.textContent = String(text || '');
-    el.status.style.color = isError ? '#b42318' : '';
+    el.status.style.color = isError ? 'var(--message-error,#b42318)' : '';
   }
 
   function setAttachmentStatus(text, isError) {
     if (!(el.attachmentStatus instanceof HTMLElement)) return;
     el.attachmentStatus.textContent = String(text || '');
-    el.attachmentStatus.style.color = isError ? '#b42318' : '';
+    el.attachmentStatus.style.color = isError ? 'var(--message-error,#b42318)' : '';
   }
 
   function escapeHtml(value) {

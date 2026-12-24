@@ -12,11 +12,11 @@
         addBtnLabel: 'Add Student',
         filtersHtml:
           '<select id="studentInstitutionSelect"></select>' +
-          '<select id="studentCampusFilter"></select>' +
-          '<select id="studentAcademicYearFilter"></select>' +
+          '<select id="studentCampusFilter" aria-label="Campus"></select>' +
+          '<select id="studentAcademicYearFilter" aria-label="Academic year"></select>' +
           '<input id="studentSearchInput" placeholder="Search ID/name/mobile/admission" />' +
-          '<select id="studentActiveFilter"><option value="">All Status</option><option value="true">Active</option><option value="false">Inactive</option><option value="archived">Archived</option></select>' +
-          '<select id="studentPageSizeInput"><option value="10" selected>10</option><option value="20">20</option><option value="50">50</option></select>' +
+          '<select id="studentActiveFilter" aria-label="Active status"><option value="">All Status</option><option value="true">Active</option><option value="false">Inactive</option><option value="archived">Archived</option></select>' +
+          '<select id="studentPageSizeInput" aria-label="Records per page"><option value="10" selected>10</option><option value="20">20</option><option value="50">50</option></select>' +
           '<button id="loadStudentsBtn" type="button" class="pill">Load</button>' +
           '<button id="studentPrevBtn" type="button" class="pill">Prev</button>' +
           '<button id="studentNextBtn" type="button" class="pill">Next</button>',
@@ -439,11 +439,11 @@
   }
   function setStatus(text, isError) {
     statusEl.textContent = String(text || '');
-    statusEl.style.color = isError ? '#b42318' : '';
+    statusEl.style.color = isError ? 'var(--message-error,#b42318)' : '';
   }
   function setModalStatus(text, isError) {
     modalStatusEl.textContent = String(text || '');
-    modalStatusEl.style.color = isError ? '#b42318' : '';
+    modalStatusEl.style.color = isError ? 'var(--message-error,#b42318)' : '';
   }
 
   function clearModalErrors() {
@@ -458,7 +458,7 @@
   function setSensitiveReasonStatus(text, isError) {
     if (!sensitiveReasonStatus) return;
     sensitiveReasonStatus.textContent = String(text || '');
-    sensitiveReasonStatus.style.color = isError ? '#b42318' : '';
+    sensitiveReasonStatus.style.color = isError ? 'var(--message-error,#b42318)' : '';
   }
   function escapeHtml(value) {
     return String(value || '')

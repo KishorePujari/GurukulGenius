@@ -9,12 +9,12 @@
       '<section class="dash-card staff-filter-card">' +
         '<div class="dash-card-head table-actions-head"><button id="openStaffCreateBtn" type="button" class="pill cta-create-inst"><span class="cta-create-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M11 5h2v14h-2zM5 11h14v2H5z"/></svg></span><span>Add Staff</span><span class="cta-create-sheen" aria-hidden="true"></span></button></div>' +
         '<div class="admin-filters">' +
-          '<select id="staffInstitutionSelect"></select>' +
-          '<select id="staffCampusFilter"></select>' +
-          '<select id="staffTypeFilter"><option value="">All Types</option><option value="TEACHING">Teaching</option><option value="NON_TEACHING">Non-Teaching</option></select>' +
-          '<select id="staffActiveFilter"><option value="">All Status</option><option value="true">Active</option><option value="false">Inactive</option><option value="archived">Archived</option></select>' +
+          '<select id="staffInstitutionSelect" aria-label="Institution"></select>' +
+          '<select id="staffCampusFilter" aria-label="Campus"></select>' +
+          '<select id="staffTypeFilter" aria-label="Staff type"><option value="">All Types</option><option value="TEACHING">Teaching</option><option value="NON_TEACHING">Non-Teaching</option></select>' +
+          '<select id="staffActiveFilter" aria-label="Active status"><option value="">All Status</option><option value="true">Active</option><option value="false">Inactive</option><option value="archived">Archived</option></select>' +
           '<input id="staffSearchInput" placeholder="Search code/name/mobile" />' +
-          '<select id="staffPageSizeInput"><option value="10" selected>10</option><option value="20">20</option><option value="50">50</option></select>' +
+          '<select id="staffPageSizeInput" aria-label="Records per page"><option value="10" selected>10</option><option value="20">20</option><option value="50">50</option></select>' +
           '<button id="loadStaffBtn" type="button" class="pill">Load</button>' +
           '<button id="staffPrevBtn" type="button" class="pill">Prev</button>' +
           '<button id="staffNextBtn" type="button" class="pill">Next</button>' +
@@ -424,12 +424,12 @@
 
   function setStatus(text, isError) {
     statusEl.textContent = String(text || '');
-    statusEl.style.color = isError ? '#b42318' : '';
+    statusEl.style.color = isError ? 'var(--message-error,#b42318)' : '';
   }
 
   function setModalStatus(text, isError) {
     modalStatusEl.textContent = String(text || '');
-    modalStatusEl.style.color = isError ? '#b42318' : '';
+    modalStatusEl.style.color = isError ? 'var(--message-error,#b42318)' : '';
   }
 
   function clearModalErrors() {
@@ -445,7 +445,7 @@
   function setSensitiveReasonStatus(text, isError) {
     if (!sensitiveReasonStatus) return;
     sensitiveReasonStatus.textContent = String(text || '');
-    sensitiveReasonStatus.style.color = isError ? '#b42318' : '';
+    sensitiveReasonStatus.style.color = isError ? 'var(--message-error,#b42318)' : '';
   }
 
   function cleanText(value) {
@@ -982,7 +982,7 @@
     const el = document.getElementById('staffModalWorkflowStatus');
     if (!el) return;
     el.textContent = String(text || '');
-    el.style.color = isError ? '#b42318' : '';
+    el.style.color = isError ? 'var(--message-error,#b42318)' : '';
   }
 
   function clearModalWorkflowQualificationForm() {

@@ -22,7 +22,7 @@ function setBusy(isBusy, title = 'Please wait', text = 'Loading demo environment
 function setMessage(msg, isError = false) {
   if (!messageEl) return;
   messageEl.textContent = String(msg || '');
-  messageEl.style.color = isError ? '#b42318' : '#0f2f93';
+  messageEl.style.color = isError ? 'var(--message-error,#b42318)' : 'var(--message-info,#0f2f93)';
 }
 
 function escapeHtml(value) {

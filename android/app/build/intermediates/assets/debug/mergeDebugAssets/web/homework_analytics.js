@@ -73,7 +73,7 @@
   function setStatus(text, isError) {
     if (!(el.status instanceof HTMLElement)) return;
     el.status.textContent = String(text || '');
-    el.status.style.color = isError ? '#b42318' : '';
+    el.status.style.color = isError ? 'var(--message-error,#b42318)' : '';
   }
 
   function escapeHtml(value) {
@@ -161,6 +161,8 @@
     fillSelect(el.subject, state.subjects, 'id', 'name', true);
     refreshSections();
     applyInitialSelections();
+    window.GGShell.selectContext(el.institution);
+    window.GGShell.selectContext(el.campus);
     refreshSections();
     return true;
   }

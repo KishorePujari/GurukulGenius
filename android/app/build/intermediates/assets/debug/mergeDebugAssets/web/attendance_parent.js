@@ -75,7 +75,7 @@
   function setStatus(text, isError) {
     if (!(el.statusMsg instanceof HTMLElement)) return;
     el.statusMsg.textContent = String(text || '');
-    el.statusMsg.style.color = isError ? '#b42318' : '';
+    el.statusMsg.style.color = isError ? 'var(--message-error,#b42318)' : '';
   }
 
   function escapeHtml(value) {
@@ -448,7 +448,7 @@
       .join('');
 
     el.trendAy.innerHTML =
-      `<svg viewBox="0 0 ${width} ${height}" class="atp-trend-svg" role="img" aria-label="Monthly attendance composition and attendance percent">` +
+      `<svg viewBox="0 0 ${width} ${height}" class="atp-trend-svg" role="group" aria-label="Monthly attendance composition and attendance percent">` +
         `<line x1="${padLeft}" y1="${(padTop + chartH).toFixed(1)}" x2="${(width - padRight).toFixed(1)}" y2="${(padTop + chartH).toFixed(1)}" class="atp-trend-base"></line>` +
         bars.join('') +
         polyline +
@@ -462,6 +462,14 @@
 
     el.trendAy.querySelectorAll('.atp-bar-hit').forEach((node) => {
       if (!(node instanceof Element)) return;
+      node.setAttribute('role','button');
+      node.setAttribute('tabindex','0');
+      node.addEventListener('keydown',event=>{
+        if(event.key==='Enter'||event.key===' '){
+          event.preventDefault();
+          node.dispatchEvent(new MouseEvent('click',{bubbles:true}));
+        }
+      });
       node.addEventListener('click', () => {
         const idx = Number(node.getAttribute('data-month-idx'));
         const pt = points[idx];

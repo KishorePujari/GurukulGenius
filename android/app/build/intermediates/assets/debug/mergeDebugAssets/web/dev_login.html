@@ -109,8 +109,10 @@
         .controls.scenario-row { grid-template-columns: 1fr; }
       }
     </style>
+    <link rel="stylesheet" href="./public-theme.css">
   </head>
   <body>
+    <script src="./public-theme.js"></script>
     <main class="wrap">
       <section class="card">
         <h1>Development Login Helper</h1>
@@ -119,14 +121,14 @@
           Use scenario quick-fill, alias (example: <code>teacher</code>), or role list; then click <strong>Auto Fill</strong> or <strong>Login Now</strong>.
         </div>
         <div class="controls row scenario-row">
-          <select id="scenarioSelect"></select>
+          <select id="scenarioSelect" aria-label="Login scenario"></select>
           <button id="applyScenarioBtn" type="button">Apply Scenario</button>
           <button id="reseedBtn" type="button">How to Reset Data</button>
           <span id="dataVersionPill" class="pill">-</span>
         </div>
         <div class="controls row">
           <input id="aliasInput" placeholder="Alias (teacher, parent, company_ceo...)" />
-          <select id="roleSelect"></select>
+          <select id="roleSelect" aria-label="Login role"></select>
           <input id="mobileInput" placeholder="Mobile" />
           <input id="passwordInput" type="password" placeholder="Password" />
           <button id="fillBtn" type="button">Auto Fill</button>

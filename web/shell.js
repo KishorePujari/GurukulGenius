@@ -1507,6 +1507,7 @@
             <button id="mobileMenuBtn" type="button" class="icon-action mobile-only" title="Menu"><svg viewBox="0 0 24 24"><path d="M4 7h16v2H4zm0 5h16v2H4zm0 5h16v2H4z"/></svg><span>Menu</span></button>
           </div>
           <div class="dash-top-actions" role="toolbar" aria-label="Page actions">
+            <span class="mobile-page-name" aria-hidden="true">${safeTitle}</span>
             <select id="profileSelect" class="profile-combo hidden" aria-label="Switch school, campus or role"></select>
             <button id="inboxBell" hidden type="button" class="icon-action" title="Notifications" aria-label="Notifications">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a2 2 0 0 0-2 2v.3A7 7 0 0 0 5 11v4l-2 2v1h18v-1l-2-2v-4a7 7 0 0 0-5-6.7V4a2 2 0 0 0-2-2M9 20a3 3 0 0 0 6 0z"/></svg>
@@ -1593,12 +1594,16 @@
 
     collectElements();
     const strip = document.querySelector('.dash-top-strip');
+    // Android's fitsSystemWindows already places the WebView below the status bar.
+    if (window.GGNative?.sessionGateway && !window.webkit?.messageHandlers?.ggSession) {
+      strip.style.setProperty('--header-safe-top', '0px');
+    }
     setupTopTabs(activeNav);
     const syncHeader = () => {
       el.dashShell.style.setProperty('--header-height', strip.offsetHeight + 'px');
     };
     syncHeader();
-    if (window.ResizeObserver) new ResizeObserver(syncHeader).observe(strip);
+    if (window.ResizeObserver) new ResizeObserver(syncHeader).observe(strip, { box: 'border-box' });
     el.mobileMenuBtn.setAttribute('aria-controls', 'mainSidebar');
     el.mobileMenuBtn.setAttribute('aria-expanded', 'false');
     bindErrorDialog();
@@ -3075,6 +3080,47 @@
     el.botNudge?.classList.remove('hidden');
   }
 
+  // Delegate to the original controls so permission checks and pending-work prompts stay intact.
+  function mobileActions(trigger, title, actions, showProfile = false) {
+    const sheet = document.createElement('dialog');
+    sheet.className = 'mobile-actions-sheet';
+    sheet.setAttribute('aria-label', title);
+    const heading = document.createElement('strong');
+    heading.textContent = title;
+    sheet.append(heading);
+    if (showProfile) {
+      const profile = document.createElement('a');
+      profile.href = './personal_settings.html';
+      profile.textContent = 'My profile';
+      sheet.append(profile);
+    }
+    for (const [id, label] of actions) {
+      const control = document.getElementById(id);
+      if (!control || control.disabled || control.hidden) continue;
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = label || control.title || control.textContent.trim();
+      button.onclick = () => {
+        sheet.close();
+        control.click();
+      };
+      sheet.append(button);
+    }
+    const cancel = document.createElement('button');
+    cancel.type = 'button';
+    cancel.textContent = 'Cancel';
+    cancel.onclick = () => sheet.close();
+    sheet.append(cancel);
+    sheet.addEventListener('click', event => {
+      const bounds = sheet.getBoundingClientRect();
+      if (event.target === sheet && (event.clientY < bounds.top || event.clientX < bounds.left || event.clientX > bounds.right)) sheet.close();
+    });
+    sheet.onclose = () => sheet.remove();
+    document.body.append(sheet);
+    trigger.focus({preventScroll:true});
+    sheet.showModal();
+  }
+
   function bindBaseEvents() {
     if (state.bound) return;
     state.bound = true;
@@ -3126,7 +3172,22 @@
     }
 
     if (el.userAvatarBtn) {
+      const phone = matchMedia('(max-width: 760px)');
+      const describeAvatar = () => {
+        el.userAvatarBtn.setAttribute('aria-label', phone.matches ? 'Profile and settings' : 'User profile');
+        if (phone.matches) el.userAvatarBtn.setAttribute('aria-haspopup','dialog');
+        else el.userAvatarBtn.removeAttribute('aria-haspopup');
+      };
+      describeAvatar();
+      phone.addEventListener('change', describeAvatar);
       el.userAvatarBtn.addEventListener('click', () => {
+        if (phone.matches) {
+          mobileActions(el.userAvatarBtn, 'Profile and settings', [
+            ['botLauncher','GURU'],
+            ['uiModeToggleBtn'], ['themeToggleBtn'], ['refreshContextBtn','Refresh context'], ['logoutBtn','Log out']
+          ], true);
+          return;
+        }
         window.location.href = './personal_settings.html';
       });
     }
@@ -3385,6 +3446,7 @@
   }
 
   window.GGShell = {
+    mobileActions,
     dashboardLinks:()=>navigationFor(currentRoleCode()).destinations.map(item=>({
       key:item.key,label:item.label,href:roleAwareNavHref(item,item.href,currentRoleCode()),icon:item.icon
     })),

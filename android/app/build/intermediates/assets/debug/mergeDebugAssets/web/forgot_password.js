@@ -43,7 +43,7 @@ function setBusy(isBusy, title = 'Please wait', text = 'Processing your request.
 function setMessage(msg, isError = false) {
   if (!msgEl) return;
   msgEl.textContent = msg;
-  msgEl.style.color = isError ? '#b42318' : '#0f2f93';
+  msgEl.style.color = isError ? 'var(--message-error,#b42318)' : 'var(--message-info,#0f2f93)';
 }
 
 function setStepUI(isVerified) {

@@ -7,6 +7,7 @@
 [data-theme="dark"] :is(#roleHome,#rhEditor,#tasksTabPane){--rh-ink:#b2d4ff;--rh-tint:#70aaff14}
 #roleHome{display:grid;gap:16px}
 #roleHome .rh-head {overflow-wrap:anywhere}
+#rhOptions {display:none}
 #rhFocus:not([hidden]){
   display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;
   margin-top:18px;padding:16px;border:1px solid var(--rh-line);border-inline-start:4px solid var(--rh-ink);
@@ -129,5 +130,30 @@
     [data-ui-mode="neo"] #roleHome #rhFocusTitle {padding-right:24%;min-height:58px;display:flex;align-items:center}
     [data-ui-mode="neo"] #rhFocusDetail {font-size:.94rem}
     [data-ui-mode="neo"] #rhFocusActions :is(a.pill,a.rh-insight){padding:10px 7px;font-size:.86rem}
+  }
+}
+@media screen and (max-width:760px) {
+  .dashboard-page #roleHome {gap:12px}
+  body:has(#mobileBottomNav [data-mobile-route$="#tasks"]) #rhFocusActions .rh-today {display:none}
+  #roleHome .rh-head {padding:12px}
+  #roleHome .rh-head > .rh-row {display:grid;grid-template-columns:minmax(0,1fr) 44px;gap:6px}
+  #roleHome #rhOptions {display:block;width:44px;min-height:44px;padding:0;font-size:1.4rem}
+  #roleHome .rh-tools {grid-column:1/-1}
+  #roleHome .rh-tools button,#roleHome .rh-tools:not(:has(select)) {display:none}
+  #roleHome #rhCampus {width:100%;min-height:44px}
+  .dashboard-page #roleHome #rhGreeting {font-size:1.25rem;margin:.15rem 0 0}
+  #roleHome small {font-size:.81rem}
+  #roleHome .rh-head > h3 {margin:12px 0 8px;font-size:1rem}
+  .dashboard-page #roleHome #rhFocus:not([hidden]) {margin-top:12px;padding:12px;gap:8px}
+  #roleHome .rh-actions {grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+  .dashboard-page #roleHome .rh-link {
+    flex-direction:column;align-items:center;justify-content:center;text-align:center;
+    gap:5px;padding:8px 3px;font-size:.82rem;line-height:1.25;min-height:76px;border-radius:13px;
+  }
+  .dashboard-page[data-ui-mode=neo] #roleHome .rh-link svg {width:32px;height:32px;padding:6px;border-radius:10px}
+  #roleHome .rh-metric {padding:14px;gap:6px}
+  #roleHome .rh-metric strong {font-size:1.7rem}
+  @media (max-width:359px) {
+    #roleHome .rh-actions {grid-template-columns:repeat(2,minmax(0,1fr))}
   }
 }

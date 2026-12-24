@@ -28,17 +28,17 @@
         '<div class="admin-filters">' +
           '<select id="arptInstitution"></select>' +
           '<select id="arptCampus"></select>' +
-          '<select id="arptCourse"></select>' +
-          '<select id="arptSection"></select>' +
-          '<select id="arptAcademicYear"></select>' +
-          '<select id="arptReportType"></select>' +
-          '<input id="arptFromDate" type="date" />' +
-          '<input id="arptToDate" type="date" />' +
+          '<select id="arptCourse" aria-label="Course"></select>' +
+          '<select id="arptSection" aria-label="Section"></select>' +
+          '<select id="arptAcademicYear" aria-label="Academic year"></select>' +
+          '<select id="arptReportType" aria-label="Report type"></select>' +
+          '<input id="arptFromDate" aria-label="From date" type="date" />' +
+          '<input id="arptToDate" aria-label="To date" type="date" />' +
         '</div>' +
         '<div class="table-pagination-row">' +
           '<div id="arptMeta" class="msg table-pagination-meta"></div>' +
           '<div class="table-pagination-controls">' +
-            '<select id="arptPageSize"></select>' +
+            '<select id="arptPageSize" aria-label="Records per page"></select>' +
             '<button id="arptPrevBtn" type="button" class="pill">Prev</button>' +
             '<button id="arptNextBtn" type="button" class="pill">Next</button>' +
           '</div>' +
@@ -205,8 +205,8 @@
 
     renderTable();
     el.meta.textContent = `Page ${state.page} of ${state.totalPages} • ${state.total} record(s)`;
-    window.GGShell.setDisabled(el.prevBtn, state.page <= 1);
-    window.GGShell.setDisabled(el.nextBtn, state.page >= state.totalPages);
+    el.prevBtn.disabled = state.page <= 1;
+    el.nextBtn.disabled = state.page >= state.totalPages;
     C.setStatus(el.status, `Loaded ${state.rows.length} row(s) for ${reportType().replace(/_/g, ' ')}.`);
   }
 

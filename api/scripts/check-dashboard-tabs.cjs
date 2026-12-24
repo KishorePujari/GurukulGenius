@@ -92,8 +92,8 @@ const path=require('node:path');
               responseOptions:[{optionId:'read',optionLabel:'Reading'},{optionId:'play',optionLabel:'Sports'}]}]:[]}});
       });
       const check=async id=>{
-        await page.locator('#'+id+'TabBtn.active[aria-selected=true]').waitFor();
-        assert.equal(await page.locator('.dashboard-tab-btn:visible').count(),5);
+        await page.locator('#'+id+'TabBtn.active[aria-selected=true]').waitFor({state:'attached'});
+        assert.equal(await page.locator('.dashboard-tab-btn:visible').count(),width===390?0:5);
         assert.equal(await page.locator('.dashboard-tab-btn.active').count(),1);
         assert.equal(await page.locator('#pageAccessStatus').isVisible(),false);
       };
@@ -102,12 +102,33 @@ const path=require('node:path');
       await page.locator('.gg-skip').focus();
       await page.keyboard.press('Enter');
       assert.equal(await page.evaluate(()=>document.activeElement.id),'pageContent');
-      await page.focus('#dashboardTabBtn');
-      await page.keyboard.press('ArrowRight');
-      assert.equal(await page.evaluate(()=>document.activeElement.id),'tasksTabBtn');
-      await page.keyboard.press('Home');
-      assert.equal(await page.evaluate(()=>document.activeElement.id),'dashboardTabBtn');
-      await page.click('#rhEdit');
+      const openProfile=async()=>{
+        await page.click('#userAvatarBtn');
+        if(width===390)await page.getByRole('link',{name:'My profile',exact:true}).click();
+      };
+      if(width===390){
+        await page.click('#userAvatarBtn');
+        await page.getByRole('dialog',{name:'Profile and settings'}).waitFor();
+        await page.keyboard.press('Escape');
+        assert.equal(await page.evaluate(()=>document.activeElement.id),'userAvatarBtn');
+        for(const [key,pattern] of [['theme',/Switch to (light|dark) mode/i],['uiMode',/Switch to (Classic|Wow) style/i]]){
+          const initial=await page.evaluate(key=>document.body.dataset[key],key);
+          for(const restore of [false,true]){
+            await page.click('#userAvatarBtn');
+            await page.getByRole('button',{name:pattern}).click();
+            assert.equal(await page.evaluate(key=>document.body.dataset[key],key)===initial,restore);
+          }
+        }
+        await page.click('#rhOptions');
+        await page.getByRole('button',{name:'Personalize',exact:true}).click();
+      }else{
+        await page.focus('#dashboardTabBtn');
+        await page.keyboard.press('ArrowRight');
+        assert.equal(await page.evaluate(()=>document.activeElement.id),'tasksTabBtn');
+        await page.keyboard.press('Home');
+        assert.equal(await page.evaluate(()=>document.activeElement.id),'dashboardTabBtn');
+        await page.click('#rhEdit');
+      }
       await checkColors('editor');
       await page.click('[aria-label="Move Circulars down"]');
       await page.click('#rhSave');
@@ -122,9 +143,10 @@ const path=require('node:path');
         await page.getByText('Dashboard saved.').waitFor();
         assert.equal(assigned.roleCode,'ATTENDANT');
       }else assert.equal(await page.locator('#rhAssign').count(),0);
-      await page.click('#notificationsTabBtn');
+      await page.click(width===390?'#mobileBottomNav [data-mobile-route*="notifications_communication"]':'#notificationsTabBtn');
       await check('notifications');
-      await page.click('#profileTabBtn');
+      if(width===390)await openProfile();
+      else await page.click('#profileTabBtn');
       await check('profile');
       await page.getByText(/Sample User/).first().waitFor();
       await page.getByText('School alerts',{exact:true}).waitFor();
@@ -145,14 +167,14 @@ const path=require('node:path');
       assert.deepEqual(changes,[{notificationCode:'NEWS',enabled:false}]);
       assert.equal(await page.locator('#personalStaffCard').isVisible(),false);
       if (width===390) assert.ok(!requests.some(url=>url.includes('/self/')));
-      await page.click('#tasksTabBtn');
+      await page.click(width===390?'#mobileBottomNav [data-mobile-route$="#tasks"]':'#tasksTabBtn');
       await check('tasks');
       await page.locator('#tasksTabPane').waitFor();
       await page.getByRole('heading',{name:"Today's Work"}).waitFor();
       if(width===390)assert.ok(!requests.some(url=>url.endsWith('/hr-staff/tasks')));
-      await page.click('#dashboardTabBtn');
+      await page.click(width===390?'#mobileBottomNav [data-mobile-route="./dashboard.html"]':'#dashboardTabBtn');
       await check('dashboard');
-      await page.click('#userAvatarBtn');
+      await openProfile();
       await check('profile');
       if (width===390) {
         await page.goto('https://localhost/circulars_feed.html');
@@ -246,6 +268,16 @@ const path=require('node:path');
         assert.equal(await page.textContent('#rhFocusTitle'),'Next class in 10 min');
         const art=await page.locator('#rhFocus').evaluate(el=>getComputedStyle(el,'::after').backgroundImage);
         assert.equal(art.includes('wow-maths.svg'),style==='neo');
+        if(width===390){
+          const layout=await page.evaluate(()=>({
+            columns:getComputedStyle(document.querySelector('#roleHome .rh-actions')).gridTemplateColumns.split(' ').length,
+            header:document.querySelector('.dash-top-strip').offsetHeight,
+            options:document.querySelector('#rhOptions').offsetWidth
+          }));
+          assert.equal(layout.columns,3);
+          assert.ok(layout.header<=62,JSON.stringify(layout));
+          assert.equal(layout.options,44);
+        }
         if(process.env.REVIEW_SHOTS)await page.screenshot({path:path.join(require('node:os').tmpdir(),'teacher-'+width+'-'+style+'-'+theme+'.png')});
         assert.match(await page.textContent('#rhFocusDetail'),/Mathematics.*Grade 6.*Fractions.*Lab/);
         assert.match(await page.getAttribute('#rhFocus a[href*="attendance_take"]','href'),/institutionId=school&section=sec&date=2026-07-14&period=2/);
