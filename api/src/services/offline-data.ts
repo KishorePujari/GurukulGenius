@@ -1,6 +1,7 @@
 import {createHash} from 'node:crypto';
 import {open} from 'node:fs/promises';
 import {parseFile,privateFile} from './private-files.js';
+import {mediaSignature,mediaTypes} from './offline-media.js';
 import {z} from 'zod';
 import {db} from '../db.js';
 import {assignments,notices,familyRegister,publishedEvents,assignmentsForDuty,dutyCount,type OfflineRow} from '../repositories/offline-data.js';
@@ -20,7 +21,7 @@ const versions=(max:number)=>z.array(z.object({
 export const downloadSchema=z.object({
   institutionId:z.string().uuid(),profileId:z.string().uuid(),campusId:z.string().uuid().nullable(),
   role:z.string().min(1).max(80),ward:z.string().uuid().optional(),
-  notices:known.optional(),homework:known.optional(),timetable:academicVersions.optional(),images:z.boolean().optional(),
+  notices:known.optional(),homework:known.optional(),timetable:academicVersions.optional(),images:z.boolean().optional(),media:z.boolean().optional(),
   attendance:versions(32).optional(),calendar:versions(40).optional(),workspace:versions(32).optional()
 }).strict().refine(x=>x.notices || x.homework || x.timetable || x.attendance || x.calendar || x.workspace);
 
@@ -86,17 +87,18 @@ async function academicRows(token:string,a:TenantAccessProfile,student?:string):
   return rows;
 }
 
-// Only a single local image per record; never fetch external URLs or expose storage paths.
+// Keep legacy clients within their encrypted row size limit.
 async function attachmentDelta(token:string,school:string,kind:'notice'|'homework',rows:OfflineRow[],
-  versions:z.infer<typeof known>,images=false){
-  let slots=2;
+  versions:z.infer<typeof known>,images=false,media=false){
+  let slots=media?1:2;
   const paths=new Map<string,string>();
   const safe=rows.map(({filePath,fileVersion,...row})=>{
     const file=images&&filePath&&parseFile(school,filePath);
-    if(!file||file.id!==row.id||file.kind!==kind+'-attachments'||!['image/png','image/jpeg'].includes(file.type)||slots<=0)return row;
+    if(!file||file.id!==row.id||file.kind!==kind+'-attachments'||slots<=0||
+       !['image/png','image/jpeg',...media?Object.values(mediaTypes):[]].includes(file.type))return row;
     slots--;
     paths.set(row.id,filePath!);
-    return {...row,imageRevision:createHash('sha256').update(filePath+':'+fileVersion).digest('hex')};
+    return {...row,imageRevision:createHash('sha256').update(filePath+':'+fileVersion+':'+media).digest('hex')};
   });
   const result=delta(safe,versions);
   for(const row of result.changed){
@@ -108,12 +110,11 @@ async function attachmentDelta(token:string,school:string,kind:'notice'|'homewor
       const file=await open(authorized.filename,'r');
       try{
         const size=(await file.stat()).size;
-        if(size<12||size>128*1024)continue;
+        if(size<12||size>(media?4*1024*1024:128*1024))continue;
         const bytes=Buffer.alloc(size);
         if((await file.read(bytes,0,size,0)).bytesRead!==size)continue;
-        const magic=authorized.type==='image/png'?'89504e470d0a1a0a':'ffd8ff';
-        if(!bytes.toString('hex',0,magic.length/2).startsWith(magic))continue;
-        Object.assign(row,{image:'data:'+authorized.type+';base64,'+bytes.toString('base64')});
+        if(!mediaSignature(authorized.type,bytes))continue;
+        Object.assign(row,{[media?'media':'image']:'data:'+authorized.type+';base64,'+bytes.toString('base64')});
       }finally{await file.close();}
     }catch{ /* A missing attachment must not prevent the authorized text download. */ }
   }
@@ -195,7 +196,7 @@ export async function download(token:string,input:z.infer<typeof downloadSchema>
   }
   if(input.timetable)output.timetable=delta(await academicRows(token,a,input.ward),input.timetable);
   if(input.notices && a.permissions.includes('noticeboard.view') && !a.disabledFeatures.has('DIGITAL_NOTICE_BOARD'))
-    output.notices=await attachmentDelta(token,a.tenantId,'notice',await notices(db,a),input.notices,input.images);
+    output.notices=await attachmentDelta(token,a.tenantId,'notice',await notices(db,a),input.notices,input.images,input.media);
   if(input.homework && input.ward && ['PARENT','STUDENT'].includes(a.roleCode) &&
       a.permissions.includes('homework.view') && !a.disabledFeatures.has('HOMEWORK') && !a.disabledFeatures.has('COMMUNICATION_HOMEWORK')){
     if(ward && (!a.allowedCampusIds.length || a.allowedCampusIds.includes(ward.campusId))){
@@ -204,7 +205,7 @@ export async function download(token:string,input:z.infer<typeof downloadSchema>
       if(scoped.ok && scoped.access.profileId===a.profileId && scoped.access.tenantId===a.tenantId &&
         scoped.access.permissions.includes('homework.view') && !scoped.access.disabledFeatures.has('HOMEWORK') &&
         !scoped.access.disabledFeatures.has('COMMUNICATION_HOMEWORK'))
-        output.homework=await attachmentDelta(token,a.tenantId,'homework',await assignments(db,a.tenantId,ward.campusId,ward.studentId),input.homework,input.images);
+        output.homework=await attachmentDelta(token,a.tenantId,'homework',await assignments(db,a.tenantId,ward.campusId,ward.studentId),input.homework,input.images,input.media);
     }
   }
   return output;

@@ -100,7 +100,7 @@ class OfflineRecords(private val context:Context) {
             expires<=now+(if(draft)604800000L else 28800000L))
           dao.put(LocalRecord(key,UUID.randomUUID().toString(),expires,feed,payload))
           if(feed){
-            var left=2097152
+            var left=24*1024*1024
             for(row in dao.budget())if(row.bytes<=left)left-=row.bytes else dao.remove(row.id)
             check(dao.find(key)!=null)
           }

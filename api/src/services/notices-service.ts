@@ -40,6 +40,8 @@ function normalizeStatus(value: unknown): NoticeStatus | '' {
 }
 
 function safeFileExtFromMime(mimeType: string): string {
+  if(mimeType==='audio/mpeg')return 'mp3';
+  if(mimeType==='video/mp4')return 'mp4';
   const mime = String(mimeType || '').toLowerCase();
   if (mime.includes('png')) return 'png';
   if (mime.includes('jpeg') || mime.includes('jpg')) return 'jpg';
@@ -698,8 +700,8 @@ async function persistNoticeAttachment(input: {
     throw new Error('Provide either fileUrl or valid fileDataUrl');
   }
   const mimeType = cleanText(parsed.mimeType).toLowerCase();
-  if (!mimeType.startsWith('image/') && mimeType !== 'application/pdf') {
-    throw new Error('Only image and PDF attachments are supported');
+  if (!mimeType.startsWith('image/') && !['application/pdf','audio/mpeg','video/mp4'].includes(mimeType)) {
+    throw new Error('Use an image, PDF, MP3 or MP4 attachment');
   }
   const maxBytes = 12 * 1024 * 1024;
   if (parsed.buffer.length > maxBytes) {

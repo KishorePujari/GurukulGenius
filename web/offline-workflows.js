@@ -4,7 +4,7 @@
   if(!sync?.mobile || !window.GGSession)return;
   const names={timetable:'Timetable',marks_entry:'Draft marks',planning:'Lesson planning',
     transport:'Bus boarding',hostel:'Hostel attendance',manage_library:'Library loans',
-    library_issue:'Issue a book',school_store:'Kit distribution'};
+    library_issue:'Issue a book',school_store:'Kit distribution',facilities:'Facilities'};
   const page=k=>k==='library_issue'?'manage_library':k;
   const domain=k=>page(k)==='manage_library'?'library':k;
   window.addEventListener('gg:feed-change',event=>{
@@ -19,7 +19,7 @@
   const generation=()=>localStorage.getItem('gg_read_epoch');
   const owner=()=>JSON.stringify([sync.identity(),generation()]);
   const session=()=>JSON.parse(localStorage.getItem('gg_auth')||'null')?.activeProfile;
-  const permission={notice:'notice_board',marks:'marks_entry',lesson:'planning',roll:'hostel',ride:'transport',handover:'school_store'};
+  const permission={repair:'facilities',progress:'facilities',dispatch:'facilities',notice:'notice_board',marks:'marks_entry',lesson:'planning',roll:'hostel',ride:'transport',handover:'school_store'};
   let chain=Promise.resolve();
   function serial(fn){
     const expected=owner();
@@ -31,12 +31,12 @@
     return task;
   }
 
-  function capture(k,school,campus,title,rows){
+  function capture(k,school,campus,title,rows,technicians){
     const p=shell.getActiveProfile();
     if(!sync.identity() || !names[k] || !p || !can(k) || p.roleCode.startsWith('COMPANY_') ||
        p.tenantId!==school || !campus || (p.campusId && p.campusId!==campus) ||
        (k!=='timetable' && ['PARENT','STUDENT'].includes(p.roleCode)))return;
-    const saved={title,campus,rows,signal:shell.marker?.(domain(k))||''};
+    const saved={title,campus,rows,technicians,signal:shell.marker?.(domain(k))||''};
     const status=document.getElementById('offlinePrepared')||element('small');
     status.id='offlinePrepared';
     status.dataset.domain=domain(k);
@@ -141,6 +141,21 @@
   }
   function editor(container,r){
     const {op}=r;
+    const text=(label,maxLength)=>field(container,label,null,{minLength:3,maxLength,pattern:'.*\\S.*\\S.*\\S.*'});
+    if(op==='repair'){
+      const title=text('Problem',100),location=text('Location',100),details=text('Details',500);
+      const priority=field(container,'Priority',['Normal','Urgent']);
+      container.append(element('p','For urgent safety issues, contact campus staff directly. Nothing is sent until you reconnect.'));
+      return ()=>({op,title:title.value.trim(),location:location.value.trim(),details:details.value.trim(),priority:priority.value});
+    }
+    if(op==='dispatch'){
+      const technician=field(container,'Technician',r.technicians),due=field(container,'Due',null,{type:'date',min:r.day});
+      return ()=>({op,id:r.id,version:r.version,technician:technician.value,due:due.value});
+    }
+    if(op==='progress'){
+      const note=text('Update to '+r.state+' / Notes',500);
+      return ()=>({op,id:r.id,version:r.version,state:r.state,note:note.value.trim()});
+    }
     if(op==='marks'){
       const fields=r.students.map(s=>{
         const status=field(container,s.name,s.value===undefined?['Score','Absent','Exempt','Pending']:['Score','Absent','Exempt']);
@@ -193,7 +208,7 @@
   }
 
   const routes={marks_entry:'marks_entry',planning:'academic_planning',transport:'transport',hostel:'hostel',
-    manage_library:'manage_library',library_issue:'manage_library',school_store:'school_store'};
+    manage_library:'manage_library',library_issue:'manage_library',school_store:'school_store',facilities:'facilities'};
   async function render(content,shortcut,route,link){
     await chain;
     const expected=owner();
@@ -236,7 +251,7 @@
           msg.setAttribute('role','status');
           const submit=element('button',r.op==='marks'?'Queue draft marks':'Queue '+name.toLowerCase());
           submit.className='pill';
-          const build=editor(form,r);
+          const build=editor(form,r.op==='dispatch'?{...r,technicians:pack.technicians}:r);
           form.append(submit,msg);
           row.append(form);
           form.onsubmit=async event=>{
@@ -325,7 +340,7 @@
           row.append(element('p',record.labels[item.requestId]));
           if(record.review)row.append(element('p',item.topic?item.topic+' / '+item.activity:
             item.lines?item.lines.map(l=>l.sku+': '+l.quantity).join(', '):
-            item.mark||item.status||item.barcode||item.due));
+            item.details?[item.title,item.location,item.details].join(' / '):item.note||item.mark||item.status||item.barcode||item.due));
         }
         box.append(row);
       }

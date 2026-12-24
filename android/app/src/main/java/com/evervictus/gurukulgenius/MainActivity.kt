@@ -234,15 +234,15 @@ class MainActivity : AppCompatActivity() {
           val styles = listOf("styles","timetable").joinToString("") { name ->
             assets.open("web/$name.css").bufferedReader().use { "<style>"+it.readText()+"</style>" }
           }
-          val scripts = listOf("config","shell","session-sync","offline-work","offline-register","offline-workflows","offline-data","attendance_common",screen)
+          val scripts = (listOf("config","shell","session-sync","offline-work","offline-register","offline-workflows","offline-data","attendance_common") + (if(screen=="homework_parent" || screen=="notice_board") listOf("offline-pdf") else emptyList()) + listOf(screen))
             .joinToString("") { name ->
               val text = assets.open("web/$name.js").bufferedReader().use { it.readText() }
               "<script nonce='$nonce'>$text</script>"
             }
           val html = """<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-            <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; script-src 'nonce-$nonce'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+            <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; media-src data:; script-src 'nonce-$nonce'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
             $styles<body data-schedule="$screen" data-title="My Timetable"><script nonce="$nonce">window.GGBundledScreen=true;</script>"""
-          val prepared = setOf("/marks_entry.html","/academic_planning.html","/manage_library.html","/transport.html","/hostel.html","/school_store.html")
+          val prepared = setOf("/marks_entry.html","/academic_planning.html","/manage_library.html","/transport.html","/hostel.html","/school_store.html","/facilities.html")
           val requestedPath = request.url.path.orEmpty()
           val base = when {
             screen!="offline-reader" -> resolveAppUrl("/$screen.html")

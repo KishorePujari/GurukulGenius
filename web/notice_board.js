@@ -133,7 +133,7 @@
           <summary>Open notice</summary>
           <p class="msg">${esc(row.contentText || '').replace(/\n/g, '<br/>')}</p>
           ${renderAttachments(row.attachments)}
-          ${row.hasAttachments&&!row.image?'<p>Reconnect to review attachments before acknowledging.</p>':''}
+          ${row.hasAttachments&&!row.image&&!row.file?'<p>Reconnect to review attachments before acknowledging.</p>':''}
           ${row.requiresAcknowledgement&&!row.acknowledgedAt&&!row.hasAttachments?'<button type="button" class="pill">Acknowledge</button>':''}
         </details>
         <small role="status">${row.acknowledgedAt?'Acknowledged':row.requiresAcknowledgement?'Acknowledgement required':row.readAt?'Read':'Unread'}</small>
@@ -143,11 +143,7 @@
       const row=state.rows[i];
       const status=details.nextElementSibling;
       let button=details.querySelector('button');
-      if(row.image){
-        const image=document.createElement('img');
-        image.alt='Notice attachment';
-        image.style.maxWidth='100%';
-        image.onload=()=>{
+      const reviewed=()=>{
           if(!row.requiresAcknowledgement||row.acknowledgedAt||button)return;
           button=document.createElement('button');
           button.type='button';
@@ -155,13 +151,22 @@
           button.textContent='Acknowledge';
           button.onclick=()=>record('acknowledge');
           details.append(button);
-        };
+      };
+      if(row.file)window.GGData.attachment(details,row,reviewed);
+      if(row.image){
+        const image=document.createElement('img');
+        image.alt='Notice attachment';
+        image.style.maxWidth='100%';
+        image.onload=reviewed;
         image.onerror=()=>image.replaceWith('Reconnect to review the attachment.');
         image.src=row.image;
         details.append(image);
       }
       async function record(action){
         if(!details.isConnected||row.acknowledgedAt||(action==='read'&&row.readAt))return;
+        if(action==='acknowledge'&&row.file&&Date.now()>=row.file.expires){
+          button?.remove();status.textContent='Reconnect to review the attachment again.';return;
+        }
         if(button)button.disabled=true;
         try{
           const out=window.GGShell.savedScreen?.()||!navigator.onLine?{offline:true}:await window.GGShell.postJson(window.GGShell.api('/notices/receipt'),{

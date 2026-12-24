@@ -100,6 +100,18 @@ try {
     items:[{op:'notice',action:'acknowledge',noticeId,revision:current.revision,campusId:a.campusId,
       requestId:randomUUID(),recorded:Date.now()}]};
   const {campusId,...offline}=batch;
+  const repair={op:'repair',campusId,title:'Light fixture',location:'Room 105',priority:'Normal',
+    details:'Light not working',requestId:randomUUID(),recorded:Date.now()};
+  await request('sync-telemetry/workflows',parent,{...offline,items:[repair]},403);
+  const admin=(await request('auth/me/bootstrap',owner)).activeProfile;
+  const work={...offline,profileId:admin.profileId,role:admin.roleCode,items:[repair]};
+  await request('sync-telemetry/workflows',owner,work);
+  await request('sync-telemetry/workflows',owner,work);
+  assert.equal((await db.query('SELECT id FROM facility_orders WHERE institution_id=$1 AND campus_id=$2',
+    [a.institutionId,campusId])).rowCount,1);
+  await request('sync-telemetry/workflows',owner,{...work,items:[{...repair,title:'Changed'}]},409);
+  await request('sync-telemetry/workflows',owner,{...work,items:[{...repair,campusId:b.campusId}]},409);
+  await request('sync-telemetry/workflows',other,work,403);
   await request('sync-telemetry/workflows',parent,offline);
   await request('sync-telemetry/workflows',parent,offline);
   assert.deepEqual((await request('notices',owner)).rows[0].engagement,{reads:1,acknowledged:1});
@@ -120,6 +132,25 @@ try {
   await db.query('DELETE FROM circular_attachments WHERE id=$1 AND circular_id=$2',[attachment.rows[0].id,noticeId]);
   const removed=(await request('notices',parent)).rows[0];
   assert.notEqual(removed.revision,latest.revision);
+  const here=process.cwd();
+  try{
+    // Keep uploaded files inside the disposable release fixture.
+    process.chdir(fixture);
+    const mediaRequest={...a,role:'PARENT',profileId:activeProfile.profileId,images:true,media:true,notices:[]};
+    for(const [suffix,type,header] of [['mp3','audio/mpeg','ID3'],['mp4','video/mp4','\0\0\0\x0cftypisom'],['pdf','application/pdf','%PDF-1.4']]){
+      const fileDataUrl='data:'+type+';base64,'+Buffer.concat([Buffer.from(header),Buffer.alloc(410000),Buffer.from('%%EOF')]).toString('base64');
+      const {attachmentId}=await request(detail+'/attachments',owner,{institutionId:a.institutionId,
+        fileName:'fixture.'+suffix,mimeType:type,fileDataUrl});
+      const result=await request(download,parent,mediaRequest);
+      const [{id,revision,media}]=result.feeds.notices.changed;
+      assert.ok(media===fileDataUrl,'Missing authorized '+type);
+      assert(!JSON.stringify(result).includes('/uploads/'));
+      await request(download,other,mediaRequest,403);
+      const unchanged=await request(download,parent,{...mediaRequest,notices:[{id,revision}]});
+      assert.deepEqual(unchanged.feeds.notices.changed,[]);
+      await db.query('DELETE FROM circular_attachments WHERE id=$1 AND circular_id=$2',[attachmentId,noticeId]);
+    }
+  }finally{process.chdir(here);}
   await request('notices/upsert',owner,{...edited,visibleUntil:'2020-01-01T00:00:00Z'});
   await request('notices/receipt',parent,{...ack,revision:removed.revision},404);
   assert.equal((await request('notices',parent)).total,0);

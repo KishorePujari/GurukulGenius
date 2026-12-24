@@ -1,5 +1,6 @@
 import {realpath,stat} from 'node:fs/promises';
 import path from 'node:path';
+import {mediaTypes} from './offline-media.js';
 import {resolveTenantAccessFromToken,type TenantAccessProfile} from './tenant-access-service.js';
 import {familyWards} from '../repositories/timetable.js';
 import {resolveOwnStaffId} from './hr-staff-service.js';
@@ -16,14 +17,16 @@ const names:Record<string,RegExp>={
 };
 const images:Record<string,string>={png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',gif:'image/gif',webp:'image/webp'};
 export function parseFile(school:string,url:string) {
-  const match=/^\/uploads\/([a-z-]+)\/([a-f0-9-]+)\.(png|jpg|jpeg|gif|webp|pdf|bin|docx?|xlsx?|txt)$/.exec(url);
+  const match=/^\/uploads\/([a-z-]+)\/([a-f0-9-]+)\.(png|jpg|jpeg|gif|webp|pdf|mp3|mp4|bin|docx?|xlsx?|txt)$/.exec(url);
   if (!match) return null;
   const [,kind,stem,ext]=match;
   if (!Object.hasOwn(names,kind)) return null;
   const parts=names[kind].exec(stem);
   if (!parts || (parts[2] && parts[1]!==school)) return null;
   const id=parts[2] ? (kind==='staff-photos'?'':parts[2]) : parts[1];
-  return {kind,id,type:images[ext] || 'application/octet-stream'};
+  const lesson=kind==='notice-attachments'||kind==='homework-attachments';
+  if(!lesson && ['mp3','mp4'].includes(ext))return null;
+  return {kind,id,type:images[ext] || (lesson&&mediaTypes[ext]) || 'application/octet-stream'};
 }
 
 export async function permitted(actor:TenantAccessProfile,school:string,file:NonNullable<ReturnType<typeof parseFile>>,

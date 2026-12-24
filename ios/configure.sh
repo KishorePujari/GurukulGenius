@@ -21,10 +21,14 @@ elif [ "$PRODUCT_BUNDLE_IDENTIFIER" = com.evervictus.gurukulgenius.staging ]; th
   echo "error: Apply Staging.xcconfig for staging builds."; exit 1
 fi
 scripts="$SRCROOT/../web"
+if [ "$CONFIGURATION" = Debug ]; then
+  node "$SRCROOT/../shared/release-web.mjs" "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH" pdf
+fi
 if [ "$CONFIGURATION" != Debug ]; then
   scripts=$(mktemp -d)
   trap 'rm -rf "$scripts"' EXIT
   node "$SRCROOT/../shared/release-web.mjs" "$scripts" ios
+  /usr/bin/install -m 644 "$scripts/offline-pdf.js" "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/offline-pdf.js"
 fi
 for asset in config.js session-sync.js offline-work.js offline-register.js offline-workflows.js offline-data.js offline-reader.js shell.js attendance_common.js attendance_take.js attendance_parent.js homework_parent.js manage_homework.js notice_board.js timetable.js styles.css timetable.css; do
   /usr/bin/install -m 644 "$scripts/$asset" "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/$asset"

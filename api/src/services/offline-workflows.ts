@@ -6,6 +6,7 @@ import {planning} from './planning.js';
 import {transport} from './transport.js';
 import {hostel} from './hostel.js';
 import {library} from './library.js';
+import {facilities} from './facilities.js';
 import {distribution} from './distribution.js';
 import {Confirmed} from '../repositories/offline-workflows.js';
 import {saveReceipt} from '../repositories/notice-receipts.js';
@@ -17,6 +18,11 @@ const uuid=z.string().uuid(),day=z.string().date();
 const base=z.object({requestId:uuid,campusId:uuid,recorded:z.number().int().positive()}).strict();
 const loan={id:uuid,due:day};
 const operation=z.discriminatedUnion('op',[
+  base.extend({op:z.literal('repair'),title:z.string().trim().min(3).max(100),location:z.string().trim().min(3).max(100),
+    priority:z.enum(['Normal','Urgent']),details:z.string().trim().min(3).max(500)}),
+  base.extend({op:z.literal('progress'),id:uuid,version:z.number().int().positive(),
+    state:z.enum(['In progress','Completed']),note:z.string().trim().min(3).max(500)}),
+  base.extend({op:z.literal('dispatch'),id:uuid,version:z.number().int().positive(),technician:uuid,due:day}),
   base.extend({op:z.literal('notice'),campusId:uuid.nullable(),noticeId:uuid,revision:uuid,action:z.enum(['read','acknowledge'])}),
   base.extend({op:z.literal('marks'),yearId:uuid,id:uuid,version:z.number().int().nonnegative(),
     paper:z.number().int().min(0).max(79),values:marks.refine(v=>Object.keys(v).length>0)}),
@@ -51,6 +57,9 @@ async function apply(batch:Batch,item:Batch['items'][number]){
   const body={institutionId,campusId,...values};
   if(recorded>Date.now()+60000 || recorded<Date.now()-28800000)throw new SetupConflict('Expired');
   switch(op){
+    case 'repair':return facilities(token,'report',body,receipt);
+    case 'progress':return facilities(token,'progress',body,receipt);
+    case 'dispatch':return facilities(token,'assign',body,receipt);
     case 'marks':return exams(token,'draft',{...body,mode:'entry'},receipt);
     case 'lesson':return planning(token,'lesson',body,receipt);
     case 'ride':return transport(token,'mark',body,receipt);

@@ -114,7 +114,7 @@ try {
         await page.waitForTimeout(650);
         assert.equal(await page.evaluate(()=>calls.filter(p=>p==='/v1/homework').length),2);
         assert.deepEqual(await page.evaluate(()=>downloads.map(d=>Object.keys(d).sort())),
-          [['campusId','homework','images','institutionId','profileId','role','ward']]);
+          [['campusId','homework','images','institutionId','media','profileId','role','ward']]);
         await page.evaluate(()=>{
           downloads.length=0;
           delete window.GGData;
@@ -132,7 +132,7 @@ try {
         await page.waitForFunction(()=>writes['feed:notices']?.signal==='a'.repeat(32),null,{timeout:9000});
         assert.equal(await page.locator('#unsaved').inputValue(),'Keep my work');
         assert.deepEqual(await page.evaluate(()=>downloads.map(d=>[d.institutionId,Object.keys(d).sort()])),
-          Array(2).fill(['school',['campusId','images','institutionId','notices','profileId','role']]));
+          Array(2).fill(['school',['campusId','images','institutionId','media','notices','profileId','role']]));
       }else{
         await page.getByText('Access denied',{exact:true}).waitFor();
         assert.deepEqual(await page.evaluate(()=>calls),['/v1/auth/me/bootstrap']);

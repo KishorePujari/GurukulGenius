@@ -33,6 +33,8 @@ type HomeworkNotificationContext = {
 };
 
 function safeFileExtFromMime(mimeType: string): string {
+  if(mimeType==='audio/mpeg')return 'mp3';
+  if(mimeType==='video/mp4')return 'mp4';
   const mime = String(mimeType || '').toLowerCase();
   if (mime.includes('png')) return 'png';
   if (mime.includes('jpeg') || mime.includes('jpg')) return 'jpg';

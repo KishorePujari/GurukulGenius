@@ -571,17 +571,17 @@
         if (!files.length) return;
         const accepted = files.filter((file) => {
           const mime = String(file.type || '').toLowerCase();
-          return mime.startsWith('image/') || mime === 'application/pdf';
+          return mime.startsWith('image/') || ['application/pdf','audio/mpeg','video/mp4'].includes(mime);
         });
         if (accepted.length !== files.length && el.attachmentStatus instanceof HTMLElement) {
-          el.attachmentStatus.textContent = 'Only image and PDF files were added.';
+          el.attachmentStatus.textContent = 'Only images, PDF, MP3 and MP4 files were added.';
         }
         Promise.all(accepted.map((file) => new Promise((resolve, reject) => {
           const reader = new FileReader();
           reader.onload = () => resolve({
             fileName: String(file.name || 'attachment'),
             mimeType: String(file.type || 'application/octet-stream'),
-            fileType: String(file.type || '').includes('pdf') ? 'PDF' : 'IMAGE',
+            fileType: file.type==='application/pdf'?'PDF':file.type.split('/')[0].toUpperCase(),
             fileDataUrl: String(reader.result || '')
           });
           reader.onerror = () => reject(new Error(`Unable to read ${file.name}`));
@@ -648,7 +648,7 @@
             '<label class="full-width"><span>Message *</span><textarea id="mnContent" rows="6" placeholder="Notice message"></textarea></label>' +
             '<label class="full-width"><span>Require acknowledgement</span><select id="mnRequireAck"><option value="no">No</option><option value="yes">Yes</option></select></label>' +
             '<div class="full-width"><span style="font-weight:700;">Audience Roles</span><div id="mnRoleChecks" class="notification-list audience-role-panel"></div><div id="mnRoleSummary" class="context-meta">Leave empty to publish for all roles within the selected scope.</div></div>' +
-            '<div class="full-width"><span style="font-weight:700;">Attachments</span><div class="context-meta">Supported now: images and PDFs.</div><input id="mnAttachmentInput" type="file" accept="image/*,application/pdf" multiple /><div id="mnAttachmentStatus" class="context-meta"></div><div id="mnPendingAttachments" class="notification-list"></div><div id="mnExistingAttachments"></div></div>' +
+            '<div class="full-width"><span style="font-weight:700;">Attachments</span><div class="context-meta">Images, PDF, MP3 and MP4.</div><input id="mnAttachmentInput" type="file" accept="image/*,application/pdf,audio/mpeg,video/mp4" multiple /><div id="mnAttachmentStatus" class="context-meta"></div><div id="mnPendingAttachments" class="notification-list"></div><div id="mnExistingAttachments"></div></div>' +
             '</div>' +
             '<p id="mnFormMsg" class="msg"></p>',
           actionsHtml:

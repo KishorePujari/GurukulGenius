@@ -707,7 +707,7 @@ final class PushDelegate: NSObject, UIApplicationDelegate, ObservableObject,
                           "/attendance_parent.html":"attendance_parent",
                           "/manage_homework.html":"manage_homework","/notice_board.html":"notice_board","/timetable.html":"timetable"]
             guard failed == nil || Self.trustedPage(failed) else { offline(); return }
-            let prepared = ["marks_entry.html","academic_planning.html","manage_library.html","transport.html","hostel.html","school_store.html"]
+            let prepared = ["marks_entry.html","academic_planning.html","manage_library.html","transport.html","hostel.html","school_store.html","facilities.html"]
             let page = failed?.lastPathComponent ?? ""
             let route = prepared.contains(page) ? page : ""
             let screen = routes[failed?.path ?? ""] ?? "offline-reader"
@@ -715,7 +715,7 @@ final class PushDelegate: NSObject, UIApplicationDelegate, ObservableObject,
                 guard let path = Bundle.main.url(forResource: name, withExtension: "css") else { throw CocoaError(.fileNoSuchFile) }
                 return "<style>" + (try String(contentsOf: path, encoding: .utf8)) + "</style>"
             }.joined()
-            let names = ["config","shell","session-sync","offline-work","offline-register","offline-workflows","offline-data","attendance_common",screen]
+            let names = ["config","shell","session-sync","offline-work","offline-register","offline-workflows","offline-data","attendance_common"] + (["homework_parent","notice_board"].contains(screen) ? ["offline-pdf"] : []) + [screen]
             let scripts = try names.map { name -> String in
                 guard let path = Bundle.main.url(forResource: name, withExtension: "js") else { throw CocoaError(.fileNoSuchFile) }
                 return try String(contentsOf: path, encoding: .utf8)
@@ -723,7 +723,7 @@ final class PushDelegate: NSObject, UIApplicationDelegate, ObservableObject,
             let nonce = UUID().uuidString.replacingOccurrences(of: "-", with: "")
             let html = """
             <!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-            <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; script-src 'nonce-\(nonce)'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+            <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; media-src data:; script-src 'nonce-\(nonce)'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
             \(styles)<body data-schedule="\(screen)" data-title="My Timetable"><script nonce="\(nonce)">window.GGBundledScreen=true;window.GGPreparedRoute='\(route)';</script>
             """
             let fallback = prepared.contains(page) ? Self.webRoot.appendingPathComponent(page) : Self.webRoot

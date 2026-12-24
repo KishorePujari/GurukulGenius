@@ -92,6 +92,19 @@
     clear();
     if(!campus.value)throw Error('No accessible campus.');
     data=await api('read',{tab,page,q,state:state.value});
+    if(tab==='orders'&&window.GGSync?.nativeRecords){
+      const rows=[{op:'repair',label:'Report a problem'}];
+      const technicians=(data.technicians||[]).map(({id,name})=>({id,name}));
+      for(const {id,version,state,mine,number,title} of data.rows.slice(0,25)){
+        const label='WO '+number+' / '+title;
+        if(state==='Reported'&&data.access.manage&&technicians.length)
+          rows.push({op:'dispatch',id,version,label:'Assign '+label,day:data.day});
+        if((mine||data.access.manage)&&['Assigned','In progress'].includes(state))
+          rows.push({op:'progress',id,version,label,state:state==='Assigned'?'In progress':'Completed'});
+      }
+      window.GGFlows?.capture('facilities',school.value,campus.value,campus.selectedOptions[0].text,rows,
+        rows.some(r=>r.op==='dispatch')?technicians:[]);
+    }
     state.parentElement.hidden=tab!=='orders';
     query.placeholder=tab==='orders'?'Title, location or WO number':tab==='plans'?'Title, location or asset tag':'Contract or vendor';
     $('facActions').innerHTML=tab==='orders'?btn('report','Report problem'):tab==='plans'?btn('plan','New schedule'):btn('contract','Add AMC');

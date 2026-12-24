@@ -515,6 +515,7 @@
       for(const card of cards){
         const row=state.rows.find(r=>r.id===card.dataset.savedId);
         if(!row?.hasAttachments)continue;
+        if(row.file){window.GGData.attachment(card,row);continue;}
         if(!row.image){card.append('Reconnect to see attachments.');continue;}
         const image=document.createElement('img');
         image.alt='Homework attachment';

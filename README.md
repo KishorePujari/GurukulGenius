@@ -8,11 +8,15 @@ have several profiles; the active profile determines the institution, campus, ro
 
 ## Functional review
 
-Phase 101: apply migration 190 and rebuild both mobile clients. While online,
+Phase 101: run `npm ci` in `api` (including dev dependencies for the bundled
+PDF.js reader), apply migrations through 191 and rebuild both mobile clients. While online,
 prepare a selection for marks, lessons, bus boarding, hostel attendance,
 library or kit distribution. Disconnect and open the same menu entry.
 Only saved selections are available. Reconnect and check Sync Center for
-individual conflicts. See [offline limits and recovery](specs/architecture/offline_sync_strategy.md#phase-101-workflow-recovery).
+individual conflicts. Open Facilities > Work orders to prepare reports,
+technician assignments and progress updates. Verify PDF viewing and media
+playback from saved notices and homework on each supported device.
+See [offline limits and recovery](specs/architecture/offline_sync_strategy.md#phase-101-workflow-recovery).
 
 Phase 100 adds [role-based offline downloads](specs/architecture/offline_sync_strategy.md).
 Apply migration 189 and rebuild the native apps. Sign in online, select the

@@ -1,4 +1,5 @@
 import {execFileSync} from 'node:child_process';
+execFileSync(process.execPath,['scripts/check-offline-media.mjs'],{stdio:'inherit',timeout:90000});
 for(const suite of ['dashboard-tabs','offline-register','offline-data','offline-workflows','web-recovery','monitoring-ui','fees-ui','exams-ui','health-ui','donate-ui','sync-center','pilot-ui']){
   console.log('Browser regression:',suite);
   execFileSync(process.execPath,['scripts/check-'+suite+'.cjs'],{stdio:'inherit',timeout:90000});

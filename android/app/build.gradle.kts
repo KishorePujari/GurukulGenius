@@ -84,7 +84,16 @@ android {
   }
 }
 
+val pdfAssets = layout.buildDirectory.dir("generated/pdfAssets")
+val offlinePdf by tasks.registering(Exec::class) {
+  val repo = rootProject.layout.projectDirectory.dir("..")
+  inputs.files(repo.file("shared/release-web.mjs"),repo.file("api/package-lock.json"))
+  outputs.dir(pdfAssets)
+  commandLine("node",repo.file("shared/release-web.mjs").asFile.absolutePath,pdfAssets.get().asFile.absolutePath,"pdf")
+}
 val syncWebAssets by tasks.registering(Sync::class) {
+  dependsOn(offlinePdf)
+  from(pdfAssets)
   val webSourceDir = rootProject.layout.projectDirectory.dir("../web")
   from(webSourceDir)
   from("../api/node_modules/leaflet/dist") {

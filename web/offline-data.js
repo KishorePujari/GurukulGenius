@@ -16,6 +16,108 @@
     (name==='notices' || (!family(p)&&['calendar','workspace'].includes(name)) || (name==='timetable' && p.roleCode==='TEACHER') ||
       (family(p) && wardId(p) && shell.getActiveWard()?.studentId===wardId(p)));
   const valid=row=>!row.until || Date.parse(row.until)>Date.now();
+  const chunkKey=(revision,n)=>'feed:media:'+revision+':'+n;
+  const mediaType=url=>typeof url==='string'&&url.length<=5600000&&
+    /^data:(image\/(?:png|jpeg)|application\/pdf|audio\/mpeg|video\/mp4);base64,/.exec(url)?.[1];
+  async function provision(rows,changed,current,syncedAt){
+    if(!sync.nativeRecords)return;
+    for(const row of rows){
+      const url=changed.find(r=>r.id===row.id)?.media;
+      if(!mediaType(url))continue;
+      const span=512000,parts=Math.ceil(url.length/span);
+      const expires=Math.min(syncedAt+lifetime,row.until?Date.parse(row.until):Infinity);
+      for(let i=0;i<parts;i++){
+        if(!current())return;
+        const store=await sync.vault(chunkKey(row.revision,i));
+        if(!store||!current())return;
+        await store.save({syncedAt,data:url.slice(i*span,(i+1)*span)},expires-syncedAt);
+      }
+      row.file={parts,expires,revision:row.revision};
+    }
+  }
+
+  function attachment(host,row,ready=()=>{}){
+    if(!row.file||!sync.nativeRecords)return;
+    const saved=shell.savedScreen();
+    const current=()=>host.isConnected&&saved?.valid()&&valid(row)&&Date.now()<row.file.expires;
+    const open=node('button','Open saved attachment');
+    open.type='button';open.className='pill';host.append(open);
+    open.onclick=async()=>{
+      if(open.disabled)return;
+      open.disabled=true;
+      const view=node('div','Opening attachment...');
+      open.replaceWith(view);
+      let task;
+      const fail=()=>{
+        const player=view.querySelector('audio,video');
+        if(player){player.pause();player.removeAttribute('src');player.load();}
+        if(task){void task.destroy().catch(()=>{});task=null;}
+        view.replaceChildren(node('p','Reconnect to review this attachment.'));
+      };
+      const expiry=setTimeout(fail,Math.max(0,row.file.expires-Date.now()));
+      const observer=new MutationObserver(()=>{
+        if(view.isConnected)return;
+        observer.disconnect();clearTimeout(expiry);fail();
+      });
+      observer.observe(document.body,{childList:true,subtree:true});
+      try{
+        if(!current()||!Number.isInteger(row.file.parts)||row.file.parts<1||row.file.parts>11)return fail();
+        let url='';
+        for(let i=0;i<row.file.parts;i++){
+          const chunk=await sync.read(chunkKey(row.file.revision,i));
+          if(!current()||!chunk?.data)return fail();
+          url+=chunk.data;
+        }
+        const type=mediaType(url);
+        if(!type)return fail();
+        if(type==='application/pdf'){
+          if(!window.GGPdf&&!window.GGBundledScreen){
+            await new Promise((resolve,reject)=>{
+              const script=document.createElement('script');
+              script.onload=resolve;script.onerror=reject;
+              script.src='./offline-pdf.js';document.head.append(script);
+            });
+          }
+          if(!window.GGPdf||!current())return fail();
+          const bytes=Uint8Array.from(atob(url.split(',')[1]),c=>c.charCodeAt(0));
+          task=window.GGPdf.getDocument({data:bytes,isEvalSupported:false,useWasm:false,
+            disableFontFace:true,useSystemFonts:true,maxImageSize:8000000,stopAtErrors:true});
+          task.onPassword=fail;
+          const pdf=await task.promise;
+          if(!current())return fail();
+          const canvas=node('canvas'),prev=node('button','Previous'),next=node('button','Next'),label=node('span');
+          prev.type=next.type='button';
+          canvas.style.maxWidth='100%';
+          let page=1;
+          async function draw(n){
+            prev.disabled=next.disabled=true;
+            try{
+              const sheet=await pdf.getPage(n);
+              if(!current())return fail();
+              const size=sheet.getViewport({scale:1});
+              const viewport=sheet.getViewport({scale:Math.min(2,1600/Math.max(size.width,size.height))});
+              canvas.width=viewport.width;canvas.height=viewport.height;
+              await sheet.render({canvas,viewport,annotationMode:0}).promise;
+              if(!current())return fail();
+              sheet.cleanup();page=n;label.textContent=' Page '+n+' of '+pdf.numPages+' ';
+              prev.disabled=n===1;next.disabled=n===pdf.numPages;
+              if(n===pdf.numPages)ready();
+            }catch{fail();}
+          }
+          prev.onclick=()=>draw(page-1);next.onclick=()=>draw(page+1);
+          view.replaceChildren(canvas,node('br'),prev,label,next);
+          await draw(1);
+        }else{
+          const image=type.startsWith('image/');
+          const media=node(image?'img':type.split('/')[0]);
+          media.style.maxWidth='100%';
+          if(image){media.alt='Saved attachment';media.onload=()=>current()&&ready();}
+          else{media.controls=true;media.playsInline=true;media.onloadeddata=()=>current()&&ready();}
+          media.onerror=fail;view.replaceChildren(media);media.src=url;
+        }
+      }catch{fail();}
+    };
+  }
   function merge(name,previous,change){
     const limit=feeds[name].limit;
     if(!Array.isArray(change.order)||!Array.isArray(change.changed)||change.order.length>limit||
@@ -69,11 +171,26 @@
       const minutes=shell.pushReady?.() && ['homework','timetable'].includes(name)?60:policy.minutes;
       if(!navigator.onLine || (!force && (slow || (!dirty && (only || (age>=0 && age<minutes*60000))))))continue;
       if(family(p) && name!=='notices')input.ward=wardId(p);
-      input[name]=(previous?.rows||[]).map(({id,revision})=>({id,revision}));
+      input[name]=[];
+      for(const row of previous?.rows||[]){
+        if(row.file?.expires<=Date.now()+60000)continue;
+        if(force&&row.hasAttachments&&sync.nativeRecords){
+          if(!row.file&&!row.image)continue;
+          if(row.file){
+            let missing=false;
+            for(let i=0;i<row.file.parts;i++){
+              if(!current())return;
+              if(!await sync.read(chunkKey(row.file.revision,i))){missing=true;break;}
+            }
+            if(missing)continue;
+          }
+        }
+        input[name].push({id:row.id,revision:row.revision});
+      }
       requested.push({name,store,previous,signal});
     }
     if(!requested.length || !current())return;
-    if(sync.nativeRecords&&(input.homework||input.notices)&&!navigator.connection?.saveData)input.images=true;
+    if(sync.nativeRecords&&(input.homework||input.notices)&&!navigator.connection?.saveData)input.images=input.media=true;
     const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15000);
     try{
       const res=await fetch(shell.api('/sync-telemetry/download'),{method:'POST',cache:'no-store',redirect:'error',
@@ -104,6 +221,9 @@
         const expires=name==='workspace'?syncedAt+3600000:day
           ? Math.min(syncedAt+lifetime,Date.parse(day+'T00:00:00+05:30')+86400000)
           : syncedAt+lifetime;
+        if(name==='notices'||name==='homework')
+          await provision(rows,out.feeds[name].changed,current,syncedAt).catch(()=>{});
+        if(!current())return;
         await store.save({rows,syncedAt,expires,signal},expires-syncedAt);
       }
       await sync.prune();
@@ -171,7 +291,7 @@
     let expiry=await window.GGFlows?.render(content,route?null:shortcut,route,shell.savedScreen?link:null)??Infinity;
     if(route){
       main.querySelector('h2').textContent=({marks_entry:'Draft marks',academic_planning:'Lesson planning',
-        transport:'Bus boarding',hostel:'Hostel attendance',manage_library:'Library',school_store:'Kit distribution'})[route];
+        transport:'Bus boarding',hostel:'Hostel attendance',manage_library:'Library',school_store:'Kit distribution',facilities:'Facilities'})[route];
       link('Dashboard','dashboard');
       if(!content.childElementCount)content.append(node('p','No saved selection. Open this page online to prepare it for offline use.'));
     }
@@ -280,5 +400,5 @@
     check();
     return true;
   }
-  window.GGData={start,refresh,open,feeds,eligible};
+  window.GGData={start,refresh,open,feeds,eligible,attachment};
 })();

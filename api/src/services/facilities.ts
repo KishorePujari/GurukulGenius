@@ -1,4 +1,5 @@
 import {z} from 'zod';
+import {workflowTransaction,type Receipt} from '../repositories/offline-workflows.js';
 import {transaction,SetupConflict} from '../repositories/onboarding.js';
 import {AccessDenied} from './timetable.js';
 import {resolveFeatureFlag,resolveTenantAccessFromToken,type TenantAccessProfile} from './tenant-access-service.js';
@@ -46,7 +47,7 @@ export function transition(from:string,to:string,manage:boolean,mine:boolean,pla
     !planned&&['Reported','Assigned','In progress'].includes(from)&&to==='Cancelled'))return;
   deny();
 }
-export async function facilities(token:string,raw:string,body:unknown){
+export async function facilities(token:string,raw:string,body:unknown,receipt?:Receipt){
   const action=z.enum(['schools','campuses','read','report','contract','plan','stop','assign','progress','expense','history']).parse(raw);
   const school=action==='schools'?undefined:z.object({institutionId:id}).parse(body).institutionId;
   const campus=!school||action==='campuses'?undefined:z.object({campusId:id}).parse(body).campusId;
@@ -62,7 +63,9 @@ export async function facilities(token:string,raw:string,body:unknown){
   if(access.expense&&!await enabled(s,'FEES_MANAGEMENT'))access.expense=false;
   if(!access.manage&&!['read','report','progress','history'].includes(action)||action==='expense'&&!access.expense)deny();
   const write=!['read','history'].includes(action),day=today();
-  return transaction(async c=>{
+  if(receipt && (receipt.campusId!==campus || receipt.institutionId!==school ||
+    !['report','progress','assign'].includes(action)))deny();
+  return workflowTransaction(receipt,a,async c=>{
     await scope(c,school,write);
     await lock(c,s,write);
     const log=(subject:string)=>audit(c,school,a,'facilities_'+action,{campus,subject});

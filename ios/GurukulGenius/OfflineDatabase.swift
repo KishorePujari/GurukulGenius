@@ -134,7 +134,7 @@ final class OfflineDatabase {
                       input["revision"]==nil || input["revision"] as? String==old?.first else {throw Failure.unavailable}
                 _=try sql("INSERT OR REPLACE INTO records VALUES(?,?,?,?,?)",[id,UUID().uuidString,String(expiry),feed ? "1":"0",payload])
                 if feed {
-                    var left=2097152
+                    var left=24*1024*1024
                     for row in try sql("SELECT id,length(CAST(payload AS BLOB)) FROM records WHERE feed=1 ORDER BY expires DESC,id") {
                         let bytes=Int(row[1]) ?? 0
                         if bytes<=left {left-=bytes;continue}

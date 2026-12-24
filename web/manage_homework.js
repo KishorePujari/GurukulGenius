@@ -87,9 +87,9 @@
             '<label class="full-width"><span>Description</span><textarea id="hwModalDescription" rows="4" maxlength="2000" placeholder="Homework description"></textarea></label>' +
             '<div class="full-width hw-modal-attachment-box">' +
               '<div class="dash-card-head"><h3>Attachments</h3></div>' +
-              '<p class="msg">Upload PDF/images or capture from camera. Unicode text supports Kannada, Hindi and other languages directly.</p>' +
+              '<p class="msg">Upload PDF, images, MP3 or MP4 or capture from camera. Unicode text supports Kannada, Hindi and other languages directly.</p>' +
               '<div class="staff-view-switch">' +
-                '<label class="pill table-action"><input id="hwModalFiles" type="file" accept=\"application/pdf,image/*\" multiple hidden />Choose Files</label>' +
+                '<label class="pill table-action"><input id="hwModalFiles" type="file" accept=\"application/pdf,image/*,audio/mpeg,video/mp4\" multiple hidden />Choose Files</label>' +
                 '<label class="pill table-action"><input id="hwModalCamera" type="file" accept=\"image/*\" capture=\"environment\" hidden />Take Photo</label>' +
               '</div>' +
               '<div id="hwModalAttachmentList" class="hw-modal-attachment-list"></div>' +

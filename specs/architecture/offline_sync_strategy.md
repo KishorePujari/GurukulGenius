@@ -949,12 +949,30 @@ module's prepared records, not the full online administration screen.
 Prepare the selection online first. Roles without a grant do not gain one
 through offline mode. Payments and unsupported actions require connectivity.
 
-Native feed requests may opt into images outside data saver mode. At most
-two records per feed qualify, each with one private local PNG or JPEG up to
-128 KiB. File access is checked again before inclusion. The encrypted feed
-holds the bytes, not a public URL. No external downloads, PDFs, videos or
-multiple attachments are provisioned. Migration 190 updates notice versions
-when attachments change; refresh before acknowledging a changed notice.
+Opening Facilities > Work orders prepares the first 25 orders of the
+current page. Only eligible staff can report problems, managers assign
+unassigned orders, and managers or assignees start and complete work.
+Migration 191 restricts operation names. Existing domain transactions
+recheck permissions, campus, assignments and versions. Verification,
+cancellation, contracts, bills and approvals still require a connection.
+Do not rely on queued transactions for urgent dispatch.
+
+Native downloads use images=true and media=true outside data saver mode.
+One candidate per feed (notices and homework separately), one private file
+per record, maximum 4 MiB. PNG, JPEG, PDF, MP3 and MP4 only. External URLs,
+multi-file records and other formats require connectivity. Selection occurs
+before file access, so an oversized first candidate may leave no saved file.
+Older image-only clients retain the two-image 128 KiB limit. Private file
+access and header checks precede transfer. These are not malware scans.
+Migration 190 updates notice versions when attachments change.
+
+Encrypted feed storage has a 24 MiB budget. Media uses 512,000-character
+chunks keyed by revision and scoped to the same identity, ward and access
+epoch. Expiry is at most eight hours, or earlier if the notice expires.
+Refresh offline data manually to request missing chunks. PDF.js renders
+pages to canvas without forms, links or external viewers. Password-protected
+documents and unsupported codecs need online review. Run
+`npm --prefix api run test:ui` for PDF and offline workflow checks.
 
 Workflow batches expire eight hours from the first queued entry, including
 items added while a conflict remains. Check the displayed deadline.
