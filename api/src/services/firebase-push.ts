@@ -3,6 +3,11 @@ import type {ProviderSendInput,ProviderSendResult} from './notification-provider
 import type {MulticastMessage} from 'firebase-admin/messaging';
 import {mobileTokens,retireTokens} from '../repositories/push-devices.js';
 
+export function refreshHint(scope:string,institution:string,profile:string,event:string){
+  const digest=(s:string)=>createHash('sha256').update(s).digest('hex').slice(0,32);
+  return [scope,digest([institution,profile].join(':')),digest(event)].join(':');
+}
+
 export function mobileMessage(input:ProviderSendInput,tokens:string[]):MulticastMessage {
   const payload=input.payloadJson??{};
   const kind=String(payload.threadType??'');
@@ -21,9 +26,7 @@ export function mobileMessage(input:ProviderSendInput,tokens:string[]):Multicast
     ['ATTENDANCE_REMINDER','ATTENDANCE_OVERDUE'].includes(code)?'roster':
     code==='NOTICE_PUBLISHED'?'notices':null;
   if(scope && input.recipient.profileId && input.notificationId){
-    const digest=(s:string)=>createHash('sha256').update(s).digest('hex').slice(0,32);
-    const target=digest([input.institutionId,input.recipient.profileId].join(':'));
-    data.gg_refresh=[scope,target,digest(input.notificationId)].join(':');
+    data.gg_refresh=refreshHint(scope,input.institutionId,input.recipient.profileId,input.notificationId);
   }
   for (const key of ['threadId','messageId']) {
     const value=String(payload[key]??'');

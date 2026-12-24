@@ -881,3 +881,30 @@ The encrypted scoped snapshot records the event observed before the fetch
 only after a successful merge. A later event triggers another check. Server
 membership remains authoritative. The separate recover-v1 write queue signal
 is unchanged. No new endpoints or migration.
+
+### Phase 97: transactional invalidation
+
+Migration 186 lists the source tables. AFTER triggers enqueue old and new
+audience keys in mobile_change_events in the writer transaction. Unique
+transaction/scope keys combine bulk changes. The gg_delivery wakeup is
+delivered on commit; normal worker ticks cover lost wakeups. GPS-only trip
+updates do not enqueue changes. No notification text or device tokens are
+stored in either outbox.
+
+The device-token endpoint accepts deviceMetaJson.changes=1. The API derives
+changeRole and changeScopes from authenticated permissions and feature flags.
+Workers expand up to 100 events per pass atomically with SKIP LOCKED and
+route by institution. Notices include former recipients for removals.
+Scope may be campus-wide when assignments disappear. Claim rechecks device,
+profile, role, account and regional ownership. Hints convey no record IDs
+and never grant data access. Normal authenticated reads remain authoritative.
+
+mobile_change_delivery coalesces per school/device/domain. Each replacement
+gets a fresh generation. A five-minute lease and generation/attempt match
+prevent stale acknowledgements. Failed attempts wait 30/60/120/240 seconds.
+Inspect attempts >= 5 for exhausted deliveries and mobile_changes worker
+health for failures. Successful rows are deleted; hourly cleanup removes
+expired work after 24 hours. With Firebase disabled no pushes are attempted.
+changes-v1 is a silent invalidation, not recover-v1 and not a user alert.
+An offline working copy with a different signal must be prepared again;
+pending mutations retain their independent encrypted queue and conflict rules.

@@ -7,6 +7,7 @@ import {processMeetings} from '../src/services/meeting-reminders.js';
 import {processAdmissions} from '../src/services/admissions-crm.js';
 import {processLibrary} from '../src/services/library-reminders.js';
 import {processRecovery} from '../src/services/sync-recovery.js';
+import {processChanges} from '../src/services/mobile-changes.js';
 import {listen} from '../src/repositories/notification-events.js';
 import { processNotificationQueue } from '../src/services/notification-center-service.js';
 import { processCommunicationDeliveryQueue } from '../src/services/notifications-service.js';
@@ -98,12 +99,13 @@ async function tick(): Promise<void> {
   pending=false;
   running = true;
   try {
-    const [centerOut, communicationOut] = await Promise.all([
+    const [centerOut, communicationOut, changes] = await Promise.all([
       tracked('notifications',()=>processNotificationQueue({ limit }),r=>!r.failed),
       tracked('communication',()=>processCommunicationDeliveryQueue({ limit }),r=>!r.failed),
+      tracked('mobile_changes',processChanges).catch(()=>{console.error('mobile_change_worker_failed');return 0;}),
       tracked('invitations',()=>deliverInvitations()).catch(()=>console.error("invitation_queue_unavailable"))
     ]);
-    if (centerOut.processed>=limit || communicationOut.processed>=limit) pending=true;
+    if (changes>=100 || centerOut.processed>=limit || communicationOut.processed>=limit) pending=true;
     if (centerOut.processed > 0 || communicationOut.processed > 0) {
       console.log(
         `[notifications-worker] center processed=${centerOut.processed} delivered=${centerOut.delivered} failed=${centerOut.failed} | communication processed=${communicationOut.processed} sent=${communicationOut.sent} failed=${communicationOut.failed} skipped=${communicationOut.skipped}`

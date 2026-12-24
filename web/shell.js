@@ -2924,7 +2924,10 @@
     return String(localStorage.getItem('gg_native_push_token') || '').trim();
   }
 
-  const hintPages={homework:'homework_parent',timetable:'timetable',notices:'notice_board',roster:'attendance_take'};
+  const hintPages={homework:'homework_parent',timetable:'timetable',notices:'notice_board',roster:'attendance_take',
+    library:'manage_library',school_store:'school_store',planning:'planning',transport:'transport',
+    hostel:'hostel',marks_entry:'marks_entry'};
+  let changes=0;
   const hints=new Map(), pendingHints=new Set();
   let target='',boundProfile,registeredProfile,hintTimer,hasBridge=false;
   function pushReady(){
@@ -2934,20 +2937,33 @@
     const hint=hints.get(name);
     return boundProfile===state.activeProfile && hint?.target===target?hint.id:'';
   }
-  async function bindHints(profile){
-    if(!profile || !crypto.subtle)return;
+  async function recipientHash(profile){
+    if(!profile || !crypto.subtle)return '';
     const raw=new TextEncoder().encode(profile.tenantId+':'+profile.profileId);
     const hash=await crypto.subtle.digest('SHA-256',raw);
+    return Array.from(new Uint8Array(hash,0,16),x=>x.toString(16).padStart(2,'0')).join('');
+  }
+  async function savedMarker(name,profile){
+    const recipient=await recipientHash(profile);
+    const hint=hints.get(name);
+    return recipient && hint?.target===recipient?hint.id:'';
+  }
+  async function bindHints(profile){
+    const recipient=await recipientHash(profile);
     if(profile!==state.activeProfile)return;
-    target=Array.from(new Uint8Array(hash,0,16),x=>x.toString(16).padStart(2,'0')).join('');
+    target=recipient;
     boundProfile=profile;
     scheduleHints();
   }
-  function receiveHints(values){
-    if(!window.GG_CONFIG?.nativeApp || !Array.isArray(values) || values.length>4)return;
+  function receiveHints(values,version){
+    if(!window.GG_CONFIG?.nativeApp || !Array.isArray(values) || values.length>10)return;
     hasBridge=true;
+    if(version===1 && !changes){
+      changes=1;
+      if(state.permissionsLoaded && state.activeProfile)void registerNativePushToken(state.activeProfile);
+    }
     for(const value of values){
-      if(typeof value!=='string'|| !/^(homework|timetable|notices|roster):[a-f0-9]{32}:[a-f0-9]{32}$/.test(value))continue;
+      if(typeof value!=='string'|| !/^(homework|timetable|roster|notices|marks_entry|planning|transport|hostel|library|school_store):[a-f0-9]{32}:[a-f0-9]{32}$/.test(value))continue;
       const [name,recipient,id]=value.split(':');
       if(hints.get(name)?.id===id)continue;
       hints.set(name,{target:recipient,id});
@@ -2970,9 +2986,9 @@
       pendingHints.clear();
       if(!names.length)return;
       if(names.includes('roster'))void window.GGRegister?.refresh(false,true).catch(()=>{});
-      const feeds=names.filter(name=>name!=='roster');
+      const feeds=names.filter(name=>['notices','homework','timetable'].includes(name));
       if(feeds.length)void window.GGData?.refresh(false,feeds).catch(()=>{});
-      for(const name of feeds)window.dispatchEvent(new CustomEvent('gg:feed-change',{detail:name}));
+      for(const name of names)window.dispatchEvent(new CustomEvent('gg:feed-change',{detail:name}));
     },400);
   }
   window.addEventListener('online',scheduleHints);
@@ -2988,7 +3004,10 @@
 
     const platform=window.GGNative?.platform==='IOS'?'IOS':'ANDROID';
     const syncRecovery=window.GGNative?.supportsSyncRecovery?.()===true?1:0;
-    const material=[window.GGSession?'native':token,pushToken,platform,activeProfile.profileId,profileCampusId||'-',profileInstitutionId,syncRecovery].join('|');
+    const capability=changes;
+    const material=[window.GGSession?'native':token,pushToken,platform,activeProfile.profileId,profileCampusId||'-',
+      profileInstitutionId,syncRecovery,capability,activeProfile.roleCode,
+      JSON.stringify(state.activePermissions),JSON.stringify(state.activeFeatureFlags)].join('|');
     if(!crypto.subtle)return;
     const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(material));
     const dedupeKey='v2:'+Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,'0')).join('');
@@ -3008,6 +3027,7 @@
         deviceMetaJson: {
           source: platform.toLowerCase()+'_native_bridge',
           syncRecovery,
+          changes:capability,
           campusId: profileCampusId || null
         }
       });
@@ -3020,6 +3040,7 @@
       window.GGDevice?.flag?.('push_registration_failed');
     } finally {
       pushRegistrationState.inFlight = false;
+      if(changes!==capability && state.activeProfile)void registerNativePushToken(state.activeProfile);
     }
   }
 
@@ -3732,7 +3753,7 @@
   }
 
   window.GGShell = {
-    receiveHints,marker,pushReady,
+    receiveHints,marker,savedMarker,pushReady,
     finishPreview,
     async mobileRead(path,params,field,retain){
       const url=api('/'+path+'?'+params);

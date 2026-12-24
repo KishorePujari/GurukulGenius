@@ -6,6 +6,12 @@
     transport:'Bus boarding',hostel:'Hostel attendance',manage_library:'Library loans',
     library_issue:'Issue a book',school_store:'Kit distribution'};
   const page=k=>k==='library_issue'?'manage_library':k;
+  const domain=k=>page(k)==='manage_library'?'library':k;
+  window.addEventListener('gg:feed-change',event=>{
+    const status=document.getElementById('offlinePrepared');
+    if(status && status.dataset.domain===event.detail)
+      status.textContent='This selection has changed. Finish your edits, then reload before working offline.';
+  });
   const key=k=>'feed:work:'+k;
   const queue='workflow-pending',lifetime=8*3600000;
   const can=k=>shell.canSync(page(k));
@@ -30,9 +36,10 @@
     if(!sync.identity() || !names[k] || !p || !can(k) || p.roleCode.startsWith('COMPANY_') ||
        p.tenantId!==school || !campus || (p.campusId && p.campusId!==campus) ||
        (k!=='timetable' && ['PARENT','STUDENT'].includes(p.roleCode)))return;
-    const saved={title,campus,rows};
+    const saved={title,campus,rows,signal:shell.marker?.(domain(k))||''};
     const status=document.getElementById('offlinePrepared')||element('small');
     status.id='offlinePrepared';
+    status.dataset.domain=domain(k);
     status.setAttribute('role','status');
     if(!status.isConnected)document.querySelector('.dash-main')?.prepend(status);
     void serial(async valid=>{
@@ -185,6 +192,12 @@
       card.append(element('summary',name+' / '+pack.title),element('p','Saved '+new Date(pack.syncedAt).toLocaleString()));
       content.append(card);
       shortcut?.(name,card);
+      const signal=await shell.savedMarker?.(domain(k),session());
+      if(owner()!==expected)return 0;
+      if(signal && pack.signal!==signal){
+        card.append(element('p','This selection has changed. Reconnect and open it again before using it offline.'));
+        continue;
+      }
       if(k==='timetable'){
         for(const r of pack.rows)card.append(element('h4',r.label),element('p',r.periods.join(' | ')||'No periods'));
         continue;

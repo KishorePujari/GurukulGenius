@@ -277,7 +277,7 @@ class MainActivity : AppCompatActivity() {
   private fun sendHints() {
     if (!biometricUnlocked || !trusted(webView.url) || isDestroyed) return
     val json = org.json.JSONArray(hints.all.values.toList())
-    webView.evaluateJavascript("window.GGShell?.receiveHints?.($json)", null)
+    webView.evaluateJavascript("window.GGShell?.receiveHints?.($json, 1)", null)
   }
 
   override fun onStart() {

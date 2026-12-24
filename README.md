@@ -288,6 +288,27 @@ or clear app data while testing pending drafts. Put the Firebase Android client 
 in `android/app/google-services.json` for package `com.evervictus.gurukulgenius`.
 See [Android notes](android/README.md) and [Gradle settings](android/app/build.gradle.kts).
 
+**Phase 97: transactional mobile changes.** From `api`, run
+`npx tsx scripts/migrate.ts` (186), deploy API and notification workers,
+then distribute updated web assets and native builds. Use the existing
+`npm run notifications:worker` or `npm run dev:all`. Requires configured
+Firebase Admin credentials and `FIREBASE_PUSH=true` for silent delivery.
+Only upgraded apps register for these signals. Demo/fixture schools are
+excluded. No separate public API, Firebase topics or new scheduler.
+
+The 34 table triggers cover ten offline domains. Roster, notice, homework
+and personal timetable changes request scoped revisions when eligible.
+Marks, planning, transport, hostel, library and school store selections
+are marked stale instead of overwriting work. Reopen the selection online
+to prepare a fresh copy. Normal reconciliation remains necessary for missed
+pushes, time-based changes and dependencies outside the trigger list.
+The existing visible notifications remain separate from silent delivery.
+
+Run `node --import tsx --test tests/mobile-changes.test.ts` for payload
+and scope checks. Set `TEST_CHANGE_DB=1` only on a migrated local fixture
+database with a teacher and students for the rollback-only integration test.
+It never contacts Firebase. See [offline sync](specs/architecture/offline_sync_strategy.md).
+
 **Phase 96: Firebase refresh hints.** Deploy the API and notification workers,
 then update shared web assets and rebuild Android and iOS. No schema change.
 Existing eligible homework, timetable publication/cover and teacher attendance
@@ -297,8 +318,8 @@ homework and personal timetable views also refresh; edits are not reset.
 Locked apps defer reads until unlock. Push delivery is best effort, not a
 background execution guarantee. Registered clients use a 60-minute freshness
 window for homework and timetable provisioning; other feeds keep their prior
-checks. Changes without a push (including ordinary notice publishing and
-roster edits) rely on normal reconciliation or manual refresh.
+checks. Older builds without Phase 97 rely on normal reconciliation or
+manual refresh for ordinary notice publishing and roster edits.
 Run `node --import tsx --test tests/firebase-push.test.ts` and
 `node scripts/check-offline-screens.mjs` from `api` (Chrome required).
 

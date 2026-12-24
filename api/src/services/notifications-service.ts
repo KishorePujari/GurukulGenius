@@ -4,6 +4,7 @@ import { db } from '../db.js';
 import { audiencePolicy, saveOptional } from '../repositories/notification-eligibility.js';
 import { transaction } from '../repositories/onboarding.js';
 import { authenticatedAccess } from './tenant-access-service.js';
+import {changeScopes} from './mobile-changes.js';
 import { sendViaProvider } from './notification-providers-service.js';
 import {detachDevice} from '../repositories/push-devices.js';
 
@@ -1667,9 +1668,12 @@ export async function registerNotificationDeviceToken(input: {
   if (!['ANDROID', 'IOS', 'WEB'].includes(platform)) return { ok: false, error: 'Invalid platform' };
   if (!deviceToken) return { ok: false, error: 'deviceToken is required' };
 
-  const access = await resolveAccessForToken(token);
+  const access = await authenticatedAccess({token});
   if (!access.ok) return access;
-
+  const actor=access.access;
+  const enabled=platform!=='WEB' && !actor.isCompanyRole && input.deviceMetaJson?.changes===1;
+  const meta={...input.deviceMetaJson,changeRole:actor.roleCode,
+    changeScopes:enabled?changeScopes(actor.roleCode,actor.permissions,actor.disabledFeatures):[]};
   await db.query(
     `INSERT INTO notification_device_tokens
       (institution_id, account_id, profile_id, platform, token, app_version, device_meta_json, is_active, last_seen_at, created_at, updated_at)
@@ -1681,17 +1685,17 @@ export async function registerNotificationDeviceToken(input: {
            last_seen_at = NOW(),
            updated_at = NOW()`,
     [
-      access.context.institutionId,
-      access.context.accountId,
-      access.context.profileId,
+      actor.tenantId,
+      actor.accountId,
+      actor.profileId,
       platform,
       deviceToken,
       String(input.appVersion || '').trim() || null,
-      JSON.stringify(input.deviceMetaJson || {})
+      JSON.stringify(meta)
     ]
   );
 
-  return { ok: true, profileId: access.context.profileId, platform };
+  return { ok: true, profileId: actor.profileId, platform };
 }
 
 export async function listReminderRules(input: {

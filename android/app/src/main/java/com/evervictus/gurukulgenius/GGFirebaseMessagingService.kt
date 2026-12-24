@@ -12,17 +12,17 @@ class GGFirebaseMessagingService : FirebaseMessagingService() {
   override fun onMessageReceived(message: RemoteMessage) {
     super.onMessageReceived(message)
     val data = message.data
-    if ("gg_sync" in data) {
+    if ("gg_sync" in data && data["gg_sync"] != "changes-v1") {
       if (data["gg_sync"] == "recover-v1") OfflineJob.signal(applicationContext)
       return
     }
-    // A visible school update is also evidence that connectivity may have returned.
     data["gg_refresh"]?.takeIf {
-      it.matches(Regex("(homework|timetable|roster|notices):[a-f0-9]{32}:[a-f0-9]{32}"))
+      it.matches(Regex("(homework|timetable|roster|notices|marks_entry|planning|transport|hostel|library|school_store):[a-f0-9]{32}:[a-f0-9]{32}"))
     }?.let { hint ->
       getSharedPreferences("sync_hints", MODE_PRIVATE).edit()
         .putString(hint.substringBefore(':'), hint).apply()
     }
+    if ("gg_sync" in data) return
     OfflineJob.signal(applicationContext)
     val title = message.notification?.title
       ?: data["title"]

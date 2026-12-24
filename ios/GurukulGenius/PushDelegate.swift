@@ -169,13 +169,13 @@ final class PushDelegate: NSObject, UIApplicationDelegate, ObservableObject,
     private func sendHints() {
         guard !locked, let browser, Self.trustedPage(browser.url) else { return }
         let hints = UserDefaults.standard.dictionary(forKey: "syncHints") as? [String:String] ?? [:]
-        browser.callAsyncJavaScript("window.GGShell?.receiveHints?.(hints)",
+        browser.callAsyncJavaScript("window.GGShell?.receiveHints?.(hints, 1)",
             arguments: ["hints": Array(hints.values)], in: nil, in: .page, completionHandler: nil)
     }
 
     private func recordHint(_ info: [AnyHashable:Any]) {
-        guard let hint = info["gg_refresh"] as? String, hint.count <= 75,
-              hint.range(of: #"^(homework|timetable|roster|notices):[a-f0-9]{32}:[a-f0-9]{32}$"#,
+        guard let hint = info["gg_refresh"] as? String, hint.count <= 80,
+              hint.range(of: #"^(homework|timetable|roster|notices|marks_entry|planning|transport|hostel|library|school_store):[a-f0-9]{32}:[a-f0-9]{32}$"#,
                          options: .regularExpression) != nil else { return }
         var hints = UserDefaults.standard.dictionary(forKey: "syncHints") as? [String:String] ?? [:]
         hints[String(hint.prefix { $0 != ":" })] = hint

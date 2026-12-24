@@ -134,7 +134,9 @@
     `).join('');
   }
 
+  let version=0;
   async function loadRows() {
+    const request=++version;
     const params = new URLSearchParams({
       token: window.GGShell.getSessionToken(),
       status: 'PUBLISHED',
@@ -145,6 +147,7 @@
     if (state.campusId) params.set('campusId', state.campusId);
     if (el.search instanceof HTMLInputElement && el.search.value.trim()) params.set('search', el.search.value.trim());
     const out = await window.GGShell.getJson(window.GGShell.api('/notices?' + params.toString()));
+    if(request!==version)return;
     if (!out.ok) throw new Error(out.error || 'Unable to load notices');
     state.rows = Array.isArray(out.rows) ? out.rows : [];
     state.total = Number(out.total || 0);
@@ -159,6 +162,9 @@
   }
 
   function bind() {
+    window.addEventListener('gg:feed-change',event=>{
+      if(event.detail==='notices')void loadRows().catch(()=>setMsg('Refresh to check for notices.',true));
+    });
     if (el.institution instanceof HTMLSelectElement) {
       el.institution.addEventListener('change', async () => {
         state.institutionId = el.institution.value;
