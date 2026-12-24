@@ -39,5 +39,18 @@ try{
       assert(await page.evaluate(()=>window.reviewed));
     }
   }
-  console.log('PDF rendering, missing chunks, expiry and changed context passed');
+  await page.evaluate(()=>{
+    window.reviewed=false;
+    const host=document.querySelector('main');
+    host.replaceChildren();
+    const file={parts:1,revision:'hash',expires:Date.now()+60000};
+    GGData.attachment(host,{file:{files:[file,file]}},()=>window.reviewed=true);
+  });
+  for(const n of [1,2]){
+    await page.getByText('Open attachment '+n+' of 2').click();
+    await page.getByText('Next').last().click();
+    await page.getByText('Page 2 of 2').nth(n-1).waitFor();
+    assert.equal(await page.evaluate(()=>window.reviewed),n===2);
+  }
+  console.log('Multiple PDFs, missing chunks, expiry and changed context passed');
 }finally{await browser.close();}

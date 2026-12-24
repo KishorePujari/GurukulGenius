@@ -7,6 +7,9 @@ import {transport} from './transport.js';
 import {hostel} from './hostel.js';
 import {library} from './library.js';
 import {facilities} from './facilities.js';
+import {assets,observation} from './assets.js';
+import {support} from './support.js';
+import {governance} from './governance.js';
 import {distribution} from './distribution.js';
 import {Confirmed} from '../repositories/offline-workflows.js';
 import {saveReceipt} from '../repositories/notice-receipts.js';
@@ -17,7 +20,16 @@ import {resolveTenantAccessFromToken} from './tenant-access-service.js';
 const uuid=z.string().uuid(),day=z.string().date();
 const base=z.object({requestId:uuid,campusId:uuid,recorded:z.number().int().positive()}).strict();
 const loan={id:uuid,due:day};
+const ticket={studentId:uuid.optional(),message:z.string().trim().min(1).max(2500)};
+const schedule={owner:uuid,due:day,notes:z.string().trim().max(2000)};
 const operation=z.discriminatedUnion('op',[
+  base.extend({op:z.literal('ticket'),...ticket,title:z.string().trim().min(1).max(140),
+    department:z.enum(['Academics','Finance','Transport','Facilities','General']),priority:z.enum(['Normal','Urgent'])}),
+  base.extend({op:z.literal('respond'),...ticket,id:uuid,revision:z.number().int().nonnegative(),action:z.enum(['reply','escalate','reopen'])}),
+  base.extend({op:z.literal('observe'),entry:observation}),
+  base.extend({op:z.literal('compliance'),...schedule,kind:z.enum(['Requirement','Affiliation','Statutory document','Inspection']),
+    title:z.string().trim().min(2).max(140),authority:z.string().trim().min(2).max(140)}),
+  base.extend({op:z.literal('amend'),...schedule,id:uuid,revision:z.number().int().positive(),action:z.enum(['Update','Findings'])}),
   base.extend({op:z.literal('repair'),title:z.string().trim().min(3).max(100),location:z.string().trim().min(3).max(100),
     priority:z.enum(['Normal','Urgent']),details:z.string().trim().min(3).max(500)}),
   base.extend({op:z.literal('progress'),id:uuid,version:z.number().int().positive(),
@@ -57,6 +69,11 @@ async function apply(batch:Batch,item:Batch['items'][number]){
   const body={institutionId,campusId,...values};
   if(recorded>Date.now()+60000 || recorded<Date.now()-28800000)throw new SetupConflict('Expired');
   switch(op){
+    case 'ticket':case 'respond':
+      if(['PARENT','STUDENT'].includes(role)!==!!item.studentId)throw new AccessDenied('Student scope changed');
+      return support(token,item.op==='ticket'?'create':item.action,body,receipt);
+    case 'observe':return assets(token,'observe',{institutionId,campusId,...item.entry},receipt);
+    case 'compliance':case 'amend':return governance(token,op==='amend'?'update':'create',body,receipt);
     case 'repair':return facilities(token,'report',body,receipt);
     case 'progress':return facilities(token,'progress',body,receipt);
     case 'dispatch':return facilities(token,'assign',body,receipt);
@@ -74,7 +91,7 @@ export async function upload(batch:Batch){
   if(!auth.ok)return {status:401,ok:false,error:'Profile unavailable'};
   const a=auth.access;
   if(a.isCompanyRole || a.profileId!==batch.profileId || a.tenantId!==batch.institutionId || a.roleCode!==batch.role ||
-     (['PARENT','STUDENT'].includes(a.roleCode)&&batch.items.some(i=>i.op!=='notice')))
+     (['PARENT','STUDENT'].includes(a.roleCode)&&batch.items.some(i=>!['notice','ticket','respond'].includes(i.op))))
     return {status:403,ok:false,error:'Access denied'};
   const accepted:string[]=[],review:string[]=[];
   const reasons:Record<string,string>={};

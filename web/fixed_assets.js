@@ -93,6 +93,9 @@
         ' / '+(r.inventory?'Assets and available stock':'Assets only')+'</p>',btn('report:'+i,'Open report'));
     }else{
       round=out.round;
+      if(window.GGSync?.nativeRecords)window.GGFlows?.capture('fixed_assets',school.value,campus.value,
+        selected(campus)+' / '+round.label,!round.closed&&access.verify?rows.slice(0,25).filter(r=>!r.checked_at)
+          .map(r=>({op:'observe',id:round.id,kind:r.kind,code:r.code,label:[r.code,r.name,r.location].join(' / ')})):[]);
       const n=out.counts;
       $('assetReport').innerHTML='<h3>'+esc(round.label)+'</h3>'+btn('exceptions',exceptions?'Show all':'Exceptions only')+
         (access.verify&&!round.closed&&!Number(n.pending)?btn('finish','Close round'):'');

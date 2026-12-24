@@ -83,6 +83,13 @@
       if(view.value==='month'&&!month.value)throw Error('Choose a month.');
       page=next;
       data=await api('list',{page,month:view.value==='month'?month.value:undefined});
+      if(window.GGSync?.nativeRecords&&scope.value){
+        const work=data.manage&&data.owners.length?[{op:'compliance',label:'New requirement or inspection'},
+          ...data.rows.filter(r=>r.state!=='Closed').map(({id,revision,title,owner,due,kind})=>
+            ({op:'amend',id,revision,owner,due,kind,label:title}))]:[];
+        window.GGFlows?.capture('governance',school.value,scope.value,scope.selectedOptions[0].text,work,
+          work.length?data.owners.map(({id,name})=>({id,name})):[]);
+      }
       render();
     }catch(e){status.textContent=e.message;}
     finally{busy=false;controls.forEach(el=>el.disabled=false);}

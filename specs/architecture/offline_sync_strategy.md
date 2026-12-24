@@ -957,10 +957,24 @@ recheck permissions, campus, assignments and versions. Verification,
 cancellation, contracts, bills and approvals still require a connection.
 Do not rely on queued transactions for urgent dispatch.
 
-Native downloads use images=true and media=true outside data saver mode.
-One candidate per feed (notices and homework separately), one private file
-per record, maximum 4 MiB. PNG, JPEG, PDF, MP3 and MP4 only. External URLs,
-multi-file records and other formats require connectivity. Selection occurs
+Migration 192 permits campus support tickets, replies, escalation and
+reopening, physical verification observations, and campus governance
+creation, updates and inspection findings. The online list prepares new
+ticket entry; opening a ticket prepares its allowed responses, not its
+history. Family tickets require a current child link at submission. Asset
+observations cover the open round's current page; repeated counts conflict.
+Select a campus in Governance to prepare its current register page and
+responsible profiles. Institution-wide governance, final decisions, asset
+transfers, closing rounds, evidence uploads and financial actions stay online.
+
+Native downloads use images=true, media=true and multiple=true outside data saver mode.
+One candidate per feed (notices and homework separately), up to eight
+private files per record sharing 4 MiB. PNG, JPEG, PDF, MP3 and MP4 only.
+Every file must pass authorization and size checks before any bytes from
+the bundle are returned. Each has separate encrypted chunks; acknowledgement
+requires loading each attachment and reaching the last page of each PDF.
+This is not proof of reading or playback. External URLs, incomplete sets,
+older clients with multi-file records and other formats require connectivity. Selection occurs
 before file access, so an oversized first candidate may leave no saved file.
 Older image-only clients retain the two-image 128 KiB limit. Private file
 access and header checks precede transfer. These are not malware scans.

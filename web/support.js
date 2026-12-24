@@ -71,6 +71,7 @@
     }
     data=await api('list',{page,view:$('view').value,status:$('status').value});
     const {tickets,stats,access,demo}=data;
+    prepare();
     if(!tickets.length&&page){page=0;return load();}
     $('view').parentElement.hidden=!access.queues.length;
     $('addTicket').innerHTML=access.create&&!demo?button('create','New ticket',true):'';
@@ -106,8 +107,18 @@
       await load();
     });
   }
+  function prepare(ticket,controls=[]){
+    if(!window.GGSync?.nativeRecords||!data)return;
+    const rows=[];
+    if(!data.demo&&data.access.create)rows.push({op:'ticket',studentId,label:'New support ticket'});
+    const actions=controls.filter(x=>['reply','escalate','reopen'].includes(x));
+    if(!data.demo&&actions.length)rows.push({op:'respond',studentId,id:ticket.id,revision:ticket.revision,
+      actions,label:'#'+ticket.number+' / '+ticket.department});
+    window.GGFlows?.capture('support',$('school').value,$('campus').value,$('campus').selectedOptions[0].text,rows);
+  }
   async function detail(id){
     const {ticket:t,history,controls}=await api('detail',{id});
+    prepare(t,controls);
     modal('#'+t.number+' / '+t.title,'<p>'+esc(t.department)+' / '+esc(t.state)+(t.elevated?' / Escalated':'')+
       '</p>'+(t.learner?'<p>Student: '+esc(t.learner)+'</p>':'')+'<section class="timeline">'+history.map(h=>'<strong>'+esc(events[h.action])+'</strong> / '+(h.requester?'Requester':'Support')+
       '<br><small>'+when(h.created_at)+'</small><p>'+esc(h.message)+'</p>').join('')+'</section><div class="tools">'+

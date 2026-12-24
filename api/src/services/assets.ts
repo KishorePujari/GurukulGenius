@@ -2,7 +2,8 @@ import {z} from 'zod';
 import {randomUUID} from 'node:crypto';
 import * as repo from '../repositories/assets.js';
 import {scope,audit} from '../repositories/finance.js';
-import {transaction,SetupConflict} from '../repositories/onboarding.js';
+import {SetupConflict} from '../repositories/onboarding.js';
+import {workflowTransaction,type Receipt} from '../repositories/offline-workflows.js';
 import {record} from '../repositories/store-operations.js';
 import {lock} from '../repositories/procurement.js';
 import {schools} from '../repositories/timetable.js';
@@ -55,7 +56,7 @@ export function valuation(row:Basis,day:string){
   const depreciation=((cost-BigInt(row.salvage))*BigInt(months)+life/2n)/life;
   return {months,depreciation:String(depreciation),value:String(cost-depreciation)};
 }
-export async function assets(token:string,raw:string,body:unknown){
+export async function assets(token:string,raw:string,body:unknown,receipt?:Receipt){
   const action=actions.parse(raw);
   const school=action==='schools'?undefined:z.object({institutionId:id}).parse(body).institutionId;
   const campus=!school||action==='campuses'?undefined:z.object({campusId:id}).parse(body).campusId;
@@ -72,7 +73,8 @@ export async function assets(token:string,raw:string,body:unknown){
   const write=!['read','history','rounds','report'].includes(action);
   if(write&&!( ['start','observe','finish'].includes(action)?access.verify:access.manage))deny();
   const day=new Date(Date.now()+19800000).toISOString().slice(0,10);
-  return transaction(async c=>{
+  if(receipt&&(receipt.institutionId!==school||receipt.campusId!==campus||action!=='observe'))deny();
+  return workflowTransaction(receipt,a,async c=>{
     await scope(c,school,write);
     await lock(c,s,write);
     const log=(details:object)=>audit(c,school,a,'assets_'+action,{campus,...details});

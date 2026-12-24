@@ -22,25 +22,38 @@
   async function provision(rows,changed,current,syncedAt){
     if(!sync.nativeRecords)return;
     for(const row of rows){
-      const url=changed.find(r=>r.id===row.id)?.media;
-      if(!mediaType(url))continue;
-      const span=512000,parts=Math.ceil(url.length/span);
+      const media=changed.find(r=>r.id===row.id)?.media;
+      const urls=Array.isArray(media)?media:[media];
+      if(!urls.length||urls.length>8||!urls.every(mediaType)||urls.reduce((n,url)=>n+url.length,0)>5600000)continue;
+      const span=512000,files=[];
       const expires=Math.min(syncedAt+lifetime,row.until?Date.parse(row.until):Infinity);
-      for(let i=0;i<parts;i++){
-        if(!current())return;
-        const store=await sync.vault(chunkKey(row.revision,i));
-        if(!store||!current())return;
-        await store.save({syncedAt,data:url.slice(i*span,(i+1)*span)},expires-syncedAt);
+      for(const [index,url] of urls.entries()){
+        const revision=row.revision+':'+index,parts=Math.ceil(url.length/span);
+        for(let i=0;i<parts;i++){
+          if(!current())return;
+          const store=await sync.vault(chunkKey(revision,i));
+          if(!store||!current())return;
+          await store.save({syncedAt,data:url.slice(i*span,(i+1)*span)},expires-syncedAt);
+        }
+        files.push({revision,parts,expires});
       }
-      row.file={parts,expires,revision:row.revision};
+      row.file=files.length===1?files[0]:{files,expires};
     }
   }
 
-  function attachment(host,row,ready=()=>{}){
+  function attachment(host,row,ready=()=>{},label='Open saved attachment'){
     if(!row.file||!sync.nativeRecords)return;
+    if(row.file.files){
+      const seen=new Set(),files=row.file.files;
+      files.forEach((file,index)=>attachment(host,{...row,file},()=>{
+        seen.add(index);
+        if(seen.size===files.length)ready();
+      },'Open attachment '+(index+1)+' of '+files.length));
+      return;
+    }
     const saved=shell.savedScreen();
     const current=()=>host.isConnected&&saved?.valid()&&valid(row)&&Date.now()<row.file.expires;
-    const open=node('button','Open saved attachment');
+    const open=node('button',label);
     open.type='button';open.className='pill';host.append(open);
     open.onclick=async()=>{
       if(open.disabled)return;
@@ -178,9 +191,9 @@
           if(!row.file&&!row.image)continue;
           if(row.file){
             let missing=false;
-            for(let i=0;i<row.file.parts;i++){
+            for(const file of row.file.files||[row.file])for(let i=0;i<file.parts;i++){
               if(!current())return;
-              if(!await sync.read(chunkKey(row.file.revision,i))){missing=true;break;}
+              if(!await sync.read(chunkKey(file.revision,i))){missing=true;break;}
             }
             if(missing)continue;
           }
@@ -190,7 +203,7 @@
       requested.push({name,store,previous,signal});
     }
     if(!requested.length || !current())return;
-    if(sync.nativeRecords&&(input.homework||input.notices)&&!navigator.connection?.saveData)input.images=input.media=true;
+    if(sync.nativeRecords&&(input.homework||input.notices)&&!navigator.connection?.saveData)input.images=input.media=input.multiple=true;
     const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15000);
     try{
       const res=await fetch(shell.api('/sync-telemetry/download'),{method:'POST',cache:'no-store',redirect:'error',
@@ -291,7 +304,8 @@
     let expiry=await window.GGFlows?.render(content,route?null:shortcut,route,shell.savedScreen?link:null)??Infinity;
     if(route){
       main.querySelector('h2').textContent=({marks_entry:'Draft marks',academic_planning:'Lesson planning',
-        transport:'Bus boarding',hostel:'Hostel attendance',manage_library:'Library',school_store:'Kit distribution',facilities:'Facilities'})[route];
+        transport:'Bus boarding',hostel:'Hostel attendance',manage_library:'Library',school_store:'Kit distribution',facilities:'Facilities',
+        fixed_assets:'Physical verification',support:'Support tickets',governance:'Campus compliance'})[route];
       link('Dashboard','dashboard');
       if(!content.childElementCount)content.append(node('p','No saved selection. Open this page online to prepare it for offline use.'));
     }

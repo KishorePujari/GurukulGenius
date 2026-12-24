@@ -35,17 +35,20 @@ const path=require('node:path');
       save('library_issue',{op:'issue',barcode:'123',book:'book',kind:'Student',borrower:'b'});
       save('school_store',{op:'handover',id:'allocation',version:'123',items:[{skus:['SKU'],label:'Shirt',remaining:2}]});
       save('facilities',{op:'repair'});
+      save('support',{op:'ticket'});
+      save('fixed_assets',{op:'observe',kind:'Stock',code:'KIT',id:'round'});
+      GGFlows.capture('governance','s','c','governance',[{op:'compliance',label:'Add requirement'}],[{id:'p',name:'Principal'}]);
       GGFlows.capture('hostel','other','c','Wrong campus',[{label:'wrong'}]);
     });
-    await page.getByText(/Facilities saved offline/).waitFor();
+    await page.getByText(/Campus compliance saved offline/).waitFor();
     assert(await page.evaluate(async()=>!!(await GGSync.read('feed:work:school_store'))));
     await page.context().setOffline(true);
     await page.evaluate(()=>GGData.open({...auth,token:'test'},()=>{}));
-    assert.equal(await page.locator('section > details > summary').count(),9);
+    assert.equal(await page.locator('section > details > summary').count(),12);
     await page.getByText('Timetable / timetable').click();
     await page.getByText('Science').waitFor();
     let count=0;
-    for(const k of ['marks_entry','planning','transport','hostel','manage_library','library_issue','school_store','facilities']){
+    for(const k of ['marks_entry','planning','transport','hostel','manage_library','library_issue','school_store','facilities','support','fixed_assets','governance']){
       const card=page.locator('section > details').filter({hasText:' / '+k});
       console.log('Testing',k);
       await card.locator(':scope > summary').click();
@@ -58,6 +61,18 @@ const path=require('node:path');
         await form.getByLabel('Learning activity').fill('Observe');
       }
       if(k==='school_store')await form.getByLabel('Quantity').fill('1');
+      if(k==='fixed_assets')await form.getByLabel('Count').fill('5');
+      if(k==='support'){
+        await form.getByLabel('Subject').fill('Question');
+        await form.getByLabel('Message').fill('Please contact me');
+      }
+      if(k==='governance'){
+        await form.getByLabel('Title').fill('Inspection');
+        await form.getByLabel('Authority').fill('Board');
+        await form.getByLabel('Responsible profile').selectOption('p');
+        await form.getByLabel('Due date').fill('2027-02-01');
+        await form.getByLabel('Notes').fill('Prepare documents');
+      }
       if(k==='facilities'){
         await form.getByLabel('Problem').fill('Broken light');
         await form.getByLabel('Location').fill('Hall');
@@ -72,7 +87,8 @@ const path=require('node:path');
       }
     }
     const items=await page.evaluate(()=>jobs.at(-1).body.items);
-    assert.deepEqual(items.map(i=>i.op),['marks','lesson','ride','ride','roll','return','issue','handover','repair']);
+    assert.deepEqual(items.map(i=>i.op),['marks','lesson','ride','ride','roll','return','issue','handover','repair','ticket','observe','compliance']);
+    assert.equal(items[10].entry.actual,5);
     assert.equal(items[3].mark,'Alighted');
     assert.equal(items[7].lines[0].quantity,1);
     assert(!JSON.stringify(items).includes('Learner'));
@@ -108,6 +124,6 @@ const path=require('node:path');
     });
     assert.equal(await page.locator('h2').innerText(),'Bus boarding');
     assert.equal(await page.getByText(/Kit distribution/).count(),0);
-    console.log('Offline timetable, seven write workflows and partial conflict reconciliation passed');
+    console.log('Offline timetable, ten write workflows and partial conflict reconciliation passed');
   }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

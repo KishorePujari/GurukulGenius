@@ -1,5 +1,6 @@
 import {z} from 'zod';
-import {transaction,SetupConflict} from '../repositories/onboarding.js';
+import {SetupConflict} from '../repositories/onboarding.js';
+import {workflowTransaction,type Receipt} from '../repositories/offline-workflows.js';
 import type {Client} from '../repositories/people-import.js';
 import * as school from '../repositories/timetable.js';
 import * as repo from '../repositories/governance.js';
@@ -86,7 +87,7 @@ export async function perform(c:Client,a:Actor,s:repo.Scope,op:string,body:unkno
   const state=transition(current.kind,current.state,current.due,v);
   return repo.save(c,s,a,{...current,owner:v.owner,due:v.due},v.action,state,v.notes,attachment,v.id);
 }
-export async function governance(token:string,raw:string,body:unknown){
+export async function governance(token:string,raw:string,body:unknown,receipt?:Receipt){
   const op=action.parse(raw);
   const s=op==='schools'?undefined:scope.parse(body);
   const auth=await resolveTenantAccessFromToken({token,targetInstitutionId:s?.institutionId,targetCampusId:s?.campusId??undefined});
@@ -96,5 +97,7 @@ export async function governance(token:string,raw:string,body:unknown){
   const schools=await school.schools(a);
   if(!s)return {schools};
   if(!schools.some((r:{id:string})=>r.id===s.institutionId))deny();
-  return transaction(c=>op==='options'?options(c,a,s.institutionId):perform(c,a,s,op,body));
+  if(receipt&&(receipt.institutionId!==s.institutionId||receipt.campusId!==s.campusId||
+    !['create','update'].includes(op)))deny();
+  return workflowTransaction(receipt,a,c=>op==='options'?options(c,a,s.institutionId):perform(c,a,s,op,body));
 }

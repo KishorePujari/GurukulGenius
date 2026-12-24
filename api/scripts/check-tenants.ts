@@ -4,7 +4,8 @@ import {randomUUID} from 'node:crypto';
 import {db} from '../src/db.js';
 import {app} from '../src/server.js';
 import {assignmentsForDuty,dutyCount,publishedEvents} from '../src/repositories/offline-data.js';
-import {resolveTenantAccessFromToken} from '../src/services/tenant-access-service.js';
+import {resolveTenantAccessFromToken,resolveProfileAccess} from '../src/services/tenant-access-service.js';
+import {sharedBinding} from '../src/services/feature-policy.js';
 
 const fixture=process.env.RELEASE_FIXTURE;
 assert.ok(fixture && /^\/tmp\/gg-ci-\w+$/.test(fixture) && process.env.NODE_ENV==='test');
@@ -29,7 +30,7 @@ async function school(code:string){
   await db.query('INSERT INTO campuses(id,institution_id,code,name) VALUES($1,$2,$3,$3)',[campus,id,code]);
   return {institutionId:id,campusId:campus};
 }
-async function login(s:Awaited<ReturnType<typeof school>>,role:string,mobile:string){
+async function fixtureProfile(s:Awaited<ReturnType<typeof school>>,role:string,mobile:string){
   const password=randomUUID(),account=randomUUID(),profile=randomUUID();
   await db.query(`INSERT INTO auth_accounts(id,mobile,password_hash,password_state,force_password_change,is_mobile_verified)
     VALUES($1,$2,crypt($3,gen_salt('bf')),'USER_SET',false,true)`,[account,mobile,password]);
@@ -37,11 +38,64 @@ async function login(s:Awaited<ReturnType<typeof school>>,role:string,mobile:str
     VALUES($1,$2,$3,$4,$5,$6,true)`,[profile,account,s.institutionId,s.campusId,role,role==='PARENT'?'PARENT':'SYSTEM']);
   assert.equal((await db.query(`INSERT INTO auth_profile_roles(profile_id,role_id,is_primary,is_active)
     SELECT $1,id,true,true FROM roles WHERE role_code=$2`,[profile,role])).rowCount,1);
+  return {accountId:account,activeProfile:{profileId:profile,roleCode:role,tenantId:s.institutionId,campusId:s.campusId},password};
+}
+async function login(s:Awaited<ReturnType<typeof school>>,role:string,mobile:string){
+  const {password}=await fixtureProfile(s,role,mobile);
   const {token}=await request('auth/login','',{mobile,password});
   assert.ok(token);
   const context=await request('auth/me/bootstrap',token);
   assert.equal(context.activeProfile.tenantId,s.institutionId);
   return token;
+}
+async function roleMatrix(){
+  const s=await school('POLICY_MATRIX'),foreign=await school('POLICY_OTHER');
+  const roles=(await db.query('SELECT role_code FROM roles WHERE is_active ORDER BY role_code')).rows;
+  const bindings=(await db.query(`SELECT upper(c.feature_code) AS feature_code,c.allow_institution_override,lower(p.permission_code) AS permission_code FROM product_capabilities c
+    LEFT JOIN capability_permission_map m ON m.capability_id=c.id AND m.is_active
+    LEFT JOIN rbac_permissions p ON p.id=m.permission_id AND p.is_active WHERE c.is_active`)).rows;
+  const codes=new Set(bindings.map(r=>r.feature_code));
+  assert(roles.length&&codes.size);
+  const profiles=[];
+  for(const {role_code:role} of roles){
+    const ctx=await fixtureProfile(s,role,String(9100000000+profiles.length));
+    const grants=(await db.query(`SELECT p.permission_code FROM roles r JOIN rbac_role_permissions m ON m.role_id=r.id
+      JOIN rbac_permissions p ON p.id=m.permission_id WHERE r.role_code=$1 AND m.is_active AND p.is_active`,[role])).rows;
+    const raw=new Set(grants.map(g=>g.permission_code.toLowerCase()));
+    const result=await resolveProfileAccess({},ctx);
+    assert(result.ok,role);
+    for(const permission of result.access.permissions)assert(raw.has(permission),role+' extra grant '+permission);
+    const company=['COMPANY_CEO','COMPANY_ASSOCIATE'].includes(role);
+    assert.equal(result.access.isCompanyRole,company,role);
+    if(!company){
+      assert.equal((await resolveProfileAccess({targetInstitutionId:foreign.institutionId},ctx)).ok,false,role);
+      assert.equal((await resolveProfileAccess({targetCampusId:foreign.campusId},ctx)).ok,false,role);
+    }
+    profiles.push(ctx);
+  }
+  async function verify(scope:string){
+    for(const ctx of profiles){
+      const result=await resolveProfileAccess({},ctx);
+      assert(result.ok);
+      for(const {feature_code:code,permission_code:permission,allow_institution_override:override} of bindings){
+        if(scope==='INSTITUTION'&&override===false)continue;
+        assert(result.access.disabledFeatures.has(code),scope+' '+ctx.activeProfile.roleCode+' enabled '+code);
+        if(permission&&!sharedBinding(code,permission))
+          assert(!result.access.permissions.includes(permission),scope+' '+ctx.activeProfile.roleCode+' retained '+permission);
+      }
+    }
+  }
+  for(const [scope,id] of [['CAMPUS',s.campusId],['INSTITUTION',s.institutionId]]){
+    await db.query(`INSERT INTO feature_flags(feature_code,scope_type,scope_ref_id,is_enabled)
+      SELECT feature_code,$1,$2,false FROM product_capabilities WHERE is_active`,[scope,id]);
+    try{await verify(scope);}
+    finally{await db.query('DELETE FROM feature_flags WHERE scope_type=$1 AND scope_ref_id=$2',[scope,id]);}
+  }
+  // Only in the disposable release fixture verified above. Restore before other suites run.
+  const enabled=await db.query("UPDATE feature_flags SET is_enabled=false WHERE scope_type='PRODUCT' AND is_enabled RETURNING id");
+  try{await verify('PRODUCT');}
+  finally{await db.query("UPDATE feature_flags SET is_enabled=true WHERE id=ANY($1::uuid[])",[enabled.rows.map(r=>r.id)]);}
+  console.log('Policy matrix passed:',profiles.length,'roles x',codes.size,'capabilities across product, school and campus');
 }
 try {
   await request('ready');
@@ -93,7 +147,17 @@ try {
   await request(download,parent,{...selection,role:'DRIVER'},403);
   await request(download,parent,{...selection,...b},403);
   await request(download,parent,{...selection,ward:randomUUID()},403);
+  const workflows='sync-telemetry/workflows';
+  const support={institutionId:a.institutionId,profileId:activeProfile.profileId,role:'PARENT',requestId:randomUUID(),
+    items:[{op:'ticket',requestId:randomUUID(),campusId:a.campusId,studentId:student,recorded:Date.now(),
+      title:'Bus question',message:'Confirm route',priority:'Normal',department:'Transport'}]};
+  await request(workflows,parent,support);
+  await request(workflows,parent,support);
+  assert.equal((await db.query('SELECT id FROM support_cases WHERE institution_id=$1 AND campus_id=$2 AND student=$3',
+    [a.institutionId,a.campusId,student])).rowCount,1);
+  await request(workflows,parent,{...support,items:[{...support.items[0],requestId:randomUUID(),studentId:randomUUID()}]},409);
   await db.query("DELETE FROM student_parents WHERE student_id=$1",[student]);
+  await request(workflows,parent,{...support,items:[{...support.items[0],requestId:randomUUID()}]},409);
   await request(download,parent,selection,403);
   console.log('Offline student projection, revisions, role, school and revoked family link passed');
   const batch={...a,profileId:activeProfile.profileId,role:'PARENT',requestId:randomUUID(),
@@ -105,6 +169,26 @@ try {
   await request('sync-telemetry/workflows',parent,{...offline,items:[repair]},403);
   const admin=(await request('auth/me/bootstrap',owner)).activeProfile;
   const work={...offline,profileId:admin.profileId,role:admin.roleCode,items:[repair]};
+  const round=randomUUID();
+  await db.query('INSERT INTO asset_rounds(institution_id,campus_id,id,label,opened_by,inventory) VALUES($1,$2,$3,$4,$5,false)',
+    [a.institutionId,campusId,round,'Verification',admin.profileId]);
+  await db.query(`INSERT INTO asset_checks(institution_id,campus_id,round_id,kind,code,name,expected)
+    VALUES($1,$2,$3,'Asset','ABC','Desk',1)`,[a.institutionId,campusId,round]);
+  const observation={op:'observe',recorded:Date.now(),campusId,requestId:randomUUID(),
+    entry:{id:round,kind:'Asset',code:'ABC',condition:'Found',actual:1,note:''}};
+  const requirement={op:'compliance',recorded:Date.now(),campusId,requestId:randomUUID(),kind:'Inspection',
+    title:'Campus inspection',owner:admin.profileId,authority:'Board',due:'2028-04-01',notes:'Prepare'};
+  const submissions={...work,items:[observation,requirement]};
+  await request(workflows,owner,submissions);
+  await request(workflows,owner,submissions);
+  const {rows:records}=await db.query('SELECT id,revision FROM governance_items WHERE institution_id=$1 AND campus_id=$2',
+    [a.institutionId,campusId]);
+  assert.equal(records.length,1);
+  const amend={op:'amend',recorded:Date.now(),campusId,requestId:randomUUID(),...records[0],owner:admin.profileId,
+    due:'2028-05-01',notes:'New findings',action:'Findings'};
+  await request(workflows,owner,{...work,items:[amend]});
+  const conflicts=await request(workflows,owner,{...work,items:[observation,amend].map(i=>({...i,requestId:randomUUID()}))},409);
+  assert.equal(conflicts.review.length,2);
   await request('sync-telemetry/workflows',owner,work);
   await request('sync-telemetry/workflows',owner,work);
   assert.equal((await db.query('SELECT id FROM facility_orders WHERE institution_id=$1 AND campus_id=$2',
@@ -137,18 +221,20 @@ try {
     // Keep uploaded files inside the disposable release fixture.
     process.chdir(fixture);
     const mediaRequest={...a,role:'PARENT',profileId:activeProfile.profileId,images:true,media:true,notices:[]};
+    const bundle:string[]=[];
     for(const [suffix,type,header] of [['mp3','audio/mpeg','ID3'],['mp4','video/mp4','\0\0\0\x0cftypisom'],['pdf','application/pdf','%PDF-1.4']]){
       const fileDataUrl='data:'+type+';base64,'+Buffer.concat([Buffer.from(header),Buffer.alloc(410000),Buffer.from('%%EOF')]).toString('base64');
-      const {attachmentId}=await request(detail+'/attachments',owner,{institutionId:a.institutionId,
+      await request(detail+'/attachments',owner,{institutionId:a.institutionId,
         fileName:'fixture.'+suffix,mimeType:type,fileDataUrl});
-      const result=await request(download,parent,mediaRequest);
+      bundle.push(fileDataUrl);
+      const result=await request(download,parent,{...mediaRequest,multiple:true});
       const [{id,revision,media}]=result.feeds.notices.changed;
-      assert.ok(media===fileDataUrl,'Missing authorized '+type);
+      assert.ok(JSON.stringify(media)===JSON.stringify(bundle.length===1?fileDataUrl:bundle),'Missing authorized '+type);
+      if(bundle.length>1)assert.equal((await request(download,parent,mediaRequest)).feeds.notices.changed[0].media,undefined);
       assert(!JSON.stringify(result).includes('/uploads/'));
       await request(download,other,mediaRequest,403);
-      const unchanged=await request(download,parent,{...mediaRequest,notices:[{id,revision}]});
+      const unchanged=await request(download,parent,{...mediaRequest,multiple:true,notices:[{id,revision}]});
       assert.deepEqual(unchanged.feeds.notices.changed,[]);
-      await db.query('DELETE FROM circular_attachments WHERE id=$1 AND circular_id=$2',[attachmentId,noticeId]);
     }
   }finally{process.chdir(here);}
   await request('notices/upsert',owner,{...edited,visibleUntil:'2020-01-01T00:00:00Z'});
@@ -194,6 +280,7 @@ try {
   const revoked=await request(path,ceo,{...change,version:after.version,reference:null});
   assert.ok(revoked.school.pilot.items.every((i:any)=>!i.reference));
   console.log('Pilot approval, stale build/version, launch blocking and isolation passed');
+  await roleMatrix();
   console.log('Gateway authentication, notice lifecycle, role and tenant isolation, logout passed');
 }finally{
   server.close();

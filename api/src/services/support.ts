@@ -1,6 +1,7 @@
 import {z} from 'zod';
 import {env} from '../config.js';
-import {transaction,SetupConflict} from '../repositories/onboarding.js';
+import {SetupConflict} from '../repositories/onboarding.js';
+import {workflowTransaction,type Receipt} from '../repositories/offline-workflows.js';
 import {AccessDenied} from './timetable.js';
 import {resolveTenantAccessFromToken,resolveFeatureFlag,type TenantAccessProfile as Actor} from './tenant-access-service.js';
 import type {Client} from '../repositories/people-import.js';
@@ -80,7 +81,7 @@ export async function execute(c:Client,s:repo.Scope,a:Actor,raw:string,body:unkn
   return {id,revision};
 }
 
-export async function support(token:string,raw:string,body:unknown){
+export async function support(token:string,raw:string,body:unknown,receipt?:Receipt){
   const action=actions.parse(raw);
   const target=action==='schools'?undefined:z.object({institutionId:uuid}).parse(body).institutionId;
   const campus=!target||action==='options'||action==='wards'?undefined:z.object({campusId:uuid}).parse(body).campusId;
@@ -96,5 +97,12 @@ export async function support(token:string,raw:string,body:unknown){
   const s={institutionId:target,campusId:campus,student};
   if(!options.campuses.some((r:{id:string})=>r.id===campus)||
     !(await resolveFeatureFlag({...s,featureCode:'SUPPORT_TICKETING'})).isEnabled)deny();
-  return transaction(c=>execute(c,s,a,action,body));
+  if(receipt&&(receipt.institutionId!==target||receipt.campusId!==campus||
+    !['create','reply','escalate','reopen'].includes(action)))deny();
+  // Families need a live ward link, not campus-wide staff access. execute checks it again in the transaction.
+  if(receipt&&x.family){
+    if(!(await school.wards(target,a)).some(w=>w.studentId===student&&w.campusId===campus))deny();
+    return workflowTransaction(receipt,{...a,campusId:campus,allowedCampusIds:[campus]},c=>execute(c,s,a,action,body));
+  }
+  return workflowTransaction(receipt,a,c=>execute(c,s,a,action,body));
 }

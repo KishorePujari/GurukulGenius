@@ -707,7 +707,7 @@ final class PushDelegate: NSObject, UIApplicationDelegate, ObservableObject,
                           "/attendance_parent.html":"attendance_parent",
                           "/manage_homework.html":"manage_homework","/notice_board.html":"notice_board","/timetable.html":"timetable"]
             guard failed == nil || Self.trustedPage(failed) else { offline(); return }
-            let prepared = ["marks_entry.html","academic_planning.html","manage_library.html","transport.html","hostel.html","school_store.html","facilities.html"]
+            let prepared = ["marks_entry.html","academic_planning.html","manage_library.html","transport.html","hostel.html","school_store.html","facilities.html","support.html","fixed_assets.html","governance.html"]
             let page = failed?.lastPathComponent ?? ""
             let route = prepared.contains(page) ? page : ""
             let screen = routes[failed?.path ?? ""] ?? "offline-reader"
