@@ -530,7 +530,8 @@ async function dispatchNotificationById(notificationId: string): Promise<{ ok: b
       },
       title: cleanText(row.title),
       body: deliveredBody,
-      payloadJson: payload,
+      payloadJson: channel==='PUSH' && row.notification_code
+        ? {...payload,notificationCode:cleanText(row.notification_code)} : payload,
       priority: normalizePriority(row.priority)
     });
 

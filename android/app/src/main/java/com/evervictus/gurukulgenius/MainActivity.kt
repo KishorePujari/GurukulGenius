@@ -271,7 +271,22 @@ class MainActivity : AppCompatActivity() {
     else unlock()
   }
 
+  private val hints by lazy { getSharedPreferences("sync_hints", MODE_PRIVATE) }
+  private val hintListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> sendHints() }
+
+  private fun sendHints() {
+    if (!biometricUnlocked || !trusted(webView.url) || isDestroyed) return
+    val json = org.json.JSONArray(hints.all.values.toList())
+    webView.evaluateJavascript("window.GGShell?.receiveHints?.($json)", null)
+  }
+
+  override fun onStart() {
+    super.onStart()
+    hints.registerOnSharedPreferenceChangeListener(hintListener)
+  }
+
   override fun onStop() {
+    hints.unregisterOnSharedPreferenceChangeListener(hintListener)
     super.onStop()
     storage.execute { records.close() }
     biometricUnlocked = false
@@ -293,6 +308,7 @@ class MainActivity : AppCompatActivity() {
       webView.loadUrl(BuildConfig.WEB_BASE_URL)
     } else {
       consumePendingDeepLink()
+      sendHints()
       webView.evaluateJavascript("window.dispatchEvent(new Event('gg:unlocked'))",null)
     }
     swipeRefresh.visibility = android.view.View.VISIBLE
@@ -774,6 +790,7 @@ class MainActivity : AppCompatActivity() {
       return
     }
     if (!biometricUnlocked || !trusted(webView.url)) return
+    sendHints()
     webView.evaluateJavascript("""
       (function(){
         localStorage.removeItem('gg_native_push_token');

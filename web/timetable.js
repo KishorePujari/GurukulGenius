@@ -154,6 +154,7 @@
     }
     return result;
   }
+  let refreshPending=false;
   async function run(fn) {
     if (busy) return;
     busy=true;
@@ -168,7 +169,11 @@
       for (const control of [school,campus,year,el('ttRefresh')]) control.disabled=dirty;
       if (wardPending) {
         wardPending=false;
+        refreshPending=false;
         await run(getOptions);
+      } else if(refreshPending){
+        refreshPending=false;
+        await run(read);
       }
     }
   }
@@ -736,6 +741,11 @@
     el('revision').textContent='';
     if (busy) wardPending=true;
     else run(getOptions);
+  });
+  if(key==='timetable')window.addEventListener('gg:feed-change',event=>{
+    if(event.detail!=='timetable' || dirty || offlineStartup)return;
+    if(busy)refreshPending=true;
+    else if(school.value)void run(read);
   });
   await run(async()=>{
     const {schools}=await api('schools',{manage});

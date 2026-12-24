@@ -288,6 +288,20 @@ or clear app data while testing pending drafts. Put the Firebase Android client 
 in `android/app/google-services.json` for package `com.evervictus.gurukulgenius`.
 See [Android notes](android/README.md) and [Gradle settings](android/app/build.gradle.kts).
 
+**Phase 96: Firebase refresh hints.** Deploy the API and notification workers,
+then update shared web assets and rebuild Android and iOS. No schema change.
+Existing eligible homework, timetable publication/cover and teacher attendance
+reminder pushes carry an opaque invalidation hint. No additional push is sent.
+Unlocked apps check the affected feed or roster by revision. Open family
+homework and personal timetable views also refresh; edits are not reset.
+Locked apps defer reads until unlock. Push delivery is best effort, not a
+background execution guarantee. Registered clients use a 60-minute freshness
+window for homework and timetable provisioning; other feeds keep their prior
+checks. Changes without a push (including ordinary notice publishing and
+roster edits) rely on normal reconciliation or manual refresh.
+Run `node --import tsx --test tests/firebase-push.test.ts` and
+`node scripts/check-offline-screens.mjs` from `api` (Chrome required).
+
 **Phase 95: local-first online startup.** On supported native builds an unlocked
 session can show a read-only preview of saved class lists, homework, draft
 context or lessons while the gateway checks access. There is no preview on a

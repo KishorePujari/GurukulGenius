@@ -166,8 +166,34 @@ final class PushDelegate: NSObject, UIApplicationDelegate, ObservableObject,
     private var pendingPage: String?
     private var pendingThread: String?
 
+    private func sendHints() {
+        guard !locked, let browser, Self.trustedPage(browser.url) else { return }
+        let hints = UserDefaults.standard.dictionary(forKey: "syncHints") as? [String:String] ?? [:]
+        browser.callAsyncJavaScript("window.GGShell?.receiveHints?.(hints)",
+            arguments: ["hints": Array(hints.values)], in: nil, in: .page, completionHandler: nil)
+    }
+
+    private func recordHint(_ info: [AnyHashable:Any]) {
+        guard let hint = info["gg_refresh"] as? String, hint.count <= 75,
+              hint.range(of: #"^(homework|timetable|roster|notices):[a-f0-9]{32}:[a-f0-9]{32}$"#,
+                         options: .regularExpression) != nil else { return }
+        var hints = UserDefaults.standard.dictionary(forKey: "syncHints") as? [String:String] ?? [:]
+        hints[String(hint.prefix { $0 != ":" })] = hint
+        UserDefaults.standard.set(hints, forKey: "syncHints")
+        sendHints()
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                withCompletionHandler done: @escaping (UNNotificationPresentationOptions) -> Void) {
+        DispatchQueue.main.async {
+            self.recordHint(notification.request.content.userInfo)
+            done([])
+        }
+    }
+
     func application(_ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable: Any],
                      fetchCompletionHandler done: @escaping (UIBackgroundFetchResult) -> Void) {
+        recordHint(userInfo)
         guard userInfo["gg_sync"] as? String == "recover-v1" else { done(.noData); return }
         store.recover(done)
     }
@@ -249,7 +275,10 @@ final class PushDelegate: NSObject, UIApplicationDelegate, ObservableObject,
                 self.locked = false
                 if self.pendingPage != nil { self.openPendingPage() }
                 else if self.browser?.url == nil || self.loadFailed { self.retry() }
-                else { self.browser?.evaluateJavaScript("window.dispatchEvent(new Event('gg:unlocked'))") }
+                else {
+                    self.sendHints()
+                    self.browser?.evaluateJavaScript("window.dispatchEvent(new Event('gg:unlocked'))")
+                }
             }
         }
     }
@@ -698,6 +727,7 @@ final class PushDelegate: NSObject, UIApplicationDelegate, ObservableObject,
 
     private func sync() {
         guard !locked, let browser, Self.trustedPage(browser.url) else { return }
+        sendHints()
         let arguments = ["token": fcmToken ?? "", "thread": pendingThread ?? "",
                          "origin": Self.webRoot.absoluteString]
         browser.callAsyncJavaScript("""
@@ -732,6 +762,7 @@ final class PushDelegate: NSObject, UIApplicationDelegate, ObservableObject,
                                 didReceive response: UNNotificationResponse,
                                 withCompletionHandler done: @escaping () -> Void) {
         let info = response.notification.request.content.userInfo
+        recordHint(info)
         let link = info["deep_link"] as? String ?? ""
         let thread = info["threadId"] as? String
         DispatchQueue.main.async {

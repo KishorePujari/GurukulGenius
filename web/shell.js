@@ -2702,6 +2702,8 @@
       if (allowed) refreshTopTabs(state.activeNavKey);
     }
     await hydrateWards(out.activeProfile || null);
+    if(window.GG_CONFIG?.nativeApp && state.permissionsLoaded && !state.isDemo)
+      await bindHints(out.activeProfile);
     if(state.permissionsLoaded && !state.isDemo)window.GGData?.start();
     if (!state.isDemo && state.permissionsLoaded && window.GG_CONFIG?.nativeApp &&
         location.pathname.endsWith('/dashboard.html')) {
@@ -2922,6 +2924,60 @@
     return String(localStorage.getItem('gg_native_push_token') || '').trim();
   }
 
+  const hintPages={homework:'homework_parent',timetable:'timetable',notices:'notice_board',roster:'attendance_take'};
+  const hints=new Map(), pendingHints=new Set();
+  let target='',boundProfile,registeredProfile,hintTimer,hasBridge=false;
+  function pushReady(){
+    return hasBridge && registeredProfile && registeredProfile===state.activeProfile;
+  }
+  function marker(name){
+    const hint=hints.get(name);
+    return boundProfile===state.activeProfile && hint?.target===target?hint.id:'';
+  }
+  async function bindHints(profile){
+    if(!profile || !crypto.subtle)return;
+    const raw=new TextEncoder().encode(profile.tenantId+':'+profile.profileId);
+    const hash=await crypto.subtle.digest('SHA-256',raw);
+    if(profile!==state.activeProfile)return;
+    target=Array.from(new Uint8Array(hash,0,16),x=>x.toString(16).padStart(2,'0')).join('');
+    boundProfile=profile;
+    scheduleHints();
+  }
+  function receiveHints(values){
+    if(!window.GG_CONFIG?.nativeApp || !Array.isArray(values) || values.length>4)return;
+    hasBridge=true;
+    for(const value of values){
+      if(typeof value!=='string'|| !/^(homework|timetable|notices|roster):[a-f0-9]{32}:[a-f0-9]{32}$/.test(value))continue;
+      const [name,recipient,id]=value.split(':');
+      if(hints.get(name)?.id===id)continue;
+      hints.set(name,{target:recipient,id});
+      // Page startup already loads the visible view and checks the encrypted feed markers.
+      if(localStorage.getItem('gg_hint_'+name)!==id){
+        localStorage.setItem('gg_hint_'+name,id);
+        pendingHints.add(name);
+      }
+    }
+    scheduleHints();
+  }
+  function scheduleHints(){
+    if(!pendingHints.size || hintTimer)return;
+    hintTimer=setTimeout(()=>{
+      hintTimer=null;
+      if(document.hidden || !navigator.onLine || state.isDemo || !state.permissionsLoaded ||
+         !target || boundProfile!==state.activeProfile || navigator.connection?.saveData ||
+         /2g/.test(navigator.connection?.effectiveType||''))return;
+      const names=[...pendingHints].filter(name=>marker(name) && canSync(hintPages[name]));
+      pendingHints.clear();
+      if(!names.length)return;
+      if(names.includes('roster'))void window.GGRegister?.refresh(false,true).catch(()=>{});
+      const feeds=names.filter(name=>name!=='roster');
+      if(feeds.length)void window.GGData?.refresh(false,feeds).catch(()=>{});
+      for(const name of feeds)window.dispatchEvent(new CustomEvent('gg:feed-change',{detail:name}));
+    },400);
+  }
+  window.addEventListener('online',scheduleHints);
+  document.addEventListener('visibilitychange',scheduleHints);
+
   async function registerNativePushToken(activeProfile) {
     if (pushRegistrationState.inFlight) return;
     const token = String(state.sessionToken || '').trim();
@@ -2937,7 +2993,10 @@
     const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(material));
     const dedupeKey='v2:'+Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,'0')).join('');
     if(token!==state.sessionToken || activeProfile.profileId!==state.activeProfile?.profileId)return;
-    if (String(localStorage.getItem('gg_push_registration_key') || '') === dedupeKey) return;
+    if (String(localStorage.getItem('gg_push_registration_key') || '') === dedupeKey) {
+      registeredProfile=activeProfile;
+      return;
+    }
 
     pushRegistrationState.inFlight = true;
     try {
@@ -2952,7 +3011,10 @@
           campusId: profileCampusId || null
         }
       });
-      if (out?.ok) localStorage.setItem('gg_push_registration_key', dedupeKey);
+      if (out?.ok) {
+        localStorage.setItem('gg_push_registration_key', dedupeKey);
+        registeredProfile=activeProfile;
+      }
       else window.GGDevice?.flag?.('push_registration_failed');
     } catch (_err) {
       window.GGDevice?.flag?.('push_registration_failed');
@@ -3670,6 +3732,7 @@
   }
 
   window.GGShell = {
+    receiveHints,marker,pushReady,
     finishPreview,
     async mobileRead(path,params,field,retain){
       const url=api('/'+path+'?'+params);

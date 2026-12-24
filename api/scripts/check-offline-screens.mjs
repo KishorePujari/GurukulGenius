@@ -27,9 +27,14 @@ try {
         window.GGSession.renew=async()=>false;
         window.GGSession.update=async()=>{};
         window.calls=[];
+        window.downloads=[];
         window.fetch=async(url,options)=>{
           const path=new URL(url).pathname;
           calls.push(path);
+          if(path==='/v1/sync-telemetry/download'){
+            downloads.push(JSON.parse(options.body));
+            return Response.json({ok:true,feeds:{homework:{order:[],changed:[]}}});
+          }
           if(path==='/v1/auth/me/bootstrap')return new Promise(resolve=>{
             window.release=()=>resolve(online==='refresh'?Response.json({ok:true,profiles:[profile],activeProfile:profile,
               snapshot:{...profile,effectivePermissions:['homework.view'],effectiveFeatureFlags:[]}}):
@@ -77,6 +82,25 @@ try {
         await page.getByText('Updated assignment').waitFor();
         assert.equal(await page.evaluate(()=>header),'v2');
         assert.equal(await page.locator('#hwpFeed a').count(),1);
+        await page.evaluate(async()=>{
+          const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('school:profile'));
+          const target=Array.from(new Uint8Array(hash,0,16),b=>b.toString(16).padStart(2,'0')).join('');
+          window.hint='homework:'+target+':'+ 'f'.repeat(32);
+          GGShell.receiveHints(['homework:'+ '0'.repeat(32)+':'+ '1'.repeat(32),'bad']);
+        });
+        await page.waitForTimeout(650);
+        assert.equal(await page.evaluate(()=>calls.filter(p=>p==='/v1/homework').length),1);
+        await page.evaluate(()=>{
+          downloads.length=0;
+          GGShell.receiveHints([hint.slice(0,-1)+'a']);
+          GGShell.receiveHints([hint]);
+        });
+        await page.waitForFunction(()=>writes['feed:homework']?.signal==='f'.repeat(32),null,{timeout:4000});
+        await page.evaluate(()=>GGShell.receiveHints([hint]));
+        await page.waitForTimeout(650);
+        assert.equal(await page.evaluate(()=>calls.filter(p=>p==='/v1/homework').length),2);
+        assert.deepEqual(await page.evaluate(()=>downloads.map(d=>Object.keys(d).sort())),
+          [['campusId','homework','institutionId','profileId','role','ward']]);
       }else{
         await page.getByText('Access denied',{exact:true}).waitFor();
         assert.deepEqual(await page.evaluate(()=>calls),['/v1/auth/me/bootstrap']);

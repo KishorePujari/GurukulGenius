@@ -17,6 +17,12 @@ class GGFirebaseMessagingService : FirebaseMessagingService() {
       return
     }
     // A visible school update is also evidence that connectivity may have returned.
+    data["gg_refresh"]?.takeIf {
+      it.matches(Regex("(homework|timetable|roster|notices):[a-f0-9]{32}:[a-f0-9]{32}"))
+    }?.let { hint ->
+      getSharedPreferences("sync_hints", MODE_PRIVATE).edit()
+        .putString(hint.substringBefore(':'), hint).apply()
+    }
     OfflineJob.signal(applicationContext)
     val title = message.notification?.title
       ?: data["title"]

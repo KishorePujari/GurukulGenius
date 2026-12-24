@@ -380,7 +380,9 @@
     el.feed.innerHTML = sections;
   }
 
+  let loadVersion=0;
   async function loadRows() {
+    const version=++loadVersion;
     setStatus('Loading homework...');
     const params = new URLSearchParams({
       token: window.GGShell.getSessionToken(),
@@ -416,7 +418,7 @@
         result.scopedToWards && row.status==='PUBLISHED' && row.institutionId===state.institutionId &&
         (!state.activeProfile.campusId || state.activeProfile.campusId===row.campusId)):
       await window.GGShell.getJson(window.GGShell.api(`/homework?${params.toString()}`));
-    if(sync?.nativeRecords && (owner!==sync.identity() || (ward && ward!==window.GGShell.getActiveWard()?.studentId)))return;
+    if(version!==loadVersion || (sync?.nativeRecords && (owner!==sync.identity() || (ward && ward!==window.GGShell.getActiveWard()?.studentId))))return;
     if(sync?.nativeRecords && ward && out?.ok && (!out.scopedToWards || !out.rows?.length)){
       await (await sync.vault('feed:homework'))?.remove().catch(()=>{});
       if(owner!==sync.identity())return;
@@ -433,6 +435,10 @@
   }
 
   function bind() {
+    window.addEventListener('gg:feed-change',event=>{
+      if(event.detail==='homework' && isParentLike() && state.institutionId)
+        void loadRows().catch(()=>setStatus('Refresh to check for new homework.',true));
+    });
     if (el.refreshBtn) el.refreshBtn.addEventListener('click', async () => {
       await loadInstitutionScope();
       await loadRows();

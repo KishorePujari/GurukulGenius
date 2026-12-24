@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import type {ProviderSendInput,ProviderSendResult} from './notification-providers-service.js';
 import type {MulticastMessage} from 'firebase-admin/messaging';
 import {mobileTokens,retireTokens} from '../repositories/push-devices.js';
@@ -14,6 +15,16 @@ export function mobileMessage(input:ProviderSendInput,tokens:string[]):Multicast
       /^homework_detail\.html\?id=[a-f0-9-]{36}$/i.test(link)?link:'notifications_communication.html'
   };
   if (/^[A-Z_]{1,60}$/.test(code)) data.notificationCode=code;
+  // Invalidation only. Never use client-provided paths or record IDs as sync commands.
+  const scope=code==='HOMEWORK_POSTED' || kind==='HOMEWORK'?'homework':
+    ['TIMETABLE_PUBLISHED','TIMETABLE_COVER'].includes(code)?'timetable':
+    ['ATTENDANCE_REMINDER','ATTENDANCE_OVERDUE'].includes(code)?'roster':
+    code==='NOTICE_PUBLISHED'?'notices':null;
+  if(scope && input.recipient.profileId && input.notificationId){
+    const digest=(s:string)=>createHash('sha256').update(s).digest('hex').slice(0,32);
+    const target=digest([input.institutionId,input.recipient.profileId].join(':'));
+    data.gg_refresh=[scope,target,digest(input.notificationId)].join(':');
+  }
   for (const key of ['threadId','messageId']) {
     const value=String(payload[key]??'');
     if (/^[a-f0-9-]{36}$/i.test(value)) data[key]=value;
@@ -25,7 +36,8 @@ export function mobileMessage(input:ProviderSendInput,tokens:string[]):Multicast
     android:{priority:'high',ttl:seconds*1000},
     apns:{headers:{'apns-push-type':'alert','apns-priority':'10',
       'apns-expiration':String(Math.floor(Date.now()/1000)+seconds)},
-      payload:{aps:{alert:{title:data.title,body:data.body},sound:'default'}}}
+      payload:{aps:{alert:{title:data.title,body:data.body},sound:'default',
+        ...(data.gg_refresh?{contentAvailable:true}:{})}}}
   };
 }
 

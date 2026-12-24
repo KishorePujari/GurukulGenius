@@ -864,3 +864,20 @@ X-GG-Rows v2 carries up to 150 ordered content revisions, never tokens or data.
 The authorized response determines membership. Integers reference the original
 baseline; changed entries carry a revision and value. One bounded disposable
 baseline per endpoint, separate from pending work. No new tables.
+
+### Phase 96: push invalidation
+
+The queued FCM alert may include gg_refresh = scope:recipient:event.
+Scope is homework, timetable, roster or notices. Recipient and event are
+the first 16 SHA-256 bytes in hex of institutionId:profileId and delivery ID
+respectively. These are routing hints, never authentication or query inputs.
+Keep only the latest hint per scope in app preferences. A newer delivery can
+supersede a missed hint, including for a different profile. Periodic checks
+remain necessary. Do not rely on receipt of an alert for access revocation.
+
+The unlocked trusted page compares the active recipient, coalesces for 400 ms
+and checks permissions, network and data saver before requesting revisions.
+The encrypted scoped snapshot records the event observed before the fetch
+only after a successful merge. A later event triggers another check. Server
+membership remains authoritative. The separate recover-v1 write queue signal
+is unchanged. No new endpoints or migration.

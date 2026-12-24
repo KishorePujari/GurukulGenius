@@ -9,9 +9,11 @@
       pack.institutionId===p.tenantId && pack.day===today();
   }
   let running;
-  function refresh(force=false){
+  function refresh(force=false,signalled=false){
     const scope=JSON.stringify([sync.identity(),localStorage.getItem('gg_read_epoch')]);
-    if(running?.scope===scope)return running.task;
+    if(running?.scope===scope)return signalled?running.task.catch(()=>{}).then(()=>{
+      if(scope===JSON.stringify([sync.identity(),localStorage.getItem('gg_read_epoch')]))return refresh(false,true);
+    }):running.task;
     const task=download(force).finally(()=>{if(running?.task===task)running=null;});
     running={scope,task};
     return task;
@@ -25,7 +27,9 @@
     if(!store || owner!==sync.identity())return;
     const cached=await store.read();
     if(owner!==sync.identity())return;
-    if(!navigator.onLine || (!force && matches(cached,p) && Date.now()-cached.syncedAt<1800000))return cached;
+    const signal=shell.marker?.('roster')||'';
+    if(!navigator.onLine || (!force && matches(cached,p) && (!signal || cached.signal===signal) &&
+      Date.now()-cached.syncedAt<1800000))return cached;
     if(!force && (navigator.connection?.saveData || /2g/.test(navigator.connection?.effectiveType||'')))return cached;
     const prior=matches(cached,p)?cached.classes:[];
     const versions=prior.filter(c=>c.revision).slice(0,100).map(({id,revision})=>({id,revision}));
@@ -57,7 +61,7 @@
       throw Error('Invalid class list');
     const syncedAt=Date.now();
     const expires=Math.min(syncedAt+work.lifetime,Date.parse(pack.day+'T00:00:00+05:30')+86400000);
-    await store.save({...pack,syncedAt,expires},expires-syncedAt);
+    await store.save({...pack,syncedAt,expires,signal},expires-syncedAt);
     return pack;
   }
 

@@ -30,7 +30,7 @@
   }
 
   let running,started=false,reader=false;
-  async function download(owner,force){
+  async function download(owner,force,only){
     const p=shell.getActiveProfile();
     if(!p || !owner || reader)return;
     const epoch=localStorage.getItem('gg_read_epoch');
@@ -39,6 +39,7 @@
     const requested=[];
     await sync.prune();
     for(const [name,policy] of Object.entries(feeds)){
+      if(only && !only.includes(name))continue;
       if(!current())return;
       const store=await sync.vault(key(name));
       if(!store || owner!==sync.identity())return;
@@ -52,10 +53,13 @@
       }
       const age=Date.now()-previous?.syncedAt;
       const slow=navigator.connection?.saveData || /2g/.test(navigator.connection?.effectiveType||'');
-      if(!navigator.onLine || (!force && (slow || (age>=0 && age<policy.minutes*60000))))continue;
+      const signal=shell.marker?.(name)||'';
+      const dirty=signal && signal!==previous?.signal;
+      const minutes=shell.pushReady?.() && name!=='notices'?60:policy.minutes;
+      if(!navigator.onLine || (!force && (slow || (!dirty && (only || (age>=0 && age<minutes*60000))))))continue;
       if(family(p) && name!=='notices')input.ward=wardId(p);
       input[name]=(previous?.rows||[]).map(({id,revision})=>({id,revision}));
-      requested.push({name,store,previous});
+      requested.push({name,store,previous,signal});
     }
     if(!requested.length || !current())return;
     const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15000);
@@ -73,7 +77,7 @@
       if(!res.ok)throw Error('Unable to update');
       const out=await res.json();
       if(out.ok!==true || !out.feeds)throw Error('Invalid download');
-      for(const {name,store,previous} of requested){
+      for(const {name,store,previous,signal} of requested){
         if(!current())return;
         if(name==='timetable' && out.feeds[name] && Array.isArray(out.feeds[name].order)){
           const manual=await sync.vault('feed:work:timetable');
@@ -88,17 +92,20 @@
         const expires=day
           ? Math.min(syncedAt+lifetime,Date.parse(day+'T00:00:00+05:30')+86400000)
           : syncedAt+lifetime;
-        await store.save({rows,syncedAt,expires},expires-syncedAt);
+        await store.save({rows,syncedAt,expires,signal},expires-syncedAt);
       }
       await sync.prune();
     }finally{clearTimeout(timer);}
   }
-  function refresh(force=false){
+  function refresh(force=false,only=null){
     const owner=sync.identity();
     if(!owner)return Promise.resolve();
-    if(running?.owner===owner)return force?running.task.then(()=>refresh(true)):running.task;
-    const task=download(owner,force).finally(()=>{if(running?.task===task)running=null;});
-    running={owner,task};
+    if(running?.owner===owner){
+      if(!force && !only && !running.only)return running.task;
+      return running.task.catch(()=>{}).then(()=>owner===sync.identity()?refresh(force,only):undefined);
+    }
+    const task=download(owner,force,only).finally(()=>{if(running?.task===task)running=null;});
+    running={owner,task,only};
     return task;
   }
   function start(){
