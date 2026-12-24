@@ -280,6 +280,12 @@ Firebase and SDK checks before `pilot:build`. Keep signing materials outside Git
 
 ## Testing
 
+Phase 83 [dashboard daily focus](specs/modules/dashboards/daily_work.md) uses the
+existing landing API and Asia/Kolkata school clock in all appearance modes.
+Run `node scripts/check-dashboard-tabs.cjs` from `api/` for teacher countdown,
+family, transport, approval and permission checks at mobile and desktop widths.
+No schema migration is required.
+
 From `api/`, run the checks relevant to the change. CI uses Node 24 and PostgreSQL 16.
 
 ```sh

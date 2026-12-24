@@ -43,6 +43,23 @@ async function audit(c:Client,a:Actor,event:string,role:string,campusId:string|n
 }
 
 const today="(now() AT TIME ZONE 'Asia/Kolkata')::date";
+// Resolve only the teacher's selected periods, not a campus-wide staff or roster lookup.
+export async function periodLabels(c:Client,institution:string,campus:string,
+  periods:{yearId:string;sectionId:string;subjectId:string}[]){
+  if(!periods.length)return [];
+  const result=await c.query(`SELECT p.idx,k.course_name AS course,cs.section_name AS section,s.subject_name AS subject
+    FROM unnest($3::uuid[],$4::uuid[],$5::uuid[]) WITH ORDINALITY AS p(year_id,section_id,subject_id,idx)
+    JOIN campus_course_sections cs ON cs.id=p.section_id AND cs.campus_id=$2 AND cs.is_active
+    JOIN campus_course_offerings o ON o.id=cs.campus_course_offering_id AND o.institution_id=$1
+      AND o.campus_id=$2 AND o.academic_year_id=p.year_id AND o.is_active AND o.is_enabled
+    JOIN institution_courses k ON k.id=o.course_id AND k.institution_id=$1 AND k.is_active
+    JOIN institution_subjects s ON s.id=p.subject_id AND s.institution_id=$1 AND s.is_active`,
+    [institution,campus,periods.map(p=>p.yearId),periods.map(p=>p.sectionId),periods.map(p=>p.subjectId)]);
+  const labels:{course:string;section:string;subject:string}[]=[];
+  for(const {idx,course,section,subject} of result.rows)labels[Number(idx)-1]={course,section,subject};
+  return labels;
+}
+
 export async function summary(c:Client,a:Actor,campus:string,widget:string,student?:string){
   const ids=[a.tenantId,campus];
   const scope='institution_id=$1 AND campus_id=$2';

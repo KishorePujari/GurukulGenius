@@ -10,6 +10,8 @@ test('work changes with published cover and holiday, not the original teacher',(
   plan.slots.push({id:'one',kind:'Lesson',day:1,section:'sec',subject:'sub',period:1,room:'A',
     teacher:'first',start:'09:00',end:'10:00'});
   assert.equal(periodsFor(d)[0].phase,'Now');
+  assert.equal(periodsFor(d)[0].end,'10:00');
+  assert.equal(periodsFor(d)[0].room,'A');
   plan.cover.push({date:d.day,slot:'one',teacher:'second'});
   assert.deepEqual(periodsFor(d),[]);
   d.teacher='second';

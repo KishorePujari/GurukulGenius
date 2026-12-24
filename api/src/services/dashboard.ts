@@ -6,6 +6,7 @@ import {wards} from '../repositories/timetable.js';
 import * as repo from '../repositories/dashboard.js';
 import {resolveTenantAccessFromToken,type TenantAccessProfile as Actor} from './tenant-access-service.js';
 import {dailyWork} from './daily-work.js';
+import {approvalCounts} from '../repositories/daily-work.js';
 import {AccessDenied} from './timetable.js';
 import {SummaryCache} from './summary-cache.js';
 
@@ -156,8 +157,17 @@ export async function workspace(c:Client,a:Actor,action:keyof typeof requests,bo
     data[key]=!isFamily&&['library','students','fees'].includes(key)
       ?await cache.read(JSON.stringify([a.tenantId,campusId,key]),load):await load();
   }
-  const periods=campusId?await dailyWork(c,a,a.tenantId,campusId):[];
-  return {canManage,available,current,data,periods,revision,campuses,campusId,studentId:child?.studentId,student:child?.fullName,
+  if(campusId&&a.allowedCampusIds.includes(campusId)&&current.actions.includes('workflow_approvals')
+    &&!['PARENT','STUDENT','VENDOR','ALUMNI_USER'].includes(a.roleCode)){
+    data.approvals=await cache.read(JSON.stringify([a.tenantId,campusId,'approvals']),async()=>{
+      const {qCount,eCount}=await approvalCounts(c,a.tenantId,[campusId],false);
+      return {count:qCount+eCount};
+    });
+  }
+  const work=campusId?await dailyWork(c,a,a.tenantId,campusId):[];
+  const labels=campusId?await repo.periodLabels(c,a.tenantId,campusId,work):[];
+  const periods=work.map((p,i)=>({...p,...labels[i]}));
+  return {canManage,available,current,data,periods,serverTime:new Date().toISOString(),revision,campuses,campusId,studentId:child?.studentId,student:child?.fullName,
     title:template(a.roleCode),personal:!!saved.personal};
 }
 export async function dashboard(token:string,raw:string,body:unknown){

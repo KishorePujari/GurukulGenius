@@ -32,7 +32,7 @@ const path=require('node:path');
       const profile={tenantId:'school',profileId:'self',roleCode:width===390?'PARENT':'TEACHER',name:'Sample User'};
       let permissions=['dashboard.view','notifications.view','circular.view','admissions.approve'];
       let delivery,responded,personal,assigned,changes;
-      let roster=[];
+      let roster=[],landing;
       const layout={widgets:['inbox'],actions:['circulars_feed','notifications_communication']};
       await page.addInitScript(p=>localStorage.gg_auth=JSON.stringify({token:'mock',activeProfile:p}),profile);
       await page.route('**/*',route=>{
@@ -63,7 +63,7 @@ const path=require('node:path');
           ]}});
         }
         if(file.endsWith('/dashboard/landing'))return route.fulfill({json:{ok:true,revision:'default',data:{},
-          available:layout,current:personal||layout,campuses:[],canManage:width===1366}});
+          available:layout,current:personal||layout,campuses:[],canManage:width===1366,...landing}});
         if(file.endsWith('/dashboard/personal')){
           personal=route.request().postDataJSON().layout;
           return route.fulfill({json:{ok:true}});
@@ -230,6 +230,62 @@ const path=require('node:path');
       await page.locator('#personalPasswordForm').waitFor();
       assert.equal(await page.locator('#notificationsTabBtn').isVisible(),false);
       assert.equal(await page.locator('#dashboardTabBtn').isVisible(),false);
+      permissions=['dashboard.view','attendance.manage','homework.manage','timetable.view'];
+      const session={sectionId:'sec',subjectId:'sub',campusId:'site',yearId:'year',period:2,phase:'Upcoming',
+        course:'Grade 6',section:'A',subject:'Mathematics',topic:'Fractions',room:'Lab',day:'2026-07-14',start:'10:30',end:'11:15'};
+      landing={serverTime:'2026-07-14T10:20:00+05:30',current:{actions:['attendance_take','manage_homework','timetable'],widgets:[]},
+        periods:[{...session,start:'12:00',end:'12:45',period:3},session]};
+      const home=async()=>{
+        await page.goto('https://localhost/dashboard.html');
+        await page.locator('#rhFocusTitle').waitFor();
+      };
+      await home();
+      for(const style of ['neo','accessible'])for(const theme of ['dark','light']){
+        await page.evaluate(([mode,theme])=>Object.assign(document.body.dataset,{uiMode:mode,theme}),[style,theme]);
+        assert.equal(await page.textContent('#rhGreeting'),'Good morning, Sample');
+        assert.equal(await page.textContent('#rhFocusTitle'),'Next class in 10 min');
+        assert.match(await page.textContent('#rhFocusDetail'),/Mathematics.*Grade 6.*Fractions.*Lab/);
+        assert.match(await page.getAttribute('#rhFocus a[href*="attendance_take"]','href'),/institutionId=school&section=sec&date=2026-07-14&period=2/);
+        assert.match(await page.getAttribute('#rhFocus a[href*="manage_homework"]','href'),/period=2026-07-14%3Asec%3Asub%3A2/);
+        assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+      }
+      const loads=requests.filter(x=>x==='v1/dashboard/landing').length;
+      await page.evaluate(()=>{
+        const start=Date.now();
+        Date.now=()=>start+11*60000;
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+      assert.equal(await page.textContent('#rhFocusTitle'),'In class · 44 min left');
+      assert.equal(requests.filter(x=>x==='v1/dashboard/landing').length,loads);
+      profile.roleCode='PARENT';
+      permissions=['dashboard.view','homework.view'];
+      landing={serverTime:'2026-07-14T13:00:00+05:30',current:{actions:['homework_parent'],widgets:['homework']},
+        studentId:'first',student:'First',data:{homework:{count:1,next:'2026-07-15T09:00:00+05:30'},fees:{overdue:7}}};
+      await home();
+      assert.equal(await page.textContent('#rhGreeting'),'Good afternoon, Sample');
+      assert.match(await page.textContent('#rhFocus'),/Homework due/);
+      assert.doesNotMatch(await page.textContent('#rhFocus'),/invoice/);
+      profile.roleCode='DRIVER';
+      permissions=['dashboard.view','transport.view'];
+      landing={serverTime:'2026-07-14T18:00:00+05:30',current:{actions:['transport'],widgets:['routes']},
+        data:{routes:{count:2,active:1}}};
+      await home();
+      assert.equal(await page.textContent('#rhGreeting'),'Good evening, Sample');
+      assert.match(await page.textContent('#rhFocus'),/1 trip in progress/);
+      landing.data.routes={count:0,active:0};
+      await home();
+      assert.match(await page.textContent('#rhFocus'),/No active routes assigned/);
+      profile.roleCode='HR_ADMIN';
+      permissions=['dashboard.view','hr.manage'];
+      landing={current:{actions:['workflow_approvals'],widgets:[]},data:{approvals:{count:3}}};
+      await home();
+      assert.match(await page.textContent('#rhFocus'),/3 staff changes awaiting review/);
+      assert.equal(await page.locator('#rhFocus a[href*="status=PENDING"]').count(),1);
+      permissions=['dashboard.view'];
+      await page.reload();
+      await page.locator('#rhGreeting').waitFor();
+      assert.equal(await page.locator('#rhFocus a[href*="status=PENDING"]').count(),0);
+      assert.ok(await page.isHidden('#rhFocus'));
       assert.deepEqual(errors,[]);
       await page.close();
       console.log(width,'tabs, tasks, profile and permission checks passed');

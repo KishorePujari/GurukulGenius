@@ -10,6 +10,100 @@ window.GGDashboard=function(root,attendance,loadAttendance){
   const option=(id,label)=>'<option value="'+esc(id)+'">'+esc(label)+'</option>';
   const $=id=>document.getElementById(id);
   let generation=0,links,model,campus,dialog,unread;
+  let offset=0,loadedDay,timer;
+  const zone='Asia/Kolkata';
+  const dateKey=new Intl.DateTimeFormat('sv-SE',{timeZone:zone});
+  const calendar=new Intl.DateTimeFormat(undefined,{weekday:'long',month:'long',day:'numeric',timeZone:zone});
+  const dueDate=new Intl.DateTimeFormat(undefined,{day:'numeric',month:'short',hour:'numeric',minute:'2-digit',timeZone:zone});
+  const hour=new Intl.DateTimeFormat('en-GB',{hour:'2-digit',hourCycle:'h23',timeZone:zone});
+  const now=()=>new Date(Date.now()+offset);
+  const canAct=key=>model.current.actions.includes(key)&&links.has(key);
+  const visible=key=>model.current.widgets.includes(key)&&links.has(targets[key]);
+  const lessonName=p=>[p.subject,p.course,p.section,p.topic,p.room,p.substitute?'Cover':''].filter(Boolean).join(' · ');
+  const periodKey=p=>encodeURIComponent([p.day,p.sectionId,p.subjectId,p.period].join(':'));
+  const periodTime=(p,time)=>Date.parse(p.day+'T'+time+':00+05:30');
+  function phase(p,time){
+    if(!p.start||!p.end||p.phase==='Completed')return p.phase;
+    return time<periodTime(p,p.start)?'Upcoming':time<periodTime(p,p.end)?'Now':'Earlier';
+  }
+  function sessionLinks(p){
+    const query=new URLSearchParams({institutionId:shell.getActiveProfile().tenantId,
+      section:p.sectionId,date:p.day,period:String(p.period)});
+    const take=canAct('attendance_take')?'<a class="pill" href="./attendance_take.html?'+esc(query)+'">Take attendance</a>':'';
+    const add=canAct('manage_homework')?'<a class="pill" href="./manage_homework.html?new=1&amp;period='+periodKey(p)+'">Add homework</a>':'';
+    return take+add;
+  }
+  function updateContext(){
+    if(!model||!$('rhGreeting')||document.hidden)return;
+    const time=now();
+    if(dateKey.format(time)!==loadedDay){
+      if(dialog?.open)dialog.addEventListener('close',()=>{if(model)updateContext();},{once:true});
+      else load();
+      return;
+    }
+    const h=Number(hour.format(time));
+    const name=String(shell.getActiveProfile()?.name||'').trim().split(/\s+/)[0];
+    $('rhGreeting').textContent=(h<12?'Good morning':h<17?'Good afternoon':'Good evening')+
+      (name&&/\p{L}/u.test(name)?', '+name:'');
+    const periods=(model.periods||[]).filter(p=>p.day===loadedDay);
+    const rows=periods.map(p=>({...p,state:phase(p,time)}));
+    rows.forEach((p,i)=>{const status=$('rhPhase'+i);if(status)status.textContent=p.state;});
+    const next=rows.filter(p=>p.start&&p.end&&['Now','Upcoming'].includes(p.state))
+      .sort((a,b)=>a.start.localeCompare(b.start))[0];
+    const focus=$('rhFocus');
+    let title='',detail='',actions='';
+    if(next&&(visible('lessons')||['timetable','planning','attendance_take','manage_homework'].some(canAct))){
+      const current=next.state==='Now';
+      const mins=Math.ceil((periodTime(next,current?next.end:next.start)-time.getTime())/60000);
+      title=(current?'In class · '+mins+' min left':'Next class in '+mins+' min');
+      detail=[next.start+' – '+next.end,'Period '+next.period,lessonName(next)].filter(Boolean).join(' · ');
+      actions=sessionLinks(next);
+    }else{
+      const {fees,library,homework,routes,lessons,approvals}=model.data;
+      const insights=[];
+      function suggest(key,text){
+        if(!visible(key))return;
+        const item=links.get(targets[key]);
+        insights.push('<a class="rh-insight" href="'+esc(item.href)+'">'+esc(text)+'</a>');
+      }
+      if(approvals?.count>0&&canAct('workflow_approvals')){
+        insights.push('<a class="rh-insight" href="./workflow_approvals.html?source=tasks&amp;status=PENDING">'+
+          esc(approvals.count)+(approvals.count===1?' staff change awaiting review':' staff changes awaiting review')+'</a>');
+      }
+      if(routes?.count>0)suggest('routes',routes.active?routes.active+(routes.active===1?' trip':' trips')+' in progress':'View assigned routes ('+routes.count+')');
+      if(homework?.count>0&&Date.parse(homework.next)>time)suggest('homework','Homework due '+dueDate.format(new Date(homework.next)));
+      if(fees?.overdue>0)suggest('fees',fees.overdue+' overdue '+(fees.overdue===1?'invoice':'invoices'));
+      if(library?.overdue>0)suggest('library',library.overdue+' overdue '+(library.overdue===1?'loan':'loans'));
+      if(lessons?.count>0)suggest('lessons',lessons.completed+' of '+lessons.count+' lessons completed');
+      const count=$('metric-inbox')?.textContent;
+      if(parseInt(count,10)>0)suggest('inbox',count+' unread '+(count==='1'?'notification':'notifications'));
+      if(insights.length){title='For your attention';actions=insights.slice(0,3).join('');}
+      else if(['PARENT','STUDENT'].includes(shell.getActiveProfile().roleCode)&&!model.studentId&&
+        model.current.widgets.some(k=>['homework','fees'].includes(k))){
+        title='Student context';detail='Select a linked student to see their updates.';
+      }else if(model.current.actions.some(canAct)){
+        title='Today’s work';
+        if(rows.some(p=>p.start&&p.end)&&canAct('timetable'))detail='No more timed classes on today’s schedule.';
+        else if(visible('homework')&&homework?.count===0)detail='No homework due in the next seven days.';
+        else if(visible('routes')&&routes?.count===0)detail='No active routes assigned.';
+        else if(visible('fees')&&fees?.count===0)detail='No outstanding invoices for the current academic year.';
+        else if(visible('library')&&library?.overdue===0)detail='No overdue loans.';
+        else if(canAct('workflow_approvals')&&approvals?.count===0)detail='No pending qualification or experience changes.';
+        else title='';
+      }
+    }
+    if(title)actions+='<a class="rh-today" href="#tasks">Open tasks</a>';
+    focus.hidden=!title;
+    $('rhFocusTitle').textContent=title;
+    $('rhFocusDetail').textContent=detail;
+    // Do not replace focused buttons when only the countdown changes.
+    if(focus.dataset.actions!==actions){
+      $('rhFocusActions').innerHTML=actions;
+      focus.dataset.actions=actions;
+    }
+    clearTimeout(timer);
+    timer=setTimeout(updateContext,60050-time.getTime()%60000);
+  }
   const label=key=>names[key]||links.get(key)?.label||key.replaceAll('_',' ').replace(/\b\w/g,c=>c.toUpperCase());
   const link=key=>{
     const item=links.get(key);
@@ -37,19 +131,16 @@ window.GGDashboard=function(root,attendance,loadAttendance){
     else if(key==='routes')detail=data.active+' in progress';
     else if(key==='lessons')detail=data.completed+' completed';
     else if(key==='fees'||key==='library')detail=data.overdue+' overdue';
-    else if(key==='homework')detail=data.next?'Next due '+new Date(data.next).toLocaleDateString(undefined,{month:'short',day:'numeric'}):'Next seven days';
+    else if(key==='homework')detail=data.next?'Next due '+dueDate.format(new Date(data.next)):'Next seven days';
     return `<a class="dash-card rh-metric" href="${esc(item.href)}"><span>${esc(names[key])}</span>
       <strong id="${prefix}-${key}">${esc(value??'–')}</strong><span>${esc(detail)}</span></a>`;
   }
   function render(){
     const profile=shell.getActiveProfile();
     const actions=model.current.actions.map(link).join('');
-    const periods=(model.periods||[]).map(p=>{
-      const key=encodeURIComponent([p.day,p.sectionId,p.subjectId,p.period].join(':'));
-      const title=[p.start,'Period '+p.period,p.topic,p.substitute?'Cover':''].filter(Boolean).join(' / ');
-      const add=links.has('manage_homework')&&model.current.actions.includes('manage_homework')?
-        '<a class="pill" href="./manage_homework.html?new=1&amp;period='+key+'">Add homework</a>':'';
-      return '<div class="work-line"><strong>'+esc(title)+'</strong><span>'+esc(p.phase)+'</span>'+add+'</div>';
+    const periods=(model.periods||[]).filter(p=>p.day===loadedDay).map((p,i)=>{
+      const title=[p.start,'Period '+p.period,lessonName(p)].filter(Boolean).join(' · ');
+      return '<div class="work-line"><strong>'+esc(title)+'</strong><span id="rhPhase'+i+'">'+esc(p.phase)+'</span>'+sessionLinks(p)+'</div>';
     }).join('');
     $('dailyActions').innerHTML=(actions?'<div class="rh-actions">'+actions+'</div>':'')+
       (periods?'<h3>Today’s lessons</h3>'+periods:'')+
@@ -64,16 +155,21 @@ window.GGDashboard=function(root,attendance,loadAttendance){
       return metric(key);
     }).join('');
     root.innerHTML=`<article class="dash-card rh-head">
-      <div class="rh-row"><div><small>${esc(new Date().toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric'}))}</small>
-        <h2>${esc(profile.roleName||profile.roleCode.replaceAll('_',' '))} dashboard</h2>
+      <div class="rh-row"><div><small>${esc(calendar.format(now()))} · ${esc(profile.roleName||profile.roleCode.replaceAll('_',' '))}</small>
+        <h2 id="rhGreeting"></h2>
         ${model.student?'<strong>'+esc(model.student)+'</strong>':''}</div>
         <div class="rh-row">${model.campuses.length>1?'<select aria-label="Dashboard campus" id="rhCampus">'+model.campuses.map(x=>option(x.id,x.name)).join('')+'</select>':''}
         ${button('rhEdit','Personalize')}${model.canManage?button('rhAssign','Assign dashboards'):''}${button('rhRefresh','Refresh')}</div>
       </div>
+      <section id="rhFocus" aria-labelledby="rhFocusTitle" hidden>
+        <div><h3 id="rhFocusTitle"></h3><p id="rhFocusDetail"></p></div>
+        <div id="rhFocusActions"></div>
+      </section>
       ${actions?'<h3>Quick actions</h3><div class="rh-actions">'+actions+'</div>':''}
       ${!actions&&!cards?'<p>No shortcuts or widgets are visible. Choose your quick actions in Personalize.</p>':''}
       <p id="rhError" role="status"></p></article>
       <div class="rh-grid">${cards}</div>`;
+    updateContext();
     if($('rhCampus')){
       $('rhCampus').value=model.campusId;
       $('rhCampus').onchange=e=>{campus=e.target.value;load();};
@@ -176,6 +272,8 @@ window.GGDashboard=function(root,attendance,loadAttendance){
     select();d.showModal();
   }
   async function load(){
+    clearTimeout(timer);
+    model=null;
     $('dailyActions').replaceChildren();
     const v=++generation;
     dialog?.remove();attendance.classList.add('hidden');
@@ -183,8 +281,11 @@ window.GGDashboard=function(root,attendance,loadAttendance){
     if(!shell.canOpen('dashboard')){root.replaceChildren();return;}
     links=new Map(shell.dashboardLinks().map(x=>[x.key,x]));
     try{
-      const result=await api('landing',{campusId:campus,studentId:shell.getActiveWard()?.studentId||undefined});
+      const role=shell.getActiveProfile()?.roleCode;
+      const result=await api('landing',{campusId:campus,studentId:['PARENT','STUDENT'].includes(role)?shell.getActiveWard()?.studentId||undefined:undefined});
       if(v!==generation)return;
+      offset=Date.parse(result.serverTime)-Date.now()||0;
+      loadedDay=dateKey.format(now());
       model=result;render();
     }catch(error){
       if(v!==generation)return;
@@ -193,11 +294,15 @@ window.GGDashboard=function(root,attendance,loadAttendance){
     }
   }
   $('tasksLoadBtn').addEventListener('click',load);
+  document.addEventListener('visibilitychange',()=>{
+    if(document.hidden)clearTimeout(timer);else updateContext();
+  });
   window.addEventListener('gg:ward-changed',()=>{campus=undefined;unread=undefined;load();});
   window.addEventListener('gg:inbox-count',e=>{
     if(e.detail.profileId!==shell.getActiveProfile()?.profileId)return;
     unread=e.detail.count;
     if($('metric-inbox'))$('metric-inbox').textContent=String(unread);
+    updateContext();
   });
   load();
 };

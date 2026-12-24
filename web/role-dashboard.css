@@ -6,6 +6,24 @@
 }
 [data-theme="dark"] :is(#roleHome,#rhEditor,#tasksTabPane){--rh-ink:#b2d4ff;--rh-tint:#70aaff14}
 #roleHome{display:grid;gap:16px}
+#roleHome .rh-head {overflow-wrap:anywhere}
+#rhFocus:not([hidden]){
+  display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;
+  margin-top:18px;padding:16px;border:1px solid var(--rh-line);border-inline-start:4px solid var(--rh-ink);
+  border-radius:14px;background:var(--rh-tint);color:var(--rh-ink)
+}
+#roleHome #rhFocusTitle{margin:0;font-size:1.1rem}
+#rhFocusDetail{margin:.35rem 0 0;line-height:1.55}
+#rhFocusDetail:empty{display:none}
+#rhFocusActions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+#rhFocusActions a,#dailyActions .work-line a{display:inline-flex;align-items:center;min-height:44px;text-underline-offset:3px}
+#rhFocusActions a:not(.pill){color:inherit;font-weight:600}
+#rhFocusActions .rh-insight{padding:6px 12px;background:var(--surface);border-radius:12px;border:1px solid var(--rh-line)}
+@media(max-width:600px){
+  #rhFocusActions{width:100%;gap:6px}
+  #rhFocusActions a{justify-content:center;flex:1 1 125px;text-align:center}
+  #rhFocusActions .rh-today{flex-basis:100%}
+}
 #roleHome .rh-head{background-image:linear-gradient(110deg,var(--rh-tint),transparent 70%);padding:clamp(14px,2vw,26px)}
 #roleHome :is(h2,h3),#rhEditor h2{margin:0;line-height:1.25}
 #roleHome h2{font-size:clamp(1.3rem,2.2vw,2rem);margin:.25rem 0}

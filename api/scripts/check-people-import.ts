@@ -177,6 +177,13 @@ try {
   const yearId=(await client.query('SELECT id FROM institution_academic_years WHERE institution_id=$1',[scope.institutionId])).rows[0].id;
   const term={...scope,yearId};
   const refs=await schedules.references(client,term);
+  const {periodLabels}=await import('../src/repositories/dashboard.js');
+  const periods=[{yearId,sectionId:refs.sections[0].id,subjectId:refs.subjects[0].id}];
+  const [label]=await periodLabels(client,term.institutionId,campusId,periods);
+  assert.equal(label.subject,refs.subjects[0].name);
+  assert.equal(label.course+' / '+label.section,refs.sections[0].name);
+  assert.deepEqual(await periodLabels(client,randomUUID(),campusId,periods),[]);
+  assert.deepEqual(await periodLabels(client,term.institutionId,randomUUID(),periods),[]);
   const draft=emptySchedule();
   draft.slots.push({id:randomUUID(),kind:'Lesson',start:'09:00',end:'09:45',period:1,room:'Lab',
     teacher:refs.teachers[0].id,section:refs.sections[0].id,subject:refs.subjects[0].id,day:1});

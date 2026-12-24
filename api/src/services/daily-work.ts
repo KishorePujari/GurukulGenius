@@ -8,17 +8,17 @@ export function periodsFor(day:TeacherDay){
   if(plan&&!working(plan,day.day))return [];
   const periods = plan?effective(plan,day.day).filter(x=>x.kind==='Lesson'):[];
   const result:{campusId:string;yearId:string;sectionId:string;subjectId:string;period:number;topic:string;
-    start:string;phase:string;day:string;substitute:boolean}[]=[];
-  function add(section:string,subject:string,period:number,topic:string,phase:string,start='',substitute=false){
+    start:string;end:string;room:string;phase:string;day:string;substitute:boolean}[]=[];
+  function add(section:string,subject:string,period:number,topic:string,phase:string,start='',substitute=false,end='',room=''){
     result.push({campusId:day.campus,yearId:day.year,sectionId:section,subjectId:subject,period,
-      topic,phase,start,substitute,day:day.day});
+      topic,phase,start,end,room,substitute,day:day.day});
   }
   for(const slot of periods){
     if(slot.teacher!==teacher)continue;
     const lesson=lessons.find(l=>l.section===slot.section&&l.subject===slot.subject&&l.period===slot.period);
     if(lesson?.state==='Missed')continue;
     const phase=lesson?.state==='Completed'?'Completed':day.time<slot.start?'Upcoming':day.time<slot.end?'Now':'Earlier';
-    add(slot.section,slot.subject,slot.period,lesson?.topic||'',phase,slot.start,slot.substitute);
+    add(slot.section,slot.subject,slot.period,lesson?.topic||'',phase,slot.start,slot.substitute,slot.end,slot.room);
   }
   for(const l of lessons){
     if(l.state==='Missed'||periods.some(x=>x.section===l.section&&x.period===l.period))continue;
