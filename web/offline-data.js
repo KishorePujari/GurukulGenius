@@ -132,7 +132,9 @@
     const content=node('section','');
     const menu=node('nav','');
     menu.setAttribute('aria-label','Offline menu');
-    main.append(node('h2','Saved on this device'),node('p','Offline. Queued changes need a connection to sync.'),menu,back,content);
+    main.className='dash-main';
+    main.append(node('h2','Dashboard'),node('p','Offline. Queued changes need a connection to sync.'),menu,back,content);
+    const link=(title,page)=>menu.append(window.GGWork.button(title,()=>location.assign('./'+page+'.html')));
     const shortcut=(title,target)=>menu.append(window.GGWork.button(title,()=>{
       if(owner!==sync.identity() || epoch!==localStorage.getItem('gg_read_epoch') || Date.now()>=expiry)return;
       if(target.tagName==='DETAILS')target.open=true;
@@ -141,12 +143,18 @@
       target.focus({preventScroll:true});
     }));
     let expiry=await window.GGFlows?.render(content,shortcut)??Infinity;
+    let linkedWeek=false;
     for(const [name,policy] of Object.entries(feeds)){
       const copy=await sync.read(key(name));
       if(!copy || copy.expires<=Date.now() || copy.syncedAt>Date.now())continue;
       const records=copy.rows.filter(valid);
       if(!records.length)continue;
       expiry=Math.min(expiry,copy.expires);
+      if(window.GGShell?.savedScreen && (name==='timetable' || name==='homework')){
+        if(name==='timetable')linkedWeek=true;
+        link(policy.name,policy.page);
+        continue;
+      }
       const heading=node('h3',policy.name);
       shortcut(policy.name,heading);
       content.append(heading,node('p','Updated '+new Date(copy.syncedAt).toLocaleString()));
@@ -166,16 +174,29 @@
         content.append(card);
       }
     }
+    if(window.GGShell?.savedScreen && !linkedWeek && ['TEACHER','PARENT','STUDENT'].includes(auth.activeProfile?.roleCode)){
+      const week=await sync.read('feed:work:timetable');
+      if(week?.rows?.length && week.expires>Date.now()){
+        link('Timetable','timetable');
+        expiry=Math.min(expiry,week.expires);
+      }
+    }
     const roster=auth.activeProfile?.roleCode==='TEACHER' && await sync.read('teacher-roster');
     if(owner!==sync.identity() || epoch!==localStorage.getItem('gg_read_epoch'))return false;
-    if(!content.childElementCount){
+    if(window.GGShell?.savedScreen && auth.activeProfile?.roleCode==='TEACHER'){
+      const editor=await sync.read('feed:homework-editor');
+      if(editor?.expires>Date.now()){link('Add Homework','manage_homework');expiry=Math.min(expiry,editor.expires);}
+      if(roster?.classes?.length){link('Take attendance','attendance_take');expiry=Math.min(expiry,roster.expires);}
+    }
+    if(owner!==sync.identity() || epoch!==localStorage.getItem('gg_read_epoch'))return false;
+    if(!content.childElementCount && !menu.childElementCount){
       if(!window.GGRegister)return false;
       if(await window.GGRegister.openOffline(auth,activate))return true;
       if(owner!==sync.identity() || epoch!==localStorage.getItem('gg_read_epoch'))return false;
       menu.remove();
       content.append(node('p','No current offline copies for this profile. Reconnect, open a supported page and select your class or week. Wait for "saved offline until" before disconnecting.'));
     }
-    if(roster?.classes?.length && window.GGRegister)menu.append(window.GGWork.button('Take attendance',async()=>{
+    if(!window.GGShell?.savedScreen && roster?.classes?.length && window.GGRegister)menu.append(window.GGWork.button('Take attendance',async()=>{
       if(owner===sync.identity() && await window.GGRegister.openOffline(auth,activate))main.remove();
     }));
     reader=true;

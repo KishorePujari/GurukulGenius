@@ -362,9 +362,10 @@
           return (
             '<article class="dash-card card-grid-item hwp-card">' +
               `<div class="dash-card-head hwp-card-head"><h3>${escapeHtml(row.title || '-')}</h3></div>` +
-              `<p class="msg hwp-line"><strong>${escapeHtml(row.subjectName || '-')}</strong> • ${escapeHtml(row.courseName || '-')} • ${escapeHtml(row.sectionName || '-')}</p>` +
+              (row.saved ? `<p class="msg hwp-line" style="white-space:pre-line">${escapeHtml(row.body)}</p>` :
+              `<p class="msg hwp-line"><strong>${escapeHtml(row.subjectName || '-')}</strong> • ${escapeHtml(row.courseName || '-')} • ${escapeHtml(row.sectionName || '-')}</p>`) +
               `<p class="msg hwp-line">Due: ${escapeHtml(dueText(row.dueAt))}</p>` +
-              `<p class="hwp-actions"><a class="pill table-action hwp-open-btn" href="./homework_detail.html?id=${encodeURIComponent(String(row.homeworkId || ''))}&from=parent">Open Details</a></p>` +
+              (row.saved?'':`<p class="hwp-actions"><a class="pill table-action hwp-open-btn" href="./homework_detail.html?id=${encodeURIComponent(String(row.homeworkId || ''))}&from=parent">Open Details</a></p>`) +
             '</article>'
           );
         }).join('');
@@ -485,6 +486,15 @@
   }
 
   async function boot() {
+    const saved=window.GGShell.savedScreen?.();
+    if(saved){
+      el.filters.hidden=true;
+      el.refreshBtn.onclick=()=>location.reload();
+      state.rows=saved.record.rows.map(r=>({...r,saved:true,dueAt:r.date}));
+      renderFeed();
+      setStatus('Showing saved assignments. Reconnect for attachments and submissions.');
+      return;
+    }
     state.activeProfile = window.GGShell.getActiveProfile?.() || null;
     state.roleCode = normalizeRoleCode(
       window.GGShell.getRoleCode?.()

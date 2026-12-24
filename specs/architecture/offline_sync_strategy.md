@@ -842,3 +842,13 @@ ordered manifests replace membership, including removals. Apply changes only to
 the original native session, profile, campus, ward and read generation. A denial
 clears read copies, not queued edits. Existing encrypted records, expiry limits,
 offline reader and Sync Center are reused; no schema migration.
+
+## Phase 94: native screen continuity
+
+Only known connectivity failures may open the bundled Attendance, My Homework,
+Add Homework or Timetable screen. Reuse the same page controllers and styles,
+not cached HTML from a network response. An unlocked persistent session and a
+live, scoped encrypted copy are required. No permission reconstruction. Recheck
+identity, read generation and expiry on resume and before queueing work. Only
+new attendance registers and private homework drafts can be queued; conflict
+and permission checks remain server authoritative. No new endpoint or schema.

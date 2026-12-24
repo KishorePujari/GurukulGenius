@@ -1772,9 +1772,34 @@
     updatePager();
   }
 
+  async function saveEditorContext(out,owner,epoch){
+    const sync=window.GGSync,p=window.GGShell.getActiveProfile();
+    const valid=()=>owner===sync.identity() && epoch===localStorage.getItem('gg_read_epoch');
+    if(!window.GGSession || !owner || !valid() || p?.roleCode!=='TEACHER' || out.institutionId!==p.tenantId)return;
+    const store=await sync.vault('feed:homework-editor');
+    if(!store || !valid())return;
+    const campus=p.campusId || (out.campuses.length===1?out.campuses[0].id:null);
+    if(!campus || !out.canCreate || !window.GGShell.canSync('manage_homework'))return store.remove();
+    const roster=await sync.read('teacher-roster');
+    if(!valid())return;
+    const periods=(out.periods||[]).filter(x=>x.campusId===campus);
+    const sections=out.sections.filter(s=>s.campusId===campus &&
+      (periods.some(x=>x.sectionId===s.id) || roster?.classes?.some(c=>c.id===s.id && c.campusId===campus)));
+    if(!sections.length)return store.remove();
+    const syncedAt=Date.now();
+    const expires=Math.min(syncedAt+window.GGWork.lifetime,roster?.expires||Infinity);
+    await store.save({syncedAt,expires,canCreate:true,sections,periods,
+      institutions:out.institutions.filter(i=>i.id===p.tenantId),campuses:out.campuses.filter(c=>c.id===campus),
+      courses:out.courses.filter(c=>sections.some(s=>s.courseId===c.id)),
+      subjects:out.subjects.filter(s=>periods.some(x=>x.subjectId===s.id)),
+      academicYears:out.academicYears.filter(y=>sections.some(s=>s.academicYearId===y.id))},expires-syncedAt);
+  }
+
   async function loadLookups() {
     const requested = institutionId() || activeInstitutionId();
-    const out = await window.GGShell.getJson(window.GGShell.api(`/homework/lookups?${buildQuery({
+    const saved=window.GGShell.savedScreen?.();
+    const owner=window.GGSync?.identity(),epoch=localStorage.getItem('gg_read_epoch');
+    const out = saved?.record || await window.GGShell.getJson(window.GGShell.api(`/homework/lookups?${buildQuery({
       token: token(),
       institutionId: requested || undefined
     })}`));
@@ -1784,6 +1809,7 @@
       return false;
     }
 
+    if(!saved && window.GGSession)await saveEditorContext(out,owner,epoch).catch(()=>{});
     state.canCreate = Boolean(out.canCreate ?? out.canManage);
     state.periods=out.periods||[];
     state.canEvaluate = Boolean(out.canEvaluate ?? out.canManage);
@@ -2015,6 +2041,7 @@
   }
 
   async function saveModal(saveAsDraft) {
+    if(window.GGShell.savedScreen?.())return;
     if (window.GGShell.denyIfReadOnly(!state.canCreate, (msg) => setStatus(msg, true), READ_ONLY_REASON)) return;
     if (!(el.modalCampus && el.modalCourse && el.modalSection && el.modalTitleField && el.modalDueAt)) return;
     const isDraftSave = Boolean(saveAsDraft);
@@ -2245,6 +2272,15 @@
     bind();
     const ok = await loadLookups();
     if (!ok) return;
+    if(window.GGShell.savedScreen?.()){
+      el.saveBtn.disabled=el.saveDraftBtn.disabled=true;
+      for(const control of [el.saveBtn,el.saveDraftBtn,attachmentDetails,attachments,
+        el.loadBtn.closest('.admin-filters'),el.body.closest('.table-wrap')])control?.classList.add('hidden');
+      setStatus('Offline. Save a private draft now. Reconnect to publish or add files.');
+      openModal(null);
+      setModalStatus('Use Save private draft. Nothing will be published.');
+      return;
+    }
     const query=new URLSearchParams(location.search);
     if(query.get('new')==='1'&&state.canCreate)openModal(null,query.get('period'));
     await loadRows();

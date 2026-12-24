@@ -262,7 +262,7 @@
     const fields=controls.filter(Boolean);
     const capture=()=>Object.fromEntries(fields.map(f=>[f.id||f.name+':'+f.value,
       f.type==='checkbox'?String(f.checked):f.value]));
-    const valid=()=>owner===sync.identity();
+    const valid=()=>owner===sync.identity() && (shell.savedScreen?.()?.valid()??true);
     let queue=Promise.resolve();
     let current;
     let used=false, busy=0;

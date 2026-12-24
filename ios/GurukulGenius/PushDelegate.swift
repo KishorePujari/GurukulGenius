@@ -658,7 +658,16 @@ final class PushDelegate: NSObject, UIApplicationDelegate, ObservableObject,
                NSURLErrorCannotFindHost, NSURLErrorCannotConnectToHost].contains(e.code),
               (try? store.read("session")) != nil else { offline(); return }
         do {
-            let names = ["config","session-sync","offline-work","offline-register","offline-workflows","offline-data","offline-reader"]
+            let failed = e.userInfo[NSURLErrorFailingURLErrorKey] as? URL
+            let routes = ["/attendance_take.html":"attendance_take","/homework_parent.html":"homework_parent",
+                          "/manage_homework.html":"manage_homework","/timetable.html":"timetable"]
+            guard failed == nil || Self.trustedPage(failed) else { offline(); return }
+            let screen = routes[failed?.path ?? ""] ?? "offline-reader"
+            let styles = try ["styles","timetable"].map { name -> String in
+                guard let path = Bundle.main.url(forResource: name, withExtension: "css") else { throw error }
+                return "<style>" + (try String(contentsOf: path, encoding: .utf8)) + "</style>"
+            }.joined()
+            let names = ["config","shell","session-sync","offline-work","offline-register","offline-workflows","offline-data","attendance_common",screen]
             let scripts = try names.map { name -> String in
                 guard let path = Bundle.main.url(forResource: name, withExtension: "js") else { throw error }
                 return try String(contentsOf: path, encoding: .utf8)
@@ -667,10 +676,10 @@ final class PushDelegate: NSObject, UIApplicationDelegate, ObservableObject,
             let html = """
             <!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
             <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-\(nonce)'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
-            <style>:root{color-scheme:light dark}body{font:17px -apple-system;overflow-wrap:anywhere;padding:12px}button,select,input,summary{font:inherit;min-height:44px;margin:6px}label:not([hidden]){display:flex;align-items:center;justify-content:space-between}details{padding:12px;border-bottom:1px solid GrayText}</style>
-            <body><script nonce="\(nonce)">window.GGShell={};</script>
+            \(styles)<body data-schedule="\(screen)" data-title="My Timetable"><script nonce="\(nonce)">window.GGBundledScreen=true;</script>
             """
-            browser?.loadHTMLString(html + scripts.map { "<script nonce='\(nonce)'>" + $0 + "</script>" }.joined(), baseURL: Self.webRoot)
+            let base = screen == "offline-reader" ? Self.webRoot : Self.webRoot.appendingPathComponent(screen + ".html")
+            browser?.loadHTMLString(html + scripts.map { "<script nonce='\(nonce)'>" + $0 + "</script>" }.joined(), baseURL: base)
         } catch { offline() }
     }
 

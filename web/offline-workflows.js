@@ -176,6 +176,7 @@
     const expected=owner();
     let expires=Infinity;
     for(const [k,name] of Object.entries(names)){
+      if(k==='timetable' && shell.savedScreen)continue;
       const pack=await sync.read(key(k));
       if(!pack?.rows?.length || pack.expires<=Date.now() || pack.syncedAt>Date.now() || owner()!==expected)continue;
       expires=Math.min(pack.expires,expires);

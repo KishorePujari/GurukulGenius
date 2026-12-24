@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {copyFileSync, mkdtempSync, mkdirSync, writeFileSync, rmSync,symlinkSync} from 'node:fs';
-import {productionAsset} from '../../shared/release-web.mjs';
+import {productionAsset,iosAssets} from '../../shared/release-web.mjs';
 import {tmpdir} from 'node:os';
 import {fileURLToPath} from 'node:url';
 import {join} from 'node:path';
@@ -10,8 +10,7 @@ import {spawnSync} from 'node:child_process';
 const ios = fileURLToPath(new URL('../../ios/', import.meta.url));
 const gateway = 'https://gateway.example.org';
 function scripts(dir:string){
-  for(const name of ['config','session-sync','offline-work','offline-register','offline-workflows','offline-data','offline-reader'])
-    writeFileSync(join(dir,name+'.js'),productionAsset(name+'.js'));
+  for(const name of iosAssets)writeFileSync(join(dir,name),productionAsset(name));
 }
 
 test('iOS rejects development resources, credentials and non-production origins', t => {

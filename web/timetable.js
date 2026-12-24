@@ -666,6 +666,24 @@
   campus.onchange=()=>run(read);
   year.onchange=()=>{resetAnchor();run(read);};
   await shell.boot();
+  const saved=shell.savedScreen?.();
+  if(saved && key==='timetable'){
+    el('ttRefresh').onclick=()=>location.reload();
+    for(const id of ['previous','today','next'])el(id).hidden=true;
+    const dates=saved.record.rows.filter(r=>r.id!=='subjects');
+    el('ttRange').textContent=dates.length?pretty(dates[0].id)+' to '+pretty(dates.at(-1).id):'No saved lessons';
+    el('ttScope').textContent=saved.record.rows.find(r=>r.id==='subjects')?.body.split('\n').join(' · ')||'';
+    const area=el('ttAgenda');
+    area.className='agenda';
+    for(const day of dates){
+      const card=node('section',undefined,'day'+(day.id===today?' today':''));
+      card.append(node('h3',names[weekday(day.id)]+' | '+pretty(day.id)));
+      for(const line of day.body.split('\n'))card.append(node('p',line,'period'));
+      area.append(card);
+    }
+    el('ttContent').hidden=false;
+    return;
+  }
   if (calendar) {
     window.addEventListener('pagehide',()=>{
       clearTimeout(expiryTimer);

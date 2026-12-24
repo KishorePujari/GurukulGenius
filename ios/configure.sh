@@ -14,8 +14,8 @@ if [ "$CONFIGURATION" != Debug ]; then
   trap 'rm -rf "$scripts"' EXIT
   node "$SRCROOT/../shared/release-web.mjs" "$scripts" ios
 fi
-for script in config session-sync offline-work offline-register offline-workflows offline-data offline-reader; do
-  /usr/bin/install -m 644 "$scripts/$script.js" "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/$script.js"
+for asset in config.js session-sync.js offline-work.js offline-register.js offline-workflows.js offline-data.js offline-reader.js shell.js attendance_common.js attendance_take.js homework_parent.js manage_homework.js timetable.js styles.css timetable.css; do
+  /usr/bin/install -m 644 "$scripts/$asset" "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/$asset"
 done
 output="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/$file"
 if [ -f "$SRCROOT/$file" ]; then

@@ -87,7 +87,9 @@
     if(prior?.length>=20)throw Error('Sync pending registers before adding another.');
     if(prior?.some(r=>r.campusCourseSectionId===section.id && r.periodNo===periodNo && r.attendanceDate===pack.day))
       throw Error('Already saved on this device.');
-    const entries=section.students.map((s,i)=>({studentId:s.id,status:marks[i].value}));
+    const entries=section.students.map((s,i)=>({studentId:s.id,status:s.leave?'LEAVE':marks[i].value,
+      inTime:marks[i].inTime||undefined,outTime:marks[i].outTime||undefined,remarks:marks[i].remarks||undefined}));
+    if(entries.some(e=>e.remarks?.length>500))throw Error('Limit remarks to 500 characters.');
     if(entries.some(e=>!e.status))throw Error('Mark all students before saving.');
     const register={requestId:crypto.randomUUID(),expectedVersion:'0',campusId:section.campusId,
       campusCourseSectionId:section.id,attendanceDate:pack.day,periodNo,entries};
@@ -98,7 +100,7 @@
     const labels=[...(old?.item?.labels||[]),...section.students.map(s=>section.label+' P'+periodNo+' / '+s.roll+' '+s.name)];
     const record={syncedAt:prior?old.syncedAt:Date.now(),item:{payload,labels}};
     if(!valid())throw Error('Reconnect to refresh your class lists.');
-    await store.save(record,work.lifetime,old?previous:undefined);
+    await store.save(record,work.lifetime,old?previous:undefined,!old);
     const status=await work.background(null,record,'queue',true).catch(()=>null);
     return 'Saved on device until '+new Date(record.syncedAt+work.lifetime).toLocaleTimeString()+
       (status==='pending'?'. Background sync scheduled.':'. Reconnect and check Sync Center.');
@@ -222,5 +224,5 @@
     window.addEventListener('online',()=>{if(valid())void work.retry().catch(()=>{});});
     return true;
   }
-  window.GGRegister={refresh,controls,openOffline};
+  window.GGRegister={refresh,controls,openOffline,matches,enqueue};
 })();

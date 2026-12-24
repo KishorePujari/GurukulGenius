@@ -288,6 +288,20 @@ or clear app data while testing pending drafts. Put the Firebase Android client 
 in `android/app/google-services.json` for package `com.evervictus.gurukulgenius`.
 See [Android notes](android/README.md) and [Gradle settings](android/app/build.gradle.kts).
 
+**Phase 94:** Android and iOS use the regular Take Attendance, My Homework,
+Add Homework and My Timetable screens during connectivity failures. Deploy
+the shared assets and rebuild both apps for full gateway outages. Sign in
+online and allow the dashboard to provision the active profile first. For
+teacher drafts, also open Manage Homework online after class lists or today's
+periods are available. Only those class choices are retained. The offline
+dashboard links to available screens; a missing or expired copy requires
+reconnection. Existing registers, publishing, submissions and attachments
+remain online-only. Private drafts are not published by synchronization.
+
+Run `node scripts/check-offline-screens.mjs` from `api` with Chrome installed.
+This checks production page controllers with a simulated native records bridge;
+also test physical-device unlock, gateway loss, reconnect and server receipts.
+
 **Phase 93:** Deploy the API first, then the shared assets and mobile builds.
 On the mobile dashboard, active teachers automatically receive today's assigned
 attendance lists and seven days of personal lessons and subjects. Parents and

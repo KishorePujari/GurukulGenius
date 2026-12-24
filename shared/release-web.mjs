@@ -11,6 +11,9 @@ const vendor=new Map([['leaflet.js','dist/leaflet.js'],['leaflet.css','dist/leaf
 
 const source = fileURLToPath(new URL('../web/', import.meta.url));
 export const files = [...readFileSync(new URL('release-web.txt', import.meta.url), 'utf8').trim().split(/\r?\n/),...vendor.keys()];
+export const iosAssets=['config.js','session-sync.js','offline-work.js','offline-register.js','offline-workflows.js',
+  'offline-data.js','offline-reader.js','shell.js','attendance_common.js','attendance_take.js','homework_parent.js',
+  'manage_homework.js','timetable.js','styles.css','timetable.css'];
 const forbidden = /(?:^|[./_-])(?:dev|debug|test|demo|mock|fixture|sample|preview|sandbox|backup|local)(?:[./_-]|$)/i;
 
 export function validateAsset(name, data) {
@@ -67,8 +70,8 @@ export function packageWeb(destination) {
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)){
   const [dir,mode]=process.argv.slice(2);
   if(mode==='ios' || mode==='verify-ios'){
-    for(const script of ['config','session-sync','offline-work','offline-register','offline-workflows','offline-data','offline-reader']){
-      const name=script+'.js',target=join(dir,name),expected=productionAsset(name);
+    for(const name of iosAssets){
+      const target=join(dir,name),expected=productionAsset(name);
       if(mode==='ios')writeFileSync(target,expected,{flag:'wx'});
       else if(!lstatSync(target).isFile() || !expected.equals(readFileSync(target)))throw Error('Unexpected offline script: '+name);
     }

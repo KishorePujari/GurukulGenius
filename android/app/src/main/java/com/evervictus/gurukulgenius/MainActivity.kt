@@ -212,16 +212,26 @@ class MainActivity : AppCompatActivity() {
         }
         runCatching {
           val nonce = java.util.UUID.randomUUID().toString().replace("-", "")
-          val scripts = listOf("config","session-sync","offline-work","offline-register","offline-workflows","offline-data","offline-reader")
+          val screen = when(request.url.path) {
+            "/attendance_take.html" -> "attendance_take"
+            "/homework_parent.html" -> "homework_parent"
+            "/manage_homework.html" -> "manage_homework"
+            "/timetable.html" -> "timetable"
+            else -> "offline-reader"
+          }
+          val styles = listOf("styles","timetable").joinToString("") { name ->
+            assets.open("web/$name.css").bufferedReader().use { "<style>"+it.readText()+"</style>" }
+          }
+          val scripts = listOf("config","shell","session-sync","offline-work","offline-register","offline-workflows","offline-data","attendance_common",screen)
             .joinToString("") { name ->
               val text = assets.open("web/$name.js").bufferedReader().use { it.readText() }
               "<script nonce='$nonce'>$text</script>"
             }
           val html = """<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
             <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-$nonce'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
-            <style>:root{color-scheme:light dark}body{font:17px sans-serif;overflow-wrap:anywhere;padding:12px}button,select,input,summary{font:inherit;min-height:44px;margin:6px}label:not([hidden]){display:flex;align-items:center;justify-content:space-between}details{padding:12px;border-bottom:1px solid GrayText}</style>
-            <body><script nonce="$nonce">window.GGShell={};</script>"""
-          webView.loadDataWithBaseURL(BuildConfig.WEB_BASE_URL,html+scripts,"text/html","UTF-8",null)
+            $styles<body data-schedule="$screen" data-title="My Timetable"><script nonce="$nonce">window.GGBundledScreen=true;</script>"""
+          val base = if(screen=="offline-reader") BuildConfig.WEB_BASE_URL else resolveAppUrl("/$screen.html")
+          webView.loadDataWithBaseURL(base,html+scripts,"text/html","UTF-8",null)
         }.onFailure { showOffline() }
       }
 

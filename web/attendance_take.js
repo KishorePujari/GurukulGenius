@@ -211,6 +211,7 @@
     }
   };
   let canManage = false;
+  let localRegister=null;
   const phone = matchMedia('(max-width:760px)');
   const shell = document.querySelector('.at-shell');
   const context = document.getElementById('atContext');
@@ -363,6 +364,10 @@
 
   function setEntry(studentId, patch) {
     const key = String(studentId || '');
+    if(localRegister){
+      if(busy || !localRegister.valid() || (patch.status && state.leaveSet.has(key)))return;
+      localRegister.dirty=true;
+    }
     const current = getEntry(key);
     const next = {
       status: Object.prototype.hasOwnProperty.call(patch, 'status') ? String(patch.status || '').toUpperCase() : current.status,
@@ -1105,12 +1110,16 @@
 
   function bulkApply(status) {
     if (!state.students.length) return;
+    if(localRegister){
+      if(busy || !localRegister.valid())return;
+      localRegister.dirty=true;
+    }
     const nextStatusValue = String(status || '').toUpperCase();
     state.students.forEach((student) => {
       const sid = String(student.studentId || '');
       const current = getEntry(sid);
       state.entryMap.set(sid, {
-        status: nextStatusValue,
+        status: localRegister && state.leaveSet.has(sid)?'LEAVE':nextStatusValue,
         inTime: current.inTime || '',
         outTime: current.outTime || '',
         remarks: current.remarks || ''
@@ -1124,9 +1133,9 @@
     renderSummary();
 
     if (nextStatusValue === 'PRESENT') {
-      C.setStatus(el.status, `Marked all ${state.students.length} students as Present.`);
+      C.setStatus(el.status,localRegister?'Marked present except approved leave.':`Marked all ${state.students.length} students as Present.`);
     } else if (nextStatusValue === 'ABSENT') {
-      C.setStatus(el.status, `Marked all ${state.students.length} students as Absent.`);
+      C.setStatus(el.status,localRegister?'Marked absent except approved leave.':`Marked all ${state.students.length} students as Absent.`);
     } else {
       C.setStatus(el.status, `Cleared attendance for ${state.students.length} students.`);
     }
@@ -1276,6 +1285,7 @@
   }
 
   async function saveAttendance() {
+    if(localRegister)return localRegister.save();
     const closure=calendarNotice();
     if(closure)return C.setStatus(el.status,closure,true);
     if (window.GGShell.denyIfReadOnly(!canManage, (msg) => C.setStatus(el.status, msg, true), READ_ONLY_REASON)) return;
@@ -1378,6 +1388,7 @@
       await refreshEffectivePolicy();
     });
     el.section.addEventListener('change', async () => {
+      if(localRegister)return localRegister.select();
       loadSeatingPreference();
       renderSeating();
       await refreshEffectivePolicy();
@@ -1517,12 +1528,88 @@
     window.addEventListener('resize', () => applySupportedViewRules());
   }
 
+  async function savedAttendance(saved){
+    const pack=saved.record;
+    owner=sync.identity();
+    const valid=()=>saved.valid() && window.GGRegister.matches(pack,window.GGShell.getActiveProfile());
+    const pending=await sync.read(outbox);
+    if(!valid())return;
+    for(const r of pending?.item?.payload?.registers||[]){
+      if(r.attendanceDate===pack.day)pack.classes.find(c=>c.id===r.campusCourseSectionId)?.taken.push(r.periodNo);
+    }
+    canManage=true;
+    el.date.value=pack.day;
+    el.date.disabled=true;
+    for(const field of [el.institution,el.campus,el.academicYear,el.course])field.closest('label').classList.add('hidden');
+    for(const field of [el.loadBtn,el.loadSessionBtn,el.sessionSelect,el.leavesLink,historyBtn])field.classList.add('hidden');
+    el.section.replaceChildren(...pack.classes.map(c=>new Option(c.label,c.id)));
+    state.lookups.sections=pack.classes;
+    let group,period;
+    function select(afterSave=false){
+      if(!valid())return;
+      if(group && ((busy && afterSave!==true) || (localRegister.dirty && !confirm('Discard unsaved marks and switch register?')))){
+        el.section.value=group.id;
+        el.period.value=String(period);
+        shell.classList.add('has-roster');
+        return;
+      }
+      const changed=group?.id!==sectionId();
+      group=pack.classes.find(c=>c.id===sectionId());
+      const numbers=group.daily?[1]:group.periods.length?[...new Set(group.periods.map(x=>x.period))]:
+        Array.from({length:20},(_,i)=>i+1);
+      period=changed?(numbers.find(n=>!group.taken.includes(n))||numbers[0]):Number(el.period.value);
+      el.period.value=String(period);
+      el.period.disabled=group.daily;
+      localRegister.dirty=false;
+      const blocked=!numbers.includes(period)||group.taken.includes(period);
+      state.students=blocked?[]:sortedStudents(group.students.map(s=>({studentId:s.id,fullName:s.name,rollNumber:s.roll})));
+      state.studentMap=new Map(state.students.map(s=>[s.studentId,s]));
+      state.entryMap.clear();
+      state.leaveSet=new Set(group.students.filter(s=>s.leave).map(s=>s.id));
+      el.leaveNotice.textContent=state.leaveSet.size+' on approved leave';
+      state.carouselIndex=0;
+      renderTable();renderGallery(true);renderSeating();renderCarousel();renderSummary();
+      shell.classList.toggle('has-roster',!blocked);
+      shell.classList.toggle('has-leave',!!state.leaveSet.size);
+      expandFilters(blocked);
+      el.saveBtn.disabled=blocked;
+      el.meta.textContent=group.label+' / '+pack.day+' / P'+period;
+      C.setStatus(el.status,blocked?(group.taken.includes(period)?'Already marked. Reconnect to review.':'Choose period '+numbers.join(', ')):
+        'Mark attendance and save on this device.');
+    }
+    async function save(){
+      if(busy || !valid() || !state.students.length || group.taken.includes(period) ||
+        sectionId()!==group.id || Number(el.period.value)!==period)return;
+      busy=true;
+      shell.inert=true;
+      try{
+        const marks=group.students.map(s=>({...getEntry(s.id),value:getEntry(s.id).status}));
+        const message=await window.GGRegister.enqueue(pack,group,period,marks,valid);
+        group.taken.push(period);
+        localRegister.dirty=false;
+        select(true);
+        C.setStatus(el.status,message);
+        if(navigator.onLine)void window.GGWork.retry().catch(()=>{});
+      }catch(error){C.setStatus(el.status,error.message||'Keep this screen open and retry.',true);}
+      finally{busy=false;shell.inert=false;}
+    }
+    localRegister={valid,select,save,dirty:false};
+    el.period.addEventListener('change',select);
+    window.addEventListener('online',()=>{if(valid())void window.GGWork.retry().catch(()=>{});});
+    select();
+  }
+
   (async function boot() {
     await window.GGShell.boot();
     el.date.value = C.getTodayIso();
     bind();
     loadSeatingPreference();
     applySupportedViewRules();
+    const saved=window.GGShell.savedScreen?.();
+    if(saved){
+      try{await savedAttendance(saved);}catch{C.setStatus(el.status,'Unable to verify pending attendance. Reconnect before marking.',true);}
+      return;
+    }
     const activeInstitutionId = String((window.GGShell.getActiveProfile() || {}).tenantId || '').trim();
     const capabilityOk = await ensureCapabilityEnabled(activeInstitutionId);
     if (!capabilityOk) return;

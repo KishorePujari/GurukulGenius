@@ -2359,6 +2359,56 @@
   }
   let contextVersion = 0;
   let networkUnavailable=false;
+  let savedScreen=null;
+  async function openSavedScreen(auth){
+    const sync=window.GGSync,p=auth.activeProfile;
+    if(!window.GGSession || !sync?.mobile || !sync.identity() || !p || auth.isDemo || auth.requiresPasswordChange)return false;
+    const name=state.activeNavKey;
+    const family=['PARENT','STUDENT'].includes(p.roleCode);
+    const resource=name==='attendance_take' && p.roleCode==='TEACHER'?'teacher-roster':
+      name==='homework' && p.roleCode==='TEACHER'?'feed:homework-editor':
+      name==='homework_parent' && family?'feed:homework':
+      name==='timetable' && (family || p.roleCode==='TEACHER')?'feed:timetable':null;
+    if(!resource)return false;
+    const owner=sync.identity(),epoch=localStorage.getItem('gg_read_epoch');
+    let record=await sync.read(resource);
+    if(name==='timetable'){
+      const week=await sync.read('feed:work:timetable');
+      if(week?.rows?.length && week.syncedAt>(record?.syncedAt||0) && (!p.campusId || week.campus===p.campusId)){
+        record={...week,rows:week.rows.map(day=>({id:day.label,body:day.periods.join('\n')||'No scheduled lessons'}))};
+      }
+    }
+    const valid=()=>owner===sync.identity() && epoch===localStorage.getItem('gg_read_epoch') &&
+      record?.syncedAt<=Date.now() && Date.now()<record.expires;
+    if(!valid() || (family && !JSON.parse(owner)[6]) ||
+      (name==='attendance_take' && (!window.GGRegister?.matches(record,p) || !record.classes?.length)))return false;
+    state.activeProfile=p;
+    savedScreen={record,valid};
+    const status=document.getElementById('pageAccessStatus');
+    status.textContent='Offline · Updated '+new Date(record.syncedAt).toLocaleString();
+    status.setAttribute('role','status');
+    status.nextElementSibling.style.display='grid';
+    const back=document.createElement('a');
+    back.href='./dashboard.html';
+    back.className='pill';
+    back.textContent='Dashboard';
+    document.querySelector('.dash-top-left').replaceChildren(back);
+    for(const id of ['mainSidebar','userAvatarBtn','findPage'])document.getElementById(id)?.classList.add('hidden');
+    document.getElementById('refreshContextBtn').addEventListener('click',event=>{
+      event.stopImmediatePropagation();
+      location.reload();
+    },true);
+    function check(){
+      if(!valid()){
+        document.body.replaceChildren(back,document.createTextNode(' Reconnect to refresh this screen.'));
+      }
+    }
+    for(const event of ['gg:unlocked','storage','pageshow','gg:reads-revoked','gg:ward-changed'])window.addEventListener(event,check);
+    document.addEventListener('visibilitychange',check);
+    setTimeout(check,Math.max(1,record.expires-Date.now()+50));
+    if(family || name==='timetable')window.addEventListener('online',()=>location.reload(),{once:true});
+    return true;
+  }
   if (window.GGSession) window.addEventListener('gg:renewed',event=>{state.sessionToken=event.detail.token;});
   const storeAuth=value=>window.GGSession?window.GGSession.update(value):localStorage.setItem('gg_auth',JSON.stringify(value));
   async function loadContext() {
@@ -2390,10 +2440,10 @@
       return;
     }
 
-    let out = await bootstrap(state.sessionToken);
+    let out = window.GGBundledScreen?{ok:false,offline:true}:await bootstrap(state.sessionToken);
     if (!out.ok && !out.update && !out.offline && window.GGSession && !auth.isDemo && !auth.requiresPasswordChange) {
       try { if (await window.GGSession.renew()) out=await bootstrap(state.sessionToken); }
-      catch {out={ok:false,offline:true,error:'Reconnect to verify your session.'};}
+      catch {out={ok:false,error:'Reconnect to verify your session.'};}
     }
     if (version !== contextVersion) return;
     networkUnavailable=out.offline===true;
@@ -2411,6 +2461,18 @@
       return;
     }
     if (!out.ok) {
+      if(networkUnavailable && out.error!=='Unable to verify the update.' && window.GGSession &&
+          ['attendance_take','homework','homework_parent','timetable'].includes(state.activeNavKey)){
+        if(await openSavedScreen(auth))return;
+        const status=document.getElementById('pageAccessStatus');
+        status.textContent='No current offline copy. Reconnect and open this screen online. ';
+        const back=document.createElement('a');
+        back.href='./dashboard.html';
+        back.textContent='Dashboard';
+        status.append(back);
+        setBusy(false);
+        return new Promise(()=>{});
+      }
       if (networkUnavailable && out.error!=='Unable to verify the update.' && window.GGData &&
           await window.GGData.open(auth,()=>{state.activeProfile=auth.activeProfile;setBusy(false);}))return new Promise(()=>{});
       if (networkUnavailable && out.error!=='Unable to verify the update.' && window.GGSession && ['dashboard','attendance_take'].includes(state.activeNavKey)
@@ -2507,9 +2569,9 @@
     if (window.GGRegister && state.permissionsLoaded && !canSync('attendance_take')) {
       await window.GGSync.write('teacher-roster',{},0).catch(()=>{});
     }
-    if (window.GGRegister && state.activeNavKey==='attendance_take' && state.permissionsLoaded &&
+    if(window.GGRegister && state.activeNavKey==='attendance_take' && state.permissionsLoaded &&
         canSync('attendance_take') && new URLSearchParams(location.search).get('offline')==='1' &&
-        await window.GGRegister.openOffline(out,()=>setBusy(false))) return new Promise(()=>{});
+        await openSavedScreen(out))return;
     const status = document.getElementById('pageAccessStatus');
     if (status) {
       const pageKey = currentPage.replace(/\.html$/, '');
@@ -3452,7 +3514,7 @@
     window.addEventListener('pageshow',event=>{if (event.persisted) resumeInbox();});
     window.addEventListener('online',resumeInbox);
     window.addEventListener('gg:unlocked',()=>{
-      if (navigator.onLine) void loadContext();
+      if (navigator.onLine && !savedScreen) void loadContext();
     });
     window.addEventListener('offline',closeInbox);
     window.addEventListener('gg:nativeContext',()=>{
@@ -3485,6 +3547,7 @@
     setBusy(true, 'Loading', 'Preparing your context...');
     try {
       await loadContext();
+      if(savedScreen)return;
       showBotAttentionNudge();
       initResponsiveWizardTabs();
     } finally {
@@ -3493,6 +3556,7 @@
   }
 
   window.GGShell = {
+    savedScreen:()=>savedScreen,
     mobileActions,
     dashboardLinks:()=>navigationFor(currentRoleCode()).destinations.map(item=>({
       key:item.key,label:item.label,href:roleAwareNavHref(item,item.href,currentRoleCode()),icon:item.icon
