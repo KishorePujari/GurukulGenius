@@ -94,10 +94,17 @@
       JSON.parse(localStorage.getItem('gg_auth')||'null')?.draftSession);
     const scope=identity(draft);
     if (!scope) return null;
-    const {key,tag,current}=await (mobile?mobileKey(scope,draft):tabKey(scope));
-    const id=await digest(scope+'|'+tag+'|'+resource);
+    const {key,tag,current:active}=await (mobile?mobileKey(scope,draft):tabKey(scope));
+    const disposable=mobile && (resource.startsWith('feed:') || resource==='teacher-roster');
+    const generation=()=>disposable?localStorage.getItem('gg_read_epoch')||'':'';
+    const epoch=generation();
+    const current=()=>active() && generation()===epoch;
+    const id=await digest(scope+'|'+tag+'|'+resource+(epoch?'|'+epoch:''));
     const params=(iv,expires)=>({name:'AES-GCM',iv,additionalData:encoder.encode(id+'|'+expires)});
     const store={
+      async remove(){
+        await transaction('readwrite',db=>{if(current())db.delete(id);});
+      },
       async read(previous){
         let entry=await transaction('readonly',db=>db.get(id));
         // Migrate only an unexpired record in the original signed-in session.
@@ -137,7 +144,7 @@
               }
               store.put({expires,iv,data},id);
             };
-          } else store.put({expires,iv,data},id);
+          } else store.put({expires,iv,data,...(resource.startsWith('feed:')?{feed:true}:{})},id);
           const req=store.index('expires').openCursor(IDBKeyRange.upperBound(Date.now()));
           req.onsuccess=()=>{const cursor=req.result;if(cursor){cursor.delete();cursor.continue();}};
         });
@@ -217,5 +224,21 @@
     if (!store) throw new Error('Local storage unavailable');
     await store.save({...value,syncedAt:Date.now()},lifetime);
   }
-  window.GGSync={calendar,lastCalendar,clear,merge,ttl,read,write,identity,mobile,vault};
+  // Only disposable feeds participate in the space budget. Never evict queued work.
+  async function prune(){
+    await transaction('readwrite',store=>{
+      let bytes=0;
+      const req=store.index('expires').openCursor(null,'prev');
+      req.onsuccess=()=>{
+        const row=req.result;
+        if(!row)return;
+        if(row.value.feed){
+          if(row.key<=Date.now() || bytes+row.value.data.byteLength>2*1024*1024)row.delete();
+          else bytes+=row.value.data.byteLength;
+        }
+        row.continue();
+      };
+    });
+  }
+  window.GGSync={calendar,lastCalendar,clear,merge,ttl,read,write,identity,mobile,vault,prune};
 })();

@@ -395,16 +395,23 @@ if (resumeSession && window.GGSync?.mobile) {
     resumeSession.hidden=!window.GGSync.identity();
     document.getElementById('resumeHint').hidden=resumeSession.hidden;
     resumeSession.addEventListener('click',async()=>{
-      if (window.GGSession && !navigator.onLine) return window.GGSession.offline();
+      if (window.GGSession && !navigator.onLine) return offlineStart();
       if (!navigator.onLine) return setMessage('Reconnect to verify your session. Saved work stays on this device.',true);
       if (window.GGSync.identity()) goToDashboard();
     });
   } catch (_) { resumeSession.hidden=true; }
   if (window.GGSession && !resumeSession.hidden && !location.search) {
     window.GGSession.read().then(auth=>{
-      if (auth && !navigator.onLine) return window.GGSession.offline();
+      if (auth && !navigator.onLine) return offlineStart();
       if (auth) location.replace('./dashboard.html');
       else resumeSession.hidden=true;
     }).catch(()=>setMessage('Unlock the device or sign in again.',true));
   }
+}
+
+async function offlineStart(){
+  const pack=await window.GGSync.read('teacher-roster').catch(()=>null);
+  if(pack?.classes?.length || (await window.GGSync.read('feed:homework'))?.rows?.length ||
+      (await window.GGSync.read('feed:notices'))?.rows?.length)return location.replace('./dashboard.html');
+  return window.GGSession.offline();
 }

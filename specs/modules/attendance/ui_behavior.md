@@ -1,5 +1,12 @@
 # Attendance UI Behavior
 
+Installed teachers: open Dashboard or Take Attendance online to prepare assigned
+classes. Expand Offline classes on Take Attendance to refresh manually. Offline,
+open Dashboard or Take Attendance, choose a class and period, search by roll/name,
+mark unmarked students present, correct exceptions and save. Approved leave is
+locked. Review conflicts online in Take Attendance. Sync Center distinguishes
+cached lists from pending uploads. A local save is not a school confirmation.
+
 ## Compact register (up to 760 CSS pixels)
 - Default to a unique current teacher lesson when available; otherwise allow manual selection.
 - After loading, show an editable class summary, History when available, a view picker,

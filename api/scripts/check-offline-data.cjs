@@ -1,0 +1,92 @@
+const {chromium}=require('playwright-core');
+const assert=require('node:assert/strict');
+const path=require('node:path');
+(async()=>{
+  const browser=await chromium.launch({channel:'chrome'});
+  try{
+    for(const platform of ['android','ios']){
+      const page=await browser.newPage({viewport:{width:360,height:750}});
+      await page.route('https://school.test/**',r=>r.fulfill({contentType:'text/html',body:'<body></body>'}));
+      await page.goto('https://school.test/');
+      await page.evaluate(platform=>{
+        const p={tenantId:'school',profileId:'profile',roleCode:'PARENT'};
+        window.auth={session:'private-session',activeProfile:p};
+        localStorage.gg_auth=JSON.stringify(auth);
+        localStorage.gg_active_ward_school_profile='child';
+        window.GG_CONFIG={nativeApp:true,API_ROOT:location.origin,API_V1_ROOT:location.origin+'/v1'};
+        window.GGSession={read:async()=>({...auth,token:'secret'})};
+        if(platform==='android')window.GGNative={};
+        else window.webkit={messageHandlers:{ggSession:{}}};
+        window.allowed=true;
+        window.GGShell={getActiveProfile:()=>p,getActiveWard:()=>({studentId:'child'}),
+          canSync:()=>allowed,getSessionToken:()=>'secret',api:x=>x};
+        window.requests=[];
+        window.row={id:'one',date:new Date().toISOString(),title:'Math <img src=x>',body:'private worksheet',revision:'a'.repeat(64)};
+        window.fetch=async(url,options)=>{
+          requests.push(JSON.parse(options.body));
+          return Response.json({ok:true,feeds:{homework:{order:['one'],changed:requests.length===1?[row]:[]},
+            notices:{order:requests.length===1?['one']:[],changed:requests.length===1?[row]:[]}}});
+        };
+      },platform);
+      for(const name of ['session-sync','offline-work','offline-register','offline-data'])
+        await page.addScriptTag({path:path.resolve(__dirname,'../../web/'+name+'.js')});
+      const result=await page.evaluate(async()=>{
+        await GGData.refresh();
+        await GGData.refresh();
+        await GGData.refresh(true);
+        const notices=await GGSync.read('feed:notices');
+        const copy=await GGSync.read('feed:homework');
+        const encrypted=await new Promise(resolve=>{
+          const req=indexedDB.open('gg-session-sync');
+          req.onsuccess=()=>{
+            const all=req.result.transaction('snapshots').objectStore('snapshots').getAll();
+            all.onsuccess=()=>resolve(all.result.filter(v=>v.feed).every(v=>v.data instanceof ArrayBuffer && !new TextDecoder().decode(v.data).includes(row.body)));
+          };
+        });
+        localStorage.gg_active_ward_school_profile='other';
+        const other=await GGSync.read('feed:homework');
+        localStorage.gg_active_ward_school_profile='child';
+        await GGSync.write('attendance-pending',{id:'pending'});
+        await GGSync.write('feed:test',{value:'x'.repeat(2200000)});
+        await GGSync.prune();
+        return {encrypted,other,requests,body:copy.rows[0].body,removed:notices.rows.length,
+          pending:(await GGSync.read('attendance-pending')).id,evicted:await GGSync.read('feed:test')};
+      });
+      assert.equal(result.requests.length,2);
+      assert.equal(result.requests[1].ward,'child');
+      assert.deepEqual(result.requests[1].homework,[{id:'one',revision:'a'.repeat(64)}]);
+      assert.equal(result.body,'private worksheet');
+      assert(result.encrypted && !result.other && !result.evicted && !result.removed && result.pending==='pending');
+      await page.evaluate(async()=>{
+        window.allowed=false;
+        await GGData.refresh();
+      });
+      assert.equal(await page.evaluate(()=>GGSync.read('feed:homework')),null);
+      await page.evaluate(async()=>{
+        window.allowed=true;
+        window.fetch=async()=>{
+          localStorage.gg_auth=JSON.stringify({...auth,activeProfile:{...auth.activeProfile,tenantId:'another'}});
+          return Response.json({ok:true,feeds:{homework:{order:['one'],changed:[row]}}});
+        };
+        await GGData.refresh();
+      });
+      assert.equal(await page.evaluate(()=>GGSync.read('feed:homework')),null);
+      await page.evaluate(async()=>{
+        localStorage.gg_auth=JSON.stringify(auth);
+        await GGSync.write('feed:homework',{rows:[row],expires:Date.now()+60000});
+      });
+      await page.addScriptTag({path:path.resolve(__dirname,'../../web/offline-reader.js')});
+      await page.getByText('Math <img src=x>').waitFor({timeout:3000});
+      assert.equal(await page.locator('img').count(),0);
+      await page.evaluate(()=>{
+        localStorage.gg_read_epoch=crypto.randomUUID();
+        window.dispatchEvent(new Event('gg:reads-revoked'));
+      });
+      assert.equal(await page.locator('details').count(),0);
+      assert.equal(await page.evaluate(()=>GGSync.read('feed:homework')),null);
+      assert.equal(await page.evaluate(async()=>(await GGSync.read('attendance-pending')).id),'pending');
+      console.log(platform,'feed delta, expiry budget, isolation, revocation and text-only reader passed');
+      await page.close();
+    }
+  }finally{await browser.close();}
+})().catch(e=>{console.error(e);process.exitCode=1;});

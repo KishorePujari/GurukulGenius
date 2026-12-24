@@ -1,5 +1,17 @@
 # Attendance API Contracts
 
+GET /v1/attendance/offline-roster (Bearer, no-store) returns the current teacher's
+profileId, institutionId, day (Asia/Kolkata) and assigned classes with campus,
+periods, taken period numbers and student id/name/roll/approved leave flag.
+Requires attendance.manage, active account, matching staff, campus and section scope.
+
+POST /v1/attendance/sessions/upsert also accepts token, institutionId, profileId,
+requestId, expectedVersion "0", and 1-20 registers with independent UUID requestIds,
+expectedVersion "0", campusId, campusCourseSectionId, attendanceDate, periodNo
+and complete studentId/status entries. Each register commits independently.
+409 requires review; other registers may already have committed. Retry with
+unchanged register IDs. No automatic overwrite of an existing register.
+
 Base:
 `/v1/attendance`
 

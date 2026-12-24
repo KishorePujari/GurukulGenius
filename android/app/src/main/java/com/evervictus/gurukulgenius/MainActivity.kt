@@ -163,7 +163,24 @@ class MainActivity : AppCompatActivity() {
       }
 
       override fun onReceivedError(view: WebView, request: WebResourceRequest, error: android.webkit.WebResourceError) {
-        if (request.isForMainFrame && biometricUnlocked) showOffline()
+        if (!request.isForMainFrame || !biometricUnlocked) return
+        if (!BuildConfig.WEB_BASE_URL.startsWith("https://") || !trusted(request.url.toString()) ||
+            error.errorCode !in setOf(ERROR_CONNECT, ERROR_HOST_LOOKUP, ERROR_TIMEOUT, ERROR_IO)) {
+          showOffline()
+          return
+        }
+        runCatching {
+          val scripts = listOf("config","session-sync","offline-work","offline-register","offline-data","offline-reader")
+            .joinToString("") { name ->
+              val text = assets.open("web/$name.js").bufferedReader().use { it.readText() }
+              "<script>$text</script>"
+            }
+          val html = """<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+            <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'">
+            <style>:root{color-scheme:light dark}body{font:17px sans-serif;overflow-wrap:anywhere;padding:12px}button,select,input,summary{font:inherit;min-height:44px;margin:6px}label:not([hidden]){display:flex;align-items:center;justify-content:space-between}details{padding:12px;border-bottom:1px solid GrayText}</style>
+            <body><script>window.GGShell={};</script>"""
+          webView.loadDataWithBaseURL(BuildConfig.WEB_BASE_URL,html+scripts,"text/html","UTF-8",null)
+        }.onFailure { showOffline() }
       }
 
       override fun onPageFinished(view: WebView?, url: String?) {

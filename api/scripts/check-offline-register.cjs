@@ -1,0 +1,59 @@
+const {chromium}=require('playwright-core');
+const assert=require('node:assert/strict');
+const path=require('node:path');
+(async()=>{
+  const browser=await chromium.launch({channel:'chrome'});
+  try {
+    const page=await browser.newPage({viewport:{width:360,height:740}});
+    page.setDefaultTimeout(4000);
+    await page.route('https://localhost/**',route=>route.fulfill({contentType:'text/html',body:'<body></body>'}));
+    await page.goto('https://localhost/');
+    await page.evaluate(()=>{
+      const p={tenantId:'school',profileId:'teacher',roleCode:'TEACHER'};
+      window.auth={session:'session',activeProfile:p};
+      localStorage.gg_auth=JSON.stringify(auth);
+      window.GG_CONFIG={nativeApp:true,API_ROOT:location.origin,API_V1_ROOT:location.origin+'/v1'};
+      window.GGSession={};
+      window.GGShell={getActiveProfile:()=>p,canSync:()=>true,api:x=>x,getSessionToken:()=>'token',
+        postJson:async()=>({ok:true})};
+      window.jobs=[];
+      window.GGBackground=async job=>{if(job.op==='queue')jobs.push(job);return 'pending';};
+      window.downloads=0;
+      window.fetch=async()=>{
+        downloads++;
+        return Response.json({ok:true,profileId:'teacher',institutionId:'school',
+          day:new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Kolkata'}).format(new Date()),
+          classes:['A','B'].map(id=>({id,campusId:'campus',label:id,periods:[],daily:true,taken:[],
+            students:[{id:id+'1',name:'Student One',roll:'1'},{id:id+'2',name:'Student Two',roll:'2',leave:true}]}))});
+      };
+    });
+    for(const name of ['session-sync','offline-work','offline-register'])
+      await page.addScriptTag({path:path.resolve(__dirname,'../../web/'+name+'.js')});
+    assert.equal(await page.evaluate(async()=>{
+      await GGRegister.refresh();
+      await GGRegister.refresh();
+      return downloads;
+    }),1);
+    await page.context().setOffline(true);
+    assert(await page.evaluate(()=>GGRegister.openOffline(auth,()=>{})));
+    for(const i of [0,1]){
+      await page.getByLabel('Class and section').selectOption(String(i));
+      await page.getByText('Mark unmarked present').click();
+      await page.getByText('Save attendance').click();
+      await page.waitForFunction(n=>jobs.length===n,i+1);
+    }
+    const jobs=await page.evaluate(()=>window.jobs);
+    assert.equal(jobs[0].expires,jobs[1].expires);
+    assert.deepEqual(jobs[1].body.registers[0],jobs[0].body.registers[0]);
+    assert.deepEqual(jobs[1].body.registers[1].entries,[{studentId:'B1',status:'PRESENT'},{studentId:'B2',status:'LEAVE'}]);
+    assert(!JSON.stringify(jobs).includes('Student One'));
+    assert.equal(await page.evaluate(async()=>{
+      localStorage.gg_auth=JSON.stringify({...auth,activeProfile:{...auth.activeProfile,tenantId:'other'}});
+      return await GGSync.read('teacher-roster') || await GGSync.read(GGWork.attendance);
+    }),null);
+    await page.evaluate(()=>{localStorage.gg_auth=JSON.stringify(auth);});
+    await page.context().setOffline(false);
+    await page.waitForFunction(async()=>!!(await GGSync.read(GGWork.attendance))?.lastSync);
+    console.log('Offline register checks passed');
+  }finally{await browser.close();}
+})().catch(e=>{console.error(e);process.exitCode=1;});

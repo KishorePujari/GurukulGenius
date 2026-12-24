@@ -748,9 +748,11 @@
   }
 
   function showPending(item,error){
-    const {attendanceDate,periodNo,entries}=item.payload;
-    notice.replaceChildren((error||'Waiting for confirmation.')+' '+attendanceDate+' P'+periodNo+
-      ': '+entries.length+' marks pending. '+(sync.mobile?
+    const {attendanceDate,periodNo,registers}=item.payload;
+    const entries=registers?registers.flatMap(r=>r.entries):item.payload.entries;
+    const heading=registers?registers.length+' offline registers to verify':attendanceDate+' P'+periodNo;
+    notice.replaceChildren((error||'Waiting for confirmation.')+' '+heading+
+      ': '+entries.length+' marks. '+(sync.mobile?
         'Saved on this device for up to 8 hours. Check Sync Center for confirmation. ':
         'Keep this tab open (up to 8 hours). '));
     if (!error) notice.append(window.GGWork.button('Retry',retry));
@@ -1525,6 +1527,7 @@
     const capabilityOk = await ensureCapabilityEnabled(activeInstitutionId);
     if (!capabilityOk) return;
     owner=sync.identity();
+    window.GGRegister?.controls(el.status);
     await loadContext();
     if (sync.mobile) window.addEventListener('online',retry);
     else window.addEventListener('gg:web-retry',event=>{

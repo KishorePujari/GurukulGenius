@@ -1,5 +1,9 @@
 # Digital Notice Board API Contracts
 
+Mobile saved previews use POST /v1/sync-telemetry/download with notices
+revisions. Only active, unexpired publications addressed to the profile,
+active role or all recipients within campus scope qualify. No management drafts.
+
 Base:
 `/v1/notice-board`
 

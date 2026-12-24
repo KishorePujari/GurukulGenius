@@ -5,6 +5,7 @@ import {SummaryCache} from './summary-cache.js';
 import { linkedStudentIdsForProfile } from '../repositories/timetable.js';
 import { load as loadSchedule } from '../repositories/timetable.js';
 import { dailyWork } from './daily-work.js';
+import { assignedSections, rosterRows } from '../repositories/offline-rosters.js';
 import { effective, working, patternDay, type Schedule } from './schedule-rules.js';
 import { resolveFeatureFlag } from './tenant-access-service.js';
 import { featureEnabled } from './feature-policy.js';
@@ -1094,7 +1095,35 @@ async function resolveApprovedLeaveDaysByStudent(input: {
   return new Set((out.rows as Array<{ student_id?: string }>).map((x) => cleanText(x.student_id)).filter(Boolean));
 }
 
+export async function offlineRoster(token:string) {
+  const resolved=await resolveTenantAccessFromToken({token,attendanceScope:['ATTENDANCE_TAKE']});
+  if(!resolved.ok)return resolved;
+  const a=resolved.access;
+  if(a.roleCode!=='TEACHER'||!canManage(a))return {ok:false,error:'Not allowed to download class lists.'};
+  const day=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Kolkata'}).format(new Date());
+  const sections=await assignedSections(db,a,day);
+  const {students,taken}=await rosterRows(db,a,sections.map(s=>s.id),day);
+  const lessons=await dailyWork(db,a,a.tenantId);
+  const classes=[];
+  for(const section of sections){
+    const members=students.filter(x=>x.section===section.id);
+    if(!members.length)continue;
+    const policy=await resolveEffectiveAttendancePolicyCore({institutionId:a.tenantId,campusId:section.campusId,
+      courseId:section.courseId,sectionId:section.id,attendanceDate:day});
+    const periods=lessons.filter(l=>l.sectionId===section.id&&l.day===day)
+      .map(({period,start,end})=>({period,start,end}));
+    classes.push({id:section.id,campusId:section.campusId,label:section.label,periods,
+      daily:policy.attendanceMode==='ONCE_DAILY',taken:taken.filter(x=>x.section===section.id).map(x=>x.period),
+      students:members.map(({id,name,roll,leave})=>({id,name,roll,leave}))});
+  }
+  await writeAudit({institutionId:a.tenantId,actorAccountId:a.accountId,actorProfileId:a.profileId,
+    actionCode:'ATTENDANCE_OFFLINE_DOWNLOAD',entityType:'AUTH_PROFILE',entityId:a.profileId,
+    payload:{classes:classes.length,students:students.length}});
+  return {ok:true,profileId:a.profileId,institutionId:a.tenantId,day,classes};
+}
+
 export async function upsertAttendanceSession(input: {
+  offlineClass?:boolean;
   token: string;
   expectedVersion?:string;
   requestId?:string;
@@ -1150,6 +1179,16 @@ export async function upsertAttendanceSession(input: {
     return {ok:false,error:'Not authorized for this profile or campus.'};
   const date = normalizeDate(input.attendanceDate);
   if (!date) return { ok: false, error: 'Valid attendanceDate is required' };
+  if(input.offlineClass){
+    const a=resolved.access;
+    const midnight=Date.parse(date+'T00:00:00+05:30');
+    if(!Number.isFinite(midnight)||midnight>Date.now()||Date.now()>=midnight+32*3600000)
+      return {ok:false,error:'Conflict: offline attendance window closed. Review the register.'};
+    if(!canManage(a)||a.roleCode!=='TEACHER'||!input.profileId||!input.campusId||input.expectedVersion!=='0'||
+       !input.requestId||input.institutionId!==a.tenantId ||
+       !(await assignedSections(db,a,date,sectionScope.row.sectionId)).length)
+      return {ok:false,error:'Not authorized for this offline class.'};
+  }
   let periodNo = normalizePeriodNo(input.periodNo);
 
   const effectivePolicy = await resolveEffectiveAttendancePolicyCore({

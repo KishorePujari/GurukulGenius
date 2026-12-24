@@ -1,5 +1,52 @@
 # Offline Sync Strategy
 
+## Phase 88: mobile data engine
+
+Installed, non-demo sessions only. Dashboard and Sync Center prefetch when
+visible on entry, reconnect, resume and ward selection. Skip fresh data and
+honor reported Save-Data/2G hints. Manual refresh bypasses freshness. There is
+no polling or new always-running worker. Other roles and modules require
+explicit adapters; arbitrary requests, payments and private files are not cached.
+
+POST /v1/sync-telemetry/download with Bearer session, institutionId, profileId,
+role, nullable campusId, optional ward and requested notices/homework arrays
+of {id,revision}. API resolves fresh access and current membership; no company
+scope or cross-school overrides. Each authorized feed returns {order,changed}.
+Replace membership using order; retain unchanged cached rows by ID. Missing
+requested feeds are removed. This reduces response bytes, not database reads
+per refresh. Server computes revisions from bounded projections, no change log.
+
+Homework: linked active ward, 20 published items due yesterday through the next
+7 days, 15 minute freshness. Notices: 15 active published audience matches,
+45 minute freshness, respect publication expiry. Text previews only (200 title,
+4000 body characters); no attachments, contacts, credentials or HTML rendering.
+Free text may itself contain private information. School changes, revocations
+and message edits cannot be learned without connectivity.
+
+Feed snapshots use the platform session vault (AES-GCM, non-exportable WebCrypto
+key, scope and expiration bound as associated data). Limit 8 hours; prune
+expired and oldest-expiring feed ciphertext above 2 MiB on refresh. Device
+clock and WebView origin integrity are assumed. Local key storage does not
+defend against a compromised OS or arbitrary code running on the trusted origin.
+Invalidate readable snapshots on observed relevant permission changes and
+mandatory update. Never evict pending writes to meet the feed budget.
+
+Hosted startup fallback loads only packaged reader scripts on connectivity
+errors, without remote scripts or API caching. Reconnect to refresh or review.
+From api run npm run test:ui and node --import tsx --test tests/offline-data.test.ts.
+Browser bridge simulations do not replace real device lock, airplane-mode
+restart, OS storage pressure, clock change and foreground recovery tests.
+
+Teacher class lists use the encrypted session vault, scoped by gateway, session,
+institution, profile, role and campus. Refresh on eligible mobile dashboard or
+attendance entry after one hour, or manually. Expire at 8 hours or midnight IST,
+whichever comes first. Only basic new attendance registers can be queued from
+these lists. The native attendance slot contains a batch with stable per-register
+IDs and expires eight hours from its first save, independent of list expiry.
+No student labels are sent in the batch. Recheck access, policy, roster, period
+and register version online. Revocations cannot be detected while disconnected.
+Browser regression: from api run node scripts/check-offline-register.cjs.
+
 ## Phase 68: mobile recovery
 Migration 174 adds an institution-scoped recovery outbox. The regional
 notifications worker checks recent resolved API heartbeat/database outages

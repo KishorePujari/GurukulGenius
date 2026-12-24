@@ -234,6 +234,20 @@ keyboard, screen reader, push and background behaviour separately on target devi
 
 ## Mobile
 
+### Offline data (Phase 88)
+
+Open Dashboard online after sign-in. Sync Center shows saved copies and offers
+**Refresh offline data**. Turn off connectivity and open Dashboard to read saved
+homework and notices or take attendance. Changes are not confirmed until synced.
+Android and iOS need updated native builds for hosted cold-start recovery.
+Deploy the API and production web assets together; no schema migration is needed.
+
+The [offline strategy](specs/architecture/offline_sync_strategy.md) describes
+scope, limits, expiration and verification. The offline reader is not a mirror
+of all pages. Test with a linked parent, a teacher and a second school account.
+Verify locked-device startup, offline restart, access revocation on reconnect,
+and pending upload retention on both devices before pilot release.
+
 **Android:** use Android Studio, JDK 17, SDK 34 and the checked-in Gradle wrapper.
 The app targets API 34, minimum API 24. The default emulator API root is
 `http://10.0.2.2:3000`. From the repository root:

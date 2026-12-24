@@ -1,5 +1,9 @@
 # Homework API Contracts
 
+Mobile saved previews use POST /v1/sync-telemetry/download with homework
+revisions and one verified linked ward. See the Phase 88 offline strategy.
+These read-only text previews never submit work or update read receipts.
+
 Base:
 `/v1/homework`
 

@@ -748,6 +748,8 @@
     }
     const validIds = state.wards.map((row) => String(row.studentId || '').trim()).filter(Boolean);
     state.activeWardId = validIds.includes(persistedWardId) ? persistedWardId : (validIds[0] || '');
+    if(window.GGSession && out?.ok!==false && Array.isArray(out?.wards))
+      localStorage.setItem(persistedKey,state.activeWardId);
     renderWardSelect();
     emitWardChanged();
     if (validIds.length > 1) {
@@ -926,7 +928,7 @@
     if (!item) return true;
     if (!state.permissionsLoaded) return false;
     if (item.key==='sync_center') return !!window.GG_CONFIG?.nativeApp && !state.isDemo &&
-      ['attendance_take','manage_homework','notifications_communication','students','academic_calendar'].some(canSync);
+      ['attendance_take','manage_homework','notifications_communication','students','academic_calendar','notice_board','homework_parent'].some(canSync);
     const key = item.key === 'readiness' ? 'onboarding' : String(item.key || '').trim();
     if (!key) return true;
     const role = currentRoleCode();
@@ -2237,6 +2239,12 @@
     }, 300);
   }
 
+  function revokeOfflineReads(){
+    if(!window.GGSession)return;
+    localStorage.setItem('gg_read_epoch',crypto.randomUUID());
+    window.dispatchEvent(new Event('gg:reads-revoked'));
+  }
+
   function clearLocalSnapshots() {
     invalidateReads();
     window.GGWork?.stopRecovery();
@@ -2389,6 +2397,7 @@
     if (version !== contextVersion) return;
     networkUnavailable=out.offline===true;
     if(out.update?.required){
+      revokeOfflineReads();
       closeInbox();
       state.permissionsLoaded=false;
       setBusy(false);
@@ -2401,6 +2410,12 @@
       return;
     }
     if (!out.ok) {
+      if (networkUnavailable && out.error!=='Unable to verify the update.' && window.GGData &&
+          await window.GGData.open(auth,()=>{state.activeProfile=auth.activeProfile;setBusy(false);}))return new Promise(()=>{});
+      if (networkUnavailable && out.error!=='Unable to verify the update.' && window.GGSession && ['dashboard','attendance_take'].includes(state.activeNavKey)
+          && await window.GGRegister?.openOffline(auth,()=>{state.activeProfile=auth.activeProfile;setBusy(false);})) {
+        return new Promise(()=>{});
+      }
       if (networkUnavailable && window.GGSession && state.activeNavKey==='dashboard') {
         await window.GGSession.offline();
       }
@@ -2413,7 +2428,10 @@
         return;
       }
       state.permissionsLoaded = false;
-      if (!networkUnavailable) clearLocalSnapshots();
+      if (!networkUnavailable) {
+        if(window.GGSession)revokeOfflineReads();
+        else clearLocalSnapshots();
+      }
       renderContext(null, []);
       const status = document.getElementById('pageAccessStatus');
       if (status) {
@@ -2472,6 +2490,17 @@
 
     state.pins=Array.isArray(out.navigation?.pins)?out.navigation.pins:null;
     renderContext(out.activeProfile, out.profiles || []);
+    if(window.GGSession){
+      const rules=JSON.stringify(['attendance_take','homework_parent','notice_board'].map(canSync));
+      if(!state.permissionsLoaded || rules!==localStorage.getItem('gg_read_rules'))revokeOfflineReads();
+      localStorage.setItem('gg_read_rules',rules);
+    }
+    if (window.GGRegister && state.permissionsLoaded && !canSync('attendance_take')) {
+      await window.GGSync.write('teacher-roster',{},0).catch(()=>{});
+    }
+    if (window.GGRegister && state.activeNavKey==='attendance_take' && state.permissionsLoaded &&
+        canSync('attendance_take') && new URLSearchParams(location.search).get('offline')==='1' &&
+        await window.GGRegister.openOffline(out,()=>setBusy(false))) return new Promise(()=>{});
     const status = document.getElementById('pageAccessStatus');
     if (status) {
       const pageKey = currentPage.replace(/\.html$/, '');
@@ -2483,7 +2512,10 @@
       };
       const key = aliases[pageKey] || (NAV_PERMISSION_RULES[pageKey] ? pageKey : state.activeNavKey);
       const allowed = state.permissionsLoaded && isItemAllowedByPermission({ key });
-      if (!allowed && ['academic_calendar','students','attendance_take','manage_homework','notifications_communication'].includes(key)) clearLocalSnapshots();
+      if (!allowed && ['academic_calendar','students','attendance_take','manage_homework','notifications_communication'].includes(key)) {
+        if(window.GGSession && key==='attendance_take')revokeOfflineReads();
+        else clearLocalSnapshots();
+      }
       status.hidden = allowed;
       status.textContent = allowed ? '' : state.permissionsLoaded
         ? 'You do not have access to this page.' : 'Unable to verify access. Please refresh.';
@@ -2491,9 +2523,11 @@
       if (allowed) refreshTopTabs(state.activeNavKey);
     }
     await hydrateWards(out.activeProfile || null);
+    if(state.permissionsLoaded && !state.isDemo)window.GGData?.start();
     if (!state.isDemo && state.permissionsLoaded && window.GG_CONFIG?.nativeApp &&
         location.pathname.endsWith('/dashboard.html')) {
       void resumeWebWork(true).catch(()=>setMessage('Check pending drafts in Sync Center.',true));
+      void window.GGRegister?.refresh().catch(()=>{});
     } else if (!state.isDemo && !window.GG_CONFIG?.nativeApp && state.permissionsLoaded) {
       void resumeWebWork().catch(()=>setMessage('Unable to check pending work. Keep this tab open and retry.',true));
     }

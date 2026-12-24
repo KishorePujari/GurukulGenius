@@ -431,9 +431,31 @@ final class PushDelegate: NSObject, UIApplicationDelegate, ObservableObject,
         decisionHandler(sameOrigin || url.absoluteString == "about:blank" ? .allow : .cancel)
     }
 
+    private func showSavedData(_ error: Error) {
+        let e = error as NSError
+        guard !locked, e.domain == NSURLErrorDomain,
+              [NSURLErrorNotConnectedToInternet, NSURLErrorNetworkConnectionLost, NSURLErrorTimedOut,
+               NSURLErrorCannotFindHost, NSURLErrorCannotConnectToHost].contains(e.code),
+              (try? store.read("session")) != nil else { offline(); return }
+        do {
+            let names = ["config","session-sync","offline-work","offline-register","offline-data","offline-reader"]
+            let scripts = try names.map { name -> String in
+                guard let path = Bundle.main.url(forResource: name, withExtension: "js") else { throw error }
+                return try String(contentsOf: path, encoding: .utf8)
+            }
+            let html = """
+            <!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+            <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'">
+            <style>:root{color-scheme:light dark}body{font:17px -apple-system;overflow-wrap:anywhere;padding:12px}button,select,input,summary{font:inherit;min-height:44px;margin:6px}label:not([hidden]){display:flex;align-items:center;justify-content:space-between}details{padding:12px;border-bottom:1px solid GrayText}</style>
+            <body><script>window.GGShell={};</script>
+            """
+            browser?.loadHTMLString(html + scripts.map { "<script>" + $0 + "</script>" }.joined(), baseURL: Self.webRoot)
+        } catch { offline() }
+    }
+
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!,
                  withError error: Error) {
-        if (error as NSError).code != NSURLErrorCancelled { offline() }
+        if (error as NSError).code != NSURLErrorCancelled { showSavedData(error) }
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {

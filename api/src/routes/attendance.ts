@@ -4,6 +4,7 @@ import { sendBadRequest, sendZodValidationError } from '../utils/http-errors.js'
 import { requireModuleAccess } from './_authz.js';
 import {
   attendanceServiceHealth,
+  offlineRoster,
   getEffectiveAttendancePolicy,
   getAttendanceCapabilityStatus,
   getAttendanceCompliance,
@@ -192,6 +193,18 @@ attendanceRouter.post('/policies/upsert', async (req, res) => {
   return res.json(out);
 });
 
+attendanceRouter.get('/offline-roster',async(req,res)=>{
+  res.set('Cache-Control','private, no-store');
+  const token=resolveToken(req);
+  if(!token)return res.status(401).json({ok:false,error:'Token required'});
+  try{
+    const result=await offlineRoster(token);
+    return res.status(result.ok?200:403).json(result);
+  }catch{
+    return res.status(503).json({ok:false,error:'Class lists are temporarily unavailable.'});
+  }
+});
+
 const sessionUpsertSchema = z.object({
   expectedVersion:z.string().regex(/^[0-9]{1,20}$/).optional(),
   requestId:z.string().uuid().optional(),
@@ -216,7 +229,35 @@ const sessionUpsertSchema = z.object({
     .default([])
 });
 
+const offlineBatch=z.object({
+  token:z.string().min(10),profileId:z.string().uuid(),institutionId:z.string().uuid(),
+  requestId:z.string().uuid(),expectedVersion:z.literal('0'),
+  registers:z.array(sessionUpsertSchema.omit({token:true,profileId:true,institutionId:true,notes:true})
+    .extend({campusId:z.string().uuid(),requestId:z.string().uuid(),expectedVersion:z.literal('0'),
+      periodNo:z.number().int().min(1).max(20)})).min(1).max(20)
+});
+
 attendanceRouter.post('/sessions/upsert', async (req, res) => {
+  if(req.body?.registers!==undefined){
+    const batch=offlineBatch.safeParse(req.body);
+    if(!batch.success)return sendZodValidationError(res,batch.error,'body');
+    const {token,profileId,institutionId,registers}=batch.data;
+    try{
+      // Each register is independently idempotent. A retry never rewrites a confirmed register.
+      const conflicts:string[]=[];
+      for(const register of registers){
+        const result=await upsertAttendanceSession({...register,token,profileId,institutionId,offlineClass:true});
+        if(!result.ok){
+          if(!result.error.startsWith('Conflict:'))return res.status(statusFromError(result.error)).json(result);
+          conflicts.push(register.requestId);
+        }
+      }
+      if(conflicts.length)return res.status(409).json({ok:false,conflict:true,conflicts,error:'Conflict: review changed registers before resubmitting.'});
+      return res.json({ok:true});
+    }catch{
+      return res.status(503).json({ok:false,error:'Could not confirm the registers. Retry after reconnecting.'});
+    }
+  }
   const parsed = sessionUpsertSchema.safeParse(req.body);
   if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
 

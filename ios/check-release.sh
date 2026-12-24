@@ -13,12 +13,16 @@ printf '%s\n' "$origin" | grep -Eq '^https://([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[
   fail "Set GG_WEB_ORIGIN to the public HTTPS gateway origin, without path or port."
 
 [ -d "$app" ] && [ ! -L "$app" ] || fail "Missing iOS bundle."
+source_dir=$(cd "$(dirname "$0")/../web" && pwd)
 cd "$app"
-# No local website is needed. Only native runtime resources belong in this hosted shell.
+for script in config session-sync offline-work offline-register offline-data offline-reader; do
+  cmp -s "$script.js" "$source_dir/$script.js" || fail "Missing or unexpected offline code: $script"
+done
 find . ! -type d -exec /bin/sh -ec '
   for file do
     [ -f "$file" ] && [ ! -L "$file" ] || exit 1
     case "$file" in
+      ./config.js|./session-sync.js|./offline-work.js|./offline-register.js|./offline-data.js|./offline-reader.js) ;;
       ./GurukulGenius|./Info.plist|./PkgInfo|./GoogleService-Info.plist|./Assets.car|./AppIcon*.png|\
       ./embedded.mobileprovision|./_CodeSignature/CodeResources|./Frameworks/libswift*.dylib|\
       ./*.bundle/Info.plist|./*.bundle/PrivacyInfo.xcprivacy|./PrivacyInfo.xcprivacy) ;;

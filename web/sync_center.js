@@ -116,13 +116,29 @@
   byId('scopeNote').textContent='Current school and profile on '+(sync.mobile?'this device.':'this tab.')+
     ' Retrying a private draft never sends or publishes it.';
   const modules=[
+    ...Object.entries(window.GGData?.feeds||{}).filter(([name])=>window.GGData.eligible(shell.getActiveProfile(),name))
+      .map(([name,feed])=>({key:feed.page,label:feed.name,snapshot:'feed:'+name})),
     {key:'attendance_take',label:'Attendance'},
+    ...(sync.mobile && window.GGSession && shell.getActiveProfile()?.roleCode==='TEACHER'
+      ?[{key:'attendance_take',label:'My class lists',snapshot:'teacher-roster'}]:[]),
     {key:'manage_homework',label:'Homework',kind:'homework'},
     {key:'notifications_communication',label:'Communication',kind:'message'},
     {key:'students',label:'Student directory',snapshot:'recent-students'},
     {key:'academic_calendar',label:'Academic calendar',snapshot:'last-calendar'}
   ];
   const valid=()=>owner===sync.identity() && shell.canSync('sync_center');
+  if(window.GGData){
+    const update=work.button('Refresh offline data',async()=>{
+      update.disabled=true;
+      try{
+        await window.GGData.refresh(true);
+        await window.GGRegister?.refresh(true);
+        if(valid())await refresh();
+      }catch{summary.textContent='Could not update saved copies. Reconnect and retry.';}
+      finally{update.disabled=false;}
+    });
+    byId('scopeNote').after(update);
+  }
   const stamp=time=>new Date(time).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'});
   function node(tag,text,style){
     const el=document.createElement(tag);
@@ -141,7 +157,8 @@
     const pending=!!(data?.item || data?.value?.action);
     const review=!!(data?.error || data?.conflict || other);
     // Older builds stamped empty draft reads as successful syncs.
-    const last=module.snapshot?data?.syncedAt:module.kind && !data?.value?null:data?.lastSync;
+    const last=module.snapshot==='teacher-roster'&&!data?.classes?.length?null:
+      module.snapshot?data?.syncedAt:module.kind && !data?.value?null:data?.lastSync;
     const expires=data?.expires??data?.syncedAt+(module.snapshot?sync.ttl:work.lifetime);
     const status=other?'Switch school':data?.conflict?'Conflict':review?'Review needed':
       data?.failed?'Failed':pending?'Pending':module.snapshot?(last?'Available offline':'No recent copy'):
@@ -166,7 +183,7 @@
     if (item.pending || (item.snapshot && item.last)) {
       const details=node('details');
       details.append(node('summary','Local copy expires '+stamp(item.expires)));
-      details.append(node('p',item.snapshot?'Open this screen online to refresh the copy.':
+      details.append(node('p',item.snapshot?.startsWith('feed:')?'Use Refresh offline data to update the saved text.':item.snapshot?'Open this screen online to refresh the copy.':
         item.review?'Open the original screen to compare and resolve changes. Automatic retry is paused.':
         item.kind?'Only draft fields are backed up. Attachments are excluded.':'Retries use the original register version.'));
       copy.append(details);
