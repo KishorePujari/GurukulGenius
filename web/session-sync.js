@@ -10,7 +10,7 @@
   const tasks=new Map();
   let connection;
 
-  if ('serviceWorker' in navigator && window.isSecureContext && location.protocol!=='file:' && location.pathname?.endsWith('/academic_calendar.html')) {
+  if (!mobile && 'serviceWorker' in navigator && window.isSecureContext && location.protocol!=='file:' && location.pathname?.endsWith('/academic_calendar.html')) {
     navigator.serviceWorker.register('./calendar-worker.js',{scope:'./academic_calendar.html'})
       .catch(()=>{ /* Embedded browsers may not support service workers. */ });
   }
@@ -128,7 +128,7 @@
       return out;
     };
     // Never return legacy data unless native ownership checks and import succeeded.
-    const prior=async()=>window.indexedDB && localStorage.getItem(generationName) && current()
+    const prior=async()=>resource!=='feed:navigation-v1' && window.indexedDB && localStorage.getItem(generationName) && current()
       ? vault(resource,false,true):null;
     return {
       async remove(){

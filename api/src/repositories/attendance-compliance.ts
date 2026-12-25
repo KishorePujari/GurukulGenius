@@ -31,6 +31,7 @@ export async function compliance(institutionId:string,campusIds:string[],month:{
      ), assigned AS (
        SELECT DISTINCT a.staff_id::text AS staff_id,d.section_id,d.dt,
          CASE WHEN p.attendance_mode IN ('DAILY','ONCE_DAILY') THEN 1
+           WHEN p.attendance_mode='TWICE_DAILY' THEN 2
            WHEN p.attendance_mode IN ('PERIODIC','EVERY_PERIOD') AND scheduled.section IS NOT NULL THEN coalesce(l.periods,0)
            ELSE coalesce(p.required_periods_per_day,1) END AS periods
        FROM dates d JOIN class_section_staff_assignments a ON a.institution_id=$1 AND a.campus_course_section_id=d.section_id

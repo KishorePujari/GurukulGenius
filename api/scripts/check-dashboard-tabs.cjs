@@ -285,12 +285,24 @@ const path=require('node:path');
         assert.equal(await page.locator('.at-status-btn[aria-pressed=true][data-status=LATE]').count(),1);
       }
       await checkColors('attendance');
-      if(width===390){
-        await page.goto('https://localhost/attendance_take.html');
-        await page.locator('.at-student-card').first().waitFor();
-        assert.equal(await page.inputValue('#atPeriod'),'3');
-        assert.equal(await page.inputValue('#atSection'),'sec');
-      }
+      await page.goto('https://localhost/attendance_take.html');
+      await page.locator('[data-status-row]').first().waitFor({state:'attached'});
+      assert.equal(await page.inputValue('#atPeriod'),'3');
+      assert.equal(await page.inputValue('#atSection'),'sec');
+      assert.equal(await page.inputValue('#atCourse'),'c');
+      assert.equal(await page.inputValue('#atAcademicYear'),'year');
+      assert.ok(await page.isHidden('#atAcademicYear'));
+      await page.route('**/attendance/policies/effective?*',route=>route.fulfill({
+        json:{ok:true,attendanceMode:'TWICE_DAILY',afternoonStart:'00:00'}}));
+      await page.reload();
+      await page.locator('[data-status-row]').first().waitFor({state:'attached'});
+      assert.equal(await page.inputValue('#atPeriod'),'2');
+      assert.equal(await page.locator('#atPeriod option:checked').textContent(),'Afternoon');
+      if(width===390)await page.click('#atContext');
+      await page.selectOption('#atPeriod','1');
+      await page.locator('.at-shell:not([inert]).has-roster').waitFor();
+      assert.equal(await page.inputValue('#atPeriod'),'1');
+      await page.unroute('**/attendance/policies/effective?*');
       permissions=[];
       await page.goto('https://localhost/personal_settings.html');
       await page.locator('#personalPasswordForm').waitFor();

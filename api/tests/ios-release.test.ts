@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {copyFileSync, mkdtempSync, mkdirSync, writeFileSync, rmSync,symlinkSync} from 'node:fs';
-import {productionAsset,iosAssets} from '../../shared/release-web.mjs';
+import {packageWeb} from '../../shared/release-web.mjs';
 import {tmpdir} from 'node:os';
 import {fileURLToPath} from 'node:url';
 import {join} from 'node:path';
@@ -10,7 +10,7 @@ import {spawnSync} from 'node:child_process';
 const ios = fileURLToPath(new URL('../../ios/', import.meta.url));
 const gateway = 'https://gateway.example.org';
 function scripts(dir:string){
-  for(const name of iosAssets)writeFileSync(join(dir,name),productionAsset(name));
+  packageWeb(join(dir,'web'),true);
 }
 
 test('iOS rejects development resources, credentials and non-production origins', t => {
@@ -23,8 +23,9 @@ test('iOS rejects development resources, credentials and non-production origins'
   writeFileSync(join(app, 'GurukulGenius'), 'native executable');
   assert.notEqual(check().status,0);
   scripts(app);
-  writeFileSync(join(app,'offline-workflows.js'),'unexpected code');
+  writeFileSync(join(app,'web/offline-workflows.js'),'unexpected code');
   assert.notEqual(check().status,0);
+  rmSync(join(app,'web'),{recursive:true});
   scripts(app);
   assert.equal(check().status, 0);
   for (const origin of ['http://localhost:8080','https://127.0.0.1','https://school.local','https://gateway.example.org/dev'])
@@ -47,7 +48,6 @@ test('iOS distribution configuration rejects development APNs and debug flags', 
   mkdirSync(dir);
   symlinkSync(join(ios,'../shared'),join(root,'shared'),'dir');
   mkdirSync(join(root,'web'));
-  scripts(join(root,'web'));
   // Never consume the developer's Firebase configuration in a test.
   copyFileSync(join(ios,'check-release.sh'), join(dir,'check-release.sh'));
   mkdirSync(join(dir,'GurukulGenius.app'));
@@ -55,7 +55,7 @@ test('iOS distribution configuration rejects development APNs and debug flags', 
     [join(ios, 'configure.sh')], {env:{PATH:process.env.PATH, SRCROOT:dir, TARGET_BUILD_DIR:dir,
       UNLOCALIZED_RESOURCES_FOLDER_PATH:'GurukulGenius.app', PRODUCT_BUNDLE_IDENTIFIER:'com.evervictus.gurukulgenius',
       CONFIGURATION:configuration, APS_ENVIRONMENT:aps, GG_WEB_ORIGIN:gateway,
-      SWIFT_ACTIVE_COMPILATION_CONDITIONS:flags}}).status;
+      SWIFT_ACTIVE_COMPILATION_CONDITIONS:flags},stdio:'inherit'}).status;
   assert.equal(configure('Debug','development','DEBUG'), 0);
   assert.notEqual(configure('Release','development',''), 0);
   assert.notEqual(configure('Release','production','DEBUG'), 0);

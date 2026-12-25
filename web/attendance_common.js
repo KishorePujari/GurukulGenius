@@ -70,6 +70,7 @@
       canTakeAttendance: Boolean(out.canTakeAttendance),
       data: {
         currentLesson: out.currentLesson,
+        singleAssignment: out.singleAssignment,
         institutions: Array.isArray(out.institutions) ? out.institutions : [],
         campuses: Array.isArray(out.campuses) ? out.campuses : [],
         courses: Array.isArray(out.courses) ? out.courses : [],

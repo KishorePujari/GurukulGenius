@@ -62,6 +62,9 @@ try {
       const section={id:'section',name:'A',label:'Grade A',campusId:'campus',courseId:'course',academicYearId:'year',
         daily:true,taken:[],periods:[],students:[{id:'one',name:'First',roll:'1'},{id:'two',name:'Second',roll:'2',leave:true}]};
       const records={
+        'feed:navigation-v1':{owner:JSON.stringify([location.origin+'/v1','opaque','school','profile',roleCode,'campus',roleCode==='PARENT'?'student':'']),
+          permissions:['dashboard.view','attendance.view','attendance.manage','homework.manage','noticeboard.view','timetable.view'],
+          flags:{},profile,pins:[]},
         'feed:attendance':{rows:[{id:'student',title:'Linked student',body:'Grade A',date:day},
           {id:day,title:day,body:'Period 1: PRESENT',date:day}]},
         'feed:notices':{rows:[{id:'notice',title:'School update',body:'Reading reminders',date:day,
@@ -142,7 +145,10 @@ try {
       await page.close();
       continue;
     }
-    await page.locator('#pageAccessStatus').filter({hasText:'Offline'}).waitFor();
+    await page.waitForFunction(()=>window.GGShell?.savedScreen());
+    assert.equal(await page.locator('#mainSidebar.hidden').count(),0);
+    assert.ok(await page.locator('#mainSidebar a').count()>0);
+    assert.ok(await page.locator('#mobileBottomNav').count());
     if(screen==='attendance_take'){
       await page.waitForSelector('[data-gallery-student="one"]',{state:'attached'});
       await page.evaluate(()=>document.getElementById('atAllPresent').click());

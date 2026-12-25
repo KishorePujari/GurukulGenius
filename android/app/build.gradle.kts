@@ -84,24 +84,14 @@ android {
   }
 }
 
-val pdfAssets = layout.buildDirectory.dir("generated/pdfAssets")
-val offlinePdf by tasks.registering(Exec::class) {
+val syncWebAssets by tasks.registering(Exec::class) {
   val repo = rootProject.layout.projectDirectory.dir("..")
-  inputs.files(repo.file("shared/release-web.mjs"),repo.file("api/package-lock.json"))
-  outputs.dir(pdfAssets)
-  commandLine("node",repo.file("shared/release-web.mjs").asFile.absolutePath,pdfAssets.get().asFile.absolutePath,"pdf")
-}
-val syncWebAssets by tasks.registering(Sync::class) {
-  dependsOn(offlinePdf)
-  from(pdfAssets)
-  val webSourceDir = rootProject.layout.projectDirectory.dir("../web")
-  from(webSourceDir)
-  from("../api/node_modules/leaflet/dist") {
-    include("leaflet.js", "leaflet.css", "images/*.png")
-  }
-  into(layout.buildDirectory.dir("generated/debugAssets/web"))
-  include("**/*")
-  exclude("**/.DS_Store", "**/*.map")
+  val dir = layout.buildDirectory.dir("generated/debugAssets").get().asFile
+  inputs.dir(repo.dir("web"))
+  inputs.files(repo.file("shared/release-web.mjs"),repo.file("shared/release-web.txt"),repo.file("api/package-lock.json"))
+  outputs.dir(dir)
+  doFirst { check(dir.deleteRecursively() && dir.mkdirs()) }
+  commandLine("node",repo.file("shared/release-web.mjs").asFile,dir.resolve("web"),"mobile")
 }
 
 val releaseAssets = layout.buildDirectory.dir("generated/releaseAssets")
@@ -120,7 +110,7 @@ val packageReleaseWeb by tasks.registering(Exec::class) {
     val dir = releaseAssets.get().asFile
     check(dir.deleteRecursively() && dir.mkdirs()) { "Cannot prepare release assets" }
   }
-  commandLine("node", repo.file("shared/release-web.mjs").asFile, releaseAssets.get().dir("web").asFile)
+  commandLine("node", repo.file("shared/release-web.mjs").asFile, releaseAssets.get().dir("web").asFile,"mobile")
 }
 
 tasks.matching { it.name == "preDebugBuild" }.configureEach {

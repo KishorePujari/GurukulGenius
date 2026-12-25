@@ -19,9 +19,7 @@ find . ! -type d -exec /bin/sh -ec '
   for file do
     [ -f "$file" ] && [ ! -L "$file" ] || exit 1
     case "$file" in
-      ./offline-pdf.js) ;;
-      ./shell.js|./attendance_common.js|./attendance_take.js|./attendance_parent.js|./homework_parent.js|./manage_homework.js|./notice_board.js|./timetable.js|./styles.css|./timetable.css) ;;
-      ./config.js|./session-sync.js|./offline-work.js|./offline-register.js|./offline-workflows.js|./offline-data.js|./offline-reader.js) ;;
+      ./web/*) ;;
       ./GurukulGenius|./Info.plist|./PkgInfo|./GoogleService-Info.plist|./Assets.car|./AppIcon*.png|\
       ./embedded.mobileprovision|./_CodeSignature/CodeResources|./Frameworks/libswift*.dylib|\
       ./Frameworks/SQLCipher.framework/SQLCipher|./Frameworks/SQLCipher.framework/Info.plist|\

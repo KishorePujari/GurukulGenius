@@ -22,6 +22,9 @@ Optional query: `currentLesson=1`. For an authorized teacher with exactly one
 current lesson in scope, the response includes `currentLesson` with `sectionId`,
 `day` and `period`. Absence is normal. Clients must match the day, institution
 and returned section list; explicit timetable links take precedence.
+When no lesson is current, a sole active teacher assignment may be returned
+as `singleAssignment`. The teacher roster includes `attendanceMode`, optional
+`afternoonStart` and `closed` per class. Closed classes cannot be marked offline.
 
 Returns:
 - attendance statuses
@@ -47,6 +50,9 @@ Resolve effective attendance policy for given scope.
 
 ### POST /policies/upsert
 Create or update policy.
+Mode `TWICE_DAILY` requires two sessions per day. `afternoonStart` is optional
+HH:mm school time (default 12:00); it determines the suggested session, not
+an authorization window. Session numbers outside 1 and 2 are rejected.
 
 ---
 

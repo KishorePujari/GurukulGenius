@@ -821,7 +821,7 @@
       if (!document.querySelector('link[data-campus-leaflet="1"]')) {
         const link = document.createElement('link');
         link.rel = 'stylesheet';
-        link.href = cssHref;
+        link.href = window.GGAsset?.(cssHref)||cssHref;
         link.setAttribute('data-campus-leaflet', '1');
         document.head.appendChild(link);
       }
@@ -837,7 +837,7 @@
       }
 
       const script = document.createElement('script');
-      script.src = jsSrc;
+      script.src = window.GGAsset?.(jsSrc)||jsSrc;
       script.async = true;
       script.setAttribute('data-campus-leaflet', '1');
       script.onload = () => resolve(Boolean(window.L && window.L.map));

@@ -185,8 +185,9 @@ class MainActivity : AppCompatActivity() {
         val uri=request.url
         if (request.isForMainFrame && !trusted(uri.toString()))
           return android.webkit.WebResourceResponse("text/plain","UTF-8",403,"Forbidden",emptyMap(),null)
-        if (BuildConfig.DEBUG && BuildConfig.WEB_BASE_URL=="http://localhost:8080/index.html" &&
-            uri.scheme=="http" && uri.authority=="localhost:8080") return localAsset(uri)
+        val base=android.net.Uri.parse(BuildConfig.WEB_BASE_URL)
+        if (uri.scheme==base.scheme && uri.encodedAuthority==base.encodedAuthority &&
+            (request.isForMainFrame || !uri.encodedPath.orEmpty().startsWith("/v1/"))) return localAsset(uri)
         return null
       }
       override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
@@ -204,53 +205,7 @@ class MainActivity : AppCompatActivity() {
       }
 
       override fun onReceivedError(view: WebView, request: WebResourceRequest, error: android.webkit.WebResourceError) {
-        if (!request.isForMainFrame || !biometricUnlocked) return
-        if (!BuildConfig.WEB_BASE_URL.startsWith("https://") || !trusted(request.url.toString()) ||
-            error.errorCode !in setOf(ERROR_CONNECT, ERROR_HOST_LOOKUP, ERROR_TIMEOUT, ERROR_IO)) {
-          showOffline()
-          return
-        }
-        loadPrepared(request)
-      }
-
-      override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: android.webkit.WebResourceResponse) {
-        if (!request.isForMainFrame || !biometricUnlocked || response.statusCode !in 500..599 ||
-            !BuildConfig.WEB_BASE_URL.startsWith("https://") || !trusted(request.url.toString())) return
-        loadPrepared(request)
-      }
-
-      private fun loadPrepared(request: WebResourceRequest) {
-        runCatching {
-          val nonce = java.util.UUID.randomUUID().toString().replace("-", "")
-          val screen = when(request.url.path) {
-            "/attendance_take.html" -> "attendance_take"
-            "/attendance_parent.html" -> "attendance_parent"
-            "/homework_parent.html" -> "homework_parent"
-            "/notice_board.html" -> "notice_board"
-            "/manage_homework.html" -> "manage_homework"
-            "/timetable.html" -> "timetable"
-            else -> "offline-reader"
-          }
-          val styles = listOf("styles","timetable").joinToString("") { name ->
-            assets.open("web/$name.css").bufferedReader().use { "<style>"+it.readText()+"</style>" }
-          }
-          val scripts = (listOf("config","shell","session-sync","offline-work","offline-register","offline-workflows","offline-data","attendance_common") + (if(screen=="homework_parent" || screen=="notice_board") listOf("offline-pdf") else emptyList()) + listOf(screen))
-            .joinToString("") { name ->
-              val text = assets.open("web/$name.js").bufferedReader().use { it.readText() }
-              "<script nonce='$nonce'>$text</script>"
-            }
-          val html = """<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-            <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; media-src data:; script-src 'nonce-$nonce'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
-            $styles<body data-schedule="$screen" data-title="My Timetable"><script nonce="$nonce">window.GGBundledScreen=true;</script>"""
-          val prepared = setOf("/marks_entry.html","/academic_planning.html","/manage_library.html","/transport.html","/hostel.html","/school_store.html","/facilities.html","/support.html","/fixed_assets.html","/governance.html","/accreditation.html")
-          val requestedPath = request.url.path.orEmpty()
-          val base = when {
-            screen!="offline-reader" -> resolveAppUrl("/$screen.html")
-            requestedPath in prepared -> resolveAppUrl(requestedPath)
-            else -> BuildConfig.WEB_BASE_URL
-          }
-          webView.loadDataWithBaseURL(base,html+scripts,"text/html","UTF-8",null)
-        }.onFailure { showOffline() }
+        if (request.isForMainFrame && biometricUnlocked) showOffline()
       }
 
       override fun onPageFinished(view: WebView?, url: String?) {
@@ -835,7 +790,11 @@ class MainActivity : AppCompatActivity() {
   private fun resolveAppUrl(link: String): String =
     runCatching { java.net.URI(BuildConfig.WEB_BASE_URL).resolve(link).toString() }.getOrDefault("")
 
-  // Debug-only virtual loopback. Never fall through to a process listening on the device.
+  private val assetHashes by lazy {
+    JSONObject(assets.open("web/integrity.json").bufferedReader().use { it.readText() })
+  }
+
+  // Never fetch missing executable assets or look for overrides in writable storage.
   private fun localAsset(uri: android.net.Uri): android.webkit.WebResourceResponse {
     val path = uri.encodedPath.orEmpty().removePrefix("/").ifEmpty { "index.html" }
     val mime = when (path.substringAfterLast('.')) {
@@ -848,10 +807,16 @@ class MainActivity : AppCompatActivity() {
       else -> null
     }
     val stream = if (mime != null && path.matches(Regex("[A-Za-z0-9_/-]+[.][a-z]+")))
-      runCatching { assets.open("web/$path") }.getOrNull() else null
+      runCatching {
+        val expected=assetHashes.getString(path)
+        val data=assets.open("web/$path").use { it.readBytes() }
+        val digest=java.security.MessageDigest.getInstance("SHA-256").digest(data)
+        check(digest.joinToString("") { "%02x".format(it) }==expected)
+        data.inputStream()
+      }.getOrNull() else null
     if (stream == null) return android.webkit.WebResourceResponse("text/plain","UTF-8",404,"Not Found",emptyMap(),null)
     return android.webkit.WebResourceResponse(mime,"UTF-8",200,"OK",mapOf(
-      "Content-Security-Policy" to "script-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'none'",
+      "Content-Security-Policy" to "script-src 'self'; worker-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'",
       "X-Content-Type-Options" to "nosniff", "Cache-Control" to "no-store"),stream)
   }
 
@@ -892,7 +857,7 @@ class MainActivity : AppCompatActivity() {
     settings.useWideViewPort = true
     settings.loadWithOverviewMode = true
     settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-    settings.cacheMode = WebSettings.LOAD_DEFAULT
+    settings.cacheMode = WebSettings.LOAD_NO_CACHE
 
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
       settings.safeBrowsingEnabled = true

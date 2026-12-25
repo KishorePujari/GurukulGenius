@@ -88,7 +88,7 @@
             await new Promise((resolve,reject)=>{
               const script=document.createElement('script');
               script.onload=resolve;script.onerror=reject;
-              script.src='./offline-pdf.js';document.head.append(script);
+              script.src=window.GGAsset?.('./offline-pdf.js')||'./offline-pdf.js';document.head.append(script);
             });
           }
           if(!window.GGPdf||!current())return fail();
@@ -274,7 +274,7 @@
     el.textContent=text;
     return el;
   }
-  async function open(auth,activate){
+  async function open(auth,activate,host){
     const owner=sync.identity();
     const epoch=localStorage.getItem('gg_read_epoch');
     if(!owner || !auth?.token || auth.isDemo || auth.requiresPasswordChange)return false;
@@ -283,13 +283,16 @@
     const back=window.GGWork.button('Reconnect',()=>location.replace('./dashboard.html'));
     const content=node('section','');
     const menu=node('nav','');
-    menu.setAttribute('aria-label','Offline menu');
+    menu.setAttribute('aria-label',host?'Quick actions':'Offline menu');
     main.className='dash-main';
-    main.append(node('h2','Dashboard'),node('p','Offline. Queued changes need a connection to sync.'),menu,back,content);
+    main.append(node('h2','Dashboard'));
+    if(host)main.append(menu,content);
+    else main.append(node('p','Offline. Queued changes need a connection to sync.'),menu,back,content);
     const path=(window.GGPreparedRoute||location.pathname.split('/').pop()).replace(/\.html$/,'');
     const route=Object.values(window.GGFlows?.routes||{}).includes(path)?path:null;
     const linked=new Set();
     const link=(title,page)=>{
+      if(host && !shell.canSync(page==='academic_planning'?'planning':page))return;
       if(linked.has(page))return;
       linked.add(page);
       menu.append(window.GGWork.button(title,()=>location.assign('./'+page+'.html')));
@@ -311,6 +314,7 @@
     }
     let linkedWeek=false;
     for(const [name,policy] of Object.entries(route?{}:feeds)){
+      if(host&&!shell.canSync(policy.page))continue;
       const copy=await sync.read(key(name));
       if(!copy || copy.expires<=Date.now() || copy.syncedAt>Date.now())continue;
       const records=copy.rows.filter(valid);
@@ -355,7 +359,7 @@
         expiry=Math.min(expiry,week.expires);
       }
     }
-    const roster=!route&&auth.activeProfile?.roleCode==='TEACHER' && await sync.read('teacher-roster');
+    const roster=!route&&auth.activeProfile?.roleCode==='TEACHER' && (!host||shell.canSync('attendance_take')) && await sync.read('teacher-roster');
     if(owner!==sync.identity() || epoch!==localStorage.getItem('gg_read_epoch'))return false;
     if(roster?.classes?.length && roster.expires>Date.now() && window.GGRegister?.matches(roster,auth.activeProfile)){
       expiry=Math.min(expiry,roster.expires);
@@ -392,6 +396,7 @@
     }
     if(owner!==sync.identity() || epoch!==localStorage.getItem('gg_read_epoch'))return false;
     if(!content.childElementCount && !menu.childElementCount){
+      if(host)return false;
       if(!window.GGRegister)return false;
       if(await window.GGRegister.openOffline(auth,activate))return true;
       if(owner!==sync.identity() || epoch!==localStorage.getItem('gg_read_epoch'))return false;
@@ -403,7 +408,10 @@
     }));
     reader=true;
     activate();
-    document.body.replaceChildren(main);
+    if(host){
+      main.className='dash-card';
+      host.replaceChildren(main);
+    }else document.body.replaceChildren(main);
     const check=()=>{
       if(owner!==sync.identity() || epoch!==localStorage.getItem('gg_read_epoch') || Date.now()>=expiry)
         main.replaceChildren(node('p','Reconnect to update saved items.'),back);

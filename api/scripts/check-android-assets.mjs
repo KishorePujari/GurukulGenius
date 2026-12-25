@@ -3,6 +3,7 @@ import {readFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {unzipSync} from 'fflate';
+import {createHash} from 'node:crypto';
 import {files, productionAsset} from '../../shared/release-web.mjs';
 
 export function verifyAndroidAssets(apk) {
@@ -14,11 +15,14 @@ export function verifyAndroidAssets(apk) {
     seen.add(name);
     return true;
   }});
-  assert.deepEqual([...seen].sort(), files.map(name => 'assets/web/' + name).sort());
+  assert.deepEqual([...seen].sort(), [...files,'integrity.json'].map(name => 'assets/web/' + name).sort());
+  const hashes={};
   for (const name of files) {
     // Avoid printing file contents if a credential has leaked.
     assert.ok(productionAsset(name).equals(assets['assets/web/' + name]), 'Unexpected APK content: ' + name);
+    hashes[name]=createHash('sha256').update(assets['assets/web/'+name]).digest('hex');
   }
+  assert.equal(Buffer.from(assets['assets/web/integrity.json']).toString(),JSON.stringify(hashes));
   return files.length;
 }
 

@@ -162,6 +162,21 @@ final class PushDelegate: NSObject, UIApplicationDelegate, ObservableObject,
     private let store = OfflineJobs.shared
     private let bus = BusLocation()
     weak var browser: WKWebView?
+    let bundleWeb = BundledWeb()
+    private var preparedURL: URL?
+
+    // Preserve the original secure origin and session storage without making a page request.
+    private func loadPage(_ url: URL) {
+        guard Self.trustedPage(url), let browser else { return }
+        do {
+            let html = try bundleWeb.page(url)
+            preparedURL = url
+            browser.loadSimulatedRequest(URLRequest(url:url),responseHTML:html)
+        } catch {
+            preparedURL = nil
+            loadFailed = true
+        }
+    }
     private var fcmToken: String?
     private var pendingPage: String?
     private var pendingThread: String?
@@ -208,6 +223,9 @@ final class PushDelegate: NSObject, UIApplicationDelegate, ObservableObject,
         OfflineJobs.shared.start(Self.webRoot)
         let center = UNUserNotificationCenter.current()
         center.delegate = self
+        #if DEBUG && targetEnvironment(simulator)
+        if ProcessInfo.processInfo.arguments.contains("-ggShellSmokeTest") { return true }
+        #endif
         center.requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
             #if canImport(FirebaseMessaging)
             if granted, Bundle.main.path(forResource:"GoogleService-Info",ofType:"plist") != nil {
@@ -264,7 +282,7 @@ final class PushDelegate: NSObject, UIApplicationDelegate, ObservableObject,
                 storage.async { [records] in records.close() }
                 browser?.loadHTMLString("",baseURL:nil)
                 try store.expire()
-                browser?.load(URLRequest(url:URL(string:"/index.html?reason=offline-expired",relativeTo:Self.webRoot)!.absoluteURL))
+                loadPage(URL(string:"/index.html?reason=offline-expired",relativeTo:Self.webRoot)!.absoluteURL)
                 return false
             }
             let timer = DispatchWorkItem { [weak self] in
@@ -716,7 +734,7 @@ final class PushDelegate: NSObject, UIApplicationDelegate, ObservableObject,
 
     func retry() {
         loadFailed = false
-        browser?.load(URLRequest(url: Self.webRoot))
+        loadPage(Self.webRoot.appendingPathComponent("index.html"))
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
@@ -733,67 +751,28 @@ final class PushDelegate: NSObject, UIApplicationDelegate, ObservableObject,
             decisionHandler(.cancel)
             return
         }
-        decisionHandler(Self.trustedPage(url) || url.absoluteString == "about:blank" ? .allow : .cancel)
+        if url.absoluteString == "about:blank" { decisionHandler(.allow); return }
+        guard Self.trustedPage(url) else { decisionHandler(.cancel); return }
+        if preparedURL == url && navigationAction.navigationType == .other {
+            preparedURL = nil
+            decisionHandler(.allow)
+            return
+        }
+        decisionHandler(.cancel)
+        loadPage(url)
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse,
                  decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
         let response = navigationResponse.response
-        if navigationResponse.isForMainFrame, let http = response as? HTTPURLResponse,
-           (500...599).contains(http.statusCode), let url = http.url, Self.trustedPage(url) {
-            decisionHandler(.cancel)
-            loadPrepared(url)
-            return
-        }
         let valid = navigationResponse.isForMainFrame && (response.url?.absoluteString == "about:blank" ||
             (Self.trustedPage(response.url) && response.mimeType == "text/html"))
         decisionHandler(valid ? .allow : .cancel)
     }
 
-    private func showSavedData(_ error: Error) {
-        let e = error as NSError
-        guard !locked, e.domain == NSURLErrorDomain,
-              [NSURLErrorNotConnectedToInternet, NSURLErrorNetworkConnectionLost, NSURLErrorTimedOut,
-               NSURLErrorCannotFindHost, NSURLErrorCannotConnectToHost].contains(e.code),
-              (try? store.read("session")) != nil else { offline(); return }
-        loadPrepared(e.userInfo[NSURLErrorFailingURLErrorKey] as? URL)
-    }
-
-    private func loadPrepared(_ failed: URL?) {
-        guard !locked, (try? store.read("session")) != nil else { offline(); return }
-        do {
-            let routes = ["/attendance_take.html":"attendance_take","/homework_parent.html":"homework_parent",
-                          "/attendance_parent.html":"attendance_parent",
-                          "/manage_homework.html":"manage_homework","/notice_board.html":"notice_board","/timetable.html":"timetable"]
-            guard failed == nil || Self.trustedPage(failed) else { offline(); return }
-            let prepared = ["marks_entry.html","academic_planning.html","manage_library.html","transport.html","hostel.html","school_store.html","facilities.html","support.html","fixed_assets.html","governance.html","accreditation.html"]
-            let page = failed?.lastPathComponent ?? ""
-            let route = prepared.contains(page) ? page : ""
-            let screen = routes[failed?.path ?? ""] ?? "offline-reader"
-            let styles = try ["styles","timetable"].map { name -> String in
-                guard let path = Bundle.main.url(forResource: name, withExtension: "css") else { throw CocoaError(.fileNoSuchFile) }
-                return "<style>" + (try String(contentsOf: path, encoding: .utf8)) + "</style>"
-            }.joined()
-            let names = ["config","shell","session-sync","offline-work","offline-register","offline-workflows","offline-data","attendance_common"] + (["homework_parent","notice_board"].contains(screen) ? ["offline-pdf"] : []) + [screen]
-            let scripts = try names.map { name -> String in
-                guard let path = Bundle.main.url(forResource: name, withExtension: "js") else { throw CocoaError(.fileNoSuchFile) }
-                return try String(contentsOf: path, encoding: .utf8)
-            }
-            let nonce = UUID().uuidString.replacingOccurrences(of: "-", with: "")
-            let html = """
-            <!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-            <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; media-src data:; script-src 'nonce-\(nonce)'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
-            \(styles)<body data-schedule="\(screen)" data-title="My Timetable"><script nonce="\(nonce)">window.GGBundledScreen=true;window.GGPreparedRoute='\(route)';</script>
-            """
-            let fallback = prepared.contains(page) ? Self.webRoot.appendingPathComponent(page) : Self.webRoot
-            let base = screen == "offline-reader" ? fallback : Self.webRoot.appendingPathComponent(screen + ".html")
-            browser?.loadHTMLString(html + scripts.map { "<script nonce='\(nonce)'>" + $0 + "</script>" }.joined(), baseURL: base)
-        } catch { offline() }
-    }
-
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!,
                  withError error: Error) {
-        if (error as NSError).code != NSURLErrorCancelled { showSavedData(error) }
+        if (error as NSError).code != NSURLErrorCancelled { offline() }
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
@@ -834,7 +813,7 @@ final class PushDelegate: NSObject, UIApplicationDelegate, ObservableObject,
         guard !locked, let browser, let page = pendingPage,
               let url = URL(string: page, relativeTo: Self.webRoot), Self.trustedPage(url) else { return }
         pendingPage = nil
-        browser.load(URLRequest(url: url))
+        loadPage(url)
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter,

@@ -38,13 +38,14 @@
           '<div class="admin-form-grid masters-form-grid">' +
             '<label><span>Policy Code *</span><input id="apPolicyCode" name="policyCode" maxlength="40" placeholder="e.g. DAILY_CLASSIC" /></label>' +
             '<label><span>Policy Name *</span><input id="apPolicyName" name="policyName" maxlength="140" placeholder="e.g. Daily Attendance" /></label>' +
-            '<label><span>Capture Mode</span><select id="apMode" name="attendanceMode"><option value="ONCE_DAILY">Once Daily</option><option value="EVERY_PERIOD">Every Period</option><option value="EVENT_BASED">Once an Event</option><option value="MIXED">Mixed</option></select></label>' +
+            '<label><span>Capture Mode</span><select id="apMode" name="attendanceMode"><option value="ONCE_DAILY">Once Daily</option><option value="TWICE_DAILY">Twice Daily</option><option value="EVERY_PERIOD">Every Period</option><option value="EVENT_BASED">Once an Event</option><option value="MIXED">Mixed</option></select></label>' +
             '<label><span>Attendance Sources</span><input id="apSources" name="attendanceSources" placeholder="MANUAL, RFID, BIOMETRIC, QR, MIXED" /></label>' +
             '<label><span>Allowed Statuses</span><input id="apAllowedStatuses" name="allowedStatuses" placeholder="PRESENT, ABSENT, LATE, LEAVE, HALF_DAY" /></label>' +
             '<label><span>Teacher Edit Window (Hours)</span><input id="apTeacherEditHours" name="teacherEditWindowHours" type="number" min="0" max="168" value="0" /></label>' +
             '<label><span>Admin Can Edit After Lock</span><select id="apAdminEditAfterLock" name="adminEditAfterLock"><option value="true">true</option><option value="false">false</option></select></label>' +
             '<label><span>Require Reason For Edit</span><select id="apRequireReasonForEdit" name="requireReasonForEdit"><option value="true">true</option><option value="false">false</option></select></label>' +
             '<label><span>Mobile View Mode</span><select id="apMobileViewMode" name="mobileViewMode"><option value="TABLE">Table</option><option value="GALLERY">Gallery</option><option value="FOCUS_CAROUSEL">Focus Carousel</option></select></label>' +
+            '<label class="hidden"><span>Afternoon starts</span><input id="apAfternoon" type="time" value="12:00" /></label>' +
             '<label><span>Required Periods/Day</span><input id="apPeriods" name="requiredPeriodsPerDay" type="number" min="1" max="20" value="1" /></label>' +
             '<label><span>Cutoff Time</span><input id="apCutoff" name="cutoffTime" type="time" /></label>' +
             '<label><span>Sort Order</span><input id="apSort" name="sortOrder" type="number" min="1" max="9999" value="100" /></label>' +
@@ -127,13 +128,24 @@
   function modeLabel(mode) {
     const key = String(mode || '').trim().toUpperCase();
     if (key === 'DAILY' || key === 'ONCE_DAILY') return 'Once Daily';
+    if (key === 'TWICE_DAILY') return 'Twice Daily';
     if (key === 'PERIODIC' || key === 'EVERY_PERIOD') return 'Every Period';
     if (key === 'MIXED') return 'Mixed';
     return 'Once an Event';
   }
+  const afternoon=document.getElementById('apAfternoon');
+  function updateSessions(){
+    const twice=el.mode.value==='TWICE_DAILY';
+    afternoon.closest('label').classList.toggle('hidden',!twice);
+    el.periods.disabled=twice;
+    if(twice)el.periods.value='2';
+  }
+  el.mode.addEventListener('change',updateSessions);
+
   function modeValue(mode) {
     const key = String(mode || '').trim().toUpperCase();
     if (key === 'DAILY' || key === 'ONCE_DAILY') return 'ONCE_DAILY';
+    if (key === 'TWICE_DAILY') return 'TWICE_DAILY';
     if (key === 'PERIODIC' || key === 'EVERY_PERIOD') return 'EVERY_PERIOD';
     if (key === 'MIXED') return 'MIXED';
     return 'EVENT_BASED';
@@ -254,6 +266,8 @@
     el.requireReasonForEdit.value = String(isEdit ? Boolean(row.require_reason_for_edit) : true);
     el.mobileViewMode.value = String(isEdit ? (row.mobile_view_mode || 'GALLERY') : 'GALLERY');
     el.periods.value = String(isEdit ? Number(row.required_periods_per_day || 1) : 1);
+    afternoon.value = isEdit ? row.afternoon_start || '12:00' : '12:00';
+    updateSessions();
     el.cutoff.value = isEdit ? String(row.cutoff_time || '') : '';
     el.sort.value = String(isEdit ? Number(row.sort_order || 100) : 100);
     el.allowLeave.value = String(isEdit ? Boolean(row.allow_leave_marking) : true);
@@ -301,6 +315,7 @@
       requireReasonForEdit: toBool(el.requireReasonForEdit.value, true),
       mobileViewMode: String(el.mobileViewMode.value || 'GALLERY').trim().toUpperCase(),
       requiredPeriodsPerDay: Number(el.periods.value || 1),
+      afternoonStart: el.mode.value==='TWICE_DAILY' ? afternoon.value || '12:00' : undefined,
       cutoffTime: String(el.cutoff.value || '').trim() || undefined,
       allowLeaveMarking: toBool(el.allowLeave.value, true),
       autoAbsentAfterCutoff: toBool(el.autoAbsent.value, false),

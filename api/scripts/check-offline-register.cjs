@@ -31,6 +31,16 @@ const path=require('node:path');
     });
     for(const name of ['session-sync','offline-work','offline-register'])
       await page.addScriptTag({path:path.resolve(__dirname,'../../web/'+name+'.js')});
+    assert.deepEqual(await page.evaluate(()=>{
+      const {current,sessions}=GGAttendanceChoice;
+      const a={id:'A',periods:[{period:1,start:'09:00',end:'10:00'}]};
+      const b={id:'B',periods:[{period:3,start:'10:00',end:'11:00'}]};
+      const twice={...b,attendanceMode:'TWICE_DAILY',afternoonStart:'13:15',taken:[1]};
+      return [current([a,b],'10:00').group.id,current([a,b],'11:00').group===undefined,
+        current([b,{...b,id:'C'}],'10:15').group===undefined,sessions(b,'10:15').period,
+        sessions({...b,daily:true},'10:15').period,sessions(twice,'13:14').period,
+        sessions(twice,'13:15').period,sessions(twice).numbers];
+    }),['B',true,true,3,1,1,2,[1,2]]);
     assert.equal(await page.evaluate(async()=>{
       await Promise.all([GGRegister.refresh(),GGRegister.refresh()]);
       await GGRegister.refresh();

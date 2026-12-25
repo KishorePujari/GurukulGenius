@@ -1,7 +1,8 @@
-import {lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync} from 'node:fs';
+import {readdirSync, lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync} from 'node:fs';
 import {join, resolve, sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createRequire} from 'node:module';
+import {createHash} from 'node:crypto';
 const require=createRequire(new URL('../api/package.json',import.meta.url));
 const {transformSync,buildSync}=require('esbuild');
 const leaflet=resolve(require.resolve('leaflet/package.json'),'..');
@@ -11,9 +12,7 @@ const vendor=new Map([['leaflet.js','dist/leaflet.js'],['leaflet.css','dist/leaf
 
 const source = fileURLToPath(new URL('../web/', import.meta.url));
 export const files = [...readFileSync(new URL('release-web.txt', import.meta.url), 'utf8').trim().split(/\r?\n/),...vendor.keys(),'offline-pdf.js'];
-export const iosAssets=['config.js','session-sync.js','offline-work.js','offline-register.js','offline-workflows.js',
-  'offline-data.js','offline-reader.js','offline-pdf.js','shell.js','attendance_common.js','attendance_take.js','homework_parent.js',
-  'manage_homework.js','notice_board.js','attendance_parent.js','timetable.js','styles.css','timetable.css'];
+export const iosAssets=files;
 const forbidden = /(?:^|[./_-])(?:dev|debug|test|demo|mock|fixture|sample|preview|sandbox|backup|local)(?:[./_-]|$)/i;
 
 export function validateAsset(name, data) {
@@ -56,6 +55,15 @@ export function productionAsset(name) {
     data = Buffer.from(lines.join('\n'));
   }
   validateAsset(name, data);
+  if(name.endsWith('.html')){
+    // Preserve inline spaces and whitespace inside textarea and pre elements.
+    const html=data.toString().replace(/<!--[\s\S]*?-->/g,'').replace(/<pre\b[\s\S]*?<\/pre>|<textarea\b[\s\S]*?<\/textarea>|>\s*\n\s*</gi,
+      match=>match.startsWith('>')?'><':match).trim();
+    if(!html.includes('<head>'))throw Error('Missing mobile CSP insertion point: '+name);
+    for(const [,asset] of html.matchAll(/(?:src|href)="(?:\.\/)?([\w./-]+\.(?:css|js|png|svg))"/g))
+      if(!files.includes(asset))throw Error('Missing bundled dependency: '+name+' -> '+asset);
+    data=Buffer.from(html);
+  }
   if (/\.(js|css)$/.test(name)) {
     const loader=name.endsWith('.js')?'js':'css';
     // Classic scripts share globals. Never mangle properties or wrap the files as modules.
@@ -67,15 +75,18 @@ export function productionAsset(name) {
   return data;
 }
 
-export function packageWeb(destination) {
+export function packageWeb(destination,mobile=false) {
   // The build must create a fresh tree, never overlay last build's development files.
   mkdirSync(destination);
+  const hashes={};
   for (const name of files) {
     const data = productionAsset(name);
     const target = join(destination, name);
     mkdirSync(join(target, '..'), {recursive:true});
     writeFileSync(target, data, {flag:'wx'});
+    hashes[name]=createHash('sha256').update(data).digest('hex');
   }
+  if(mobile)writeFileSync(join(destination,'integrity.json'),JSON.stringify(hashes),{flag:'wx'});
 }
 
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)){
@@ -83,11 +94,19 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
   if(mode==='pdf'){
     mkdirSync(dir,{recursive:true});
     writeFileSync(join(dir,'offline-pdf.js'),productionAsset('offline-pdf.js'));
-  }else if(mode==='ios' || mode==='verify-ios'){
-    for(const name of iosAssets){
-      const target=join(dir,name),expected=productionAsset(name);
-      if(mode==='ios')writeFileSync(target,expected,{flag:'wx'});
-      else if(!lstatSync(target).isFile() || !expected.equals(readFileSync(target)))throw Error('Unexpected offline script: '+name);
+  }else if(mode==='verify-ios'){
+    const root=join(dir,'web');
+    const hashes={};
+    for(const name of files){
+      const target=join(root,name),expected=productionAsset(name);
+      if(!lstatSync(target).isFile() || !expected.equals(readFileSync(target)))throw Error('Unexpected bundled asset: '+name);
+      hashes[name]=createHash('sha256').update(expected).digest('hex');
     }
-  }else packageWeb(resolve(dir));
+    if(readFileSync(join(root,'integrity.json'),'utf8')!==JSON.stringify(hashes))throw Error('Invalid asset manifest');
+    const expected=new Set([...files,'integrity.json']);
+    for(const entry of readdirSync(root,{recursive:true})){
+      const stat=lstatSync(join(root,entry));
+      if(!stat.isDirectory() && (!stat.isFile()||!expected.has(entry)))throw Error('Unexpected resource: '+entry);
+    }
+  }else packageWeb(resolve(dir),mode==='mobile'||mode==='ios');
 }

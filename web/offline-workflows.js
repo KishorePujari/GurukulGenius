@@ -297,6 +297,7 @@
     const expected=owner();
     let expires=Infinity;
     for(const [k,name] of Object.entries(names)){
+      if(shell.savedScreen && !can(k))continue;
       if(route&&routes[k]!==route)continue;
       if(k==='timetable' && shell.savedScreen)continue;
       const pack=await sync.read(key(k));

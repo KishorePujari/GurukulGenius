@@ -38,7 +38,7 @@
           '<label class="masters-field">Course<select id="atCourse"></select></label>' +
           '<label class="masters-field">Section<select id="atSection"></select></label>' +
           '<label class="masters-field">Date<input id="atDate" type="date" /></label>' +
-          '<label class="masters-field">Period<input id="atPeriod" type="number" min="1" max="20" value="1" /></label>' +
+          '<label class="masters-field">Session<select id="atPeriod"><option value="1">Period 1</option></select></label>' +
           '<label class="masters-field">Academic year<select id="atAcademicYear"></select></label>' +
         '</div>' +
         '<p class="msg" id="atCalendar" role="status" hidden></p>' +
@@ -235,7 +235,7 @@
     const course = state.lookups.courses.find(c => c.id === section?.courseId);
     const campus = state.lookups.campuses.find(c => c.id === section?.campusId);
     context.textContent = [campus?.name, course?.name, el.section.selectedOptions[0]?.textContent,
-      el.date.value, 'P' + el.period.value, 'Change'].filter(Boolean).join(' / ');
+      el.date.value, el.period.selectedOptions[0]?.textContent, 'Change'].filter(Boolean).join(' / ');
   }
 
   function institutionId() { return String(el.institution.value || '').trim(); }
@@ -364,6 +364,7 @@
   }
 
   function setEntry(studentId, patch) {
+    if(!localRegister)edited=true;
     const key = String(studentId || '');
     if(localRegister){
       if(busy || !localRegister.valid() || (patch.status && state.leaveSet.has(key)))return;
@@ -461,7 +462,8 @@
         const dateText = String(row.attendanceDate || '');
         const periodText = Number(row.periodNo || 1);
         const marker = String(row.takenByStaffName || row.takenByStaffCode || '').trim();
-        const label = `${dateText} • P${periodText}${marker ? ` • ${marker}` : ''}`;
+        const name=el.period.querySelector('option[value="'+periodText+'"]')?.textContent||'Period '+periodText;
+        const label = `${dateText} • ${name}${marker ? ` • ${marker}` : ''}`;
         options.push(`<option value="${C.escapeHtml(row.sessionId)}">${C.escapeHtml(label)}</option>`);
       });
     el.sessionSelect.innerHTML = options.join('');
@@ -470,8 +472,19 @@
     if (state.sessionId && state.sessionMap.has(state.sessionId)) el.sessionSelect.value = state.sessionId;
   }
 
-  function syncPeriodFieldByPolicy() {
+  function sessionOptions(policy,preferred){
+    const options=window.GGAttendanceChoice.sessions(policy);
+    el.period.replaceChildren(...options.numbers.map(n=>new Option(options.label(n),n)));
+    el.period.value=String(options.numbers.includes(preferred)?preferred:options.period);
+    el.period.closest('label').classList.toggle('hidden',policy.daily||policy.attendanceMode==='ONCE_DAILY');
+    return options.numbers;
+  }
+
+  function syncPeriodFieldByPolicy(preferred,fromTimetable) {
     const effectiveModeRaw = String(state.effectivePolicy && state.effectivePolicy.attendanceMode || '').trim().toUpperCase();
+    const twice=effectiveModeRaw==='TWICE_DAILY';
+    const periods=state.effectivePolicy?.calendar?.periods?.map(period=>({period}));
+    sessionOptions({...state.effectivePolicy,periods},twice && fromTimetable?undefined:preferred);
     const effectiveOnceDaily =
       effectiveModeRaw === 'ONCE_DAILY' ||
       effectiveModeRaw === 'ONCE_A_DAY' ||
@@ -527,7 +540,7 @@
     return blocked;
   }
   let policyRequest=0;
-  async function refreshEffectivePolicy() {
+  async function refreshEffectivePolicy(preferred,fromTimetable) {
     const request=++policyRequest;
     state.effectivePolicy = null;
     const inst = institutionId();
@@ -547,23 +560,29 @@
       }))
     );
     if(request!==policyRequest)return;
+    if(!out?.ok){
+      window.GGShell.applyReadOnlyState(el.saveBtn,true,'Attendance settings are unavailable.');
+      C.setStatus(el.status,'Could not check the attendance schedule. Try again.',true);
+      return false;
+    }
     if (out && out.ok) {
       state.effectivePolicy = {
         calendar:out.calendar,
+        afternoonStart:out.afternoonStart,
         attendanceMode: String(out.attendanceMode || ''),
         policyName: String(out.policyName || ''),
         source: String(out.source || '')
       };
     }
-    syncPeriodFieldByPolicy();
+    syncPeriodFieldByPolicy(preferred,fromTimetable);
     calendarNotice();
   }
 
   async function loadContext(preferredInstitutionId) {
-    C.setStatus(el.status, 'Loading attendance context...');
+    C.setStatus(el.status, 'Finding your class...');
     const currentSelectedInstitution = String(preferredInstitutionId || institutionId() || '').trim();
     const out = await C.loadLookups({ institutionId: currentSelectedInstitution || C.getActiveInstitutionId(),
-      currentLesson: phone.matches && !preferredInstitutionId && !new URLSearchParams(location.search).has('section') });
+      currentLesson: !new URLSearchParams(location.search).has('section') });
     if (!out.ok) return C.setStatus(el.status, out.error || 'Unable to load context', true);
     state.lookups = out.data;
     canManage = Boolean(out.canTakeAttendance || out.canManage);
@@ -580,12 +599,14 @@
     window.GGShell.selectContext(el.course,{hideSingle:false});
     C.fillSelect(el.academicYear, state.lookups.academicYears, (x) => x.id, (x) => x.name, true, 'All Academic Years');
 
-    const currentYear = (state.lookups.academicYears || []).find((x) => x.isCurrent);
+    const years=state.lookups.academicYears||[];
+    const currentYear = years.find((x) => x.isCurrent) || (years.length===1?years[0]:null);
     if (currentYear) el.academicYear.value = String(currentYear.id || '');
+    el.academicYear.closest('label').classList.toggle('hidden',!!currentYear &&
+      (years.length===1||window.GGShell.getActiveProfile()?.roleCode==='TEACHER'));
 
     renderSections();
-    await refreshEffectivePolicy();
-    C.setStatus(el.status, 'Context loaded.');
+    if(preferredInstitutionId)await chooseRegister(new URLSearchParams());
   }
 
   async function ensureCapabilityEnabled(requestedInstitution) {
@@ -734,8 +755,7 @@
       return;
     }
     el.date.value = String(selected.attendanceDate || el.date.value || C.getTodayIso());
-    el.period.value = String(selected.periodNo || 1);
-    await loadStudents();
+    await loadStudents(false,Number(selected.periodNo||1));
   }
 
   const registerKey=()=>[institutionId(),campusId(),sectionId(),el.date.value,Number(el.period.value||1)].join(':');
@@ -1111,6 +1131,7 @@
 
   function bulkApply(status) {
     if (!state.students.length) return;
+    if(!localRegister)edited=true;
     if(localRegister){
       if(busy || !localRegister.valid())return;
       localRegister.dirty=true;
@@ -1169,7 +1190,25 @@
     if (key === 'backspace' || key === 'delete') setEntry(studentId, { status: '' });
   }
 
-  async function loadStudents(initial=false) {
+  let loading=false,edited=false;
+  const filters=[el.institution,el.campus,el.course,el.academicYear,el.section,el.date,el.period];
+  let previous=[];
+  function discardChanges(){
+    if(edited&&!confirm('Discard unsaved attendance marks?'))return false;
+    edited=false;
+    return true;
+  }
+  async function loadStudents(initial=false,preferred=Number(el.period.value),fromTimetable=false) {
+    if(loading||busy)return;
+    loading=true;
+    shell.inert=true;
+    try{
+      await readRegister(initial,preferred,fromTimetable);
+      previous=filters.map(field=>field.value);
+    }
+    finally{loading=false;shell.inert=false;}
+  }
+  async function readRegister(initial,preferred,fromTimetable) {
     if(busy) return;
     if(!navigator.onLine) return C.setStatus(el.status,'Reconnect before loading a different class.',true);
     shell.classList.remove('has-roster','compact-class');
@@ -1178,7 +1217,7 @@
     version=null;
     if (!sectionId()) return C.setStatus(el.status, 'Select section first.', true);
 
-    await refreshEffectivePolicy();
+    if(await refreshEffectivePolicy(preferred,fromTimetable)===false)return;
     C.setStatus(el.status, 'Loading students and leave notices...');
     const key=registerKey();
     const pack=initial===true && initialRoster?await initialRoster:null;
@@ -1260,7 +1299,7 @@
       C.setStatus(el.status,calendarNotice()||'Check the section or ask an administrator to verify enrollment.');
     } else {
       el.meta.textContent = `${state.students.length} student(s) ready in ${el.section.options[el.section.selectedIndex]?.textContent || 'section'}.`;
-      C.setStatus(el.status,calendarNotice()||(state.sessionId ? 'Loaded existing attendance session. Update and save.' : 'Loaded. Mark and save attendance.'));
+      C.setStatus(el.status,calendarNotice()||(state.sessionId ? 'Attendance already recorded. Review before saving changes.' : ''));
     }
   }
 
@@ -1364,8 +1403,8 @@
     await refreshSessionOptions();
     if (state.sessionId) el.sessionSelect.value = state.sessionId;
 
-    const c = out.counts || {};
-    C.setStatus(el.status, `Saved. P:${Number(c.presentCount || 0)} A:${Number(c.absentCount || 0)} L:${Number(c.leaveCount || 0)} Lt:${Number(c.lateCount || 0)} HD:${Number(c.halfDayCount || 0)}`);
+    edited=false;
+    C.setStatus(el.status, 'Attendance saved.');
   }
 
   function bind() {
@@ -1375,6 +1414,11 @@
       'Bulk actions', [['atAllPresent'], ['atAllAbsent'], ['atClearAll']]);
     context.onclick = () => expandFilters(shell.classList.contains('compact-class'));
     document.getElementById('atFilters').addEventListener('change', event => {
+      if(!localRegister && (busy||loading||!discardChanges())){
+        event.stopImmediatePropagation();
+        previous.forEach((value,i)=>filters[i].value=value);
+        return;
+      }
       shell.classList.remove('has-roster','compact-class');
       showHistory(false);
       if (event.target !== el.period) {
@@ -1387,33 +1431,27 @@
       if (!ok) return;
       await loadContext(String(el.institution.value || '').trim());
     });
-    el.campus.addEventListener('change', async () => {
-    renderSections();
-    loadSeatingPreference();
-    await refreshEffectivePolicy();
-    });
-    el.course.addEventListener('change', async () => {
-      renderSections();
-      await refreshEffectivePolicy();
-    });
-    el.academicYear.addEventListener('change', async () => {
-      renderSections();
-      await refreshEffectivePolicy();
-    });
-    el.section.addEventListener('change', async () => {
-      if(localRegister)return localRegister.select();
+    async function changeRegister(event){
+      if(localRegister)return;
+      if([el.campus,el.course,el.academicYear].includes(event.target))renderSections();
+      if(!sectionId()||!el.date.value){
+        loadedKey=null;
+        state.students=[];
+        renderTable();renderGallery(true);renderSeating();renderCarousel();renderSummary();
+        calendarNotice();
+        return C.setStatus(el.status,'Choose a section and date.');
+      }
       loadSeatingPreference();
-      renderSeating();
-      await refreshEffectivePolicy();
+      const lesson=state.lookups.currentLesson;
+      const period=lesson?.day===el.date.value&&lesson.sectionId===sectionId()?lesson.period:0;
+      await loadStudents(false,event.target===el.period?Number(el.period.value):period,event.target!==el.period);
       await refreshSessionOptions();
-    });
-    el.date.addEventListener('change', async () => {
-      await refreshEffectivePolicy();
-      await refreshSessionOptions();
-    });
+    }
+    for(const field of [el.campus,el.course,el.academicYear,el.section,el.date,el.period])
+      field.addEventListener('change',changeRegister);
     el.period.addEventListener('input', calendarNotice);
-    el.loadBtn.addEventListener('click', loadStudents);
-    el.loadSessionBtn.addEventListener('click', loadSelectedSession);
+    el.loadBtn.addEventListener('click', ()=>discardChanges()&&loadStudents());
+    el.loadSessionBtn.addEventListener('click', ()=>discardChanges()&&loadSelectedSession());
     el.saveBtn.addEventListener('click', saveAttendance);
 
     Object.keys(el.viewButtons).forEach((name) => {
@@ -1556,6 +1594,12 @@
     for(const field of [el.institution,el.campus,el.academicYear,el.course])field.closest('label').classList.add('hidden');
     for(const field of [el.loadBtn,el.loadSessionBtn,el.sessionSelect,el.leavesLink,historyBtn])field.classList.add('hidden');
     el.section.replaceChildren(...pack.classes.map(c=>new Option(c.label,c.id)));
+    const params=new URLSearchParams(location.search);
+    const linked=params.get('institutionId')===pack.institutionId && (!params.has('date')||params.get('date')===pack.day)
+      && pack.classes.find(c=>c.id===params.get('section'));
+    const suggested=params.has('section')?linked:window.GGAttendanceChoice.current(pack.classes).group;
+    if(suggested)el.section.value=suggested.id;
+    else el.section.prepend(new Option('Choose your class','',true,true));
     state.lookups.sections=pack.classes;
     let group,period;
     function select(afterSave=false){
@@ -1566,15 +1610,20 @@
         shell.classList.add('has-roster');
         return;
       }
+      if(!sectionId()) {
+        el.saveBtn.disabled=el.period.disabled=true;
+        return C.setStatus(el.status,'Choose your class to see students.');
+      }
+      el.section.querySelector('option[value=""]')?.remove();
       const changed=group?.id!==sectionId();
+      const first=!group;
       group=pack.classes.find(c=>c.id===sectionId());
-      const numbers=group.daily?[1]:group.periods.length?[...new Set(group.periods.map(x=>x.period))]:
-        Array.from({length:20},(_,i)=>i+1);
-      period=changed?(numbers.find(n=>!group.taken.includes(n))||numbers[0]):Number(el.period.value);
+      const numbers=sessionOptions(group,changed?(first&&linked&&group.attendanceMode!=='TWICE_DAILY'?Number(params.get('period')):undefined):Number(el.period.value));
+      period=Number(el.period.value);
       el.period.value=String(period);
       el.period.disabled=group.daily;
       localRegister.dirty=false;
-      const blocked=!numbers.includes(period)||group.taken.includes(period);
+      const blocked=group.closed||!numbers.includes(period)||group.taken.includes(period);
       state.students=blocked?[]:sortedStudents(group.students.map(s=>({studentId:s.id,fullName:s.name,rollNumber:s.roll})));
       state.studentMap=new Map(state.students.map(s=>[s.studentId,s]));
       state.entryMap.clear();
@@ -1586,8 +1635,8 @@
       shell.classList.toggle('has-leave',!!state.leaveSet.size);
       expandFilters(blocked);
       el.saveBtn.disabled=blocked;
-      el.meta.textContent=group.label+' / '+pack.day+' / P'+period;
-      C.setStatus(el.status,blocked?(group.taken.includes(period)?'Already marked. Reconnect to review.':'Choose period '+numbers.join(', ')):
+      el.meta.textContent=group.label+' / '+pack.day+' / '+el.period.selectedOptions[0].textContent;
+      C.setStatus(el.status,group.closed?'No attendance scheduled for this class today.':blocked?(group.taken.includes(period)?'Already marked. Reconnect to review.':'Choose period '+numbers.join(', ')):
         'Mark attendance and save on this device.');
     }
     async function save(){
@@ -1607,6 +1656,7 @@
       finally{busy=false;shell.inert=false;}
     }
     localRegister={valid,select,save,dirty:false};
+    el.section.addEventListener('change',select);
     el.period.addEventListener('change',select);
     window.addEventListener('online',()=>{if(valid())void window.GGWork.retry().catch(()=>{});});
     select();
@@ -1627,7 +1677,7 @@
     const capabilityOk = await ensureCapabilityEnabled(activeInstitutionId);
     if (!capabilityOk) return;
     owner=sync.identity();
-    const roster=window.GGRegister?.controls(el.status);
+    const roster=window.GGRegister?.controls();
     if(sync.nativeRecords)initialRoster=roster;
     await loadContext();
     if (sync.mobile) window.addEventListener('online',retry);
@@ -1643,13 +1693,20 @@
       if(!document.hidden && notice.querySelector('details')) void retry();
     });
     await retry();
-    const schedule = new URLSearchParams(location.search);
+    await chooseRegister(new URLSearchParams(location.search));
+  })().finally(()=>window.GGShell.finishPreview?.());
+
+  async function chooseRegister(schedule){
     const lesson = state.lookups.currentLesson;
-    if (phone.matches && !schedule.has('section') && lesson?.day === el.date.value &&
+    if (!schedule.has('section') && lesson?.day === el.date.value &&
         (!schedule.has('institutionId') || schedule.get('institutionId') === institutionId())) {
       schedule.set('section',lesson.sectionId);
       schedule.set('institutionId',institutionId());
       schedule.set('period',String(lesson.period));
+    }
+    if(!schedule.has('section')&&state.lookups.singleAssignment&&!schedule.has('institutionId')){
+      schedule.set('section',state.lookups.singleAssignment);
+      schedule.set('institutionId',institutionId());
     }
     const selected = state.lookups.sections?.find(row=>row.id===schedule.get('section'));
     if (selected && institutionId()===schedule.get('institutionId')) {
@@ -1659,14 +1716,13 @@
       renderSections();
       el.section.value=selected.id;
       if (/^\d{4}-\d{2}-\d{2}$/.test(schedule.get('date'))) el.date.value=schedule.get('date');
-      el.period.value=String(Number(schedule.get('period'))||1);
-      await refreshEffectivePolicy();
     }
     if (!canManage) {
       C.setStatus(el.status, 'Read-only access. Attendance can be viewed but not saved.', true);
     }
-    if (sectionId() || !phone.matches) await loadStudents(true);
+    // A timetable period is not an explicit morning/afternoon roll call.
+    if (sectionId()) await loadStudents(true,Number(schedule.get('period')||0),true);
     else C.setStatus(el.status,'Choose a section to load students.');
     await refreshSessionOptions();
-  })().finally(()=>window.GGShell.finishPreview?.());
+  }
 })();

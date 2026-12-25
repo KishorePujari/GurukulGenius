@@ -861,6 +861,7 @@
   function formatAttendanceModeLabel(mode) {
     const key = String(mode || '').trim().toUpperCase();
     if (key === 'ONCE_DAILY' || key === 'DAILY') return 'Once Daily';
+    if (key === 'TWICE_DAILY') return 'Twice Daily';
     if (key === 'EVERY_PERIOD' || key === 'PERIODIC') return 'Every Period';
     return 'Event Based';
   }

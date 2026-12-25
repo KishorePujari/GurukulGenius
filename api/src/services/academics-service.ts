@@ -124,7 +124,7 @@ type CourseAttendancePolicyMappingResult =
       policyRows: Array<{
         policyId: string;
         policyName: string;
-        attendanceMode: 'ONCE_DAILY' | 'EVERY_PERIOD' | 'EVENT_BASED' | 'MIXED';
+        attendanceMode: 'ONCE_DAILY' | 'TWICE_DAILY' | 'EVERY_PERIOD' | 'EVENT_BASED' | 'MIXED';
         isActive: boolean;
       }>;
     }
@@ -140,14 +140,14 @@ type SectionAttendancePolicyMappingResult =
       policyRows: Array<{
         policyId: string;
         policyName: string;
-        attendanceMode: 'ONCE_DAILY' | 'EVERY_PERIOD' | 'EVENT_BASED' | 'MIXED';
+        attendanceMode: 'ONCE_DAILY' | 'TWICE_DAILY' | 'EVERY_PERIOD' | 'EVENT_BASED' | 'MIXED';
         isActive: boolean;
       }>;
       historyRows: Array<{
         mappingId: string;
         policyId: string;
         policyName: string;
-        attendanceMode: 'ONCE_DAILY' | 'EVERY_PERIOD' | 'EVENT_BASED' | 'MIXED';
+        attendanceMode: 'ONCE_DAILY' | 'TWICE_DAILY' | 'EVERY_PERIOD' | 'EVENT_BASED' | 'MIXED';
         effectiveFrom: string;
         isActive: boolean;
       }>;
@@ -1239,9 +1239,10 @@ export async function upsertCourseSubjectMappings(input: {
   }
 }
 
-function toPolicyMode(value: unknown): 'ONCE_DAILY' | 'EVERY_PERIOD' | 'EVENT_BASED' | 'MIXED' {
+function toPolicyMode(value: unknown): 'ONCE_DAILY' | 'TWICE_DAILY' | 'EVERY_PERIOD' | 'EVENT_BASED' | 'MIXED' {
   const mode = cleanText(value).toUpperCase();
   if (mode === 'DAILY' || mode === 'ONCE_DAILY') return 'ONCE_DAILY';
+  if (mode === 'TWICE_DAILY') return 'TWICE_DAILY';
   if (mode === 'PERIODIC' || mode === 'EVERY_PERIOD') return 'EVERY_PERIOD';
   if (mode === 'MIXED') return 'MIXED';
   return 'EVENT_BASED';

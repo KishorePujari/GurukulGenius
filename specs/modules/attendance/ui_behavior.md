@@ -1,14 +1,20 @@
 # Attendance UI Behavior
 
 Installed teachers: open Dashboard or Take Attendance online to prepare assigned
-classes. Expand Offline classes on Take Attendance to refresh manually. Offline,
-open Dashboard or Take Attendance, choose a class and period, search by roll/name,
+classes silently. Offline, open Dashboard or Take Attendance, check the suggested
+class and session, search by roll/name,
 mark unmarked students present, correct exceptions and save. Approved leave is
 locked. Review conflicts online in Take Attendance. Sync Center distinguishes
 cached lists from pending uploads. A local save is not a school confirmation.
 
 ## Compact register (up to 760 CSS pixels)
-- Default to a unique current teacher lesson when available; otherwise allow manual selection.
+- All sizes: honor scoped timetable links, otherwise use the unique current lesson
+  or a single assigned class. Ask when classes overlap. Hide the resolved academic
+  year for teachers. Never auto-submit. Reload on selection changes and confirm
+  before discarding unsaved marks.
+- Once daily uses session 1. Twice daily uses morning (1) or afternoon (2) at
+  the policy's afternoon start (default 12:00 Asia/Kolkata), not the lesson number.
+  Every period uses the timetable period. Do not switch registrations mid-edit.
 - After loading, show an editable class summary, History when available, a view picker,
   counts and approved leave badges. Keep bulk actions and Save above bottom navigation.
 - Changes to section, date or period require reloading before saving.

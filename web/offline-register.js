@@ -1,5 +1,21 @@
 (function(){
   'use strict';
+  const clock=()=>new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date());
+  function current(groups,time=clock()){
+    const active=groups.flatMap(group=>(group.periods||[]).filter(p=>p.start && p.start<=time && time<p.end)
+      .map(p=>({group,period:p.period})));
+    if(active.length===1)return active[0];
+    return groups.length===1?{group:groups[0]}:{};
+  }
+  function sessions(group,time=clock()){
+    const daily=group.daily||group.attendanceMode==='ONCE_DAILY';
+    const twice=group.attendanceMode==='TWICE_DAILY';
+    const numbers=daily?[1]:twice?[1,2]:group.periods?.length?[...new Set(group.periods.map(x=>x.period))].sort((a,b)=>a-b):
+      Array.from({length:20},(_,i)=>i+1);
+    const period=daily?1:twice?(time>=(group.afternoonStart||'12:00')?2:1):current([group],time).period||numbers[0];
+    return {numbers,period,label:n=>daily?'Daily attendance':twice?(n===1?'Morning':'Afternoon'):'Period '+n};
+  }
+  window.GGAttendanceChoice={current,sessions};
   const sync=window.GGSync, work=window.GGWork, shell=window.GGShell;
   if(!sync.mobile || !window.GGSession)return;
   const key='teacher-roster';
@@ -65,25 +81,14 @@
     return pack;
   }
 
-  function controls(anchor){
+  function controls(){
     if(!sync.identity() || shell.getActiveProfile()?.roleCode!=='TEACHER' || !shell.canSync('attendance_take'))return;
-    const bar=document.createElement('details'), title=document.createElement('summary');
-    const update=async force=>{
-      try{
-        const pack=await refresh(force || sync.nativeRecords);
-        title.textContent=pack?.needsCampus?'Select a campus profile to save class lists.':
-          pack?.classes.length?'Offline classes ready: '+pack.classes.length:'No offline classes available';
-        return pack;
-      }catch{title.textContent='Unable to refresh offline classes';}
-    };
-    title.textContent='Preparing offline classes';
-    bar.append(title,work.button('Update class lists',()=>update(true)),
-      work.button('Open saved classes',()=>location.assign('./attendance_take.html?offline=1')));
-    anchor.before(bar);
-    return update(false);
+    return refresh(!!sync.nativeRecords).catch(()=>undefined);
   }
 
   async function enqueue(pack,section,periodNo,marks,valid){
+    if(section.closed || !sessions(section).numbers.includes(periodNo))
+      throw Error('Attendance is not scheduled for this session.');
     await work.reconcile();
     const store=await sync.vault(work.attendance),previous={};
     const old=await store.read(previous);
@@ -107,8 +112,8 @@
     if(!valid())throw Error('Reconnect to refresh your class lists.');
     await store.save(record,work.lifetime,old?previous:undefined,!old);
     const status=await work.background(null,record,'queue',true).catch(()=>null);
-    return 'Saved on device until '+new Date(record.syncedAt+work.lifetime).toLocaleTimeString()+
-      (status==='pending'?'. Background sync scheduled.':'. Reconnect and check Sync Center.');
+    return status==='pending'?'Saved on this device. Attendance will be sent when connected.':
+      'Saved on this device. Reconnect and check Sync Center.';
   }
 
   function node(tag,text){
@@ -140,7 +145,9 @@
     search.setAttribute('aria-label',search.placeholder);
     message.setAttribute('role','status');
     pack.classes.forEach((c,i)=>choose.add(new Option(c.label,i)));
-    let marks=[],dirty=false,busy=false,selected=0;
+    let marks=[],dirty=false,busy=false,selected=pack.classes.indexOf(current(pack.classes).group);
+    choose.selectedIndex=selected;
+    choose.setAttribute('title','Choose your class');
     const section=()=>pack.classes[selected];
     const reconnect=work.button('Return to dashboard',()=>{
       if(!busy && (!dirty || confirm('Leave without saving these marks?')))location.replace('./dashboard.html');
@@ -170,7 +177,7 @@
       }
     });
     function lock(){
-      const c=section(),blocked=c.taken.includes(Number(period.value));
+      const c=section(),blocked=c.closed||c.taken.includes(Number(period.value));
       save.disabled=all.disabled=blocked;
       marks.forEach((m,i)=>m.disabled=blocked||c.students[i].leave);
     }
@@ -178,7 +185,8 @@
       const c=section();
       search.value='';
       list.replaceChildren();
-      message.textContent=c.taken.includes(Number(period.value))?'Already recorded. Reconnect to review.':c.students.length+' students';
+      message.textContent=c.closed?'No attendance scheduled for this class today.':
+        c.taken.includes(Number(period.value))?'Already recorded. Reconnect to review.':c.students.length+' students';
       marks=c.students.map(s=>{
         const label=node('label',s.roll+' '+s.name),select=node('select');
         for(const [value,text] of Object.entries({'':'Unmarked',PRESENT:'Present',ABSENT:'Absent',LATE:'Late',HALF_DAY:'Half day',LEAVE:'Leave'}))
@@ -193,9 +201,15 @@
     }
     function show(){
       const c=section();
-      schedule.textContent=c.periods.map(l=>'P'+l.period+' '+l.start+' - '+l.end).join(' / ');
-      const numbers=c.daily?[1]:c.periods.length?[...new Set(c.periods.map(l=>l.period))]:Array.from({length:20},(_,i)=>i+1);
-      period.replaceChildren(...numbers.map(n=>new Option(c.daily?'Daily attendance':'Period '+n,n)));
+      if(!c){
+        message.textContent='Choose your class to see students.';
+        search.disabled=save.disabled=all.disabled=period.disabled=true;
+        return;
+      }
+      search.disabled=period.disabled=false;
+      const options=sessions(c);
+      period.replaceChildren(...options.numbers.map(n=>new Option(options.label(n),n)));
+      period.value=String(options.period);
       period.dataset.previous=period.value;
       rows();
     }

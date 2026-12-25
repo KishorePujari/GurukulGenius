@@ -34,6 +34,8 @@
   }
   const android=!!window.GGNative?.sessionGateway;
   const ios=!!window.webkit?.messageHandlers?.ggSession;
+  const packagedIOS=ios && typeof document!=='undefined' && document.currentScript?.src?.startsWith('ggasset:');
+  window.GGAsset=path=>packagedIOS&&path.startsWith('./')?'ggasset://bundle/'+path.slice(2):path;
   var apiRoot = android ? window.GGNative.sessionGateway() : ios ? location.origin :
     trimSlash(window.GG_API_ROOT || '') ||
     (window.location.protocol==='file:' && readApiRootFromStorage()) ||

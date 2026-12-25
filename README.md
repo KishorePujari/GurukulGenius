@@ -8,6 +8,25 @@ have several profiles; the active profile determines the institution, campus, ro
 
 ## Functional review
 
+### Phase 105: packaged mobile interface
+
+Run `npm ci` in api before building either mobile app. Both use
+`shared/release-web.mjs` and the production allowlist, including in debug.
+JavaScript is minified with local identifier mangling, not property renaming;
+CSS and HTML are compacted. No source maps or developer logins. Android
+intercepts page loads; iOS supplies the page response locally and serves
+subresources via ggasset. Neither loads executable updates from user storage.
+The configured origin still controls sessions and the central gateway.
+
+After upgrading, open the dashboard online once per profile. The encrypted
+native database holds permissions, feature decisions and pins for up to eight
+hours, bounded by the native access grant. A profile, campus, child, session
+or read-epoch change invalidates reuse. Offline data is independently scoped
+and expires separately. A visible link does not authorize a transaction.
+Run `npm --prefix api run test:ui` and `node api/scripts/check-offline-screens.mjs`.
+Validate signed packages before distribution; hashes inside packages are not
+a substitute for platform signatures. Never put secrets into client code.
+
 ### Phase 103: offline recovery and device revocation
 
 Apply migration 196 to the central database before deploying the API and
@@ -48,8 +67,8 @@ maximum skew). A school policy change reaches devices on the next grant.
 First login, account changes, expired or pre-102 sessions require connectivity.
 Returning users unlock with the OS device credential or enrolled biometrics.
 Only previously provisioned data is available, and record expiry may be
-shorter than session authorization. The release interface is hosted with
-bundled fallback screens; do not assume every web page is available offline.
+shorter than session authorization. The interface is bundled, but not all
+data or transactions are available offline.
 Disconnected devices cannot observe new revocations. Clock checks are not
 tamper-proof on a compromised device or across reboot.
 
@@ -549,7 +568,7 @@ Before upgrading a file-based Android debug installation, sync all pending work 
 receipts. The new virtual localhost origin cannot read the old WebView storage. Reauthenticate
 and provision downloads again. Do not upgrade with outstanding local work.
 
-**Release check:** debug builds sync the development tree. Release builds require Node
+**Release check:** both debug and release builds require Node
 on PATH and use the same [reviewed asset list](shared/release-web.txt) as the hosted web
 package. Add production files explicitly and keep development-only sections inside paired
 `DEV_ONLY` and `END_DEV_ONLY` comments. Never distribute a debug APK or an old build from Git.
@@ -558,7 +577,7 @@ From the root, inspect a freshly built APK against the same checkout with
 The pilot check also verifies the signed APK.
 
 **iOS:** open `ios/GurukulGenius.xcodeproj` in Xcode, resolve Swift packages and run
-the GurukulGenius scheme on iOS 15+. The simulator uses the hosted UI on localhost:8080
+the GurukulGenius scheme on iOS 15+. The simulator uses the gateway on localhost:8080
 from local setup. Devices need signing and `GG_WEB_ORIGIN` set to the HTTPS gateway.
 Release builds reject unexpected bundled resources. Use the packaged production
 web UI on the gateway, never the raw web folder. For push, configure APNs in Firebase, enable Push Notifications and place

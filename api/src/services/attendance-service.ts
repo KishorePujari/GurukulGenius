@@ -23,7 +23,7 @@ import path from 'node:path';
 const VIEW_ANY = ['attendance.view', 'attendance.manage'];
 const MANAGE_ANY = ['attendance.manage'];
 const TEACHER_ROLE_CODES = new Set(['PRIMARY_CLASS_TEACHER', 'SECONDARY_CLASS_TEACHER', 'CLASS_COORDINATOR', 'SUBJECT_TEACHER']);
-type AttendancePolicyMode = 'ONCE_DAILY' | 'EVERY_PERIOD' | 'EVENT_BASED' | 'MIXED';
+type AttendancePolicyMode = 'ONCE_DAILY' | 'TWICE_DAILY' | 'EVERY_PERIOD' | 'EVENT_BASED' | 'MIXED';
 
 function cleanText(value: unknown): string {
   return String(value || '').trim();
@@ -61,6 +61,7 @@ function normalizePeriodNo(value: unknown): number {
 function toUiAttendanceMode(value: unknown): AttendancePolicyMode {
   const mode = cleanText(value).toUpperCase();
   if (mode === 'DAILY' || mode === 'ONCE_DAILY' || mode === 'ONCE_A_DAY' || mode === 'DIALY') return 'ONCE_DAILY';
+  if (mode === 'TWICE_DAILY') return 'TWICE_DAILY';
   if (mode === 'PERIODIC' || mode === 'EVERY_PERIOD') return 'EVERY_PERIOD';
   if (mode === 'MIXED') return 'MIXED';
   return 'EVENT_BASED';
@@ -241,7 +242,8 @@ async function resolveEffectiveAttendancePolicyCore(input: {
   policyId: string | null;
   policyName: string;
   attendanceMode: AttendancePolicyMode;
-  requiredPeriodsPerDay: number;
+  afternoonStart?: string;
+      requiredPeriodsPerDay: number;
   allowLeaveMarking: boolean;
   allowedStatuses: string[];
 }> {
@@ -257,7 +259,7 @@ async function resolveEffectiveAttendancePolicyCore(input: {
          p.id::text AS policy_id,
          COALESCE(NULLIF(p.policy_name, ''), 'Section Policy') AS policy_name,
          p.attendance_mode,
-         p.required_periods_per_day,
+         to_char(p.afternoon_start,'HH24:MI') AS afternoon_start, p.required_periods_per_day,
          p.allow_leave_marking,
          p.allowed_statuses
        FROM section_attendance_policy_mappings spm
@@ -281,7 +283,7 @@ async function resolveEffectiveAttendancePolicyCore(input: {
         policyId: String(row.policy_id || '') || null,
         policyName: String(row.policy_name || 'Section Policy'),
         attendanceMode: toUiAttendanceMode(row.attendance_mode),
-        requiredPeriodsPerDay: Math.max(1, Number(row.required_periods_per_day || 1)),
+        afternoonStart: String(row.afternoon_start), requiredPeriodsPerDay: Math.max(1, Number(row.required_periods_per_day || 1)),
         allowLeaveMarking: Boolean(row.allow_leave_marking),
         allowedStatuses: Array.isArray(row.allowed_statuses)
           ? row.allowed_statuses.map((x) => cleanText(x).toUpperCase()).filter(Boolean)
@@ -296,7 +298,7 @@ async function resolveEffectiveAttendancePolicyCore(input: {
          p.id::text AS policy_id,
          COALESCE(NULLIF(p.policy_name, ''), 'Course Policy') AS policy_name,
          p.attendance_mode,
-         p.required_periods_per_day,
+         to_char(p.afternoon_start,'HH24:MI') AS afternoon_start, p.required_periods_per_day,
          p.allow_leave_marking,
          p.allowed_statuses
        FROM institution_courses ic
@@ -315,7 +317,7 @@ async function resolveEffectiveAttendancePolicyCore(input: {
         policyId: String(row.policy_id || '') || null,
         policyName: String(row.policy_name || 'Course Policy'),
         attendanceMode: toUiAttendanceMode(row.attendance_mode),
-        requiredPeriodsPerDay: Math.max(1, Number(row.required_periods_per_day || 1)),
+        afternoonStart: String(row.afternoon_start), requiredPeriodsPerDay: Math.max(1, Number(row.required_periods_per_day || 1)),
         allowLeaveMarking: Boolean(row.allow_leave_marking),
         allowedStatuses: Array.isArray(row.allowed_statuses)
           ? row.allowed_statuses.map((x) => cleanText(x).toUpperCase()).filter(Boolean)
@@ -329,7 +331,7 @@ async function resolveEffectiveAttendancePolicyCore(input: {
        p.id::text AS policy_id,
        COALESCE(NULLIF(p.policy_name, ''), 'Default Policy') AS policy_name,
        p.attendance_mode,
-       p.required_periods_per_day,
+       to_char(p.afternoon_start,'HH24:MI') AS afternoon_start, p.required_periods_per_day,
        p.allow_leave_marking,
        p.allowed_statuses
      FROM attendance_policies p
@@ -352,7 +354,7 @@ async function resolveEffectiveAttendancePolicyCore(input: {
       policyId: String(row.policy_id || '') || null,
       policyName: String(row.policy_name || 'Default Policy'),
       attendanceMode: toUiAttendanceMode(row.attendance_mode),
-      requiredPeriodsPerDay: Math.max(1, Number(row.required_periods_per_day || 1)),
+      afternoonStart: String(row.afternoon_start), requiredPeriodsPerDay: Math.max(1, Number(row.required_periods_per_day || 1)),
       allowLeaveMarking: Boolean(row.allow_leave_marking),
       allowedStatuses: Array.isArray(row.allowed_statuses)
         ? row.allowed_statuses.map((x) => cleanText(x).toUpperCase()).filter(Boolean)
@@ -585,6 +587,7 @@ export async function listAttendanceLookups(input: {
       canManage: boolean;
       canTakeAttendance: boolean;
       currentLesson?: { sectionId: string; day: string; period: number };
+      singleAssignment?: string;
       institutionId: string;
       institutions: Array<{ id: string; name: string }>;
       campuses: Array<{ id: string; name: string }>;
@@ -668,11 +671,17 @@ export async function listAttendanceLookups(input: {
     ? (await dailyWork(db, resolved.access, scoped.institutionId, campusId)).filter(p => p.phase === 'Now')
     : [];
   const lesson = current.length === 1 ? current[0] : undefined;
+  const actor=resolved.access;
+  const assigned=input.currentLesson && !current.length && actor.roleCode==='TEACHER' &&
+    actor.tenantId===scoped.institutionId && canTakeAttendance(actor)
+    ? (await assignedSections(db,actor,new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Kolkata'}).format(new Date())))
+      .filter(s=>!campusId||s.campusId===campusId) : [];
   return {
     ok: true,
     canManage: canManage(resolved.access),
     canTakeAttendance: canTakeAttendance(resolved.access),
     currentLesson: lesson && { sectionId: lesson.sectionId, day: lesson.day, period: lesson.period },
+    singleAssignment: assigned.length===1?assigned[0].id:undefined,
     institutionId: scoped.institutionId,
     institutions: (institutionsRes.rows as Array<{ id?: string; name?: string }>).map((x) => ({
       id: String(x.id || ''),
@@ -777,7 +786,7 @@ export async function listAttendancePolicies(input: {
        p.admin_edit_after_lock,
        p.require_reason_for_edit,
        p.mobile_view_mode,
-       p.required_periods_per_day,
+       to_char(p.afternoon_start,'HH24:MI') AS afternoon_start, p.required_periods_per_day,
        p.allow_leave_marking,
        p.cutoff_time::text AS cutoff_time,
        p.auto_absent_after_cutoff,
@@ -839,6 +848,7 @@ export async function getEffectiveAttendancePolicy(input: {
       policyId: string | null;
       policyName: string;
       attendanceMode: AttendancePolicyMode;
+      afternoonStart?: string;
       requiredPeriodsPerDay: number;
       allowLeaveMarking: boolean;
       allowedStatuses: string[];
@@ -893,6 +903,7 @@ export async function getEffectiveAttendancePolicy(input: {
     policyId: policy.policyId,
     policyName: policy.policyName,
     attendanceMode: policy.attendanceMode,
+    afternoonStart: policy.afternoonStart,
     requiredPeriodsPerDay: policy.requiredPeriodsPerDay,
     allowLeaveMarking: policy.allowLeaveMarking,
     allowedStatuses: policy.allowedStatuses,
@@ -918,6 +929,7 @@ export async function upsertAttendancePolicy(input: {
   mobileViewMode?: string;
   requiredPeriodsPerDay?: number;
   allowLeaveMarking?: boolean;
+  afternoonStart?: string;
   cutoffTime?: string;
   autoAbsentAfterCutoff?: boolean;
   notifyTeacherReminder?: boolean;
@@ -939,10 +951,10 @@ export async function upsertAttendancePolicy(input: {
     ? 'DAILY'
     : mode === 'PERIODIC' || mode === 'EVERY_PERIOD'
       ? 'PERIODIC'
-      : mode === 'MIXED'
+      : mode === 'TWICE_DAILY' ? 'TWICE_DAILY' : mode === 'MIXED'
         ? 'MIXED'
         : 'EVENT_BASED';
-  const requiredPeriods = Math.max(1, Math.min(20, Math.trunc(Number(input.requiredPeriodsPerDay || 1))));
+  const requiredPeriods = attendanceMode === 'TWICE_DAILY' ? 2 : Math.max(1, Math.min(20, Math.trunc(Number(input.requiredPeriodsPerDay || 1))));
   const sortOrder = Math.max(1, Math.min(9999, Math.trunc(Number(input.sortOrder || 100))));
   const teacherEditWindowHours = Math.max(0, Math.min(168, Math.trunc(Number(input.teacherEditWindowHours || 0))));
   const reminderMinutes = Number.isFinite(Number(input.reminderMinutesBefore))
@@ -977,7 +989,7 @@ export async function upsertAttendancePolicy(input: {
         mobile_view_mode,
         required_periods_per_day,
         allow_leave_marking,
-        cutoff_time,
+        afternoon_start, cutoff_time,
         auto_absent_after_cutoff,
         notify_teacher_reminder,
         reminder_minutes_before,
@@ -1004,7 +1016,7 @@ export async function upsertAttendancePolicy(input: {
         $11,
         $12,
         $13,
-        NULLIF($14, '')::time,
+        $23::time, NULLIF($14, '')::time,
         $15,
         $16,
         $17,
@@ -1029,6 +1041,7 @@ export async function upsertAttendancePolicy(input: {
        mobile_view_mode = EXCLUDED.mobile_view_mode,
        required_periods_per_day = EXCLUDED.required_periods_per_day,
        allow_leave_marking = EXCLUDED.allow_leave_marking,
+       afternoon_start = EXCLUDED.afternoon_start,
        cutoff_time = EXCLUDED.cutoff_time,
        auto_absent_after_cutoff = EXCLUDED.auto_absent_after_cutoff,
        notify_teacher_reminder = EXCLUDED.notify_teacher_reminder,
@@ -1063,7 +1076,8 @@ export async function upsertAttendancePolicy(input: {
       sortOrder,
       input.isActive !== false,
       cleanText(resolved.access.accountId),
-      resolved.access.allowedCampusIds
+      resolved.access.allowedCampusIds,
+      input.afternoonStart || '12:00'
     ]
   );
 
@@ -1133,15 +1147,28 @@ export async function offlineRoster(token:string,input?:{institutionId:string;pr
   const sections=(await assignedSections(db,a,day)).filter(x=>!campus || x.campusId===campus);
   const {students,taken}=await rosterRows(db,a,sections.map(s=>s.id),day);
   const lessons=await dailyWork(db,a,a.tenantId,campus);
+  // Read each published calendar once, not once per assigned section.
+  const plans=new Map<string,Schedule|null>();
   const classes=[];
   for(const section of sections){
     const members=students.filter(x=>x.section===section.id);
     if(!members.length)continue;
     const policy=await resolveEffectiveAttendancePolicyCore({institutionId:a.tenantId,campusId:section.campusId,
       courseId:section.courseId,sectionId:section.id,attendanceDate:day});
+    const scope={institutionId:a.tenantId,campusId:section.campusId,yearId:section.yearId};
+    const key=scope.campusId+':'+scope.yearId;
+    if(!plans.has(key)){
+      const enabled=(await resolveFeatureFlag({...scope,featureCode:'TIMETABLE'})).isEnabled;
+      plans.set(key,enabled?(await loadSchedule(db,scope,false,true))?.published??null:null);
+    }
+    const plan=plans.get(key);
+    const calendar=plan?attendanceDay(plan,section.id,day,policy.attendanceMode):null;
     const periods=lessons.filter(l=>l.sectionId===section.id&&l.day===day)
+      .filter(l=>!calendar?.lessons||calendar.lessons.some(slot=>slot.period===l.period))
       .map(({period,start,end})=>({period,start,end}));
     classes.push({id:section.id,campusId:section.campusId,label:section.label,periods,
+      closed:calendar?.summary.working===false || (!!calendar?.lessons&&!periods.length),
+      attendanceMode:policy.attendanceMode,afternoonStart:policy.afternoonStart,
       daily:policy.attendanceMode==='ONCE_DAILY',taken:taken.filter(x=>x.section===section.id).map(x=>x.period),
       students:members.map(({id,name,roll,leave})=>({id,name,roll,leave}))});
   }
@@ -1229,6 +1256,8 @@ export async function upsertAttendanceSession(input: {
     attendanceDate: date
   });
   if (effectivePolicy.attendanceMode === 'ONCE_DAILY') periodNo = 1;
+  if (effectivePolicy.attendanceMode === 'TWICE_DAILY' && ![1,2].includes(periodNo))
+    return {ok:false,error:'Choose morning or afternoon attendance.'};
 
   const manageCheck = await resolveManageMarkPermission({
     access: resolved.access,

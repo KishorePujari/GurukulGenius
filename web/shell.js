@@ -1501,7 +1501,7 @@
       <a href="#pageContent" class="gg-skip">Skip to content</a>
       <main class="dash-shell">
         <aside class="dash-sidebar" id="mainSidebar" aria-label="Main navigation">
-          <div class="dash-brand-meta"><div class="dash-logo"><img id="sidebarLogoImg" src="./assets/brand/logo-mark-64.png" alt="Organization logo" /></div><p id="sidebarBrandName" class="dash-brand-name">Gurukul Genius</p></div>
+          <div class="dash-brand-meta"><div class="dash-logo"><img id="sidebarLogoImg" src="${window.GGAsset?.('./assets/brand/logo-mark-64.png')||'./assets/brand/logo-mark-64.png'}" alt="Organization logo" /></div><p id="sidebarBrandName" class="dash-brand-name">Gurukul Genius</p></div>
           <button id="navToggleBtn" class="nav-toggle-btn" type="button" aria-pressed="false" title="Pin sidebar" aria-label="Toggle sidebar"></button>
           <button id="findPage" type="button" class="pill" hidden>Find a page</button>
           <nav class="dash-nav" tabindex="0" aria-label="Pages">${renderNav(activeNav, currentRoleCode())}</nav>
@@ -1523,7 +1523,7 @@
             <button id="themeToggleBtn" type="button" class="icon-action" title="Theme"><svg viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a1 1 0 0 1 .9 1.5 7 7 0 0 0 7.4 10.1 1 1 0 0 1 1.5.8z"/></svg><span>Dark</span></button>
             <select id="wardSelect" class="profile-combo ward-combo hidden" aria-label="Switch ward"></select>
             <button id="logoutBtn" type="button" class="icon-action" title="Logout"><svg viewBox="0 0 24 24"><path d="M10 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5v-2H5V6h5zm6.6 3.4L15.2 8.8 17.4 11H8v2h9.4l-2.2 2.2 1.4 1.4L21.2 12z"/></svg><span>Logout</span></button>
-            <button id="userAvatarBtn" class="user-avatar" type="button" aria-label="User profile"><img src="./assets/brand/logo-mark-64.png" alt="User profile" /></button>
+            <button id="userAvatarBtn" class="user-avatar" type="button" aria-label="User profile"><img src="${window.GGAsset?.('./assets/brand/logo-mark-64.png')||'./assets/brand/logo-mark-64.png'}" alt="User profile" /></button>
           </div>
         </div>
 
@@ -1565,7 +1565,7 @@
         <button id="botNudgeCloseBtn" type="button" aria-label="Dismiss">×</button>
       </div>
       <button id="botLauncher" class="bot-launcher" type="button" aria-label="Open Guru Bot">
-        <img src="./assets/brand/guru-bot-icon.svg" alt="Guru Bot" />
+        <img src="${window.GGAsset?.('./assets/brand/guru-bot-icon.svg')||'./assets/brand/guru-bot-icon.svg'}" alt="Guru Bot" />
       </button>
       <section id="botPanel" class="bot-panel hidden" aria-live="polite">
         <header>
@@ -2128,7 +2128,7 @@
 
     el.sidebarBrandName.textContent = brandName;
     el.sidebarBrandName.title = brandName;
-    el.sidebarLogoImg.src = brandLogo;
+    el.sidebarLogoImg.src = window.GGAsset?.(brandLogo)||brandLogo;
     el.sidebarLogoImg.alt = `${brandName} logo`;
 
     if (isCompanyRole) {
@@ -2366,6 +2366,70 @@
   let contextVersion = 0;
   let networkUnavailable=false;
   let savedScreen=null;
+  const navResource='feed:navigation-v1';
+  const navLifetime=8*60*60*1000;
+  function pageAllowed(){
+    const page=location.pathname.split('/').pop().replace(/\.html$/,'');
+    const aliases={attendance_leaves:state.activeNavKey,homework_calendar:'homework_parent',
+      homework_analytics:'manage_homework',homework_detail:'homework_parent'};
+    const key=aliases[page]||(NAV_PERMISSION_RULES[page]?page:state.activeNavKey);
+    return state.permissionsLoaded && isItemAllowedByPermission({key});
+  }
+
+  async function saveNavigation(out){
+    const sync=window.GGSync;
+    if(!sync?.nativeRecords||!state.permissionsLoaded||state.isDemo||out.requiresPasswordChange)return;
+    const p=out.activeProfile,owner=sync.identity();
+    if(!owner||!p?.tenantId||!p.profileId||!p.roleCode)return;
+    const [,session,tenant,profile,role,campus]=JSON.parse(owner);
+    if(!session||tenant!==p.tenantId||profile!==p.profileId||role!==p.roleCode||
+        (campus??null)!==(p.campusId??null))return;
+    await sync.write(navResource,{owner,permissions:state.activePermissions,flags:state.activeFeatureFlags,
+      pins:state.pins,profile:p,expires:Date.now()+navLifetime},navLifetime);
+  }
+
+  async function restoreNavigation(auth,version){
+    const sync=window.GGSync;
+    if(!sync?.nativeRecords||auth.isDemo||auth.requiresPasswordChange)return false;
+    const owner=sync.identity(),epoch=localStorage.getItem('gg_read_epoch');
+    if(!owner)return false;
+    const nav=await sync.read(navResource);
+    const valid=()=>version===contextVersion && owner===sync.identity() &&
+      epoch===localStorage.getItem('gg_read_epoch') && nav?.owner===owner &&
+      nav.syncedAt<=Date.now() && Date.now()<nav.expires && nav.expires<=nav.syncedAt+navLifetime;
+    if(!valid() || !nav.profile || !Array.isArray(nav.permissions)||!nav.flags||
+        !['tenantId','profileId','campusId','roleCode'].every(k=>
+          (nav.profile[k]??null)===(auth.activeProfile?.[k]??null)))return false;
+    state.activePermissions=nav.permissions;
+    state.activeFeatureFlags=nav.flags;
+    state.pins=Array.isArray(nav.pins)?nav.pins:null;
+    state.permissionsLoaded=true;
+    renderContext(nav.profile,[nav.profile]);
+    refreshTopTabs(state.activeNavKey);
+    document.getElementById('refreshContextBtn')?.addEventListener('click',event=>{
+      event.stopImmediatePropagation();
+      location.reload();
+    },true);
+    const expire=()=>{
+      if(valid())return;
+      state.permissionsLoaded=false;
+      document.body.replaceChildren(document.createTextNode('Connect to refresh your access.'));
+      window.addEventListener('online',()=>location.reload(),{once:true});
+    };
+    setTimeout(expire,Math.max(1,nav.expires-Date.now()+10));
+    for(const event of ['gg:reads-revoked','gg:unlocked','storage','pageshow','gg:ward-changed'])
+      window.addEventListener(event,expire);
+    document.addEventListener('visibilitychange',expire);
+    if(!pageAllowed()){
+      const status=document.getElementById('pageAccessStatus');
+      status.hidden=false;
+      status.textContent='You do not have access to this page.';
+      status.nextElementSibling.style.display='none';
+      setBusy(false);
+      return new Promise(()=>{});
+    }
+    return true;
+  }
   function readPolicy(permissions,flags){
     return JSON.stringify([[...permissions].sort(),Object.keys(flags).sort().map(k=>[k,flags[k].enabled])]);
   }
@@ -2455,11 +2519,11 @@
       card.append(item);
       return item;
     };
-    add('p','Saved '+new Date(stamp).toLocaleTimeString()+' · Checking for updates…').setAttribute('role','status');
+    if(name!=='attendance_take')add('p','Saved '+new Date(stamp).toLocaleTimeString()+' · Checking for updates…').setAttribute('role','status');
     if(name==='attendance_take'){
       if(query.has('date') && query.get('date')!==record.day)return;
       const section=query.has('section')?record.classes.find(c=>c.id===query.get('section')):
-        record.classes.length===1?record.classes[0]:null;
+        window.GGAttendanceChoice?.current(record.classes).group;
       if(!section && query.has('section'))return;
       if(section){
         add('h3',section.label+' · '+record.day);
@@ -2514,16 +2578,14 @@
     state.activeProfile=p;
     savedScreen=saved;
     const status=document.getElementById('pageAccessStatus');
-    status.textContent='Offline · Updated '+new Date(record.syncedAt).toLocaleString();
-    status.setAttribute('role','status');
+    status.hidden=true;
+    status.textContent='';
     status.nextElementSibling.style.display='grid';
     const back=document.createElement('a');
     back.href='./dashboard.html';
     back.className='pill';
     back.textContent='Dashboard';
-    document.querySelector('.dash-top-left').replaceChildren(back);
-    for(const id of ['mainSidebar','userAvatarBtn','findPage'])document.getElementById(id)?.classList.add('hidden');
-    document.getElementById('refreshContextBtn').addEventListener('click',event=>{
+    if(!networkUnavailable)document.getElementById('refreshContextBtn').addEventListener('click',event=>{
       event.stopImmediatePropagation();
       location.reload();
     },true);
@@ -2576,6 +2638,7 @@
       return;
     }
 
+    if(window.GGSession && !window.GGSync)await loadHelper('GGSync','session-sync').catch(()=>{});
     if(window.GGSync?.nativeRecords && version===1 && localPage()){
       preview={waiting:true,remove(){}};
       void previewScreen(auth,version).catch(()=>{});
@@ -2604,32 +2667,34 @@
       return;
     }
     if (!out.ok) {
-      if(networkUnavailable && out.error!=='Unable to verify the update.' && window.GGSession &&
-          ['attendance_take','attendance_parent','homework','homework_parent','timetable','notice_board'].includes(state.activeNavKey)){
-        if(await openSavedScreen(auth))return;
-        const status=document.getElementById('pageAccessStatus');
-        status.textContent='No current offline copy. Reconnect and open this screen online. ';
-        const back=document.createElement('a');
-        back.href='./dashboard.html';
-        back.textContent='Dashboard';
-        status.append(back);
-        setBusy(false);
-        return new Promise(()=>{});
-      }
-      if (networkUnavailable && out.error!=='Unable to verify the update.' && window.GGData &&
-          await window.GGData.open(auth,()=>{state.activeProfile=auth.activeProfile;setBusy(false);}))return new Promise(()=>{});
-      if (networkUnavailable && out.error!=='Unable to verify the update.' && window.GGSession && ['dashboard','attendance_take'].includes(state.activeNavKey)
-          && await window.GGRegister?.openOffline(auth,()=>{state.activeProfile=auth.activeProfile;setBusy(false);})) {
-        return new Promise(()=>{});
-      }
-      if (networkUnavailable && window.GGSession && out.error!=='Unable to verify the update.') {
-        // Only the dashboard bundles every reader. Never build a menu from stale permissions.
-        if (state.activeNavKey!=='dashboard' && !auth.isDemo && !auth.requiresPasswordChange) {
-          location.replace('./dashboard.html');
-        } else {
+      if(networkUnavailable && out.error!=='Unable to verify the update.' && window.GGSession){
+        const restored=await restoreNavigation(auth,version).catch(()=>false);
+        if(!restored){
+          if(version!==contextVersion)return;
           setBusy(false);
-          await window.GGSession.offline();
+          const status=document.getElementById('pageAccessStatus');
+          status.hidden=false;
+          status.nextElementSibling.style.display='none';
+          status.textContent='Connect to your school to refresh access.';
+          window.addEventListener('online',()=>location.reload(),{once:true});
+          return new Promise(()=>{});
         }
+        if(localPage() && await openSavedScreen(auth))return;
+        if(state.activeNavKey==='sync_center')return;
+        const status=document.getElementById('pageAccessStatus');
+        const path=location.pathname.split('/').pop().replace(/\.html$/,'');
+        const supported=path==='dashboard'||Object.values(window.GGFlows?.routes||{}).includes(path);
+        const host=status.nextElementSibling;
+        if(supported && await window.GGData?.open(auth,()=>setBusy(false),host)){
+          status.hidden=true;
+          host.style.display='grid';
+        }else{
+          host.style.display='none';
+          status.hidden=false;
+          status.textContent='Connect to your school to open this page.';
+          window.addEventListener('online',()=>location.reload(),{once:true});
+        }
+        setBusy(false);
         return new Promise(()=>{});
       }
       if (window.GGSession && localStorage.getItem('gg_draft_reauth')) return goToLogin('session-expired');
@@ -2727,7 +2792,7 @@
         homework_detail: 'homework_parent'
       };
       const key = aliases[pageKey] || (NAV_PERMISSION_RULES[pageKey] ? pageKey : state.activeNavKey);
-      const allowed = state.permissionsLoaded && isItemAllowedByPermission({ key });
+      const allowed = pageAllowed();
       if(!allowed)finishPreview();
       if (!allowed && ['academic_calendar','students','attendance_take','manage_homework','notifications_communication'].includes(key)) {
         if(window.GGSession && key==='attendance_take')revokeOfflineReads();
@@ -2740,6 +2805,7 @@
       if (allowed) refreshTopTabs(state.activeNavKey);
     }
     await hydrateWards(out.activeProfile || null);
+    if(version===contextVersion)await saveNavigation(out).catch(()=>{});
     if(window.GG_CONFIG?.nativeApp && state.permissionsLoaded && !state.isDemo)
       await bindHints(out.activeProfile);
     if(state.permissionsLoaded && !state.isDemo)window.GGData?.start();
@@ -2768,7 +2834,7 @@
         const script=document.createElement('script');
         script.onload=()=>window[name]?resolve():reject(Error('Helper unavailable'));
         script.onerror=reject;
-        script.src='./'+file+'.js';
+        script.src=window.GGAsset?.('./'+file+'.js')||'./'+file+'.js';
         document.head.append(script);
       }).finally(()=>loadingHelpers.delete(name));
       loadingHelpers.set(name,task);
@@ -2779,7 +2845,7 @@
   async function startDiagnostics(){
     if (!diagnostics) diagnostics=new Promise((resolve,reject)=>{
       const script=document.createElement('script');
-      script.src='./device-intelligence.js';
+      script.src=window.GGAsset?.('./device-intelligence.js')||'./device-intelligence.js';
       script.onload=resolve;
       script.onerror=reject;
       document.head.append(script);
