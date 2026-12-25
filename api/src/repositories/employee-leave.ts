@@ -19,11 +19,11 @@ export async function changeLeave(a:TenantAccessProfile,institution:string,input
         [institution,input.requestId])).rows[0]?.staff_id:input.staffId||own;
       const personal=review?input.decision==='CANCEL':target===own;
       if(!target||(personal?target!==own||!a.permissions.includes('staff.leave.self'):!manager)||
-        ['PARENT','STUDENT'].includes(a.roleCode)||a.disabledFeatures.has('LEAVE_POLICY_MANAGEMENT')) fail('Leave action unavailable.');
+        ['PARENT','STUDENT','VENDOR','ALUMNI_USER'].includes(a.roleCode)||a.disabledFeatures.has('LEAVE_POLICY_MANAGEMENT')) fail('Not authorized for staff leave.');
       const campusId=(await c.query(`SELECT primary_campus_id FROM staff WHERE institution_id=$1 AND id=$2
         AND primary_campus_id=ANY($3::uuid[]) AND is_active AND NOT soft_deleted`,[institution,target,a.allowedCampusIds])).rows[0]?.primary_campus_id;
       const allowed=await campuses(institution,a.allowedCampusIds,a.roleCode==='CAMPUS_ADMIN'?a.profileId:undefined,c);
-      if(!campusId||!allowed.some((x:{id:string})=>x.id===campusId)) fail('Employee unavailable.');
+      if(!campusId||!allowed.some((x:{id:string})=>x.id===campusId)) fail('Not authorized for staff leave.');
       const scope={institutionId:institution,campusId};
       await lock(c,scope);
       const row=review?(await c.query(`SELECT leave_type,from_date::text,to_date::text,created_by FROM staff_leave_requests

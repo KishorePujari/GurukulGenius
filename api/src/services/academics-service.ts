@@ -1401,13 +1401,17 @@ export async function getSectionAttendancePolicyMappings(input: {
        m.policy_id::text AS policy_id,
        m.effective_from::text AS effective_from
      FROM section_attendance_policy_mappings m
+     JOIN attendance_policies p ON p.id=m.policy_id AND p.institution_id=m.institution_id
+       AND (p.campus_id IS NULL OR p.campus_id=$4::uuid)
+       AND (p.course_id IS NULL OR p.course_id=$5::uuid)
+       AND p.is_active
      WHERE m.institution_id = $1::uuid
        AND m.campus_course_section_id = $2::uuid
        AND m.is_active = TRUE
        AND m.effective_from <= $3::date
      ORDER BY m.effective_from DESC, m.updated_at DESC
      LIMIT 1`,
-    [institutionId, sectionId, dateText]
+    [institutionId, sectionId, dateText, sectionOut.row.campusId, sectionOut.row.courseId]
   );
 
   const policyOut = await db.query(
@@ -1434,12 +1438,14 @@ export async function getSectionAttendancePolicyMappings(input: {
        m.effective_from::text AS effective_from,
        m.is_active
      FROM section_attendance_policy_mappings m
-     JOIN attendance_policies p ON p.id = m.policy_id
+     JOIN attendance_policies p ON p.id = m.policy_id AND p.institution_id=m.institution_id
+       AND (p.campus_id IS NULL OR p.campus_id=$3::uuid)
+       AND (p.course_id IS NULL OR p.course_id=$4::uuid)
      WHERE m.institution_id = $1::uuid
        AND m.campus_course_section_id = $2::uuid
      ORDER BY m.effective_from DESC, m.updated_at DESC
      LIMIT 50`,
-    [institutionId, sectionId]
+    [institutionId, sectionId, sectionOut.row.campusId, sectionOut.row.courseId]
   );
 
   const selected = (selectedOut.rows[0] as Record<string, unknown> | undefined) || null;
@@ -1508,10 +1514,12 @@ export async function upsertSectionAttendancePolicyMapping(input: {
        WHERE id = $1::uuid
          AND institution_id = $2::uuid
          AND is_active = TRUE
+         AND (campus_id IS NULL OR campus_id=$3::uuid)
+         AND (course_id IS NULL OR course_id=$4::uuid)
        LIMIT 1`,
-      [policyId, institutionId]
+      [policyId, institutionId, sectionOut.row.campusId, sectionOut.row.courseId]
     );
-    if (!policyOut.rowCount) return { ok: false, error: 'Selected attendance policy is invalid for this institution' };
+    if (!policyOut.rowCount) return { ok: false, error: 'Not authorized for this section policy' };
 
     await db.query(
       `INSERT INTO section_attendance_policy_mappings

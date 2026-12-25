@@ -12,6 +12,7 @@ const bin=process.env.PG_BIN || (process.platform==='darwin'?'/Library/PostgreSQ
 const env={PATH:process.env.PATH,LANG:'C',NODE_ENV:'test',ROUTING_MODE:'gateway',
   DATABASE_URL:'postgresql://fixture@localhost/postgres?host='+encodeURIComponent(base),
   DOTENV_CONFIG_PATH:'/dev/null',STUDENT_PII_SECRET:randomUUID(),HEALTH_RECORD_SECRET:randomUUID(),
+  GOVERNANCE_DOCUMENT_SECRET:randomUUID(),BOOK_DOCUMENT_SECRET:randomUUID(),PAYROLL_SECRET:randomUUID(),
   JWT_ACCESS_SECRET:randomUUID(),JWT_REFRESH_SECRET:randomUUID(),DEMO_MODE_ENABLED:'false',
   ENDPOINT_REPORT:process.env.ENDPOINT_REPORT==='1'?'1':'0',
   REQUIRE_HANDLER_MATRIX:process.env.REQUIRE_HANDLER_MATRIX==='1'?'1':'0',RELEASE_FIXTURE:base};

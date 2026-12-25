@@ -4,6 +4,7 @@ import {changeLeave} from '../repositories/employee-leave.js';
 import { hrFeatures } from './feature-policy.js';
 import { randomUUID } from 'node:crypto';
 import { db } from '../db.js';
+import { transaction } from '../repositories/onboarding.js';
 import { hasAnyPermission, resolveTenantAccessFromToken } from './tenant-access-service.js';
 import type { TenantAccessProfile } from './tenant-access-service.js';
 import { env } from '../config.js';
@@ -1929,31 +1930,188 @@ export async function reviewStaffWorkflowRequest(input: {
   if (!requestId) return { ok: false, error: 'requestId is required' };
   const campuses=await requestCampuses(scoped.institutionId,resolved.access);
 
-  if (requestType === 'QUALIFICATION') {
-    const reqRes = await db.query(
-      `SELECT req.id::text AS id, req.staff_id::text AS staff_id, req.qualification_id::text AS qualification_id,
+  return transaction<{ ok: true } | { ok: false; error: string }>(async client => {
+    // Lock the employee and request until the record and decision have both been saved.
+    if (requestType === 'QUALIFICATION') {
+      const reqRes = await client.query(
+        `SELECT req.id::text AS id, req.staff_id::text AS staff_id, req.qualification_id::text AS qualification_id,
+                req.action_type, req.payload, req.status
+         FROM staff_qualification_change_requests req
+         JOIN staff s ON s.id = req.staff_id
+         WHERE req.id = $1::uuid
+           AND s.institution_id = $2::uuid
+           AND s.primary_campus_id=ANY($3::uuid[])
+           AND s.is_active AND NOT s.soft_deleted AND req.is_active
+           AND req.requested_by_account_id IS DISTINCT FROM $4::uuid
+           AND (req.qualification_id IS NULL OR EXISTS (
+             SELECT FROM staff_qualifications child
+             WHERE child.id=req.qualification_id AND child.staff_id=req.staff_id FOR UPDATE
+           ))
+           FOR UPDATE OF req,s`,
+        [requestId, scoped.institutionId, campuses, resolved.access.accountId]
+      );
+      const row = (reqRes.rows[0] as Record<string, unknown> | undefined) || null;
+      if (!row) return { ok: false, error: 'Workflow request not found' };
+      if (String(row.status || '') !== 'PENDING') return { ok: false, error: 'Only pending requests can be reviewed' };
+      const staffId = cleanText(row.staff_id);
+      const qualificationId = cleanText(row.qualification_id);
+      const actionType = cleanText(row.action_type).toUpperCase();
+      const payload = (row.payload as Record<string, unknown>) || {};
+      let targetId = qualificationId;
+
+      if (decision === 'APPROVE') {
+        if (actionType === 'DEACTIVATE' && qualificationId) {
+          await client.query(
+            `UPDATE staff_qualifications
+             SET is_active = FALSE,
+                 approval_status = 'APPROVED',
+                 rejection_reason = NULL,
+                 updated_by = NULLIF($1, '')::uuid,
+                 updated_at = NOW()
+             WHERE id = $2::uuid
+               AND staff_id = $3::uuid`,
+            [cleanText(resolved.access.accountId), qualificationId, staffId]
+          );
+        } else if (qualificationId) {
+          await client.query(
+            `UPDATE staff_qualifications
+             SET qualification_name = NULLIF($2, ''),
+                 degree_name = NULLIF($3, ''),
+                 institution_name = NULLIF($4, ''),
+                 completion_year = NULLIF($5, '')::int,
+                 percentage_or_cgpa = NULLIF($6, ''),
+                 teacher_training = NULLIF($7, ''),
+                 certification_name = NULLIF($8, ''),
+                 is_highest = $9,
+                 document_url = NULLIF($10, ''),
+                 approval_status = 'APPROVED',
+                 rejection_reason = NULL,
+                 is_active = TRUE,
+                 updated_by = NULLIF($11, '')::uuid,
+                 updated_at = NOW()
+             WHERE id = $12::uuid
+               AND staff_id = $1::uuid`,
+            [
+              staffId,
+              cleanText(payload.qualificationName),
+              cleanText(payload.degreeName),
+              cleanText(payload.institutionName),
+              cleanText(payload.completionYear),
+              cleanText(payload.percentageOrCgpa),
+              cleanText(payload.teacherTraining),
+              cleanText(payload.certificationName),
+              Boolean(payload.isHighest),
+              cleanText(payload.documentUrl),
+              cleanText(resolved.access.accountId),
+              qualificationId
+            ]
+          );
+        } else {
+          const insRes = await client.query(
+            `INSERT INTO staff_qualifications (
+              staff_id, qualification_name, degree_name, institution_name, completion_year, percentage_or_cgpa,
+              teacher_training, certification_name, is_highest, document_url, approval_status, is_active, created_by, updated_by
+            ) VALUES (
+              $1::uuid, NULLIF($2, ''), NULLIF($3, ''), NULLIF($4, ''), NULLIF($5, '')::int, NULLIF($6, ''),
+              NULLIF($7, ''), NULLIF($8, ''), $9, NULLIF($10, ''), 'APPROVED', TRUE, NULLIF($11, '')::uuid, NULLIF($11, '')::uuid
+            )
+            RETURNING id::text AS id`,
+            [
+              staffId,
+              cleanText(payload.qualificationName),
+              cleanText(payload.degreeName),
+              cleanText(payload.institutionName),
+              cleanText(payload.completionYear),
+              cleanText(payload.percentageOrCgpa),
+              cleanText(payload.teacherTraining),
+              cleanText(payload.certificationName),
+              Boolean(payload.isHighest),
+              cleanText(payload.documentUrl),
+              cleanText(resolved.access.accountId)
+            ]
+          );
+          targetId = cleanText(((insRes.rows[0] as { id?: string } | undefined) || {}).id);
+        }
+        if (Boolean(payload.isHighest)) {
+          await client.query(
+            `UPDATE staff_qualifications
+             SET is_highest = FALSE,
+                 updated_by = NULLIF($2, '')::uuid,
+                 updated_at = NOW()
+             WHERE staff_id = $1::uuid
+               AND id <> NULLIF($3, '')::uuid
+               AND is_active = TRUE`,
+            [staffId, cleanText(resolved.access.accountId), targetId]
+          );
+        }
+        if (Boolean(input.lockAfterApprove) && targetId) {
+          await client.query(
+            `UPDATE staff_qualifications
+             SET locked_by_admin = TRUE,
+                 locked_by = NULLIF($1, '')::uuid,
+                 locked_at = NOW(),
+                 updated_by = NULLIF($1, '')::uuid,
+                 updated_at = NOW()
+             WHERE id = $2::uuid`,
+            [cleanText(resolved.access.accountId), targetId]
+          );
+        }
+      }
+
+      await client.query(
+        `UPDATE staff_qualification_change_requests
+         SET status = $2,
+             reviewed_by_account_id = NULLIF($3, '')::uuid,
+             reviewed_at = NOW(),
+             review_notes = NULLIF($4, ''),
+             is_active = FALSE
+         WHERE id = $1::uuid`,
+        [requestId, decision === 'APPROVE' ? 'APPROVED' : 'REJECTED', cleanText(resolved.access.accountId), cleanText(input.reviewNotes)]
+      );
+      if (decision === 'REJECT' && qualificationId) {
+        await client.query(
+          `UPDATE staff_qualifications
+           SET approval_status = 'REJECTED',
+               rejection_reason = NULLIF($1, ''),
+               updated_by = NULLIF($2, '')::uuid,
+               updated_at = NOW()
+           WHERE id = $3::uuid`,
+          [cleanText(input.reviewNotes), cleanText(resolved.access.accountId), qualificationId]
+        );
+      }
+      return { ok: true };
+    }
+
+    const reqRes = await client.query(
+      `SELECT req.id::text AS id, req.staff_id::text AS staff_id, req.experience_id::text AS experience_id,
               req.action_type, req.payload, req.status
-       FROM staff_qualification_change_requests req
+       FROM staff_experience_change_requests req
        JOIN staff s ON s.id = req.staff_id
        WHERE req.id = $1::uuid
          AND s.institution_id = $2::uuid
          AND s.primary_campus_id=ANY($3::uuid[])
-       LIMIT 1`,
-      [requestId, scoped.institutionId, campuses]
+         AND s.is_active AND NOT s.soft_deleted AND req.is_active
+         AND req.requested_by_account_id IS DISTINCT FROM $4::uuid
+         AND (req.experience_id IS NULL OR EXISTS (
+           SELECT FROM staff_experience_history child
+           WHERE child.id=req.experience_id AND child.staff_id=req.staff_id FOR UPDATE
+         ))
+         FOR UPDATE OF req,s`,
+      [requestId, scoped.institutionId, campuses, resolved.access.accountId]
     );
     const row = (reqRes.rows[0] as Record<string, unknown> | undefined) || null;
     if (!row) return { ok: false, error: 'Workflow request not found' };
     if (String(row.status || '') !== 'PENDING') return { ok: false, error: 'Only pending requests can be reviewed' };
     const staffId = cleanText(row.staff_id);
-    const qualificationId = cleanText(row.qualification_id);
+    const experienceId = cleanText(row.experience_id);
     const actionType = cleanText(row.action_type).toUpperCase();
     const payload = (row.payload as Record<string, unknown>) || {};
-    let targetId = qualificationId;
+    let targetId = experienceId;
 
     if (decision === 'APPROVE') {
-      if (actionType === 'DEACTIVATE' && qualificationId) {
-        await db.query(
-          `UPDATE staff_qualifications
+      if (actionType === 'DEACTIVATE' && experienceId) {
+        await client.query(
+          `UPDATE staff_experience_history
            SET is_active = FALSE,
                approval_status = 'APPROVED',
                rejection_reason = NULL,
@@ -1961,83 +2119,57 @@ export async function reviewStaffWorkflowRequest(input: {
                updated_at = NOW()
            WHERE id = $2::uuid
              AND staff_id = $3::uuid`,
-          [cleanText(resolved.access.accountId), qualificationId, staffId]
+          [cleanText(resolved.access.accountId), experienceId, staffId]
         );
-      } else if (qualificationId) {
-        await db.query(
-          `UPDATE staff_qualifications
-           SET qualification_name = NULLIF($2, ''),
-               degree_name = NULLIF($3, ''),
-               institution_name = NULLIF($4, ''),
-               completion_year = NULLIF($5, '')::int,
-               percentage_or_cgpa = NULLIF($6, ''),
-               teacher_training = NULLIF($7, ''),
-               certification_name = NULLIF($8, ''),
-               is_highest = $9,
-               document_url = NULLIF($10, ''),
+      } else if (experienceId) {
+        await client.query(
+          `UPDATE staff_experience_history
+           SET employer_name = $1,
+               role_name = NULLIF($2, ''),
+               start_date = NULLIF($3, '')::date,
+               end_date = NULLIF($4, '')::date,
+               notes = NULLIF($5, ''),
                approval_status = 'APPROVED',
                rejection_reason = NULL,
                is_active = TRUE,
-               updated_by = NULLIF($11, '')::uuid,
+               updated_by = NULLIF($6, '')::uuid,
                updated_at = NOW()
-           WHERE id = $12::uuid
-             AND staff_id = $1::uuid`,
+           WHERE id = $7::uuid
+             AND staff_id = $8::uuid`,
           [
-            staffId,
-            cleanText(payload.qualificationName),
-            cleanText(payload.degreeName),
-            cleanText(payload.institutionName),
-            cleanText(payload.completionYear),
-            cleanText(payload.percentageOrCgpa),
-            cleanText(payload.teacherTraining),
-            cleanText(payload.certificationName),
-            Boolean(payload.isHighest),
-            cleanText(payload.documentUrl),
+            cleanText(payload.employerName),
+            cleanText(payload.roleName),
+            cleanText(payload.startDate),
+            cleanText(payload.endDate),
+            cleanText(payload.notes),
             cleanText(resolved.access.accountId),
-            qualificationId
+            experienceId,
+            staffId
           ]
         );
       } else {
-        const insRes = await db.query(
-          `INSERT INTO staff_qualifications (
-            staff_id, qualification_name, degree_name, institution_name, completion_year, percentage_or_cgpa,
-            teacher_training, certification_name, is_highest, document_url, approval_status, is_active, created_by, updated_by
+        const insRes = await client.query(
+          `INSERT INTO staff_experience_history (
+            staff_id, employer_name, role_name, start_date, end_date, notes, approval_status, is_active, created_by, updated_by
           ) VALUES (
-            $1::uuid, NULLIF($2, ''), NULLIF($3, ''), NULLIF($4, ''), NULLIF($5, '')::int, NULLIF($6, ''),
-            NULLIF($7, ''), NULLIF($8, ''), $9, NULLIF($10, ''), 'APPROVED', TRUE, NULLIF($11, '')::uuid, NULLIF($11, '')::uuid
+            $1::uuid, $2, NULLIF($3, ''), NULLIF($4, '')::date, NULLIF($5, '')::date, NULLIF($6, ''), 'APPROVED', TRUE, NULLIF($7, '')::uuid, NULLIF($7, '')::uuid
           )
           RETURNING id::text AS id`,
           [
             staffId,
-            cleanText(payload.qualificationName),
-            cleanText(payload.degreeName),
-            cleanText(payload.institutionName),
-            cleanText(payload.completionYear),
-            cleanText(payload.percentageOrCgpa),
-            cleanText(payload.teacherTraining),
-            cleanText(payload.certificationName),
-            Boolean(payload.isHighest),
-            cleanText(payload.documentUrl),
+            cleanText(payload.employerName),
+            cleanText(payload.roleName),
+            cleanText(payload.startDate),
+            cleanText(payload.endDate),
+            cleanText(payload.notes),
             cleanText(resolved.access.accountId)
           ]
         );
         targetId = cleanText(((insRes.rows[0] as { id?: string } | undefined) || {}).id);
       }
-      if (Boolean(payload.isHighest)) {
-        await db.query(
-          `UPDATE staff_qualifications
-           SET is_highest = FALSE,
-               updated_by = NULLIF($2, '')::uuid,
-               updated_at = NOW()
-           WHERE staff_id = $1::uuid
-             AND id <> NULLIF($3, '')::uuid
-             AND is_active = TRUE`,
-          [staffId, cleanText(resolved.access.accountId), targetId]
-        );
-      }
       if (Boolean(input.lockAfterApprove) && targetId) {
-        await db.query(
-          `UPDATE staff_qualifications
+        await client.query(
+          `UPDATE staff_experience_history
            SET locked_by_admin = TRUE,
                locked_by = NULLIF($1, '')::uuid,
                locked_at = NOW(),
@@ -2049,8 +2181,8 @@ export async function reviewStaffWorkflowRequest(input: {
       }
     }
 
-    await db.query(
-      `UPDATE staff_qualification_change_requests
+    await client.query(
+      `UPDATE staff_experience_change_requests
        SET status = $2,
            reviewed_by_account_id = NULLIF($3, '')::uuid,
            reviewed_at = NOW(),
@@ -2059,135 +2191,19 @@ export async function reviewStaffWorkflowRequest(input: {
        WHERE id = $1::uuid`,
       [requestId, decision === 'APPROVE' ? 'APPROVED' : 'REJECTED', cleanText(resolved.access.accountId), cleanText(input.reviewNotes)]
     );
-    if (decision === 'REJECT' && qualificationId) {
-      await db.query(
-        `UPDATE staff_qualifications
+    if (decision === 'REJECT' && experienceId) {
+      await client.query(
+        `UPDATE staff_experience_history
          SET approval_status = 'REJECTED',
              rejection_reason = NULLIF($1, ''),
              updated_by = NULLIF($2, '')::uuid,
              updated_at = NOW()
          WHERE id = $3::uuid`,
-        [cleanText(input.reviewNotes), cleanText(resolved.access.accountId), qualificationId]
+        [cleanText(input.reviewNotes), cleanText(resolved.access.accountId), experienceId]
       );
     }
     return { ok: true };
-  }
-
-  const reqRes = await db.query(
-    `SELECT req.id::text AS id, req.staff_id::text AS staff_id, req.experience_id::text AS experience_id,
-            req.action_type, req.payload, req.status
-     FROM staff_experience_change_requests req
-     JOIN staff s ON s.id = req.staff_id
-     WHERE req.id = $1::uuid
-       AND s.institution_id = $2::uuid
-       AND s.primary_campus_id=ANY($3::uuid[])
-     LIMIT 1`,
-    [requestId, scoped.institutionId, campuses]
-  );
-  const row = (reqRes.rows[0] as Record<string, unknown> | undefined) || null;
-  if (!row) return { ok: false, error: 'Workflow request not found' };
-  if (String(row.status || '') !== 'PENDING') return { ok: false, error: 'Only pending requests can be reviewed' };
-  const staffId = cleanText(row.staff_id);
-  const experienceId = cleanText(row.experience_id);
-  const actionType = cleanText(row.action_type).toUpperCase();
-  const payload = (row.payload as Record<string, unknown>) || {};
-  let targetId = experienceId;
-
-  if (decision === 'APPROVE') {
-    if (actionType === 'DEACTIVATE' && experienceId) {
-      await db.query(
-        `UPDATE staff_experience_history
-         SET is_active = FALSE,
-             approval_status = 'APPROVED',
-             rejection_reason = NULL,
-             updated_by = NULLIF($1, '')::uuid,
-             updated_at = NOW()
-         WHERE id = $2::uuid
-           AND staff_id = $3::uuid`,
-        [cleanText(resolved.access.accountId), experienceId, staffId]
-      );
-    } else if (experienceId) {
-      await db.query(
-        `UPDATE staff_experience_history
-         SET employer_name = $1,
-             role_name = NULLIF($2, ''),
-             start_date = NULLIF($3, '')::date,
-             end_date = NULLIF($4, '')::date,
-             notes = NULLIF($5, ''),
-             approval_status = 'APPROVED',
-             rejection_reason = NULL,
-             is_active = TRUE,
-             updated_by = NULLIF($6, '')::uuid,
-             updated_at = NOW()
-         WHERE id = $7::uuid
-           AND staff_id = $8::uuid`,
-        [
-          cleanText(payload.employerName),
-          cleanText(payload.roleName),
-          cleanText(payload.startDate),
-          cleanText(payload.endDate),
-          cleanText(payload.notes),
-          cleanText(resolved.access.accountId),
-          experienceId,
-          staffId
-        ]
-      );
-    } else {
-      const insRes = await db.query(
-        `INSERT INTO staff_experience_history (
-          staff_id, employer_name, role_name, start_date, end_date, notes, approval_status, is_active, created_by, updated_by
-        ) VALUES (
-          $1::uuid, $2, NULLIF($3, ''), NULLIF($4, '')::date, NULLIF($5, '')::date, NULLIF($6, ''), 'APPROVED', TRUE, NULLIF($7, '')::uuid, NULLIF($7, '')::uuid
-        )
-        RETURNING id::text AS id`,
-        [
-          staffId,
-          cleanText(payload.employerName),
-          cleanText(payload.roleName),
-          cleanText(payload.startDate),
-          cleanText(payload.endDate),
-          cleanText(payload.notes),
-          cleanText(resolved.access.accountId)
-        ]
-      );
-      targetId = cleanText(((insRes.rows[0] as { id?: string } | undefined) || {}).id);
-    }
-    if (Boolean(input.lockAfterApprove) && targetId) {
-      await db.query(
-        `UPDATE staff_experience_history
-         SET locked_by_admin = TRUE,
-             locked_by = NULLIF($1, '')::uuid,
-             locked_at = NOW(),
-             updated_by = NULLIF($1, '')::uuid,
-             updated_at = NOW()
-         WHERE id = $2::uuid`,
-        [cleanText(resolved.access.accountId), targetId]
-      );
-    }
-  }
-
-  await db.query(
-    `UPDATE staff_experience_change_requests
-     SET status = $2,
-         reviewed_by_account_id = NULLIF($3, '')::uuid,
-         reviewed_at = NOW(),
-         review_notes = NULLIF($4, ''),
-         is_active = FALSE
-     WHERE id = $1::uuid`,
-    [requestId, decision === 'APPROVE' ? 'APPROVED' : 'REJECTED', cleanText(resolved.access.accountId), cleanText(input.reviewNotes)]
-  );
-  if (decision === 'REJECT' && experienceId) {
-    await db.query(
-      `UPDATE staff_experience_history
-       SET approval_status = 'REJECTED',
-           rejection_reason = NULLIF($1, ''),
-           updated_by = NULLIF($2, '')::uuid,
-           updated_at = NOW()
-       WHERE id = $3::uuid`,
-      [cleanText(input.reviewNotes), cleanText(resolved.access.accountId), experienceId]
-    );
-  }
-  return { ok: true };
+  });
 }
 
 export async function listInstitutionLeavePolicies(input: {

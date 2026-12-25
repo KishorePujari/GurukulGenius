@@ -267,10 +267,12 @@ async function resolveEffectiveAttendancePolicyCore(input: {
          AND spm.is_active = TRUE
          AND spm.effective_from <= $3::date
          AND p.institution_id = $1::uuid
+         AND (p.campus_id IS NULL OR p.campus_id=$4::uuid)
+         AND (p.course_id IS NULL OR p.course_id=$5::uuid)
          AND p.is_active = TRUE
        ORDER BY spm.effective_from DESC, spm.updated_at DESC
        LIMIT 1`,
-      [institutionId, sectionId, attendanceDate]
+      [institutionId, sectionId, attendanceDate, campusId || null, courseId || null]
     );
     if (sectionOut.rowCount) {
       const row = sectionOut.rows[0] as Record<string, unknown>;

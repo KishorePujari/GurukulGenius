@@ -1,4 +1,6 @@
 import {once} from 'node:events';
+import ExcelJS from 'exceljs';
+import {headers} from '../src/services/import-workbook.js';
 import {mkdir,writeFile,unlink} from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import {createHash,randomUUID} from 'node:crypto';
@@ -25,7 +27,7 @@ async function request(path:string,token='',body?:object,status=200,method=body?
   const bearerOnly=/^\/v1\/(?:dashboard(?:\/|$)|routing\/|monitoring\/|people-import\/|onboarding\/|sync-telemetry\/(device|download)$|attendance\/offline-roster$|enrollment\/wards$)/.test(url.pathname);
   const res=await fetch(url,{method,redirect:'error',signal:AbortSignal.timeout(8000),
     headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},
-    body:body?JSON.stringify(token&&!bearerOnly&&url.pathname!=='/v1/timetable/calendar'?{...body,token}:body):undefined});
+    body:body?JSON.stringify(token&&!bearerOnly&&!['/v1/timetable/calendar','/v1/executive/simulate'].includes(url.pathname)?{...body,token}:body):undefined});
   const json=await res.json().catch(()=>({}));
   assert.equal(res.status,status,path.split('?')[0]+' returned '+res.status+' '+(json.error||''));
   if(status===200)assert.equal(json.ok,true);
@@ -55,14 +57,15 @@ async function login(s:Awaited<ReturnType<typeof school>>,role:string,mobile:str
   assert.equal(context.activeProfile.tenantId,s.institutionId);
   return token;
 }
-async function roleMatrix(){
+async function roleMatrix(pilotId:string){
   const s=await school('POLICY_MATRIX'),foreign=await school('POLICY_OTHER');
   const sibling=randomUUID();
   const yearId=randomUUID();
-  await db.query(`INSERT INTO institution_academic_years(id,institution_id,year_code,display_name,start_date,end_date)
-    VALUES($1,$2,'2026','Matrix year','2026-04-01','2027-03-31')`,[yearId,s.institutionId]);
+  await db.query(`INSERT INTO institution_academic_years(id,institution_id,year_code,display_name,start_date,end_date,is_current)
+    VALUES($1,$2,'2026','Matrix year','2026-04-01','2027-03-31',true)`,[yearId,s.institutionId]);
   await db.query("INSERT INTO campuses(id,institution_id,code,name) VALUES($1,$2,'SECOND','Second')",[sibling,s.institutionId]);
   const boardOwner=await login(s,'SUPER_ADMIN','9100010101');
+  await request('hr-staff/leave/policies/upsert',boardOwner,{leaveType:'MATRIX',annualQuotaDays:10,requiresManagerApproval:true});
   const boardDraft={...s,title:'Matrix notice',contentText:'Synthetic announcement',requiresAcknowledgement:true};
   const makeNotice=async(campusId:string)=>(await request('notices/upsert',boardOwner,{...boardDraft,campusId})).noticeId;
   const siblingNotice=await makeNotice(sibling);
@@ -134,6 +137,10 @@ async function roleMatrix(){
   };
   const localClass=await makeRegister(s.campusId,sample),otherClass=await makeRegister(sibling,otherCampus);
   const foreignPolicy=randomUUID();
+  const siblingPolicy=randomUUID();
+  await db.query("INSERT INTO attendance_policies(id,institution_id,campus_id,policy_name,policy_code) VALUES($1,$2,$3,'Sibling policy','SIBLING')",
+    [siblingPolicy,s.institutionId,sibling]);
+  const assignmentRole=(await db.query('SELECT id FROM software_class_assignment_roles WHERE is_active ORDER BY id LIMIT 1')).rows[0].id;
   await db.query("INSERT INTO attendance_policies(id,institution_id,policy_name,policy_code) VALUES($1,$2,'Other policy','OTHER')",
     [foreignPolicy,foreign.institutionId]);
   await db.query(`INSERT INTO student_academic_details(student_id,institution_id,campus_id,academic_year_id,course_id,campus_course_section_id)
@@ -163,7 +170,13 @@ async function roleMatrix(){
   const codes=new Set(bindings.map(r=>r.feature_code));
   assert(roles.length&&codes.size);
   const missingByModule=new Map<string,number>();
+  const missingRoles=new Map<string,string[]>();
+  let planningPeriod=0;
   const profiles=[];
+  // Reset only this synthetic module; no production role baseline is changed.
+  const testGrant={roleCode:'PARENT',permissionCode:'matrix.fixture',moduleCode:'MATRIX_FIXTURE',isAllowed:true};
+  await db.query("INSERT INTO rbac_permissions(permission_code,permission_name,module_code) VALUES($1,'Fixture permission',$2)",
+    [testGrant.permissionCode,testGrant.moduleCode]);
   for(const {role_code:role} of roles){
     resetFixtureBuckets();
     const mobile=String(9100000000+profiles.length);
@@ -196,6 +209,9 @@ async function roleMatrix(){
       return out;
     };
     const canSend=has('notifications.send')||has('notifications.manage');
+    for(const module of ['institution','security']){
+      assert.deepEqual(await decision('GET','/v1/'+module,true),{ok:true,module,message:'ready'});
+    }
     const admin=allCampuses||role==='CAMPUS_ADMIN';
     const inst='/v1/institution/',schoolAdmin=company&&(has('institution.manage')||has('access_control.manage'));
     const campusAdmin=allCampuses&&(has('campus.manage')||has('access_control.manage'));
@@ -219,11 +235,14 @@ async function roleMatrix(){
       await decision('POST',inst+'institutions/upsert',false,{institutionId:s.institutionId,code:'MATRIX',name:'Matrix'});
       await decision('POST',inst+'institutions/logo/upload',false,{institutionId:s.institutionId,mimeType:'image/png',dataBase64:'A'.repeat(32)});
     }
-    if(!campusAdmin)await decision('POST',inst+'campuses/upsert',false,{...s,code:'MATRIX',name:'Matrix'});
-    if(!yearEdit){
-      await decision('POST',inst+'academic-years/upsert',false,{...currentYear,yearCode:'2026'});
-      await decision('POST',inst+'academic-years/set-current',false,currentYear);
-    }
+    const unusedCampus=randomUUID();
+    if(campusAdmin)await db.query("INSERT INTO campuses(id,institution_id,code,name) VALUES($1,$2,'UNUSED','Unused')",
+      [unusedCampus,s.institutionId]);
+    await decision('POST',inst+'campuses/upsert',campusAdmin,{...currentYear,campusId:unusedCampus,code:'UNUSED',name:'Matrix'});
+    if(campusAdmin)await db.query('DELETE FROM campuses WHERE institution_id=$1 AND id=$2',[s.institutionId,unusedCampus]);
+    await decision('POST',inst+'academic-years/upsert',yearEdit,{...currentYear,yearCode:'2026',displayName:'Matrix year',
+      startDate:'2026-04-01',endDate:'2027-03-31',isCurrent:true});
+    await decision('POST',inst+'academic-years/set-current',yearEdit,currentYear);
     const audit=admin||has('access_control.manage');
     const overrides=admin&&has('functionality.override'),rbac=admin&&has('rbac.manage');
     const security='/v1/security',software='/v1/software-capabilities';
@@ -258,8 +277,18 @@ async function roleMatrix(){
     for(const prefix of [security+'/rbac',security+'/rbac/software']){
       const allowed=rbac&&(company||!prefix.endsWith('/software'));
       await decision('GET',prefix+'/matrix',allowed);
-      if(!allowed)for(const suffix of ['','/reset'])
-        await decision('PUT',prefix+'/role-permission'+suffix,false,{roleCode:'PARENT',permissionCode:'students.view',isAllowed:true});
+      for(const suffix of ['','/reset']){
+        await decision('PUT',prefix+'/role-permission'+suffix,allowed,testGrant);
+        if(!allowed)continue;
+        const global=prefix.endsWith('/software');
+        const table=global?'rbac_role_permissions':'rbac_institution_role_permissions';
+        const where=global?'':' AND g.institution_id=$2';
+        const result=await db.query(`SELECT 1 FROM ${table} g JOIN roles r ON r.id=g.role_id
+          JOIN rbac_permissions p ON p.id=g.permission_id WHERE p.permission_code=$1 AND r.role_code='PARENT'
+          AND g.is_active${where}`,global?[testGrant.permissionCode]:[testGrant.permissionCode,s.institutionId]);
+        assert.equal(result.rowCount,suffix?0:1);
+        if(role!=='COMPANY_CEO')await request(prefix+'/role-permission'+suffix,token,{...testGrant,roleCode:role},403,'PUT');
+      }
     }
     const matches=await decision('GET',security+'/users/search?q=PARENT',overrides);
     if(overrides)assert(!matches.accounts.some((a:{accountId:string})=>a.accountId===external.accountId||
@@ -270,7 +299,7 @@ async function roleMatrix(){
         await request(security+path+'?accountId='+target.accountId,token,undefined,403);
     }
     const override={permissionCode:'students.view',effect:'REVOKE'};
-    if(!overrides)await decision('PUT',security+'/users/overrides',false,{...override,accountId:guardian.accountId});
+    await decision('PUT',security+'/users/overrides',overrides,{...override,accountId:guardian.accountId,permissionCode:testGrant.permissionCode});
     for(const target of [external,...allCampuses?[]:[adjacentUser]])
       await request(security+'/users/overrides',token,{...override,accountId:target.accountId},403,'PUT');
     const broadcast=canSend||has('notifications.broadcast'),report=has('notifications.reports.view')||has('notifications.manage');
@@ -497,6 +526,16 @@ async function roleMatrix(){
       await decision('POST','/v1/auth/users/upsert',false,{institutionId:s.institutionId,mobile:'9188888811',
         roleCodes:['TEACHER'],campusIds:[s.campusId]});
       await decision('POST','/v1/auth/password/reset/approval/review',false,{requestId:randomUUID(),decision:'APPROVE'});
+    }else{
+      const newMobile=String(9133100000+profiles.length);
+      const created=await decision('POST','/v1/auth/users/upsert',true,{institutionId:s.institutionId,mobile:newMobile,
+        defaultPassword:randomUUID(),roleCodes:['TEACHER'],campusIds:[s.campusId]});
+      assert.equal(created.institutionId,s.institutionId);
+      const pending=await db.query(`INSERT INTO auth_password_reset_approval_requests(institution_id,account_id,mobile)
+        VALUES($1,$2,$3) RETURNING id`,[s.institutionId,created.accountId,newMobile]);
+      const reject={requestId:pending.rows[0].id,decision:'REJECT'};
+      await decision('POST','/v1/auth/password/reset/approval/review',true,reject);
+      await request('auth/password/reset/approval/review',token,reject,403);
     }
     const provision=company&&['institution.manage','campus.manage','users.manage','onboarding.manage'].every(has);
     for(const op of ['schools','templates','jobs'])await decision('GET','/v1/onboarding/'+op,provision);
@@ -504,6 +543,14 @@ async function roleMatrix(){
     await decision('GET',readiness.replace(':id',s.institutionId),provision,undefined,readiness);
     if(!provision||!has('onboarding.lifecycle.manage'))
       await decision('POST',readiness.replace(':id',s.institutionId),false,{},readiness);
+    else {
+      const path=readiness.replace(':id',pilotId);
+      const {school}=await request(path,token);
+      const change={action:'ACCEPT',item:'android',reference:'QA-456',release:school.pilot.release,version:school.version};
+      const accepted=await decision('POST',path,true,change,readiness);
+      assert(accepted.school.pilot.items.some((i:any)=>i.reference===change.reference));
+      await request(path,token,change,409);
+    }
     if(!provision){
       await decision('POST','/v1/onboarding/jobs/create',false,{});
       await decision('POST','/v1/onboarding/jobs/'+randomUUID()+'/invitation',false,{},'/v1/onboarding/jobs/:id/invitation');
@@ -582,8 +629,12 @@ async function roleMatrix(){
       if(op==='teacher-candidates')continue;
       const softwareRole=op.endsWith('/software');
       const allowed=editAcademic&&(!softwareRole||company);
-      const roles=[{softwareRoleId:randomUUID(),roleCode:'MATRIX',displayName:'Matrix',roleType:'GENERAL'}];
-      if(!allowed||op==='sections')await decision('POST',classPath+op+'/upsert',allowed,{...sectionBody,roles});
+      const roles=[{softwareRoleId:softwareRole?undefined:assignmentRole,roleCode:'MATRIX',displayName:'Matrix',roleType:'GENERAL'}];
+      await decision('POST',classPath+op+'/upsert',allowed,{...sectionBody,roles,subjectIds:[matrixSubject]});
+      if(allowed&&op==='section-attendance-policy-mappings'){
+        for(const policyId of [siblingPolicy,foreignPolicy])
+          await request(classPath+op+'/upsert',token,{...sectionBody,policyId},403);
+      }
       if(!allCampuses&&op.startsWith('section')&&!op.includes('roles')){
         await request(classPath+op+'/upsert',token,{...sectionBody,campusId:sibling,sectionId:otherClass.sectionId},403);
         campusChecks.add('POST '+classPath+op+'/upsert');
@@ -591,6 +642,16 @@ async function roleMatrix(){
     }
     const yearAdmin=editAcademic&&!family;
     await decision('POST',classPath+'year-setup/options',yearAdmin,s);
+    if(yearAdmin){
+      const target=randomUUID(),year=2030+profiles.length;
+      await db.query(`INSERT INTO institution_academic_years(id,institution_id,year_code,display_name,start_date,end_date)
+        VALUES($1,$2,$3,$3,$4,$5)`,[target,s.institutionId,String(year),year+'-04-01',(year+1)+'-03-31']);
+      const setup={...s,source:yearId,target,teachers:false,fees:false};
+      const {id}=await decision('POST',classPath+'year-setup/preview',true,setup);
+      const confirm={...setup,id,confirmed:true};
+      await request(classPath+'year-setup/confirm',boardOwner,confirm,409);
+      assert((await decision('POST',classPath+'year-setup/confirm',true,confirm)).completed);
+    }
     if(!yearAdmin)for(const op of ['preview','confirm'])await decision('POST',classPath+'year-setup/'+op,false,
       {...s,source:yearId,target:randomUUID(),teachers:true,fees:false,confirmed:true,id:randomUUID()});
     const attend=has('attendance.view')||has('attendance.manage');
@@ -705,6 +766,10 @@ async function roleMatrix(){
       }
     };
     await fixtureFile(privateWork,false);
+    const denial=await db.query(`SELECT event_status FROM audit_logs WHERE tenant_institution_id=$1
+      AND actor_account_id=$2 AND actor_profile_id=$3 AND event_code='PRIVATE_FILE_READ'`,[s.institutionId,ctx.accountId,profileId]);
+    assert.deepEqual(denial.rows,[{event_status:'DENIED'}]);
+    if(!manageWork)decisions.set('POST /v1/files/read',404);
     await fixtureFile(neighborWork,viewWork&&allCampuses);
     if(manageWork)await fixtureFile(workId,true);
     if(manageWork)decisions.set('POST /v1/files/read',200);
@@ -747,6 +812,13 @@ async function roleMatrix(){
         assert.deepEqual(synced.accepted,[batch.items[0].requestId]);
         assert.deepEqual((await request(telemetry+'workflows',token,batch)).accepted,synced.accepted);
       }
+    }else{
+      const rejected=await request(telemetry+'workflows',token,batch,409);
+      const id=batch.items[0].requestId;
+      assert.deepEqual(rejected.accepted,[]);
+      assert.deepEqual(rejected.review,[id]);
+      assert.deepEqual(rejected.reasons,{[id]:'access'});
+      decisions.set('POST '+telemetry+'workflows',409);
     }
     await request(telemetry+'workflows',token,{...batch,profileId:randomUUID()},403);
     if(ticketView){
@@ -791,6 +863,7 @@ async function roleMatrix(){
       }
     }
     const givingManager=has('giving.view')&&has('giving.manage')&&(admin||['PRINCIPAL','ALUMNI_COORDINATOR'].includes(role));
+    if(!givingManager)for(const op of ['checkout','check'])await assertAction('giving/'+op,{...s,id:randomUUID(),pledgeId:randomUUID()},false);
     if(givingManager){
       const give=(op:string,grant:boolean,details:object={})=>action('giving/'+op,grant,details);
       const {id}=await give('create',true,{kind:'Donation',title:'Matrix '+role,purpose:'Library books',goal:10000,deadline:'2099-01-01'});
@@ -883,7 +956,24 @@ async function roleMatrix(){
           await db.query('DELETE FROM hostel_marks WHERE institution_id=$1 AND campus_id=$2 AND stay=$3',[s.institutionId,s.campusId,stay]);
         }
         await hostel('request',false,{stay});
+        const outing=await db.query(`INSERT INTO hostel_outings(institution_id,campus_id,requested_by,stay,purpose,departure,due)
+          VALUES($1,$2,$3,$4,'Appointment',now(),now()+interval '2 hours') RETURNING id`,
+          [s.institutionId,s.campusId,responder.accountId,stay]);
+        const decline={id:outing.rows[0].id,state:'Declined'};
+        await hostel('change',has('hostel.supervise'),decline);
+        if(!has('hostel.supervise'))await request('hostel/change',boardOwner,{...s,building,...decline});
         await hostel('vacate',true,{stay});
+      }else{
+        const setup={...s,building};
+        const {id:roomId}=await request('hostel/room',boardOwner,{...setup,name:'201',beds:2});
+        const {id:resident}=await request('hostel/allocate',boardOwner,{...setup,room:roomId,student:studentId||sample,bed:1,plan:'Standard'});
+        await hostel('vacate',false,{stay:resident});
+        await hostel('mark',false,{stay:resident,date:today,slot:'Morning',status:'Present'});
+        const allowed=role==='PARENT'&&has('hostel.request');
+        const outing=await hostel('request',allowed,{stay:resident,purpose:'Home visit',
+          departure:new Date().toISOString(),due:new Date(Date.now()+7200000).toISOString()});
+        await hostel('change',allowed,{id:outing.id||randomUUID(),state:'Cancelled'});
+        await request('hostel/vacate',boardOwner,{...setup,stay:resident});
       }
     }
     for(const op of ['read','calendar'])await action('timetable/'+op,has('timetable.view'),
@@ -941,13 +1031,72 @@ async function roleMatrix(){
         for(const id of [otherCampus,otherSchool])await request('enrollment/history',token,{...body,id},403);
       }
     }
+    resetFixtureBuckets();
+    const section=localClass.sectionId;
+    const admit=(op:string,data:object={})=>assertAction('enrollment/'+op,{...s,mode:'admissions',section,...data},true);
+    const lifecycle=(op:string,data:object={})=>assertAction('enrollment/'+op,{...s,mode:'lifecycle',...data},true);
+    if(!family&&has('certificates.manage')){
+      await lifecycle('documentSettings');
+      await lifecycle('documentRoster',{section,page:1});
+      const {documents}=await lifecycle('documentBatch',{section,kind:'Bonafide',ids:[sample]});
+      assert.equal(documents.length,1);
+      const revision=(await db.query('SELECT updated_at::text AS revision FROM students WHERE institution_id=$1 AND campus_id=$2 AND id=$3',
+        [s.institutionId,s.campusId,sample])).rows[0].revision;
+      const {reference}=await lifecycle('issue',{id:sample,kind:'Study',revision});
+      await lifecycle('documentRead',{reference});
+      await lifecycle('documentRevoke',{reference,reason:'Issued in error'});
+      assert.equal((await lifecycle('documentVerify',{reference})).document.state,'Revoked');
+      await request('enrollment/documentRead',token,{...s,mode:'lifecycle',reference},409);
+    }
+    if(!family&&has('students.promote')){
+      await lifecycle('yearHistory');
+      const roster=await lifecycle('roster',{source:section});
+      assert(roster.students.some((r:{id:string})=>r.id===sample));
+      assert(!roster.students.some((r:{id:string})=>[otherSchool,otherCampus].includes(r.id)));
+    }
+    if(manageIntake||role==='PARENT'&&intake){
+      const enquiry={first:'Matrix',last:'Applicant',parent:'Test Father',relation:'Father',mobile};
+      const form={dob:'2018-04-10',gender:'OTHER',previous:'Example Primary',declared:true};
+      const {id}=await admit('enquire',enquiry);
+      await admit('apply',{id,version:1,...form});
+      assert.equal((await admit('details',{id,version:2})).form.dob,form.dob);
+      if(role==='PARENT'){
+        const other=(await db.query('SELECT id,version FROM admission_requests WHERE institution_id=$1 AND campus_id=$2 AND created_by<>$3 LIMIT 1',
+          [s.institutionId,s.campusId,ctx.accountId])).rows[0];
+        assert(other);
+        for(const op of ['details','apply'])await request('enrollment/'+op,token,{...s,mode:'admissions',...other,...form},403);
+      }else{
+        await admit('capacity',{seats:100});
+        await admit('crmSettings',{join:false});
+        await admit('crm');
+        const rec={id,version:2};
+        await admit('crmHistory',rec);
+        assert.equal((await admit('crmCall',rec)).mobile,mobile);
+        await admit('proofs',rec);
+        await admit('schedule',{...rec,kind:'Written',at:new Date(Date.now()-60000).toISOString(),maximum:50,pass:25,venue:'Hall A'});
+        await admit('score',{id,version:3,marks:35});
+        assert.equal((await admit('reserve',{id,version:4})).status,'Reserved');
+        await admit('verify',{id,version:5,birth:'Verified',school:'Verified',guardian:'Verified',confirmed:true,mobile});
+        const second=await admit('enquire',{...enquiry,last:'Followup'});
+        await admit('followUp',{id:second.id,version:1,advisor:null,callback:null,outcome:'Completed'});
+        const version=(await db.query('SELECT version FROM admission_requests WHERE id=$1',[second.id])).rows[0].version;
+        await admit('cancel',{id:second.id,version});
+        if(approveIntake){
+          const third=await admit('enquire',{...enquiry,last:'Transfer'});
+          await admit('apply',{...form,id:third.id,version:1});
+          await admit('exempt',{id:third.id,version:2,reason:'Transfer policy'});
+          await admit('reject',{id:third.id,version:3,reason:'Eligibility'});
+        }
+      }
+    }
+    resetFixtureBuckets();
     const feePlan=!family&&has('fees.plan.manage'),credit=!family&&has('fees.credit.manage');
     const feeRead=has('fees.view')||!family&&['manage','plan.manage','collect','credit.manage','discount.request',
       'discount.review','cancel','refund.approve','refund','reconcile','report.view'].some(code=>has('fees.'+code));
     const payer=role==='PARENT'&&has('fees.pay'),specialManager=feePlan&&has('circular.manage');
     const specialParent=role==='PARENT'&&has('circular.view')&&has('fees.view');
     const feeActions:Record<string,boolean>={
-      schools:true,options:true,wards:true,list:true,students:feePlan||credit,plan:feePlan,issue:feePlan,
+      schools:true,options:true,wards:true,list:true,receipts:true,gatewayRefund:false,students:feePlan||credit,plan:feePlan,issue:feePlan,
       collect:!family&&has('fees.collect'),request:role!=='STUDENT'&&has('fees.discount.request'),
       review:!family&&has('fees.discount.review'),refund:!family&&has('fees.refund'),reconcile:!family&&has('fees.reconcile'),
       checkout:payer,check:payer||!family&&has('fees.reconcile'),report:!family&&has('fees.report.view'),
@@ -965,12 +1114,82 @@ async function roleMatrix(){
       if(allowed&&family&&op==='list')for(const id of [sample,otherSchool,otherCampus])
         await request('fees/list',token,{...scopedBody,studentId:id},403);
     }
+    if(!allCampuses||!has('fees.accounts.manage'))await assertAction('fees/accounts/register',s,false);
+    await assertAction('fees/finance/sync',{...s,day:'2025-01-01',merchant:'matrix'},false,false);
+    if(feeRead){
+      const fee=(op:string,data:object)=>assertAction('fees/'+op,{...scopedBody,...data},true);
+      if(credit||family)await fee('credit',{student:sample});
+      if(credit)await fee('advance',{student:sample,method:'Cash',reference:'ADV-'+role,amount:500,note:'Fixture deposit'});
+      if(feePlan){
+        const plan=await fee('plan',{name:'Plan '+role,due:'2027-01-01',components:[{name:'Teaching',amount:2000}]});
+        for(const id of [otherCampus,otherSchool])await request('fees/issue',token,{...scopedBody,student:id,plan:plan.id},403);
+        const invoice=(await fee('issue',{plan:plan.id,student:sample})).id;
+        await fee('receipts',{invoice});
+        if(has('fees.reconcile'))await fee('check',{invoice});
+        if(has('fees.collect')){
+          const reference='PAY-'+role;
+          const receipt=(await fee('collect',{invoice,balance:2000,amount:200,method:'Cash',reference})).id;
+          if(has('fees.reconcile'))await fee('reconcile',{invoice,reference,amount:200,receipt,note:'Cash received'});
+          if(has('fees.refund'))await fee('refund',{invoice,reference:'RETURN-'+role,amount:100,receipt,note:'Partial refund'});
+        }
+        if(has('fees.discount.request'))await fee('request',{invoice,amount:100,note:'Fixture request'});
+        const bulkPlan=await fee('plan',{name:'Bulk '+role,due:'2027-02-01',components:[{name:'Library',amount:1000}]});
+        const selection={plan:bulkPlan.id,sections:[section],entireCampus:false};
+        const {preview}=await fee('bulkPreview',selection);
+        assert.equal((await fee('bulkIssue',{...selection,version:preview.version})).issued,preview.invoices);
+        const bill=(await db.query('SELECT id FROM fee_invoices WHERE institution_id=$1 AND campus_id=$2 AND plan_id=$3 AND student_id=$4',
+          [s.institutionId,s.campusId,bulkPlan.id,sample])).rows[0].id;
+        if(credit){
+          const available=(await fee('credit',{student:sample})).balance;
+          await fee('applyCredit',{invoice:bill,amount:100,balance:1000,credit:available,note:'Apply deposit'});
+        }
+        if(has('fees.cancel'))await fee('cancel',{invoice:bill,balance:credit?900:1000,paid:credit?100:0,note:'Cancelled fixture'});
+      }
+      if(has('fees.report.view')){
+        await fee('report',{kind:'Collections'});
+        if(has('fees.report.export'))assert((await fee('export',{kind:'Collections'})).file.length>0);
+      }
+      if(family){
+        const otherBill=(await db.query('SELECT id FROM fee_invoices WHERE institution_id=$1 AND campus_id=$2 AND student_id=$3 LIMIT 1',
+          [s.institutionId,s.campusId,sample])).rows[0].id;
+        for(const op of ['receipts','check','checkout','request']){
+          await request('fees/'+op,token,{...scopedBody,invoice:otherBill,amount:100,note:'Other student'},403);
+        }
+      }
+    }
     for(const op of ['schools','options','load','mark','save','prepare','publish','cancel']){
       const mode=op==='save'?'salary':['prepare','publish','cancel'].includes(op)?'run':'attendance';
       const allowed=!family&&(mode==='salary'?has('payroll.settings.manage'):mode==='run'?
         has('payroll.process')||has('payroll.publish'):has('staff.attendance.manage'));
       if(!allowed||['schools','options','load'].includes(op))
         await assertAction('payroll/'+op,{...s,mode,date:'2025-01-01'},allowed,!['schools','options'].includes(op));
+    }
+    if(internal&&(has('staff.attendance.manage')||has('payroll.settings.manage')||has('payroll.process')||has('payroll.publish'))){
+      const date=new Date(Date.UTC(2023,profiles.length,1)).toISOString().slice(0,10);
+      const staffId=randomUUID();
+      await db.query(`INSERT INTO staff(id,institution_id,primary_campus_id,first_name,full_name,staff_unique_id)
+        VALUES($1,$2,$3,'Payroll','Payroll Test',$4)`,[staffId,s.institutionId,s.campusId,staffId.slice(0,10)]);
+      await db.query(`INSERT INTO staff_employment(staff_id,joining_date,exit_date)
+        VALUES($1,$2::date,$2::date+interval '1 month - 1 day')`,[staffId,date]);
+      const paid={...s,date,mode:'run'};
+      const terms={basic:2500000,allowances:1000,pf:200,tax:300,other:0};
+      const pay=(op:string,details:object,authorized:boolean)=>authorized?
+        assertAction('payroll/'+op,{...paid,...details},true):request('payroll/'+op,boardOwner,{...paid,...details});
+      await pay('save',{mode:'salary',id:staffId,revision:null,terms},has('payroll.settings.manage'));
+      await pay('mark',{mode:'attendance',changes:[{id:staffId,version:0,status:'Present'}]},has('staff.attendance.manage'));
+      await db.query(`INSERT INTO employee_register(institution_id,campus_id,work_date,staff_id,status,marked_by)
+        SELECT $1,$2,d,$3,'Present',$4 FROM generate_series($5::date+1,$5::date+interval '1 month - 1 day',interval '1 day') d`,
+        [s.institutionId,s.campusId,staffId,profileId,date]);
+      if(has('payroll.process')||has('payroll.publish')){
+        const preview=await request('payroll/load',boardOwner,paid);
+        assert(preview.ready);
+        if(!has('payroll.process'))await assertAction('payroll/prepare',{...paid,version:preview.version},false);
+        const {id}=await pay('prepare',{version:preview.version},has('payroll.process'));
+        if(has('payroll.process'))await request('payroll/publish',token,{...paid,id},403);
+        await pay('cancel',{id},true);
+        const second=await request('payroll/prepare',boardOwner,{...paid,version:preview.version});
+        await assertAction('payroll/publish',{...paid,id:second.id},has('payroll.publish'));
+      }
     }
     const crew=['DRIVER','ATTENDANT'].includes(role);
     const transportManager=!crew&&!family&&has('transport.manage');
@@ -1084,6 +1303,23 @@ async function roleMatrix(){
     await decision('POST',staffBase+'validation-rules/upsert',hrManage,{requireDob:true});
     if(!hrManage)await decision('POST',staffBase+'staff/workflow/request/review',false,
       {requestId:randomUUID(),requestType:'QUALIFICATION',decision:'APPROVE'});
+    if(hrManage)for(const kind of ['qualification','experience']){
+      const path=staffBase+'staff/workflow/request/review';
+      for(const [id,maker] of [[employee,ctx.accountId],[foreignEmployee,responder.accountId],
+        [outsideEmployee,responder.accountId],[employee,responder.accountId]]){
+        const requestId=randomUUID();
+        const table='staff_'+kind+'_change_requests';
+        await db.query('INSERT INTO '+table+"(id,staff_id,action_type,requested_by_account_id) VALUES($1,$2,'UPSERT',$3)",
+          [requestId,id,maker]);
+        const review={requestId,requestType:kind.toUpperCase(),decision:'REJECT',reviewNotes:'Fixture review'};
+        const authorized=maker!==ctx.accountId&&(id===employee||id===outsideEmployee&&allCampuses);
+        if(authorized)await decision('POST',path,true,review);
+        await request(path,token,review,404);
+        const row=await db.query('SELECT status,reviewed_by_account_id FROM '+table+' WHERE id=$1',[requestId]);
+        assert.deepEqual(row.rows,[{status:authorized?'REJECTED':'PENDING',reviewed_by_account_id:authorized?ctx.accountId:null}]);
+        await db.query('DELETE FROM '+table+' WHERE id=$1',[requestId]);
+      }
+    }
     await decision('GET',staffBase+'leave/policies',hr);
     await decision('GET',staffBase+'validation-rules',hr);
     await decision('GET',staffBase+'staff/workflow/requests',hrManage);
@@ -1124,7 +1360,20 @@ async function roleMatrix(){
         if(staffId===employee)decisions.set('PATCH /v1/hr-staff/staff/'+op,status);
       }
     }
-    if(!hr)await decision('GET',staffBase+'ifsc/details?ifsc=TEST0000001',false);
+    const originalFetch=globalThis.fetch;
+    let providerCalls=0;
+    try{
+      globalThis.fetch=async(input,init)=>{
+        if(String(input)==='https://ifsc.razorpay.com/TEST0000001'){
+          providerCalls++;
+          return Response.json({BANK:'Fixture Bank'});
+        }
+        assert.equal(new URL(String(input)).origin,new URL(base).origin);
+        return originalFetch(input,init);
+      };
+      await decision('GET',staffBase+'ifsc/details?ifsc=TEST0000001',hr);
+      assert.equal(providerCalls,hr?1:0);
+    }finally{globalThis.fetch=originalFetch;}
     const selfStaff=!['PARENT','STUDENT','VENDOR','ALUMNI_USER'].includes(role);
     const selfPath=staffBase+'self/';
     const identityFixtures=[randomUUID(),randomUUID()];
@@ -1144,6 +1393,40 @@ async function roleMatrix(){
     await decision('GET',selfPath+'leave-summary',selfStaff&&has('staff.leave.self'));
     const changedStaff=await db.query("SELECT id FROM staff WHERE id=ANY($1::uuid[]) AND nationality IN ('Fixture','Ambiguous')",[identityFixtures]);
     assert.deepEqual(changedStaff.rows.map(row=>row.id),selfStaff?[identityFixtures[0]]:[]);
+    const updateEmployee={...s,staffId:identityFixtures[0],firstName:'Staff',mobileNumber:mobile,dateOfBirth:'1980-01-01',staffType:'NON_TEACHING'};
+    if(hrManage)for(const id of [foreignEmployee,...allCampuses?[]:[outsideEmployee]])
+      await request(staffBase+'staff/upsert',token,{...updateEmployee,staffId:id},404);
+    await decision('POST',staffBase+'staff/upsert',hrManage,updateEmployee);
+    const upload={mimeType:'image/png',dataBase64:'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='};
+    for(const op of ['self/photo/upload','self/workflow/document/upload','staff/photo/upload']){
+      const own=op.startsWith('self/');
+      const staffId=identityFixtures[0];
+      const canUpload=own?selfStaff:hrManage;
+      const out=await decision('POST',staffBase+op,canUpload,{...upload,staffId:own?foreignEmployee:staffId});
+      if(canUpload){
+        const path=out.photoPath||out.documentPath;
+        assert(path==='/uploads/staff-photos/'+staffId+'.png'||
+          new RegExp('^/uploads/staff-documents/'+staffId+'-[0-9]+[.]png$').test(path));
+        await unlink('.'+path);
+      }
+      if(!own&&hrManage)for(const id of [foreignEmployee,...allCampuses?[]:[outsideEmployee]])
+        await request(staffBase+op,token,{...upload,staffId:id},404);
+    }
+    const personalLeave=selfStaff&&has('staff.leave.self');
+    const absence={leaveType:'MATRIX',fromDate:'2027-02-15',toDate:'2027-02-15',totalDays:1};
+    const applyPath=staffBase+'leave/requests/apply',reviewPath=staffBase+'leave/requests/review';
+    for(const id of [foreignEmployee,...allCampuses?[]:[outsideEmployee]])
+      await request(applyPath,token,{...absence,staffId:id},403);
+    await decision('POST',applyPath,personalLeave,absence);
+    const leaveRow=(await db.query('SELECT id,status FROM staff_leave_requests WHERE institution_id=$1 AND staff_id=$2',
+      [s.institutionId,identityFixtures[0]])).rows[0];
+    assert.equal(Boolean(leaveRow),personalLeave);
+    if(personalLeave){
+      assert.equal(leaveRow.status,'PENDING');
+      if(hrManage)await request(reviewPath,token,{requestId:leaveRow.id,decision:'APPROVE'},400);
+    }
+    await decision('POST',reviewPath,personalLeave,{requestId:leaveRow?.id||randomUUID(),decision:'CANCEL'});
+    if(leaveRow)await db.query("DELETE FROM staff_leave_requests WHERE id=$1 AND status='CANCELLED'",[leaveRow.id]);
     await db.query('DELETE FROM staff WHERE id=ANY($1::uuid[])',[identityFixtures]);
     const grantsByModule:Record<string,boolean>={
       library:has('library.view'),transport:transportManager||has('transport.view'),
@@ -1156,6 +1439,316 @@ async function roleMatrix(){
       giving:has('giving.view')&&((['STUDENT','ALUMNI_USER'].includes(role)&&has('alumni.view'))||
         has('giving.manage')&&(allCampuses||['CAMPUS_ADMIN','PRINCIPAL','ALUMNI_COORDINATOR'].includes(role)))
     };
+    const lessonScope={...scopedBody,section,subject:matrixSubject,student:sample};
+    if(grantsByModule.planning){
+      const plan=(op:string,data:object={},allow=true)=>action('planning/'+op,allow,{...lessonScope,...data});
+      const manage=internal&&role!=='TEACHER'&&has('planning.manage');
+      await plan('supportBoard',{},manage);
+      if(!manage)for(const op of ['supportCase','coordinate','balance'])await plan(op,{id:randomUUID()},false);
+      if(manage){
+        const unit={title:'Unit '+role,objective:'Reading',target:2,due:'2027-01-01'};
+        const unitId=(await plan('unit',unit)).id;
+        await plan('publish',{id:unitId,version:1});
+        await plan('remove',{id:(await plan('unit',{...unit,title:'Extra '+role})).id,version:1});
+        await plan('interventions');
+        if(today>='2026-04-01'&&today<='2027-03-31'){
+          const teacher=randomUUID(),period=1+4*planningPeriod++;
+          await db.query(`INSERT INTO staff(id,institution_id,primary_campus_id,first_name,full_name,staff_unique_id)
+            VALUES($1,$2,$3,'Planning','Planning Teacher',$4)`,[teacher,s.institutionId,s.campusId,teacher.slice(0,10)]);
+          await db.query("INSERT INTO staff_employment(staff_id,staff_category,employment_status,joining_date) VALUES($1,'TEACHING','ACTIVE','2026-04-01')",[teacher]);
+          await db.query(`INSERT INTO staff_teaching_assignments(staff_id,campus_course_section_id,institution_subject_id)
+            VALUES($1,$2,$3)`,[teacher,section,matrixSubject]);
+          const slot={teacher,period,day:today,activity:'Read a story',topic:'Reading',unit:unitId};
+          await request('planning/lesson',token,{...lessonScope,...slot,teacher:randomUUID()},403);
+          const first=(await plan('lesson',slot)).id;
+          await plan('complete',{id:first,version:1,reflection:'Read independently'});
+          await plan('checkpoint',{id:first,version:2,assessed:1,support:0,note:'Completed'});
+          const missed=(await plan('lesson',{...slot,period:period+1})).id;
+          await plan('miss',{id:missed,version:1,reason:'Assembly'});
+          const replacement=await plan('recover',{...slot,id:missed,version:2,period:period+2});
+          await plan('cancel',{id:replacement.id,version:1});
+          const observation={day:today,area:'Participation',outcome:'Independent'};
+          await request('planning/observe',token,{...lessonScope,...observation,student:otherSchool},403);
+          await plan('observe',observation);
+          await plan('risk');
+          const intervention={topic:'Practice '+role,goal:'Improve reading',baseline:50,target:80,due:'2027-03-31'};
+          await request('planning/intervene',token,{...lessonScope,...intervention,student:otherSchool},403);
+          const {id}=await plan('intervene',intervention);
+          await plan('supportCase',{id});
+          await plan('homePractice',{id,version:1,due:today,instructions:'Read one story'});
+          const active=async()=>(await plan('interventions')).plans.find((p:{id:string})=>p.id===id);
+          await plan('withdrawPractice',{id,version:2,task:(await active()).practice[0].id});
+          await plan('remedial',{...slot,id,version:3,period:period+3});
+          await plan('cancelRemedial',{id,version:4,lesson:(await active()).lessons[0].id});
+          await plan('coordinate',{id,version:5,operation:'escalate',note:'Review reading progress'});
+          await plan('coordinate',{id,version:6,operation:'clear',note:'Reviewed'});
+          const review={id,version:7,score:85,feedback:'Met goal'};
+          await plan('review',review);
+          await request('planning/review',token,{...lessonScope,...review},409);
+          await plan('resolve',{id,version:8});
+        }
+      }
+    }
+    if(grantsByModule.lms&&internal&&role!=='TEACHER'){
+      const learn=(op:string,data:object={},allow=true)=>action('lms/'+op,allow,{...lessonScope,...data});
+      for(const op of ['meetings','scheduleMeeting','bookMeeting','cancelMeeting','missMeeting','finishMeeting','agreeMeeting','updateGoal']){
+        await learn(op,{id:randomUUID()},false);
+      }
+      const topic='Reading',title='Class reading '+role;
+      if(has('lms.content.manage')){
+        const {id}=await learn('material',{title,topic,kind:'Reading',text:'A garden grows beside the school.'});
+        await learn('publish',{id});
+        assert.equal((await learn('open',{id})).text,'A garden grows beside the school.');
+        await learn('journey',{id},false);
+        await learn('archive',{id});
+      }
+      if(has('lms.quiz.manage')){
+        const {id}=await learn('question',{topic,kind:'Practice',difficulty:'Standard',prompt:'Choose one',choices:['One','Two'],correct:0});
+        await learn('test',{title,topic,kind:'Practice',ids:[id]});
+      }
+      if(has('lms.life_skills.manage')){
+        const {id}=await learn('skill',{title,topic:'Communication',scenario:'Meet a new classmate',choices:['Greet','Ignore','Interrupt'],
+          correct:0,explanation:'Greet your peer',task:'Introduce yourself',criteria:['Clarity','Kindness']});
+        await learn('publish',{id});
+        await db.query(`INSERT INTO lms_skill_responses(institution_id,campus_id,year_id,section,subject,student,item,choice,reflection,decision)
+          VALUES($1,$2,$3,$4,$5,$6,$7,0,encode(pgp_sym_encrypt('Fixture reflection',$8),'base64'),true)`,
+          [s.institutionId,s.campusId,yearId,section,matrixSubject,sample,id,process.env.STUDENT_PII_SECRET]);
+        await learn('pending',{id});
+        await learn('review',{id});
+        const assessment={id,ratings:[2,1],feedback:'Fixture feedback'};
+        await request('lms/assess',token,{...lessonScope,...assessment,student:otherCampus},403);
+        await learn('assess',assessment);
+      }
+      for(const id of [otherCampus,otherSchool]){
+        for(const op of ['portfolio','progress'])await request('lms/'+op,token,{...lessonScope,student:id},403);
+      }
+      await learn('progress',{},has('lms.report.view'));
+      if(has('lms.portfolio.view')){
+        await learn('portfolio');
+        if(has('lms.portfolio.manage')){
+          const {id}=await learn('entry',{title,category:'Achievement',occurred:'2026-06-03',description:'Reading sample'});
+          await learn('shareEntry',{id});
+          await learn('archiveEntry',{id});
+        }
+      }
+      await learn('groups',{},has('lms.groups.view'));
+      if(has('lms.groups.manage')&&has('lms.groups.view')){
+        const group=async(kind:string,name:string)=>(await learn('groupCreate',{name:name+' '+role,kind})).id;
+        const club=await group('Club','Readers');
+        await learn('groupMember',{id:club,version:null,remove:false});
+        const houses=[await group('House','North'),await group('House','South')];
+        await learn('groupPoints',{id:houses[0],delta:1,request:randomUUID(),reason:'Fixture'});
+        const {id}=await learn('contestCreate',{title,day:'2026-04-01',houses});
+        if(today>='2026-04-01')await learn('contestScore',{id,revision:0,scores:[4,5]});
+      }
+      await learn('events',{month:'2027-03'},has('lms.events.view'));
+      for(const op of ['eventRegister','eventDecline','eventWithdraw'])await learn(op,{id:randomUUID()},false);
+      if(has('lms.events.manage')&&has('lms.events.view')&&today<'2027-03-31'){
+        const {id}=await learn('eventDraft',{title,day:'2027-03-31',time:'12:00',deadline:'2027-03-30',kind:'Activity',
+          description:'Reading circle',venue:'Library',capacity:10,consent:true});
+        for(const op of ['eventPublish','eventRoster','eventCancel'])await learn(op,{id});
+        const past=randomUUID();
+        await db.query(`INSERT INTO lms_events(id,institution_id,campus_id,year_id,section,subject,author,
+          kind,title,description,venue,day,start_time,deadline,capacity,consent,state)
+          VALUES($1,$2,$3,$4,$5,$6,$7,'Activity',$8,'Fixture','Lab','2026-04-01','00:00','2026-04-01',10,true,'Published')`,
+          [past,s.institutionId,s.campusId,yearId,section,matrixSubject,profileId,'Past '+role]);
+        await db.query(`INSERT INTO lms_event_registrations(institution_id,campus_id,event,student,status,actor,revision,consent_by,consent_at)
+          VALUES($1,$2,$3,$4,'Registered',$5,1,$5,now())`,[s.institutionId,s.campusId,past,sample,guardian.activeProfile.profileId]);
+        const result={id:past,revision:1,attended:true};
+        await request('lms/eventResult',token,{...lessonScope,...result,student:otherSchool},403);
+        await learn('eventResult',result);
+      }
+    }
+    if(assets){
+      const asset=(op:string,data:object)=>action('store/assets/'+op,true,data);
+      const tag='EQ-'+role.replaceAll('_','-');
+      if(has('assets.manage')){
+        await asset('register',{tag,name:'Projector',category:'Equipment',location:'Lab',started:'2024-01-01',cost:10000,salvage:100,life:48});
+        await asset('custody',{tag,location:'Classroom',employee:null,note:'Relocated',version:1});
+        await asset('service',{tag,completed:true,frequency:12,note:'Serviced',version:2});
+      }
+      await asset('history',{tag});
+      if(has('assets.verify')){
+        const {id}=await asset('start',{label:'Check '+role,inventory:false});
+        const report=await asset('report',{id});
+        assert(report.rows.length);
+        for(const row of report.rows)await asset('observe',{id,kind:'Asset',code:row.code,condition:'Found',actual:1});
+        await asset('finish',{id});
+      }else{
+        const round=await db.query('SELECT id FROM asset_rounds WHERE institution_id=$1 AND campus_id=$2 LIMIT 1',[s.institutionId,s.campusId]);
+        if(round.rowCount)await asset('report',{id:round.rows[0].id});
+      }
+    }
+    if(purchasing&&(stockRights.product||stockRights.review)){
+      const sku='KIT-'+role,po='PO-'+role,purpose='Class materials';
+      const product={...s,sku,name:'Book '+role,unit:'Each',minimum:0};
+      const order={...s,po,vendor:'Fixture vendor',category:'Supplies',purpose,lines:[{sku,price:100,quantity:20}]};
+      const review={...s,po,decision:'Approved',reason:'Fixture review'};
+      if(stockRights.product){
+        await action('store/product',true,product);
+        await action('store/order',true,order);
+        if(stockRights.review)await request('store/review',token,review,409);
+        await request('store/review',boardOwner,review);
+      }
+      if(stockRights.review){
+        if(!stockRights.product)await request('store/product',boardOwner,product);
+        await request('store/order',boardOwner,{...order,po:'REVIEW-'+role});
+        await action('store/review',true,{...review,po:'REVIEW-'+role});
+      }
+      if(stockRights.receive){
+        const ref='GR-'+role;
+        await action('store/receive',true,{ref,po,purpose,lines:[{sku,quantity:20}]});
+        if(stockRights.invoice)await action('store/invoice',true,{ref,bill:'BILL-'+role,day:today,amount:2000});
+        await action('store/issue',true,{ref:'OUT-'+role,purpose,lines:[{sku,quantity:1}]});
+        if(stockRights.damage)await action('store/damage',true,{ref:'DMG-'+role,sku,quantity:1,reason:'Damaged cover',operation:'Quarantine'});
+      }
+    }
+    const proofFile={mime:'application/pdf',content:Buffer.from('%PDF-1.4\nMatrix evidence\n%%EOF').toString('base64')};
+    if(leader&&has('dashboard.executive.view')){
+      const exec=(op:string,data:object,allowed:boolean)=>assertAction('executive/'+op,{...s,yearId,...data},allowed);
+      const report=await exec('report',{},true);
+      assert(report.rows.every((r:{id:string})=>r.id===s.campusId));
+      const students=has('students.view')||has('students.manage');
+      await exec('target',{metric:'admissions',goal:200},has('dashboard.targets.manage')&&students);
+      const canSchedule=['communication.view','communication.send','notifications.view','notifications.manage'].some(has);
+      await exec('schedule',{cadence:'off',hour:10,weekday:1,alerts:false},canSchedule);
+      const scenario={intake:40,growth:10,retention:95,teacherRatio:25,supportRatio:80,extraSeats:0,opening:1};
+      await exec('simulate',{seats:500,teachers:3,support:1,horizon:3,scenarios:[scenario,scenario]},
+        students&&has('dashboard.planning.simulate'));
+    }
+    if(allCampuses&&has('fees.books.view')){
+      const month=today.slice(0,7);
+      const books=(op:string,data:object,allowed=true)=>action('fees/books/'+op,allowed,{month,...data});
+      const manage=has('fees.books.manage'),approve=has('fees.books.approve'),docs=has('fees.books.documents');
+      const fiscal={month:'2020-01',campusId:null};
+      await books('backfill',{...fiscal,confirmed:true},has('fees.books.close'));
+      const summary=await books('annual',fiscal);
+      await books('export',fiscal,has('fees.books.export'));
+      const reason='Fixture review';
+      await books('close',{...fiscal,version:summary.version,reason},has('fees.books.close'));
+      await books('reopen',{...fiscal,version:(await books('annual',fiscal)).version,reason},has('fees.books.reopen'));
+      const category='Supplies',amount=1000;
+      await books('budget',{category,amount:5000},approve);
+      const payment={method:'Cash',amount,day:today,reference:'CASH-'+role};
+      await books('fund',payment,manage);
+      const bill={category,amount,day:today,vendor:'Fixture vendor',purpose:'Materials',bill:'FIX-'+role};
+      const {id}=await books('create',bill,manage);
+      const review={id:id||randomUUID(),decision:'Approved',reason};
+      if(!manage){
+        for(const op of ['review','pay','schedule','stop','attach','document'])await books(op,review,false);
+      }else{
+        await books('attach',{id,...proofFile},docs);
+        const document=await books('document',{id},docs);
+        if(docs)assert.equal(document.content,proofFile.content);
+        if(approve)await request('fees/books/review',token,{...s,month,...review},409);
+        await request('fees/books/review',boardOwner,{...s,month,...review});
+        const other=await request('fees/books/create',boardOwner,{...s,month,...bill,bill:'CHECK-'+role});
+        await books('review',{...review,id:other.id},approve);
+        await books('pay',{...payment,id,reference:'PAID-'+role});
+        await books('schedule',{id});
+        const scheduled=await books('read',{});
+        await books('stop',{id:scheduled.schedules[0].id});
+      }
+      await books('read',{});
+    }
+    if(leader&&has('governance.view')){
+      const write=has('governance.manage');
+      const gov=(op:string,body:object,allow=write)=>decision('POST','/v1/governance/'+op,allow,{...s,...body});
+      const info={owner:technician,due:'2099-02-01',notes:'Matrix inspection'};
+      const created=await gov('create',{...info,kind:'Inspection',title:'Matrix '+role,authority:'Board',file:proofFile});
+      if(write){
+        const detail=await gov('detail',{id:created.id});
+        assert.equal((await gov('file',{id:detail.history[0].id})).content,proofFile.content);
+        await gov('update',{...info,id:created.id,revision:created.revision,action:'Findings'});
+      }
+    }
+    if(leader&&has('accreditation.view')){
+      const write=has('accreditation.manage');
+      const quality=(op:string,body:object,allow=write)=>decision('POST','/v1/accreditation/'+op,allow,{...s,...body});
+      const {id}=await quality('create',{name:'Review '+role,framework:'Local',deadline:'2099-03-01'});
+      await quality('evidence',{},write&&has('governance.view')&&has('governance.manage'));
+      if(write){
+        const read=()=>quality('detail',{id});
+        await quality('indicator',{id,revision:(await read()).cycle.revision,domain:'Learning',name:'Reading',owner:technician,weight:100,target:80});
+        const first=await read();
+        await quality('assess',{id,revision:first.cycle.revision,indicator:first.indicators[0].id,score:90,notes:'Sample',file:proofFile});
+        const assessed=await read();
+        assert.equal((await quality('file',{id:assessed.indicators[0].history[0].id})).content,proofFile.content);
+        await quality('decide',{id,revision:assessed.cycle.revision,decision:'Submit',notes:'Submit for review'});
+      }
+    }
+    if(grantsByModule.surveys){
+      const survey=(op:string,details:object={},allow=true)=>assertAction('surveys/'+op,{...s,...details},allow);
+      const form={title:'Fixture feedback '+role,category:'Parent satisfaction',audience:'PARENT',deadline:'2099-01-01',questions:['Clear communication']};
+      await survey('teachers',{},!family);
+      if(family){
+        await survey('create',form,false);
+        const own={...s,...form,audience:role,category:role==='STUDENT'?'Student feedback':form.category};
+        const {id}=await request('surveys/create',boardOwner,own);
+        const wrong=await request('surveys/create',boardOwner,{...s,...form,title:'Other '+role,...(role==='PARENT'?{category:'Student feedback',audience:'STUDENT'}:{})});
+        const list=await survey('list');
+        assert(!list.rows.some((r:{id:string})=>r.id===wrong.id));
+        await request('surveys/respond',token,{...s,id:wrong.id,ratings:[4]},403);
+        await survey('respond',{id,ratings:[4]});
+        await survey('close',{id},false);
+        await request('surveys/close',boardOwner,{...s,id});
+        await survey('report',{id},false);
+      }else{
+        const {id}=await survey('create',form);
+        await survey('list');
+        await survey('respond',{id,ratings:[3]},false);
+        await survey('close',{id});
+        await survey('report',{id});
+      }
+    }
+    if(grantsByModule['school-health']){
+      const chartScope={...s,studentId:studentId||sample};
+      const chart=(op:string,details:object={},allow=true)=>assertAction('school-health/'+op,{...chartScope,...details},allow);
+      const read=()=>chart('chart');
+      const mutate=async(op:string,details:object,allow:boolean)=>{
+        const {version}=await read();
+        return chart(op,{...details,version},allow);
+      };
+      const update=!family&&has('health.update'),clinical=!family&&has('health.manage');
+      const order={medicine:'Fixture',dose:'Fixture',route:'Fixture',prescriber:'Test',scheduled:new Date(Date.now()+3600000).toISOString()};
+      const visit={summary:'Fixture visit',privateNote:'Confidential fixture'};
+      const profile={allergies:'Fixture',history:'Fixture',bloodGroup:'Unknown',contacts:[{name:'Test',relationship:'Guardian',phone:'9100010111'}]};
+      await chart('search',{q:'Matrix',page:0},!family);
+      await chart('reveal',{},update);
+      for(const id of [otherSchool,otherCampus,...family?[sample]:[]]){
+        for(const op of ['chart','profile','visit','order','reveal'])
+          await request('school-health/'+op,token,{...s,studentId:id,version:'',...profile,...visit,...order},403);
+      }
+      await mutate('profile',profile,update);
+      await mutate('visit',visit,clinical);
+      if(family){
+        for(const [op,data] of [['profile',profile],['visit',visit],['order',order]] as const){
+          await request('school-health/'+op,boardOwner,{...chartScope,...data,version:(await read()).version});
+        }
+        const publicChart=await read();
+        assert(!JSON.stringify(publicChart).includes(visit.privateNote));
+        assert(!JSON.stringify(publicChart).includes(profile.contacts[0].phone));
+      }
+      const refFor=async(kind:string)=>(await read()).events.find((e:{kind:string})=>e.kind===kind)?.id||randomUUID();
+      await mutate('close',{ref:await refFor('visit'),outcome:'Returned to class',summary:'Fixture'},clinical);
+      await mutate('order',order,clinical);
+      const ref=await refFor('order');
+      await mutate('consent',{ref,confirmed:true},family&&has('health.consent'));
+      await mutate('revoke',{ref},family&&has('health.consent'));
+      await mutate('cancel',{ref},clinical);
+      if(!clinical)await mutate('dose',{ref,result:'Held',details:'Fixture',checked:true},false);
+      if(clinical){
+        const dueOrder=randomUUID();
+        await db.query(`INSERT INTO school_health_events(id,institution_id,campus_id,student_id,actor,kind,ref,ciphertext)
+          VALUES($1,$2,$3,$4,$5,'order',NULL,pgp_sym_encrypt($6,$7)),
+            (gen_random_uuid(),$2,$3,$4,$8,'consent',$1,pgp_sym_encrypt('{}',$7))`,
+          [dueOrder,s.institutionId,s.campusId,sample,profileId,JSON.stringify({...order,scheduled:new Date(Date.now()-60000).toISOString()}),
+            process.env.HEALTH_RECORD_SECRET,guardian.activeProfile.profileId]);
+        const dose={ref:dueOrder,result:'Held',details:'Fixture',checked:true};
+        await mutate('dose',dose,true);
+        await request('school-health/dose',token,{...chartScope,...dose,version:(await read()).version},409);
+      }
+    }
     // Only lookups and expected denials here. Keep stateful workflows sequential.
     for(let start=0;start<familyPaths.length;start+=4)await Promise.all(familyPaths.slice(start,start+4).map(async key=>{
       const path=key.slice('POST /v1/'.length),[domain,op]=path.split('/');
@@ -1291,10 +1884,43 @@ async function roleMatrix(){
     for(const path of ['GET /v1/circulars/compliance/list','GET /v1/circulars/:id/responses','POST /v1/circulars/upsert'])
       decisions.set(path,circularWrite);
     for(const path of ['publish','remind'])decisions.set('POST /v1/circulars/'+path,circularWrite);
+    if(has('students.manage')){
+      const workbook=new ExcelJS.Workbook();
+      const sheet=workbook.addWorksheet('students');
+      sheet.addRow(headers.students);
+      const admission='IM-'+role,contact='Guardian '+role;
+      sheet.addRow([admission,'Import','Test','Matrix class','Matrix',admission,contact,String(9201100000+profiles.length),'','']);
+      const input={...s,kind:'students',file:Buffer.from(await workbook.xlsx.writeBuffer()).toString('base64')};
+      const preview=await decision('POST','/v1/people-import/preview',true,input);
+      assert.equal(preview.invalid,0);
+      const confirm={...input,jobId:preview.jobId};
+      await request('people-import/confirm',boardOwner,confirm,400);
+      assert.equal((await decision('POST','/v1/people-import/confirm',true,confirm)).count,1);
+      assert.equal((await request('people-import/confirm',token,confirm)).completed,true);
+      if(has('invitations.manage')){
+        const lookup=async()=>{
+          const {rows}=await request('invitations/list',token,{...s,search:contact,page:1});
+          assert.equal(rows.length,1);
+          return rows[0];
+        };
+        const {id,version}=await lookup();
+        const issue={...s,channel:'MANUAL',items:[{id,version}]};
+        const links=await decision('POST','/v1/invitations/issue',true,issue);
+        assert.equal(links.links.length,1);
+        const pending=await lookup();
+        assert.equal(pending.status,'Pending');
+        await request('invitations/revoke',token,issue,409);
+        await decision('POST','/v1/invitations/revoke',true,{...s,items:[{id,version:pending.version}]});
+        assert.equal((await lookup()).status,'Revoked');
+      }
+      assert.equal((await db.query('UPDATE students SET is_active=false WHERE institution_id=$1 AND campus_id=$2 AND admission_number=$3',
+        [s.institutionId,s.campusId,admission])).rowCount,1);
+    }
     for(const key of protectedPaths)if(!decisions.has(key)){
       const route=key.slice(key.indexOf('/')).replace(/^\/(?:v1\/)?(?:api\/)?/,'');
       const domain=route.split('/')[0]||'root';
       missingByModule.set(domain,(missingByModule.get(domain)??0)+1);
+      missingRoles.set(key,[...missingRoles.get(key)??[],role]);
     }
     verified+=decisions.size;
     scopeChecks+=campusChecks.size;
@@ -1344,6 +1970,7 @@ async function roleMatrix(){
     assert.deepEqual(unchanged.rows,[{title:boardDraft.title,status:'DRAFT'}]);
   }
   console.log('Unverified by module:',JSON.stringify(Object.fromEntries([...missingByModule].sort((a,b)=>b[1]-a[1]))));
+  for(const [key,roles] of missingRoles)console.log('Unverified:',key,roles.join(','));
   console.log('Handler role decisions:',verified,'campus denial cases:',scopeChecks,
     'protected role pairs without matrix decision:',protectedPaths.length*profiles.length-verified);
   const teacher=profiles.find(p=>p.activeProfile.roleCode==='TEACHER')!;
@@ -1619,7 +2246,7 @@ try {
   const revoked=await request(path,ceo,{...change,version:after.version,reference:null});
   assert.ok(revoked.school.pilot.items.every((i:any)=>!i.reference));
   console.log('Pilot approval, stale build/version, launch blocking and isolation passed');
-  await roleMatrix();
+  await roleMatrix(pilot.institutionId);
   console.log('Gateway authentication, notice lifecycle, role and tenant isolation, logout passed');
 }finally{
   server.close();

@@ -56,6 +56,12 @@ protected API routes. This removes 168 non-API pairs from the 21-role baseline.
 These checks cover specific workflows, not every role and object combination.
 Role 200/204/403 means the authenticated fixture matched an expected response;
 an assignment denial does not prove that an assigned user can complete a write.
+Two handlers deliberately use different denial responses. A private file 404
+counts only for an existing attachment with a matching actor and tenant DENIED
+audit event. Offline workflow 409 counts only for a rejected request ID with
+reason `access` and no accepted items. Missing content, validation failures
+and ordinary version conflicts are not authorization evidence. The release
+suite prints unverified routes with their remaining roles.
 Campus denial is a separate check. School=gateway is not a handler-level
 ownership check. Untested means no fixture asserted that decision. For a
 strict coverage gate run `REQUIRE_HANDLER_MATRIX=1 npm --prefix api run test:release`.
