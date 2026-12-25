@@ -182,12 +182,12 @@
   async function recoverMobileDrafts(){
     const owner=sync.identity();
     if (!owner || !sync.mobile || !window.GGBackground) return;
-    for (const kind of ['homework','message']) {
-      const scope=draftScope(kind),key=draftKey(scope);
+    for (const kind of ['homework','message','attendance']) {
+      const scope=kind==='attendance'?null:draftScope(kind),key=scope?draftKey(scope):attendance;
       if (!permitted(key)) continue;
       const record=await sync.read(key);
       if (sync.identity()!==owner) return;
-      if (!record?.value?.action || record.conflict || record.error) continue;
+      if (!record || !job(scope,record) || record.conflict || record.error) continue;
       const status=await background(scope,record,'status');
       if (!['missing','auth'].includes(status)) continue;
       const latest=await sync.read(key);

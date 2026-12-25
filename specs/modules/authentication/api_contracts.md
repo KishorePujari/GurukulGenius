@@ -95,3 +95,13 @@ Authenticated profile responses include `offlineAccessDays` (integer 1–7)
 and `verifiedAtMs` (database epoch milliseconds). Mobile clients consume them
 only from native login, OTP verification, profile selection and token rotation
 responses. Neither field is accepted as authority in an API request.
+
+## Phase 103
+
+Password and OTP requests from native clients include installation
+{id: UUID, platform: Android or iOS, resumeProfile?: UUID}. Resolve the
+optional recovery preference only among the account's active profiles.
+POST /v1/security/mobile-access requires an authenticated session and
+institutionId. Read with page (1-based, 20 results); write with change
+{days: 1..7} or {deviceId: UUID, blocked: boolean}. Use the school-local
+registry row ID, never the installation identifier. Audit successful writes.

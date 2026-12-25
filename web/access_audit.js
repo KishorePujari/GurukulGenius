@@ -46,6 +46,78 @@
   const tableCard = tableWrap ? tableWrap.closest('.dash-card') : null;
   const statusEl = document.getElementById('auditStatus');
 
+  const mobilePanel=document.createElement('details');
+  mobilePanel.className='dash-card';
+  mobilePanel.innerHTML=`
+    <summary>Mobile security &amp; offline access</summary>
+    <p id="mobileSchool"></p>
+    <div class="table-actions-right">
+      <label>Offline access after verification <select id="offlineDays"></select></label>
+      <button type="button" class="pill" id="saveOfflineDays">Save policy</button>
+    </div>
+    <p>Changes apply at the next verification. Revocation ends online sessions for this school.
+    Offline phones keep access until they reconnect or their authorization expires.</p>
+    <p role="status" class="msg" id="mobileStatus"></p>
+    <div id="mobileDevices"></div>
+    <div class="table-actions-right">
+      <button type="button" class="pill" id="mobileBack">Previous</button>
+      <button type="button" class="pill" id="mobileNext">Next</button>
+    </div>`;
+  const control=id=>mobilePanel.querySelector('#'+id);
+  const days=control('offlineDays'),devices=control('mobileDevices'),notice=control('mobileStatus');
+  for(const item of mobilePanel.querySelectorAll('button,select'))item.disabled=true;
+  for(let day=1;day<=7;day++)days.add(new Option(day+(day===1?' day':' days'),day));
+  let devicePage=1,sequence=0;
+  async function loadMobile(change){
+    const school=institutionSelect.value,version=++sequence;
+    devices.replaceChildren();
+    for(const item of mobilePanel.querySelectorAll('button,select'))item.disabled=true;
+    control('mobileSchool').textContent=institutionSelect.selectedOptions[0]?.textContent||'Select an institution';
+    notice.textContent='';
+    if(!school||!mobilePanel.open)return;
+    const send=payload=>window.GGShell.postJson(window.GGShell.api('/security/mobile-access'),
+      {token:window.GGShell.getSessionToken(),institutionId:school,...payload});
+    try {
+      notice.textContent=change?'Saving…':'Loading devices…';
+      if(change && !(await send({change})).ok)throw Error();
+      if(version!==sequence)return;
+      const out=await send({page:devicePage});
+      if(version!==sequence||school!==institutionSelect.value)return;
+      if(!out.ok)throw Error();
+      days.value=String(out.days);
+      days.disabled=control('saveOfflineDays').disabled=false;
+      control('mobileBack').disabled=devicePage===1;
+      control('mobileNext').disabled=!out.more;
+      notice.textContent=(change?'Saved. ':'')+(out.devices.length?'Devices · Page '+devicePage:'No registered devices.');
+      for(const device of out.devices){
+        const row=document.createElement('article');
+        row.className='dash-card';
+        const name=document.createElement('strong');
+        name.textContent=[device.name||'Previous user',device.campus,device.platform,device.id.slice(0,8)].filter(Boolean).join(' · ');
+        const detail=document.createElement('p');
+        detail.textContent=(device.blocked?'Revoked':'Allowed')+' · Last verified '+new Date(device.verifiedAt).toLocaleString();
+        const action=document.createElement('button');
+        action.type='button';
+        action.className='pill';
+        action.textContent=device.blocked?'Restore access':'Revoke access';
+        action.addEventListener('click',()=>{
+          if(version!==sequence||school!==institutionSelect.value)return;
+          const message=action.textContent+' for '+name.textContent+' at '+control('mobileSchool').textContent+'? '+
+            (device.blocked?'A new sign-in will be required.':'All users of this installation will lose access to this school.');
+          if(window.confirm(message))void loadMobile({deviceId:device.id,blocked:!device.blocked});
+        });
+        row.append(name,detail,action);
+        devices.append(row);
+      }
+    } catch {
+      if(version===sequence)notice.textContent='Could not verify mobile settings. Reopen this panel to refresh.';
+    }
+  }
+  mobilePanel.addEventListener('toggle',()=>{devicePage=1;void loadMobile();});
+  control('saveOfflineDays').onclick=()=>loadMobile({days:Number(days.value)});
+  control('mobileBack').onclick=()=>{devicePage--;void loadMobile();};
+  control('mobileNext').onclick=()=>{devicePage++;void loadMobile();};
+
   const viewSwitchWrap = document.createElement('div');
   viewSwitchWrap.className = 'staff-view-switch responsive-view-switch';
   viewSwitchWrap.innerHTML =
@@ -368,6 +440,8 @@
     await loadRows();
   });
   institutionSelect.addEventListener('change', async () => {
+    devicePage=1;
+    void loadMobile();
     page = 1;
     await loadRows();
   });
@@ -383,6 +457,9 @@
     try {
       applyAuditModeUi();
       await loadInstitutions();
+      if(['COMPANY_CEO','SUPER_ADMIN','CHAIRMAN_FOUNDER'].includes(window.GGShell.getRoleCode()) &&
+          ['institution.manage','access_control.manage'].some(code=>window.GGShell.canUse(code)))
+        tableCard?.before(mobilePanel);
       await loadRows();
       applyResponsiveViewMode();
     } catch (err) {

@@ -36,6 +36,23 @@ struct RecordTest {
         input["revision"]=original["revision"]
         input["expires"]=Int64(1)
         precondition((try? db.run(input,saved:saved))==nil)
-        print("Encrypted reopen, scope isolation, stale write and expiry checks passed")
+        for resource in ["attendance-pending","workflow-pending","draft:homework","draft:message"] {
+            var pending=input
+            pending["resource"]=resource
+            pending["revision"]=nil
+            pending["expires"]=Int64(Date().timeIntervalSince1970*1000)+60000
+            _=try db.run(pending,saved:saved)
+            db.close()
+            var renewed=saved
+            renewed["session"]="two"
+            pending["session"]="two"
+            pending["op"]="get"
+            let recovered=try db.run(pending,saved:renewed)
+            precondition(recovered["payload"] as? String=="private-test-marker")
+            renewed["draftSession"]="different"
+            let isolated=try db.run(pending,saved:renewed)
+            precondition(isolated.isEmpty)
+        }
+        print("Encrypted reopen, recovery, scope isolation, stale write and expiry checks passed")
     }
 }

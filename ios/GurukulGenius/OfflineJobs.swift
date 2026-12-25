@@ -131,14 +131,14 @@ final class OfflineJobs: NSObject, WKScriptMessageHandlerWithReply {
         active.values.forEach { $0.cancel() }
         if processing { complete(false) }
         for kind in kinds {
-            guard kind != "attendance", kind != "workflows", var job = try read(kind),
-                  var body = job["body"] as? Record, body["action"] as? String == "save" else {
+            guard var job = try read(kind), (job["expires"] as? Double ?? 0)>now else {
                 try save(kind,nil)
                 continue
             }
+            guard var body = job["body"] as? Record else { continue }
             body.removeValue(forKey:"token")
             job["body"] = body
-            job["status"] = "auth"
+            if job["status"] == nil { job["status"] = "auth" }
             try save(kind,job)
         }
         BGTaskScheduler.shared.cancel(taskRequestWithIdentifier:identifier)

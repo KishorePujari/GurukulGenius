@@ -12,6 +12,30 @@ import androidx.work.WorkManager
 import android.app.ActivityManager
 
 class OfflineRecoveryTest {
+  @Test fun expirePausesAllQueuesWithoutTokensOrDeadlineChanges() {
+    assertTrue(Build.FINGERPRINT.contains("generic") || Build.MODEL.contains("sdk"))
+    assertEquals("http://localhost:18371",BuildConfig.API_ROOT)
+    val app=InstrumentationRegistry.getInstrumentation().targetContext
+    val prefs=DeviceStore.prefs(app)
+    val slots=listOf("attendance","homework","message","workflows")
+    assertFalse(prefs.contains(OfflineJob.SESSION) || prefs.contains(OfflineJob.REAUTH) ||
+      slots.any { prefs.contains("offline:$it") })
+    val until=System.currentTimeMillis()+60000
+    try {
+      val edit=prefs.edit().putString(OfflineJob.SESSION,JSONObject().put("owner","test").put("draftSession","scope").toString())
+      for(kind in slots)edit.putString("offline:$kind",JSONObject().put("kind",kind).put("expires",until)
+        .put("body",JSONObject().put("token","fixture")).toString())
+      assertTrue(edit.commit())
+      repeat(2){OfflineJob.command(app,JSONObject().put("op","expire"))}
+      for(kind in slots){
+        val record=JSONObject(prefs.getString("offline:$kind",null)!!)
+        assertEquals("auth",record.getString("status"))
+        assertFalse(record.getJSONObject("body").has("token"))
+        assertEquals(until,record.getLong("expires"))
+      }
+    } finally { OfflineJob.command(app,JSONObject().put("op","clear")) }
+  }
+
   @Test fun draftSurvivesSessionExpiryAndWarnsWithoutNetwork() {
     assertTrue(Build.FINGERPRINT.contains("generic") || Build.MODEL.contains("sdk"))
     assertEquals("http://localhost:18371",BuildConfig.API_ROOT)

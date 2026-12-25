@@ -165,7 +165,7 @@
   async function vault(resource,legacy=false,webOnly=false){
     if(nativeRecords && !webOnly)return nativeVault(resource);
     if (!window.crypto?.subtle || !window.indexedDB) return null;
-    const draft=!!(!legacy && mobile && window.GGSession && (resource.startsWith('draft:') || resource==='workflow-pending') &&
+    const draft=!!(!legacy && mobile && window.GGSession && (resource.startsWith('draft:') || resource==='workflow-pending' || resource==='attendance-pending') &&
       JSON.parse(localStorage.getItem('gg_auth')||'null')?.draftSession);
     const scope=identity(draft);
     if (!scope) return null;

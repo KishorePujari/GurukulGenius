@@ -29,6 +29,7 @@ type ProfileView = {
 };
 
 type SessionView = {
+  device?: Device;
   sessionId: string;
   accountId: string;
   activeProfileId: string | null;
@@ -200,7 +201,7 @@ async function resolveSession(token: string): Promise<SessionView | null> {
 
 async function resolveSessionByRefreshToken(refreshToken: string): Promise<SessionView | null> {
   const result = await db.query(
-    `SELECT id, account_id, active_profile_id
+    `SELECT id, account_id, active_profile_id, installation_hash, mobile_platform
      FROM auth_sessions
      WHERE refresh_token_hash = $1
        AND EXISTS (SELECT FROM auth_accounts a WHERE a.id=auth_sessions.account_id AND a.is_active AND NOT a.is_locked)
@@ -212,6 +213,7 @@ async function resolveSessionByRefreshToken(refreshToken: string): Promise<Sessi
   );
   if (!result.rowCount) return null;
   return {
+    device:result.rows[0].installation_hash ? {hash:result.rows[0].installation_hash,platform:result.rows[0].mobile_platform} : undefined,
     sessionId: String(result.rows[0].id),
     accountId: String(result.rows[0].account_id),
     activeProfileId: result.rows[0].active_profile_id ? String(result.rows[0].active_profile_id) : null
@@ -243,7 +245,12 @@ async function writeAudit(input: {
   );
 }
 
-async function createSession(accountId: string, activeProfileId: string, client:Pick<typeof db,'query'>=db): Promise<SessionResult> {
+type Installation = {id:string;platform:'Android'|'iOS';resumeProfile?:string};
+type Device = {hash:string;platform:string};
+function deviceKey(value?:Installation):Device|undefined {
+  return value && {hash:hashToken('installation:'+value.id.toLowerCase()),platform:value.platform};
+}
+async function createSession(accountId: string, activeProfileId: string, client:Pick<typeof db,'query'>=db,device?:Device): Promise<SessionResult|null> {
   const token = crypto.randomBytes(24).toString('hex');
   const refreshToken = crypto.randomBytes(24).toString('hex');
   const accessHash = hashToken(token);
@@ -253,11 +260,12 @@ async function createSession(accountId: string, activeProfileId: string, client:
   const refreshDays = Math.max(1, Number(env.REFRESH_TOKEN_TTL_DAYS || 30));
   const inserted = await client.query(
     `INSERT INTO auth_sessions
-      (account_id, active_profile_id, access_token_hash, refresh_token_hash, expires_at, refresh_expires_at, created_at)
-     VALUES ($1, $2, $3, $4, NOW() + ($5::INT * (CASE WHEN $6 = 'minutes' THEN INTERVAL '1 minute' WHEN $6 = 'hours' THEN INTERVAL '1 hour' ELSE INTERVAL '1 day' END)), NOW() + ($7::INT * INTERVAL '1 day'), NOW())
+      (account_id, active_profile_id, access_token_hash, refresh_token_hash, expires_at, refresh_expires_at, created_at,installation_hash,mobile_platform)
+     VALUES ($1, $2, $3, $4, NOW() + ($5::INT * (CASE WHEN $6 = 'minutes' THEN INTERVAL '1 minute' WHEN $6 = 'hours' THEN INTERVAL '1 hour' ELSE INTERVAL '1 day' END)), NOW() + ($7::INT * INTERVAL '1 day'), NOW(),$8,$9)
      RETURNING id::text AS session_id, expires_at`,
-    [accountId, activeProfileId, accessHash, refreshHash, accessTtl.count, accessTtl.unit, refreshDays]
+    [accountId, activeProfileId, accessHash, refreshHash, accessTtl.count, accessTtl.unit, refreshDays,device?.hash,device?.platform]
   );
+  if(!inserted.rowCount)return null;
 
   return {
     sessionId: String(inserted.rows[0]?.session_id || ''),
@@ -442,6 +450,7 @@ export async function startDemoSession(input: {
   const activeProfile = profiles.find((profile) => profile.profileId === profileId);
   if (!activeProfile) return { ok: false, error: 'Demo account has no active profile' };
   const session = await createSession(accountId, profileId);
+  if(!session)return {ok:false,error:'Sign in unavailable'};
 
   await writeAudit({
     institutionId,
@@ -470,6 +479,7 @@ export async function startDemoSession(input: {
 }
 
 export async function loginWithPassword(input: {
+  installation?: Installation;
   mobile: string;
   password: string;
 }): Promise<
@@ -533,8 +543,9 @@ export async function loginWithPassword(input: {
   const profiles = await fetchProfiles(accountId);
   if (!profiles.length) return { ok: false, error: 'No active profile mapped' };
 
-  const activeProfile = profiles[0];
-  const session = await createSession(accountId, activeProfile.profileId);
+  const activeProfile = profiles.find(p=>p.profileId===input.installation?.resumeProfile) ?? profiles[0];
+  const session = await createSession(accountId,activeProfile.profileId,db,deviceKey(input.installation));
+  if(!session)return {ok:false,error:'Device access unavailable'};
   return {
     ok: true,
     otpRequired: false,
@@ -749,6 +760,7 @@ export async function getLoginOptions(input: {
 }
 
 export async function verifyLoginOtp(input: {
+  installation?: Installation;
   mobile: string;
   otp: string;
 }): Promise<
@@ -800,8 +812,9 @@ export async function verifyLoginOtp(input: {
 
   const profiles = await fetchProfiles(accountId);
   if (!profiles.length) return { ok: false, error: 'No active profile mapped' };
-  const activeProfile = profiles[0];
-  const session = await createSession(accountId, activeProfile.profileId);
+  const activeProfile = profiles.find(p=>p.profileId===input.installation?.resumeProfile) ?? profiles[0];
+  const session = await createSession(accountId,activeProfile.profileId,db,deviceKey(input.installation));
+  if(!session)return {ok:false,error:'Device access unavailable'};
 
   return {
     ok: true,
@@ -847,7 +860,8 @@ export async function refreshSession(input: {
          AND COALESCE(refresh_expires_at,expires_at)>NOW()`,
       [existing.sessionId,existing.accountId,activeProfile.profileId]);
     if(!claim.rowCount)return null;
-    const next=await createSession(existing.accountId,activeProfile.profileId,client);
+    const next=await createSession(existing.accountId,activeProfile.profileId,client,existing.device);
+    if(!next)return null;
     await rotateSharing(client,activeProfile.tenantId,existing.sessionId,next.sessionId);
     return next;
   });

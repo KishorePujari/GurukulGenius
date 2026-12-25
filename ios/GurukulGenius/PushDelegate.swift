@@ -415,6 +415,16 @@ final class PushDelegate: NSObject, UIApplicationDelegate, ObservableObject,
         var body=input["body"] as? [String:Any]
         if login {
             guard method=="POST",ref.isEmpty,body?["token"]==nil else { throw invalid }
+            if route != "/v1/auth/demo/start" {
+                var installation = try store.read("installation") ?? ["id":UUID().uuidString,"platform":"iOS"]
+                try store.save("installation",installation)
+                if let owner = try store.read("reauth")?["owner"] as? String,
+                   let scope = try JSONSerialization.jsonObject(with:Data(owner.utf8)) as? [Any],
+                   scope.count == 5,scope[0] as? String == Self.webRoot.absoluteString.trimmingCharacters(in:CharacterSet(charactersIn:"/")) {
+                    installation["resumeProfile"] = scope[2]
+                }
+                body?["installation"] = installation
+            }
         } else {
             guard before==ref, let token=saved?["token"] as? String else { throw invalid }
             if refresh {
@@ -668,9 +678,13 @@ final class PushDelegate: NSObject, UIApplicationDelegate, ObservableObject,
                 try store.save("reauth",nil)
                 temporary = persist ? nil : input
                 if resume {
-                    for kind in ["homework","message"] {
+                    for kind in ["attendance","homework","message","workflows"] {
                         guard var job = try store.read(kind), job["status"] as? String == "auth",
-                              var body = job["body"] as? [String:Any] else { continue }
+                              let profile = grant["activeProfile"] as? [String:Any],
+                              (job["expires"] as? Double ?? 0)>Date().timeIntervalSince1970*1000,
+                              var body = job["body"] as? [String:Any],
+                              body["institutionId"] as? String == profile["tenantId"] as? String,
+                              body["profileId"] as? String == profile["profileId"] as? String else { continue }
                         body["token"] = input["token"]
                         job["body"] = body
                         job["op"] = "queue"

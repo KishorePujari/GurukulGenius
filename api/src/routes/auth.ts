@@ -66,7 +66,10 @@ authRouter.get('/', (_req, res) => {
   res.json({ ok: true, module: 'auth', message: 'ready' });
 });
 
+const installation = z.object({id:z.string().uuid(),platform:z.enum(['Android','iOS']),
+  resumeProfile:z.string().uuid().optional()}).strict().optional();
 const loginSchema = z.object({
+  installation,
   mobile: z.string().min(10).max(15),
   password: z.string().min(1).max(120)
 });
@@ -99,6 +102,7 @@ authRouter.post('/demo/start', loginRateLimit, async (req, res) => {
 });
 
 const otpSchema = z.object({
+  installation,
   mobile: z.string().min(10).max(15),
   otp: z.string().min(4).max(8)
 });

@@ -353,7 +353,7 @@
     user_access_overrides: { anyOf: ['functionality.override'] },
     rbac_matrix_institution: { anyOf: ['rbac.manage'] },
     class_assignment_roles_institution: { anyOf: ['class_roles.institution.manage', 'academics.manage'] },
-    access_audit: { anyOf: ['access.audit.view', 'audit.view'] },
+    access_audit: { anyOf: ['access.audit.view', 'audit.view','access_control.manage'] },
     // DEV_ONLY
     access_debug: { anyOf: ['access.debug.view', 'users.manage', 'rbac.manage'] },
     // END_DEV_ONLY
@@ -967,6 +967,8 @@
       })) return false;
     }
     const rule = NAV_PERMISSION_RULES[key];
+    if(key==='access_audit' && ['COMPANY_CEO','SUPER_ADMIN','CHAIRMAN_FOUNDER'].includes(role) &&
+       getCurrentPermissionSet().has('institution.manage'))return true;
     if (!rule) return true;
     const current = getCurrentPermissionSet();
     const anyOf = Array.isArray(rule.anyOf) ? rule.anyOf : [];

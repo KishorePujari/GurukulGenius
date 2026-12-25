@@ -115,7 +115,7 @@ final class OfflineDatabase {
         guard draft || feed || resource.hasPrefix("[\"calendar\",") ||
             resource.hasPrefix("family:") || ["recent-students","attendance-pending","workflow-pending","teacher-roster","last-calendar"].contains(resource) else {throw Failure.unavailable}
         try open(hash(owner+"|"+draftSession))
-        let fields=[draft || resource=="workflow-pending" ? draftSession : session,ward,epoch,resource]
+        let fields=[draft || resource=="workflow-pending" || resource=="attendance-pending" ? draftSession : session,ward,epoch,resource]
         let id=hash(String(decoding:try JSONSerialization.data(withJSONObject:fields),as:UTF8.self))
         let now=Int64(Date().timeIntervalSince1970*1000)
         _=try sql("BEGIN IMMEDIATE")

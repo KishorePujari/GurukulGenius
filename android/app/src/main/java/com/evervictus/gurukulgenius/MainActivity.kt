@@ -466,10 +466,14 @@ class MainActivity : AppCompatActivity() {
         temporary = if (secure && input.getBoolean("persist")) null else input
         check(vault.edit().remove(OfflineJob.REAUTH).putString(sessionKey,if (temporary == null) input.toString() else null).commit())
         webView.post { if (biometricUnlocked) checkAccess() }
-        if (resume) for (kind in listOf("homework","message")) {
+        if (resume) for (kind in listOf("attendance","homework","message","workflows")) {
           val job = vault.getString("offline:$kind",null)?.let { JSONObject(it) } ?: continue
           if (job.optString("status") != "auth") continue
-          job.getJSONObject("body").put("token",input.getString("token"))
+          val owner=org.json.JSONArray(input.getString("owner"))
+          val body=job.optJSONObject("body") ?: continue
+          if(body.optString("institutionId")!=owner.getString(1) || body.optString("profileId")!=owner.getString(2) ||
+             job.optLong("expires")<=System.currentTimeMillis()) continue
+          body.put("token",input.getString("token"))
           job.remove("status")
           runCatching { OfflineJob.command(this,job.put("op","queue")) }
         }
@@ -555,6 +559,17 @@ class MainActivity : AppCompatActivity() {
     if(login)require(session.isEmpty() && method=="POST")
     else require(saved!=null && session==saved.getString("session"))
     val body=request.optJSONObject("body")
+    if(login && route!="/v1/auth/demo/start"){
+      val installation=vault.getString("installation",null) ?: java.util.UUID.randomUUID().toString().also {
+        check(vault.edit().putString("installation",it).commit())
+      }
+      val device=JSONObject().put("id",installation).put("platform","Android")
+      vault.getString(OfflineJob.REAUTH,null)?.let {
+        val scope=org.json.JSONArray(JSONObject(it).getString("owner"))
+        if(scope.getString(0)==root)device.put("resumeProfile",scope.getString(2))
+      }
+      requireNotNull(body).put("installation",device)
+    }
     if(body?.has("token")==true) {
       require(!login && body.getString("token")==session)
       body.put("token",saved!!.getString("token"))

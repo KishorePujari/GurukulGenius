@@ -189,8 +189,8 @@ function applyLoginNoticeFromQuery() {
     const reason = String(params.get('reason') || '').trim();
     if (!reason) return;
     const noticeMap = {
-      'offline-expired': 'Offline access has ended. Connect and sign in with the same account to recover pending private drafts.',
-      'session-expired': 'Your session expired. Sign in with the same account to resume pending drafts.',
+      'offline-expired': 'Offline access has ended. Sign in online with the same account to recover unexpired pending work.',
+      'session-expired': 'Your session expired. Sign in with the same account to resume pending work.',
       unauthorized: 'Please login to continue.',
       'logged-out': 'You have been logged out.'
     };

@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import {manageMobileSecurity} from '../services/mobile-security.js';
 import { z } from 'zod';
 import { sendBadRequest, sendZodValidationError } from '../utils/http-errors.js';
 import { statusFromAccessError } from './_status.js';
@@ -28,6 +29,17 @@ import {
 import { listAccessControlAudit, listAuditInstitutions, listSensitiveAccessAudit } from '../services/security-audit-service.js';
 
 export const securityRouter = Router();
+
+securityRouter.post('/mobile-access',async(req,res)=>{
+  res.set('Cache-Control','no-store');
+  try {
+    const out=await manageMobileSecurity(resolveToken(req)||req.body?.token,req.body);
+    if(!out)return res.status(403).json({ok:false,error:'Mobile access unavailable for this selection.'});
+    return res.json(out);
+  } catch {
+    return res.status(503).json({ok:false,error:'Mobile access unavailable. Refresh and try again.'});
+  }
+});
 
 securityRouter.get('/', (_req, res) => {
   res.json({ ok: true, module: 'security', message: 'ready' });

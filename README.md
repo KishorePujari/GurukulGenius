@@ -8,12 +8,38 @@ have several profiles; the active profile determines the institution, campus, ro
 
 ## Functional review
 
+### Phase 103: offline recovery and device revocation
+
+Apply migration 196 to the central database before deploying the API and
+web client. Rebuild Android and iOS. Existing sessions need a fresh password
+or supported OTP login to register the installation. In **Access Audit**,
+select the institution and open **Mobile security & offline access**.
+Company CEO, chairman/founder and super admin require institution management
+or access-control management permission. Only the CEO can target other schools.
+The list shows the last verified user, campus and platform, not a hardware ID.
+Use the Access Control audit category with event prefix `MOBILE_` to review changes.
+
+Revocation ends matching active sessions for that school and rejects the
+registered installation on login, token rotation and school switch. Restore
+requires signing in again. This is not remote erase or hardware attestation:
+an offline device cannot receive the decision until reconnect, a reset or
+reinstall may generate a new identity, and browser logins remain separate.
+Suspend the account if credentials are at risk.
+
+On session expiry the encrypted queues pause. Sign back into the same account
+with the same school, campus, profile and role. The original deadlines remain:
+seven days for private saves, eight hours for attendance, removals and workflow
+batches. Sync Center shows conflicts for review. Explicit logout, account or
+profile replacement and clearing storage are not recovery mechanisms.
+Sync before switching. Test with `npm --prefix api run test:release` and
+`npm --prefix api run test:ui`, then verify expiry and recovery on real phones.
+
 ### Phase 102: mobile offline access
 
 Apply migration 195 before deploying the API, hosted assets and rebuilt Android
 and iOS clients, in that order. Require the updated versions for enforcement.
 The school policy is `institutions.offline_access_days` (1–7, default 7);
-configuration currently requires a database change, not an app setting.
+use the Phase 103 Access Audit controls to change it.
 Login, OTP verification, profile selection and refresh supply the active
 profile's policy and server timestamp. Only the native gateway response can
 issue the saved authorization. Keep device clocks automatic (five minutes
@@ -27,11 +53,8 @@ bundled fallback screens; do not assume every web page is available offline.
 Disconnected devices cannot observe new revocations. Clock checks are not
 tamper-proof on a compromised device or across reboot.
 
-Before upgrading, sync outstanding work. Expiry pauses eligible private
-homework and message drafts until the same owner signs in within their
-original retention period. Other queued transactions do not survive session
-expiry. Logging out, clearing storage or signing into another account can
-discard drafts.
+Before upgrading, sync outstanding work. Phase 102 clients only retain
+private drafts at expiry. Phase 103 extends this to all four native queues.
 
 Pilot device checks: verify biometric and PIN unlock, cancel, cold start
 in airplane mode, expiry while open and while locked, account suspension

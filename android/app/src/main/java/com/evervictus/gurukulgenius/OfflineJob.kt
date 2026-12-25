@@ -193,9 +193,10 @@ class OfflineJob : JobService() {
       val scheduler = context.getSystemService(JobScheduler::class.java)
       val op = input.getString("op")
       if (op == "clear" || op == "expire") {
-        trace("session queue cleared")
+        trace("session queue $op")
         val edit = prefs.edit().remove("calendar-summary").remove(REAUTH)
         val saved = prefs.getString(SESSION,null)?.let { JSONObject(it) }
+        if(op=="expire" && saved==null && prefs.contains(REAUTH))return "ok"
         val pause = op == "expire" && saved != null && saved.has("owner") && saved.has("draftSession")
         if (pause) edit.putString(REAUTH,JSONObject().put("owner",saved!!.getString("owner"))
           .put("draftSession",saved.getString("draftSession")).toString())
@@ -205,7 +206,7 @@ class OfflineJob : JobService() {
           cancelJobs(scheduler,kind)
           SyncWorker.cancel(context,kinds.indexOf(kind))
           val item = prefs.getString(PREFIX+kind,null)?.let { JSONObject(it) }
-          if (pause && kind in listOf("homework","message") && item != null && item.optLong("expires") > System.currentTimeMillis()) {
+          if (pause && item != null && item.optLong("expires") > System.currentTimeMillis()) {
             item.optJSONObject("body")?.remove("token")
             if (!item.has("status")) item.put("status","auth")
             edit.putString(PREFIX+kind,item.toString())

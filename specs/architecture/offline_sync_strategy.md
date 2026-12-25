@@ -1,5 +1,14 @@
 # Offline Sync Strategy
 
+## Phase 103: expiry recovery
+
+Attendance, private saves and removals, and workflow batches use the same
+owner-bound recovery handle. Strip upload credentials on expiry, retain
+original deadlines and request IDs, and restore only the same gateway,
+school, profile, campus and role. Do not resubmit terminal receipts.
+Device revocation blocks new grants for this installation in one school;
+it cannot erase offline content or invalidate a disconnected grant remotely.
+
 ## Phase 102: authorization lifetime
 
 Enforce the active institution's 1–7 day policy in native storage. Derive

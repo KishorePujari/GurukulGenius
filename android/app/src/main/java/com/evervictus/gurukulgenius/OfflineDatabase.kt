@@ -80,7 +80,7 @@ class OfflineRecords(private val context:Context) {
     require(resource.length in 1..1024 && (feed || draft || resource.startsWith("[\"calendar\",") ||
       resource.startsWith("family:") || resource in setOf("recent-students","workflow-pending","attendance-pending","teacher-roster","last-calendar")))
     val db=database("gg92-"+hash(saved.getString("owner")+"|"+saved.getString("draftSession")))
-    val key=hash(JSONArray().put(if(draft || resource=="workflow-pending")saved.getString("draftSession")
+    val key=hash(JSONArray().put(if(draft || resource=="workflow-pending" || resource=="attendance-pending")saved.getString("draftSession")
       else saved.getString("session")).put(req.getString("ward")).put(req.getString("epoch")).put(resource).toString())
     val result=JSONObject()
     db.runInTransaction(Runnable {

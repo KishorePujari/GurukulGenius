@@ -288,6 +288,34 @@ async function roleMatrix(pilotId:string){
     const audit=admin||has('access_control.manage');
     const overrides=admin&&has('functionality.override'),rbac=admin&&has('rbac.manage');
     const security='/v1/security',software='/v1/software-capabilities';
+    const mobileAdmin=['COMPANY_CEO','SUPER_ADMIN','CHAIRMAN_FOUNDER'].includes(role)&&
+      (has('institution.manage')||has('access_control.manage'));
+    const mobileScope={institutionId:s.institutionId};
+    const endpoint=security+'/mobile-access';
+    await decision('POST',endpoint,mobileAdmin,mobileScope);
+    await decision('POST',endpoint,mobileAdmin,{...mobileScope,change:{days:7}});
+    await request(endpoint,token,{...mobileScope,change:{days:8}},403);
+    if(!company)await request(endpoint,token,{institutionId:foreign.institutionId},403);
+    if(role==='SUPER_ADMIN'){
+      const loginBody={mobile,password:ctx.password,installation:{id:randomUUID(),platform:'Android',
+        resumeProfile:external.activeProfile.profileId}};
+      const initial=await request('auth/login','',loginBody);
+      assert.equal(initial.activeProfile.profileId,profileId);
+      const rotated=await request('auth/refresh','',{refreshToken:initial.refreshToken});
+      const list=await request(endpoint,token,mobileScope);
+      const deviceId=list.devices[0].id;
+      assert.equal(list.devices[0].platform,'Android');
+      assert(!JSON.stringify(list).includes(loginBody.installation.id));
+      const change={deviceId,blocked:true};
+      await request(endpoint,token,{institutionId:foreign.institutionId,change},403);
+      await request(endpoint,token,{...mobileScope,change});
+      await request('auth/me/context',rotated.token,undefined,401);
+      await request('auth/refresh','',{refreshToken:rotated.refreshToken},401);
+      await request('auth/login','',loginBody,401);
+      await request(endpoint,token,{...mobileScope,change:{deviceId,blocked:false}});
+      await request('auth/refresh','',{refreshToken:rotated.refreshToken},401);
+      await request('auth/login','',loginBody);
+    }
     const code='STUDENT_MANAGEMENT';
     for(const prefix of [security+'/capabilities',software]){
       const legacy=prefix!==software;
