@@ -1,4 +1,5 @@
 import {execFileSync} from 'node:child_process';
+execFileSync(process.execPath,['scripts/check-navigation.cjs'],{stdio:'inherit',timeout:90000});
 execFileSync(process.execPath,['--import','tsx','scripts/check-bundled-navigation.mjs'],{stdio:'inherit',timeout:90000});
 execFileSync(process.execPath,['scripts/check-offline-media.mjs'],{stdio:'inherit',timeout:90000});
 execFileSync(process.execPath,['scripts/check-school-workspaces.mjs'],{stdio:'inherit',timeout:90000});

@@ -242,6 +242,15 @@
     }
   ];
 
+  // Descendants inherit the platform boundary, including future nested menus.
+  function platformTree(items) {
+    return items.flatMap(item => [item.key, ...platformTree(item.children || [])]);
+  }
+  const platformKeys = new Set(platformTree(NAV_ITEMS.find(group => group.group === 'Platform Settings').items));
+  function platformPage() {
+    return platformKeys.has(state.activeNavKey) || platformKeys.has(location.pathname.split('/').pop().replace(/\.html$/, ''));
+  }
+
   const MENU_GROUPS = {
     'My Space':['personal_settings','my_payslips','support','surveys','alumni'],
     Academics:['manage_homework','exams_dashboard','manage_exams','marks_entry','exam_reports','timetable','academic_calendar','manage_academic_calendar','manage_timetable','teacher_substitutions','planning','lms','library','manage_library'],
@@ -931,13 +940,14 @@
   function isItemAllowedByPermission(item) {
     if (!item) return true;
     if (!state.permissionsLoaded) return false;
+    if (platformKeys.has(item.key) && (!COMPANY_ROLES.has(currentRoleCode()) ||
+        state.isDemo || networkUnavailable || !navigator.onLine)) return false;
     if (item.key==='sync_center') return !!window.GG_CONFIG?.nativeApp && !state.isDemo &&
       ['dashboard','attendance_parent','attendance_take','manage_homework','notifications_communication','students','academic_calendar','notice_board','homework_parent',
         'timetable','marks_entry','planning','transport','hostel','manage_library','school_store','facilities','support','fixed_assets','governance','accreditation'].some(canSync);
     const key = item.key === 'readiness' ? 'onboarding' : String(item.key || '').trim();
     if (!key) return true;
     const role = currentRoleCode();
-    if (key === 'platform_health' && (!COMPANY_ROLES.has(role) || state.isDemo)) return false;
     if (key === 'manage_circulars' && (role === 'PARENT' || role === 'STUDENT')) return false;
     if(key==='giving'){
       const granted=getCurrentPermissionSet();
@@ -997,6 +1007,7 @@
   }
 
   function canSync(key) {
+    if (platformKeys.has(key)) return false;
     if (!isItemAllowedByPermission({key})) return false;
     const permissions=getCurrentPermissionSet();
     return key!=='notifications_communication' || permissions.has('notifications.manage') ||
@@ -1947,10 +1958,22 @@
       .filter(Boolean);
   }
 
+  async function platformFetch(url, options) {
+    if (!platformPage() || !pageAllowed()) throw Error('Platform Settings is unavailable.');
+    try {
+      const response = await fetch(url, {...options, cache:'no-store'});
+      if (response.status >= 500) lockPlatform();
+      return response;
+    } catch (error) {
+      if (error.name !== 'AbortError') lockPlatform();
+      throw error;
+    }
+  }
+
   async function sendJson(method, url, body) {
     let res;
     try {
-      res = await fetch(url, {
+      res = await (platformPage() ? platformFetch : fetch)(url, {
         method,
         ...(window.GGSession&&url===api('/notices/receipt')&&typeof AbortSignal.timeout==='function'
           ?{signal:AbortSignal.timeout(10000)}:{}),
@@ -2061,7 +2084,8 @@
   async function readJson(url,versions,revisionHeader) {
     let res;
     try {
-      res = await fetch(url,versions||revisionHeader?{headers:{'X-GG-Rows':revisionHeader||['v1',...versions].join(',')},cache:'no-store'}:undefined);
+      res = platformPage() ? await platformFetch(url) :
+        await fetch(url,versions||revisionHeader?{headers:{'X-GG-Rows':revisionHeader||['v1',...versions].join(',')},cache:'no-store'}:undefined);
     } catch (_err) {
       return { ok: false, offline:true, error: 'Can’t connect to your school. Check your connection and try again.' };
     }
@@ -2407,8 +2431,28 @@
   let savedScreen=null;
   const navResource='feed:navigation-v1';
   const navLifetime=7*86400000;
+  function refreshPlatformNav(){
+    document.getElementById('pageFinder')?.remove();
+    const nav = document.querySelector('.dash-nav');
+    if (nav) nav.innerHTML = renderNav(state.activeNavKey,currentRoleCode());
+  }
+  function lockPlatform(){
+    networkUnavailable = true;
+    refreshPlatformNav();
+    document.querySelectorAll('dialog[open]').forEach(dialog => dialog.close());
+    const status = document.getElementById('pageAccessStatus');
+    status.hidden = false;
+    status.textContent = 'Reconnect to use Platform Settings. ';
+    const retry = document.createElement('button');
+    retry.textContent = 'Try again';
+    retry.onclick = () => location.reload();
+    status.append(retry);
+    status.nextElementSibling.style.display = 'none';
+    setBusy(false);
+  }
   function pageAllowed(){
     const page=location.pathname.split('/').pop().replace(/\.html$/,'');
+    if (platformKeys.has(page)) return isItemAllowedByPermission({key:page});
     const aliases={attendance_leaves:state.activeNavKey,homework_calendar:'homework_parent',
       homework_analytics:'manage_homework',homework_detail:'homework_parent'};
     const key=aliases[page]||(NAV_PERMISSION_RULES[page]?page:state.activeNavKey);
@@ -2454,7 +2498,7 @@
     const profiles=schoolProfiles(state.profiles,p);
     const lifetime=Math.min(navLifetime,Math.max(1,Number(p.offlineAccessDays)||1)*86400000);
     await sync.write(navResource,{owner,profiles,permissions:state.activePermissions,flags:state.activeFeatureFlags,
-      pins:state.pins,profile:p,expires:Date.now()+lifetime},lifetime);
+      pins:state.pins?.filter(key=>!platformKeys.has(key)),profile:p,expires:Date.now()+lifetime},lifetime);
   }
 
   async function restoreNavigation(auth,version){
@@ -2731,7 +2775,7 @@
     }
 
     if(window.GGSession && !window.GGSync)await loadHelper('GGSync','session-sync').catch(()=>{});
-    if(window.GGSync?.nativeRecords && version===1 && localPage()){
+    if(!platformPage() && window.GGSync?.nativeRecords && version===1 && localPage()){
       preview={waiting:true,remove(){}};
       void previewScreen(auth,version).catch(()=>{});
     }
@@ -2756,6 +2800,10 @@
     }
     if(document.getElementById('mobileUpdate')?.dataset.required==='true'){
       if(out.ok)location.reload();
+      return;
+    }
+    if (platformPage() && (networkUnavailable || !navigator.onLine) && !out.denied) {
+      lockPlatform();
       return;
     }
     if (!out.ok) {
@@ -3360,11 +3408,12 @@
     if (q.includes('staff') || q.includes('payroll') || q.includes('hr')) return './staff_settings.html';
     if (q.includes('transport') || q.includes('bus')) return './transport.html';
     if (q.includes('notification') || q.includes('sms') || q.includes('email') || q.includes('whatsapp')) return './notifications_communication.html';
-    if (q.includes('institution')) return './institution_management.html';
-    if (q.includes('campus')) return './campus_management.html';
+    if (q.includes('institution') && isItemAllowedByPermission({key:'institution_management'})) return './institution_management.html';
+    if (q.includes('campus') && isItemAllowedByPermission({key:'campus_management'})) return './campus_management.html';
     if (q.includes('role') || q.includes('access')) {
       const role = currentRoleCode();
-      return SOFTWARE_ADMIN_ROLES.has(role) ? './rbac_matrix.html' : './rbac_matrix_institution.html';
+      if (SOFTWARE_ADMIN_ROLES.has(role)) return isItemAllowedByPermission({key:'rbac_matrix'}) ? './rbac_matrix.html' : './dashboard.html';
+      return './rbac_matrix_institution.html';
     }
     if (q.includes('profile') || q.includes('password')) return './personal_settings.html';
     return './dashboard.html';
@@ -3995,6 +4044,17 @@
       if (navigator.onLine && !savedScreen && !window.GGSession) void loadContext();
     });
     window.addEventListener('offline',closeInbox);
+    window.addEventListener('offline',()=>{
+      if (platformPage()) lockPlatform();
+      else if (COMPANY_ROLES.has(currentRoleCode())) refreshPlatformNav();
+    });
+    window.addEventListener('online',()=>{
+      if (platformPage() && networkUnavailable) location.reload();
+      else if (COMPANY_ROLES.has(currentRoleCode())) refreshPlatformNav();
+    });
+    window.addEventListener('pageshow',event=>{
+      if (event.persisted && platformPage()) location.reload();
+    });
     window.addEventListener('gg:nativeContext',()=>{
       if (state.activeProfile) void registerNativePushToken(state.activeProfile);
     });
@@ -4026,7 +4086,7 @@
     try {
       await loadContext();
       if(savedScreen)return;
-      if(window.GGSync?.nativeRecords && localPage()
+      if((platformPage() || (window.GGSync?.nativeRecords && localPage()))
           && !document.getElementById('pageAccessStatus')?.hidden){
         finishPreview();
         setBusy(false);
@@ -4040,6 +4100,7 @@
   }
 
   window.GGShell = {
+    platformFetch,
     async recoverDashboard(){
       if(!networkUnavailable || !state.sessionToken || document.hidden || !navigator.onLine)return false;
       const version=contextVersion;

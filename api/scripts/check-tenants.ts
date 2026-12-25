@@ -248,15 +248,16 @@ async function roleMatrix(pilotId:string){
     }
     const admin=allCampuses||role==='CAMPUS_ADMIN';
     const inst='/v1/institution/',schoolAdmin=company&&(has('institution.manage')||has('access_control.manage'));
-    const campusAdmin=allCampuses&&(has('campus.manage')||has('access_control.manage'));
-    const campusRead=campusAdmin||allCampuses&&has('campus.read');
-    const yearEdit=admin&&['institution.manage','campus.manage','access_control.manage'].some(has);
+    const campusAdmin=company&&(has('campus.manage')||has('access_control.manage'));
+    const campusRead=allCampuses&&['campus.read','campus.manage','access_control.manage'].some(has);
+    const yearRead=admin&&['institution.manage','campus.manage','access_control.manage','campus.read','institution.read'].some(has);
+    const yearEdit=company&&['institution.manage','campus.manage','access_control.manage'].some(has);
     const currentYear={institutionId:s.institutionId,academicYearId:yearId};
     const targetYear='?institutionId='+s.institutionId+'&academicYearId='+yearId;
     await decision('GET',inst+'institutions',schoolAdmin||company&&has('institution.read'));
     await decision('GET',inst+'campuses'+targetYear,campusRead);
-    await decision('GET',inst+'campuses/course-structure'+targetYear+'&campusId='+s.campusId,campusRead);
-    await decision('GET',inst+'academic-years?institutionId='+s.institutionId,yearEdit||admin&&(has('campus.read')||has('institution.read')));
+    await decision('GET',inst+'campuses/course-structure'+targetYear+'&campusId='+s.campusId,company&&campusRead);
+    await decision('GET',inst+'academic-years?institutionId='+s.institutionId,yearRead);
     await decision('PATCH',inst+'institutions/status',schoolAdmin,{institutionId:s.institutionId,isActive:true});
     await decision('PATCH',inst+'campuses/status',campusAdmin,{...s,isActive:true});
     if(campusAdmin){
@@ -319,7 +320,7 @@ async function roleMatrix(pilotId:string){
     const code='STUDENT_MANAGEMENT';
     for(const prefix of [security+'/capabilities',software]){
       const legacy=prefix!==software;
-      await decision('GET',prefix,true);
+      await decision('GET',prefix,company);
       for(const path of ['/registry','/dependencies'])await decision('GET',prefix+path,company);
       const health=prefix+(legacy?'':'/capabilities')+'/:capabilityCode/dependency-health';
       await decision('GET',health.replace(':capabilityCode',code),true,undefined,health);
@@ -1657,6 +1658,7 @@ async function roleMatrix(pilotId:string){
     for(const op of ['roles','roles/options','catalog?type=boards'])await decision('GET','/v1/masters/'+op,masters);
     await decision('POST','/v1/masters/catalog/upsert',company&&(has('masters.manage')||has('access_control.manage')),
       {type:'boards',id:boardId,code:'MATRIX_TEST',name:'Matrix test'});
+    if(!company)await decision('POST','/v1/masters/catalog/upsert',false,{type:'qualifications',name:'Matrix test'});
     for(const level of ['software','institution','boards','effective']){
       const path='/v1/students/field-policy/'+level;
       const grant=level==='effective'?directory:has('students.manage')&&(level!=='software'||company);

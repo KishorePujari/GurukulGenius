@@ -2,7 +2,6 @@ import { featureEnabled } from './feature-policy.js';
 import { db } from '../db.js';
 import { resolveScopedInstitution, resolveTenantAccessFromToken } from './tenant-access-service.js';
 
-const COMPANY_ROLES = new Set(['COMPANY_CEO', 'COMPANY_ASSOCIATE']);
 const INSTITUTION_ACCESS_ROLES = new Set(['CHAIRMAN_FOUNDER', 'SUPER_ADMIN', 'CAMPUS_ADMIN']);
 const ROLE_MANAGEMENT_RANK: Record<string, number> = {
   COMPANY_CEO: 1000,
@@ -192,14 +191,8 @@ function schoolWideAccess(access:{roleCodes:string[];isCompanyRole:boolean}){
   return access.isCompanyRole||access.roleCodes.some(r=>['CHAIRMAN_FOUNDER','SUPER_ADMIN'].includes(r));
 }
 
-function canManageSoftware(access: { roleCodes: string[]; isCompanyRole: boolean }): boolean {
-  if (access.isCompanyRole) return true;
-  return access.roleCodes.some((code) => COMPANY_ROLES.has(normalizeRoleCode(code)));
-}
-
-function canManageInstitutionCapabilities(access: { roleCodes: string[]; isCompanyRole: boolean }): boolean {
-  if (access.isCompanyRole) return true;
-  return access.roleCodes.some((code) => COMPANY_ROLES.has(normalizeRoleCode(code)));
+function canManageSoftware(access: { isCompanyRole: boolean }): boolean {
+  return access.isCompanyRole;
 }
 
 function canManageRbac(access: { roleCodes: string[]; isCompanyRole: boolean; permissions: string[] },
@@ -494,6 +487,7 @@ export async function listCapabilities(input: {
   const resolved = await resolveAccess(input);
   if (!resolved.ok) return resolved;
   const access = resolved.access;
+  if (!canManageSoftware(access)) return asAccessControlError('Not allowed to view platform capability configuration');
   const scoped = await resolveScopedInstitution({
     access,
     requestedInstitutionId: input.targetInstitutionId,
@@ -647,7 +641,7 @@ export async function listCapabilities(input: {
     institutionId,
     roleCode: access.roleCode,
     canManageSoftware: canManageSoftware(access),
-    canManageInstitution: canManageInstitutionCapabilities(access),
+    canManageInstitution: canManageSoftware(access),
     capabilities
   };
 }
@@ -743,7 +737,7 @@ export async function upsertInstitutionCapability(input: {
     targetInstitutionId: input.targetInstitutionId
   });
   if (!resolved.ok) return resolved;
-  if (!canManageInstitutionCapabilities(resolved.access)) return asAccessControlError('Not allowed to manage institution capabilities');
+  if (!canManageSoftware(resolved.access)) return asAccessControlError('Not allowed to manage institution capabilities');
 
   const scoped = await resolveScopedInstitution({
     access: resolved.access,

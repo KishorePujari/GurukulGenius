@@ -51,7 +51,7 @@
   const form=el('contractForm'),dialog=el('editContract'),status=el('planStatus');
   let current,page=1,search='',sequence=0;
   async function api(action,data) {
-    const response=await fetch(shell.api('/licenses/'+action),{
+    const response=await window.GGShell.platformFetch(shell.api('/licenses/'+action),{
       method:'POST',headers:{Authorization:'Bearer '+shell.getSessionToken(),'Content-Type':'application/json'},
       body:JSON.stringify(data)
     });

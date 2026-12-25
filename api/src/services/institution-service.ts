@@ -195,7 +195,7 @@ export async function listInstitutionAcademicYears(input: {
   return {
     ok: true,
     institutionId,
-    canManage: hasAnyPermission(auth.access.permissions, ['institution.manage', 'campus.manage', 'access_control.manage']),
+    canManage: auth.access.isCompanyRole && hasAnyPermission(auth.access.permissions, ['institution.manage', 'campus.manage', 'access_control.manage']),
     currentAcademicYearId: current ? current.academicYearId : null,
     academicYears
   };
@@ -222,7 +222,7 @@ export async function upsertInstitutionAcademicYear(input: {
     errorMessage: 'Not allowed to manage academic years'
   });
   if (!auth.ok) return auth;
-  if (!canUseAcademicYearSettings(auth.access)) return { ok: false, error: 'Not allowed to manage academic years' };
+  if (!auth.access.isCompanyRole) return { ok: false, error: 'Not allowed to manage academic years' };
 
   const institutionId = resolveInstitutionIdByAccess(auth.access, input.institutionId);
   if (!institutionId) return { ok: false, error: 'institutionId is required' };
@@ -351,7 +351,7 @@ export async function setInstitutionCurrentAcademicYear(input: {
     errorMessage: 'Not allowed to manage academic years'
   });
   if (!auth.ok) return auth;
-  if (!canUseAcademicYearSettings(auth.access)) return { ok: false, error: 'Not allowed to manage academic years' };
+  if (!auth.access.isCompanyRole) return { ok: false, error: 'Not allowed to manage academic years' };
 
   const institutionId = resolveInstitutionIdByAccess(auth.access, input.institutionId);
   if (!institutionId) return { ok: false, error: 'institutionId is required' };
@@ -980,7 +980,7 @@ export async function listCampuses(input: {
 
   return {
     ok: true,
-    canManage: hasAnyPermission(auth.access.permissions, ['campus.manage', 'access_control.manage']),
+    canManage: auth.access.isCompanyRole && hasAnyPermission(auth.access.permissions, ['campus.manage', 'access_control.manage']),
     institutionId,
     selectedAcademicYearId: resolvedAcademicYearId,
     selectedAcademicYearLabel: resolvedAcademicYearLabel,
@@ -1057,7 +1057,7 @@ export async function upsertCampus(input: {
     errorMessage: 'Not allowed to manage campuses'
   });
   if (!auth.ok) return auth;
-  if (!canUseCampusProfile(auth.access)) return { ok: false, error: 'Not allowed to manage campus profile' };
+  if (!auth.access.isCompanyRole) return { ok: false, error: 'Not allowed to manage campus profile' };
 
   const institutionId = auth.access.isCompanyRole
     ? cleanText(input.institutionId) || auth.access.tenantId
@@ -1324,7 +1324,7 @@ export async function getCampusCourseStructure(input: {
     errorMessage: 'Not allowed to view campus course structure'
   });
   if (!auth.ok) return auth;
-  if (!canUseCampusProfile(auth.access)) return { ok: false, error: 'Not allowed to view campus course structure' };
+  if (!auth.access.isCompanyRole) return { ok: false, error: 'Not allowed to view campus course structure' };
 
   const institutionId = auth.access.isCompanyRole
     ? cleanText(input.institutionId) || auth.access.tenantId
@@ -1405,7 +1405,7 @@ export async function setCampusActive(input: {
   // be able to reactivate a campus absent from the active-campus list.
   const auth = await resolveTenantAccessFromToken({ token: input.token, targetInstitutionId });
   if (!auth.ok) return auth;
-  if (!canUseCampusProfile(auth.access)) return { ok: false, error: 'Not allowed to manage campus profile' };
+  if (!auth.access.isCompanyRole) return { ok: false, error: 'Not allowed to manage campus profile' };
   if (!hasAnyPermission(auth.access.permissions, ['campus.manage', 'access_control.manage'])) {
     return { ok: false, error: 'Not allowed to manage campuses' };
   }

@@ -140,7 +140,7 @@ export async function listMasterCatalog(input: {
   const pageSize = Math.max(5, Math.min(100, Number(input.pageSize || 10)));
   const offset = (page - 1) * pageSize;
   const search = cleanText(input.search).toLowerCase();
-  const canManageCatalog = canManage(resolved.access);
+  const canManageCatalog = canManage(resolved.access) && (!isGlobalMasterType(input.type) || resolved.access.isCompanyRole);
 
   if (input.type === 'roles') {
     if (!resolved.access.isCompanyRole) return errorStatus('Only company roles can access role catalog');
@@ -601,6 +601,8 @@ export async function upsertMasterCatalog(input: {
   const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
   if (!resolved.ok) return errorStatus(resolved.error);
   if (!canManage(resolved.access)) return errorStatus('Not allowed to manage masters');
+  if (isGlobalMasterType(input.type) && !resolved.access.isCompanyRole)
+    return errorStatus('Not allowed to manage global masters');
 
   const actorAccountId = cleanText(resolved.access.accountId);
   const id = cleanText(input.id);

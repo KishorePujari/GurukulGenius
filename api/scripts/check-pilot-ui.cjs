@@ -16,7 +16,7 @@ const path=require('node:path');
       page.on('pageerror',e=>errors.push(e.message));
       await page.addInitScript(()=>{
         window.GGShell={mountPage:opts=>document.body.insertAdjacentHTML('afterbegin',opts.contentHtml),
-          api:p=>'/v1'+p,getSessionToken:()=>'mock',boot:async()=>{}};
+          api:p=>'/v1'+p,platformFetch:window.fetch.bind(window),getSessionToken:()=>'mock',boot:async()=>{}};
       });
       await page.route('**/*',r=>{
         const file=new URL(r.request().url()).pathname.slice(1);

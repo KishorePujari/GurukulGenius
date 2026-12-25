@@ -12,8 +12,10 @@ test('destinations are deployment origins only', () => {
     assert.throws(() => parseTargets(JSON.stringify({A:url}),true));
   }
   assert.equal(parseTargets('{"A":"https://school.test"}',true).get('A'),'https://school.test');
-  assert.equal(schoolFor({tenantId:'a',roleCodes:['COMPANY_CEO']},'b'),'b');
-  assert.equal(schoolFor({tenantId:'a',roleCodes:['SUPER_ADMIN']},'b'),null);
+  for (const roleCode of ['COMPANY_CEO','COMPANY_ASSOCIATE']) {
+    assert.equal(schoolFor({tenantId:'a',roleCode,roleCodes:[roleCode]},'b'),'b');
+    assert.equal(schoolFor({tenantId:'a',roleCode:'SUPER_ADMIN',roleCodes:['SUPER_ADMIN',roleCode]},'b'),null);
+  }
 });
 
 test('central entry follows the session and reassignment without replaying writes', async t => {

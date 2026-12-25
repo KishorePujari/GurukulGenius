@@ -1,6 +1,8 @@
 # Side Menu Permission Matrix
 
-Last updated: 2026-04-10
+**Locked rule:** Platform Settings and all descendants require a live server session
+and an active `COMPANY_CEO` or `COMPANY_ASSOCIATE` role, in addition to applicable
+permissions. No offline access or queued changes. See [Platform Settings](../modules/platform_settings/technical_spec.md).
 
 This matrix is the source of truth for:
 - Side menu placement

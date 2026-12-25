@@ -73,7 +73,7 @@
   const form = el('newSchool'), fields = form.elements, status = el('setupStatus');
   let options, requestId, link, page = 1;
   async function api(path, data) {
-    const response = await fetch(shell.api('/onboarding/'+path), {
+    const response = await window.GGShell.platformFetch(shell.api('/onboarding/'+path), {
       method:data ? 'POST' : 'GET',
       headers:{Authorization:'Bearer '+shell.getSessionToken(),'Content-Type':'application/json'},
       body:data ? JSON.stringify(data) : undefined

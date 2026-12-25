@@ -8,13 +8,16 @@ const path=require('node:path');
       const page=await browser.newPage({viewport:{width,height:820}});
       const profile={tenantId:'school',tenantName:'School',profileId:'teacher',roleCode:'TEACHER',campusName:'Main',campusId:'main'};
       const errors=[];
-      let disabled=false,pins=['platform_health'];
+      let disabled=false,pins=['platform_health'],unavailable=false;
       page.setDefaultTimeout(4000);
       page.on('pageerror',e=>{console.error(e);errors.push(e.message);});
       await page.addInitScript(p=>localStorage.gg_auth=JSON.stringify({token:'mock',activeProfile:p}),profile);
       await page.route('**/*',r=>{
         const file=new URL(r.request().url()).pathname.slice(1);
         if(['shell.js','styles.css','config.js'].includes(file))return r.fulfill({path:path.resolve(__dirname,'../../web',file)});
+        if(file==='boards_master.html')return r.fulfill({contentType:'text/html',body:
+          '<body><script src="config.js"></script><script src="shell.js"></script><script>GGShell.mountPage({activeNav:"boards_master"});GGShell.boot().then(()=>window.ready=true)</script>'});
+        if(unavailable)return r.fulfill({status:503});
         if(file==='dashboard.html')return r.fulfill({contentType:'text/html',body:
           '<link rel="stylesheet" href="styles.css"><body><script src="config.js"></script><script src="shell.js"></script><script>GGShell.mountPage({activeNav:"dashboard"});GGShell.boot().then(()=>window.ready=true)</script>'});
         if(file.endsWith('/bootstrap'))return r.fulfill({json:{ok:true,activeProfile:profile,
@@ -61,6 +64,30 @@ const path=require('node:path');
       const pages=await page.evaluate(()=>GGShell.dashboardLinks().map(x=>x.key));
       assert.ok(pages.includes('attendance_parent')&&pages.includes('leaves_root'));
       assert.ok(!pages.some(key=>['attendance_take','attendance_review','attendance_leaves'].includes(key)));
+      pins=['boards_master'];
+      profile.roleCode='SUPER_ADMIN';
+      await open();
+      const master='https://localhost/boards_master.html';
+      await page.goto(master);
+      await page.waitForSelector('#pageAccessStatus:has-text("do not have access")');
+      assert.equal(await page.evaluate(()=>!!window.ready || GGShell.canOpen('boards_master')),false);
+      for(const role of ['COMPANY_CEO','COMPANY_ASSOCIATE']){
+        profile.roleCode=role;
+        await page.goto(master);
+        await page.waitForFunction(()=>window.ready);
+        assert.equal(await page.locator('[data-nav-parent="group::Platform Settings"]').count(),1);
+        await page.context().setOffline(true);
+        await page.waitForSelector('#pageAccessStatus:has-text("Reconnect")');
+        assert.equal(await page.locator('.dash-nav a[href="./boards_master.html"]').count(),0);
+        assert.equal(await page.evaluate(()=>GGShell.canOpen('boards_master')),false);
+        await page.context().setOffline(false);
+        await page.waitForEvent('load');
+        await page.waitForFunction(()=>window.ready);
+      }
+      unavailable=true;
+      await page.goto(master);
+      await page.waitForSelector('#pageAccessStatus:has-text("Reconnect")');
+      assert.equal(await page.evaluate(()=>!!window.ready),false);
       assert.deepEqual(errors,[]);
       await page.close();
     }

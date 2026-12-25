@@ -123,11 +123,19 @@ the five supported switches still need code releases.
 - Institution and campus profile tables (migration series around 009/010+).
 - Capability and module permission catalogs.
 
-## Access
-- Company roles are primary operators.
-- Institution-level access restricted based on route/service checks.
-- Global capability control is company-only.
-- Institution capability overrides are role-restricted and audited.
+## Access (locked product requirement)
+- Platform Settings and every current or future descendant, including Master Data,
+  require an active COMPANY_CEO or COMPANY_ASSOCIATE profile and a live server session.
+  Existing per-action permissions, school scope and audit requirements still apply.
+- School admins, secondary company roles, demo sessions and permission overrides
+  cannot grant access. Apply the same rule to menus, search, shortcuts and direct URLs.
+- Never restore these screens from saved navigation, cache platform data for offline
+  use, or queue settings changes. On disconnection block the form; on reconnection
+  verify access again before rendering. Do not replay a failed write.
+- School workflows may still read their authorized, scoped reference data
+  (e.g. campus and academic-year choices). This never grants platform administration.
+- Regression coverage: api/scripts/check-navigation.cjs and api/tests/routing.test.ts.
+
 ## Central tenant routing (3A/3B)
 
 Use the central gateway model in deployment_routing_strategy.md. Central auth, control plane,

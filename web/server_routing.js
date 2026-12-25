@@ -43,7 +43,7 @@
     el('enabled').selectedIndex = server?.enabled === false ? 1 : 0;
   }
   async function request(path, body) {
-    const response = await fetch(shell.api('/routing/' + path), {
+    const response = await window.GGShell.platformFetch(shell.api('/routing/' + path), {
       method: body ? 'PUT' : 'GET', body: JSON.stringify(body),
       headers: {Authorization:'Bearer ' + shell.getSessionToken(), 'Content-Type':'application/json'}
     });

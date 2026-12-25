@@ -113,7 +113,7 @@
     const start=generation;
     releaseBusy=true;form.inert=true;
     try{
-      const res=await fetch(shell.api('/monitoring/releases'),{method:input?'PUT':'GET',redirect:'error',
+      const res=await window.GGShell.platformFetch(shell.api('/monitoring/releases'),{method:input?'PUT':'GET',redirect:'error',
         cache:'no-store',signal:AbortSignal.timeout(12000),body:input?JSON.stringify(input):undefined,
         headers:{Authorization:'Bearer '+shell.getSessionToken(),'Content-Type':'application/json'}});
       if(start!==generation)return;
@@ -234,7 +234,7 @@
     const start=generation;
     loading=true;rollout.inert=true;
     try{
-      const response=await fetch(shell.api('/monitoring/compatibility'),{
+      const response=await window.GGShell.platformFetch(shell.api('/monitoring/compatibility'),{
         method:change?'PUT':'GET',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(12000),
         headers:{Authorization:'Bearer '+shell.getSessionToken(),'Content-Type':'application/json'},
         body:change?JSON.stringify(change):undefined});
@@ -402,8 +402,8 @@
       const token=shell.getSessionToken();
       const options={headers:{Authorization:'Bearer '+token},cache:'no-store',redirect:'error'};
       const [res,sync]=await Promise.all([
-        fetch(shell.api('/monitoring'),{...options,signal:AbortSignal.timeout(12000)}),
-        fetch(shell.api('/sync-telemetry'),{...options,signal:AbortSignal.timeout(4000)})
+        window.GGShell.platformFetch(shell.api('/monitoring'),{...options,signal:AbortSignal.timeout(12000)}),
+        window.GGShell.platformFetch(shell.api('/sync-telemetry'),{...options,signal:AbortSignal.timeout(4000)})
           .then(r=>r.ok?r.json():null).catch(()=>null)
       ]);
       if([401,403].includes(res.status))clearPolicy();

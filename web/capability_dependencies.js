@@ -200,7 +200,7 @@
     if (!canManage) return;
     const depId = cleanText(id);
     if (!depId) return;
-    const out = await fetch(
+    const out = await window.GGShell.platformFetch(
       window.GGShell.api(`/software-capabilities/dependencies/${encodeURIComponent(depId)}?token=${encodeURIComponent(token())}`),
       { method: 'DELETE' }
     ).then((res) => res.json()).catch(() => ({ ok: false, error: 'Unable to reach server.' }));

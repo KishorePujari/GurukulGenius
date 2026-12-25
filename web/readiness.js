@@ -60,7 +60,7 @@
     students:'students',courses_master:'class_sections',subjects_master:'subjects_master',
     institution_config:'institution_config',server_routing:'server_routing'};
   async function api(path,body) {
-    const response = await fetch(shell.api('/onboarding/schools'+path),{
+    const response = await window.GGShell.platformFetch(shell.api('/onboarding/schools'+path),{
       method:body?'POST':'GET',headers:{Authorization:'Bearer '+shell.getSessionToken(),'Content-Type':'application/json'},
       body:body?JSON.stringify(body):undefined
     });

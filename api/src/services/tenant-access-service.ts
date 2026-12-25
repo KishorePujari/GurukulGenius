@@ -594,7 +594,8 @@ export async function resolveProfileAccess(input:Omit<AccessRequest,'token'>,ctx
   });
   const roleCodes = roleCodesFromDb;
   if(!roleCodes.includes(roleCode))return {ok:false,error:'Active profile role unavailable'};
-  const isCompanyRole = roleCodes.some((code) => COMPANY_ROLE_CODES.has(code));
+  // Secondary grants must not elevate the active school profile to platform access.
+  const isCompanyRole = COMPANY_ROLE_CODES.has(roleCode);
   const isInstitutionAdminRole = roleCodes.some((code) => INSTITUTION_ADMIN_ROLE_CODES.has(code));
   const allowedCampusIds = await fetchAllowedCampusIdsForAccess({
     profileId,

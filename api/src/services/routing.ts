@@ -29,9 +29,9 @@ if ((mode === 'worker' || (mode === 'gateway' && targets.size)) && secret.length
   throw new Error('ROUTING_SHARED_SECRET must contain at least 32 characters');
 }
 
-export function schoolFor(profile: {tenantId: string; roleCodes?: string[]}, requested?: string) {
+export function schoolFor(profile: {tenantId: string; roleCode: string; roleCodes?: string[]}, requested?: string) {
   if (!requested || requested === profile.tenantId) return profile.tenantId;
-  return profile.roleCodes?.some(role => ['COMPANY_CEO','COMPANY_ASSOCIATE'].includes(role)) ? requested : null;
+  return ['COMPANY_CEO','COMPANY_ASSOCIATE'].includes(profile.roleCode) ? requested : null;
 }
 
 export function canRoute(access: TenantAccessProfile) {
