@@ -55,6 +55,12 @@ const path=require('node:path');
       await open();
       assert.equal(await page.locator('a[href="./my_payslips.html"]').count(),0);
       assert.deepEqual(await page.locator('#profileSelect option').allTextContents(),['Teacher','Driver']);
+      disabled=false;
+      profile.roleCode='PARENT';
+      await open();
+      const pages=await page.evaluate(()=>GGShell.dashboardLinks().map(x=>x.key));
+      assert.ok(pages.includes('attendance_parent')&&pages.includes('leaves_root'));
+      assert.ok(!pages.some(key=>['attendance_take','attendance_review','attendance_leaves'].includes(key)));
       assert.deepEqual(errors,[]);
       await page.close();
     }

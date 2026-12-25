@@ -179,7 +179,7 @@
         if (key === 'MY_LEAVE_REQUESTS') return './personal_settings.html?source=tasks&focus=leave';
         return './personal_settings.html?source=tasks&focus=workflow';
       }
-      return './dashboard.html';
+      return '';
     }
 
     function formatDate(value) {
@@ -508,13 +508,13 @@
           const isSnoozed = Date.parse(row.snoozedUntil)>Date.now();
           const taskAction = isDone || isSnoozed
             ? `<button type="button" class="pill" data-task-action="reset" data-task-type="${escapeHtml(taskType)}">Reset</button>`
-            : (Boolean(row.canMarkDone) || Boolean(row.canSnooze)
-              ? `<button type="button" class="pill" data-task-action="done" data-task-type="${escapeHtml(taskType)}">Done</button>` +
-                `${row.canSnooze ? `<button type="button" class="pill" data-task-action="snooze" data-task-type="${escapeHtml(taskType)}">Snooze 2d</button>` : ''}`
-              : '<span class="task-muted">Auto</span>');
-          const taskLabel = `${escapeHtml(row.label || row.taskType || '-')}${isDone ? ' <span class="task-muted">(Done)</span>' : ''}${isSnoozed ? ` <span class="task-muted">(Snoozed until ${escapeHtml(formatDate(row.snoozedUntil))})</span>` : ''}`;
+            : (row.canMarkDone ? `<button type="button" class="pill" data-task-action="done" data-task-type="${escapeHtml(taskType)}">Done</button>` : '') +
+              (row.canSnooze ? `<button type="button" class="pill" data-task-action="snooze" data-task-type="${escapeHtml(taskType)}">Snooze 2 days</button>` : '');
+          const title=escapeHtml(row.label || (row.isApprovalTask?'Pending approval':'Task'));
+          const taskLabel = `${title}${isDone ? ' <span class="task-muted">(Done)</span>' : ''}${isSnoozed ? ` <span class="task-muted">(Snoozed until ${escapeHtml(formatDate(row.snoozedUntil))})</span>` : ''}`;
+          const action=row.isApprovalTask?'Review':'Open';
           return `<article class="work-line"><strong>${taskLabel}</strong>${priorityChip(row.priority)}
-            <a class="pill" href="${href}" aria-label="Open ${escapeHtml(row.label)}">${row.isApprovalTask?'Review':'Open'}</a>
+            ${href?`<a class="pill" href="${href}" aria-label="${action} ${title}">${action}</a>`:''}
             ${row.isApprovalTask?'':taskAction}</article>`;
       };
       const approvals=rows.filter(x=>x.isApprovalTask);

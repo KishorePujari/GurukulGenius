@@ -1234,6 +1234,8 @@ select:focus {
   position: relative;
 }
 
+.gg-fixed-control, .gg-fixed-choice[hidden] { display: none !important; }
+.gg-fixed-choice { display: block; padding-block: .5rem; overflow-wrap: anywhere; }
 .dashboard-page .gg-single-context,
 .dashboard-page .profile-combo.hidden,
 .dashboard-page #findPage[hidden],

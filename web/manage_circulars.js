@@ -299,7 +299,7 @@
     }
     if (el.prevBtn instanceof HTMLButtonElement) el.prevBtn.disabled = state.page <= 1;
     if (el.nextBtn instanceof HTMLButtonElement) el.nextBtn.disabled = state.page >= state.totalPages;
-    setMsg('Circulars loaded.');
+    setMsg('');
   }
 
   function openModal(row) {

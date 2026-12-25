@@ -110,8 +110,8 @@
 
   function syncRequesterSelectors() {
     if (state.mode !== 'requester') {
-      setControlVisibility(el.institution, true);
-      setControlVisibility(el.campus, true);
+      setControlVisibility(el.institution, state.institutions.length > 1);
+      setControlVisibility(el.campus, state.campuses.length > 1);
       setControlVisibility(el.student, true);
       return;
     }
@@ -201,7 +201,7 @@
       const campusChoice = wardCampusId || profileCampusId;
       if (campusChoice && out.data.campuses.some((x) => String(x.id) === campusChoice)) {
         el.campus.value = campusChoice;
-      } else if (state.mode === 'requester' && out.data.campuses.length === 1) {
+      } else if (out.data.campuses.length === 1) {
         el.campus.value = String(out.data.campuses[0].id || '');
       }
     } else {
@@ -330,7 +330,7 @@
     }).join('') || '<tr><td colspan="9">No leave requests found.</td></tr>';
 
     bindRowActions();
-    C.setStatus(el.status, `Loaded ${rows.length} request(s).`);
+    C.setStatus(el.status, '');
   }
 
   function bind() {

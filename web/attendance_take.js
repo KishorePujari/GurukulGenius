@@ -234,7 +234,7 @@
     const section = state.lookups.sections.find(s => s.id === sectionId());
     const course = state.lookups.courses.find(c => c.id === section?.courseId);
     const campus = state.lookups.campuses.find(c => c.id === section?.campusId);
-    context.textContent = [campus?.name, course?.name, el.section.selectedOptions[0]?.textContent,
+    context.textContent = [state.lookups.campuses.length>1 ? campus?.name : '', course?.name, el.section.selectedOptions[0]?.textContent,
       el.date.value, el.period.selectedOptions[0]?.textContent, 'Change'].filter(Boolean).join(' / ');
   }
 
@@ -434,6 +434,7 @@
     });
     C.fillSelect(el.section, rows, (x) => x.id, (x) => x.name, true, 'Select Section');
     window.GGShell.selectContext(el.section,{hideSingle:false});
+    window.GGShell.showFixedChoice(el.section);
   }
 
   function monthBounds(dateIso) {
@@ -597,6 +598,7 @@
     C.fillSelect(el.campus, state.lookups.campuses, (x) => x.id, (x) => x.name, true, 'All Campuses');
     C.fillSelect(el.course, state.lookups.courses, (x) => x.id, (x) => x.name, true, 'All Courses');
     window.GGShell.selectContext(el.course,{hideSingle:false});
+    window.GGShell.showFixedChoice(el.course);
     C.fillSelect(el.academicYear, state.lookups.academicYears, (x) => x.id, (x) => x.name, true, 'All Academic Years');
 
     const years=state.lookups.academicYears||[];
@@ -1298,7 +1300,7 @@
       el.meta.textContent = 'No enrolled students found for this section.';
       C.setStatus(el.status,calendarNotice()||'Check the section or ask an administrator to verify enrollment.');
     } else {
-      el.meta.textContent = `${state.students.length} student(s) ready in ${el.section.options[el.section.selectedIndex]?.textContent || 'section'}.`;
+      el.meta.textContent = `${state.students.length} student${state.students.length===1?'':'s'}`;
       C.setStatus(el.status,calendarNotice()||(state.sessionId ? 'Attendance already recorded. Review before saving changes.' : ''));
     }
   }
@@ -1600,6 +1602,7 @@
     const suggested=params.has('section')?linked:window.GGAttendanceChoice.current(pack.classes).group;
     if(suggested)el.section.value=suggested.id;
     else el.section.prepend(new Option('Choose your class','',true,true));
+    window.GGShell.showFixedChoice(el.section);
     state.lookups.sections=pack.classes;
     let group,period;
     function select(afterSave=false){

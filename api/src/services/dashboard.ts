@@ -16,6 +16,8 @@ const finance=[...leadership,'FEE_COLLECTOR','ACCOUNTANT','FINANCE_ADMIN'];
 const destinations={
   attendance_take:['ATTENDANCE_MANAGEMENT ATTENDANCE_TAKE','attendance.manage'],
   attendance_parent:['ATTENDANCE_MANAGEMENT ATTENDANCE_PARENT_VIEW','attendance.view attendance.manage'],
+  leaves_root:['ATTENDANCE_LEAVES ATTENDANCE_MANAGEMENT','attendance.view attendance.manage'],
+  attendance_leaves:['ATTENDANCE_LEAVES ATTENDANCE_MANAGEMENT','attendance.manage'],
   attendance_compliance:['ATTENDANCE_COMPLIANCE ATTENDANCE_MANAGEMENT','attendance.view attendance.manage'],
   homework_parent:['HOMEWORK','homework.view homework.manage'],manage_homework:['HOMEWORK','homework.manage'],
   timetable:['TIMETABLE','timetable.view'],academic_calendar:['TIMETABLE','timetable.view'],
@@ -53,10 +55,10 @@ function preset(w:string,actions:string):Layout{
   return {widgets:w.split(' '),actions:actions.split(' ')};
 }
 const templates:Record<string,Layout>={
-  Leadership:preset('students fees inbox attendance shortcuts','executive students admissions workflow_approvals fees_collections academic_calendar'),
-  Teacher:preset('lessons inbox shortcuts','attendance_take manage_homework timetable planning marks_entry notifications_communication'),
-  Parent:preset('homework fees inbox shortcuts','homework_parent attendance_parent timetable fees_collections transport circulars_feed'),
-  Student:preset('homework inbox shortcuts','timetable homework_parent lms exams_dashboard library'),
+  Leadership:preset('students fees inbox attendance shortcuts','students workflow_approvals attendance_leaves academic_calendar executive admissions fees_collections'),
+  Teacher:preset('lessons inbox shortcuts','attendance_take manage_homework timetable attendance_leaves academic_calendar planning marks_entry'),
+  Parent:preset('homework fees inbox shortcuts','homework_parent attendance_parent leaves_root timetable circulars_feed academic_calendar fees_collections transport'),
+  Student:preset('homework inbox shortcuts','timetable homework_parent attendance_parent academic_calendar circulars_feed lms exams_dashboard library'),
   Transport:preset('routes inbox shortcuts','transport notifications_communication my_payslips'),
   Finance:preset('fees inbox shortcuts','fees_collections expense_books notifications_communication'),
   Library:preset('library inbox shortcuts','manage_library library notifications_communication'),
@@ -80,6 +82,8 @@ function roleKeys(role:string){
     routes:['DRIVER','ATTENDANT'].includes(role),attendance:leader,inbox:true,shortcuts:true
   };
   const actions=Object.keys(destinations).filter(key=>{
+    if(key==='leaves_root')return family.includes(role);
+    if(key==='attendance_leaves')return leader||role==='TEACHER';
     if(['fees_collections','expense_books'].includes(key))return finance.includes(role)||role==='PARENT'&&key==='fees_collections';
     if(['executive','attendance_compliance'].includes(key))return leader;
     if(family.includes(role))return ['homework_parent','attendance_parent','timetable','academic_calendar','exams_dashboard','lms',

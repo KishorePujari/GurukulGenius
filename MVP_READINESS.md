@@ -52,6 +52,29 @@ Circulars opened with simulated saved records and cleared on access denial.
 Run `node scripts/check-offline-screens.mjs` from `api`. This is not a
 native background execution or biometric test.
 
+## MVP-03: simpler daily workflows
+
+No migration beyond 201 or subscription change is required. The local
+migration runner completed with nothing pending. Deploy the API and web
+changes together and rebuild the bundled mobile apps before device checks.
+
+- Navigation: skip single-child submenus. Parent and student menus use
+  attendance history and requester Leaves, not staff review tools.
+- Dashboard: prioritize teaching, family and leadership tasks. School and
+  personal layouts still take precedence within current permissions. Pinned
+  pages do not repeat quick actions. Done and Snooze follow separate permissions.
+- Attendance and Homework: show a fixed course or section as text, keep
+  multiple choices editable and retain the selected value. Check both
+  manual and scheduled classes. Publishing audiences remain selectable.
+- Sync Center: review pending work and conflicts first. Expand saved copies
+  to check expiry. Troubleshooting and voluntary diagnostics remain available.
+
+From `api`, run `node --import tsx --test tests/dashboard-defaults.test.ts tests/dashboard-sync.test.ts`,
+`node scripts/check-navigation.cjs`, `npm run test:ui` and `npm run test:pages`.
+These checks use test data. Leave both MVP-03 gates below open until the
+school verifies the actual role assignments, offline navigation, touch,
+keyboard and enlarged text on pilot devices.
+
 ## Scope and acceptance
 
 Use a fresh copy of this checklist per school and release. Check only after

@@ -21,6 +21,7 @@
 #syncCenter p, #syncCenter details { line-height:1.5; margin:.4rem 0; }
 #syncCenter summary { cursor:pointer; }
 #syncCenter .sync-group { margin-top:1.4rem; }
+#syncCenter .sync-group > summary { min-height:44px; padding-block:.75rem; font-weight:600; }
 #syncCenter .sync-group h2 { font-size:1.2rem; padding-bottom:.6rem; }
 #syncCenter .sync-tag { display:inline-block; padding:.28rem .65rem; border-radius:1rem; font-size:.88rem; background:#167a801a; }
 #syncCenter .sync-tag[data-state="pending"] { background:#ce920d30; }

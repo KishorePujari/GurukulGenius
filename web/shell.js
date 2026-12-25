@@ -699,11 +699,13 @@
       state.activeWardId = wardIds[0] || '';
     }
 
-    wards.forEach((row) => {
+    const names = wards.map(row => String(row.fullName || row.studentName || '').trim());
+    wards.forEach((row, index) => {
       const option = document.createElement('option');
       const wardId = String(row.studentId || '').trim();
-      const wardName = String(row.fullName || row.studentName || wardId || 'Ward').trim();
-      const wardMeta = row.admissionNumber ? ` • ${row.admissionNumber}` : '';
+      const wardName = names[index] || `Student ${index + 1}`;
+      const duplicate = names.indexOf(wardName) !== names.lastIndexOf(wardName);
+      const wardMeta = duplicate && row.admissionNumber ? ` • ${row.admissionNumber}` : '';
       option.value = wardId;
       option.textContent = `${wardName}${wardMeta}`;
       if (wardId === state.activeWardId) option.selected = true;
@@ -829,10 +831,12 @@
     if(['DRIVER','ATTENDANT','PARENT','STUDENT'].includes(role))root.add('transport');
     if(['PARENT','STUDENT'].includes(role))root.add('fees_collections');
     function visible(item){
+      if(item.key==='attendance_suite'&&['PARENT','STUDENT'].includes(role))return null;
       if(!item.key||seen.has(item.key)||(item.roleClass&&!gates[item.roleClass])||!isItemAllowedByPermission(item))return null;
       seen.add(item.key);
       if(!item.children)return item;
       const children=item.children.map(visible).filter(Boolean);
+      if(children.length===1)return {...children[0],icon:children[0].icon||item.icon};
       return children.length?{...item,children}:null;
     }
     for(const group of NAV_ITEMS)for(const source of group.items){
@@ -1268,6 +1272,26 @@
     dialog.onclose=()=>dialog.remove();
     search.oninput=render;
     document.body.append(dialog);render();dialog.showModal();
+  }
+
+  // Keep the selected register visible without offering a one-item dropdown.
+  function showFixedChoice(field){
+    if(!(field instanceof HTMLSelectElement)||field.multiple)return;
+    const label=field.closest('label');
+    if(!label)return;
+    const options=Array.from(field.options).filter(o=>o.value&&!o.disabled);
+    const fixed=options.length===1&&field.value===options[0].value;
+    let summary=label.querySelector('.gg-fixed-choice');
+    if(fixed&&!summary){
+      summary=document.createElement('strong');
+      summary.className='gg-fixed-choice';
+      field.after(summary);
+    }
+    field.classList.toggle('gg-fixed-control',fixed);
+    if(summary){
+      summary.textContent=fixed?options[0].textContent:'';
+      summary.hidden=!fixed;
+    }
   }
 
   // Use only with scoped lookup controls, never with optional publication audiences.
@@ -4030,6 +4054,7 @@
       key:item.key,label:item.label,href:roleAwareNavHref(item,item.href,currentRoleCode()),icon:item.icon
     })),
     selectContext,
+    showFixedChoice,
     fileAttributes,setPhoto,
     selectTopTab,
     canOpen:key=>isItemAllowedByPermission({key}),

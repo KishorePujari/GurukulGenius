@@ -324,7 +324,7 @@
     staffEmergencyPhoneInput.value = String(profile.emergencyContactPhone || '');
     staffLatitudeInput.value = profile.locationLatitude === null || profile.locationLatitude === undefined ? '' : String(profile.locationLatitude);
     staffLongitudeInput.value = profile.locationLongitude === null || profile.locationLongitude === undefined ? '' : String(profile.locationLongitude);
-    setStatus('Staff profile loaded.');
+    setStatus('');
   }
 
   async function uploadWorkflowDocument(file) {

@@ -83,7 +83,7 @@ window.GGDashboard=function(root,attendance,loadAttendance){
       if(insights.length){title='For your attention';actions=insights.slice(0,3).join('');}
       else if(['PARENT','STUDENT'].includes(shell.getActiveProfile().roleCode)&&!model.studentId&&
         model.current.widgets.some(k=>['homework','fees'].includes(k))){
-        title='Student context';detail='Select a linked student to see their updates.';
+        title='Choose a student';detail='Select a student to see their updates.';
       }else if(model.current.actions.some(canAct)){
         title='Today’s work';
         if(rows.some(p=>p.start&&p.end)&&canAct('timetable'))detail='No more timed classes on today’s schedule.';
@@ -132,7 +132,7 @@ window.GGDashboard=function(root,attendance,loadAttendance){
     if(key==='inbox'){
       value=unread??($('inboxBell')?.hidden?undefined:$('inboxBell')?.querySelector('b')?.textContent);
       detail='Open inbox';
-    }else if(!data)detail='Select a child or campus to see details';
+    }else if(!data)return '';
     else if(key==='routes')detail=data.active+' in progress';
     else if(key==='lessons')detail=data.completed+' completed';
     else if(key==='fees'||key==='library')detail=data.overdue+' overdue';
@@ -141,7 +141,6 @@ window.GGDashboard=function(root,attendance,loadAttendance){
       <strong id="${prefix}-${key}">${esc(value??'–')}</strong><span>${esc(detail)}</span></a>`;
   }
   function render(){
-    const profile=shell.getActiveProfile();
     const actions=model.current.actions.map(link).join('');
     const periods=(model.periods||[]).filter(p=>p.day===loadedDay).map((p,i)=>{
       const title=[p.start,'Period '+p.period,lessonName(p)].filter(Boolean).join(' · ');
@@ -151,8 +150,10 @@ window.GGDashboard=function(root,attendance,loadAttendance){
       (periods?'<h3>Today’s lessons</h3>'+periods:'')+
       '<div class="rh-grid">'+model.current.widgets.filter(k=>['fees','homework','routes','library'].includes(k))
         .map(k=>metric(k,'daily')).join('')+'</div>';
-    const pinned=[...document.querySelectorAll('[data-nav-parent="group::Pinned"] a')].map(a=>
-      '<a class="pill" href="'+esc(a.getAttribute('href'))+'">'+esc(a.textContent.trim())+'</a>').join('');
+    const quickLinks=new Set(model.current.actions.map(key=>links.get(key)?.href));
+    const pinned=[...document.querySelectorAll('[data-nav-parent="group::Pinned"] a')]
+      .filter(a=>!quickLinks.has(a.getAttribute('href'))).map(a=>
+      '<a class="pill" href="'+esc(a.getAttribute('href'))+'">'+esc(a.querySelector('.nav-label')?.textContent||a.textContent.trim())+'</a>').join('');
     const cards=model.current.widgets.map(key=>{
       if(key==='shortcuts')return pinned?'<article class="dash-card rh-wide"><h3>Pinned pages</h3><div class="rh-row">'+pinned+'</div></article>':'';
       if(key==='attendance')return links.has('attendance_compliance')?
@@ -160,7 +161,7 @@ window.GGDashboard=function(root,attendance,loadAttendance){
       return metric(key);
     }).join('');
     root.innerHTML=`<article class="dash-card rh-head">
-      <div class="rh-row"><div><small>${esc(calendar.format(now()))} · ${esc(profile.roleName||profile.roleCode.replaceAll('_',' '))}</small>
+      <div class="rh-row"><div><small>${esc(calendar.format(now()))}</small>
         <h2 id="rhGreeting"></h2>
         ${model.student?'<strong>'+esc(model.student)+'</strong>':''}</div>
         <button id="rhOptions" type="button" aria-haspopup="dialog" aria-label="Dashboard options" class="pill">&hellip;</button>
@@ -172,7 +173,7 @@ window.GGDashboard=function(root,attendance,loadAttendance){
         <div id="rhFocusActions"></div>
       </section>
       ${actions?'<h3>Quick actions</h3><div class="rh-actions">'+actions+'</div>':''}
-      ${!actions&&!cards?'<p>No shortcuts or widgets are visible. Choose your quick actions in Personalize.</p>':''}
+      ${!actions&&!cards&&!savedView?'<p>Choose shortcuts with Personalize.</p>':''}
       <p id="rhError" role="status"></p></article>
       <div class="rh-grid">${cards}</div>`;
     updateContext();

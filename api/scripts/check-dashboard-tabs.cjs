@@ -242,6 +242,18 @@ const path=require('node:path');
       assert.equal(await page.inputValue('#hwModalTitleField'),'Fractions');
       assert.match(await page.textContent('#hwLessonDetail'),/Fractions/);
       assert.equal(await page.inputValue('#hwModalSection'),'sec');
+      assert.ok(await page.isHidden('#hwModalSection'));
+      assert.ok(await page.isVisible('#hwModalSection + .gg-fixed-choice'));
+      assert.ok(await page.evaluate(()=>{
+        const field=document.querySelector('#hwModalSection');
+        const extra=new Option('Another section','sec2');
+        field.add(extra);
+        GGShell.showFixedChoice(field);
+        const editable=field.getClientRects().length>0&&field.nextElementSibling.hidden;
+        extra.remove();
+        GGShell.showFixedChoice(field);
+        return editable&&field.value==='sec';
+      }));
       await page.fill('#hwModalTitleField','Custom title');
       await page.selectOption('#hwPeriod','');
       assert.ok(await page.isHidden('#hwLessonDetail'));

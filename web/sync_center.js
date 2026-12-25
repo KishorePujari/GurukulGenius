@@ -119,7 +119,6 @@
     await window.GGFlows.retry();
     await window.GGFlows.panel(byId('scopeNote'));
   }
-  byId('scopeNote').textContent='Syncing a private draft won’t send or publish it.';
   const modules=[
     ...Object.entries(window.GGData?.feeds||{}).filter(([name])=>window.GGData.eligible(shell.getActiveProfile(),name))
       .map(([name,feed])=>({key:feed.page,label:feed.name,snapshot:'feed:'+name})),
@@ -216,6 +215,7 @@
     busy=true;
     clearTimeout(timer);
     all.disabled=true;
+    const showCopies=!!groups.querySelector('details.sync-group[open]');
     groups.replaceChildren();
     summary.textContent=target?'Retrying saved work...':'Checking saved work...';
     try {
@@ -242,14 +242,19 @@
       const conflicts=extra?.conflicts??(extra?.review?extra.count:0);
       const ready=items.filter(i=>i.pending&&!i.review).length+(extra?.count||0)-conflicts;
       const blocked=items.filter(i=>i.review).length+conflicts;
-      summary.textContent=ready+blocked?ready+' awaiting sync · '+blocked+(blocked===1?' needs review':' need review'):'No uploads waiting';
+      summary.textContent=[ready && ready+' awaiting sync',blocked && blocked+(blocked===1?' needs review':' need review')]
+        .filter(Boolean).join(' · ')||'No uploads waiting';
+      const note=byId('scopeNote');
+      note.hidden=!items.some(i=>i.kind&&!i.remove&&(i.pending||i.review||i.status==='Draft available'));
+      note.textContent=note.hidden?'':'Syncing a private draft won’t send or publish it.';
       all.disabled=!ready || !navigator.onLine;
       all.hidden=!ready;
       for (const snapshots of [false,true]) {
-        const rows=items.filter(i=>!!i.snapshot===snapshots && (snapshots || i.pending || i.review || i.last || i.status==='Draft available'));
+        const rows=items.filter(i=>!!i.snapshot===snapshots && (i.pending || i.review || i.last || i.status==='Draft available'));
         if (!rows.length) continue;
-        const section=node('section',null,'sync-group');
-        section.append(node('h2',snapshots?'Offline copies':'Saved work'),...rows.map(row));
+        const section=node(snapshots?'details':'section',null,'sync-group');
+        if(snapshots)section.open=showCopies;
+        section.append(snapshots?node('summary','Saved for offline use ('+rows.length+')'):node('h2','Saved work'),...rows.map(row));
         groups.append(section);
       }
       const expiry=Math.min(extra?.count?extra.expires:Infinity,...items.flatMap(i=>i.pending && i.expires-Date.now()>86400000

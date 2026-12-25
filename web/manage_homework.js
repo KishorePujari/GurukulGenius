@@ -958,25 +958,27 @@
     const yearText = selectedText(el.modalAcademicYear, 'Current');
     const typeText = selectedText(el.modalType, 'Written');
     const difficultyText = selectedText(el.modalDifficulty, 'Medium');
-    const resubText = selectedText(el.modalAllowResubmission, 'false') === 'true' ? 'Yes' : 'No';
     const est = Number((el.modalEstimated && el.modalEstimated.value) || 0);
     const estText = Number.isFinite(est) && est > 0 ? `${Math.round(est)} min` : '-';
     const maxMarksRaw = String((el.modalMaxMarks && el.modalMaxMarks.value) || '').trim();
-    const maxMarksText = maxMarksRaw ? maxMarksRaw : '-';
-    el.advancedSummaryText.textContent = `${yearText} • ${typeText} • ${difficultyText} • Est: ${estText} • Max: ${maxMarksText} • Resubmission: ${resubText}`;
+    el.advancedSummaryText.textContent = [yearText, typeText,
+      el.modalDifficulty.value !== 'MEDIUM' && difficultyText, estText !== '-' && estText,
+      maxMarksRaw && maxMarksRaw + ' marks', el.modalAllowResubmission.value === 'true' && 'Resubmission allowed'
+    ].filter(Boolean).join(' • ');
   }
 
   function refreshLanguageSummary() {
     if (!(el.languageSummaryText instanceof HTMLElement)) return;
     const languageText = selectedText(el.modalLanguage, 'English');
     if (isEnglishScriptLanguage()) {
-      el.languageSummaryText.textContent = `${languageText} • Native input`;
+      el.languageSummaryText.textContent = languageText;
       return;
     }
     const secondaryText = selectedText(el.modalLanguageSecondary, 'None') || 'None';
     const modeText = selectedText(el.modalTypingMode, 'Phonetic Transliteration');
     const helperText = selectedText(el.modalTypingHelper, 'On');
-    el.languageSummaryText.textContent = `${languageText} • Secondary: ${secondaryText} • ${modeText} • Suggestions: ${helperText}`;
+    el.languageSummaryText.textContent = [languageText, el.modalLanguageSecondary.value && secondaryText,
+      modeText, 'Suggestions: ' + helperText].filter(Boolean).join(' • ');
   }
 
   function refreshLanguageTypingVisibility() {
@@ -1733,6 +1735,8 @@
       return campusOk && courseOk;
     });
     fillSelect(el.modalSection, filtered, (x) => x.id, (x) => x.name, false);
+    window.GGShell.showFixedChoice(el.modalCourse);
+    window.GGShell.showFixedChoice(el.modalSection);
   }
 
   function renderRows() {
@@ -1910,6 +1914,7 @@
       el.modalAcademicYear.value=p.yearId;
       refreshModalSections();
       el.modalSection.value=p.sectionId;
+      window.GGShell.showFixedChoice(el.modalSection);
       el.modalSubject.value=p.subjectId;
       if(!el.modalTitleField.value || el.modalTitleField.value===lastTitle){
         lastTitle=p.topic;
@@ -1971,11 +1976,14 @@
     refreshModalSections();
     if (el.modalSection && isEdit) el.modalSection.value=String(row.sectionId||'');
     else if(el.section.value&&Array.from(el.modalSection.options).some(o=>o.value===el.section.value))el.modalSection.value=el.section.value;
+    window.GGShell.showFixedChoice(el.modalSection);
     if (el.modalSubject) el.modalSubject.value = isEdit ? String(row.subjectId || '') : el.subject.value;
     if(!isEdit)window.GGShell.selectContext(el.modalSubject,{hideSingle:false});
     if (el.modalAcademicYear) {
       const defaultYear = state.academicYears.find((y) => y.isCurrent);
       el.modalAcademicYear.value = isEdit ? String(row.academicYearId || '') : String((defaultYear && defaultYear.id) || '');
+      if(!isEdit)window.GGShell.selectContext(el.modalAcademicYear);
+      else el.modalAcademicYear.closest('label').classList.remove('gg-single-context');
     }
     if (el.modalType) el.modalType.value = String(row?.assignmentType || 'WRITTEN');
     if (el.modalDifficulty) el.modalDifficulty.value = String(row?.difficultyLevel || 'MEDIUM');
