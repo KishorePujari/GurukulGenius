@@ -1,4 +1,5 @@
 import {once} from 'node:events';
+import {mkdir,writeFile,unlink} from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import {createHash,randomUUID} from 'node:crypto';
 import {db} from '../src/db.js';
@@ -21,9 +22,10 @@ const base='http://127.0.0.1:'+address.port+'/v1/';
 async function request(path:string,token='',body?:object,status=200,method=body?'POST':'GET'){
   const url=path.startsWith('/')?new URL(path,base):new URL(base+path);
   assert.equal(url.origin,new URL(base).origin);
+  const bearerOnly=/^\/v1\/(?:dashboard(?:\/|$)|routing\/|monitoring\/|people-import\/|onboarding\/|sync-telemetry\/(device|download)$|attendance\/offline-roster$|enrollment\/wards$)/.test(url.pathname);
   const res=await fetch(url,{method,redirect:'error',signal:AbortSignal.timeout(8000),
     headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},
-    body:body?JSON.stringify(token && !path.startsWith('onboarding/')&&path!=='enrollment/wards'&&path!=='sync-telemetry/download'&&path!=='/v1/attendance/offline-roster'?{...body,token}:body):undefined});
+    body:body?JSON.stringify(token&&!bearerOnly&&url.pathname!=='/v1/timetable/calendar'?{...body,token}:body):undefined});
   const json=await res.json().catch(()=>({}));
   assert.equal(res.status,status,path.split('?')[0]+' returned '+res.status+' '+(json.error||''));
   if(status===200)assert.equal(json.ok,true);
@@ -81,6 +83,12 @@ async function roleMatrix(){
   const guardian=await fixtureProfile(s,'PARENT','9100010111');
   await fixtureProfile(s,'PARENT','9100010112');
   const responder=await fixtureProfile(s,'PRINCIPAL','9100010113');
+  const technician=(await fixtureProfile(s,'CAMPUS_ADMIN','9100010117')).activeProfile.profileId;
+  const busDriver=(await fixtureProfile(s,'DRIVER','9100010118')).activeProfile.profileId;
+  await db.query("UPDATE auth_profiles SET profile_type='STAFF' WHERE id=$1",[technician]);
+  const gate=randomUUID();
+  await db.query("INSERT INTO visitor_gates(id,institution_id,campus_id,name,pickup_from,created_by) VALUES($1,$2,$3,'Main','00:00',$4)",
+    [gate,s.institutionId,s.campusId,technician]);
   const adjacentUser=await fixtureProfile({...s,campusId:sibling},'PARENT','9100010114');
   const external=await fixtureProfile(foreign,'PARENT','9100010115');
   const template=async(school:string,campus:string)=>{
@@ -108,6 +116,8 @@ async function roleMatrix(){
   }
   await db.query("INSERT INTO student_parents(student_id,parent_type,mobile_number) VALUES($1,'MOTHER','9100010111')",[sample]);
   const courseId=randomUUID();
+  const matrixSubject=randomUUID();
+  await db.query("INSERT INTO institution_subjects(id,institution_id,subject_name) VALUES($1,$2,'Matrix subject')",[matrixSubject,s.institutionId]);
   await db.query("INSERT INTO institution_courses(id,institution_id,course_code,course_name) VALUES($1,$2,'MATRIX','Matrix class')",[courseId,s.institutionId]);
   const makeRegister=async(campus:string,student:string)=>{
     const sectionId=randomUUID(),sessionId=randomUUID();
@@ -123,7 +133,13 @@ async function roleMatrix(){
     return {sectionId,sessionId};
   };
   const localClass=await makeRegister(s.campusId,sample),otherClass=await makeRegister(sibling,otherCampus);
+  const foreignPolicy=randomUUID();
+  await db.query("INSERT INTO attendance_policies(id,institution_id,policy_name,policy_code) VALUES($1,$2,'Other policy','OTHER')",
+    [foreignPolicy,foreign.institutionId]);
+  await db.query(`INSERT INTO student_academic_details(student_id,institution_id,campus_id,academic_year_id,course_id,campus_course_section_id)
+    VALUES($1,$2,$3,$4,$5,$6)`,[sample,s.institutionId,s.campusId,yearId,courseId,localClass.sectionId]);
   const privateWork=randomUUID(),neighborWork=randomUUID();
+  const boardId=(await db.query("INSERT INTO product_boards(board_code,board_name) VALUES('MATRIX_TEST','Matrix test') RETURNING id")).rows[0].id;
   await db.query(`INSERT INTO homework(id,institution_id,campus_id,course_id,section_id,title,due_at,status,assigned_by_profile_id)
     VALUES ($1,$2,$3,$4,$5,'Private','2026-06-05','DRAFT',$6),($7,$2,$8,$4,$9,'Sibling','2026-06-05','PUBLISHED',$6)`,
     [privateWork,s.institutionId,s.campusId,courseId,localClass.sectionId,responder.activeProfile.profileId,neighborWork,sibling,otherClass.sectionId]);
@@ -459,6 +475,97 @@ async function roleMatrix(){
       if(role==='PARENT')await db.query("INSERT INTO student_parents(student_id,parent_type,mobile_number) VALUES($1,'MOTHER',$2)",[studentId,mobile]);
     }
     const scopedBody={...s,yearId,studentId};
+    const identity={institutionId:s.institutionId,profileId};
+    const operator=company&&has('capability.software.manage');
+    const routeContext=await decision('GET','/v1/routing/context',true);
+    assert.equal(routeContext.profileId,profileId);
+    assert.equal(routeContext.institutionId,s.institutionId);
+    for(const path of ['routing/registry','monitoring','monitoring/compatibility','monitoring/releases','sync-telemetry'])
+      await decision('GET','/v1/'+path,operator);
+    if(!operator)for(const path of ['routing/servers','routing/assignments','monitoring/compatibility','monitoring/releases'])
+      await decision('PUT','/v1/'+path,false,{code:'LOCAL',institutionId:s.institutionId,version:0});
+    const accountView=has('users.view')||has('users.manage');
+    await decision('GET','/v1/auth/roles',true);
+    for(const op of ['users','users/roles','users/campuses','users/institutions','users/tenants','password/reset/approvals']){
+      const allowed=op.startsWith('users')?accountView:has('users.manage');
+      const out=await decision('GET','/v1/auth/'+op+'?token='+token,allowed);
+      if(allowed&&op==='users/campuses')assert.deepEqual(out.campuses.map((c:{campusId:string})=>c.campusId).sort(),
+        (allCampuses?[s.campusId,sibling]:[s.campusId]).sort());
+      if(allowed&&!company&&out.institutions)assert(out.institutions.every((i:{institutionId:string})=>i.institutionId===s.institutionId));
+    }
+    if(!has('users.manage')){
+      await decision('POST','/v1/auth/users/upsert',false,{institutionId:s.institutionId,mobile:'9188888811',
+        roleCodes:['TEACHER'],campusIds:[s.campusId]});
+      await decision('POST','/v1/auth/password/reset/approval/review',false,{requestId:randomUUID(),decision:'APPROVE'});
+    }
+    const provision=company&&['institution.manage','campus.manage','users.manage','onboarding.manage'].every(has);
+    for(const op of ['schools','templates','jobs'])await decision('GET','/v1/onboarding/'+op,provision);
+    const readiness='/v1/onboarding/schools/:id/readiness';
+    await decision('GET',readiness.replace(':id',s.institutionId),provision,undefined,readiness);
+    if(!provision||!has('onboarding.lifecycle.manage'))
+      await decision('POST',readiness.replace(':id',s.institutionId),false,{},readiness);
+    if(!provision){
+      await decision('POST','/v1/onboarding/jobs/create',false,{});
+      await decision('POST','/v1/onboarding/jobs/'+randomUUID()+'/invitation',false,{},'/v1/onboarding/jobs/:id/invitation');
+    }
+    const license=company&&has('licenses.manage');
+    await decision('POST','/v1/licenses/list',license,{page:1,search:''});
+    if(!license)for(const op of ['billing','rates','generate','checkout','save'])
+      await decision('POST','/v1/licenses/'+op,false,{institutionId:s.institutionId});
+    for(const op of ['schools','options','list','issue','revoke']){
+      const write=['issue','revoke'].includes(op);
+      const allowed=has('invitations.manage')||!write&&has('invitations.view');
+      if(!allowed||!write){
+        const path='/v1/invitations/'+op;
+        const out=await decision('POST',path,allowed,{...s,page:1,search:''});
+        if(allowed&&op==='options'&&!allCampuses)assert(out.campuses.every((c:{id:string})=>c.id===s.campusId));
+        if(!['schools','options'].includes(op)){
+          for(const campusId of [foreign.campusId,...allCampuses?[]:[sibling]])await request(path,token,{...s,campusId},403);
+          campusChecks.add('POST '+path);
+        }
+      }
+    }
+    for(const op of ['options','template','history','preview','confirm']){
+      const path='/v1/people-import/'+op;
+      const allowed=has('students.manage');
+      const body={...s,kind:'students'};
+      if(!allowed||!['preview','confirm'].includes(op))await decision('POST',path,allowed,body);
+      if(op!=='options'){
+        for(const campusId of [foreign.campusId,...allCampuses?[]:[sibling]])await request(path,token,{...body,campusId},403);
+        campusChecks.add('POST '+path);
+      }
+    }
+    const dash='/v1/dashboard',dashView=has('dashboard.view')||has('dashboard.manage');
+    const dashAdmin=has('dashboard.manage')&&(admin||['PRINCIPAL','VICE_PRINCIPAL'].includes(role));
+    await decision('GET',dash,dashView);
+    await decision('POST',dash,dashView,identity);
+    const landing=await decision('POST',dash+'/landing',dashView,{...identity,studentId});
+    if(dashView&&family)assert.equal(landing.studentId,studentId);
+    await decision('POST',dash+'/personal',dashView,{...identity,layout:null,revision:landing.revision||'default'});
+    await decision('POST',dash+'/assignments',dashAdmin,identity);
+    const assign={...identity,roleCode:'TEACHER',campusId:s.campusId,layout:null};
+    await decision('POST',dash+'/assign',dashAdmin,assign);
+    await request(dash+'/landing',token,{...identity,profileId:randomUUID()},403);
+    if(family)await request(dash+'/landing',token,{...identity,studentId:sample},403);
+    for(const campusId of [foreign.campusId,...allCampuses?[]:[sibling]]){
+      await request(dash+'/landing',token,{...identity,campusId},403);
+      await request(dash+'/assign',token,{...assign,campusId},403);
+    }
+    for(const op of ['landing','assign'])campusChecks.add('POST '+dash+'/'+op);
+    const telemetry='/v1/sync-telemetry/';
+    const selection={...s,profileId,role,workspace:[],ward:studentId};
+    await decision('POST',telemetry+'download',true,selection);
+    for(const bad of [{profileId:randomUUID()},{campusId:sibling},{...foreign},{role:'UNKNOWN'}])
+      await request(telemetry+'download',token,{...selection,...bad},403);
+    campusChecks.add('POST '+telemetry+'download');
+    const device={...identity,platform:'android',maker:'other',os:32,build:1,issues:[]};
+    await request(telemetry+'device',token,device,204);
+    await request(telemetry+'device',token,{...device,profileId:randomUUID()},403);
+    decisions.set('POST '+telemetry+'device',204);
+    const privateDraft={...s,profileId,kind:'homework',action:'read'};
+    await decision('POST',telemetry+'draft',has('homework.manage'),privateDraft);
+    await request(telemetry+'draft',token,{...privateDraft,profileId:randomUUID()},403);
+    resetFixtureBuckets();
     const academic=has('academics.view')||has('academics.manage'),editAcademic=has('academics.manage');
     const classPath='/v1/academics/',attendancePath='/v1/attendance/';
     const sectionBody={...s,courseId,academicYearId:yearId,sectionId:localClass.sectionId,sectionName:'Matrix',
@@ -489,6 +596,44 @@ async function roleMatrix(){
     const attend=has('attendance.view')||has('attendance.manage');
     const staffView=attend&&!family&&role!=='VENDOR';
     const classAccess=staffView&&role!=='TEACHER'&&(admin||has('attendance.manage'));
+    const policy={institutionId:s.institutionId,policyName:'Test '+role,policyCode:'TEST_'+role,attendanceMode:'DAILY'};
+    await decision('POST',attendancePath+'policies/upsert',has('attendance.manage'),policy);
+    await request(attendancePath+'policies/upsert',token,{...policy,policyId:foreignPolicy,policyCode:'OTHER'},403);
+    assert.equal((await db.query('SELECT policy_name FROM attendance_policies WHERE id=$1',[foreignPolicy])).rows[0].policy_name,'Other policy');
+    const changes=await decision('GET',attendancePath+'corrections',attend);
+    if(attend&&(family||role==='TEACHER'))assert.equal(changes.total,0);
+    const correction={sectionId:localClass.sectionId,studentId:sample,attendanceDate:'2026-06-03',requestedStatus:'ABSENT',reason:'Fixture correction'};
+    const corrected=await decision('POST',attendancePath+'corrections/request',classAccess,correction);
+    const correctionId=corrected.correctionRequestId||randomUUID();
+    if(!classAccess)await db.query(`INSERT INTO attendance_correction_requests
+      (id,institution_id,campus_id,campus_course_section_id,student_id,attendance_date,old_status,requested_status,reason)
+      VALUES($1,$2,$3,$4,$5,'2026-06-03','PRESENT','ABSENT','Fixture')`,[correctionId,s.institutionId,s.campusId,localClass.sectionId,sample]);
+    await decision('POST',attendancePath+'corrections/review',classAccess,{correctionRequestId:correctionId,decision:'REJECT',note:'Fixture test'});
+    await db.query('DELETE FROM attendance_correction_requests WHERE id=$1',[correctionId]);
+    const registerBody={campusCourseSectionId:localClass.sectionId,attendanceDate:'2026-06-03',entries:[{studentId:sample,status:'PRESENT'}]};
+    const canMark=has('attendance.manage')&&classAccess;
+    if(canMark)for(const id of [otherCampus,otherSchool]){
+      await request(attendancePath+'sessions/upsert',token,{...registerBody,entries:[{studentId:id,status:'ABSENT'}]},403);
+      assert.equal((await db.query('SELECT status FROM attendance_entries WHERE session_id=$1 AND student_id=$2',
+        [localClass.sessionId,sample])).rows[0].status,'PRESENT');
+    }
+    await decision('POST',attendancePath+'sessions/upsert',canMark,registerBody);
+    const leave={studentId:studentId||sample,fromDate:'2026-06-04',toDate:'2026-06-04',reason:'Fixture leave'};
+    const canRequest=family?attend:classAccess;
+    const applied=await decision('POST',attendancePath+'leaves/request',canRequest,leave);
+    const leaveId=applied.leaveRequestId||randomUUID();
+    if(!canRequest)await db.query(`INSERT INTO student_leave_requests
+      (id,institution_id,campus_id,student_id,from_date,to_date,total_days,status)
+      VALUES($1,$2,$3,$4,'2026-06-04','2026-06-04',1,'PENDING')`,[leaveId,s.institutionId,s.campusId,sample]);
+    await decision('POST',attendancePath+'leaves/review',canRequest,{leaveRequestId:leaveId,decision:family?'CANCEL':'REJECT',note:'Fixture test'});
+    await db.query('DELETE FROM student_leave_requests WHERE id=$1',[leaveId]);
+    if(!family)await decision('GET',attendancePath+'ward-summary?studentId='+sample,classAccess);
+    if(!allCampuses){
+      await request(attendancePath+'leaves/request',token,{...leave,studentId:otherCampus},403);
+      await request(attendancePath+'corrections/request',token,{...correction,sectionId:otherClass.sectionId,studentId:otherCampus},403);
+      await request(attendancePath+'sessions/upsert',token,{...registerBody,campusCourseSectionId:otherClass.sectionId},403);
+      for(const op of ['leaves/request','corrections/request','sessions/upsert'])campusChecks.add('POST '+attendancePath+op);
+    }
     const roster=role==='TEACHER'&&has('attendance.manage');
     await decision('GET',attendancePath+'offline-roster',roster);
     await decision('POST',attendancePath+'offline-roster',roster,{...s,profileId,versions:[]});
@@ -543,6 +688,26 @@ async function roleMatrix(){
       dueAt:'2026-06-05',status:'DRAFT'};
     const savedWork=await decision('POST',hw+'/upsert',manageWork,homeworkDraft);
     const workId=manageWork?savedWork.homeworkId:privateWork;
+    const fixtureFile=async(id:string,visible:boolean)=>{
+      const url='/uploads/homework-attachments/'+id+'-'+Date.now()+'.txt';
+      await mkdir('uploads/homework-attachments',{recursive:true});
+      await writeFile('.'+url,'private fixture',{flag:'wx',mode:0o600});
+      try{
+        await db.query('INSERT INTO homework_attachments(homework_id,file_name,file_url) VALUES($1,$2,$3)',[id,'matrix.txt',url]);
+        const res=await fetch(base+'files/read',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
+          body:JSON.stringify({institutionId:s.institutionId,path:url}),signal:AbortSignal.timeout(8000)});
+        assert.equal(res.status,visible?200:404,role+' file');
+        assert.equal(await res.text(),visible?'private fixture':'{"error":"File unavailable"}');
+        assert.match(res.headers.get('cache-control')||'',/no-store/);
+      }finally{
+        await unlink('.'+url);
+        await db.query('DELETE FROM homework_attachments WHERE homework_id=$1 AND file_url=$2',[id,url]);
+      }
+    };
+    await fixtureFile(privateWork,false);
+    await fixtureFile(neighborWork,viewWork&&allCampuses);
+    if(manageWork)await fixtureFile(workId,true);
+    if(manageWork)decisions.set('POST /v1/files/read',200);
     const file={fileName:'test.pdf',fileUrl:'https://example.org/test.pdf'};
     await decision('GET',hw+'/'+workId,manageWork,undefined,hw+'/:id');
     await decision('GET',hw+'/'+workId+'/read-log',manageWork,undefined,hw+'/:id/read-log');
@@ -570,6 +735,162 @@ async function roleMatrix(){
     }
     resetFixtureBuckets();
     const vendor=role==='VENDOR',internal=!family&&!vendor;
+    await decision('POST','/v1/bot/ask',roots.bot.some(has),{message:'hello'});
+    const action=(path:string,grant:boolean,details:object={})=>decision('POST','/v1/'+path,grant,{...s,...details});
+    const today=new Date(Date.now()+19800000).toISOString().slice(0,10);
+    const ticket={title:'Transport question',department:'Transport',message:'Please confirm the stop',priority:'Normal',studentId};
+    const batch={...identity,role,requestId:randomUUID(),items:[{...ticket,op:'ticket',campusId:s.campusId,requestId:randomUUID(),recorded:Date.now()}]};
+    const ticketView=has('support.ticket.view'),createTicket=ticketView&&has('support.create');
+    if(company||createTicket){
+      const synced=await decision('POST',telemetry+'workflows',!company,batch);
+      if(!company){
+        assert.deepEqual(synced.accepted,[batch.items[0].requestId]);
+        assert.deepEqual((await request(telemetry+'workflows',token,batch)).accepted,synced.accepted);
+      }
+    }
+    await request(telemetry+'workflows',token,{...batch,profileId:randomUUID()},403);
+    if(ticketView){
+      const support=(op:string,grant:boolean,details:object={})=>action('support/'+op,grant,{studentId,...details});
+      await support('list',true);
+      const created=await support('create',createTicket,ticket);
+      if(createTicket){
+        const id=created.id;
+        const details=await support('detail',true,{id});
+        assert.equal(details.ticket.own,true);
+        let revision=details.ticket.revision;
+        const update=async(op:string,grant:boolean,extra:object={})=>{
+          const result=await support(op,grant,{id,revision,message:'Fixture update',...extra});
+          if(grant)revision=result.revision;
+        };
+        await update('reply',has('support.update'));
+        await update('escalate',true);
+        const agent=internal&&(has('support.ticket.manage')||has('support.queue.transport'));
+        if(!agent){
+          await update('claim',false);
+          await update('route',false,{department:'General'});
+          await update('resolve',false);
+        }else{
+          const other=await db.query(`INSERT INTO support_cases(institution_id,campus_id,requester,title,department,priority,due)
+            SELECT institution_id,campus_id,$2,title,department,priority,due FROM support_cases WHERE id=$1 RETURNING id`,
+            [id,responder.accountId]);
+          const assigned=other.rows[0].id;
+          const claim=await support('claim',true,{id:assigned,revision:0});
+          await support('resolve',true,{id:assigned,revision:claim.revision,message:'Resolved'});
+          const next=await db.query(`INSERT INTO support_cases(institution_id,campus_id,requester,title,department,priority,due)
+            SELECT institution_id,campus_id,$2,title,department,priority,due FROM support_cases WHERE id=$1 RETURNING id`,
+            [id,responder.accountId]);
+          const routed=next.rows[0].id;
+          await support('claim',true,{id:routed,revision:0});
+          await support('route',true,{id:routed,revision:1,department:'General',message:'Reassign'});
+        }
+        for(const op of ['reopen','rate']){
+          await db.query("UPDATE support_cases SET state='Resolved',resolved_at=now() WHERE institution_id=$1 AND id=$2",[s.institutionId,id]);
+          await update(op,true,{rating:5});
+        }
+        if(family)await request('support/detail',token,{...s,studentId:sample,id},403);
+      }
+    }
+    const givingManager=has('giving.view')&&has('giving.manage')&&(admin||['PRINCIPAL','ALUMNI_COORDINATOR'].includes(role));
+    if(givingManager){
+      const give=(op:string,grant:boolean,details:object={})=>action('giving/'+op,grant,details);
+      const {id}=await give('create',true,{kind:'Donation',title:'Matrix '+role,purpose:'Library books',goal:10000,deadline:'2099-01-01'});
+      const donor=(await give('donor',true,{kind:'Individual',label:'Donor '+role})).id;
+      for(const op of ['list','donors','detail','contributions'])await give(op,true,{id});
+      const pledge=()=>give('pledge',true,{id,amount:1000,donor});
+      await give('cancel',true,{id,pledgeId:(await pledge()).id});
+      const pledgeId=(await pledge()).id;
+      const collect=has('fees.collect');
+      await give('receive',collect,{id,pledgeId,method:'Cash',amount:1000,reference:'MATRIX-'+role});
+      await give('receipt',collect,{id,pledgeId});
+      await give('impact',true,{id,day:today,outcome:'Purchased books',beneficiaries:1});
+      if(!collect)for(const op of ['publish','unpublish','checkout','check'])await give(op,false,{id,pledgeId});
+      for(const op of ['refund','payout','approve','reject','retry','recheck']){
+        const right=op==='recheck'?'fees.reconcile':['refund','payout'].includes(op)?'fees.refund':'fees.refund.approve';
+        if(!collect||!has(right))await give(op,false,{id,pledgeId});
+      }
+      for(const op of ['expense','reviewSpend','paySpend','certify']){
+        const approval=['reviewSpend','certify'].includes(op);
+        if(!allCampuses||!has('fees.books.view')||!has(approval?'fees.books.approve':'fees.books.manage'))
+          await give(op,false,{id});
+      }
+      if(!has('fees.discount.request'))for(const op of ['award','invoices','students','grant'])await give(op,false,{id});
+      await give('close',true,{id});
+    }
+    if(internal&&has('facilities.view')){
+      const manage=has('facilities.manage');
+      const facility=(op:string,details:object,grant=manage)=>action('facilities/'+op,grant,details);
+      const title='Matrix repair',location='Library';
+      const {id}=await facility('report',{title,location,priority:'Normal',details:'Fixture report'},true);
+      const list=await facility('read',{tab:'orders'},true);
+      assert(list.rows.some((r:{id:string})=>r.id===id));
+      assert.equal((await facility('history',{id},true)).events.length,1);
+      const due='2099-06-01';
+      const contract=await facility('contract',{reference:'REF-'+role,vendor:'Supplier',coverage:'Repairs',starts:today,expires:due,amount:0});
+      const schedule={technician,due,contract:contract.id};
+      const plan=await facility('plan',{...schedule,title,location,frequency:1});
+      await facility('stop',{id:plan.id||randomUUID()});
+      await facility('assign',{id,version:1,...schedule});
+      await facility('progress',{id,version:manage?2:1,state:manage?'In progress':'Cancelled',note:'Fixture'});
+      if(manage){
+        await facility('progress',{id,version:3,state:'Completed',note:'Fixture'});
+        await facility('progress',{id,version:4,state:'Closed',note:'Fixture'});
+      }
+      await facility('expense',{id,version:5,day:today,vendor:'Supplier',bill:'TEST-'+role,amount:100},
+        manage&&allCampuses&&has('fees.books.view')&&has('fees.books.manage'));
+    }
+    if(has('visitor.view')&&!vendor&&role!=='STUDENT'){
+      const visit=(op:string,grant:boolean,details:object={})=>action('visitor/'+op,grant,{studentId,...details});
+      const manage=internal&&has('visitor.manage'),alert=internal&&has('visitor.alert');
+      await visit('gate',manage,{name:'Gate '+role,earliest:'07:00'});
+      await visit('sign',manage,{gate});
+      await visit('alert',alert,{kind:'Other',location:'Library',confirmed:true});
+      const list=await visit('list',true);
+      await visit('resolve',alert,{id:list.incidents?.[0]?.id||randomUUID(),confirmed:true});
+      const register=family?has('pickup.request'):has('visitor.register');
+      const tomorrow=new Date(Date.now()+86400000).toISOString().slice(0,10);
+      await visit('request',register,{gate,kind:family?'Pickup':'Meeting',person:'Visitor',host:'Office',purpose:'Test',
+        starts:tomorrow+'T05:00:00Z',expires:tomorrow+'T06:00:00Z'});
+      if(register){
+        const row=(await db.query('SELECT id,code FROM visitor_passes WHERE institution_id=$1 AND campus_id=$2 AND creator=$3',
+          [s.institutionId,s.campusId,profileId])).rows[0];
+        await visit('history',true,{id:row.id});
+        await visit('scan',internal&&has('visitor.gate'),{code:row.code});
+        await db.query("UPDATE visitor_passes SET state='Approved' WHERE id=$1",[row.id]);
+        await visit('pass',true,{id:row.id});
+        await visit('change',true,{id:row.id,state:'Cancelled',version:1,confirmed:true});
+      }else if(!has('visitor.gate'))await visit('scan',false,{code:randomUUID()});
+    }
+    if(has('hostel.view')){
+      const manage=!family&&has('hostel.manage'),warden=role==='HOSTEL_WARDEN';
+      const building=randomUUID();
+      await db.query('INSERT INTO hostel_buildings(id,institution_id,campus_id,name,warden) VALUES($1,$2,$3,$4,$5)',
+        [building,s.institutionId,s.campusId,role,warden?profileId:null]);
+      const hostel=(op:string,grant:boolean,details:object={})=>action('hostel/'+op,grant,{studentId,building,...details});
+      await hostel('building',manage&&!warden,{id:building,name:'Block '+role});
+      await hostel('list',true,{building:undefined});
+      await hostel('search',manage,{q:'Matrix'});
+      const room=(await hostel('room',manage,{name:'101',beds:2})).id;
+      await hostel('menu',manage,{date:today,slot:'Lunch',menu:'Lunch'});
+      await hostel('maintenance',manage,{room,maintenance:false});
+      await hostel('log',!family&&has('hostel.supervise'),{kind:'Round',outcome:'Clear'});
+      const stay=(await hostel('allocate',manage,{room,student:sample,bed:1,plan:'Standard'})).id;
+      if(manage){
+        const mark={stay,date:today,slot:'Morning',status:'Present'};
+        const canMark=has('hostel.attendance.view')&&has('hostel.attendance.manage');
+        await hostel('mark',canMark,mark);
+        if(canMark){
+          await request('hostel/mark',token,{...s,building,...mark},409);
+          await db.query('DELETE FROM hostel_marks WHERE institution_id=$1 AND campus_id=$2 AND stay=$3',[s.institutionId,s.campusId,stay]);
+        }
+        await hostel('request',false,{stay});
+        await hostel('vacate',true,{stay});
+      }
+    }
+    for(const op of ['read','calendar'])await action('timetable/'+op,has('timetable.view'),
+      {...scopedBody,manage:false,...op==='read'?{start:'2026-06-01'}:{}});
+    if(!has('timetable.manage'))for(const op of ['generate','recommend'])
+      await action('timetable/'+op,false,{...scopedBody,manage:true});
+    resetFixtureBuckets();
     const purchasing=internal&&has('procurement.view'),assets=internal&&has('assets.view');
     const store=has('store.view')&&(!vendor||has('store.fulfil'));
     const stockRights:Record<string,boolean>={
@@ -653,8 +974,73 @@ async function roleMatrix(){
     }
     const crew=['DRIVER','ATTENDANT'].includes(role);
     const transportManager=!crew&&!family&&has('transport.manage');
+    const transportView=transportManager||has('transport.view');
+    await request('transport/live',token,{...s,studentId},transportView?204:403);
+    decisions.set('POST /v1/transport/live',transportView?204:403);
+    if(transportView){
+      await action('transport/list',true,{studentId});
+      if(family){
+        await action('transport/journeys',true,{studentId,page:1});
+        for(const op of ['journeys','list','live'])await request('transport/'+op,token,{...s,studentId:sample,page:1},403);
+      }
+    }
+    if(transportManager||crew&&has('transport.operate')&&transportView){
+      const dispatch=async(op:string,body:object={})=>transportManager?action('transport/'+op,true,body):
+        request('transport/'+op,boardOwner,{...s,...body});
+      const expiry='2099-06-01',stop='Main';
+      const vehicle=(await dispatch('vehicle',{registration:'TEST-'+role,active:true,seats:12,
+        documents:{insurance:expiry,fitness:expiry,pollution:expiry,permit:expiry,registration:expiry}})).id;
+      const route=(await dispatch('route',{vehicle,name:'Route '+role,driver:role==='DRIVER'?profileId:busDriver,
+        attendant:role==='ATTENDANT'?profileId:undefined,licence:expiry,stops:[{name:stop,pickup:'07:00',drop:'15:30'}]})).id;
+      await dispatch('students',{q:'Matrix'});
+      await dispatch('assign',{route,student:sample,stop,direction:'Both'});
+      const ride=(op:string,details:object={})=>action('transport/'+op,true,{route,...details});
+      const roster=await ride('roster');
+      if(transportManager)assert.deepEqual(roster.rows.map((row:{id:string})=>row.id),[sample]);
+      const trip=(await ride('start',{direction:'Pickup'})).id;
+      if(crew){
+        await ride('sharing',{trip});
+        const fix={trip,lat:0,lng:0,accuracy:10};
+        await request('transport/position',token,{...s,...fix,route,profileId:randomUUID()},403);
+        await ride('position',fix);
+      }
+      await ride('delay',{trip,minutes:2});
+      await ride('arrive',{trip,stop});
+      await request('transport/mark',token,{...s,route,trip,student:otherCampus,mark:'Absent'},403);
+      await ride('mark',{trip,student:sample,mark:'Absent'});
+      await ride('finish',{trip});
+      if(crew)await request('transport/sharing',token,{...s,route,trip},403);
+      await dispatch('log',{trip});
+      await dispatch('history',{page:1});
+      await dispatch('remove',{route,student:sample});
+      await dispatch('retire',{route});
+    }
+    if(has('alumni.view')&&role!=='PARENT'&&role!=='ALUMNI_USER'){
+      const student=role==='STUDENT',manage=!student&&has('alumni.manage');
+      const career=(op:string,grant:boolean,details:object={})=>action('alumni/'+op,grant,details);
+      await career('list',true);
+      for(const op of ['register','visibility'])await career(op,false,{listed:false,mentor:false});
+      await career('milestone',student,{day:today,kind:'Education',title:'Study',organization:'School',notes:'Matrix'});
+      const post=await career('publish',manage,{kind:'Guidance',title:'Careers '+role,organization:'School',
+        deadline:'2099-01-01',description:'Guidance'});
+      const id=post.id||randomUUID();
+      await career('close',manage,{id});
+      if(!student)for(const op of ['request','apply'])await career(op,false,{id});
+      if(!manage)await career('verify',false,{id,state:'Approved'});
+      if(!student&&!manage)await career('advance',false,{id});
+    }
     const leader=allCampuses||['CAMPUS_ADMIN','PRINCIPAL','VICE_PRINCIPAL'].includes(role);
     const directory=has('students.view')||has('students.manage');
+    const masters=['masters.view','masters.manage','access_control.manage'].some(has);
+    for(const op of ['roles','roles/options','catalog?type=boards'])await decision('GET','/v1/masters/'+op,masters);
+    await decision('POST','/v1/masters/catalog/upsert',company&&(has('masters.manage')||has('access_control.manage')),
+      {type:'boards',id:boardId,code:'MATRIX_TEST',name:'Matrix test'});
+    for(const level of ['software','institution','boards','effective']){
+      const path='/v1/students/field-policy/'+level;
+      const grant=level==='effective'?directory:has('students.manage')&&(level!=='software'||company);
+      await decision('GET',path,grant);
+      if(level!=='effective')await decision('PUT',path,grant,{institutionId:s.institutionId,boardId,rules:[{fieldKey:'firstName'}]});
+    }
     const editStudent=!family&&role!=='TEACHER'&&has('students.manage');
     const options=await request('students/lookups',token,undefined,directory?200:403);
     const register=await request('students/list?pageSize=100',token,undefined,directory?200:403);
@@ -738,6 +1124,27 @@ async function roleMatrix(){
         if(staffId===employee)decisions.set('PATCH /v1/hr-staff/staff/'+op,status);
       }
     }
+    if(!hr)await decision('GET',staffBase+'ifsc/details?ifsc=TEST0000001',false);
+    const selfStaff=!['PARENT','STUDENT','VENDOR','ALUMNI_USER'].includes(role);
+    const selfPath=staffBase+'self/';
+    const identityFixtures=[randomUUID(),randomUUID()];
+    for(const id of identityFixtures){
+      await db.query(`INSERT INTO staff(id,institution_id,primary_campus_id,first_name,full_name,staff_unique_id)
+        VALUES($1,$2,$3,'Self','Self Fixture',$4)`,[id,s.institutionId,sibling,id.slice(0,10)]);
+      await db.query('INSERT INTO staff_contacts(staff_id,mobile_primary) VALUES($1,$2)',[id,mobile]);
+      if(!allCampuses)await request(selfPath+'profile',token,undefined,403);
+    }
+    await db.query('UPDATE staff SET primary_campus_id=$1 WHERE id=ANY($2::uuid[])',[s.campusId,identityFixtures]);
+    await request(selfPath+'profile',token,undefined,403);
+    await request(selfPath+'profile/upsert',token,{nationality:'Ambiguous'},403);
+    await db.query('UPDATE staff SET is_active=false WHERE id=$1',[identityFixtures[1]]);
+    await decision('GET',selfPath+'profile',selfStaff);
+    await decision('POST',selfPath+'profile/upsert',selfStaff,{nationality:'Fixture'});
+    await decision('GET',selfPath+'workflow',selfStaff&&hr);
+    await decision('GET',selfPath+'leave-summary',selfStaff&&has('staff.leave.self'));
+    const changedStaff=await db.query("SELECT id FROM staff WHERE id=ANY($1::uuid[]) AND nationality IN ('Fixture','Ambiguous')",[identityFixtures]);
+    assert.deepEqual(changedStaff.rows.map(row=>row.id),selfStaff?[identityFixtures[0]]:[]);
+    await db.query('DELETE FROM staff WHERE id=ANY($1::uuid[])',[identityFixtures]);
     const grantsByModule:Record<string,boolean>={
       library:has('library.view'),transport:transportManager||has('transport.view'),
       timetable:has('timetable.view'),exams:has('exams.view'),
@@ -756,11 +1163,19 @@ async function roleMatrix(){
       const lookup=['schools','wards','options'].includes(op);
       const body={...s,studentId,manage:false,mode:'view',yearId:randomUUID()};
       const learning=domain==='lms'||domain==='planning';
+      // Neither family fixture has an approved graduate membership in this school.
+      if(domain==='giving'&&!lookup&&['STUDENT','ALUMNI_USER'].includes(role))allowed=false;
+      if(domain==='alumni'&&!lookup&&role==='ALUMNI_USER')allowed=false;
       if(learning&&!lookup){
         body.yearId=yearId;
         if(allowed&&!['supportBoard','supportCase','coordinate','balance'].includes(op)){
-          const outside={...body,section:otherClass.sectionId,subject:randomUUID()};
+          const outside={...body,section:otherClass.sectionId,subject:matrixSubject};
           await request(path,token,family?{...outside,studentId:sample}:outside,403);
+          // These identities lack a teaching assignment or ward enrollment in the local section.
+          if(op!=='list'&&(family||role==='TEACHER')){
+            await request(path,token,{...body,section:localClass.sectionId,subject:matrixSubject},403);
+            decisions.set(key,403);
+          }
         }
         if(domain==='lms'){
           if(['reflect','submit','complete','practise'].includes(op))allowed&&=role==='STUDENT'&&has('lms.attempt');

@@ -42,14 +42,21 @@ The matrix also exercises notification stream authorization and direct delivery,
 family conversation membership, store distribution, LMS and planning selections,
 and institution and campus settings. Homework fixtures check draft visibility,
 attachment and read-log access, class changes and calendar/analytics totals.
+The fixture suite also covers onboarding, routing, licenses, imports, invitations,
+dashboard settings, device and sync endpoints, attendance policies, leave and
+correction requests, hostel, visitors, facilities, support, Giving, transport
+and alumni. Staff self-service checks include ambiguous phone matches, inactive
+records and sibling campuses. Academic assignment denials use a local section
+and subject without a matching teaching assignment or ward enrollment.
 No external delivery provider or production school is needed for these checks.
 Enrollment, fees and payroll include explicit permission and campus assertions;
 an unexercised authorized write remains untested even if other roles were denied.
 The eight public application/donation web assets are separate contracts, not
 protected API routes. This removes 168 non-API pairs from the 21-role baseline.
 These checks cover specific workflows, not every role and object combination.
-Role 200/403 means the authenticated fixture matched an expected response;
-campus denial is a separate check. School=gateway is not a handler-level
+Role 200/204/403 means the authenticated fixture matched an expected response;
+an assignment denial does not prove that an assigned user can complete a write.
+Campus denial is a separate check. School=gateway is not a handler-level
 ownership check. Untested means no fixture asserted that decision. For a
 strict coverage gate run `REQUIRE_HANDLER_MATRIX=1 npm --prefix api run test:release`.
 This deliberately fails until every protected pair has a decision, and does

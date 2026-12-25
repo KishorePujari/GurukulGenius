@@ -164,10 +164,10 @@ async function resolveOwnStaffId(input: {
        AND s.institution_id = $2::uuid
        AND s.soft_deleted = FALSE
        AND s.is_active = TRUE
-     ORDER BY s.updated_at DESC
-     LIMIT 1`,
+     LIMIT 2`,
     [cleanText(input.accountId), cleanText(input.institutionId)]
   );
+  if (out.rowCount !== 1) return null;
   const row = (out.rows[0] as { id?: string } | undefined) || null;
   return cleanText(row?.id);
 }
@@ -470,7 +470,7 @@ async function resolveManageMarkPermission(input: {
     accountId: input.access.accountId,
     institutionId: input.institutionId
   });
-  if (!ownStaffId) return { ok: false, error: 'Staff profile not linked to this account' };
+  if (!ownStaffId) return { ok: false, error: 'Not allowed to mark attendance without a linked staff profile' };
 
   const out = await db.query(
     `SELECT 1
@@ -1036,6 +1036,8 @@ export async function upsertAttendancePolicy(input: {
        is_active = EXCLUDED.is_active,
        updated_by = EXCLUDED.updated_by,
        updated_at = NOW()
+     WHERE attendance_policies.institution_id=EXCLUDED.institution_id
+       AND (attendance_policies.campus_id IS NULL OR attendance_policies.campus_id=ANY($22::uuid[]))
      RETURNING id::text AS policy_id`,
     [
       cleanText(input.policyId),
@@ -1058,12 +1060,13 @@ export async function upsertAttendancePolicy(input: {
       input.notifyParentOnAbsent !== false,
       sortOrder,
       input.isActive !== false,
-      cleanText(resolved.access.accountId)
+      cleanText(resolved.access.accountId),
+      resolved.access.allowedCampusIds
     ]
   );
 
   const policyId = String(((out.rows[0] as { policy_id?: string } | undefined) || {}).policy_id || '');
-  if (!policyId) return { ok: false, error: 'Unable to save attendance policy' };
+  if (!policyId) return { ok: false, error: 'Not authorized for attendance policy' };
 
   await writeAudit({
     institutionId: scoped.institutionId,
@@ -1246,14 +1249,15 @@ export async function upsertAttendanceSession(input: {
   const studentsOut = await db.query(
     `SELECT DISTINCT s.id::text AS student_id
      FROM student_academic_details sad
-     JOIN students s ON s.id = sad.student_id AND s.institution_id=sad.institution_id
+     JOIN students s ON s.id = sad.student_id AND s.institution_id=sad.institution_id AND s.campus_id=sad.campus_id
      WHERE sad.institution_id = $1::uuid
        AND sad.campus_course_section_id = $2::uuid
+       AND sad.campus_id = $3::uuid
        AND sad.is_active = TRUE
        AND sad.is_current = TRUE
        AND s.is_active = TRUE
        AND s.soft_deleted = FALSE`,
-    [scoped.institutionId, sectionScope.row.sectionId]
+    [scoped.institutionId, sectionScope.row.sectionId, sectionScope.row.campusId]
   );
   const sectionStudentIds = (studentsOut.rows as Array<{ student_id?: string }>).map((x) => cleanText(x.student_id)).filter(Boolean);
   if (!sectionStudentIds.length) return { ok: false, error: 'No active students mapped to section' };
@@ -1283,6 +1287,10 @@ export async function upsertAttendanceSession(input: {
   if (input.expectedVersion!==undefined && (inputMap.size!==sectionStudentIds.length ||
       input.entries.length!==sectionStudentIds.length || sectionStudentIds.some(id=>!inputMap.has(id)) ||
       periodNo!==input.periodNo)) return {ok:false,error:'Conflict: roster or attendance policy changed. Reload the class.'};
+  const roster = new Set(sectionStudentIds);
+  if ([...inputMap.keys()].some(id => !roster.has(id))) {
+    return {ok:false,error:'Not authorized for this roster'};
+  }
   const entries=sectionStudentIds.map(studentId=>{
     const entry=inputMap.get(studentId);
     return {studentId,status:approvedLeaveSet.has(studentId)?'LEAVE':entry?.status??'ABSENT',
@@ -1566,10 +1574,12 @@ export async function requestStudentLeave(input: {
      FROM students s
      LEFT JOIN student_academic_details sad
        ON sad.student_id = s.id
+      AND sad.institution_id=s.institution_id AND sad.campus_id=s.campus_id
       AND sad.is_current = TRUE
       AND sad.is_active = TRUE
      WHERE s.id = $1::uuid
        AND s.institution_id = $2::uuid
+       AND s.is_active
        AND s.soft_deleted = FALSE
      LIMIT 1`,
     [studentId, scoped.institutionId]
@@ -1578,9 +1588,13 @@ export async function requestStudentLeave(input: {
 
   const row = studentOut.rows[0] as Record<string, unknown>;
 
-  if (!resolved.access.isCompanyRole && !resolved.access.isInstitutionAdminRole && !canManage(resolved.access)) {
+  const actor=resolved.access;
+  if (['PARENT','STUDENT'].includes(actor.roleCode)) {
     const linkedIds = await linkedStudentIdsForProfile(scoped.institutionId, resolved.access);
     if (!linkedIds.includes(studentId)) return { ok: false, error: 'Not allowed to request leave for this student' };
+  } else if (!actor.allowedCampusIds.includes(cleanText(row.campus_id)) ||
+      (actor.roleCode==='TEACHER'&&!row.section_id) || !await canReadRegister(actor,cleanText(row.section_id))) {
+    return {ok:false,error:'Not allowed to request leave for this student'};
   }
 
   const start = new Date(`${fromDate}T00:00:00Z`);
@@ -1750,7 +1764,8 @@ export async function listStudentLeaveRequests(input: {
   const teacherReviewerAccess = !resolved.access.isCompanyRole
     && !resolved.access.isInstitutionAdminRole
     && roleCodes.some((code) => code === 'TEACHER' || TEACHER_ROLE_CODES.has(code));
-  const requesterScoped = !teacherReviewerAccess && !resolved.access.isCompanyRole && !resolved.access.isInstitutionAdminRole && !canManage(resolved.access);
+  const requesterScoped = ['PARENT','STUDENT','VENDOR'].includes(resolved.access.roleCode) ||
+    (!teacherReviewerAccess && !resolved.access.isCompanyRole && !resolved.access.isInstitutionAdminRole && !canManage(resolved.access));
 
   const campusId = cleanText(input.campusId);
   const studentId = cleanText(input.studentId);
@@ -2213,7 +2228,7 @@ export async function reviewStudentLeaveRequest(input: {
     institutionId: scoped.institutionId,
     sectionId: cleanText(row.section_id)
   });
-  const reviewerAllowed = resolved.access.allowedCampusIds.includes(cleanText(row.campus_id)) &&
+  const reviewerAllowed = canView(resolved.access) && resolved.access.allowedCampusIds.includes(cleanText(row.campus_id)) &&
     !['PARENT','STUDENT','VENDOR'].includes(resolved.access.roleCode) &&
     (resolved.access.roleCode==='TEACHER'?teacherCanReview:canManage(resolved.access)||resolved.access.isInstitutionAdminRole);
   const requesterAllowed = hasAnyPermission(resolved.access.permissions, ['attendance.view', 'attendance.manage']);
@@ -2237,18 +2252,19 @@ export async function reviewStudentLeaveRequest(input: {
   if (input.decision === 'CANCEL') targetStatus = 'CANCELLED';
 
   if (input.decision === 'CANCEL') {
-    await db.query(
+    const cancelled=await db.query(
       `UPDATE student_leave_requests
        SET
          status = 'CANCELLED',
          updated_by = $1::uuid,
          updated_at = NOW()
        WHERE id = $2::uuid
-         AND institution_id = $3::uuid`,
+         AND institution_id = $3::uuid AND is_active AND status='PENDING'`,
       [resolved.access.accountId, leaveRequestId, scoped.institutionId]
     );
+    if(!cancelled.rowCount)return {ok:false,error:'Leave request already reviewed'};
   } else {
-    await db.query(
+    const reviewed=await db.query(
       `UPDATE student_leave_requests
        SET
          status = $1,
@@ -2258,9 +2274,10 @@ export async function reviewStudentLeaveRequest(input: {
          updated_by = $2::uuid,
          updated_at = NOW()
        WHERE id = $4::uuid
-         AND institution_id = $5::uuid`,
+         AND institution_id = $5::uuid AND is_active AND status='PENDING'`,
       [targetStatus, resolved.access.accountId, cleanText(input.note), leaveRequestId, scoped.institutionId]
     );
+    if(!reviewed.rowCount)return {ok:false,error:'Leave request already reviewed'};
   }
 
   if (targetStatus === 'APPROVED') {
@@ -2378,7 +2395,8 @@ export async function listAttendanceCorrectionRequests(input: {
     where.push(`r.attendance_date <= $${params.length}::date`);
   }
 
-  if (!resolved.access.isCompanyRole && !resolved.access.isInstitutionAdminRole && !canManage(resolved.access)) {
+  if(['PARENT','STUDENT','VENDOR'].includes(resolved.access.roleCode))where.push('FALSE');
+  else if (resolved.access.roleCode==='TEACHER'||(!resolved.access.isCompanyRole && !resolved.access.isInstitutionAdminRole && !canManage(resolved.access))) {
     const ownStaffId = await resolveOwnStaffId({
       accountId: resolved.access.accountId,
       institutionId: scoped.institutionId
@@ -2512,11 +2530,11 @@ export async function requestAttendanceCorrection(input: {
   const studentOut = await db.query(
     `SELECT 1
      FROM student_academic_details sad
-     JOIN students s ON s.id = sad.student_id
+     JOIN students s ON s.id = sad.student_id AND s.institution_id=sad.institution_id AND s.campus_id=sad.campus_id
      WHERE sad.institution_id = $1::uuid
        AND sad.campus_course_section_id = $2::uuid
        AND sad.student_id = $3::uuid
-       AND sad.is_active = TRUE
+       AND sad.is_active AND sad.is_current AND s.is_active
        AND s.soft_deleted = FALSE
      LIMIT 1`,
     [scoped.institutionId, sectionScope.row.sectionId, studentId]
@@ -2642,7 +2660,7 @@ export async function reviewAttendanceCorrection(input: {
 
   const scoped = resolveInstitutionScope(resolved.access, input.institutionId);
   if (!scoped.ok) return scoped;
-  if (!(canManage(resolved.access) || resolved.access.isInstitutionAdminRole || resolved.access.isCompanyRole)) {
+  if (!canView(resolved.access)||!(canManage(resolved.access) || resolved.access.isInstitutionAdminRole || resolved.access.isCompanyRole)) {
     return { ok: false, error: 'Not allowed to review attendance corrections' };
   }
 

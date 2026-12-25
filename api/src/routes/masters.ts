@@ -42,6 +42,7 @@ const upsertSchema = z.object({
 
 function statusFromError(error: string): number {
   const text = String(error || '').toLowerCase();
+  if (text.startsWith('only company roles')) return 403;
   if (text.includes('not allowed') || text.includes('not authorized')) return 403;
   if (text.includes('expired') || text.includes('token') || text.includes('unauthorized')) return 401;
   if (text.includes('required') || text.includes('valid')) return 400;

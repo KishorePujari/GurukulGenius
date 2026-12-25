@@ -47,7 +47,8 @@ export async function permitted(actor:TenantAccessProfile,school:string,file:Non
       return has('noticeboard.view','noticeboard.manage') && visibleNotice(actor,school,file.id);
     case 'homework-attachments':
       if (!has('homework.view','homework.manage')) return false;
-      if (!family && has('homework.manage')) return true;
+      if (!row.campus_id || !actor.allowedCampusIds.includes(row.campus_id)) return false;
+      if (!family && has('homework.manage')) return row.status!=='DRAFT' || row.assigned_by_profile_id===actor.profileId;
       return ['PUBLISHED','CLOSED'].includes(row.status) && (!family || enrolled(school,wards,row.course_id,row.section_id));
     default: return false;
   }

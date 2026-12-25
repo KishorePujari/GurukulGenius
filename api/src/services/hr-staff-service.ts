@@ -309,23 +309,7 @@ async function isSelfStaffForRecord(input: {
   institutionId: string;
   staffId: string;
 }): Promise<boolean> {
-  const accountId = cleanText(input.access.accountId);
-  if(['PARENT','STUDENT','VENDOR'].includes(input.access.roleCode))return false;
-  if (!accountId) return false;
-  const out = await db.query(
-    `SELECT 1
-     FROM auth_accounts a
-     JOIN staff s
-       ON s.id = $2::uuid
-      AND s.institution_id = $3::uuid
-      AND s.soft_deleted = FALSE
-     JOIN staff_contacts sc ON sc.staff_id = s.id
-     WHERE a.id = $1::uuid
-       AND (sc.mobile_primary = a.mobile OR sc.mobile_lookup = contact_index(a.mobile))
-     LIMIT 1`,
-    [accountId, cleanText(input.staffId), cleanText(input.institutionId)]
-  );
-  return Boolean(out.rowCount);
+  return (await resolveOwnStaffId(input)) === cleanText(input.staffId);
 }
 
 export async function resolveOwnStaffId(input: {
@@ -333,20 +317,21 @@ export async function resolveOwnStaffId(input: {
   institutionId: string;
 }): Promise<string | null> {
   const accountId = cleanText(input.access.accountId);
-  if (!accountId) return null;
+  if (!accountId || ['PARENT', 'STUDENT', 'VENDOR', 'ALUMNI_USER'].includes(input.access.roleCode)) return null;
   const out = await db.query(
-    `SELECT s.id::text AS id
+    `SELECT s.id::text AS id, s.primary_campus_id
      FROM auth_accounts a
      JOIN staff_contacts sc ON (sc.mobile_primary = a.mobile OR sc.mobile_lookup = contact_index(a.mobile))
      JOIN staff s ON s.id = sc.staff_id
      WHERE a.id = $1::uuid
        AND s.institution_id = $2::uuid
-       AND s.soft_deleted = FALSE
-     ORDER BY s.updated_at DESC
-     LIMIT 1`,
+       AND s.soft_deleted = FALSE AND s.is_active
+     LIMIT 2`,
     [accountId, cleanText(input.institutionId)]
   );
-  return cleanText(((out.rows[0] as { id?: string } | undefined) || {}).id) || null;
+  // A shared phone number cannot establish ownership of either record.
+  if (out.rowCount !== 1 || !input.access.allowedCampusIds.includes(out.rows[0].primary_campus_id)) return null;
+  return out.rows[0].id;
 }
 
 async function ensureRoleExists(roleCode: string): Promise<string | null> {
@@ -2742,19 +2727,7 @@ export async function uploadOwnStaffPhoto(input: {
   const maxBytes = 2 * 1024 * 1024;
   if (buf.length > maxBytes) return { ok: false, error: 'Image exceeds 2MB limit' };
 
-  const profileRes = await db.query(
-    `SELECT id::text AS id
-     FROM staff s
-     JOIN staff_contacts sc ON sc.staff_id = s.id
-     WHERE s.institution_id = $1::uuid
-       AND s.soft_deleted = FALSE
-       AND (sc.mobile_primary = $2 OR sc.mobile_lookup = contact_index($2))
-     ORDER BY s.updated_at DESC
-     LIMIT 1`,
-    [own.institutionId, own.mobileNumber]
-  );
-  const staffId = cleanText((profileRes.rows[0] as { id?: string } | undefined)?.id);
-  if (!staffId) return { ok: false, error: 'Staff profile not found for current account' };
+  const staffId = own.staffId;
   const ext = detectImageExtension(mimeType);
   const fileName = `${staffId}.${ext}`;
   const relativePath = path.posix.join('staff-photos', fileName);
@@ -2803,8 +2776,7 @@ export async function uploadOwnStaffWorkflowDocument(input: {
   if (!buf.length) return { ok: false, error: 'Empty document payload' };
   const maxBytes = 5 * 1024 * 1024;
   if (buf.length > maxBytes) return { ok: false, error: 'Document exceeds 5MB limit' };
-  const ownStaffId = await resolveOwnStaffId({ access: own.access, institutionId: own.institutionId });
-  if (!ownStaffId) return { ok: false, error: 'Staff profile not found for current account' };
+  const ownStaffId = own.staffId;
   const ext = mimeType === 'application/pdf' ? 'pdf' : detectImageExtension(mimeType);
   const fileName = `${ownStaffId}-${Date.now()}.${ext}`;
   const relativePath = path.posix.join('staff-documents', fileName);
@@ -2850,25 +2822,16 @@ export async function lookupIfscDetails(input: {
 async function resolveOwnStaffIdentity(input: {
   token: string;
   institutionId?: string;
-}): Promise<{ ok: true; access: TenantAccessProfile; institutionId: string; mobileNumber: string } | { ok: false; error: string }> {
+}): Promise<{ ok: true; access: TenantAccessProfile; institutionId: string; staffId: string } | { ok: false; error: string }> {
   const resolved = await resolveTenantAccessFromToken({
     token: cleanText(input.token), targetInstitutionId: input.institutionId, hrScope: ['STAFF_MANAGEMENT']
   });
   if (!resolved.ok) return { ok: false, error: resolved.error };
   const scoped = scopeForInstitution(resolved.access, input.institutionId);
   if (!scoped.ok) return scoped;
-  const accountId = cleanText(resolved.access.accountId);
-  if (!accountId) return { ok: false, error: 'Account context is required' };
-  const accountRes = await db.query(
-    `SELECT mobile
-     FROM auth_accounts
-     WHERE id = $1::uuid
-     LIMIT 1`,
-    [accountId]
-  );
-  const mobileNumber = cleanText((accountRes.rows[0] as { mobile?: string } | undefined)?.mobile);
-  if (!mobileNumber) return { ok: false, error: 'Account mobile not found' };
-  return { ok: true, access: resolved.access, institutionId: scoped.institutionId, mobileNumber };
+  const staffId = await resolveOwnStaffId({ access: resolved.access, institutionId: scoped.institutionId });
+  if (!staffId) return { ok: false, error: 'Not authorized for staff self-service' };
+  return { ok: true, access: resolved.access, institutionId: scoped.institutionId, staffId };
 }
 
 export async function getOwnStaffProfile(input: {
@@ -2908,10 +2871,8 @@ export async function getOwnStaffProfile(input: {
      JOIN staff_contacts sc ON sc.staff_id = s.id
      WHERE s.institution_id = $1::uuid
        AND s.soft_deleted = FALSE
-       AND (sc.mobile_primary = $2 OR sc.mobile_lookup = contact_index($2))
-     ORDER BY s.updated_at DESC
-     LIMIT 1`,
-    [own.institutionId, own.mobileNumber]
+       AND s.is_active AND s.id = $2::uuid`,
+    [own.institutionId, own.staffId]
   );
   const row = (out.rows[0] as Record<string, unknown> | undefined) || null;
   if (!row) return { ok: true, profile: null };
@@ -2955,8 +2916,7 @@ export async function getOwnStaffWorkflow(input: {
 }): Promise<StaffWorkflowResult> {
   const own = await resolveOwnStaffIdentity(input);
   if (!own.ok) return own;
-  const staffId = await resolveOwnStaffId({ access: own.access, institutionId: own.institutionId });
-  if (!staffId) return { ok: false, error: 'Staff profile not found for current account' };
+  const staffId = own.staffId;
   return getStaffWorkflow({
     token: input.token,
     institutionId: own.institutionId,
@@ -3002,14 +2962,7 @@ export async function updateOwnStaffProfile(input: {
          updated_at = NOW()
      WHERE institution_id = $8::uuid
        AND soft_deleted = FALSE
-       AND id IN (
-         SELECT s.id
-         FROM staff s
-         JOIN staff_contacts sc ON sc.staff_id = s.id
-         WHERE s.institution_id = $8::uuid
-           AND s.soft_deleted = FALSE
-           AND (sc.mobile_primary = $9 OR sc.mobile_lookup = contact_index($9))
-       )
+       AND is_active AND id = $9::uuid
      RETURNING id::text AS id`,
     [
       cleanText(input.profilePhotoUrl),
@@ -3020,7 +2973,7 @@ export async function updateOwnStaffProfile(input: {
       cleanText(input.maritalStatus).toUpperCase(),
       cleanText(input.nationality),
       own.institutionId,
-      own.mobileNumber
+      own.staffId
     ]
   );
   if (!out.rows.length) return { ok: false, error: 'Staff profile not found for current account' };
@@ -3072,13 +3025,8 @@ export async function getOwnLeaveSummary(input: {
   if (!own.ok) return own;
   const a=own.access;
   if(!a.permissions.includes('staff.leave.self')||a.disabledFeatures.has('LEAVE_POLICY_MANAGEMENT')||
-    ['PARENT','STUDENT'].includes(a.roleCode)) return {ok:false,error:'Leave unavailable.'};
-  const matches=await db.query(`SELECT st.id,st.primary_campus_id FROM staff st JOIN staff_contacts sc ON sc.staff_id=st.id
-    JOIN auth_accounts aa ON aa.id=$2 AND (sc.mobile_primary=aa.mobile OR sc.mobile_lookup=contact_index(aa.mobile))
-    WHERE st.institution_id=$1 AND st.is_active AND NOT st.soft_deleted`,[own.institutionId,a.accountId]);
-  if(matches.rowCount!==1||!a.allowedCampusIds.includes(matches.rows[0].primary_campus_id))
-    return {ok:false,error:'A unique staff profile is required.'};
-  const staffId=matches.rows[0].id;
+    ['PARENT','STUDENT'].includes(a.roleCode)) return {ok:false,error:'Not authorized for staff leave'};
+  const staffId = own.staffId;
   const [bal,req]=await Promise.all([
     db.query(`SELECT p.leave_type,coalesce(b.balance_days,p.annual_quota_days) AS balance_days,b.carry_forward_days,b.as_of_date::text
       FROM institution_leave_policies p LEFT JOIN LATERAL (SELECT * FROM staff_leave_balance WHERE staff_id=$1

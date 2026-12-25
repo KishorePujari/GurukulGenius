@@ -28,7 +28,7 @@ export async function fileOwner(kind:string,school:string,id:string,url:string,c
       WHERE institution_id=$1 AND id=$2 AND NOT soft_deleted`,
     'attendance-leave-docs':`SELECT campus_id,student_id,campus_course_section_id AS section_id FROM student_leave_requests
       WHERE institution_id=$1 AND student_id=$2 AND attachment_path=$3 AND is_active`,
-    'homework-attachments':`SELECT h.campus_id,h.section_id,h.course_id,h.status FROM homework h
+    'homework-attachments':`SELECT h.campus_id,h.section_id,h.course_id,h.status,h.assigned_by_profile_id FROM homework h
       JOIN homework_attachments a ON a.homework_id=h.id
       WHERE h.institution_id=$1 AND h.id=$2 AND a.file_url=$3 AND h.is_active AND a.is_active`,
     'notice-attachments':`SELECT c.campus_id FROM circulars c JOIN circular_attachments a ON a.circular_id=c.id
