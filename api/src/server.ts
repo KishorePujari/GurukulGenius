@@ -99,7 +99,7 @@ if(process.env.GG_EDGE==='true' && mode==='gateway'){
   });
 }
 if(mode!=='worker'){
-  for(const file of ['apply.html','apply.js','apply.css','donate.html','donate.js','donate.css','public-theme.js','public-theme.css']){
+  for(const file of ['apply.html','apply.js','apply.css','registration-fields.js','donate.html','donate.js','donate.css','public-theme.js','public-theme.css']){
     app.get('/'+file,(_req,res)=>res.sendFile(path.resolve(process.cwd(),'../web',file)));
   }
   app.use('/v1/public-giving',express.json({limit:'4kb'}),createSimpleRateLimiter({bucketKey:'guest',windowMs:60000,maxHits:60}));
@@ -107,6 +107,7 @@ if(mode!=='worker'){
   app.use('/v1/public-admissions',createSimpleRateLimiter({bucketKey:'intake',windowMs:60000,maxHits:50}));
   app.use(['/v1/public-admissions/apply','/v1/public-admissions/save'],createSimpleRateLimiter({bucketKey:'intake-start',windowMs:60000,maxHits:5}));
   app.use('/v1/public-admissions/upload',express.json({limit:'500kb'}));
+  app.use(['/v1/public-admissions/apply','/v1/public-admissions/resume'],express.json({limit:'128kb'}));
   app.use('/v1/public-admissions',express.json({limit:'6kb'}));
 }
 app.use('/v1/fees/payment-callback',express.raw({type:'application/json',limit:'256kb'}));

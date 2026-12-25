@@ -6,6 +6,7 @@
 <meta name="referrer" content="no-referrer">
 <title>Admissions | Gurukul Genius</title>
 <link rel="stylesheet" href="apply.css">
+<script defer src="registration-fields.js"></script>
 <script defer src="apply.js"></script>
     <link rel="stylesheet" href="./public-theme.css">
   </head>
@@ -29,6 +30,7 @@
 <label>Relationship<select name="relation"><option>Mother</option><option>Father</option></select></label>
 <label>Mobile number<input name="mobile" type="tel" inputmode="numeric" pattern="[0-9]{10}" maxlength="10" placeholder="10 digits" required></label>
 </div>
+<div id="applicationFields" class="fields"></div>
 <p id="fee"></p>
 <label><input type="checkbox" required> I confirm these details are correct and agree to their use for admission.</label>
 <button>Submit application</button>
@@ -40,6 +42,7 @@
 <button id="copy">Copy link</button> <button id="refresh">Refresh status</button></div>
 <div id="summary"></div>
 <form id="resume" hidden>
+<div id="resumeFields" class="fields"></div>
 <h2>Finish application</h2>
 <div class="fields">
 <label>Date of birth<input name="dob" type="date" required></label>

@@ -30,7 +30,7 @@ export async function checkSeparateContracts(base:string,inventory:string[],s:Sc
     }
     if(status===200)assert(text.length>0);
   }
-  for(const file of ['apply.html','apply.css','apply.js','donate.html','donate.css','donate.js','public-theme.css','public-theme.js'])
+  for(const file of ['apply.html','apply.css','apply.js','registration-fields.js','donate.html','donate.css','donate.js','public-theme.css','public-theme.js'])
     await call('/'+file,200);
   for(const path of ['health','ready','auth'])await call(path,200);
   const mobile='9167771111',profileId=user.activeProfile.profileId;

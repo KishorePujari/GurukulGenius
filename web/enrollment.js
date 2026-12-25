@@ -264,13 +264,21 @@
       const f=info.form||{};
       const summary='<p>'+esc([r.name,info.relation+': '+info.parent,r.masked,sectionName(data.sections.find(t=>t.id===r.section)||{})].join(' / '))+'</p>';
       if(op==='details')return modal('Application',summary+'<p>'+esc([f.dob,f.gender,f.previous].filter(Boolean).join(' / ')||'No application form on file.')+'</p>'+
+        Object.entries(f.registration?.answers||{}).map(([key,v])=>'<p>'+esc(f.registration.labels[key])+': '+
+          esc(key.endsWith('.mobileNumber')?'******'+String(v).slice(-4):v)+'</p>').join('')+
         '<p>'+esc(examInfo(r.assessment))+'</p><p>'+esc(r.documents||r.reason)+'</p>');
+      let extra;
       modal('Application form',summary+'<div class="fields">'+input('dob','Date of birth','type="date" required value="'+esc(f.dob)+'"')+
         select('gender','Gender',choices(['PREFER_NOT_TO_SAY','MALE','FEMALE','OTHER']))+
         input('previous','Previous school (if transferring)','maxlength="120" value="'+esc(f.previous)+'"')+'</div>'+
         '<label class="tick"><input type="checkbox" name="declared" required> I confirm the information is accurate.</label>',
-        'Submit application',v=>submit({...v,declared:v.declared==='on'}));
+        'Submit application',v=>submit({gender:'PREFER_NOT_TO_SAY',previous:'',...v,registration:extra?.collect(),declared:v.declared==='on'}));
       if(f.gender)form.elements.gender.value=f.gender;
+      if(info.revision){
+        const host=document.createElement('div');host.className='fields';$('regFields').append(host);
+        extra=GGRegistration(form,host,info.revision,info.fields,{},f.registration?.answers);
+        dialog.addEventListener('close',()=>extra.destroy(),{once:true});
+      }
       return;
     }
     if(op==='schedule')return modal('Entrance assessment / '+r.name,'<div class="fields">'+
@@ -284,6 +292,7 @@
       select('reason','Reason',[{id:'',name:'Choose reason'},...choices(op==='reject'?['Eligibility','Assessment','Incomplete documents','No vacancy','Duplicate']:
       ['Direct admission','Age-based intake','Transfer policy'])]),'Confirm',submit);
     if(op==='verify'){
+      const info=await api('details',{id:r.id,version:r.version});
       const evidence=choices(['Missing','Resubmit','Verified']);
       modal('Inspect originals / '+r.name,'<p>'+esc(r.parent)+' / '+esc(r.masked)+'</p><div class="fields">'+
         select('birth','Birth proof',evidence)+select('guardian','Guardian proof',evidence)+
@@ -292,6 +301,14 @@
         input('mobile','Re-enter verified parent mobile','type="tel" pattern="[0-9]{10}" maxlength="10"')+
         '<label class="tick"><input name="confirmed" type="checkbox"> I verified the relationship and mobile ownership.</label>',
         'Save checks',v=>submit({...v,confirmed:v.confirmed==='on'}));
+      if(info.form?.documents)for(const kind of ['birth','guardian','school']){
+        const field=form.elements[kind];
+        if(!info.form.documents.includes(kind)){
+          field.add(new Option('Not required','Not required'));field.value='Not required';
+          field.closest('label').style.display='none';
+        }else if(info.form.requiredDocuments?.includes(kind))field.querySelector('option[value="Not required"]')?.remove();
+        else if(info.form.requiredDocuments&&!field.querySelector('option[value="Not required"]'))field.add(new Option('Not required','Not required'));
+      }
       for(const [key,value] of Object.entries(r.checks||{}))form.elements[key].value=value;
       return;
     }
@@ -324,8 +341,15 @@
             ...data.inviteChannels.map(id=>({id,name:id==='SMS'?'Send SMS':'Create private link'})),
             {id:'NONE',name:'Invite later'}
           ])+'<p>Existing accounts and pending links will be kept.</p>':'')};
+      const info=op==='approve'?await api('details',{id:r.id,version:r.version}):null;
+      let entry;
       modal(labels[op],'<p>'+esc([r.name,r.parent,r.masked].filter(Boolean).join(' / '))+'</p>'+extra[op],'Confirm',
-        v=>send(op,{...v,confirmed:v.confirmed==='on',id:r.id,version:r.version}));
+        v=>send(op,{...v,registration:entry?.collect(),confirmed:v.confirmed==='on',id:r.id,version:r.version}));
+      if(info?.revision){
+        const host=document.createElement('div');host.className='fields';$('regFields').append(host);
+        entry=GGRegistration(form,host,info.revision,info.admission,{},{},info.form?.registration?.answers);
+        dialog.addEventListener('close',()=>entry.destroy(),{once:true});
+      }
     }
   }
   const docNumber=x=>'GG-'+String(x.serial).padStart(7,'0');

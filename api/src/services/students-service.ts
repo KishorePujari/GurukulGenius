@@ -3,6 +3,8 @@ import {catalogue,campusState,type Template} from '../repositories/registration-
 import {fieldsFor,templateFor,admissionRequired} from './registration-catalogue.js';
 import {designFor} from '../repositories/registration-design.js';
 import {designerAccess,type Design} from './registration-design.js';
+import {storeRegistration,defaultBoard,registrationBoards,type Submission} from '../repositories/registration-answers.js';
+import {validateRegistration,value} from './registration-answers.js';
 import {linkedStudentIdsForProfile} from '../repositories/timetable.js';
 import type {TenantAccessProfile} from './tenant-access-service.js';
 import { env } from '../config.js';
@@ -135,6 +137,7 @@ function canViewSensitiveStudentFields(access: { isCompanyRole: boolean; roleCod
 }
 
 type StudentPayload = {
+  registration?:unknown;
   studentId?: string;
   institutionId?: string;
   campusId?: string;
@@ -252,12 +255,7 @@ export async function listStudentLookups(input: {
        ORDER BY name ASC`,
       [institutionId,auth.access.allowedCampusIds]
     ),
-    db.query(
-      `SELECT id::text AS id, board_name
-       FROM product_boards
-       WHERE is_active = TRUE
-       ORDER BY sort_order ASC, board_name ASC`
-    ),
+    registrationBoards(db,institutionId),
     db.query(
       `SELECT id::text AS id, course_name
        FROM institution_courses
@@ -573,6 +571,30 @@ export async function upsertStudent(input: {
     await client.query('BEGIN');
 
     let resolvedStudentId = studentId;
+    let entry:Submission|undefined;
+    if(!studentId){
+      const {rows:boards}=await registrationBoards(client,institutionId);
+      const board=cleanText(academic.boardId)||(boards.length===1?boards[0].id:'');
+      if(board&&!boards.some((b:{id:string})=>b.id===board))throw Error('Choose a board enabled for this school.');
+      const policy=await resolveRegistration(client,institutionId,destination,board);
+      if(!policy.ok)throw Error(policy.error);
+      if(policy.publishedRevision){
+        if(boards.length>1&&!board&&policy.rules.some(f=>f.fieldKey==='academic.boardId'&&f.visible&&f.editable))
+          throw Error('Select the education board.');
+        const fields=policy.rules.filter(f=>f.stage&&f.inputType!=='document'&&!["identity.bloodGroup","academic.institutionId","academic.campusId","identity.fullName","object"].includes(f.fieldKey));
+        const fixed:Record<string,string>={};
+        for(const f of fields){
+          if(f.fieldKey.startsWith('custom.')||/^(identity\.(motherTongue|nameKannada|nameTelugu)|academic\.(firstLanguage|secondLanguage|thirdLanguage|previousUdiseCode)|parents\.guardian\..+|governmentIds\.(pen|apaar|sats|childInfo|isms)|consent\.apaar)$/.test(f.fieldKey))continue;
+          fixed[f.fieldKey]='';
+          const [group,key,leaf]=f.fieldKey.split('.');
+          const source=group==='parents'?payload.parents?.find(p=>p.parentType===key.toUpperCase()):
+            (payload as Record<string,Record<string,unknown>>)[group];
+          if(source&&Object.hasOwn(source,leaf||key))fixed[f.fieldKey]=value(source[leaf||key]);
+        }
+        fixed['social.nationality']=value(identity.nationality);
+        entry=validateRegistration(policy.publishedRevision,fields,payload.registration,fixed);
+      }
+    }
     let finalPhotoUrl = cleanText(identity.photoUrl);
     if (resolvedStudentId) {
       const updateRes = await client.query(
@@ -1051,6 +1073,7 @@ export async function upsertStudent(input: {
       );
     }
 
+    if(entry)await storeRegistration(client,{institutionId,campusId:destination},resolvedStudentId,entry);
     await client.query('COMMIT');
     return { ok: true, studentId: resolvedStudentId };
   } catch (err: any) {
@@ -1074,6 +1097,7 @@ export async function getStudentSensitiveDetails(input: {
   | {
       ok: true;
       student: {
+        registration:Submission|null;
         studentId: string;
         fullName: string;
         aadhaarMasked: string;
@@ -1117,6 +1141,8 @@ export async function getStudentSensitiveDetails(input: {
     `SELECT
        s.id::text AS student_id,
        s.full_name,
+       (SELECT pgp_sym_decrypt(r.answers_cipher,$5)::jsonb FROM student_registration_answers r
+         WHERE r.student_id=s.id AND r.institution_id=s.institution_id AND r.campus_id=s.campus_id) AS registration,
        COALESCE(gid.aadhaar_masked, '') AS aadhaar_masked,
        CASE WHEN gid.aadhaar_encrypted IS NULL THEN NULL ELSE pgp_sym_decrypt(gid.aadhaar_encrypted, $1)::text END AS aadhaar_number,
        COALESCE(gid.pan_masked, '') AS pan_masked,
@@ -1131,7 +1157,7 @@ export async function getStudentSensitiveDetails(input: {
        AND s.institution_id = $3::uuid
        AND s.campus_id=ANY($4::uuid[])
      LIMIT 1`,
-    [secret, studentId, institutionId,resolved.access.allowedCampusIds]
+    [secret, studentId, institutionId,resolved.access.allowedCampusIds,env.STUDENT_PII_SECRET]
   );
   const srow = (studentRes.rows[0] as Record<string, unknown> | undefined) || null;
   if (!srow) return { ok: false, error: 'Student not found for institution' };
@@ -1177,6 +1203,7 @@ export async function getStudentSensitiveDetails(input: {
   return {
     ok: true,
     student: {
+      registration:srow.registration as Submission|null,
       studentId: String(srow.student_id || ''),
       fullName: String(srow.full_name || ''),
       aadhaarMasked: String(srow.aadhaar_masked || ''),
@@ -1729,7 +1756,7 @@ export async function getStudentFieldPolicyEffective(input: {
   campusId?: string;
   boardId?: string;
 },preview?:Design): Promise<
-  | { ok: true; institutionId:string; campusId:string|null; boardId:string|null; template:Template; rules:StudentFieldPolicyRule[] }
+  | { ok: true; institutionId:string; campusId:string|null; boardId:string|null; template:Template; rules:StudentFieldPolicyRule[];publishedRevision:number }
   | { ok: false; error: string }
 > {
   const auth = await assertTenantPermission({
@@ -1748,25 +1775,31 @@ export async function getStudentFieldPolicyEffective(input: {
   try {
     const campusId=input.campusId || (institutionId===auth.access.tenantId && auth.access.campusId)
       || (auth.access.allowedCampusIds.length===1?auth.access.allowedCampusIds[0]:null);
-    const campus=campusId?await campusState(institutionId,campusId):null;
-    if(campusId&&!campus)return {ok:false,error:'Not authorized for campus'};
-    const [design,registry,softwareRows, instRows, boardRows] = await Promise.all([
-      preview??designFor(institutionId).then(d=>d.published),
-      catalogue(),
-      db.query(
+    return await resolveRegistration(db,institutionId,campusId,boardId||await defaultBoard(db,institutionId),preview);
+  }catch{
+    return {ok:false,error:'Unable to resolve registration settings.'};
+  }
+}
+
+export async function resolveRegistration(client:Pick<typeof db,'query'>,institutionId:string,campusId:string|null,boardId='',preview?:Design){
+    const campus=campusId?await campusState(institutionId,campusId,client):null;
+    if(campusId&&!campus)return {ok:false as const,error:'Not authorized for campus'};
+    const settings=await designFor(institutionId,client);
+    const registry=await catalogue(client);
+    const softwareRows=await client.query(
         `SELECT field_key, visible, required, editable, default_value_json, validation_rule_json
          FROM student_field_policy_software
          WHERE is_active = TRUE`
-      ),
-      db.query(
+      );
+    const instRows=await client.query(
         `SELECT field_key, visible_override, required_override, editable_override, default_value_override_json, validation_rule_override_json
          FROM student_field_policy_institution
          WHERE institution_id = $1::uuid
            AND is_active = TRUE`,
         [institutionId]
-      ),
-      boardId
-        ? db.query(
+      );
+    const boardRows=boardId
+        ? await client.query(
             `SELECT field_key, visible_override, required_override, editable_override, default_value_override_json, validation_rule_override_json
              FROM student_field_policy_board
              WHERE institution_id = $1::uuid
@@ -1774,8 +1807,7 @@ export async function getStudentFieldPolicyEffective(input: {
                AND is_active = TRUE`,
             [institutionId, boardId]
           )
-        : Promise.resolve({ rows: [] as Array<Record<string, unknown>> })
-    ]);
+        : { rows: [] as Array<Record<string, unknown>> };
 
     const softwareMap = new Map<string, StudentFieldPolicyRule>();
     for (const row of softwareRows.rows as Array<Record<string, unknown>>) {
@@ -1796,7 +1828,7 @@ export async function getStudentFieldPolicyEffective(input: {
     const template=templateFor(registry.templates,campus?.state);
     const selected=new Map(fieldsFor(registry.fields,template.code).map(f=>[f.fieldKey,f]));
     const known=new Set(registry.fields.map(f=>f.fieldKey));
-    const changes=new Map(design.map(f=>[f.fieldKey,f]));
+    const changes=new Map((preview??settings.published).map(f=>[f.fieldKey,f]));
     const keys = new Set<string>([
       ...selected.keys(),
       ...changes.keys(),
@@ -1805,7 +1837,7 @@ export async function getStudentFieldPolicyEffective(input: {
       ...boardMap.keys()
     ]);
 
-    const rules: StudentFieldPolicyRule[] = Array.from(keys)
+    const rules = Array.from(keys)
       .filter(key=>(!known.has(key)||selected.has(key))&&(!key.startsWith('custom.')||changes.has(key)))
       .sort((a, b) => a.localeCompare(b))
       .map((fieldKey) => {
@@ -1835,6 +1867,7 @@ export async function getStudentFieldPolicyEffective(input: {
 
         return {
           ...field,
+          configured:!!change||!!inst||!!board||softwareMap.has(fieldKey),
           ...(change&&{label:change.label??field?.label,inputType:field?.inputType??change.inputType,
             stage:field?.stage??change.stage,sensitive:field?.sensitive??true,choices:change.choices,
             when:change.when,min:change.min,max:change.max}),
@@ -1847,12 +1880,5 @@ export async function getStudentFieldPolicyEffective(input: {
         };
       });
 
-    return { ok: true, institutionId,campusId,template, boardId: boardId || null, rules };
-  } catch (err: any) {
-    const msg = cleanText(err?.message || 'Failed to resolve effective field policy');
-    if (msg.toLowerCase().includes('does not exist')) {
-      return { ok: false, error: 'Student field policy tables not found. Please run latest migrations.' };
-    }
-    return { ok: false, error: msg };
-  }
+    return { ok:true as const,institutionId,campusId,template,boardId:boardId||null,rules,publishedRevision:settings.publishedRevision };
 }

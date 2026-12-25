@@ -95,7 +95,7 @@ export async function boundaries(app:Express,roles:string[],tenantId:string,fore
   for(const key of paths){
     const [method,template]=key.split(' ');
     // Static guest assets are served before the API gateway.
-    if(method==='GET'&&/^\/(?:apply\.(?:html|css|js)|donate\.(?:html|css|js)|public-theme\.(?:css|js))$/.test(template)){
+    if(method==='GET'&&/^\/(?:registration-fields\.js|apply\.(?:html|css|js)|donate\.(?:html|css|js)|public-theme\.(?:css|js))$/.test(template)){
       if(process.env.ENDPOINT_REPORT==='1')console.log('Public web asset:',key);
       continue;
     }

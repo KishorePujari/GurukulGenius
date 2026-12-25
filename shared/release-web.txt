@@ -19,6 +19,13 @@ app.js
 apply.css
 apply.html
 apply.js
+registration-fields.js
+registration_designer.css
+registration_designer.html
+registration_designer.js
+registration_templates.css
+registration_templates.html
+registration_templates.js
 assets/brand/android-chrome-192x192.png
 assets/brand/android-chrome-512x512.png
 assets/brand/apple-touch-icon.png

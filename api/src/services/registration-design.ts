@@ -36,6 +36,8 @@ export function designError(fields:Design,registry:Field[]){
     const base=known.get(f.fieldKey);
     const type=base?.inputType??f.inputType;
     const name=f.label||base?.label||'Custom field';
+    if(type==='document'&&(f.when||f.mode==='required'&&f.fieldKey==='documents.birth'))
+      return 'Use optional birth proof and unconditional document requests.';
     if(!base){
       if(!/^custom\.[a-z0-9_]{1,60}$/.test(f.fieldKey)||!f.inputType||!f.label||!f.stage||f.mode==='inherit')
         return 'Provide a custom field name, stage and type.';

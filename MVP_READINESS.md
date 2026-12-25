@@ -4,6 +4,23 @@
 school acceptance, deployment, billing change or mobile release. No new modules
 until MVP-08 unless the pilot owner records a launch blocker here.
 
+## MVP-08: published registration forms
+
+Migration 205. Super Admin publishes the form in Settings. Use Students > Add
+Student for direct entry. For public intake enable Admissions, open the portal
+for a current section and share its application link. Publishing a form alone
+does not open admissions. Schools without a publication retain legacy intake.
+
+- [x] Local rollback test: enquiry, resume, rejection of stale/hidden answers,
+  foreign campus denial, document upload, verification, offer acceptance,
+  required staff answers, approval and encrypted student record.
+- [x] Mobile Chrome with intercepted API responses: public and Add Student
+  conditional controls and blank consent.
+- [ ] Pilot sign-off: live authenticated staff wizard, multi-board policy,
+  real proof images and fee-enabled intake. No production data in tests.
+
+Run `npm run test:intake` in api with a migrated development database and Chrome.
+
 ## MVP-07: school registration designer
 
 Settings > Student Registration Designer, using the school's Super Admin with
@@ -13,7 +30,7 @@ students.manage. Migration 204 stores configuration, not student answers.
 - [x] Mocked browser sessions at 390 and 1366 pixels: custom field, conditional
   visibility, mandatory input, minimum length, draft reload and publish.
 - [ ] Full tenant authorization matrix and pilot school sign-off.
-- [ ] MVP-08: apply published settings to actual student entry and public applications.
+- [x] MVP-08: apply published settings to actual student entry and public applications.
 
 Run `npm run test:designer` in api with a migrated development DB and Chrome.
 

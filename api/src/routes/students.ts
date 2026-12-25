@@ -54,6 +54,7 @@ const upsertSchema = z.object({
     campusId:z.string().uuid().optional(),
     academic:z.object({
       campusId:z.string().uuid().or(z.literal('')).optional(),
+      boardId:z.string().uuid().or(z.literal('')).nullish(),
       academicYearId:z.string().uuid().or(z.literal('')).nullish(),
       courseId:z.string().uuid().or(z.literal('')).nullish(),
       campusCourseOfferingId:z.string().uuid().or(z.literal('')).nullish(),

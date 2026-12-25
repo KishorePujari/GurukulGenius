@@ -47,7 +47,7 @@
               '<button id="studentStep5Btn" type="button" class="pill wizard-step-btn wizard-step-tab">Parent</button>' +
               '<button id="studentStep6Btn" type="button" class="pill wizard-step-btn wizard-step-tab">Academic</button>' +
               '<button id="studentStep7Btn" type="button" class="pill wizard-step-btn wizard-step-tab">Transport & Health</button>' +
-              '<button id="studentStep8Btn" type="button" class="pill wizard-step-btn wizard-step-tab">Docs & Consent</button>' +
+              '<button id="studentStep8Btn" type="button" class="pill wizard-step-btn wizard-step-tab">School fields & Consent</button>' +
             '</div>' +
             '<section id="studentStep1Pane" class="form-section staff-wizard-step">' +
               '<div class="form-section-title">Identity</div>' +
@@ -188,10 +188,11 @@
               '</div>' +
             '</section>' +
             '<section id="studentStep8Pane" class="form-section staff-wizard-step hidden">' +
+              '<div id="registrationExtra" class="admin-form-grid"></div>' +
               '<div class="form-section-title">Documents / Consent</div>' +
               '<div class="admin-form-grid">' +
                 '<label>Document Upload Notes<textarea id="stuDocsNotesInput" rows="4" placeholder="Aadhaar, Birth Certificate, TC, Income Certificate, etc"></textarea></label>' +
-                '<label>Sensitive Data Consent<select id="stuSensitiveConsentInput"><option value="true">Yes</option><option value="false">No</option></select></label>' +
+                '<label>Sensitive Data Consent<select id="stuSensitiveConsentInput"><option value="">Not recorded</option><option value="true">Yes</option><option value="false">No</option></select></label>' +
                 '<label>Consent Text<textarea id="stuConsentTextInput" rows="4" placeholder="I consent to process sensitive student identity data."></textarea></label>' +
               '</div>' +
             '</section>' +
@@ -879,6 +880,8 @@
             `<tr><th>Passport</th><td class="sensitive-unmasked" data-sensitive-value="1">${escapeHtml(student.passportNumber || '-')}</td></tr>` +
             `<tr><th>Voter ID (Masked)</th><td>${escapeHtml(student.voterIdMasked || '-')}</td></tr>` +
             `<tr><th>Voter ID</th><td class="sensitive-unmasked" data-sensitive-value="1">${escapeHtml(student.voterIdNumber || '-')}</td></tr>` +
+            Object.entries(student.registration?.answers||{}).map(([k,v])=>
+              `<tr><th>${escapeHtml(student.registration.labels[k])}</th><td class="sensitive-unmasked" data-sensitive-value="1">${escapeHtml(v)}</td></tr>`).join('') +
           '</tbody></table></div>' +
         '</section>' +
         '<section class="dash-card">' +
@@ -911,15 +914,152 @@
     stuFullNameInput.value = [cleanText(stuFirstNameInput.value), cleanText(stuMiddleNameInput.value), cleanText(stuLastNameInput.value)].filter(Boolean).join(' ');
   }
 
+  const registrationBindings = {
+    'identity.studentUniqueId': stuUniqueIdInput,
+    'identity.admissionNumber': stuAdmissionNoInput,
+    'identity.firstName': stuFirstNameInput,
+    'identity.middleName': stuMiddleNameInput,
+    'identity.lastName': stuLastNameInput,
+    'identity.gender': stuGenderInput,
+    'identity.dateOfBirth': stuDobInput,
+    'identity.photoUrl': stuPhotoUrlInput,
+    'identity.studentMobile': stuMobileInput,
+    'identity.studentEmail': stuEmailInput,
+    'identity.whatsappNumber': stuWhatsappInput,
+    'governmentIds.aadhaarNumber': stuAadhaarInput,
+    'governmentIds.aadhaarName': stuAadhaarNameInput,
+    'governmentIds.aadhaarVerified': stuAadhaarVerifiedInput,
+    'governmentIds.aadhaarLinkedMobile': stuAadhaarMobileInput,
+    'governmentIds.pan': stuPanInput,
+    'governmentIds.passportNumber': stuPassportInput,
+    'governmentIds.voterId': stuVoterInput,
+    'social.religion': stuReligionInput,
+    'social.caste': stuCasteInput,
+    'social.category': stuCategoryInput,
+    'social.subCaste': stuSubCasteInput,
+    'social.minorityStatus': stuMinorityInput,
+    'social.economicallyWeakerSection': stuEwsInput,
+    'social.disabilityStatus': stuDisabilityInput,
+    'social.disabilityType': stuDisabilityTypeInput,
+    'social.rteBeneficiary': stuRteInput,
+    'social.incomeCertificateNumber': stuIncomeCertInput,
+    'social.casteCertificateNumber': stuCasteCertInput,
+    'contact.currentAddressLine1': stuCurAddr1Input,
+    'contact.currentAddressLine2': stuCurAddr2Input,
+    'contact.currentCity': stuCurCityInput,
+    'contact.currentDistrict': stuCurDistrictInput,
+    'contact.currentState': stuCurStateInput,
+    'contact.currentPincode': stuCurPincodeInput,
+    'contact.currentCountry': stuCurCountryInput,
+    'contact.permanentAddressLine1': stuPerAddr1Input,
+    'contact.permanentAddressLine2': stuPerAddr2Input,
+    'contact.permanentCity': stuPerCityInput,
+    'contact.permanentDistrict': stuPerDistrictInput,
+    'contact.permanentState': stuPerStateInput,
+    'contact.permanentPincode': stuPerPincodeInput,
+    'contact.permanentCountry': stuPerCountryInput,
+    'parents.father.firstName': stuFatherFirstInput,
+    'parents.father.lastName': stuFatherLastInput,
+    'parents.father.mobileNumber': stuFatherMobileInput,
+    'parents.father.email': stuFatherEmailInput,
+    'parents.father.occupation': stuFatherOccInput,
+    'parents.father.employerName': stuFatherEmployerInput,
+    'parents.father.qualification': stuFatherQualInput,
+    'parents.father.annualIncome': stuFatherIncomeInput,
+    'parents.father.aadhaarNumber': stuFatherAadhaarInput,
+    'parents.father.pan': stuFatherPanInput,
+    'parents.mother.firstName': stuMotherFirstInput,
+    'parents.mother.lastName': stuMotherLastInput,
+    'parents.mother.mobileNumber': stuMotherMobileInput,
+    'parents.mother.email': stuMotherEmailInput,
+    'parents.mother.occupation': stuMotherOccInput,
+    'parents.mother.employerName': stuMotherEmployerInput,
+    'parents.mother.qualification': stuMotherQualInput,
+    'parents.mother.annualIncome': stuMotherIncomeInput,
+    'parents.mother.aadhaarNumber': stuMotherAadhaarInput,
+    'parents.mother.pan': stuMotherPanInput,
+    'academic.academicYearId': stuAcademicYearInput,
+    'academic.boardId': stuBoardInput,
+    'academic.courseId': stuCourseInput,
+    'academic.sectionId': stuSectionInput,
+    'academic.rollNumber': stuRollNoInput,
+    'academic.admissionDate': stuAdmissionDateInput,
+    'academic.admissionType': stuAdmissionTypeInput,
+    'academic.admissionCategory': stuAdmissionCategoryInput,
+    'academic.previousSchoolName': stuPrevSchoolInput,
+    'academic.previousSchoolBoard': stuPrevBoardInput,
+    'academic.tcNumber': stuTcNoInput,
+    'academic.tcDate': stuTcDateInput,
+    'academic.previousYearMarksPercent': stuPrevMarksInput,
+    'academic.stream': stuStreamInput,
+    'academic.electives': stuElectivesInput,
+    'academic.mediumOfInstruction': stuMediumInput,
+    'transport.transportRequired': stuTransportRequiredInput,
+    'transport.routeId': stuRouteIdInput,
+    'transport.pickupPoint': stuPickupInput,
+    'transport.dropPoint': stuDropInput,
+    'transport.busId': stuBusIdInput,
+    'transport.rfidCardNumber': stuRfidInput,
+    'transport.commuteType': stuCommuteInput,
+    'health.bloodGroup': stuBloodGroupInput,
+    'health.allergies': stuAllergiesInput,
+    'health.chronicIllness': stuChronicInput,
+    'health.specialNeeds': stuSpecialNeedsInput,
+    'health.regularMedication': stuMedicationInput,
+    'health.doctorName': stuDoctorInput,
+    'health.emergencyContact': stuEmergencyContactInput,
+    'hostel.hostelRequired': stuHostelRequiredInput,
+    'hostel.roomNumber': stuRoomNoInput,
+    'hostel.wardenStaffId': stuWardenIdInput,
+    'hostel.messType': stuMessTypeInput,
+    'hostel.guardianLocalContact': stuHostelGuardianInput,
+    'consent.sensitiveDataConsent': stuSensitiveConsentInput,
+    'consent.consentText': stuConsentTextInput,
+    'social.nationality': stuNationalityInput,
+  };
+  let registration, formRequest=0;
+  function resetRegistration(){
+    formRequest++;
+    registration?.destroy();
+    registration=null;
+    saveBtn.disabled=false;
+  }
+  async function schoolForm(){
+    if(studentIdInput.value||modal.classList.contains('hidden'))return;
+    const initial=registration?.collect().answers;
+    resetRegistration();
+    const seq=formRequest;
+    saveBtn.disabled=true;
+    setModalStatus('Loading registration form...');
+    const query=new URLSearchParams({institutionId:stuInstitutionInput.value||institutionSelect.value});
+    if(stuCampusInput.value)query.set('campusId',stuCampusInput.value);
+    if(stuBoardInput.value)query.set('boardId',stuBoardInput.value);
+    try{
+      const response=await fetch(window.GGShell.api('/students/field-policy/effective?'+query),{
+        cache:'no-store',headers:{Authorization:'Bearer '+window.GGShell.getSessionToken()}
+      });
+      const out=await response.json();
+      if(seq!==formRequest)return;
+      if(!out.ok)throw Error();
+      if(out.publishedRevision){
+        const fields=out.rules.filter(f=>f.stage&&!["identity.bloodGroup","academic.institutionId","academic.campusId","identity.fullName","object"].includes(f.fieldKey));
+        registration=window.GGRegistration(modal,document.getElementById('registrationExtra'),out.publishedRevision,fields,registrationBindings,initial);
+      }
+      setModalStatus('');
+      saveBtn.disabled=false;
+    }catch{
+      if(seq===formRequest)setModalStatus('Cannot load the school form. Check your connection and reopen Add Student.',true);
+    }
+  }
   function clearModal() {
+    resetRegistration();
     modal.querySelectorAll('input, select, textarea').forEach((el) => {
       if (el.id === 'stuActiveInput' || el.id === 'stuSensitiveConsentInput') return;
       if (el.tagName === 'SELECT') el.value = '';
       else el.value = '';
     });
     stuActiveInput.value = 'true';
-    stuSensitiveConsentInput.value = 'true';
-    stuConsentTextInput.value = 'I consent to processing sensitive student identity data for admission and compliance.';
+    stuSensitiveConsentInput.value = '';
     studentIdInput.value = '';
     setWizardStep(1);
     clearModalErrors();
@@ -931,6 +1071,12 @@
     clearModal();
     modalTitle.textContent = 'Add Student';
     modal.classList.remove('hidden');
+    stuInstitutionInput.value=institutionSelect.value;
+    stuCampusInput.value=campusFilter.value||(lookups.campuses.length===1?lookups.campuses[0].id:'');
+    stuAcademicYearInput.value=academicYearFilter.value||lookups.academicYears.find(x=>x.isCurrent)?.id||(lookups.academicYears.length===1?lookups.academicYears[0].id:'');
+    if(lookups.boards.length===1)stuBoardInput.value=lookups.boards[0].id;
+    renderSectionOptions();
+    schoolForm();
   }
 
   function openEdit(studentId) {
@@ -961,6 +1107,7 @@
   }
 
   function closeModal() {
+    resetRegistration();
     clearModalErrors();
     modal.classList.add('hidden');
   }
@@ -1119,7 +1266,14 @@
       setModalStatus('Institution is required.', true);
       return;
     }
-    const body = { token: window.GGShell.getSessionToken(), payload: payload() };
+    if(saveBtn.disabled)return;
+    const invalid=registration?.invalid();
+    if(invalid){
+      setWizardStep(Number(invalid.closest('.staff-wizard-step').id.match(/\d+/)[0]));
+      invalid.reportValidity();
+      return;
+    }
+    const body = { token: window.GGShell.getSessionToken(), payload: {...payload(),registration:registration?.collect()} };
     setModalStatus('Saving student...');
     const out = await window.GGShell.postJson(window.GGShell.api('/students/upsert'), body);
     if (!out.ok) {
@@ -1164,6 +1318,7 @@
     await loadRows();
   });
   stuCampusInput.addEventListener('change', renderSectionOptions);
+  for(const control of [stuInstitutionInput,stuCampusInput,stuBoardInput])control.addEventListener('change',schoolForm);
   stuCourseInput.addEventListener('change', renderSectionOptions);
   addBtn.addEventListener('click', openCreate);
   if (studentsTableViewBtn) studentsTableViewBtn.addEventListener('click', () => {

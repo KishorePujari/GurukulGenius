@@ -13,6 +13,15 @@ import {rules} from '../repositories/payment-routes.js';
 import {decision} from './giving-payments.js';
 import {resolveLink} from './billing.js';
 import type {TenantAccessProfile} from './tenant-access-service.js';
+import {resolveRegistration} from './students-service.js';
+import {defaultBoard} from '../repositories/registration-answers.js';
+import {applicationAnswers,questions,documents,proofPlan} from './registration-answers.js';
+
+export async function intakePolicy(c:Client,s:reg.Scope){
+  const policy=await resolveRegistration(c,s.institutionId,s.campusId,await defaultBoard(c,s.institutionId));
+  if(!policy.ok)throw new SetupConflict('Campus unavailable.');
+  return policy;
+}
 
 const uuid=z.string().uuid(),name=z.string().trim().min(1).max(80).regex(/\p{L}/u);
 export const application=z.object({
@@ -66,7 +75,8 @@ export async function guest(c:Client,op:string,body:unknown){
   const header={school:p.school,campus:p.campus,section:[t.term,t.course,t.label].join(' / ')};
   if(op==='info'){
     if(!p.enabled||!t.current)fail('Applications closed.');
-    return {...header,amount:p.amount};
+    const policy=await intakePolicy(c,s);
+    return {...header,amount:p.amount,revision:policy.publishedRevision,fields:questions(policy,'Application'),documents:documents(policy)};
   }
   const key=z.object({key:z.string().regex(/^[a-f0-9]{64}$/)}).parse(body).key;
   const digest=createHash('sha256').update(key).digest('hex');
@@ -75,8 +85,12 @@ export async function guest(c:Client,op:string,body:unknown){
     if(!p.enabled||!t.current||amount!==p.amount)fail('Intake changed. Reload before applying.');
     if((amount||p.plan)&&!await feesEnabled(c,s))fail();
     if(amount)await route(c,s);
-    const id=await reg.enquire(c,s,t.id,null,contact.parse(body));
-    if(op==='apply')await reg.review(c,s,id,'Applied',{form:application.parse(body)});
+    const person=contact.parse(body);
+    const id=await reg.enquire(c,s,t.id,null,person);
+    if(op==='apply'){
+      const policy=await intakePolicy(c,s),form=application.parse(body);
+      await reg.review(c,s,id,'Applied',{form:{...form,registration:applicationAnswers(policy,body,person,form),...proofPlan(policy,form.previous)}});
+    }
     await repo.attach(c,s,id,p.id,digest);
     await repo.audit(c,s,id,op);
     return {submitted:true};
@@ -85,9 +99,14 @@ export async function guest(c:Client,op:string,body:unknown){
   if(!x)fail();
   const id=x.request_id;
   if(op==='status'){
+    const policy=await intakePolicy(c,s);
+    const request=await reg.request(c,s,id,true);
     const offer=x.offered&&['Verified','Admitted'].includes(x.status)?
       {name:x.applicant,issued:x.offered,expires:x.expires,accepted:x.accepted}:null;
     return {...header,id,status:x.status,amount:x.amount,paid:x.paid_at,assessment:x.assessment,
+      revision:policy.publishedRevision,fields:x.status==='Enquiry'?questions(policy,'Application'):[],
+      documents:request.form?.documents??documents(policy,request.form?.previous),
+      requiredDocuments:request.form?.requiredDocuments,
       offer,checks:x.checks,invoiced:!!x.invoice,files:(await repo.files(c,s,id)).map((f:{kind:string})=>f.kind)};
   }
   if(!t.current)fail('Intake ended.');
@@ -95,10 +114,14 @@ export async function guest(c:Client,op:string,body:unknown){
     if(x.status!=='Enquiry')fail('Application already submitted.');
     if((x.amount||x.plan)&&!await feesEnabled(c,s))fail();
     if(x.amount)await route(c,s);
-    await reg.review(c,s,id,'Applied',{form:application.parse(body)});
+    const policy=await intakePolicy(c,s),form=application.parse(body);
+    const request=await reg.request(c,s,id,true);
+    await reg.review(c,s,id,'Applied',{form:{...form,registration:applicationAnswers(policy,body,request.data,form),...proofPlan(policy,form.previous)}});
   }else if(op==='upload'){
     const {kind,image}=z.object({kind:z.enum(['birth','guardian','school']),image:z.string().max(500000).regex(/^\/9j\/[A-Za-z0-9+/]+={0,2}$/)}).parse(body);
     const bytes=Buffer.from(image,'base64');
+    const request=await reg.request(c,s,id,true);
+    if(request.form?.documents&&!request.form.documents.includes(kind)||x.checks?.[kind]==='Not required')fail();
     if(bytes.length<32||bytes.readUInt16BE(bytes.length-2)!==0xffd9)fail('Invalid JPEG.');
     if(!['Applied','Scheduled','Qualified','Waiting','Reserved'].includes(x.status)||x.checks?.[kind]==='Verified')fail();
     await repo.proof(c,s,id,kind,image);

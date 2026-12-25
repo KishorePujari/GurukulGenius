@@ -7,6 +7,7 @@
   const money=v=>'INR '+(v/100).toFixed(2);
   const documents={birth:'Birth proof',guardian:'Guardian proof',school:'Previous school records'};
   let key=location.hash.slice(1),amount,busy=false;
+  let registration;
   async function api(action,fields={}){
     const response=await fetch('/v1/public-admissions/'+action,{method:'POST',credentials:'omit',redirect:'error',
       headers:{'Content-Type':'application/json'},body:JSON.stringify({...scope,key,...fields})});
@@ -32,6 +33,10 @@
     const d=await api(location.hash?'status':'info');
     $('school').textContent=d.school;
     $('context').textContent=d.campus+' | '+d.section;
+    registration?.destroy();registration=null;
+    if(d.revision&&(!location.hash||d.status==='Enquiry')){
+      registration=GGRegistration($(location.hash?'resume':'apply'),$(location.hash?'resumeFields':'applicationFields'),d.revision,d.fields);
+    }
     if(!location.hash){
       amount=d.amount;
       $('fee').textContent=amount?'Application fee: '+money(amount)+'. Pay online after submitting.':'No application fee.';
@@ -57,8 +62,10 @@
     const select=$('upload').elements.kind;
     select.replaceChildren();
     for(const [kind,title] of Object.entries(documents)){
+      if(d.documents&&!d.documents.includes(kind))continue;
       const check=d.checks?.[kind];
-      line(summary,title+': '+(check||(d.files.includes(kind)?'Uploaded':'Not uploaded')));
+      const note=d.requiredDocuments?(d.requiredDocuments.includes(kind)?' (required)':' (optional)'):'';
+      line(summary,title+note+': '+(check||(d.files.includes(kind)?'Uploaded':'Not uploaded')));
       if(check!=='Verified'&&check!=='Not required')select.add(new Option(title,kind));
     }
     $('upload').hidden=!select.options.length||!['Applied','Scheduled','Qualified','Waiting','Reserved'].includes(d.status);
@@ -79,13 +86,13 @@
   $('resume').onsubmit=e=>{
     e.preventDefault();
     run(async()=>{
-      await api('resume',{...Object.fromEntries(new FormData($('resume'))),declared:true});
+      await api('resume',{gender:'PREFER_NOT_TO_SAY',previous:'',...Object.fromEntries(new FormData($('resume'))),registration:registration?.collect(),declared:true});
       $('resume').reset();await load();
     });
   };
   $('save').onclick=()=>{
     for(const el of $('apply').elements){
-      if(el.name!=='dob'&&!el.reportValidity())return;
+      if((['first','last','parent','mobile','relation'].includes(el.name)||el.type==='checkbox')&&!el.reportValidity())return;
     }
     submit('save');
   };
@@ -94,7 +101,8 @@
       if(!key)key=Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,'0')).join('');
       const fields=new FormData($('apply'));
       if(op==='save')for(const name of ['dob','gender','previous'])fields.delete(name);
-      try{await api(op,{...Object.fromEntries(fields),declared:true,amount});}
+      try{await api(op,{last:'',gender:'PREFER_NOT_TO_SAY',previous:'',...Object.fromEntries(fields),
+        registration:op==='apply'?registration?.collect():undefined,declared:true,amount});}
       catch(e){
         // Recover a submitted application if its response was lost.
         try{await api('status');}catch{throw e;}

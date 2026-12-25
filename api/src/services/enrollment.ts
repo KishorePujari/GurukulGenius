@@ -5,7 +5,9 @@ import * as repo from '../repositories/enrollment.js';
 import * as portal from '../repositories/admission-portal.js';
 import {crmActions,crmAction} from './admissions-crm.js';
 import {front,policy,wake} from '../repositories/admissions-crm.js';
-import {application,contact,configure,feesEnabled} from './admission-portal.js';
+import {application,contact,configure,feesEnabled,intakePolicy} from './admission-portal.js';
+import {applicationAnswers,proofPlan,questions,validateRegistration} from './registration-answers.js';
+import {storeRegistration} from '../repositories/registration-answers.js';
 import {issue,plans} from '../repositories/fees.js';
 import {yearActions,yearTransition} from './year-transition.js';
 import {automatic,documentAction,documentActions,issueDocument,kindSchema} from './student-documents.js';
@@ -25,7 +27,8 @@ export const assessment=z.object({kind:z.enum(['Written','Interview','Practical'
   venue:name,maximum:z.number().int().min(1).max(1000),pass:z.number().int().min(1)})
   .refine(v=>v.pass<=v.maximum,'Pass mark exceeds maximum marks.');
 const evidence=z.enum(['Verified','Missing','Resubmit']);
-const checklist=z.object({birth:evidence,guardian:evidence,school:evidence.or(z.literal('Not required'))});
+const check=evidence.or(z.literal('Not required'));
+const checklist=z.object({birth:check,guardian:check,school:check});
 type Action=z.infer<typeof actions>;
 type Scope=z.infer<typeof scope>;
 const identity=z.object({id:uuid,version:z.number().int().positive()});
@@ -148,12 +151,14 @@ export async function execute(c:Client,a:Actor,s:Scope,action:Action,body:unknow
     return {id};
   }
   const {id,version}=identity.parse(body);
-  const req=await repo.request(c,s,id,['approve','verify','details'].includes(action));
+  const req=await repo.request(c,s,id,['approve','verify','details','apply'].includes(action));
   if(parent(a)&&req?.owner!==a.accountId)deny();
   if (!req||req.version!==version) fail('Application changed. Refresh before continuing.');
   if(action==='details'){
     await repo.audit(c,s,a,action,id);
-    return {form:req.form,parent:req.data.parent,relation:req.data.relation};
+    const settings=await intakePolicy(c,s);
+    return {form:req.form,parent:req.data.parent,relation:req.data.relation,revision:settings.publishedRevision,
+      fields:questions(settings,'Application'),admission:parent(a)?[]:questions(settings,'Admission')};
   }
   const t=['cancel','reject'].includes(action)?undefined:find(sections,req.section);
   const intake=await portal.intake(c,s,id);
@@ -186,7 +191,9 @@ export async function execute(c:Client,a:Actor,s:Scope,action:Action,body:unknow
   const status=transition(req.status,action,!!t&&full(t)||!!first&&first!==id);
   if(action==='apply'){
     if(env.STUDENT_PII_SECRET.trim().length<32)fail('Configure STUDENT_PII_SECRET before submitting applications.');
-    return review(status,{form:application.parse(body)});
+    const settings=await intakePolicy(c,s),form=application.parse(body);
+    return review(status,{form:{...form,registration:applicationAnswers(settings,body,req.data,form),
+      ...proofPlan(settings,form.previous)}});
   }
   if(action==='schedule')return review(status,{assessment:assessment.parse(body)});
   if(action==='exempt'){
@@ -202,11 +209,16 @@ export async function execute(c:Client,a:Actor,s:Scope,action:Action,body:unknow
   let student:string|undefined,plan:string|undefined,documents:string|undefined,admission:string|undefined;
   if (action==='verify') {
     const checks=checklist.parse(body);
-    if(checks.school==='Not required'&&req.form?.previous)fail('Verify previous school records for a transfer.');
+    const requested:string[]=req.form?.documents??['birth','guardian','school'];
+    for(const kind of ['birth','guardian','school'] as const){
+      if(!requested.includes(kind))checks[kind]='Not required';
+      else if(checks[kind]==='Not required'&&(req.form?.requiredDocuments?.includes(kind)??(kind!=='school'||req.form?.previous)))
+        fail('Check the requested documents before clearing the application.');
+    }
     if(Object.values(checks).some(v=>v==='Missing'||v==='Resubmit'))return review('Reserved',{checks});
     const proof=z.object({confirmed:z.literal(true),mobile:z.string().regex(/^\d{10}$/)}).parse(body);
     if (proof.mobile!==req.data.mobile) fail('Verified parent mobile does not match the application.');
-    documents='Birth proof, guardian proof'+(checks.school==='Verified'?', previous school records':'');
+    documents=Object.entries(checks).filter(([,v])=>v==='Verified').map(([k])=>k+' proof').join(', ')||'No documents requested';
     await repo.verify(c,s,id,documents,checks);
     await repo.audit(c,s,a,action,id);
     return {status};
@@ -214,6 +226,10 @@ export async function execute(c:Client,a:Actor,s:Scope,action:Action,body:unknow
   let invitation;
   if (action==='approve'&&t) {
     if(intake&&!intake.accepted)fail('Awaiting offer acceptance.');
+    const settings=await intakePolicy(c,s);
+    const previous=req.form?.registration;
+    const additional=validateRegistration(settings.publishedRevision,questions(settings,'Admission'),
+      (body as {registration?:unknown}).registration,previous?.answers);
     const {delivery}=z.object({delivery:z.enum(['MANUAL','SMS','NONE']).default('NONE')}).parse(body);
     if (t.seats!==null&&t.used>t.seats) fail('Capacity exceeded. Review reservations.');
     if(await repo.alreadyEnrolled(c,s,id,t.year,req.form?.dob))
@@ -235,6 +251,8 @@ export async function execute(c:Client,a:Actor,s:Scope,action:Action,body:unknow
     await processRows(c,ctx,rows,preview.jobId);
     student=await repo.admitted(c,s,admission);
     if(req.form)await repo.completeProfile(c,s,student,req.form);
+    if(additional)await storeRegistration(c,s,student,{revision:additional.revision,
+      answers:{...previous?.answers,...additional.answers},labels:{...previous?.labels,...additional.labels}});
     if(intake?.plan){
       const invoice=await issue(c,feeScope,a.profileId,intake.plan,student);
       await portal.billed(c,s,id,invoice);

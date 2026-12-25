@@ -1,5 +1,23 @@
 # Students — API Contracts Implemented
 
+## MVP-08: registration intake
+
+Students/upsert (new records only) accepts payload.registration = {revision,
+answers} alongside normal student attributes. Read publishedRevision and rules
+from GET /v1/students/field-policy/effective with the institution, campus and
+board. Only supplemental answers go into answers. Existing students are not
+retroactively validated. Read supplemental values via audited sensitive details.
+
+Public-admissions info and enquiry status return revision and application fields.
+Apply/resume and enrollment/apply send registration at the body root. Save
+retains contact only. Private status carries proof kinds and requiredDocuments,
+not answers. Upload accepts requested JPEG copies; staff inspect originals.
+Enrollment/details supplies admission questions to staff. Enrollment/approve
+uses the current revision and combines staff answers with the application's
+encrypted answers in student_registration_answers inside the admission transaction.
+Reject stale revisions and unexpected keys. Without a published revision,
+the legacy payload works. Never cache application answers or tracking secrets.
+
 ## MVP-07: school designer
 
 GET /v1/students/field-policy/designer returns the active school's draft, published

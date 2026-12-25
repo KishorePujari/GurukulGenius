@@ -72,7 +72,7 @@
   const status=text=>$('Status').textContent=text;
   const groups={identity:'Student',parents:'Parents and guardians',governmentIds:'Government identifiers',
     academic:'Academic details',contact:'Address',health:'Health',social:'Social information',
-    consent:'Consent',hostel:'Hostel',transport:'Transport',custom:'Custom fields'};
+    consent:'Consent',hostel:'Hostel',transport:'Transport',documents:'Document requests',custom:'Custom fields'};
   const group=f=>groups[f.fieldKey.split('.')[0]]||'Other';
   const custom=k=>k.startsWith('custom.');
   let data,changes,dirty=false,editing,base;
@@ -144,7 +144,8 @@
     $('Error').textContent='';
     $('Label').value=f?.label||'';$('Label').disabled=!!base?.sensitive;
     $('Mode').options[0].disabled=!base;
-    $('Mode').options[2].disabled=base?.stage==='Reporting'||/aadhaar|\.pan$|^academic\.tc|^governmentIds\./i.test(editing);
+    $('Mode').options[2].disabled=base?.stage==='Reporting'||/aadhaar|\.pan$|^academic\.tc|^governmentIds\.|^documents\.birth$/i.test(editing);
+    $('Parent').parentElement.hidden=base?.inputType==='document';
     $('Mode').value=f?.mode||(base?'inherit':'optional');
     $('Type').parentElement.hidden=$('Stage').parentElement.hidden=!!base;
     $('Type').value=base?'text':f?.inputType||'text';
@@ -211,7 +212,7 @@
         const field=document.createElement(choices?'select':'input');
         if(choices)field.append(new Option('Choose...',''),...choices.map(x=>new Option(x,x)));
         else{
-          field.type=({number:'number',date:'date',phone:'tel',email:'email'})[f.inputType]||'text';
+          field.type=({number:'number',date:'date',phone:'tel',email:'email',document:'file'})[f.inputType]||'text';
           if(field.type==='tel')field.pattern='[0-9]{7,15}';
           if(field.type==='number')field.step='any';
           for(const attr of ['min','max'])if(f[attr]!=null)field.setAttribute(attr+(field.type==='number'?'':'length'),f[attr]);
