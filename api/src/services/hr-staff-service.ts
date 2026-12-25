@@ -310,6 +310,7 @@ async function isSelfStaffForRecord(input: {
   staffId: string;
 }): Promise<boolean> {
   const accountId = cleanText(input.access.accountId);
+  if(['PARENT','STUDENT','VENDOR'].includes(input.access.roleCode))return false;
   if (!accountId) return false;
   const out = await db.query(
     `SELECT 1
@@ -1408,6 +1409,11 @@ export async function upsertStaffQualification(input: {
     ? false
     : await isSelfStaffForRecord({ access: resolved.access, institutionId: scoped.institutionId, staffId });
   if (!canManageNow && !isSelf) return { ok: false, error: 'Not authorized to manage staff' };
+  if(input.id){
+    const owned=await db.query(`SELECT FROM staff_qualifications WHERE staff_id=$1 AND id=$2 AND is_active
+      AND ($3 OR NOT coalesce(locked_by_admin,false))`,[staffId,input.id,canManageNow]);
+    if(!owned.rowCount)return {ok:false,error:'Staff workflow record not found'};
+  }
 
   const id = cleanText(input.id);
   if (!canManageNow) {
@@ -1553,6 +1559,11 @@ export async function deactivateStaffQualification(input: {
     ? false
     : await isSelfStaffForRecord({ access: resolved.access, institutionId: scoped.institutionId, staffId });
   if (!canManageNow && !isSelf) return { ok: false, error: 'Not authorized to manage staff' };
+  if(input.id){
+    const owned=await db.query(`SELECT FROM staff_qualifications WHERE staff_id=$1 AND id=$2 AND is_active
+      AND ($3 OR NOT coalesce(locked_by_admin,false))`,[staffId,input.id,canManageNow]);
+    if(!owned.rowCount)return {ok:false,error:'Staff workflow record not found'};
+  }
   if (!canManageNow) {
     await db.query(
       `INSERT INTO staff_qualification_change_requests (
@@ -1601,6 +1612,11 @@ export async function upsertStaffExperience(input: {
     ? false
     : await isSelfStaffForRecord({ access: resolved.access, institutionId: scoped.institutionId, staffId });
   if (!canManageNow && !isSelf) return { ok: false, error: 'Not authorized to manage staff' };
+  if(input.id){
+    const owned=await db.query(`SELECT FROM staff_experience_history WHERE staff_id=$1 AND id=$2 AND is_active
+      AND ($3 OR NOT coalesce(locked_by_admin,false))`,[staffId,input.id,canManageNow]);
+    if(!owned.rowCount)return {ok:false,error:'Staff workflow record not found'};
+  }
   const employerName = cleanText(input.employerName);
   if (!employerName) return { ok: false, error: 'Employer name is required' };
   const id = cleanText(input.id);
@@ -1712,6 +1728,11 @@ export async function deactivateStaffExperience(input: {
     ? false
     : await isSelfStaffForRecord({ access: resolved.access, institutionId: scoped.institutionId, staffId });
   if (!canManageNow && !isSelf) return { ok: false, error: 'Not authorized to manage staff' };
+  if(input.id){
+    const owned=await db.query(`SELECT FROM staff_experience_history WHERE staff_id=$1 AND id=$2 AND is_active
+      AND ($3 OR NOT coalesce(locked_by_admin,false))`,[staffId,input.id,canManageNow]);
+    if(!owned.rowCount)return {ok:false,error:'Staff workflow record not found'};
+  }
   if (!canManageNow) {
     await db.query(
       `INSERT INTO staff_experience_change_requests (
@@ -2651,6 +2672,8 @@ export async function uploadStaffPhoto(input: {
   const ext = detectImageExtension(mimeType);
   let staffId = cleanText(input.staffId);
   if (staffId) {
+    const scopedStaff=await ensureStaffInInstitution({staffId,institutionId:scoped.institutionId,access:resolved.access});
+    if(!scopedStaff.ok)return scopedStaff;
     const check = await db.query(
       `SELECT id::text AS id,primary_campus_id
        FROM staff

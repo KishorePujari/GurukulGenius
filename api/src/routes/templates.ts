@@ -41,7 +41,7 @@ const listSchema = z.object({
 });
 
 templatesRouter.get('/', async (req, res) => {
-  const parsed = listSchema.safeParse(req.query);
+  const parsed = listSchema.safeParse({...req.query,token:req.get('authorization')?.match(/^Bearer (.+)$/i)?.[1]??req.query.token});
   if (!parsed.success) return sendZodValidationError(res, parsed.error, 'query');
   const out = await listTemplates({
     token: parsed.data.token,

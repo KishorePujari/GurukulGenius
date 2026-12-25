@@ -442,11 +442,22 @@ async function recalcSessionSummary(sessionId: string): Promise<void> {
 }
 
 
+async function canReadRegister(actor:TenantAccessProfile,section:string){
+  if(['PARENT','STUDENT','VENDOR'].includes(actor.roleCode))return false;
+  if(actor.roleCode==='TEACHER'||TEACHER_ROLE_CODES.has(actor.roleCode)){
+    const today=new Date(Date.now()+19800000).toISOString().slice(0,10);
+    return (await assignedSections(db,actor,today,section)).length>0;
+  }
+  return canManage(actor)||actor.isCompanyRole||actor.isInstitutionAdminRole;
+}
+
 async function resolveManageMarkPermission(input: {
   access: TenantAccessProfile;
   institutionId: string;
   sectionId: string;
 }): Promise<{ ok: true; staffId: string | null } | { ok: false; error: string }> {
+  if(['PARENT','STUDENT','VENDOR'].includes(input.access.roleCode))
+    return {ok:false,error:'Not allowed to mark this section'};
   if (canManage(input.access)) {
     const ownStaffId = await resolveOwnStaffId({
       accountId: input.access.accountId,
@@ -473,8 +484,7 @@ async function resolveManageMarkPermission(input: {
     [cleanText(input.institutionId), cleanText(input.sectionId), ownStaffId]
   );
 
-  const hasTeacherRole = (input.access.roleCodes || []).some((code) => TEACHER_ROLE_CODES.has(cleanText(code).toUpperCase()) || cleanText(code).toUpperCase() === 'TEACHER');
-  if (!out.rowCount && !hasTeacherRole) {
+  if (!out.rowCount && !(await canReadRegister(input.access,input.sectionId))) {
     return { ok: false, error: 'Not allowed to mark attendance for this section' };
   }
   return { ok: true, staffId: ownStaffId };
@@ -603,9 +613,10 @@ export async function listAttendanceLookups(input: {
       `SELECT id::text AS id, name
        FROM campuses
        WHERE institution_id = $1::uuid
+         AND id=ANY($2::uuid[])
          AND is_active = TRUE
        ORDER BY name ASC`,
-      [scoped.institutionId]
+      [scoped.institutionId,resolved.access.allowedCampusIds]
     ),
     db.query(
       `SELECT
@@ -645,8 +656,9 @@ export async function listAttendanceLookups(input: {
          AND ($2::uuid IS NULL OR cco.campus_id = $2::uuid)
          AND ($3::uuid IS NULL OR cco.course_id = $3::uuid)
          AND ($4::uuid IS NULL OR cco.academic_year_id = $4::uuid)
+         AND cco.campus_id=ANY($5::uuid[])
        ORDER BY cs.section_name ASC`,
-      [scoped.institutionId, campusId || null, courseId || null, academicYearId || null]
+      [scoped.institutionId, campusId || null, courseId || null, academicYearId || null,resolved.access.allowedCampusIds]
     )
   ]);
 
@@ -1227,6 +1239,8 @@ export async function upsertAttendanceSession(input: {
     if(!lesson)return {ok:false,error:'No published lesson for this period.'};
     if(resolved.access.roleCode==='TEACHER'&&lesson.teacher!==manageCheck.staffId)
       return {ok:false,error:'This period is assigned to another teacher.'};
+  }else if(resolved.access.roleCode==='TEACHER'&&!(await assignedSections(db,resolved.access,date,sectionScope.row.sectionId)).length){
+    return {ok:false,error:'Not allowed to mark this class'};
   }
 
   const studentsOut = await db.query(
@@ -1346,13 +1360,15 @@ export async function listSectionAttendance(input: {
   const sectionId = cleanText(input.campusCourseSectionId);
   if (!sectionId) return { ok: false, error: 'campusCourseSectionId is required' };
 
+  if(!await canReadRegister(resolved.access,sectionId))return {ok:false,error:'Not allowed to read this register'};
   const page = normalizePage(input.page);
   const pageSize = normalizePageSize(input.pageSize);
   const fromDate = normalizeOptionalDate(input.fromDate);
   const toDate = normalizeOptionalDate(input.toDate);
 
   const where: string[] = ['s.institution_id = $1::uuid', 's.campus_course_section_id = $2::uuid', 's.is_active = TRUE'];
-  const params: unknown[] = [scoped.institutionId, sectionId];
+  const params: unknown[] = [scoped.institutionId, sectionId,resolved.access.allowedCampusIds];
+  where.push('s.campus_id=ANY($3::uuid[])');
   if (fromDate) {
     params.push(fromDate);
     where.push(`s.attendance_date >= $${params.length}::date`);
@@ -1429,6 +1445,11 @@ export async function listAttendanceEntries(input: {
   const sessionId = cleanText(input.sessionId);
   if (!sessionId) return { ok: false, error: 'sessionId is required' };
 
+  const session=await db.query(`SELECT campus_course_section_id FROM attendance_sessions
+    WHERE id=$1 AND institution_id=$2 AND campus_id=ANY($3::uuid[]) AND is_active`,
+    [sessionId,scoped.institutionId,resolved.access.allowedCampusIds]);
+  const section=session.rows[0]?.campus_course_section_id;
+  if(!section||!await canReadRegister(resolved.access,section))return {ok:false,error:'Not allowed to read this register'};
   const rowsOut = await db.query(
     `SELECT
        e.id::text AS entry_id,
@@ -1445,9 +1466,11 @@ export async function listAttendanceEntries(input: {
      JOIN students s ON s.id = e.student_id
      WHERE e.session_id = $1::uuid
        AND ses.institution_id = $2::uuid
+       AND ses.campus_id=ANY($3::uuid[]) AND ses.campus_course_section_id=$4 AND ses.is_active
+       AND e.institution_id=ses.institution_id AND s.institution_id=ses.institution_id AND s.campus_id=ses.campus_id
        AND e.is_active = TRUE
      ORDER BY s.full_name ASC`,
-    [sessionId, scoped.institutionId]
+    [sessionId,scoped.institutionId,resolved.access.allowedCampusIds,section]
   );
 
   return {
@@ -1490,7 +1513,8 @@ export async function getAttendanceCompliance(input: {
 > {
   const resolved = await resolveTenantAccessFromToken({ token: input.token, ...requestedScope(input), attendanceScope: ['ATTENDANCE_COMPLIANCE'] });
   if (!resolved.ok) return resolved;
-  if (!canView(resolved.access)) return { ok: false, error: 'Not allowed to view attendance compliance' };
+  if (!canView(resolved.access)||['PARENT','STUDENT','VENDOR'].includes(resolved.access.roleCode))
+    return { ok: false, error: 'Not allowed to view attendance compliance' };
 
   const scoped = resolveInstitutionScope(resolved.access, input.institutionId);
   if (!scoped.ok) return scoped;
@@ -1725,7 +1749,6 @@ export async function listStudentLeaveRequests(input: {
   const roleCodes = (resolved.access.roleCodes || []).map((code) => cleanText(code).toUpperCase());
   const teacherReviewerAccess = !resolved.access.isCompanyRole
     && !resolved.access.isInstitutionAdminRole
-    && !canManage(resolved.access)
     && roleCodes.some((code) => code === 'TEACHER' || TEACHER_ROLE_CODES.has(code));
   const requesterScoped = !teacherReviewerAccess && !resolved.access.isCompanyRole && !resolved.access.isInstitutionAdminRole && !canManage(resolved.access);
 
@@ -1739,6 +1762,10 @@ export async function listStudentLeaveRequests(input: {
 
   const where: string[] = ['r.institution_id = $1::uuid', 'r.is_active = TRUE'];
   const params: unknown[] = [scoped.institutionId];
+  if(!requesterScoped){
+    params.push(resolved.access.allowedCampusIds);
+    where.push('r.campus_id=ANY($2::uuid[])');
+  }
 
   if (campusId) {
     params.push(campusId);
@@ -1906,6 +1933,10 @@ export async function listAttendanceReports(input: {
   if (!scoped.ok) return scoped;
 
   const reportType = normalizeReportType(input.reportType);
+  if(['PARENT','STUDENT','VENDOR'].includes(resolved.access.roleCode))
+    return {ok:false,error:'Not authorized to view attendance reports'};
+  const sections=resolved.access.roleCode==='TEACHER'?
+    (await assignedSections(db,resolved.access,new Date(Date.now()+19800000).toISOString().slice(0,10))).map(r=>r.id):null;
   const defaultBounds = monthsBounds('');
   const fromDate = normalizeDate(input.fromDate) || defaultBounds.fromDate;
   const toDate = normalizeDate(input.toDate) || defaultBounds.toDate;
@@ -1954,7 +1985,8 @@ export async function listAttendanceReports(input: {
 
   if (reportType === 'LEAVE_REPORT') {
     const where: string[] = ['r.institution_id = $1::uuid', 'r.is_active = TRUE', 'r.from_date <= $3::date', 'r.to_date >= $2::date'];
-    const baseParams: unknown[] = [scoped.institutionId, fromDate, toDate];
+    const baseParams: unknown[] = [scoped.institutionId,fromDate,toDate,resolved.access.allowedCampusIds,sections];
+    where.push('r.campus_id=ANY($4::uuid[])','($5::uuid[] IS NULL OR r.campus_course_section_id=ANY($5))');
     if (campusId) {
       baseParams.push(campusId);
       where.push(`r.campus_id = $${baseParams.length}::uuid`);
@@ -1969,18 +2001,18 @@ export async function listAttendanceReports(input: {
     const rowsParams = [...baseParams, pageSize, offset];
     const rowsOut = await db.query(
       `SELECT
-         r.request_no,
+         r.id::text AS request_no,
          r.status,
          r.from_date::text AS from_date,
          r.to_date::text AS to_date,
          r.reason,
          s.full_name AS student_name,
-         COALESCE(s.roll_number, s.admission_number, '') AS student_roll,
+         COALESCE(s.admission_number, '') AS student_roll,
          cs.section_name,
          c.name AS campus_name,
          req.mobile AS requested_by_mobile
        FROM student_leave_requests r
-       LEFT JOIN students s ON s.id = r.student_id
+       LEFT JOIN students s ON s.id=r.student_id AND s.institution_id=r.institution_id AND s.campus_id=r.campus_id
        LEFT JOIN campus_course_sections cs ON cs.id = r.campus_course_section_id
        LEFT JOIN campuses c ON c.id = r.campus_id
        LEFT JOIN auth_accounts req ON req.id = r.requested_by_account_id
@@ -2015,7 +2047,9 @@ export async function listAttendanceReports(input: {
   }
 
   const where: string[] = ['ses.institution_id = $1::uuid', 'ses.attendance_date BETWEEN $2::date AND $3::date'];
-  const baseParams: unknown[] = [scoped.institutionId, fromDate, toDate];
+  const baseParams: unknown[] = [scoped.institutionId,fromDate,toDate,resolved.access.allowedCampusIds,sections];
+  where.push('ses.campus_id=ANY($4::uuid[])','($5::uuid[] IS NULL OR ses.campus_course_section_id=ANY($5))',
+    'ses.campus_id=cco.campus_id AND cco.institution_id=ses.institution_id AND e.institution_id=ses.institution_id AND st.institution_id=ses.institution_id');
 
   if (campusId) {
     baseParams.push(campusId);
@@ -2051,11 +2085,11 @@ export async function listAttendanceReports(input: {
       ic.course_name,
       cs.section_name`;
   } else if (reportType === 'STUDENT_SUMMARY') {
-    groupedColumns = 'st.id, st.full_name, st.roll_number, st.admission_number, c.name, ic.course_name, cs.section_name';
+    groupedColumns = 'st.id, st.full_name, st.admission_number, c.name, ic.course_name, cs.section_name';
     selectColumns = `
       st.id::text AS student_id,
       st.full_name AS student_name,
-      COALESCE(st.roll_number, st.admission_number, '') AS student_roll,
+      COALESCE(st.admission_number, '') AS student_roll,
       c.name AS campus_name,
       ic.course_name,
       cs.section_name`;
@@ -2179,7 +2213,9 @@ export async function reviewStudentLeaveRequest(input: {
     institutionId: scoped.institutionId,
     sectionId: cleanText(row.section_id)
   });
-  const reviewerAllowed = canManage(resolved.access) || resolved.access.isInstitutionAdminRole || teacherCanReview;
+  const reviewerAllowed = resolved.access.allowedCampusIds.includes(cleanText(row.campus_id)) &&
+    !['PARENT','STUDENT','VENDOR'].includes(resolved.access.roleCode) &&
+    (resolved.access.roleCode==='TEACHER'?teacherCanReview:canManage(resolved.access)||resolved.access.isInstitutionAdminRole);
   const requesterAllowed = hasAnyPermission(resolved.access.permissions, ['attendance.view', 'attendance.manage']);
 
   if (input.decision === 'CANCEL') {
@@ -2319,6 +2355,8 @@ export async function listAttendanceCorrectionRequests(input: {
   const where: string[] = ['r.institution_id = $1::uuid', 'r.is_active = TRUE'];
   const params: unknown[] = [scoped.institutionId];
 
+  params.push(resolved.access.allowedCampusIds);
+  where.push('r.campus_id=ANY($2::uuid[])');
   if (campusId) {
     params.push(campusId);
     where.push(`r.campus_id = $${params.length}::uuid`);
@@ -2346,9 +2384,9 @@ export async function listAttendanceCorrectionRequests(input: {
       institutionId: scoped.institutionId
     });
     if (ownStaffId) {
-      params.push(ownStaffId);
+      params.push(resolved.access.accountId,ownStaffId);
       where.push(
-        `(r.requested_by_account_id = $${params.length - 0}::uuid
+        `(r.requested_by_account_id = $${params.length - 1}::uuid
           OR EXISTS (
             SELECT 1
             FROM class_section_staff_assignments a
@@ -2447,6 +2485,8 @@ export async function requestAttendanceCorrection(input: {
     campusCourseSectionId: input.sectionId
   });
   if (!sectionScope.ok) return sectionScope;
+  if(!resolved.access.allowedCampusIds.includes(sectionScope.row.campusId)||
+    !await canReadRegister(resolved.access,sectionScope.row.sectionId))return {ok:false,error:'Not allowed to correct this register'};
 
   const attendanceDate = normalizeDate(input.attendanceDate);
   if (!attendanceDate) return { ok: false, error: 'Valid attendanceDate is required' };
@@ -2637,6 +2677,8 @@ export async function reviewAttendanceCorrection(input: {
   );
   if (!currentOut.rowCount) return { ok: false, error: 'Correction request not found' };
   const row = currentOut.rows[0] as Record<string, unknown>;
+  if(!resolved.access.allowedCampusIds.includes(cleanText(row.campus_id))||
+    !await canReadRegister(resolved.access,cleanText(row.section_id)))return {ok:false,error:'Not allowed to review this register'};
   const currentStatus = cleanText(row.status).toUpperCase();
   if (currentStatus !== 'PENDING' && input.decision !== 'CANCEL') {
     return { ok: false, error: 'Only pending requests can be reviewed' };
@@ -2841,9 +2883,10 @@ export async function getWardAttendanceSummary(input: {
   if (!studentId) studentId = linkedStudentIds[0] || '';
   if (!studentId) return { ok: false, error: 'No linked ward found for this account' };
 
-  if (!resolved.access.isCompanyRole && !resolved.access.isInstitutionAdminRole && !canManage(resolved.access)) {
-    if (!linkedStudentIds.includes(studentId)) return { ok: false, error: 'Not allowed to view this ward' };
-  }
+  const linked=linkedStudentIds.includes(studentId);
+  if(!linked&&(['PARENT','STUDENT','VENDOR'].includes(resolved.access.roleCode)||
+    (!resolved.access.isCompanyRole&&!resolved.access.isInstitutionAdminRole&&!canManage(resolved.access))))
+    return {ok:false,error:'Not allowed to view this ward'};
 
   const studentOut = await db.query(
     `SELECT
@@ -2860,14 +2903,17 @@ export async function getWardAttendanceSummary(input: {
      LEFT JOIN campus_course_sections cs ON cs.id = sad.campus_course_section_id AND cs.campus_id=sad.campus_id
      WHERE s.id = $1::uuid
        AND s.institution_id = $2::uuid
+       AND ($3 OR s.campus_id=ANY($4::uuid[]))
        AND s.soft_deleted = FALSE
      LIMIT 1`,
-    [studentId, scoped.institutionId]
+    [studentId,scoped.institutionId,linked,resolved.access.allowedCampusIds]
   );
   if (!studentOut.rowCount) return { ok: false, error: 'Student not found' };
 
   const studentRow = studentOut.rows[0] as Record<string, unknown>;
   const sectionId = cleanText(studentRow.section_id);
+  if(!linked&&resolved.access.roleCode==='TEACHER'&&(!sectionId||!await canReadRegister(resolved.access,sectionId)))
+    return {ok:false,error:'Not allowed to view this ward'};
   const monthInfo = monthsBounds(cleanText(input.month));
 
   const previous=new Date(monthInfo.fromDate+'T00:00:00Z');

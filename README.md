@@ -34,6 +34,11 @@ revoked family access, out-of-campus staff, notice ownership boundaries,
 restricted circular audiences and poll options belonging to a different circular.
 Notification fixtures cover all three mounted prefixes, including inbox visibility,
 read state, revoked membership, campus reminder rules and queued SOS recipients.
+They also exercise template and recipient-preference aliases, acknowledgements,
+scheduled in-app messages and operator queue controls. The disposable database
+has two campuses and a separate institution for account overrides, staff
+workflow records, section assignments, attendance entries and register reports.
+No external delivery provider or production school is needed for these checks.
 Enrollment, fees and payroll include explicit permission and campus assertions;
 an unexercised authorized write remains untested even if other roles were denied.
 The eight public application/donation web assets are separate contracts, not

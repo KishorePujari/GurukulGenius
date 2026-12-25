@@ -104,15 +104,21 @@ async function getAccountRoleCodesInInstitution(input: { accountId: string; inst
 }
 
 async function ensureTargetAccountManageable(input: {
-  access: { roleCodes: string[]; isCompanyRole: boolean };
+  access: { roleCodes: string[]; isCompanyRole: boolean;allowedCampusIds:string[] };
   accountId: string;
   institutionId: string;
 }): Promise<{ ok: true } | { ok: false; error: string }> {
+  if(!schoolWideAccess(input.access)){
+    const outside=await db.query(`SELECT FROM auth_profiles other
+      WHERE other.account_id=$1 AND other.institution_id=$2 AND other.is_active
+        AND ${outsideCampusScope} LIMIT 1`,[input.accountId,input.institutionId,input.access.allowedCampusIds]);
+    if(outside.rowCount)return {ok:false,error:'Not allowed to manage this account'};
+  }
   const targetRoles = await getAccountRoleCodesInInstitution({
     accountId: input.accountId,
     institutionId: input.institutionId
   });
-  if (!targetRoles.length) return { ok: false, error: 'Target account is not active in selected institution' };
+  if (!targetRoles.length) return { ok: false, error: 'Not allowed to manage this account' };
   const targetMaxRank = maxRoleManagementRank(targetRoles);
   const actorMaxRank = maxRoleManagementRank(input.access.roleCodes || []);
   if (input.access.isCompanyRole) {
@@ -176,6 +182,14 @@ async function ensureSchema(): Promise<void> {
     }
   }
   schema.checked = true;
+}
+
+// Account overrides affect every profile in the institution, not just the matching profile.
+const outsideCampusScope=`(other.campus_id IS NULL OR NOT (other.campus_id=ANY($3::uuid[]))
+  OR EXISTS(SELECT FROM auth_profile_campuses pc WHERE pc.profile_id=other.id AND pc.is_active
+    AND NOT (pc.campus_id=ANY($3::uuid[]))))`;
+function schoolWideAccess(access:{roleCodes:string[];isCompanyRole:boolean}){
+  return access.isCompanyRole||access.roleCodes.some(r=>['CHAIRMAN_FOUNDER','SUPER_ADMIN'].includes(r));
 }
 
 function canManageSoftware(access: { roleCodes: string[]; isCompanyRole: boolean }): boolean {
@@ -1503,10 +1517,12 @@ export async function searchInstitutionAccounts(input: {
          a.mobile ILIKE $2
          OR p.display_name ILIKE $2
        )
+       AND ($4 OR NOT EXISTS(SELECT FROM auth_profiles other WHERE other.account_id=a.id
+         AND other.institution_id=$1 AND other.is_active AND ${outsideCampusScope}))
      GROUP BY a.id, a.mobile
      ORDER BY display_name ASC
      LIMIT 30`,
-    [institutionId, `%${query}%`]
+    [institutionId,`%${query}%`,resolved.access.allowedCampusIds,schoolWideAccess(resolved.access)]
   );
 
   const filteredAccounts = (result.rows as Array<{ account_id: string; display_name: string; mobile: string; roles: string[] }>)
@@ -2479,7 +2495,7 @@ export async function listCapabilityPlanMappings(input: {
   const resolved = await resolveAccess({ token: input.token });
   if (!resolved.ok) return resolved;
   if (!canManageSoftware(resolved.access)) {
-    return asAccessControlError('Only company roles can view plan mappings', 'UNAUTHORIZED');
+    return asAccessControlError('Not allowed to view plan mappings', 'UNAUTHORIZED');
   }
   if (!schema.hasCapabilityPlanMappings || !schema.hasProductCapabilities) {
     return { ok: true, mappings: [] };
@@ -2558,7 +2574,7 @@ export async function upsertCapabilityPlanMapping(input: {
   const resolved = await resolveAccess({ token: input.token });
   if (!resolved.ok) return resolved;
   if (!canManageSoftware(resolved.access)) {
-    return asAccessControlError('Only company roles can manage plan mappings', 'UNAUTHORIZED');
+    return asAccessControlError('Not allowed to manage plan mappings', 'UNAUTHORIZED');
   }
   if (!schema.hasCapabilityPlanMappings || !schema.hasProductCapabilities) {
     return asAccessControlError('Plan mapping table is not available', 'PLAN_MAPPING_SCHEMA_MISSING');

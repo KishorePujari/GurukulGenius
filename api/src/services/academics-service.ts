@@ -4,6 +4,11 @@ import { hasAnyPermission, resolveTenantAccessFromToken, type TenantAccessProfil
 const VIEW_ANY = ['academics.view', 'academics.manage'];
 const MANAGE_ANY = ['academics.manage'];
 
+function academicAccess(input:{token:string;institutionId?:string;campusId?:string}){
+  return resolveTenantAccessFromToken({token:cleanText(input.token),targetInstitutionId:input.institutionId,
+    targetCampusId:input.campusId});
+}
+
 type ClassSectionRow = {
   sectionId: string;
   sectionName: string;
@@ -278,6 +283,7 @@ function resolveInstitutionScope(
 }
 
 async function resolveSectionScope(input: {
+  campuses:string[];
   sectionId: string;
   institutionId: string;
 }): Promise<
@@ -299,10 +305,11 @@ async function resolveSectionScope(input: {
        ON cco.id = cs.campus_course_offering_id
      WHERE cs.id = $1::uuid
        AND cco.institution_id = $2::uuid
+       AND cco.campus_id=ANY($3::uuid[]) AND cs.campus_id=cco.campus_id
      LIMIT 1`,
-    [sectionId, institutionId]
+    [sectionId, institutionId,input.campuses]
   );
-  if (!result.rowCount) return { ok: false, error: 'Section not found' };
+  if (!result.rowCount) return { ok: false, error: 'Not authorized for this section' };
   const row = result.rows[0] as Record<string, unknown>;
   return {
     ok: true,
@@ -404,7 +411,7 @@ export async function listClassSections(input: {
   pageSize?: number;
   isActive?: boolean;
 }): Promise<ClassSectionListResult> {
-  const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
+  const resolved = await academicAccess(input);
   if (!resolved.ok) return { ok: false, error: resolved.error };
   if (!canView(resolved.access)) return { ok: false, error: 'Not allowed to view class sections' };
 
@@ -565,7 +572,7 @@ export async function upsertClassSection(input: {
   sortOrder?: number;
   isActive?: boolean;
 }): Promise<SectionUpsertResult> {
-  const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
+  const resolved = await academicAccess(input);
   if (!resolved.ok) return { ok: false, error: resolved.error };
   if (!canManage(resolved.access)) return { ok: false, error: 'Not allowed to manage class sections' };
 
@@ -587,6 +594,10 @@ export async function upsertClassSection(input: {
   const isActive = toBool(input.isActive, true);
   const sectionId = cleanText(input.sectionId);
 
+  const references=await db.query(`SELECT FROM institution_courses c JOIN institution_academic_years y
+    ON y.institution_id=c.institution_id WHERE c.institution_id=$1 AND c.id=$2 AND y.id=$3`,
+    [institutionId,courseId,academicYearId]);
+  if(!references.rowCount)return {ok:false,error:'Not authorized for course or year'};
   const offeringId = await resolveCampusOfferingId({
     institutionId,
     campusId,
@@ -597,7 +608,7 @@ export async function upsertClassSection(input: {
   if (!offeringId) return { ok: false, error: 'Unable to resolve campus course offering' };
 
   if (sectionId) {
-    const existing = await resolveSectionScope({ sectionId, institutionId });
+    const existing = await resolveSectionScope({ sectionId, institutionId,campuses:resolved.access.allowedCampusIds });
     if (!existing.ok) return existing;
     if (existing.row.campusId !== campusId || existing.row.academicYearId !== academicYearId || existing.row.courseId !== courseId) {
       return { ok: false, error: 'Section cannot be moved across campus/year/course. Create a new section instead.' };
@@ -642,7 +653,7 @@ export async function listTeacherCandidates(input: {
   page?: number;
   pageSize?: number;
 }): Promise<TeacherCandidateListResult> {
-  const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
+  const resolved = await academicAccess(input);
   if (!resolved.ok) return { ok: false, error: resolved.error };
   if (!canView(resolved.access)) return { ok: false, error: 'Not allowed to view teacher candidates' };
 
@@ -655,14 +666,16 @@ export async function listTeacherCandidates(input: {
   const pageSize = normalizePageSize(input.pageSize);
   const offset = (page - 1) * pageSize;
 
-  const params: unknown[] = [institutionId, campusId];
+  const params: unknown[] = [institutionId, campusId,resolved.access.allowedCampusIds];
   const whereParts: string[] = [
     's.institution_id = $1::uuid',
     "se.staff_category = 'TEACHING'",
     's.is_active = TRUE',
     's.soft_deleted = FALSE',
     `(
-      $2::uuid IS NULL
+      ($2::uuid IS NULL AND (s.primary_campus_id=ANY($3::uuid[]) OR EXISTS (
+        SELECT FROM staff_campus_assignments sca WHERE sca.staff_id=s.id AND sca.is_active
+        AND sca.campus_id=ANY($3::uuid[]))))
       OR s.primary_campus_id = $2::uuid
       OR EXISTS (
         SELECT 1
@@ -741,7 +754,7 @@ export async function getSectionAssignments(input: {
   institutionId?: string;
   sectionId: string;
 }): Promise<SectionAssignmentResult> {
-  const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
+  const resolved = await academicAccess(input);
   if (!resolved.ok) return { ok: false, error: resolved.error };
   if (!canView(resolved.access)) return { ok: false, error: 'Not allowed to view section assignments' };
 
@@ -751,6 +764,8 @@ export async function getSectionAssignments(input: {
   const sectionId = cleanText(input.sectionId);
   if (!sectionId) return { ok: false, error: 'sectionId is required' };
 
+  const scope=await resolveSectionScope({sectionId,institutionId,campuses:resolved.access.allowedCampusIds});
+  if(!scope.ok)return scope;
   const result = await db.query(
     `SELECT
        cs.id::text AS section_id,
@@ -876,7 +891,7 @@ export async function upsertSectionAssignments(input: {
   validTo?: string;
   remarks?: string;
 }): Promise<AssignmentUpsertResult> {
-  const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
+  const resolved = await academicAccess(input);
   if (!resolved.ok) return { ok: false, error: resolved.error };
   if (!canManage(resolved.access)) return { ok: false, error: 'Not allowed to manage section assignments' };
 
@@ -886,7 +901,7 @@ export async function upsertSectionAssignments(input: {
   const sectionId = cleanText(input.sectionId);
   if (!sectionId) return { ok: false, error: 'sectionId is required' };
 
-  const sectionScope = await resolveSectionScope({ sectionId, institutionId });
+  const sectionScope = await resolveSectionScope({ sectionId, institutionId,campuses:resolved.access.allowedCampusIds });
   if (!sectionScope.ok) return sectionScope;
   const campusId = sectionScope.row.campusId;
   const actorId = cleanText(resolved.access.accountId);
@@ -1084,7 +1099,7 @@ export async function getCourseSubjectMappings(input: {
   institutionId?: string;
   courseId: string;
 }): Promise<CourseSubjectMappingResult> {
-  const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
+  const resolved = await academicAccess(input);
   if (!resolved.ok) return { ok: false, error: resolved.error };
   if (!canView(resolved.access)) return { ok: false, error: 'Not allowed to view course-subject mappings' };
 
@@ -1147,7 +1162,7 @@ export async function upsertCourseSubjectMappings(input: {
   courseId: string;
   subjectIds: string[];
 }): Promise<{ ok: true; courseId: string } | { ok: false; error: string }> {
-  const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
+  const resolved = await academicAccess(input);
   if (!resolved.ok) return { ok: false, error: resolved.error };
   if (!canManage(resolved.access)) return { ok: false, error: 'Not allowed to manage course-subject mappings' };
 
@@ -1237,7 +1252,7 @@ export async function getCourseAttendancePolicyMappings(input: {
   institutionId?: string;
   courseId: string;
 }): Promise<CourseAttendancePolicyMappingResult> {
-  const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
+  const resolved = await academicAccess(input);
   if (!resolved.ok) return { ok: false, error: resolved.error };
   if (!canView(resolved.access)) return { ok: false, error: 'Not allowed to view attendance policy mappings' };
 
@@ -1293,7 +1308,7 @@ export async function upsertCourseAttendancePolicyMapping(input: {
   courseId: string;
   policyId?: string | null;
 }): Promise<{ ok: true; courseId: string; policyId: string | null } | { ok: false; error: string }> {
-  const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
+  const resolved = await academicAccess(input);
   if (!resolved.ok) return { ok: false, error: resolved.error };
   if (!canManage(resolved.access)) return { ok: false, error: 'Not allowed to manage attendance policy mappings' };
 
@@ -1364,7 +1379,7 @@ export async function getSectionAttendancePolicyMappings(input: {
   sectionId: string;
   attendanceDate?: string;
 }): Promise<SectionAttendancePolicyMappingResult> {
-  const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
+  const resolved = await academicAccess(input);
   if (!resolved.ok) return { ok: false, error: resolved.error };
   if (!canView(resolved.access)) return { ok: false, error: 'Not allowed to view attendance policy mappings' };
 
@@ -1374,7 +1389,7 @@ export async function getSectionAttendancePolicyMappings(input: {
   const sectionId = cleanText(input.sectionId);
   if (!sectionId) return { ok: false, error: 'sectionId is required' };
 
-  const sectionOut = await resolveSectionScope({ sectionId, institutionId });
+  const sectionOut = await resolveSectionScope({ sectionId, institutionId,campuses:resolved.access.allowedCampusIds });
   if (!sectionOut.ok) return sectionOut;
 
   const dateText = /^\d{4}-\d{2}-\d{2}$/.test(cleanText(input.attendanceDate))
@@ -1459,7 +1474,7 @@ export async function upsertSectionAttendancePolicyMapping(input: {
   effectiveFrom: string;
   isActive?: boolean;
 }): Promise<{ ok: true; sectionId: string; policyId: string | null; effectiveFrom: string } | { ok: false; error: string }> {
-  const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
+  const resolved = await academicAccess(input);
   if (!resolved.ok) return { ok: false, error: resolved.error };
   if (!canManage(resolved.access)) return { ok: false, error: 'Not allowed to manage attendance policy mappings' };
 
@@ -1472,7 +1487,7 @@ export async function upsertSectionAttendancePolicyMapping(input: {
   if (!sectionId) return { ok: false, error: 'sectionId is required' };
   if (!/^\d{4}-\d{2}-\d{2}$/.test(effectiveFrom)) return { ok: false, error: 'effectiveFrom is required' };
 
-  const sectionOut = await resolveSectionScope({ sectionId, institutionId });
+  const sectionOut = await resolveSectionScope({ sectionId, institutionId,campuses:resolved.access.allowedCampusIds });
   if (!sectionOut.ok) return sectionOut;
 
   if (!policyId) {
@@ -1538,10 +1553,10 @@ export async function upsertSectionAttendancePolicyMapping(input: {
 export async function listSoftwareSectionAssignmentRoles(input: {
   token: string;
 }): Promise<SectionAssignmentRoleSettingsResult> {
-  const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
+  const resolved = await academicAccess(input);
   if (!resolved.ok) return { ok: false, error: resolved.error };
   if (!canView(resolved.access)) return { ok: false, error: 'Not allowed to view assignment roles' };
-  if (!resolved.access.isCompanyRole) return { ok: false, error: 'Only company roles can manage software assignment roles' };
+  if (!resolved.access.isCompanyRole) return { ok: false, error: 'Not allowed to manage software assignment roles' };
 
   const result = await db.query(
     `SELECT
@@ -1581,9 +1596,9 @@ export async function upsertSoftwareSectionAssignmentRoles(input: {
     isActive?: boolean;
   }>;
 }): Promise<{ ok: true } | { ok: false; error: string }> {
-  const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
+  const resolved = await academicAccess(input);
   if (!resolved.ok) return { ok: false, error: resolved.error };
-  if (!canManageSoftwareRoles(resolved.access)) return { ok: false, error: 'Only company roles can manage software assignment roles' };
+  if (!canManageSoftwareRoles(resolved.access)) return { ok: false, error: 'Not allowed to manage software assignment roles' };
 
   const roles = Array.isArray(input.roles) ? input.roles : [];
   if (!roles.length) return { ok: false, error: 'At least one role is required' };
@@ -1638,7 +1653,7 @@ export async function listInstitutionSectionAssignmentRoles(input: {
   token: string;
   institutionId?: string;
 }): Promise<SectionAssignmentRoleSettingsResult> {
-  const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
+  const resolved = await academicAccess(input);
   if (!resolved.ok) return { ok: false, error: resolved.error };
   if (!canView(resolved.access)) return { ok: false, error: 'Not allowed to view assignment roles' };
   const scoped = resolveInstitutionScope(resolved.access, input.institutionId);
@@ -1666,7 +1681,7 @@ export async function upsertInstitutionSectionAssignmentRoles(input: {
     isActive?: boolean;
   }>;
 }): Promise<{ ok: true } | { ok: false; error: string }> {
-  const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
+  const resolved = await academicAccess(input);
   if (!resolved.ok) return { ok: false, error: resolved.error };
   if (!canManage(resolved.access)) return { ok: false, error: 'Not allowed to manage assignment roles' };
   const scoped = resolveInstitutionScope(resolved.access, input.institutionId);
@@ -1721,7 +1736,7 @@ export async function getSectionAssignmentComposer(input: {
   institutionId?: string;
   sectionId: string;
 }): Promise<SectionAssignmentComposerResult> {
-  const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
+  const resolved = await academicAccess(input);
   if (!resolved.ok) return { ok: false, error: resolved.error };
   if (!canView(resolved.access)) return { ok: false, error: 'Not allowed to view section assignment composer' };
   const scoped = resolveInstitutionScope(resolved.access, input.institutionId);
@@ -1730,6 +1745,8 @@ export async function getSectionAssignmentComposer(input: {
   const sectionId = cleanText(input.sectionId);
   if (!sectionId) return { ok: false, error: 'sectionId is required' };
 
+  const scope=await resolveSectionScope({sectionId,institutionId,campuses:resolved.access.allowedCampusIds});
+  if(!scope.ok)return scope;
   const sectionResult = await db.query(
     `SELECT
        cs.id::text AS section_id,
@@ -1853,7 +1870,7 @@ export async function upsertSectionRoleAssignments(input: {
   validTo?: string;
   remarks?: string;
 }): Promise<AssignmentUpsertResult> {
-  const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
+  const resolved = await academicAccess(input);
   if (!resolved.ok) return { ok: false, error: resolved.error };
   if (!canManage(resolved.access)) return { ok: false, error: 'Not allowed to manage section assignments' };
   const scoped = resolveInstitutionScope(resolved.access, input.institutionId);
@@ -1862,7 +1879,7 @@ export async function upsertSectionRoleAssignments(input: {
   const sectionId = cleanText(input.sectionId);
   if (!sectionId) return { ok: false, error: 'sectionId is required' };
 
-  const sectionScope = await resolveSectionScope({ sectionId, institutionId });
+  const sectionScope = await resolveSectionScope({ sectionId, institutionId,campuses:resolved.access.allowedCampusIds });
   if (!sectionScope.ok) return sectionScope;
   const campusId = sectionScope.row.campusId;
 

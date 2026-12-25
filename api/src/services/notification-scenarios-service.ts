@@ -49,7 +49,8 @@ async function resolveRunAccess(input: {
     'notifications.manage',
     'communication.reminder.manage'
   ]);
-  if (!canManage) return { ok: false, error: 'Not allowed to run communication scenarios' };
+  if (!canManage || (!access.access.isCompanyRole&&!['SUPER_ADMIN','CHAIRMAN_FOUNDER'].includes(access.access.roleCode)))
+    return { ok: false, error: 'Not allowed to run institution-wide communication scenarios' };
 
   const institutionId = access.access.isCompanyRole
     ? cleanText(input.institutionId) || cleanText(ctx.activeProfile.tenantId)
@@ -68,10 +69,11 @@ async function runLeavePendingReminderScenario(input: { institutionId: string; d
        lr.from_date::text AS from_date,
        lr.to_date::text AS to_date,
        lr.total_days,
-       COALESCE(s.campus_id::text, '') AS campus_id
+       COALESCE(s.primary_campus_id::text, '') AS campus_id
      FROM staff_leave_requests lr
      JOIN staff s
        ON s.id = lr.staff_id
+      AND s.institution_id=lr.institution_id
       AND s.soft_deleted = FALSE
      WHERE lr.institution_id = $1::uuid
        AND lr.status = 'PENDING'
@@ -130,7 +132,7 @@ async function runStaffDocumentExpiryScenario(input: { institutionId: string; dr
        sd.expiry_date::text AS expiry_date,
        s.id::text AS staff_id,
        COALESCE(s.full_name, 'Staff Member') AS staff_name,
-       COALESCE(s.campus_id::text, '') AS campus_id
+       COALESCE(s.primary_campus_id::text, '') AS campus_id
      FROM staff_documents sd
      JOIN staff s
        ON s.id = sd.staff_id

@@ -460,7 +460,7 @@ const reportsQuerySchema = z.object({
 });
 
 notificationsRouter.get('/reports', async (req, res) => {
-  const parsed = reportsQuerySchema.safeParse(req.query);
+  const parsed = reportsQuerySchema.safeParse({...req.query,token:req.get('authorization')?.match(/^Bearer (.+)$/i)?.[1]??req.query.token});
   if (!parsed.success) return sendZodValidationError(res, parsed.error, 'query');
   const out = await getNotificationReportsV2(parsed.data);
   if (!out.ok) return res.status(statusFromAccessError(out.error, 400)).json(out);
@@ -502,7 +502,7 @@ const templatesListQuerySchema = z.object({
 });
 
 notificationsRouter.get('/templates', async (req, res) => {
-  const parsed = templatesListQuerySchema.safeParse(req.query);
+  const parsed = templatesListQuerySchema.safeParse({...req.query,token:req.get('authorization')?.match(/^Bearer (.+)$/i)?.[1]??req.query.token});
   if (!parsed.success) return sendZodValidationError(res, parsed.error, 'query');
   const out = await listTemplatesV2({
     token: parsed.data.token,
@@ -562,7 +562,7 @@ const recipientPrefQuerySchema = z.object({
 });
 
 notificationsRouter.get('/recipient_preferences/:userId', async (req, res) => {
-  const parsed = recipientPrefQuerySchema.safeParse(req.query);
+  const parsed = recipientPrefQuerySchema.safeParse({...req.query,token:req.get('authorization')?.match(/^Bearer (.+)$/i)?.[1]??req.query.token});
   if (!parsed.success) return sendZodValidationError(res, parsed.error, 'query');
   const out = await getRecipientPreferencesV2({
     token: parsed.data.token,
@@ -662,7 +662,7 @@ const healthQuerySchema = z.object({
 });
 
 notificationsRouter.get('/health', async (req, res) => {
-  const parsed = healthQuerySchema.safeParse(req.query);
+  const parsed = healthQuerySchema.safeParse({...req.query,token:req.get('authorization')?.match(/^Bearer (.+)$/i)?.[1]??req.query.token});
   if (!parsed.success) return sendZodValidationError(res, parsed.error, 'query');
   const out = await getNotificationHealthAsActor(parsed.data);
   if (!out.ok) return res.status(statusFromAccessError(out.error, 401)).json(out);

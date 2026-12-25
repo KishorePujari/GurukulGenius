@@ -1,6 +1,5 @@
 import { db } from '../db.js';
 import {notificationDecisions} from './notifications-service.js';
-import { getAuthContext } from './auth-service.js';
 import { hasAnyPermission, resolveTenantAccessFromToken } from './tenant-access-service.js';
 import { sendViaProvider } from './notification-providers-service.js';
 
@@ -79,23 +78,17 @@ async function resolveActor(input: {
       roleCode: string;
       permissions: string[];
       isCompanyRole: boolean;
+      campuses:string[];
+      wholeSchool:boolean;
     }
   | { ok: false; error: string }
 > {
   const token = cleanText(input.token);
   if (!token) return { ok: false, error: 'Token is required' };
 
-  const [access, ctx] = await Promise.all([
-    resolveTenantAccessFromToken({ token, targetInstitutionId: input.institutionId }),
-    getAuthContext({ token })
-  ]);
-
+  const access=await resolveTenantAccessFromToken({ token, targetInstitutionId: input.institutionId });
   if (!access.ok) return access;
-  if (!ctx.ok || !ctx.activeProfile) return { ok: false, error: ctx.ok ? 'No active profile found' : ctx.error };
-
-  const institutionId = access.access.isCompanyRole
-    ? cleanText(input.institutionId) || cleanText(ctx.activeProfile.tenantId)
-    : cleanText(ctx.activeProfile.tenantId);
+  const institutionId=cleanText(input.institutionId)||access.access.tenantId;
 
   if (!institutionId) return { ok: false, error: 'Institution context is required' };
 
@@ -107,6 +100,8 @@ async function resolveActor(input: {
     campusId: access.access.campusId || null,
     roleCode: normalizeRoleCode(access.access.roleCode || 'USER'),
     permissions: access.access.permissions || [],
+    campuses:access.access.allowedCampusIds,
+    wholeSchool:access.access.isCompanyRole||['CHAIRMAN_FOUNDER','SUPER_ADMIN'].includes(access.access.roleCode),
     isCompanyRole: access.access.isCompanyRole
   };
 }
@@ -240,6 +235,7 @@ async function resolveRecipients(input: {
 
 async function resolveTemplate(input: {
   institutionId: string;
+  previewCampuses?:string[];
   campusId?: string | null;
   templateId?: string;
   templateCode?: string;
@@ -258,14 +254,13 @@ async function resolveTemplate(input: {
      WHERE is_active = TRUE
        AND channel_type = $1
        AND language_code = $2
-       AND (
-         ($3 <> '' AND id = $3::uuid)
-         OR
-         ($4 <> '' AND template_code = $4 AND (institution_id = $5::uuid OR institution_id IS NULL))
-       )
+       AND (institution_id=$5 OR institution_id IS NULL)
+       AND (campus_id IS NULL OR campus_id=ANY($6::uuid[]))
+       AND (id=NULLIF($3,'')::uuid OR ($3='' AND template_code=$4))
      ORDER BY CASE WHEN institution_id = $5::uuid THEN 0 ELSE 1 END
      LIMIT 1`,
-    [input.channelType, languageCode, templateId, templateCode, input.institutionId]
+    [input.channelType,languageCode,templateId,templateCode,input.institutionId,
+      input.previewCampuses??(input.campusId?[input.campusId]:[])]
   );
   if (!out.rowCount) return null;
   return {
@@ -607,6 +602,8 @@ async function dispatchNotificationById(notificationId: string): Promise<{ ok: b
 
 export async function processNotificationQueue(input: {
   limit?: number;
+  scope?:{institutionId:string;campuses:string[];wholeSchool:boolean};
+  broadcastJobId?:string;
   only?: {institutionId:string;notificationId:string};
 } = {}): Promise<{ ok: true; processed: number; delivered: number; failed: number }> {
   const limit = Math.max(1, Math.min(500, Number(input.limit || 100)));
@@ -615,6 +612,8 @@ export async function processNotificationQueue(input: {
      FROM notifications
      WHERE status IN ('QUEUED', 'PENDING')
        AND ($2::uuid IS NULL OR (institution_id=$2 AND id=$3::uuid))
+       AND ($4::uuid IS NULL OR (institution_id=$4 AND ($5 OR campus_id=ANY($6::uuid[]))))
+       AND ($7::uuid IS NULL OR broadcast_job_id=$7)
        AND (scheduled_at IS NULL OR scheduled_at <= NOW())
        AND (next_retry_at IS NULL OR next_retry_at <= NOW())
      ORDER BY CASE priority
@@ -627,7 +626,8 @@ export async function processNotificationQueue(input: {
      LIMIT $1 FOR UPDATE SKIP LOCKED)
      UPDATE notifications n SET next_retry_at=now()+interval '2 minutes'
      FROM batch WHERE n.id=batch.id RETURNING n.id::text`,
-    [limit,input.only?.institutionId??null,input.only?.notificationId??null]
+    [limit,input.only?.institutionId??null,input.only?.notificationId??null,input.scope?.institutionId??null,
+      input.scope?.wholeSchool??false,input.scope?.campuses??[],input.broadcastJobId??null]
   );
 
   let processed = 0;
@@ -672,7 +672,7 @@ export async function processNotificationQueueAsActor(input: {
     return { ok: false, error: 'Not allowed to process notification queue' };
   }
 
-  const out = await processNotificationQueue({ limit: input.limit });
+  const out = await processNotificationQueue({ limit: input.limit,scope:actor });
   await writeAudit({
     institutionId: actor.institutionId,
     campusId: actor.campusId,
@@ -750,8 +750,8 @@ export async function getNotificationHealthAsActor(input: {
            AND scheduled_at > NOW()
        )::int AS scheduled_future_count
      FROM notifications
-     WHERE institution_id = $1::uuid`,
-    [actor.institutionId]
+     WHERE institution_id=$1 AND ($2 OR campus_id=ANY($3::uuid[]))`,
+    [actor.institutionId,actor.wholeSchool,actor.campuses]
   );
 
   const broadcastCounts = await db.query(
@@ -759,8 +759,8 @@ export async function getNotificationHealthAsActor(input: {
        COUNT(*) FILTER (WHERE status = 'QUEUED')::int AS queued_count,
        COUNT(*) FILTER (WHERE status = 'RUNNING')::int AS running_count
      FROM broadcast_jobs
-     WHERE institution_id = $1::uuid`,
-    [actor.institutionId]
+     WHERE institution_id=$1 AND ($2 OR campus_id=ANY($3::uuid[]))`,
+    [actor.institutionId,actor.wholeSchool,actor.campuses]
   );
 
   await writeAudit({
@@ -901,7 +901,8 @@ export async function queueSystemNotifications(input: {
   }
 
   if (Boolean(input.processNow) && ids.length) {
-    await processNotificationQueue({ limit: Math.min(500, ids.length + 20) });
+    await processNotificationQueue({ limit: Math.min(500, ids.length + 20),
+      scope:{institutionId:input.institutionId,campuses:input.campusId?[input.campusId]:[],wholeSchool:!input.campusId} });
   }
 
   return { ok: true, created: ids.length, notificationIds: ids };
@@ -935,9 +936,11 @@ export async function upsertTemplate(input: {
   if (!templateCode) return { ok: false, error: 'templateCode is required' };
   const templateName = cleanText(input.templateName);
   if (!templateName) return { ok: false, error: 'templateName is required' };
+  if(input.campusId?!actor.campuses.includes(input.campusId):!actor.wholeSchool)
+    return {ok:false,error:'Not allowed to manage this campus template'};
 
   if (templateId) {
-    await db.query(
+    const changed=await db.query(
       `UPDATE notification_templates
        SET campus_id = $1::uuid,
            template_code = $2,
@@ -954,7 +957,8 @@ export async function upsertTemplate(input: {
            updated_by_profile_id = $13::uuid,
            updated_at = NOW()
        WHERE id = $14::uuid
-         AND (institution_id = $15::uuid OR institution_id IS NULL)`,
+         AND institution_id=$15 AND NOT is_system
+         AND ((campus_id IS NULL AND $16) OR campus_id=ANY($17::uuid[]))`,
       [
         cleanText(input.campusId) || null,
         templateCode,
@@ -970,9 +974,10 @@ export async function upsertTemplate(input: {
         input.isActive === undefined ? true : Boolean(input.isActive),
         actor.profileId,
         templateId,
-        actor.institutionId
+        actor.institutionId,actor.wholeSchool,actor.campuses
       ]
     );
+    if(!changed.rowCount)return {ok:false,error:'Not allowed to modify this template'};
     await writeAudit({
       institutionId: actor.institutionId,
       actorAccountId: actor.accountId,
@@ -1060,13 +1065,14 @@ export async function listTemplates(input: {
        AND ($2 = '' OR channel_type = $2)
        AND ($3 = '' OR language_code = $3)
        AND ($4::boolean OR is_active = TRUE)
+       AND (campus_id IS NULL OR campus_id=ANY($5::uuid[]))
      ORDER BY template_code ASC, language_code ASC, channel_type ASC
      LIMIT 2000`,
     [
       actor.institutionId,
       cleanText(input.channelType),
       cleanText(input.languageCode),
-      Boolean(input.includeInactive)
+      Boolean(input.includeInactive),actor.campuses
     ]
   );
 
@@ -1098,9 +1104,7 @@ export async function upsertRecipientPreferences(input: {
   const prefs = Array.isArray(input.preferences) ? input.preferences : [];
   if (!prefs.length) return { ok: false, error: 'preferences are required' };
 
-  const target=await db.query('SELECT id FROM auth_profiles WHERE institution_id=$1 AND id=$2 AND is_active',
-    [actor.institutionId,input.profileId]);
-  if(!target.rowCount)return {ok:false,error:'Unavailable profile'};
+  if(!await accessibleRecipient(actor,input.profileId))return {ok:false,error:'Not allowed to access this profile'};
   for(const code of new Set(prefs.map(p=>cleanText(p.notificationCode).toUpperCase()).filter(c=>c && c!=='*'))){
     const choices=await notificationDecisions(actor.institutionId,code,[input.profileId],null);
     if(!choices?.get(input.profileId)?.isEditable)return {ok:false,error:'This preference is not editable'};
@@ -1169,6 +1173,12 @@ export async function upsertRecipientPreferences(input: {
   return { ok: true, updated };
 }
 
+async function accessibleRecipient(actor:{institutionId:string;profileId:string;campuses:string[];wholeSchool:boolean},id:string){
+  const result=await db.query(`SELECT FROM auth_profiles WHERE institution_id=$1 AND id::text=$2 AND is_active
+    AND ($3 OR id=$4 OR campus_id=ANY($5::uuid[]))`,[actor.institutionId,id,actor.wholeSchool,actor.profileId,actor.campuses]);
+  return Boolean(result.rowCount);
+}
+
 export async function getRecipientPreferences(input: {
   token: string;
   institutionId?: string;
@@ -1183,6 +1193,7 @@ export async function getRecipientPreferences(input: {
   if (!selfView && !hasAnyPermission(actor.permissions, ['notifications.preferences.manage', 'notifications.manage'])) {
     return { ok: false, error: 'Not allowed to view recipient preferences' };
   }
+  if(!await accessibleRecipient(actor,input.userId))return {ok:false,error:'Not allowed to access this profile'};
 
   const out = await db.query(
     `SELECT id::text, institution_id::text, profile_id::text, channel_type, notification_code, is_opted_in,
@@ -1239,6 +1250,8 @@ export async function sendNotification(input: {
   if (!ensureSendPermission(actor.permissions)) {
     return { ok: false, error: 'Not allowed to send notifications' };
   }
+  if(input.campusId?!actor.campuses.includes(input.campusId):!actor.wholeSchool)
+    return {ok:false,error:'Not allowed to send to this campus'};
 
   const recipients = await resolveRecipients({
     institutionId: actor.institutionId,
@@ -1254,8 +1267,7 @@ export async function sendNotification(input: {
   const notificationIds: string[] = [];
   const scheduledAt = toUtcDateTime(input.scheduledAt);
 
-  for (const recipient of recipients) {
-    const channelTemplate = await resolveTemplate({
+  const channelTemplate = await resolveTemplate({
       institutionId: actor.institutionId,
       campusId: cleanText(input.campusId) || null,
       templateId: cleanText(input.templateId) || undefined,
@@ -1264,6 +1276,8 @@ export async function sendNotification(input: {
       channelType: channels[0]
     });
 
+  if(input.templateId&&!channelTemplate)return {ok:false,error:'Not allowed to use this template'};
+  for (const recipient of recipients) {
     const titleRaw = cleanText(input.title) || (channelTemplate?.subjectTemplate ? applyTemplate(channelTemplate.subjectTemplate, variables) : 'Notification');
     const bodyRaw = cleanText(input.messageBody) || (channelTemplate ? applyTemplate(channelTemplate.bodyTemplate, variables) : '');
     if (!titleRaw || !bodyRaw) continue;
@@ -1337,6 +1351,8 @@ export async function broadcastNotification(input: {
   if (!ensureBroadcastPermission(actor.permissions)) {
     return { ok: false, error: 'Not allowed to broadcast notifications' };
   }
+  if(input.campusIds?.length?input.campusIds.some(id=>!actor.campuses.includes(id)):!actor.wholeSchool)
+    return {ok:false,error:'Not allowed to broadcast to this campus'};
 
   const recipients = await resolveRecipients({
     institutionId: actor.institutionId,
@@ -1348,6 +1364,13 @@ export async function broadcastNotification(input: {
 
   const channels = normalizeChannels(input.channels).length ? normalizeChannels(input.channels) : DEFAULT_CHANNELS;
   const scheduleAt = toUtcDateTime(input.scheduleAt);
+  const template = await resolveTemplate({
+    institutionId: actor.institutionId,
+    campusId: input.campusIds?.length===1?input.campusIds[0]:null,
+    templateId: input.templateId,templateCode:input.templateCode,
+    languageCode:input.languageCode,channelType:channels[0]
+  });
+  if(input.templateId&&!template)return {ok:false,error:'Not allowed to use this template'};
 
   const job = await db.query(
     `INSERT INTO broadcast_jobs
@@ -1356,7 +1379,7 @@ export async function broadcastNotification(input: {
      RETURNING id::text`,
     [
       actor.institutionId,
-      cleanText(input.campusIds?.[0]) || null,
+      input.campusIds?.length===1?input.campusIds[0]:null,
       cleanText(input.title) || 'Broadcast',
       sanitizeMessage(cleanText(input.messageBody) || ''),
       cleanText(input.templateId) || null,
@@ -1373,15 +1396,6 @@ export async function broadcastNotification(input: {
   const broadcastJobId = String(job.rows[0].id);
 
   const variables = safeJsonParseObject(input.variablesJson);
-  const template = await resolveTemplate({
-    institutionId: actor.institutionId,
-    campusId: cleanText(input.campusIds?.[0]) || null,
-    templateId: cleanText(input.templateId) || undefined,
-    templateCode: cleanText(input.templateCode) || undefined,
-    languageCode: cleanText(input.languageCode) || 'en-IN',
-    channelType: channels[0]
-  });
-
   let count = 0;
   for (const recipient of recipients) {
     const title = cleanText(input.title) || (template?.subjectTemplate ? applyTemplate(template.subjectTemplate, variables) : 'Broadcast');
@@ -1390,7 +1404,7 @@ export async function broadcastNotification(input: {
 
     await insertNotification({
       institutionId: actor.institutionId,
-      campusId: cleanText(input.campusIds?.[0]) || null,
+      campusId: recipient.campusId,
       broadcastJobId,
       templateId: cleanText(input.templateId) || null,
       recipient,
@@ -1429,7 +1443,7 @@ export async function broadcastNotification(input: {
   });
 
   if (!scheduleAt || new Date(scheduleAt).getTime() <= Date.now()) {
-    await processNotificationQueue({ limit: Math.min(1000, count + 20) });
+    await processNotificationQueue({ limit: Math.min(1000, count + 20),scope:actor,broadcastJobId });
     await db.query(
       `UPDATE broadcast_jobs
        SET status = CASE WHEN failed_count > 0 THEN 'PARTIAL' ELSE 'COMPLETED' END,
@@ -1482,8 +1496,9 @@ export async function getNotificationStatus(input: {
      LEFT JOIN auth_profiles p ON p.id = n.profile_id
      WHERE n.id = $1::uuid
        AND n.institution_id = $2::uuid
+       AND ($3 OR n.campus_id=ANY($4::uuid[]))
      LIMIT 1`,
-    [notificationId, actor.institutionId]
+    [notificationId,actor.institutionId,actor.wholeSchool,actor.campuses]
   );
   if (!main.rowCount) return { ok: false, error: 'Notification not found' };
 
@@ -1545,8 +1560,8 @@ export async function getNotificationReports(input: {
     return { ok: false, error: 'Not allowed to view notification reports' };
   }
 
-  const params: unknown[] = [actor.institutionId];
-  const where: string[] = ['n.institution_id = $1::uuid'];
+  const params: unknown[] = [actor.institutionId,actor.wholeSchool,actor.campuses];
+  const where: string[] = ['n.institution_id = $1::uuid','($2 OR n.campus_id=ANY($3::uuid[]))'];
   const from = cleanText(input.dateFrom);
   if (from) {
     params.push(from);
@@ -1654,26 +1669,24 @@ export async function acknowledgeNotification(input: {
 
   const status = input.ackStatus === 'REJECTED' ? 'REJECTED' : 'ACKED';
   const out = await db.query(
-    `UPDATE acknowledgements
+    `WITH owned AS (UPDATE acknowledgements
      SET ack_status = $2,
          acked_at = NOW(),
          ack_note = $3,
          updated_at = NOW()
      WHERE notification_id = $1::uuid
        AND profile_id = $4::uuid
-     RETURNING id::text`,
-    [notificationId, status, cleanText(input.ackNote) || null, actor.profileId]
-  );
-  if (!out.rowCount) return { ok: false, error: 'Acknowledgement record not found' };
-
-  await db.query(
-    `UPDATE notifications
+       AND institution_id=$5 AND EXISTS (SELECT FROM notifications WHERE id=$1 AND profile_id=$4
+          AND institution_id=$5 AND (campus_id IS NULL OR campus_id=ANY($6::uuid[])))
+     RETURNING notification_id)
+     UPDATE notifications
      SET status = CASE WHEN $2 = 'ACKED' THEN 'ACKED' ELSE status END,
          acked_at = CASE WHEN $2 = 'ACKED' THEN NOW() ELSE acked_at END,
          updated_at = NOW()
-     WHERE id = $1::uuid`,
-    [notificationId, status]
+     WHERE id IN (SELECT notification_id FROM owned) AND profile_id=$4 AND institution_id=$5`,
+    [notificationId,status,cleanText(input.ackNote)||null,actor.profileId,actor.institutionId,actor.campuses]
   );
+  if(!out.rowCount)return {ok:false,error:'Not allowed to acknowledge this notification'};
 
   await writeAudit({
     institutionId: actor.institutionId,
@@ -1782,6 +1795,7 @@ export async function previewTemplate(input: {
 
   const template = await resolveTemplate({
     institutionId: actor.institutionId,
+    previewCampuses:actor.campuses,
     templateId: cleanText(input.templateId) || undefined,
     templateCode: cleanText(input.templateCode) || undefined,
     languageCode: cleanText(input.languageCode) || 'en-IN',

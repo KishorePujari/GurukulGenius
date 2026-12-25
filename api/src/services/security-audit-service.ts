@@ -53,6 +53,11 @@ export async function listSensitiveAccessAudit(input: {
   const params: unknown[] = [institutionId];
   const whereStudents: string[] = ['s.institution_id = $1::uuid'];
   const whereStaff: string[] = ['st.institution_id = $1::uuid'];
+  if(!resolved.access.isCompanyRole&&!['CHAIRMAN_FOUNDER','SUPER_ADMIN'].includes(resolved.access.roleCode)){
+    params.push(resolved.access.allowedCampusIds);
+    whereStudents.push('s.campus_id=ANY($2::uuid[])');
+    whereStaff.push('st.primary_campus_id=ANY($2::uuid[])');
+  }
 
   const actionType = cleanText(input.actionType).toUpperCase();
   if (actionType) {
@@ -220,14 +225,13 @@ export async function listAccessControlAudit(input: {
   const pageSize = Math.max(5, Math.min(200, Number(input.pageSize || 20)));
   const params: unknown[] = [institutionId];
   const where: string[] = [
-    `(
-      CASE
-        WHEN a.tenant_institution_id IS NULL THEN $1::uuid
-        ELSE a.tenant_institution_id
-      END
-    ) = $1::uuid`,
+    'a.tenant_institution_id=$1::uuid',
     `COALESCE(a.module_code, '') = 'ACCESS_CONTROL'`
   ];
+  if(!resolved.access.isCompanyRole&&!['CHAIRMAN_FOUNDER','SUPER_ADMIN'].includes(resolved.access.roleCode)){
+    params.push(resolved.access.allowedCampusIds);
+    where.push('ap.institution_id=$1 AND ap.campus_id=ANY($2::uuid[])');
+  }
 
   const eventCode = cleanText(input.eventCode).toUpperCase();
   if (eventCode) {
@@ -266,12 +270,7 @@ export async function listAccessControlAudit(input: {
      FROM audit_logs a
      LEFT JOIN auth_accounts aa ON aa.id = a.actor_account_id
      LEFT JOIN auth_profiles ap ON ap.id = a.actor_profile_id
-     LEFT JOIN institutions i ON i.id = (
-       CASE
-         WHEN a.tenant_institution_id IS NULL THEN $1::uuid
-         ELSE a.tenant_institution_id
-       END
-     )
+     JOIN institutions i ON i.id=a.tenant_institution_id
      ${whereSql}`,
     params
   );
@@ -294,12 +293,7 @@ export async function listAccessControlAudit(input: {
      FROM audit_logs a
      LEFT JOIN auth_accounts aa ON aa.id = a.actor_account_id
      LEFT JOIN auth_profiles ap ON ap.id = a.actor_profile_id
-     LEFT JOIN institutions i ON i.id = (
-       CASE
-         WHEN a.tenant_institution_id IS NULL THEN $1::uuid
-         ELSE a.tenant_institution_id
-       END
-     )
+     JOIN institutions i ON i.id=a.tenant_institution_id
      ${whereSql}
      ORDER BY a.created_at DESC
      LIMIT $${listParams.length - 1}
