@@ -1669,6 +1669,14 @@ async function roleMatrix(pilotId:string){
       if(level!=='effective')await decision('PUT',path,grant,{institutionId:s.institutionId,boardId,rules:[{fieldKey:'firstName'}]});
     }
     const editStudent=!family&&role!=='TEACHER'&&has('students.manage');
+    if(directory){
+      const effective='students/field-policy/effective?institutionId='+s.institutionId+'&campusId=';
+      await request(effective+foreign.campusId,token,undefined,403);
+      const policy=await request(effective+s.campusId,token);
+      assert.equal(policy.campusId,s.campusId);
+      assert(policy.template.code);
+      assert(policy.rules.some((r:any)=>r.fieldKey==='governmentIds.pen'&&!r.required));
+    }
     const options=await request('students/lookups',token,undefined,directory?200:403);
     const register=await request('students/list?pageSize=100',token,undefined,directory?200:403);
     if(directory){

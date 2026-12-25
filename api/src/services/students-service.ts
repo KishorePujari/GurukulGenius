@@ -1,4 +1,6 @@
 import { db } from '../db.js';
+import {catalogue,campusState,type Template} from '../repositories/registration-catalogue.js';
+import {fieldsFor,templateFor,admissionRequired} from './registration-catalogue.js';
 import {linkedStudentIdsForProfile} from '../repositories/timetable.js';
 import type {TenantAccessProfile} from './tenant-access-service.js';
 import { env } from '../config.js';
@@ -168,128 +170,9 @@ type StudentFieldPolicyOverrideRule = {
   validationRuleOverrideJson: Record<string, unknown> | null;
 };
 
-const STUDENT_FIELD_KEYS: string[] = [
-  'identity.studentUniqueId',
-  'identity.admissionNumber',
-  'identity.firstName',
-  'identity.middleName',
-  'identity.lastName',
-  'identity.fullName',
-  'identity.gender',
-  'identity.dateOfBirth',
-  'identity.bloodGroup',
-  'identity.photoUrl',
-  'identity.studentMobile',
-  'identity.studentEmail',
-  'identity.whatsappNumber',
-  'governmentIds.aadhaarNumber',
-  'governmentIds.aadhaarName',
-  'governmentIds.aadhaarVerified',
-  'governmentIds.aadhaarLinkedMobile',
-  'governmentIds.pan',
-  'governmentIds.passportNumber',
-  'governmentIds.voterId',
-  'social.nationality',
-  'social.religion',
-  'social.caste',
-  'social.category',
-  'social.subCaste',
-  'social.minorityStatus',
-  'social.economicallyWeakerSection',
-  'social.disabilityStatus',
-  'social.disabilityType',
-  'social.rteBeneficiary',
-  'social.incomeCertificateNumber',
-  'social.casteCertificateNumber',
-  'contact.currentAddressLine1',
-  'contact.currentAddressLine2',
-  'contact.currentCity',
-  'contact.currentDistrict',
-  'contact.currentState',
-  'contact.currentPincode',
-  'contact.currentCountry',
-  'contact.permanentAddressLine1',
-  'contact.permanentAddressLine2',
-  'contact.permanentCity',
-  'contact.permanentDistrict',
-  'contact.permanentState',
-  'contact.permanentPincode',
-  'contact.permanentCountry',
-  'parents.father.firstName',
-  'parents.father.lastName',
-  'parents.father.mobileNumber',
-  'parents.father.email',
-  'parents.father.occupation',
-  'parents.father.employerName',
-  'parents.father.qualification',
-  'parents.father.annualIncome',
-  'parents.father.aadhaarNumber',
-  'parents.father.pan',
-  'parents.mother.firstName',
-  'parents.mother.lastName',
-  'parents.mother.mobileNumber',
-  'parents.mother.email',
-  'parents.mother.occupation',
-  'parents.mother.employerName',
-  'parents.mother.qualification',
-  'parents.mother.annualIncome',
-  'parents.mother.aadhaarNumber',
-  'parents.mother.pan',
-  'academic.institutionId',
-  'academic.campusId',
-  'academic.academicYearId',
-  'academic.boardId',
-  'academic.courseId',
-  'academic.sectionId',
-  'academic.rollNumber',
-  'academic.admissionDate',
-  'academic.admissionType',
-  'academic.admissionCategory',
-  'academic.previousSchoolName',
-  'academic.previousSchoolBoard',
-  'academic.tcNumber',
-  'academic.tcDate',
-  'academic.previousYearMarksPercent',
-  'academic.stream',
-  'academic.electives',
-  'academic.mediumOfInstruction',
-  'transport.transportRequired',
-  'transport.routeId',
-  'transport.pickupPoint',
-  'transport.dropPoint',
-  'transport.busId',
-  'transport.rfidCardNumber',
-  'transport.commuteType',
-  'health.bloodGroup',
-  'health.allergies',
-  'health.chronicIllness',
-  'health.specialNeeds',
-  'health.disabilityType',
-  'health.regularMedication',
-  'health.doctorName',
-  'health.emergencyContact',
-  'hostel.hostelRequired',
-  'hostel.roomNumber',
-  'hostel.wardenStaffId',
-  'hostel.messType',
-  'hostel.guardianLocalContact',
-  'consent.sensitiveDataConsent',
-  'consent.consentText'
-];
-
-const STUDENT_FIELD_DEFAULTS = new Map(
-  STUDENT_FIELD_KEYS.map((fieldKey) => [
-    fieldKey,
-    {
-      fieldKey,
-      visible: true,
-      required: false,
-      editable: true,
-      defaultValueJson: null,
-      validationRuleJson: null
-    } satisfies StudentFieldPolicyRule
-  ])
-);
+function defaultRule(fieldKey:string):StudentFieldPolicyRule {
+  return {fieldKey,visible:true,required:false,editable:true,defaultValueJson:null,validationRuleJson:null};
+}
 
 function asObjectOrNull(value: unknown): Record<string, unknown> | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
@@ -1385,7 +1268,7 @@ export async function restoreStudent(input: {
 export async function getStudentFieldPolicySoftware(input: {
   token: string;
 }): Promise<
-  | { ok: true; rules: StudentFieldPolicyRule[] }
+  | { ok: true; rules: StudentFieldPolicyRule[]; templates:(Template & {fields:ReturnType<typeof fieldsFor>})[] }
   | { ok: false; error: string }
 > {
   const auth = await assertTenantPermission({
@@ -1394,7 +1277,8 @@ export async function getStudentFieldPolicySoftware(input: {
     errorMessage: 'Not allowed to view student field policy'
   });
   if (!auth.ok) return auth;
-  if (!auth.access.isCompanyRole) return { ok: false, error: 'Only company roles can view software policy' };
+  if (!auth.access.isCompanyRole || auth.access.disabledFeatures.has('STUDENT_MANAGEMENT'))
+    return { ok: false, error: 'Not allowed to view software policy' };
 
   try {
     const out = await db.query(
@@ -1409,18 +1293,12 @@ export async function getStudentFieldPolicySoftware(input: {
         .filter((row) => row.fieldKey)
         .map((row) => [row.fieldKey, row] as const)
     );
-    const keys = new Set<string>([...STUDENT_FIELD_KEYS, ...fromDb.keys()]);
+    const {fields,templates}=await catalogue();
+    const keys = new Set<string>([...fields.map(f=>f.fieldKey), ...fromDb.keys()]);
     const rules = Array.from(keys)
       .sort((a, b) => a.localeCompare(b))
-      .map((key) => fromDb.get(key) || STUDENT_FIELD_DEFAULTS.get(key) || {
-        fieldKey: key,
-        visible: true,
-        required: false,
-        editable: true,
-        defaultValueJson: null,
-        validationRuleJson: null
-      });
-    return { ok: true, rules };
+      .map(key=>fromDb.get(key)||defaultRule(key));
+    return {ok:true,rules,templates:templates.map(t=>({...t,fields:fieldsFor(fields,t.code)}))};
   } catch (err: any) {
     const msg = cleanText(err?.message || 'Failed to load software field policy');
     if (msg.toLowerCase().includes('does not exist')) {
@@ -1448,7 +1326,8 @@ export async function upsertStudentFieldPolicySoftware(input: {
     errorMessage: 'Not allowed to manage student field policy'
   });
   if (!auth.ok) return auth;
-  if (!auth.access.isCompanyRole) return { ok: false, error: 'Only company roles can manage software policy' };
+  if (!auth.access.isCompanyRole || auth.access.disabledFeatures.has('STUDENT_MANAGEMENT'))
+    return { ok: false, error: 'Not allowed to manage software policy' };
 
   const actorId = cleanText(auth.access.accountId) || null;
   const client = await db.connect();
@@ -1843,24 +1722,32 @@ export async function upsertStudentFieldPolicyBoard(input: {
 export async function getStudentFieldPolicyEffective(input: {
   token: string;
   institutionId?: string;
+  campusId?: string;
   boardId?: string;
 }): Promise<
-  | { ok: true; institutionId: string; boardId: string | null; rules: StudentFieldPolicyRule[] }
+  | { ok: true; institutionId:string; campusId:string|null; boardId:string|null; template:Template; rules:StudentFieldPolicyRule[] }
   | { ok: false; error: string }
 > {
   const auth = await assertTenantPermission({
     token: input.token,
     targetInstitutionId: input.institutionId,
+    targetCampusId: input.campusId,
     anyOf: ['students.view', 'students.manage'],
     errorMessage: 'Not allowed to view student field policy'
   });
   if (!auth.ok) return auth;
+  if(auth.access.disabledFeatures.has('STUDENT_MANAGEMENT'))return {ok:false,error:'Not allowed to view student field policy'};
   const institutionId = resolveInstitutionId(auth.access, input.institutionId);
   if (!institutionId) return { ok: false, error: 'Institution context is required' };
   const boardId = cleanText(input.boardId);
 
   try {
-    const [softwareRows, instRows, boardRows] = await Promise.all([
+    const campusId=input.campusId || (institutionId===auth.access.tenantId && auth.access.campusId)
+      || (auth.access.allowedCampusIds.length===1?auth.access.allowedCampusIds[0]:null);
+    const campus=campusId?await campusState(institutionId,campusId):null;
+    if(campusId&&!campus)return {ok:false,error:'Not authorized for campus'};
+    const [registry,softwareRows, instRows, boardRows] = await Promise.all([
+      catalogue(),
       db.query(
         `SELECT field_key, visible, required, editable, default_value_json, validation_rule_json
          FROM student_field_policy_software
@@ -1901,30 +1788,30 @@ export async function getStudentFieldPolicyEffective(input: {
       if (normalized.fieldKey) boardMap.set(normalized.fieldKey, normalized);
     }
 
+    const template=templateFor(registry.templates,campus?.state);
+    const selected=new Map(fieldsFor(registry.fields,template.code).map(f=>[f.fieldKey,f]));
+    const known=new Set(registry.fields.map(f=>f.fieldKey));
     const keys = new Set<string>([
-      ...STUDENT_FIELD_KEYS,
+      ...selected.keys(),
       ...softwareMap.keys(),
       ...instMap.keys(),
       ...boardMap.keys()
     ]);
 
     const rules: StudentFieldPolicyRule[] = Array.from(keys)
+      .filter(key=>!known.has(key)||selected.has(key))
       .sort((a, b) => a.localeCompare(b))
       .map((fieldKey) => {
-        const software = softwareMap.get(fieldKey) || STUDENT_FIELD_DEFAULTS.get(fieldKey) || {
-          fieldKey,
-          visible: true,
-          required: false,
-          editable: true,
-          defaultValueJson: null,
-          validationRuleJson: null
+        const field=selected.get(fieldKey);
+        const software = softwareMap.get(fieldKey) || {
+          ...defaultRule(fieldKey),visible:field?.recommendation!=='Hidden',required:field?.recommendation==='Required'
         };
         const inst = instMap.get(fieldKey);
         const board = boardMap.get(fieldKey);
 
         const visible = board?.visibleOverride ?? inst?.visibleOverride ?? software.visible;
-        const required = board?.requiredOverride ?? inst?.requiredOverride ?? software.required;
         const editable = board?.editableOverride ?? inst?.editableOverride ?? software.editable;
+        const required = admissionRequired(fieldKey,board?.requiredOverride ?? inst?.requiredOverride ?? software.required,visible,editable);
         const defaultValueJson =
           board?.defaultValueOverrideJson ??
           inst?.defaultValueOverrideJson ??
@@ -1937,6 +1824,7 @@ export async function getStudentFieldPolicyEffective(input: {
           null;
 
         return {
+          ...field,
           fieldKey,
           visible,
           required,
@@ -1946,7 +1834,7 @@ export async function getStudentFieldPolicyEffective(input: {
         };
       });
 
-    return { ok: true, institutionId, boardId: boardId || null, rules };
+    return { ok: true, institutionId,campusId,template, boardId: boardId || null, rules };
   } catch (err: any) {
     const msg = cleanText(err?.message || 'Failed to resolve effective field policy');
     if (msg.toLowerCase().includes('does not exist')) {

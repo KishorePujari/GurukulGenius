@@ -83,6 +83,7 @@
     {
       group: 'Platform Settings',
       items: [
+        { key:'registration_templates',href:'./registration_templates.html',label:'Student Registration Templates',roleClass:'company-admin-only',icon:'<path d="M4 3h16v18H4zm2 2v14h12V5zm2 2h8v2H8zm0 4h8v2H8zm0 4h5v2H8z" fill-rule="evenodd"/>' },
         { key: 'company_config', href: './company_config.html', label: 'Software Capabilities', roleClass: 'company-admin-only', id: 'navCompanyConfigBtn', icon: '<path d="M12 2a3 3 0 0 1 3 3v1.2a6.8 6.8 0 0 1 1.4.6l.9-.9a2 2 0 1 1 2.8 2.8l-.9.9a6.8 6.8 0 0 1 .6 1.4H21a2 2 0 1 1 0 4h-1.2a6.8 6.8 0 0 1-.6 1.4l.9.9a2 2 0 1 1-2.8 2.8l-.9-.9a6.8 6.8 0 0 1-1.4.6V21a3 3 0 0 1-6 0v-1.2a6.8 6.8 0 0 1-1.4-.6l-.9.9a2 2 0 1 1-2.8-2.8l.9-.9a6.8 6.8 0 0 1-.6-1.4H3a2 2 0 1 1 0-4h1.2a6.8 6.8 0 0 1 .6-1.4l-.9-.9a2 2 0 1 1 2.8-2.8l.9.9a6.8 6.8 0 0 1 1.4-.6V5a3 3 0 0 1 3-3zm0 7a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"/>' },
         { key: 'institution_config', href: './institution_config.html', label: 'Institution Overrides', roleClass: 'company-admin-only', id: 'navInstitutionConfigBtn', icon: '<path d="M4 4h16v16H4zm3 3v10h10V7zm2 2h6v2H9zm0 4h4v2H9z"/>' },
         { key: 'readiness', href: './readiness.html', label: 'Institution Readiness', roleClass: 'company-admin-only', icon: '<path d="M4 2h16v20H4V2zm2 2v16h12V4H6zm1 8 2-2 2 2 4-5 2 2-6 7z" fill-rule="evenodd"/>' },
@@ -325,6 +326,7 @@
     attendance_policy: { anyOf: ATTENDANCE_MANAGE_PERMS },
 
     students: { anyOf: ['students.view', 'students.manage'] },
+    registration_templates: { anyOf: ['students.manage'] },
     admissions: { anyOf: ['admissions.view','admissions.manage','admissions.approve'] },
     library: { anyOf: ['library.view'] },
     manage_library: { anyOf: ['library.manage'] },
@@ -424,6 +426,7 @@
     rbac_matrix_institution: ['ROLE_ACCESS_CONTROL'],
     notifications_communication: ['COMMUNICATION_CENTER', 'NOTIFICATIONS_CENTER'],
     students: ['STUDENT_MANAGEMENT'],
+    registration_templates: ['STUDENT_MANAGEMENT'],
     admissions: ['STUDENT_MANAGEMENT','ADMISSIONS'],
     library: ['LIBRARY_MANAGEMENT'],
     manage_library: ['LIBRARY_MANAGEMENT'],

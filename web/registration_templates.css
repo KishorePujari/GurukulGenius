@@ -1,0 +1,14 @@
+.registration-library { min-width:0;overflow-wrap:anywhere }
+.registration-library .template-filters { display:grid;gap:1rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr)) }
+.registration-library label { display:grid;gap:.35rem;min-width:0 }
+.registration-library :is(select,input) { width:100%;min-width:0;min-height:44px;color:var(--text);background:var(--surface);border:1px solid var(--line);border-radius:.7rem;padding:.55rem }
+.registration-library ul { padding:0;margin:0 }
+.registration-library h4 { background:var(--panel);padding:.8rem;border-radius:.6rem;margin-bottom:0 }
+.registration-library li { display:grid;grid-template-columns:2fr 1fr 1fr 1fr;padding:.8rem;gap:.5rem;border-bottom:1px solid var(--line) }
+.registration-library small { display:inline-block;margin-left:.5rem;font-weight:normal;border:1px solid var(--line);border-radius:1rem;padding:.1rem .45rem }
+.registration-library li span:first-of-type { text-transform:capitalize }
+@media(max-width:720px){
+  .registration-library li { grid-template-columns:1fr 1fr;font-size:.9rem }
+  .registration-library li strong { grid-column:1/-1 }
+  .registration-library li span:first-of-type { grid-row:3 }
+}

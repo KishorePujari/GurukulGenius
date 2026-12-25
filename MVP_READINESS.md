@@ -4,6 +4,21 @@
 school acceptance, deployment, billing change or mobile release. No new modules
 until MVP-08 unless the pilot owner records a launch blocker here.
 
+## MVP-06: student registration catalogue
+
+Platform Settings > Student Registration Templates previews India, Karnataka,
+Andhra Pradesh and Telangana. This is a recommended baseline, not a certified
+government checklist. Migration 203 adds configuration only; no existing
+student data is changed. Form editing and live application rendering are deferred.
+
+- [x] Local catalogue, state selection, field filtering and guarded preview at 390 and 1366 pixels.
+- [x] Navigation and guided onboarding browser regression checks.
+- [ ] Run the isolated tenant matrix with authorized and foreign campuses.
+- [ ] Pilot operator: verify state and board circulars for the academic year
+  before applying requirements to student entry or admissions.
+
+From api run `npm run test:registration` with a migrated development database and Chrome.
+
 ## MVP-05: guided school onboarding
 
 Platform Settings > Onboard Institution is company-only and online-only.

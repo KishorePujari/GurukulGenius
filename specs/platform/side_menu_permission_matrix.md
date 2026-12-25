@@ -45,6 +45,7 @@ A page/menu is considered available only if all checks pass:
 | Settings -> Access Control -> Access Debug | `access.debug.view` | `access_debug.html` | Available |
 | My Space -> Personal Settings | `profile.manage` | `personal_settings.html` | Available |
 | Platform Settings -> Software Capabilities | `capability.software.manage` | `company_config.html` | Available |
+| Platform Settings -> Student Registration Templates | `students.manage` + STUDENT_MANAGEMENT | `registration_templates.html` | Online preview |
 | Platform Settings -> Institution Overrides | `capability.institution.manage` | `institution_config.html` | Available |
 | Platform Settings -> Capability Registry | `capability.registry.manage` | `capability_registry.html` | Available |
 | Platform Settings -> Capability Features | `capability.features.manage` | `capability_features.html` | Available |

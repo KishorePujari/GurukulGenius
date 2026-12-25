@@ -183,6 +183,7 @@ studentsRouter.get('/list', async (req, res) => {
 });
 
 studentsRouter.get('/field-policy/software', async (req, res) => {
+  res.set('Cache-Control','no-store');
   const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
   if (!token) return sendBadRequest(res, 'Token is required', 'token');
   const out = await getStudentFieldPolicySoftware({ token });
@@ -242,12 +243,14 @@ studentsRouter.put('/field-policy/boards', async (req, res) => {
 });
 
 studentsRouter.get('/field-policy/effective', async (req, res) => {
+  res.set('Cache-Control','no-store');
   const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
   if (!token) return sendBadRequest(res, 'Token is required', 'token');
-  const parsed = fieldPolicyGetSchema.safeParse(req.query);
+  const parsed = fieldPolicyGetSchema.extend({campusId:z.string().uuid().optional()}).safeParse(req.query);
   if (!parsed.success) return sendZodValidationError(res, parsed.error, 'query');
   const out = await getStudentFieldPolicyEffective({
     token,
+    campusId: parsed.data.campusId,
     institutionId: parsed.data.institutionId,
     boardId: parsed.data.boardId
   });
