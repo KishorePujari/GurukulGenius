@@ -387,6 +387,28 @@
 
     try {
       await window.GGShell.boot();
+      const saved=window.GGShell.savedScreen?.();
+      if(saved){
+        const host=document.getElementById('pageContent');
+        const note=document.createElement('p');
+        note.textContent=saved.record.rows.length?'Connect to respond or acknowledge.':'No circulars saved.';
+        const refresh=document.createElement('button');
+        refresh.className='pill';
+        refresh.textContent='Refresh';
+        refresh.onclick=()=>location.reload();
+        host.replaceChildren(note,refresh);
+        for(const row of saved.record.rows){
+          const card=document.createElement('article');
+          card.className='dash-card';
+          const title=document.createElement('h3'),body=document.createElement('p');
+          title.textContent=row.title;
+          body.style.whiteSpace='pre-line';
+          body.textContent=row.body;
+          card.append(title,body);
+          host.append(card);
+        }
+        return;
+      }
       window.GGShell.setBusy(true, 'Circulars', 'Loading circular feed...');
       state.institutionId = resolveInstitutionId();
       el.search = document.getElementById('cfSearch');

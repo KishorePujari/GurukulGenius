@@ -8,10 +8,11 @@ have several profiles; the active profile determines the institution, campus, ro
 
 ## Functional review
 
-Start with [MVP-01 scope and pilot readiness](MVP_READINESS.md). Migration 199
-installs the opt-in `PILOT_MVP_V1` restriction. Assign it under Subscriptions
-using **Feature access**, not by renaming the commercial plan. Do not assign
-a school until its pending mobile work has synced.
+Start with [MVP scope and screen audit](MVP_READINESS.md). Apply migrations
+through 201. New schools automatically start with core features. Subscriptions
+do not control feature availability. Existing schools keep their settings.
+Use school capability settings for eligible add-ons. Update the bundled
+apps for saved calendars, circular previews and queued student leave.
 
 ### Phase 107: mobile school workspaces
 

@@ -26,6 +26,8 @@ const path=require('node:path');
           requests.push(JSON.parse(options.body));
           return Response.json({ok:true,feeds:{homework:{order:['one'],changed:requests.length===1?[row]:[]},
             calendar:{order:['holiday'],changed:requests.length===1?[{...row,id:'holiday',title:'Holiday'}]:[]},
+            circulars:{order:['letter'],changed:requests.length===1?[{...row,id:'letter',title:'Circular'}]:[]},
+            leaves:{order:['student'],changed:requests.length===1?[{...row,id:'student',title:'Child',campusId:'campus'}]:[]},
             attendance:{order:['student'],changed:requests.length===1?[{...row,id:'student',title:'Linked student'}]:[]},
             workspace:{order:['actions'],changed:requests.length===1?[{...row,id:'actions',title:'My work'}]:[]},
             timetable:{order:['subjects'],changed:requests.length===1?[{...row,id:'subjects',body:'Science'}]:[]},
@@ -59,7 +61,7 @@ const path=require('node:path');
           pending:(await GGSync.read('attendance-pending')).id,evicted:await GGSync.read('feed:test')};
       });
       assert.equal(result.requests.length,2);
-      for(const [feed,id] of Object.entries({calendar:'holiday',workspace:'actions',attendance:'student'}))
+      for(const [feed,id] of Object.entries({calendar:'holiday',workspace:'actions',attendance:'student',circulars:'letter',leaves:'student'}))
         assert.deepEqual(result.requests[1][feed],[{id,revision:'a'.repeat(64)}]);
       assert.equal(result.subjects,'Science');
       assert.deepEqual(result.requests[1].timetable,[{id:'subjects',revision:'a'.repeat(64)}]);
@@ -73,7 +75,7 @@ const path=require('node:path');
       });
       assert.equal(await page.evaluate(()=>GGSync.read('feed:homework')),null);
       assert.equal(await page.evaluate(()=>GGSync.read('feed:timetable')),null);
-      for(const feed of ['calendar','attendance','workspace'])
+      for(const feed of ['calendar','attendance','workspace','circulars','leaves'])
         assert.equal(await page.evaluate(name=>GGSync.read('feed:'+name),feed),null);
       await page.evaluate(async()=>{
         window.allowed=true;

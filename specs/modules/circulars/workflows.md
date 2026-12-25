@@ -79,3 +79,10 @@ Example: class photo for ₹100
 ## 10. Archive / Expiry
 - closed or expired circular archived
 - response and audit history retained
+
+### MVP-02: offline reading
+
+Provision a bounded text preview of published circulars for the active school,
+campus and recipient. Apply revision and removal manifests on refresh. Reading
+saved text does not acknowledge a circular or submit consent. Require online
+access for responses and full content.

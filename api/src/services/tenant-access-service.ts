@@ -321,7 +321,9 @@ async function fetchFeatureDisabledPermissions(input: {
       `SELECT
          c.feature_code,
          l.feature_plan,
-         (l.feature_plan IS NULL OR (c.is_active AND coalesce(m.default_enabled,false))) AS plan_enabled,
+         i.core_defaults,
+         CASE WHEN i.core_defaults OR l.feature_plan IS NOT NULL
+           THEN school_plan_allows(i.id,c.feature_code) ELSE true END AS plan_enabled,
          COALESCE(c.module_code, 'GENERAL') AS module_code,
          c.allow_institution_override,
          (
@@ -353,14 +355,14 @@ async function fetchFeatureDisabledPermissions(input: {
          ) AS institution_enabled
        FROM product_capabilities c
        LEFT JOIN institution_licenses l ON l.institution_id=$1::uuid
-       LEFT JOIN software_capability_plan_mappings m
-         ON m.plan_code=l.feature_plan AND m.capability_id=c.id AND m.is_active
-       WHERE c.is_active = TRUE OR l.feature_plan IS NOT NULL`,
+       JOIN institutions i ON i.id=$1::uuid
+       WHERE c.is_active = TRUE OR l.feature_plan IS NOT NULL OR i.core_defaults`,
       [institutionId, campusId]
     )
   ).rows as Array<{
     feature_code?: string;
     feature_plan: string | null;
+    core_defaults:boolean;
     plan_enabled: boolean;
     module_code?: string;
     allow_institution_override?: boolean;
@@ -401,7 +403,7 @@ async function fetchFeatureDisabledPermissions(input: {
 
   const out = new Set<string>();
   // Staff and student setup share capabilities with later releases.
-  if (capabilityRows.some(row=>row.feature_plan==='PILOT_MVP_V1')) {
+  if (capabilityRows.some(row=>row.core_defaults||row.feature_plan==='PILOT_MVP_V1')) {
     for (const code of ['students.promote','certificates.manage','staff.attendance.manage']) out.add(code);
   }
   const blockAttendance = attendanceBlocked(disabledCapabilityCodes, input.attendanceScope ?? attendanceFeatures);

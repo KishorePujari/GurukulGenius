@@ -73,11 +73,10 @@ For every protected feature API in other modules:
    - `CAPABILITY_DISABLED` when capability is off
    - `RBAC_DENIED` when capability is on but permission denied
 
-### MVP-01: frozen pilot feature plan
+### School defaults (migration 201)
 
-`POST /v1/licenses/save` accepts optional `featurePlan: "PILOT_MVP_V1" | null`.
-Omission preserves the saved value; explicit null restores normal feature
-resolution. `POST /v1/licenses/list` returns it independently of `plan`.
-Company license management, contract version checks and subscription audit
-apply. The mapping editor cannot change this reserved plan. See
-[MVP readiness](../../../MVP_READINESS.md) for deployment and rollback.
+New institutions created via either setup endpoint automatically use the
+core capability defaults. No license is required. Subscription requests no
+longer accept featurePlan. Existing explicit restrictions remain in force.
+School capability overrides may enable eligible add-ons subject to product,
+campus and user checks. See [MVP readiness](../../../MVP_READINESS.md).

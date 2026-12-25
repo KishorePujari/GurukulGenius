@@ -13,6 +13,7 @@ import {governance} from './governance.js';
 import {accreditation} from './accreditation.js';
 import {distribution} from './distribution.js';
 import {Confirmed} from '../repositories/offline-workflows.js';
+import {requestStudentLeave} from './attendance-service.js';
 import {saveReceipt} from '../repositories/notice-receipts.js';
 import {SetupConflict} from '../repositories/onboarding.js';
 import {AccessDenied} from './timetable.js';
@@ -26,6 +27,7 @@ const schedule={owner:uuid,due:day,notes:z.string().trim().max(2000)};
 const title=z.string().trim().min(2).max(140),notes=z.string().trim().min(2).max(2000);
 const cycle={id:uuid,revision:z.number().int().positive()},percent=z.number().int().min(1).max(100);
 const operation=z.discriminatedUnion('op',[
+  base.extend({op:z.literal('leave'),studentId:uuid,fromDate:day,toDate:day,reason:z.string().trim().max(800)}),
   base.extend({op:z.literal('cycle'),name:title,framework:title,deadline:day}),
   base.extend({op:z.literal('indicator'),...cycle,name:title,domain:title,owner:uuid,target:percent,weight:percent}),
   base.extend({op:z.literal('assessment'),...cycle,indicator:uuid,score:z.number().int().min(0).max(100),notes,
@@ -76,6 +78,13 @@ async function apply(batch:Batch,item:Batch['items'][number]){
   const body={institutionId,campusId,...values};
   if(recorded>Date.now()+60000 || recorded<Date.now()-28800000)throw new SetupConflict('Expired');
   switch(op){
+    case 'leave':{
+      if(!['PARENT','STUDENT'].includes(role))throw new AccessDenied('Family access required');
+      const result=await requestStudentLeave({token,institutionId,studentId:item.studentId,
+        fromDate:item.fromDate,toDate:item.toDate,reason:item.reason},receipt);
+      if(!result.ok)throw new SetupConflict('Review leave request');
+      return;
+    }
     case 'cycle':case 'indicator':case 'assessment':
       return accreditation(token,op==='cycle'?'create':op==='assessment'?'assess':'indicator',body,receipt);
     case 'ticket':case 'respond':
@@ -100,7 +109,7 @@ export async function upload(batch:Batch){
   if(!auth.ok)return {status:401,ok:false,error:'Profile unavailable'};
   const a=auth.access;
   if(a.isCompanyRole || a.profileId!==batch.profileId || a.tenantId!==batch.institutionId || a.roleCode!==batch.role ||
-     (['PARENT','STUDENT'].includes(a.roleCode)&&batch.items.some(i=>!['notice','ticket','respond'].includes(i.op))))
+     (['PARENT','STUDENT'].includes(a.roleCode)&&batch.items.some(i=>!['notice','ticket','respond','leave'].includes(i.op))))
     return {status:403,ok:false,error:'Access denied'};
   const accepted:string[]=[],review:string[]=[];
   const reasons:Record<string,string>={};

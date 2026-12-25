@@ -4,7 +4,7 @@ import {productionAsset} from '../../shared/release-web.mjs';
 
 const browser=await chromium.launch({channel:'chrome'});
 try {
-  for(const online of [false,true,'refresh','outage','teacher'])for(const screen of ['attendance_take','attendance_parent','manage_homework','homework_parent','timetable','notice_board']){
+  for(const online of [false,true,'refresh','outage','teacher'])for(const screen of ['attendance_take','attendance_parent','manage_homework','homework_parent','timetable','notice_board','academic_calendar','attendance_leaves','circulars_feed']){
     if(online==='teacher'&&screen!=='homework_parent')continue;
     if(online==='outage' && !['notice_board','attendance_parent'].includes(screen))continue;
     if(online==='refresh' && screen!=='homework_parent')continue;
@@ -15,11 +15,11 @@ try {
     await page.route('https://school.test/**',r=>r.request().url().endsWith('/offline-data.js')
       ?r.fulfill({contentType:'application/javascript',body:productionAsset('offline-data.js')})
       :r.fulfill({contentType:'text/html',
-      body:'<body data-schedule="timetable" data-title="My Timetable"></body>'}));
-    await page.goto('https://school.test/'+screen+'.html');
+      body:'<body data-schedule="'+screen+'" data-title="Schedule"></body>'}));
+    await page.goto('https://school.test/'+screen+'.html'+(screen==='attendance_leaves'?'?mode=requester':''));
     await page.context().setOffline(!online);
     await page.evaluate(({screen,online})=>{
-      const roleCode=online!=='teacher'&&['homework_parent','attendance_parent','notice_board'].includes(screen)?'PARENT':'TEACHER';
+      const roleCode=online!=='teacher'&&['homework_parent','attendance_parent','notice_board','attendance_leaves','circulars_feed'].includes(screen)?'PARENT':'TEACHER';
       const profile={tenantId:'school',campusId:'campus',profileId:'profile',roleCode};
       const auth={session:'opaque',activeProfile:profile};
       localStorage.gg_auth=JSON.stringify(auth);
@@ -64,7 +64,7 @@ try {
         daily:true,taken:[],periods:[],students:[{id:'one',name:'First',roll:'1'},{id:'two',name:'Second',roll:'2',leave:true}]};
       const records={
         'feed:navigation-v1':{owner:JSON.stringify([location.origin+'/v1','opaque','school','profile',roleCode,'campus',roleCode==='PARENT'?'student':'']),
-          permissions:['dashboard.view','attendance.view','attendance.manage','homework.manage','noticeboard.view','timetable.view'],
+          permissions:['dashboard.view','attendance.view','attendance.manage','homework.manage','noticeboard.view','timetable.view','circular.view'],
           flags:{},profile,pins:[]},
         'feed:attendance':{rows:[{id:'student',title:'Linked student',body:'Grade A',date:day},
           {id:day,title:day,body:'Period 1: PRESENT',date:day}]},
@@ -74,6 +74,9 @@ try {
         'feed:homework':{rows:[{id:'reading',title:'Reading',body:'Read <b>carefully</b>',date:day,hasAttachments:true,
           image:'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='}]},
         'feed:timetable':{rows:[{id:day,body:'09:00-10:00 Mathematics'}]},
+        'feed:leaves':{rows:[{id:'student',title:'Reading Student',campusId:'campus',date:day,body:''}]},
+        'feed:circulars':{rows:[{id:'c1',title:'Reading event',body:'Bring <b>books</b>',date:day}]},
+        'feed:calendar':{rows:[{id:'c2',title:'Reading holiday',body:'School closed',date:day}]},
         'feed:homework-editor':{canCreate:true,institutions:[{id:'school',name:'School'}],
           campuses:[{id:'campus',name:'Main'}],courses:[{id:'course',name:'Grade'}],sections:[section],
           periods:[],subjects:[],academicYears:[]}
@@ -87,7 +90,7 @@ try {
       }}}};
     },{screen,online});
     for(const file of ['styles.css','timetable.css'])await page.addStyleTag({content:productionAsset(file).toString()});
-    for(const name of ['shell','session-sync','offline-work','offline-register','offline-workflows','offline-data','attendance_common',screen])
+    for(const name of ['shell','session-sync','offline-work','offline-register','offline-workflows','offline-data','attendance_common',screen==='academic_calendar'?'timetable':screen])
       await page.addScriptTag({content:productionAsset(name+'.js').toString()});
     if(online && online!=='outage'&&online!=='teacher'){
       const preview=page.locator('#localPreview');
@@ -170,6 +173,18 @@ try {
     }else if(screen==='attendance_parent'){
       await page.getByText('Period 1: PRESENT').waitFor();
       await page.getByText('Linked student').waitFor();
+    }else if(screen==='academic_calendar'){
+      await page.getByText('Reading holiday').waitFor();
+    }else if(screen==='circulars_feed'){
+      await page.getByText('Bring <b>books</b>').waitFor();
+    }else if(screen==='attendance_leaves'){
+      await page.locator('#alReason').fill('Family visit');
+      await page.locator('#alRequestBtn').click();
+      await page.waitForFunction(()=>writes['workflow-pending']?.body?.items.length===1);
+      await page.locator('#alRequestBtn').click();
+      await page.getByText(/already covers these dates/).waitFor();
+      assert.deepEqual(await page.evaluate(()=>writes['workflow-pending'].body.items.map(i=>[i.op,i.studentId,i.campusId])),
+        [['leave','student','campus']]);
     }else if(screen==='notice_board'){
       await page.getByText('Open notice').click();
       await page.waitForFunction(()=>writes['workflow-pending']);

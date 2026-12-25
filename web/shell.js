@@ -2497,7 +2497,8 @@
     document.body.replaceChildren(document.createTextNode('Access changed. Reconnect to refresh your account.'));
     location.replace('./dashboard.html');
   });
-  const localPages=['attendance_take.html','attendance_parent.html','manage_homework.html','homework_parent.html','timetable.html','notice_board.html'];
+  const localPages=['attendance_take.html','attendance_parent.html','manage_homework.html','homework_parent.html',
+    'timetable.html','notice_board.html','academic_calendar.html','circulars_feed.html','attendance_leaves.html'];
   const localPage=()=>localPages.includes(location.pathname.split('/').pop());
   let preview=null;
   function finishPreview(){
@@ -2513,6 +2514,9 @@
       name==='homework' && p.roleCode==='TEACHER'?'feed:homework-editor':
       name==='homework_parent' && (family || p.roleCode==='TEACHER')?'feed:homework':
       name==='attendance_parent' && family?'feed:attendance':
+      name==='leaves_root' && family?'feed:leaves':
+      name==='academic_calendar'?'feed:calendar':
+      name==='circulars_feed'?'feed:circulars':
       name==='notice_board' && !p.roleCode.startsWith('COMPANY_')?'feed:notices':
       name==='timetable' && (family || p.roleCode==='TEACHER')?'feed:timetable':null;
     if(!resource)return false;
@@ -2643,7 +2647,8 @@
     for(const event of ['gg:unlocked','storage','pageshow','gg:reads-revoked','gg:ward-changed'])window.addEventListener(event,check);
     document.addEventListener('visibilitychange',check);
     setTimeout(check,Math.max(1,record.expires-Date.now()+50));
-    if(family || name==='timetable'||name==='homework_parent')window.addEventListener('online',()=>location.reload(),{once:true});
+    if(name!=='leaves_root' && (family || ['timetable','homework_parent','academic_calendar','circulars_feed'].includes(name)))
+      window.addEventListener('online',()=>location.reload(),{once:true});
     return true;
   }
   async function recoverNoticeBoard(){

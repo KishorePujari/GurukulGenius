@@ -20,7 +20,7 @@
   const generation=()=>localStorage.getItem('gg_read_epoch');
   const owner=()=>JSON.stringify([sync.identity(),generation()]);
   const session=()=>JSON.parse(localStorage.getItem('gg_auth')||'null')?.activeProfile;
-  const permission={ticket:'support',respond:'support',observe:'fixed_assets',compliance:'governance',amend:'governance',
+  const permission={leave:'leaves_root',ticket:'support',respond:'support',observe:'fixed_assets',compliance:'governance',amend:'governance',
     cycle:'accreditation',indicator:'accreditation',assessment:'accreditation',
     repair:'facilities',progress:'facilities',dispatch:'facilities',notice:'notice_board',marks:'marks_entry',lesson:'planning',roll:'hostel',ride:'transport',handover:'school_store'};
   let chain=Promise.resolve();
@@ -116,6 +116,8 @@
       const saved=await store.read(prev),p=session();
       if(!valid() || expected!==owner())throw Error('Session changed.');
       const held=blocked(saved),entries=saved?.review?[]:saved?.body?.items||[];
+      if(item.op==='leave' && [...entries,...held].some(x=>x.op==='leave'&&x.studentId===item.studentId&&
+        x.fromDate<=item.toDate&&x.toDate>=item.fromDate))throw Error('A saved request already covers these dates.');
       if(held.length && saved.epoch!==generation())throw Error('Review older work in Sync Center first.');
       if(item.op==='notice' && entries.some(x=>x.op==='notice'&&x.noticeId===item.noticeId&&x.revision===item.revision&&
          (x.action===item.action||x.action==='acknowledge')))return 'Saved locally. Waiting to sync.';
@@ -450,7 +452,16 @@
     return enqueue({op:'notice',campusId:p.campusId||null,noticeId:row.noticeId,revision:row.revision,action},
       action==='read'?'Notice read':'Notice acknowledgement',owner());
   }
-  window.GGFlows={capture,render,retry,panel,notice,routes,summary:async()=>{
+  function leave(fromDate,toDate,reason){
+    const saved=shell.savedScreen(),studentId=JSON.parse(sync.identity())[6];
+    const child=saved?.record.rows.find(r=>r.id==='student');
+    if(!studentId||!child?.campusId||!saved.valid()||!can('leaves_root'))throw Error('Reconnect to check student access.');
+    if(!fromDate||!toDate||fromDate>toDate)throw Error('Choose a valid start and end date.');
+    if(saved.record.rows.some(r=>['PENDING','APPROVED'].includes(r.title)&&r.id!=='student'&&
+      r.date<=toDate&&r.body>=fromDate))throw Error('A request already covers these dates.');
+    return enqueue({op:'leave',studentId,campusId:child.campusId,fromDate,toDate,reason},'Student leave',owner());
+  }
+  window.GGFlows={capture,render,retry,panel,notice,leave,routes,summary:async()=>{
     const record=await sync.read(queue);
     const conflicts=blocked(record).length;
     return {count:(record?.review?0:record?.body?.items?.length||0)+conflicts,conflicts,review:!!record?.review,expires:record?.syncedAt+lifetime};

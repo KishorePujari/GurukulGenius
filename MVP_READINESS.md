@@ -4,34 +4,53 @@
 school acceptance, deployment, billing change or mobile release. No new modules
 until MVP-08 unless the pilot owner records a launch blocker here.
 
-## MVP-01: configure one school
+## MVP-01: automatic school defaults
 
-1. Apply `cd api && npx tsx scripts/migrate.ts` to the intended environment.
-   Deploy the matching gateway, regional API, workers, web and mobile builds.
-   Never share pilot credentials, uploads or database with production.
-2. Confirm school code, environment, release, enrolled devices and named
-   approver. Record existing settings, synchronize outstanding work and
-   check there are no active payments, scheduled collections or outstanding
-   third-party commitments. Feature restrictions do not cancel existing jobs.
-3. As a company operator with `licenses.manage`, open **Subscriptions**,
-   find the school by code and edit its subscription. Set **Feature access**
-   to **Pilot MVP 1.0**. Preserve the commercial name, type, limits and
-   expiry. For a new school enter the approved contract details. Save.
-   **Saving pauses automatic billing.** Review rates before re-enabling it;
-   trials must remain unbilled.
-4. Confirm the pilot label, refresh online on each device, check the active
-   school and validate each role below. Offline devices cannot discover a
-   changed policy until reconnecting. Revoke stale readiness sign-offs.
-5. Rollback: sync pending work, restore **Standard school settings**, save,
-   review billing and refresh online. Existing school flags and RBAC still
-   apply. Check a control school before and after. Never drop tables to undo
-   a plan. Record the subscription audit event and QA reference.
+New schools created through onboarding or manual setup start with core
+features automatically. **No subscription or pilot selection is required.**
+Migration 201 preserves existing institutions and prior explicit restrictions.
+Subscriptions manage billing and capacity, not feature access.
 
-The authoritative allowlist is [migration 199](api/sql/migrations/199_pilot_mvp_v1.sql).
-New or missing capability mappings are off for pilots. Allowed features still
-require product, school, campus, role and user access. No plan is assigned by
-default. Keep internal QA on standard settings. V1 is frozen; ship additions
-as a reviewed new plan, not by changing every pilot in place.
+1. Confirm the environment, school code, release and responsible approver.
+   Apply migrations through 201 before updating the gateway, regional API,
+   workers, web and bundled apps. Keep production data out of QA.
+2. Check core workflows with a teacher and parent. Product and campus
+   restrictions and RBAC still apply. Use school capability settings to
+   enable an approved add-on only where software overrides permit it.
+3. Before changing access, sync outstanding work. Refresh devices online;
+   disconnected devices cannot observe new restrictions. Review any existing
+   scheduled jobs separately. Revoke stale readiness sign-offs.
+4. To undo an add-on, restore its previous school setting, refresh online
+   and check an unrelated school. Do not change subscription rates.
+
+## MVP-02: engineering audit
+
+Local development and isolated PostgreSQL fixtures, not school acceptance.
+TypeScript and UI regression passed. The synthetic page audit passed 111 HTML
+routes at 390 and 1366 px in Classic and Wow, light and dark (888 states).
+It checks rendering,
+not successful submission or real data. The following are the stronger
+checks and the gaps that still require acceptance.
+
+| Screens | Automated evidence | Remaining acceptance |
+| --- | --- | --- |
+| Login, password change, recovery, personal settings | Login, session, logout, dashboard/profile permissions | Real OTP/reset, device unlock and expiry |
+| Onboarding, institutions, campuses, subscriptions, roles | Creation defaults, permission matrix, billing independence and cross-school checks | School logo, real invite and admin handover |
+| Users, staff, students and imports | Workbook import, linked child and foreign-school denial | Reconcile the actual roster and teacher assignments |
+| Academic years, courses, subjects, sections, timetable and calendar | Published schedule, closures, saved weekly periods and holiday screen | Confirm term boundaries and assigned period defaults |
+| Dashboard, tasks, navigation | Role-specific shortcuts, mobile and desktop navigation, saved dashboard | Representative school roles and multiple linked children |
+| Attendance policy, take, review, corrections, compliance and parent history | Register, approved leave, twice-daily defaults, saved marks and history | Review/correct a submitted register and verify reports on real data |
+| Leaves and Student Leave Requests | Queued request, duplicate prevention, replay, campus and child checks | Physical background retry, cancel, approve/reject and register reflection |
+| Manage Homework, Homework, detail, analytics | Private offline draft, saved teacher and family feeds, denial and online replacement | Real attachment, publication, class isolation and delivery |
+| Manage Circulars, feed, detail and compliance | Audience filtering, archived removal, saved text, online response UI | Publish, poll totals, acknowledgement and reminders |
+| Manage Notice Board and board | Publish lifecycle, saved notice and queued acknowledgement | Check media and expiry on physical devices |
+| Notifications, preferences and Sync Center | Policy checks, permissions, queue review and conflict UI | Device delivery, lock screen, deep link and unread count |
+
+Bundled browser checks: Take Attendance, parent Attendance, Manage Homework,
+Homework, Timetable, Notice Board, Academic Calendar, requester Leaves and
+Circulars opened with simulated saved records and cleared on access denial.
+Run `node scripts/check-offline-screens.mjs` from `api`. This is not a
+native background execution or biometric test.
 
 ## Scope and acceptance
 
@@ -43,7 +62,7 @@ School code: ___ | Environment: ___ | Release/builds: ___ | Owner: ___ | Date: _
 
 | Gate | Screens and required result | Evidence |
 | --- | --- | --- |
-| [ ] MVP-01 | Subscriptions: company only; activate, preserve limits, verify unrelated school, rollback and reapply | |
+| [ ] MVP-01 | Create a new school without a subscription; verify core access, a disabled add-on and isolation | |
 | [ ] MVP-02 | Login, first password change, recovery, logout and profile: correct school, campus, role and child | |
 | [ ] MVP-02 | Onboarding, institution, campuses, branding, academic years and access: company sets up one school; no cross-school reads | |
 | [ ] MVP-02 | Staff, students, users, invitations and imports: sample data, duplicate rejection, parent links, teacher assignments | |
@@ -80,7 +99,10 @@ Returning users unlock using device authentication within the school policy
 (1–7 days); individual records can expire sooner. Linked secondary schools
 have read-only Homework and Attendance summaries. Do not promise all
 attachments, immediate remote revocation or guaranteed background delivery.
-Verify offline leave submission and circular availability before signing off.
+Leave creation queues for up to eight hours; cancellation and review require
+connectivity. Saved Circulars are read-only text previews (20 most recent,
+up to 3,800 characters each); consent, responses and acknowledgements require
+connectivity. Verify physical recovery before signing off.
 
 | ID | Screen / symptom | Severity | Owner | Reproduction / QA ticket | Retest result |
 | --- | --- | --- | --- | --- | --- |

@@ -2500,15 +2500,18 @@ try {
       studentLimit:500,campusLimit:3,version:0};
     const snapshot=async(token:string)=>(await request('auth/me/bootstrap',token)).snapshot;
     const before=await snapshot(ceo),control=await snapshot(owner);
-    const featurePlan='PILOT_MVP_V1';
-    await request('licenses/save',owner,{...contract,featurePlan},403);
+    await db.query('UPDATE institutions SET core_defaults=true WHERE id=$1',[pilot.institutionId]);
+    const initial=await snapshot(ceo);
+    assert(!initial.effectivePermissions.includes('fees.view'));
+    await request('licenses/save',owner,contract,403);
     await request('licenses/save',ceo,{...contract,featurePlan:'UNKNOWN'},400);
-    await request('licenses/save',ceo,{...contract,featurePlan});
+    await request('licenses/save',ceo,contract);
     await request('licenses/save',ceo,{...contract,version:1});
     const plan=(await request('licenses/list',ceo,{search:'MVP_01',page:1})).rows[0];
-    assert.equal(plan.featurePlan,featurePlan);
+    assert(!('featurePlan' in plan));
     assert.equal(plan.plan,contract.plan);
     const restricted=await snapshot(ceo);
+    assert.deepEqual(initial.effectivePermissions,restricted.effectivePermissions);
     for(const permission of ['fees.view','students.promote','staff.attendance.manage','communication.family']){
       assert(before.effectivePermissions.includes(permission),permission);
       assert(!restricted.effectivePermissions.includes(permission),permission);
@@ -2519,10 +2522,12 @@ try {
       assert(restricted.effectiveFeatureFlags.some((f:any)=>f.featureCode===code&&!f.isEnabled),code);
     await request('bot',ceo,undefined,403);
     assert.deepEqual((await snapshot(owner)).effectivePermissions,control.effectivePermissions);
-    await request('licenses/save',ceo,{...contract,version:1,featurePlan:null},409);
-    await request('licenses/save',ceo,{...contract,version:2,featurePlan:null});
-    assert.deepEqual((await snapshot(ceo)).effectivePermissions,before.effectivePermissions);
-    console.log('Pilot scope, legacy save, school isolation and rollback passed');
+    await request('licenses/save',ceo,{...contract,version:1},409);
+    await db.query(`INSERT INTO feature_flags(feature_code,scope_type,scope_ref_id,is_enabled)
+      VALUES('FEES_MANAGEMENT','INSTITUTION',$1,true)`,[pilot.institutionId]);
+    assert((await snapshot(ceo)).effectivePermissions.includes('fees.view'));
+    assert.deepEqual((await snapshot(owner)).effectivePermissions,control.effectivePermissions);
+    console.log('School defaults, independent subscription, isolation and add-on passed');
   }
   const newUser={institutionId:a.institutionId,mobile:'9188888819',roleCodes:['TEACHER'],campusIds:[a.campusId]};
   await request('auth/users/upsert',owner,newUser,400);
@@ -2604,6 +2609,28 @@ try {
   await request(download,parent,{...selection,...b},403);
   await request(download,parent,{...selection,ward:randomUUID()},403);
   const workflows='sync-telemetry/workflows';
+  const leave={op:'leave',requestId:randomUUID(),campusId:a.campusId,studentId:student,recorded:Date.now(),
+    fromDate:'2027-02-03',toDate:'2027-02-05',reason:'Family trip'};
+  const submit=(item:typeof leave,status=200)=>request(workflows,parent,{institutionId:a.institutionId,
+    profileId:activeProfile.profileId,role:'PARENT',requestId:randomUUID(),items:[item]},status);
+  await Promise.all([submit(leave),submit(leave)]);
+  await submit({...leave,reason:'Changed'},409);
+  await submit({...leave,requestId:randomUUID(),fromDate:leave.toDate},409);
+  await submit({...leave,campusId:b.campusId},409);
+  await submit({...leave,studentId:randomUUID()},409);
+  const circular=(await db.query(`INSERT INTO circulars(institution_id,campus_id,circular_code,title,status)
+    VALUES($1,$2,'MVP-C','Reading day','PUBLISHED') RETURNING id`,[a.institutionId,a.campusId])).rows[0].id;
+  const feeds=async()=>(await request(download,parent,{...selection,circulars:[],leaves:[]})).feeds;
+  assert(!(await feeds()).circulars.order.includes(circular));
+  await db.query("INSERT INTO circular_audience(circular_id,audience_type,role_code) VALUES($1,'ROLE','PARENT')",[circular]);
+  const downloaded=await feeds();
+  assert(downloaded.circulars.order.includes(circular));
+  assert.equal(downloaded.leaves.order.length,2);
+  assert.equal(downloaded.leaves.changed[0].campusId,a.campusId);
+  assert(!JSON.stringify(downloaded.leaves).includes(leave.reason));
+  await db.query("UPDATE circulars SET status='ARCHIVED' WHERE id=$1 AND institution_id=$2",[circular,a.institutionId]);
+  assert(!(await feeds()).circulars.order.includes(circular));
+  console.log('Family leave replay, overlap, ownership and circular audience checks passed');
   const support={institutionId:a.institutionId,profileId:activeProfile.profileId,role:'PARENT',requestId:randomUUID(),
     items:[{op:'ticket',requestId:randomUUID(),campusId:a.campusId,studentId:student,recorded:Date.now(),
       title:'Bus question',message:'Confirm route',priority:'Normal',department:'Transport'}]};

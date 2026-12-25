@@ -47,3 +47,14 @@ children or assigned class registers. Other profiles are read-only; marking
 uses the active authenticated teacher's existing register and queue. Never
 move unsent marks to another profile. See Homework API contracts for the
 school download protocol. Test expiry, reassignment and device unlock.
+
+### MVP-02: requester leave while disconnected
+
+The mobile requester uses the saved linked child and campus. Only date range,
+status and student context are downloaded. Creation uses the encrypted workflow
+queue; no attachment, cancellation or approval is accepted offline. Recheck
+authorization and linkage on replay, serialize overlap detection per student
+and commit receipt, request and audit together. Conflicts require review.
+Apply migration 200 before deploying mobile clients. The workflow batch
+accepts operation `leave` with campusId, studentId, fromDate, toDate, reason,
+requestId and recorded timestamp. Never send attachments with this operation.

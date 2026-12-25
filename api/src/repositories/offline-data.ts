@@ -128,3 +128,26 @@ export async function assignments(c:Client,school:string,campus:string,student:s
       AND (h.academic_year_id IS NULL OR d.academic_year_id=h.academic_year_id))
     ORDER BY h.due_at,h.id LIMIT 20`,[school,campus,student])).rows;
 }
+// Project only the recipient's published text, never poll results or audience lists.
+export async function circularFeed(c:Client,a:TenantAccessProfile,campus:string,student?:string):Promise<OfflineRow[]>{
+  return (await c.query(`SELECT c.id,left(c.title,180) AS title,left(c.content_text,3800) AS body,
+    c.created_at AS date,NULL AS until FROM circulars c
+    WHERE c.institution_id=$1 AND (c.campus_id IS NULL OR c.campus_id=$2)
+      AND c.is_active AND NOT c.soft_deleted AND c.status='PUBLISHED' AND c.circular_code NOT LIKE 'NTC-%'
+      AND EXISTS(SELECT FROM circular_audience ca WHERE ca.circular_id=c.id AND ca.is_active
+        AND (ca.campus_id IS NULL OR ca.campus_id=c.campus_id)
+        AND ca.course_id IS NULL AND ca.section_id IS NULL
+        AND (ca.audience_type='ALL' OR (ca.audience_type='ROLE' AND ca.role_code=$3)
+          OR (ca.audience_type='PROFILE' AND ca.profile_id=$4)
+          OR (ca.audience_type='WARD' AND ca.profile_id=$5)))
+    ORDER BY c.created_at DESC,c.id LIMIT 20`,[a.tenantId,campus,a.roleCode,a.profileId,student??null])).rows;
+}
+
+export async function familyLeaves(c:Client,school:string,ward:{studentId:string;campusId:string;fullName:string},day:string){
+  const history=await c.query(`SELECT id,from_date::text AS date,to_date::text AS last,status
+    FROM student_leave_requests WHERE institution_id=$1 AND campus_id=$2 AND student_id=$3 AND is_active
+    ORDER BY from_date DESC,id LIMIT 20`,[school,ward.campusId,ward.studentId]);
+  return [{id:'student',title:ward.fullName,body:'',date:day,until:null,campusId:ward.campusId},
+    ...history.rows.map((row:{id:string;status:string;last:string;date:string})=>
+      ({id:row.id,title:row.status,body:row.last,date:row.date,until:null}))];
+}

@@ -107,6 +107,11 @@ try {
     state:'Test',pin:'500001',adminName:'Admin',mobile:'9995552221',template:'PRIMARY',startDate:'2026-04-01',endDate:'2027-03-31'});
   const {job} = await provision(client,actor,school,starters[1],requestId.slice(0,8),null,randomUUID());
   const campusId = (await client.query('SELECT campus_id FROM onboarding_jobs WHERE id=$1',[requestId])).rows[0].campus_id;
+  const defaults=await client.query(`SELECT school_plan_allows($1,'HOMEWORK') AS homework,
+    school_plan_allows($1,'FEES_MANAGEMENT') AS fees`,[job.institutionId]);
+  assert.deepEqual(defaults.rows[0],{homework:true,fees:false});
+  // The rest of this fixture exercises the full catalog, including non-core modules.
+  await client.query('UPDATE institutions SET core_defaults=false WHERE id=$1',[job.institutionId]);
   for (const kind of ['staff','students'] as const) {
     const scope = {...actor,campusId,institutionId:job.institutionId,kind};
     const book = new ExcelJS.Workbook();

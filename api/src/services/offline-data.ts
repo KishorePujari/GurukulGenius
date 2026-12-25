@@ -5,7 +5,7 @@ import {mediaSignature,mediaTypes} from './offline-media.js';
 import {z} from 'zod';
 import {db} from '../db.js';
 import {assignedSections} from '../repositories/offline-rosters.js';
-import {teacherHomework} from '../repositories/offline-data.js';
+import {teacherHomework,circularFeed,familyLeaves} from '../repositories/offline-data.js';
 import {assignments,notices,familyRegister,publishedEvents,assignmentsForDuty,dutyCount,type OfflineRow} from '../repositories/offline-data.js';
 import {approvalCounts} from '../repositories/daily-work.js';
 import {eligible,offlineLayout} from './dashboard.js';
@@ -25,8 +25,9 @@ export const downloadSchema=z.object({
   role:z.string().min(1).max(80),ward:z.string().uuid().optional(),
   notices:known.optional(),homework:known.optional(),timetable:academicVersions.optional(),images:z.boolean().optional(),media:z.boolean().optional(),
   multiple:z.boolean().optional(),
+  circulars:known.optional(),leaves:versions(21).optional(),
   attendance:versions(32).optional(),calendar:versions(40).optional(),workspace:versions(32).optional()
-}).strict().refine(x=>x.notices || x.homework || x.timetable || x.attendance || x.calendar || x.workspace);
+}).strict().refine(x=>x.notices || x.homework || x.timetable || x.attendance || x.calendar || x.workspace || x.circulars || x.leaves);
 
 export function delta<T extends {id:string}>(rows:T[],versions:z.infer<typeof known>){
   const prior=new Map(versions.map(v=>[v.id,v.revision]));
@@ -183,23 +184,29 @@ export async function download(token:string,input:z.infer<typeof downloadSchema>
   const result=await resolveTenantAccessFromToken({token});
   if(!result.ok)return null;
   const a=result.access;
-  if((a.isCompanyRole && (!input.workspace||input.attendance||input.calendar||input.notices||input.homework||input.timetable||input.ward)) ||
+  if((a.isCompanyRole && (!input.workspace||input.attendance||input.calendar||input.notices||input.homework||input.timetable||input.ward||input.circulars||input.leaves)) ||
       a.profileId!==input.profileId || a.tenantId!==input.institutionId ||
       (a.campusId||null)!==input.campusId || a.roleCode!==input.role)return null;
   const output:Record<string,ReturnType<typeof delta<OfflineRow>>>={};
   const family=['PARENT','STUDENT'].includes(a.roleCode);
   const ward=family && input.ward?(await familyWards(a.tenantId,a)).find(w=>w.studentId===input.ward):undefined;
   if(input.ward&&!ward)return null;
-  if(input.attendance||input.calendar||input.workspace){
+  if(input.attendance||input.calendar||input.workspace||input.circulars||input.leaves){
     const campus=family?ward?.campusId:a.campusId||(a.allowedCampusIds.length===1?a.allowedCampusIds[0]:null);
     if(campus && (family?!a.allowedCampusIds.length||a.allowedCampusIds.includes(campus):a.allowedCampusIds.includes(campus))){
       const scoped=await resolveTenantAccessFromToken({token,targetCampusId:campus,
-        attendanceScope:['ATTENDANCE_PARENT_VIEW'],
+        attendanceScope:['ATTENDANCE_PARENT_VIEW','ATTENDANCE_LEAVES'],
         linkedStudentCampus:async p=>p.profileId===a.profileId && p.tenantId===a.tenantId && ward?.campusId===campus});
       if(!scoped.ok||scoped.access.profileId!==a.profileId||scoped.access.roleCode!==a.roleCode||
         scoped.access.tenantId!==a.tenantId)return null;
       const actor={...scoped.access,campusId:campus};
       const day=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Kolkata'}).format(new Date());
+      if(input.circulars&&actor.permissions.some(p=>p==='circular.view'||p==='circular.manage')&&
+        !actor.disabledFeatures.has('CIRCULARS')&&!actor.disabledFeatures.has('COMMUNICATION_CIRCULAR'))
+        output.circulars=delta(await circularFeed(db,actor,campus,ward?.studentId),input.circulars);
+      if(input.leaves&&ward&&actor.permissions.some(p=>p==='attendance.view'||p==='attendance.manage')&&
+        !actor.disabledFeatures.has('ATTENDANCE_MANAGEMENT')&&!actor.disabledFeatures.has('ATTENDANCE_LEAVES'))
+        output.leaves=delta(await familyLeaves(db,a.tenantId,ward,day),input.leaves);
       if(input.attendance&&ward&&actor.permissions.some(p=>p==='attendance.view'||p==='attendance.manage')&&
         !actor.disabledFeatures.has('ATTENDANCE_MANAGEMENT')&&!actor.disabledFeatures.has('ATTENDANCE_PARENT_VIEW'))
         output.attendance=delta(await familyRegister(db,a.tenantId,campus,ward.studentId,day),input.attendance);

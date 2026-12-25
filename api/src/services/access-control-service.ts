@@ -760,14 +760,16 @@ export async function upsertInstitutionCapability(input: {
 
   if (schema.hasProductCapabilities) {
     const check = await db.query(
-      `SELECT feature_code, allow_institution_override,school_plan_allows($2,feature_code) AS plan_allowed
+      `SELECT feature_code, allow_institution_override,
+         NOT EXISTS(SELECT FROM institution_licenses WHERE institution_id=$2 AND feature_plan IS NOT NULL)
+           OR school_plan_allows($2,feature_code) AS plan_allowed
        FROM product_capabilities
        WHERE feature_code = $1
          AND is_active = TRUE`,
       [featureCode,institutionId]
     );
     if (!check.rowCount) return asAccessControlError('Unknown capability code');
-    if (!check.rows[0].plan_allowed) return asAccessControlError('This feature is outside the pilot plan.');
+    if (!check.rows[0].plan_allowed) return asAccessControlError('This feature is restricted for this school.');
     if (!Boolean(check.rows[0].allow_institution_override)) {
       return asAccessControlError('Institution override not allowed for this capability');
     }

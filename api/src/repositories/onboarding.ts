@@ -53,8 +53,8 @@ export async function provision(client: Client, actor: Actor, school: School, st
       WHERE p.account_id=a.id AND upper(i.code)=$2))`,[school.mobile,env.DEMO_INSTITUTION_CODE]);
   if (blocked.rowCount) throw new SetupConflict('Choose an active, non-demo administrator account or a new mobile number.');
   const created = await client.query(`INSERT INTO institutions
-    (code,name,title,short_title,logo_url,timezone,currency_code,default_language,otp_login_enabled,is_active,launch_state)
-    VALUES ($1,$2,$2,$3,$4,'Asia/Kolkata','INR','en',false,true,'ONBOARDING') RETURNING id`,
+    (code,name,title,short_title,logo_url,timezone,currency_code,default_language,otp_login_enabled,is_active,launch_state,core_defaults)
+    VALUES ($1,$2,$2,$3,$4,'Asia/Kolkata','INR','en',false,true,'ONBOARDING',true) RETURNING id`,
     [code,school.name,school.shortName,logo]);
   const id = created.rows[0].id;
   if (school.boardId) {

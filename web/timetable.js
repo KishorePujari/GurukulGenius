@@ -687,6 +687,22 @@
   year.onchange=()=>{resetAnchor();run(read);};
   await shell.boot();
   const saved=shell.savedScreen?.();
+  if(saved && calendar){
+    el('ttRefresh').onclick=()=>location.reload();
+    for(const id of ['previous','today','next'])el(id).hidden=true;
+    const events=saved.record.rows.filter(r=>!r.until||Date.parse(r.until)>Date.now());
+    el('ttRange').textContent=events.length?'Upcoming holidays and events':'No upcoming events saved.';
+    el('ttScope').textContent='Last updated '+new Date(saved.record.syncedAt).toLocaleString();
+    const area=el('ttAgenda');
+    area.className='agenda';
+    for(const event of events){
+      const card=node('section',undefined,'day');
+      card.append(node('h3',event.title),node('p',event.body,'period'));
+      area.append(card);
+    }
+    el('ttContent').hidden=false;
+    return;
+  }
   if(saved && key==='timetable'){
     el('ttRefresh').onclick=()=>location.reload();
     for(const id of ['previous','today','next'])el(id).hidden=true;

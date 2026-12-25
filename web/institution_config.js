@@ -115,7 +115,7 @@
       featureName,
       moduleCode: String(raw.moduleCode || raw.module_code || 'GENERAL').trim().toUpperCase() || 'GENERAL',
       description: String(raw.description || '').trim(),
-      allowInstitutionOverride:allowInstitutionOverride&&!raw.planRestricted,
+      allowInstitutionOverride,
       planRestricted:Boolean(raw.planRestricted),
       isCoreCapability: raw.isCoreCapability == null ? false : Boolean(raw.isCoreCapability),
       productEnabled,
@@ -312,7 +312,7 @@
           </select>
           <button type="button" class="pill c-save">Save</button>
         </div>
-        <div class="context-meta">Effective: ${item.effectiveEnabled ? 'Enabled' : 'Disabled'} • Source: ${item.planRestricted ? 'Pilot plan' : item.source === 'INSTITUTION' ? 'INSTITUTION' : 'SOFTWARE'}</div>
+        <div class="context-meta">Effective: ${item.effectiveEnabled ? 'Enabled' : 'Disabled'} • Source: ${item.planRestricted ? 'School defaults' : item.source === 'INSTITUTION' ? 'INSTITUTION' : 'SOFTWARE'}</div>
         <div class="context-meta">Override: ${item.allowInstitutionOverride ? 'Allowed' : 'Not Allowed'} • Current: ${saveModeText(item)}</div>
         ${item.isCoreCapability ? '<div class="context-meta">Core capability guardrail: Force OFF is blocked.</div>' : ''}
       </div>

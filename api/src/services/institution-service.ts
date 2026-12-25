@@ -707,8 +707,8 @@ export async function upsertInstitution(input: {
     await client.query('BEGIN');
     const insertResult = await client.query(
       `INSERT INTO institutions
-        (code, name, title, short_title, legal_name, tagline, logo_url, favicon_url, primary_color, secondary_color, accent_color, theme_json, pdf_watermark_text, default_language, timezone, currency_code, otp_login_enabled, is_active, created_at, updated_at, launch_state)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb, $13, $14, $15, $16, $17, $18, NOW(), NOW(), 'DRAFT')
+        (code, name, title, short_title, legal_name, tagline, logo_url, favicon_url, primary_color, secondary_color, accent_color, theme_json, pdf_watermark_text, default_language, timezone, currency_code, otp_login_enabled, is_active, created_at, updated_at, launch_state,core_defaults)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb, $13, $14, $15, $16, $17, $18, NOW(), NOW(), 'DRAFT',true)
        RETURNING id::text AS institution_id`,
       [
         code,

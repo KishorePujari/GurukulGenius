@@ -351,6 +351,34 @@
     await window.GGShell.boot();
     el.from.value = C.getTodayIso();
     el.to.value = C.getTodayIso();
+    el.reason.maxLength=800;
+    const saved=window.GGShell.savedScreen?.();
+    if(saved && preferredMode==='requester'){
+      const child=saved.record.rows.find(r=>r.id==='student');
+      for(const input of [el.institution,el.campus,el.student,el.statusFilter])input.style.display='none';
+      el.pageSubheading.textContent=(child?.title||'Student')+' | Connect to cancel or check the latest status.';
+      el.loadBtn.textContent='Refresh';
+      el.loadBtn.onclick=()=>location.reload();
+      const history=document.createElement('section');
+      el.body.closest('table').replaceWith(history);
+      for(const row of saved.record.rows.filter(r=>r.id!=='student')){
+        const line=document.createElement('p');
+        line.textContent=row.date+' to '+row.body+' | '+row.title;
+        history.append(line);
+      }
+      el.requestBtn.textContent='Save leave request';
+      el.requestBtn.onclick=async()=>{
+        el.requestBtn.disabled=true;
+        try{
+          await window.GGFlows.leave(el.from.value,el.to.value,el.reason.value.trim());
+          el.reason.value='';
+          C.setStatus(el.status,'Saved on this device. Waiting for school confirmation.');
+          void window.GGFlows.retry();
+        }catch(error){C.setStatus(el.status,error.message,true);}
+        finally{el.requestBtn.disabled=false;}
+      };
+      return;
+    }
     syncChrome();
     bind();
     await loadContext();

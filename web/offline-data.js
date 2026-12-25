@@ -5,6 +5,8 @@
   const feeds={homework:{page:'homework_parent',name:'Homework',limit:20,minutes:15},
     attendance:{page:'attendance_parent',name:'Student and attendance',limit:32,minutes:15},
     calendar:{page:'academic_calendar',name:'Holidays and events',limit:40,minutes:60},
+    circulars:{page:'circulars_feed',name:'Circulars',limit:20,minutes:15},
+    leaves:{page:'leaves_root',name:'Leaves',limit:21,minutes:15},
     workspace:{page:'dashboard',name:'My work',limit:32,minutes:30},
     timetable:{page:'timetable',name:'Timetable and subjects',limit:8,minutes:30},
     notices:{page:'notice_board',name:'Notice Board',limit:15,minutes:45}};
@@ -13,7 +15,7 @@
   const family=p=>['PARENT','STUDENT'].includes(p.roleCode);
   const wardId=p=>family(p)?localStorage.getItem('gg_active_ward_'+p.tenantId+'_'+p.profileId)||'':'';
   const eligible=(p,name)=>!!p && (name==='workspace'||!p.roleCode.startsWith('COMPANY_')) && shell.canSync(feeds[name].page) &&
-    (name==='notices' || (!family(p)&&['calendar','workspace'].includes(name)) ||
+    (name==='notices' || (!family(p)&&['calendar','workspace','circulars'].includes(name)) ||
       (p.roleCode==='TEACHER' && (name==='timetable'||(sync.nativeRecords&&name==='homework'))) ||
       (family(p) && wardId(p) && shell.getActiveWard()?.studentId===wardId(p)));
   const valid=row=>!row.until || Date.parse(row.until)>Date.now();
@@ -148,6 +150,7 @@
         if(sync.nativeRecords&&typeof row.image==='string'&&row.image.length<175000&&
           /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/.test(row.image))extra.image=row.image;
       }
+      if(name==='leaves'&&row.id==='student')extra.campusId=row.campusId;
       map.set(row.id,{id:row.id,title:row.title,body:row.body,revision:row.revision,date:row.date,until:row.until,...extra});
     }
     return change.order.map(id=>{
@@ -321,7 +324,7 @@
       const records=copy.rows.filter(valid);
       if(!records.length)continue;
       expiry=Math.min(expiry,copy.expires);
-      if(window.GGShell?.savedScreen && ['timetable','homework','notices','attendance'].includes(name)){
+      if(window.GGShell?.savedScreen && ['timetable','homework','notices','attendance','calendar','circulars'].includes(name)){
         if(name==='timetable')linkedWeek=true;
         link(policy.name,policy.page);
         continue;
@@ -333,7 +336,7 @@
         if(row.until)expiry=Math.min(expiry,Date.parse(row.until));
         const card=node('details','');
         card.className='dash-card';
-        if(['workspace','calendar','attendance'].includes(name)){
+        if(['workspace','calendar','attendance','leaves','circulars'].includes(name)){
           const text=node('p',row.body);
           text.style.whiteSpace='pre-line';
           card.append(node('summary',row.title),text);

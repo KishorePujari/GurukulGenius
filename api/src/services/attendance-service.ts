@@ -12,7 +12,8 @@ import { resolveFeatureFlag } from './tenant-access-service.js';
 import { featureEnabled } from './feature-policy.js';
 import { requestedScope } from './tenant-access-service.js';
 import { db } from '../db.js';
-import {transaction} from '../repositories/onboarding.js';
+import {transaction,SetupConflict} from '../repositories/onboarding.js';
+import {workflowTransaction,type Receipt} from '../repositories/offline-workflows.js';
 import type {Client} from '../repositories/people-import.js';
 import {saveRegister} from '../repositories/attendance-register.js';
 import { getAuthContext } from './auth-service.js';
@@ -1579,7 +1580,7 @@ export async function requestStudentLeave(input: {
   attachmentFileName?: string;
   attachmentMimeType?: string;
   attachmentUrl?: string;
-}): Promise<{ ok: true; leaveRequestId: string } | { ok: false; error: string }> {
+}, receipt?:Receipt): Promise<{ ok: true; leaveRequestId: string } | { ok: false; error: string }> {
   const resolved = await resolveTenantAccessFromToken({ token: input.token, ...requestedScope(input), attendanceScope: ['ATTENDANCE_LEAVES'] });
   if (!resolved.ok) return resolved;
 
@@ -1632,129 +1633,149 @@ export async function requestStudentLeave(input: {
   const end = new Date(`${toDate}T00:00:00Z`);
   const totalDays = Math.max(1, Math.floor((end.getTime() - start.getTime()) / 86400000) + 1);
 
-  const duplicateOut = await db.query(
-    `SELECT
-       id::text AS leave_request_id,
-       status,
-       from_date::text AS from_date,
-       to_date::text AS to_date
-     FROM student_leave_requests
-     WHERE institution_id = $1::uuid
-       AND student_id = $2::uuid
-       AND is_active = TRUE
-       AND status IN ('PENDING', 'APPROVED')
-       AND from_date <= $4::date
-       AND to_date >= $3::date
-     LIMIT 1`,
-    [scoped.institutionId, studentId, fromDate, toDate]
-  );
-  if (duplicateOut.rowCount) {
-    const duplicate = (duplicateOut.rows[0] as { status?: string; from_date?: string; to_date?: string } | undefined) || {};
-    const duplicateStatus = cleanText(duplicate.status).toUpperCase();
-    if (duplicateStatus === 'APPROVED') {
-      return {
-        ok: false,
-        error: `Leave already approved between ${cleanText(duplicate.from_date) || fromDate} and ${cleanText(duplicate.to_date) || toDate}`
-      };
-    }
-    return {
-      ok: false,
-      error: `Leave request already exists between ${cleanText(duplicate.from_date) || fromDate} and ${cleanText(duplicate.to_date) || toDate}`
-    };
+  const campus=cleanText(row.campus_id);
+  if(receipt && receipt.campusId!==campus)return {ok:false,error:'Student campus changed'};
+  const scopedActor=await resolveTenantAccessFromToken({token:input.token,targetInstitutionId:scoped.institutionId,
+    targetCampusId:campus,attendanceScope:['ATTENDANCE_LEAVES'],
+    linkedStudentCampus:async a=>a.profileId===actor.profileId && !actor.allowedCampusIds.length});
+  if(!scopedActor.ok || scopedActor.access.profileId!==actor.profileId ||
+    !hasAnyPermission(scopedActor.access.permissions,['attendance.view','attendance.manage']))
+    return {ok:false,error:'Leave requests unavailable for this campus'};
+  try {
+    return await workflowTransaction(receipt,{...actor,allowedCampusIds:[campus]},async client=>{
+      // Serialize the overlap check for online requests and queue retries alike.
+      const locked=await client.query(`SELECT id FROM students WHERE institution_id=$1 AND campus_id=$2
+        AND id=$3 AND is_active AND NOT soft_deleted FOR UPDATE`,[scoped.institutionId,campus,studentId]);
+      if(!locked.rowCount)throw new SetupConflict('Student unavailable');
+      const duplicateOut = await client.query(
+        `SELECT
+           id::text AS leave_request_id,
+           status,
+           from_date::text AS from_date,
+           to_date::text AS to_date
+         FROM student_leave_requests
+         WHERE institution_id = $1::uuid
+           AND student_id = $2::uuid
+           AND is_active = TRUE
+           AND status IN ('PENDING', 'APPROVED')
+           AND from_date <= $4::date
+           AND to_date >= $3::date
+         LIMIT 1`,
+        [scoped.institutionId, studentId, fromDate, toDate]
+      );
+      if (duplicateOut.rowCount) {
+        const duplicate = (duplicateOut.rows[0] as { status?: string; from_date?: string; to_date?: string } | undefined) || {};
+        if(receipt)throw new SetupConflict('Leave dates overlap');
+        const duplicateStatus = cleanText(duplicate.status).toUpperCase();
+        if (duplicateStatus === 'APPROVED') {
+          return {
+            ok: false,
+            error: `Leave already approved between ${cleanText(duplicate.from_date) || fromDate} and ${cleanText(duplicate.to_date) || toDate}`
+          };
+        }
+        return {
+          ok: false,
+          error: `Leave request already exists between ${cleanText(duplicate.from_date) || fromDate} and ${cleanText(duplicate.to_date) || toDate}`
+        };
+      }
+
+      const attachment = await persistLeaveAttachment({
+        institutionId: scoped.institutionId,
+        studentId,
+        attachmentDataUrl: input.attachmentDataUrl,
+        attachmentUrl: input.attachmentUrl,
+        attachmentFileName: input.attachmentFileName
+      });
+
+      const out = await client.query(
+        `INSERT INTO student_leave_requests
+          (
+            institution_id,
+            campus_id,
+            academic_year_id,
+            student_id,
+            campus_course_section_id,
+            from_date,
+            to_date,
+            total_days,
+            reason,
+            attachment_path,
+            attachment_file_name,
+            status,
+            requested_by_account_id,
+            requested_by_profile_id,
+            is_active,
+            created_by,
+            updated_by,
+            created_at,
+            updated_at
+          )
+         VALUES
+          (
+            $1::uuid,
+            NULLIF($2, '')::uuid,
+            NULLIF($3, '')::uuid,
+            $4::uuid,
+            NULLIF($5, '')::uuid,
+            $6::date,
+            $7::date,
+            $8,
+            NULLIF($9, ''),
+            NULLIF($10, ''),
+            NULLIF($11, ''),
+            'PENDING',
+            $12::uuid,
+            $13::uuid,
+            TRUE,
+            $12::uuid,
+            $12::uuid,
+            NOW(),
+            NOW()
+          )
+         RETURNING id::text AS leave_request_id`,
+        [
+          scoped.institutionId,
+          cleanText(row.campus_id),
+          cleanText(row.academic_year_id),
+          studentId,
+          cleanText(row.section_id),
+          fromDate,
+          toDate,
+          totalDays,
+          cleanText(input.reason),
+          attachment ? cleanText(attachment.attachmentPath) : '',
+          attachment ? cleanText(attachment.attachmentFileName) : '',
+          resolved.access.accountId,
+          resolved.access.profileId
+        ]
+      );
+
+      const leaveRequestId = cleanText(((out.rows[0] as { leave_request_id?: string } | undefined) || {}).leave_request_id);
+      if (!leaveRequestId) throw new SetupConflict('Unable to create leave request');
+
+      await writeAudit({
+        institutionId: scoped.institutionId,
+        campusId: cleanText(row.campus_id) || null,
+        actorAccountId: resolved.access.accountId,
+        actorProfileId: resolved.access.profileId,
+        actionCode: 'STUDENT_LEAVE_REQUEST_CREATE',
+        entityType: 'STUDENT_LEAVE_REQUEST',
+        entityId: leaveRequestId,
+        payload: {
+          studentId,
+          fromDate,
+          toDate,
+          totalDays,
+          hasAttachment: Boolean(attachment && attachment.attachmentPath)
+        }
+      },client);
+
+      return { ok: true as const, leaveRequestId };
+    });
+  } catch(error){
+    if(error instanceof SetupConflict)return {ok:false,error:error.message};
+    throw error;
   }
-
-  const attachment = await persistLeaveAttachment({
-    institutionId: scoped.institutionId,
-    studentId,
-    attachmentDataUrl: input.attachmentDataUrl,
-    attachmentUrl: input.attachmentUrl,
-    attachmentFileName: input.attachmentFileName
-  });
-
-  const out = await db.query(
-    `INSERT INTO student_leave_requests
-      (
-        institution_id,
-        campus_id,
-        academic_year_id,
-        student_id,
-        campus_course_section_id,
-        from_date,
-        to_date,
-        total_days,
-        reason,
-        attachment_path,
-        attachment_file_name,
-        status,
-        requested_by_account_id,
-        requested_by_profile_id,
-        is_active,
-        created_by,
-        updated_by,
-        created_at,
-        updated_at
-      )
-     VALUES
-      (
-        $1::uuid,
-        NULLIF($2, '')::uuid,
-        NULLIF($3, '')::uuid,
-        $4::uuid,
-        NULLIF($5, '')::uuid,
-        $6::date,
-        $7::date,
-        $8,
-        NULLIF($9, ''),
-        NULLIF($10, ''),
-        NULLIF($11, ''),
-        'PENDING',
-        $12::uuid,
-        $13::uuid,
-        TRUE,
-        $12::uuid,
-        $12::uuid,
-        NOW(),
-        NOW()
-      )
-     RETURNING id::text AS leave_request_id`,
-    [
-      scoped.institutionId,
-      cleanText(row.campus_id),
-      cleanText(row.academic_year_id),
-      studentId,
-      cleanText(row.section_id),
-      fromDate,
-      toDate,
-      totalDays,
-      cleanText(input.reason),
-      attachment ? cleanText(attachment.attachmentPath) : '',
-      attachment ? cleanText(attachment.attachmentFileName) : '',
-      resolved.access.accountId,
-      resolved.access.profileId
-    ]
-  );
-
-  const leaveRequestId = cleanText(((out.rows[0] as { leave_request_id?: string } | undefined) || {}).leave_request_id);
-  if (!leaveRequestId) return { ok: false, error: 'Unable to create leave request' };
-
-  await writeAudit({
-    institutionId: scoped.institutionId,
-    campusId: cleanText(row.campus_id) || null,
-    actorAccountId: resolved.access.accountId,
-    actorProfileId: resolved.access.profileId,
-    actionCode: 'STUDENT_LEAVE_REQUEST_CREATE',
-    entityType: 'STUDENT_LEAVE_REQUEST',
-    entityId: leaveRequestId,
-    payload: {
-      studentId,
-      fromDate,
-      toDate,
-      totalDays,
-      hasAttachment: Boolean(attachment && attachment.attachmentPath)
-    }
-  });
-
-  return { ok: true, leaveRequestId };
 }
 
 export async function listStudentLeaveRequests(input: {
