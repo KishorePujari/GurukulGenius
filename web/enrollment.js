@@ -231,13 +231,14 @@
           }
           return show(1);
         }
-        const {current,finance,plans}=await api('portal',{section});
+        const {current,finance,plans,boards=[]}=await api('portal',{section});
         const link=id=>{
           const url=new URL('/apply.html',new URL(shell.api('/enrollment/list'),location.href));
           url.search=new URLSearchParams({institutionId:school.value,campusId:campus.value,portal:id});
           return '<label>Share this application link<input readonly value="'+esc(url.href)+'"></label>';
         };
         modal(title,(current?.enabled?link(current.id):'')+
+          (boards.length>1?select('boardId','Education board',[{id:'',name:'Choose board'},...boards]):'')+
           '<p>Changes apply to new applications only. Existing applicants retain access to their tracking page.</p>'+
           '<label class="tick"><input type="checkbox" name="open" '+(current?.enabled?'checked':'')+'> Accept public applications</label>'+
           (finance?'<div class="fields">'+input('amount','Application fee (INR)','type="number" step="0.01" min="0" max="100000" required value="'+(current?.amount||0)/100+'"')+
@@ -245,11 +246,12 @@
             opts(plans.map(p=>({id:p.id,name:p.name+' | INR '+p.total/100})))+'</select></label></div>':
             '<p>Application fee: INR '+(current?.amount||0)/100+'. Fee settings require fee plan access.</p>'),
           'Save intake',async v=>{
-            const result=await api('publish',{section,open:!!v.open,amount:finance?Math.round(Number(v.amount)*100):current?.amount||0,
+            const result=await api('publish',{section,boardId:v.boardId||(boards.length===1?boards[0].id:undefined),open:!!v.open,amount:finance?Math.round(Number(v.amount)*100):current?.amount||0,
               plan:finance?v.plan||null:current?.plan||null});
             modal(v.open?'Applications open':'Applications closed',v.open?link(result.id):'<p>New applications are closed.</p>');
           });
         if(finance)form.elements.plan.value=current?.plan||'';
+        if(boards.length>1)form.elements.boardId.value=current?.board_id||'';
       });
     }
     if(op==='proofs'){

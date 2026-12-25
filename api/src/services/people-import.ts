@@ -83,7 +83,8 @@ export function validate(kind:Kind,rows:Row[],ctx:Extract<Awaited<ReturnType<typ
     errors:errors.get(line)||[]}));
 }
 
-export async function processRows(client:Client,s:Scope,rows:Row[],jobId?:string) {
+type AdmissionContext={rules:{fieldKey:string;required:boolean;visible:boolean;editable:boolean}[];answers:Record<string,string>};
+export async function processRows(client:Client,s:Scope,rows:Row[],jobId?:string,admission?:AdmissionContext) {
   const secret = env.STUDENT_PII_SECRET;
   if (secret.trim().length<32) throw new ImportError('Configure STUDENT_PII_SECRET (32+ characters) on the API before importing.');
   const job = jobId && await findJob(client,s,jobId);
@@ -92,6 +93,14 @@ export async function processRows(client:Client,s:Scope,rows:Row[],jobId?:string
   const ctx = await context(client,s,rows,!!jobId);
   if (!ctx) throw new ImportError('School or campus unavailable.');
   if (ctx.restricted) throw new ImportError('Your HR rules require additional fields. Use Add Staff for these records.');
+  // Only single-student admission has a resolved board and verified answers outside workbook columns.
+  if(admission&&s.kind==='students'&&rows.length===1){
+    const configured=new Set(ctx.policies.map(p=>p.field_key));
+    ctx.policies=admission.rules.filter(f=>configured.has(f.fieldKey)).map(f=>({
+      field_key:f.fieldKey,allowed:f.visible&&f.editable,
+      required:f.required&&!admission.answers[f.fieldKey]
+    }));
+  }
   const preview = validate(s.kind,rows,ctx);
   const invalid = preview.filter(row=>row.errors.length).length;
   const hash = createHmac('sha256',secret).update(JSON.stringify(rows)).digest('hex');

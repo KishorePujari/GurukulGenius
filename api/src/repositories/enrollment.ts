@@ -85,12 +85,13 @@ export async function review(c:Client,s:Scope,id:string,status:string,fields:{
     WHERE institution_id=$1 AND campus_id=$2 AND id=$3`,[...keys(s),id,status,fields.form?JSON.stringify(fields.form):null,
     env.STUDENT_PII_SECRET,fields.assessment,fields.checks,fields.reason]);
 }
-export async function completeProfile(c:Client,s:Scope,id:string,form:{dob:string;gender:string;previous:string}){
-  await c.query(`UPDATE students SET date_of_birth=$4,gender=$5 WHERE institution_id=$1 AND campus_id=$2 AND id=$3`,
-    [...keys(s),id,form.dob,form.gender]);
-  await c.query(`UPDATE student_academic_details SET previous_school_name=nullif($4,''),
+export async function completeProfile(c:Client,s:Scope,id:string,form:{dob:string;gender:string;previous:string;registration?:{answers:Record<string,string>}},board:string|null=null){
+  await c.query(`UPDATE students SET date_of_birth=$4,gender=$5,middle_name=$6,
+      full_name=concat_ws(' ',first_name,$6::text,nullif(last_name,'')) WHERE institution_id=$1 AND campus_id=$2 AND id=$3`,
+    [...keys(s),id,form.dob,form.gender,form.registration?.answers['identity.middleName']||null]);
+  await c.query(`UPDATE student_academic_details SET previous_school_name=nullif($4,''),board_id=coalesce($5,board_id),
     admission_date=(now() AT TIME ZONE 'Asia/Kolkata')::date,admission_type=CASE WHEN $4='' THEN 'NEW' ELSE 'TRANSFER' END
-    WHERE institution_id=$1 AND campus_id=$2 AND student_id=$3 AND is_current AND is_active`,[...keys(s),id,form.previous]);
+    WHERE institution_id=$1 AND campus_id=$2 AND student_id=$3 AND is_current AND is_active`,[...keys(s),id,form.previous,board]);
 }
 export async function verify(c:Client,s:Scope,id:string,documents:string,checks:object){
   await c.query(`UPDATE admission_requests SET status='Verified',version=version+1,documents=$4,checks=$5

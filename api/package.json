@@ -48,6 +48,7 @@
     "test:registration": "tsx scripts/check-registration-templates.ts",
     "test:designer": "tsx scripts/check-registration-designer.ts",
     "test:intake": "tsx scripts/check-registration-workflows.ts",
+    "test:intake:acceptance": "node scripts/release-test.mjs --intake",
     "audit:modules": "node scripts/module-audit.mjs",
     "test:ui": "node scripts/regression-ui.mjs"
   },

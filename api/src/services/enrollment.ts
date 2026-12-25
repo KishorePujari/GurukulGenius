@@ -154,14 +154,14 @@ export async function execute(c:Client,a:Actor,s:Scope,action:Action,body:unknow
   const req=await repo.request(c,s,id,['approve','verify','details','apply'].includes(action));
   if(parent(a)&&req?.owner!==a.accountId)deny();
   if (!req||req.version!==version) fail('Application changed. Refresh before continuing.');
+  const intake=await portal.intake(c,s,id);
   if(action==='details'){
     await repo.audit(c,s,a,action,id);
-    const settings=await intakePolicy(c,s);
+    const settings=await intakePolicy(c,s,intake?.board_id);
     return {form:req.form,parent:req.data.parent,relation:req.data.relation,revision:settings.publishedRevision,
       fields:questions(settings,'Application'),admission:parent(a)?[]:questions(settings,'Admission')};
   }
   const t=['cancel','reject'].includes(action)?undefined:find(sections,req.section);
-  const intake=await portal.intake(c,s,id);
   if(action==='proofs'){
     await repo.audit(c,s,a,action,id);
     return {files:await portal.files(c,s,id,true)};
@@ -191,7 +191,7 @@ export async function execute(c:Client,a:Actor,s:Scope,action:Action,body:unknow
   const status=transition(req.status,action,!!t&&full(t)||!!first&&first!==id);
   if(action==='apply'){
     if(env.STUDENT_PII_SECRET.trim().length<32)fail('Configure STUDENT_PII_SECRET before submitting applications.');
-    const settings=await intakePolicy(c,s),form=application.parse(body);
+    const settings=await intakePolicy(c,s,intake?.board_id),form=application.parse(body);
     return review(status,{form:{...form,registration:applicationAnswers(settings,body,req.data,form),
       ...proofPlan(settings,form.previous)}});
   }
@@ -226,7 +226,7 @@ export async function execute(c:Client,a:Actor,s:Scope,action:Action,body:unknow
   let invitation;
   if (action==='approve'&&t) {
     if(intake&&!intake.accepted)fail('Awaiting offer acceptance.');
-    const settings=await intakePolicy(c,s);
+    const settings=await intakePolicy(c,s,intake?.board_id);
     const previous=req.form?.registration;
     const additional=validateRegistration(settings.publishedRevision,questions(settings,'Admission'),
       (body as {registration?:unknown}).registration,previous?.answers);
@@ -246,11 +246,14 @@ export async function execute(c:Client,a:Actor,s:Scope,action:Action,body:unknow
     const contacts=d.relation==='Father'?[d.parent,d.mobile,'','']:['','',d.parent,d.mobile];
     const rows:Row[]=[{line:1,values:[admission,d.first,d.last,t.course.trim(),t.label.trim(),input.roll,...contacts]}];
     const ctx={...s,accountId:a.accountId,profileId:a.profileId,kind:'students' as const};
-    const preview=await processRows(c,ctx,rows);
+    const admissionContext={rules:settings.rules,answers:{...previous?.answers,...additional?.answers,
+      'identity.dateOfBirth':req.form?.dob,'identity.gender':req.form?.gender,
+      'academic.previousSchoolName':req.form?.previous,'academic.boardId':settings.boardId||''}};
+    const preview=await processRows(c,ctx,rows,undefined,admissionContext);
     if (!preview.jobId||rows[0].section!==t.id) fail(preview.preview?.[0].errors.join(' ')||'Check section assignment.');
-    await processRows(c,ctx,rows,preview.jobId);
+    await processRows(c,ctx,rows,preview.jobId,admissionContext);
     student=await repo.admitted(c,s,admission);
-    if(req.form)await repo.completeProfile(c,s,student,req.form);
+    if(req.form)await repo.completeProfile(c,s,student,req.form,settings.boardId);
     if(additional)await storeRegistration(c,s,student,{revision:additional.revision,
       answers:{...previous?.answers,...additional.answers},labels:{...previous?.labels,...additional.labels}});
     if(intake?.plan){

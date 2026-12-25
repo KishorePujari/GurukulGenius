@@ -10,14 +10,14 @@ export async function portal(c:Client,s:Scope,id:string,bySection=false){
     JOIN institutions i ON i.id=p.institution_id JOIN campuses cp ON cp.id=p.campus_id AND cp.institution_id=i.id
     WHERE p.institution_id=$1 AND p.campus_id=$2 AND p.${bySection?'section_id':'id'}=$3`,[...keys(s),id])).rows[0];
 }
-export async function publish(c:Client,s:Scope,section:string,enabled:boolean,amount:number,plan:string|null){
-  return (await c.query(`INSERT INTO admission_portals(institution_id,campus_id,section_id,enabled,amount,plan)
-    VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(institution_id,campus_id,section_id)
-    DO UPDATE SET enabled=$4,amount=$5,plan=$6 RETURNING id`,[...keys(s),section,enabled,amount,plan])).rows[0];
+export async function publish(c:Client,s:Scope,section:string,enabled:boolean,amount:number,plan:string|null,board:string|null=null){
+  return (await c.query(`INSERT INTO admission_portals(institution_id,campus_id,section_id,enabled,amount,plan,board_id)
+    VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(institution_id,campus_id,section_id)
+    DO UPDATE SET enabled=$4,amount=$5,plan=$6,board_id=$7 RETURNING id`,[...keys(s),section,enabled,amount,plan,board])).rows[0];
 }
 export async function attach(c:Client,s:Scope,id:string,portal:string,digest:string){
-  await c.query(`INSERT INTO admission_intakes(institution_id,campus_id,request_id,portal_id,digest,amount,plan)
-    SELECT $1,$2,$3,id,$5,amount,plan FROM admission_portals WHERE institution_id=$1 AND campus_id=$2 AND id=$4 AND enabled`,
+  await c.query(`INSERT INTO admission_intakes(institution_id,campus_id,request_id,portal_id,digest,amount,plan,board_id)
+    SELECT $1,$2,$3,id,$5,amount,plan,board_id FROM admission_portals WHERE institution_id=$1 AND campus_id=$2 AND id=$4 AND enabled`,
     [...keys(s),id,portal,digest]);
 }
 export async function intake(c:Client,s:Scope,id:string,digest?:string){

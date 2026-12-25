@@ -18,6 +18,13 @@ encrypted answers in student_registration_answers inside the admission transacti
 Reject stale revisions and unexpected keys. Without a published revision,
 the legacy payload works. Never cache application answers or tracking secrets.
 
+Migration 206: enrollment/portal returns enabled boards. Pass boardId to
+enrollment/publish for a multi-board school. Public info returns boardId;
+echo it on apply and save. Stale board and fee selections are rejected.
+The intake retains the board, amount and enrollment plan across portal edits.
+New public submissions require an active board if the portal specifies one.
+Review and approval use the intake board, not the current portal board.
+
 ## MVP-07: school designer
 
 GET /v1/students/field-policy/designer returns the active school's draft, published

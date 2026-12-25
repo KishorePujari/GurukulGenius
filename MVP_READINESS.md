@@ -6,7 +6,7 @@ until MVP-08 unless the pilot owner records a launch blocker here.
 
 ## MVP-08: published registration forms
 
-Migration 205. Super Admin publishes the form in Settings. Use Students > Add
+Migrations 205 and 206. Super Admin publishes the form in Settings. Use Students > Add
 Student for direct entry. For public intake enable Admissions, open the portal
 for a current section and share its application link. Publishing a form alone
 does not open admissions. Schools without a publication retain legacy intake.
@@ -16,10 +16,27 @@ does not open admissions. Schools without a publication retain legacy intake.
   required staff answers, approval and encrypted student record.
 - [x] Mobile Chrome with intercepted API responses: public and Add Student
   conditional controls and blank consent.
-- [ ] Pilot sign-off: live authenticated staff wizard, multi-board policy,
-  real proof images and fee-enabled intake. No production data in tests.
+- [x] Disposable school: activate the Super Admin, log in through the gateway,
+  publish a form and save a student in Chrome. Two enabled boards, distinct
+  required fields, stale board rejection and preservation of the applicant's
+  original board and middle name after portal changes.
+- [x] Mobile browser application and checkout, generated PNG converted to JPEG,
+  authenticated proof retrieval, staff review, offer acceptance and enrollment.
+- [x] Simulated Razorpay network responses: missing route, tampered fee, unpaid
+  assessment rejection, reusable checkout, mismatched and unconfirmed captures,
+  verified payment, duplicate payment rejection and one original-plan invoice.
+- [ ] School acceptance: registrar and finance owner review the pilot school's
+  board rules, sample proof, application fee and invoice in an approved test
+  environment. Record school, reviewer, date, build and decision here.
+- [ ] Provider acceptance: verify checkout, capture and reconciliation with an
+  authorized merchant before enabling paid intake. No live money or real student
+  documents were used in automated checks.
 
-Run `npm run test:intake` in api with a migrated development database and Chrome.
+In api, run `npm run test:intake` with a migrated development database and Chrome.
+Run `npm run test:intake:acceptance` with Chrome and PostgreSQL tools (set
+`PG_BIN` if needed). It creates and removes its own local PostgreSQL cluster.
+Existing multi-board portals need a board selected in Admissions before taking
+new applications. Existing tracking links remain valid.
 
 ## MVP-07: school registration designer
 

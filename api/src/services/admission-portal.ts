@@ -14,11 +14,11 @@ import {decision} from './giving-payments.js';
 import {resolveLink} from './billing.js';
 import type {TenantAccessProfile} from './tenant-access-service.js';
 import {resolveRegistration} from './students-service.js';
-import {defaultBoard} from '../repositories/registration-answers.js';
+import {defaultBoard,registrationBoards} from '../repositories/registration-answers.js';
 import {applicationAnswers,questions,documents,proofPlan} from './registration-answers.js';
 
-export async function intakePolicy(c:Client,s:reg.Scope){
-  const policy=await resolveRegistration(c,s.institutionId,s.campusId,await defaultBoard(c,s.institutionId));
+export async function intakePolicy(c:Client,s:reg.Scope,board?:string|null){
+  const policy=await resolveRegistration(c,s.institutionId,s.campusId,board||await defaultBoard(c,s.institutionId));
   if(!policy.ok)throw new SetupConflict('Campus unavailable.');
   return policy;
 }
@@ -49,8 +49,13 @@ export async function configure(c:Client,s:reg.Scope,a:TenantAccessProfile,t:reg
   const current=await repo.portal(c,s,t.id,true);
   const finance=a.permissions.includes('fees.plan.manage')&&!a.disabledFeatures.has('FEES_MANAGEMENT')&&await feesEnabled(c,s);
   const options:{id:string;name:string;total:string}[]=finance?await plans(c,{...s,yearId:t.year}):[];
-  if(op==='portal')return {current,finance,plans:options.map(({id,name,total})=>({id,name,total}))};
-  const {amount,plan,open}=z.object({amount:z.number().int().min(0).max(10000000),plan:uuid.nullable(),open:z.boolean()}).parse(body);
+  const boards=(await registrationBoards(c,s.institutionId)).rows.map((b:{id:string;board_name:string})=>({id:b.id,name:b.board_name}));
+  if(op==='portal')return {current,finance,boards,plans:options.map(({id,name,total})=>({id,name,total}))};
+  const {amount,plan,open,boardId}=z.object({amount:z.number().int().min(0).max(10000000),plan:uuid.nullable(),
+    open:z.boolean(),boardId:uuid.nullish()}).parse(body);
+  const board=boardId??current?.board_id??(boards.length===1?boards[0].id:null);
+  if((board&&(open||board!==current?.board_id)&&!boards.some((b:{id:string})=>b.id===board))||
+    (open&&boards.length>1&&!board))fail('Choose an enabled education board.');
   if((amount!==(current?.amount??0)||plan!==(current?.plan??null))&&!finance)fail('Fee plan management permission required.');
   if(open){
     if(env.STUDENT_PII_SECRET.trim().length<32)fail('Configure student encryption before publishing.');
@@ -58,37 +63,45 @@ export async function configure(c:Client,s:reg.Scope,a:TenantAccessProfile,t:reg
     if(plan&&finance&&!options.some(p=>p.id===plan))fail('Invalid fee plan.');
     if(amount){if(amount<100)fail('Minimum fee is INR 1.');await route(c,s);}
   }
-  const result=await repo.publish(c,s,t.id,open,amount,plan);
+  const result=await repo.publish(c,s,t.id,open,amount,plan,board);
   await reg.audit(c,s,a,op,result.id);
   return result;
 }
 export async function guest(c:Client,op:string,body:unknown){
   const s=context.parse(body);
-  const p=await repo.portal(c,s,s.portal);
-  if(!p||env.STUDENT_PII_SECRET.trim().length<32)fail();
+  if(env.STUDENT_PII_SECRET.trim().length<32)fail();
   for(const code of ['STUDENT_MANAGEMENT','ADMISSIONS']){
     if(!(await enabled(c,s.institutionId,code))(s.campusId))fail();
   }
   await reg.lock(c,s);
+  const p=await repo.portal(c,s,s.portal);
+  if(!p)fail();
+  if(['info','save','apply'].includes(op)){
+    const {rows}=await registrationBoards(c,s.institutionId);
+    const available=p.board_id?rows.some((b:{id:string})=>b.id===p.board_id):rows.length<=1;
+    if(!available)
+      fail('The school needs to confirm the education board before accepting applications.');
+  }
   const t=(await reg.sections(c,s)).find(t=>t.id===p.section_id);
   if(!t)return fail();
   const header={school:p.school,campus:p.campus,section:[t.term,t.course,t.label].join(' / ')};
   if(op==='info'){
     if(!p.enabled||!t.current)fail('Applications closed.');
-    const policy=await intakePolicy(c,s);
-    return {...header,amount:p.amount,revision:policy.publishedRevision,fields:questions(policy,'Application'),documents:documents(policy)};
+    const policy=await intakePolicy(c,s,p.board_id);
+    return {...header,boardId:p.board_id,amount:p.amount,revision:policy.publishedRevision,fields:questions(policy,'Application'),documents:documents(policy)};
   }
   const key=z.object({key:z.string().regex(/^[a-f0-9]{64}$/)}).parse(body).key;
   const digest=createHash('sha256').update(key).digest('hex');
   if(op==='apply'||op==='save'){
     const amount=z.object({amount:z.number().int()}).parse(body).amount;
-    if(!p.enabled||!t.current||amount!==p.amount)fail('Intake changed. Reload before applying.');
+    const submittedBoard=z.object({boardId:uuid.nullish()}).parse(body).boardId;
+    if(!p.enabled||!t.current||amount!==p.amount||(submittedBoard??null)!==p.board_id)fail('Intake changed. Reload before applying.');
     if((amount||p.plan)&&!await feesEnabled(c,s))fail();
     if(amount)await route(c,s);
     const person=contact.parse(body);
     const id=await reg.enquire(c,s,t.id,null,person);
     if(op==='apply'){
-      const policy=await intakePolicy(c,s),form=application.parse(body);
+      const policy=await intakePolicy(c,s,p.board_id),form=application.parse(body);
       await reg.review(c,s,id,'Applied',{form:{...form,registration:applicationAnswers(policy,body,person,form),...proofPlan(policy,form.previous)}});
     }
     await repo.attach(c,s,id,p.id,digest);
@@ -99,7 +112,7 @@ export async function guest(c:Client,op:string,body:unknown){
   if(!x)fail();
   const id=x.request_id;
   if(op==='status'){
-    const policy=await intakePolicy(c,s);
+    const policy=await intakePolicy(c,s,x.board_id);
     const request=await reg.request(c,s,id,true);
     const offer=x.offered&&['Verified','Admitted'].includes(x.status)?
       {name:x.applicant,issued:x.offered,expires:x.expires,accepted:x.accepted}:null;
@@ -114,7 +127,7 @@ export async function guest(c:Client,op:string,body:unknown){
     if(x.status!=='Enquiry')fail('Application already submitted.');
     if((x.amount||x.plan)&&!await feesEnabled(c,s))fail();
     if(x.amount)await route(c,s);
-    const policy=await intakePolicy(c,s),form=application.parse(body);
+    const policy=await intakePolicy(c,s,x.board_id),form=application.parse(body);
     const request=await reg.request(c,s,id,true);
     await reg.review(c,s,id,'Applied',{form:{...form,registration:applicationAnswers(policy,body,request.data,form),...proofPlan(policy,form.previous)}});
   }else if(op==='upload'){

@@ -238,6 +238,7 @@
   const prevBtn = document.getElementById('studentPrevBtn');
   const nextBtn = document.getElementById('studentNextBtn');
   const addBtn = document.getElementById('openStudentCreateBtn');
+  addBtn.disabled = true;
   const showImport = window.attachPeopleImport('students',addBtn,institutionSelect,campusFilter,loadBtn);
   const tableBody = document.getElementById('studentsTableBody');
   const tableWrap = tableBody ? tableBody.closest('.table-wrap') : null;
@@ -589,6 +590,7 @@
   }
 
   async function loadLookups() {
+    addBtn.disabled = true;
     const query = new URLSearchParams({ token: window.GGShell.getSessionToken() });
     const institutionId = cleanText(institutionSelect.value || window.GGShell.getActiveProfile()?.tenantId || '');
     if (institutionId) query.set('institutionId', institutionId);

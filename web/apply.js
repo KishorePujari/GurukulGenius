@@ -39,6 +39,7 @@
     }
     if(!location.hash){
       amount=d.amount;
+      scope.boardId=d.boardId;
       $('fee').textContent=amount?'Application fee: '+money(amount)+'. Pay online after submitting.':'No application fee.';
       $('apply').hidden=false;
       return;

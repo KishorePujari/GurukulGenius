@@ -43,12 +43,19 @@ try{
   const mismatch=spawnSync(process.execPath,['--import','tsx','scripts/migrate.ts'],
     {env:{...env,DEPLOY_ENV:'production'},encoding:'utf8'});
   assert.match(mismatch.stderr,/Database environment mismatch/);
-  script('check-capability-onboarding.mjs');
-  script('check-tenants.ts');
-  delete env.DEPLOY_ENV;
-  script('check-edge.mjs');
-  script('check-people-import.ts');
-  script('check-monitoring.ts');
+  if(process.argv.includes('--intake')){
+    delete env.DEPLOY_ENV;
+    env.GG_EDGE='true';
+    env.HOME=process.env.HOME;
+    script('check-intake-acceptance.ts');
+  }else{
+    script('check-capability-onboarding.mjs');
+    script('check-tenants.ts');
+    delete env.DEPLOY_ENV;
+    script('check-edge.mjs');
+    script('check-people-import.ts');
+    script('check-monitoring.ts');
+  }
 }finally{
   if(started)run(join(bin,'pg_ctl'),'-D',data,'-m','fast','-w','stop');
   await rm(base,{recursive:true,force:true});
