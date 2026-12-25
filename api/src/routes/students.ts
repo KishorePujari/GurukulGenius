@@ -47,7 +47,13 @@ const upsertSchema = z.object({
   payload: z.object({
     studentId:z.string().uuid().optional(),institutionId:z.string().uuid().optional(),
     campusId:z.string().uuid().optional(),
-    academic:z.object({campusId:z.string().uuid().or(z.literal('')).optional()}).passthrough().optional()
+    academic:z.object({
+      campusId:z.string().uuid().or(z.literal('')).optional(),
+      academicYearId:z.string().uuid().or(z.literal('')).nullish(),
+      courseId:z.string().uuid().or(z.literal('')).nullish(),
+      campusCourseOfferingId:z.string().uuid().or(z.literal('')).nullish(),
+      sectionId:z.string().uuid().or(z.literal('')).nullish()
+    }).passthrough().optional()
   }).passthrough()
 });
 const lifecycleSchema = z.object({

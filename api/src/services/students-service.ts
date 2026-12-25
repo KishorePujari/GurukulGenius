@@ -935,7 +935,30 @@ export async function upsertStudent(input: {
       ]
     );
 
-    await client.query(
+    const year=cleanText(academic.academicYearId);
+    const placement=[academic.courseId,academic.campusCourseOfferingId,academic.sectionId].map(v=>cleanText(v)||null);
+    if(!year&&placement.some(Boolean))throw Error('Academic year required for enrollment');
+    const current=await client.query(`SELECT campus_id,academic_year_id FROM student_academic_details
+      WHERE student_id=$1 AND institution_id=$2 AND is_current AND is_active FOR UPDATE`,[resolvedStudentId,institutionId]);
+    if(current.rowCount&&(current.rows[0].campus_id!==destination||
+      year&&current.rows[0].academic_year_id&&current.rows[0].academic_year_id!==year))
+      throw Error('Use enrollment transfer or promotion to change campus or year');
+    if(year){
+      const valid=await client.query(`SELECT 1 FROM institution_academic_years y
+        WHERE y.id=$1 AND y.institution_id=$2
+          AND ($4::uuid IS NULL OR EXISTS (SELECT FROM institution_courses c WHERE c.id=$4 AND c.institution_id=$2))
+          AND (($5::uuid IS NULL AND $6::uuid IS NULL) OR EXISTS (
+            SELECT FROM campus_course_offerings o JOIN institution_courses c ON c.id=o.course_id AND c.institution_id=$2
+            WHERE o.campus_id=$3 AND o.academic_year_id=y.id AND ($4 IS NULL OR o.course_id=$4)
+              AND ($5 IS NULL OR o.id=$5) AND ($6 IS NULL OR EXISTS (
+                SELECT FROM campus_course_sections cs WHERE cs.id=$6 AND cs.campus_course_offering_id=o.id
+                  AND cs.campus_id=$3 AND cs.course_id=o.course_id))))`,[year,institutionId,destination,...placement]);
+      if(!valid.rowCount)throw Error('Not authorized for this academic selection');
+      if(current.rowCount&&!current.rows[0].academic_year_id)
+        await client.query(`UPDATE student_academic_details SET academic_year_id=$3
+          WHERE student_id=$1 AND institution_id=$2 AND is_current AND is_active AND academic_year_id IS NULL`,
+          [resolvedStudentId,institutionId,year]);
+      const academicWrite=await client.query(
       `INSERT INTO student_academic_details (
         student_id, academic_year_id, institution_id, campus_id, board_id, course_id, campus_course_offering_id, campus_course_section_id,
         roll_number, stream, electives, medium_of_instruction, admission_date, admission_type, admission_category,
@@ -967,7 +990,10 @@ export async function upsertStudent(input: {
             tc_date = EXCLUDED.tc_date,
             previous_year_marks_percent = EXCLUDED.previous_year_marks_percent,
             updated_by = EXCLUDED.updated_by,
-            updated_at = NOW()`,
+            updated_at = NOW()
+        WHERE student_academic_details.institution_id=EXCLUDED.institution_id
+          AND student_academic_details.campus_id=EXCLUDED.campus_id
+          AND student_academic_details.is_current AND student_academic_details.is_active`,
       [
         resolvedStudentId,
         cleanText(academic.academicYearId),
@@ -992,6 +1018,9 @@ export async function upsertStudent(input: {
         actorAccountId
       ]
     );
+
+      if(!academicWrite.rowCount)throw Error('Not authorized to overwrite historical enrollment');
+    }
 
     const parentList = Array.isArray(payload.parents) ? payload.parents : [];
     for (const parent of parentList) {

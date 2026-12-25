@@ -51,6 +51,8 @@ jobs:
       - run: npm test
       - run: npm run test:infra
       - name: Fresh install, real gateway workflows, isolation and database regressions
+        env:
+          REQUIRE_HANDLER_MATRIX: '1'
         run: npm run test:release
       - name: Encrypted backup and restore drill
         run: npm run backup:test

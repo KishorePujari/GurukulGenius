@@ -65,8 +65,9 @@ suite prints unverified routes with their remaining roles.
 Campus denial is a separate check. School=gateway is not a handler-level
 ownership check. Untested means no fixture asserted that decision. For a
 strict coverage gate run `REQUIRE_HANDLER_MATRIX=1 npm --prefix api run test:release`.
-This deliberately fails until every protected pair has a decision, and does
-not certify record ownership or the separate public and session contracts.
+CI runs this strict gate. It fails if any protected pair lacks a decision.
+See the [authorization matrix report](api/authorization-remaining.md) for
+totals, provider test doubles, fixture dates and limits of ownership coverage.
 Run `npm --prefix api run test:ui`
 for offline form and attachment regressions.
 

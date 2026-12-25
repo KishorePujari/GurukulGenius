@@ -27,7 +27,14 @@ async function request(path:string,token='',body?:object,status=200,method=body?
   const bearerOnly=/^\/v1\/(?:dashboard(?:\/|$)|routing\/|monitoring\/|people-import\/|onboarding\/|sync-telemetry\/(device|download)$|attendance\/offline-roster$|enrollment\/wards$)/.test(url.pathname);
   const res=await fetch(url,{method,redirect:'error',signal:AbortSignal.timeout(8000),
     headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},
-    body:body?JSON.stringify(token&&!bearerOnly&&!['/v1/timetable/calendar','/v1/executive/simulate'].includes(url.pathname)?{...body,token}:body):undefined});
+    body:body?JSON.stringify(token&&!bearerOnly&&!/^\/v1\/(timetable|licenses)\//.test(url.pathname)&&url.pathname!=='/v1/executive/simulate'?{...body,token}:body):undefined});
+  if(url.pathname==='/v1/giving/certificate'&&status===200){
+    assert.equal(res.status,200);
+    assert.match(res.headers.get('content-type')||'',/^application\/pdf/);
+    assert.match(res.headers.get('cache-control')||'',/no-store/);
+    assert.equal(Buffer.from(await res.arrayBuffer()).subarray(0,5).toString(),'%PDF-');
+    return;
+  }
   const json=await res.json().catch(()=>({}));
   assert.equal(res.status,status,path.split('?')[0]+' returned '+res.status+' '+(json.error||''));
   if(status===200)assert.equal(json.ok,true);
@@ -59,6 +66,26 @@ async function login(s:Awaited<ReturnType<typeof school>>,role:string,mobile:str
 }
 async function roleMatrix(pilotId:string){
   const s=await school('POLICY_MATRIX'),foreign=await school('POLICY_OTHER');
+  const nativeFetch=globalThis.fetch;
+  const links=new Map<string,Record<string,unknown>>();
+  process.env.FEE_RAZORPAY_SCHOOLS=JSON.stringify({[s.institutionId]:{key:'rzp_test_matrix',secret:randomUUID(),webhook:randomUUID()}});
+  globalThis.fetch=async(input,init)=>{
+    const url=new URL(input instanceof Request?input.url:String(input));
+    if(url.origin===new URL(base).origin)return nativeFetch(input,init);
+    assert.equal(url.origin,'https://api.razorpay.com');
+    const root='/v1/payment_links';
+    if(init?.method==='POST'){
+      assert.equal(url.pathname,root);
+      const {amount,currency,reference_id}=JSON.parse(String(init.body));
+      const id='plink_'+randomUUID().replaceAll('-','');
+      const link={id,amount,currency,reference_id,amount_paid:0,status:'created',short_url:'https://rzp.io/'+id};
+      links.set(root+'/'+id,link);
+      return Response.json(link);
+    }
+    if(url.pathname===root)return Response.json({payment_links:[...links.values()].filter(l=>l.reference_id===url.searchParams.get('reference_id'))});
+    assert(links.has(url.pathname));
+    return Response.json(links.get(url.pathname));
+  };
   const sibling=randomUUID();
   const yearId=randomUUID();
   await db.query(`INSERT INTO institution_academic_years(id,institution_id,year_code,display_name,start_date,end_date,is_current)
@@ -172,6 +199,8 @@ async function roleMatrix(pilotId:string){
   const missingByModule=new Map<string,number>();
   const missingRoles=new Map<string,string[]>();
   let planningPeriod=0;
+  let certificate:{id:string;certificate:string}|undefined;
+  let vendorKit:{kit:string;sku:string}|undefined;
   const profiles=[];
   // Reset only this synthetic module; no production role baseline is changed.
   const testGrant={roleCode:'PARENT',permissionCode:'matrix.fixture',moduleCode:'MATRIX_FIXTURE',isAllowed:true};
@@ -234,6 +263,14 @@ async function roleMatrix(pilotId:string){
     if(!schoolAdmin){
       await decision('POST',inst+'institutions/upsert',false,{institutionId:s.institutionId,code:'MATRIX',name:'Matrix'});
       await decision('POST',inst+'institutions/logo/upload',false,{institutionId:s.institutionId,mimeType:'image/png',dataBase64:'A'.repeat(32)});
+    }else{
+      const code='BRAND'+profiles.length;
+      const {institutionId}=await school(code);
+      await decision('POST',inst+'institutions/upsert',true,{institutionId,code,name:'Matrix school '+role});
+      const dataBase64='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+      const logo=await decision('POST',inst+'institutions/logo/upload',true,{institutionId,mimeType:'image/png',dataBase64});
+      assert(logo.logoPath.startsWith('/uploads/institution-logos/'+institutionId+'-'));
+      await unlink('.'+logo.logoPath);
     }
     const unusedCampus=randomUUID();
     if(campusAdmin)await db.query("INSERT INTO campuses(id,institution_id,code,name) VALUES($1,$2,'UNUSED','Unused')",
@@ -267,6 +304,21 @@ async function roleMatrix(pilotId:string){
         const dep={sourceCapabilityCode:code,dependsOnCapabilityCode:'ADMISSIONS',dependencyType:'SOFT'};
         await decision('POST',prefix+'/dependencies',false,dep);
         for(const method of ['PUT','DELETE'])await decision(method,prefix+'/dependencies/'+randomUUID(),false,dep,prefix+'/dependencies/:id');
+      }else{
+        const capabilityCode='MATRIX_CONTROL';
+        await decision('PUT',prefix+'/registry',true,{capabilityCode,capabilityName:'Matrix control',
+          moduleCode:'MATRIX_CONTROL',allowInstitutionOverride:true});
+        await decision('PUT',prefix+'/registry/feature',true,{capabilityCode,permissionCode:'matrix.control',
+          permissionName:'Matrix control',permissionModuleCode:'MATRIX_CONTROL',isActive:true});
+        await decision('PUT',prefix+'/software',true,{featureCode:capabilityCode,isEnabled:true});
+        await decision('PUT',prefix+'/institution',true,{institutionId:s.institutionId,featureCode:capabilityCode,isEnabled:false});
+        await decision('PUT',prefix+'/institution',true,{institutionId:s.institutionId,featureCode:capabilityCode,isEnabled:true,useProductDefault:true});
+        const dep={sourceCapabilityCode:capabilityCode,dependsOnCapabilityCode:code,dependencyType:'SOFT'};
+        const {dependencyId}=await decision('POST',prefix+'/dependencies',true,dep);
+        const path=prefix+'/dependencies/'+dependencyId,pattern=prefix+'/dependencies/:id';
+        await decision('PUT',path,true,{...dep,isActive:false},pattern);
+        await decision('DELETE',path,true,{},pattern);
+        if(!legacy)await decision('PUT',prefix+'/plan-mappings',true,{planCode:'MATRIX',capabilityCode,defaultEnabled:true});
       }
     }
     await decision('GET',software+'/effective/'+code,true,undefined,software+'/effective/:capabilityCode');
@@ -513,6 +565,18 @@ async function roleMatrix(pilotId:string){
       await decision('GET','/v1/'+path,operator);
     if(!operator)for(const path of ['routing/servers','routing/assignments','monitoring/compatibility','monitoring/releases'])
       await decision('PUT','/v1/'+path,false,{code:'LOCAL',institutionId:s.institutionId,version:0});
+    else{
+      const {institutionId}=await school('ROUTE'+profiles.length);
+      const code='MATRIX';
+      await decision('PUT','/v1/routing/servers',true,{code,region:'Test',enabled:true});
+      const assignment={institutionId,code,version:0};
+      await decision('PUT','/v1/routing/assignments',true,assignment);
+      await request('routing/assignments',token,assignment,409,'PUT');
+      const policy=await request('monitoring/compatibility',token);
+      await decision('PUT','/v1/monitoring/compatibility',true,{rules:[],version:policy.version,reason:'Fixture policy'});
+      await decision('PUT','/v1/monitoring/releases',true,{platform:'android',appId:'org.example.matrix',version:0,institutionId,
+        minimum:1,latest:2,percent:10,storeId:null,enabled:true,available:true,reason:'Fixture release'});
+    }
     const accountView=has('users.view')||has('users.manage');
     await decision('GET','/v1/auth/roles',true);
     for(const op of ['users','users/roles','users/campuses','users/institutions','users/tenants','password/reset/approvals']){
@@ -554,11 +618,31 @@ async function roleMatrix(pilotId:string){
     if(!provision){
       await decision('POST','/v1/onboarding/jobs/create',false,{});
       await decision('POST','/v1/onboarding/jobs/'+randomUUID()+'/invitation',false,{},'/v1/onboarding/jobs/:id/invitation');
+    }else{
+      const requestId=randomUUID();
+      const form={requestId,name:'Matrix '+role,shortName:'Matrix',address:'Main Road',city:'Example',state:'Test',
+        pin:'500001',adminName:'School Admin',mobile:String(9140000000+profiles.length),template:'BLANK',
+        startDate:'2026-04-01',endDate:'2027-03-31'};
+      const created=await decision('POST','/v1/onboarding/jobs/create',true,form);
+      assert.equal((await request('onboarding/jobs/create',token,form)).replayed,true);
+      const renewed=await decision('POST','/v1/onboarding/jobs/'+requestId+'/invitation',true,{},'/v1/onboarding/jobs/:id/invitation');
+      assert(renewed.invitation&&renewed.invitation!==created.invitation);
     }
     const license=company&&has('licenses.manage');
     await decision('POST','/v1/licenses/list',license,{page:1,search:''});
     if(!license)for(const op of ['billing','rates','generate','checkout','save'])
       await decision('POST','/v1/licenses/'+op,false,{institutionId:s.institutionId});
+    else{
+      const {institutionId}=await school('SUBSCRIPTION');
+      await db.query("UPDATE institutions SET launch_state='LIVE' WHERE id=$1",[institutionId]);
+      const contract=(op:string,data:object={})=>decision('POST','/v1/licenses/'+op,true,{institutionId,...data});
+      await contract('save',{plan:'Test plan',trial:false,expiry:'2099-01-01',studentLimit:500,campusLimit:3,version:0});
+      await contract('rates',{version:0,contractVersion:1,enabled:true,setup:1000,annual:0,student:100});
+      const invoice=await contract('generate');
+      await request('licenses/generate',token,{institutionId},409);
+      await contract('checkout',{bill:invoice.bills[0].id,expectedMode:'test'});
+      assert.equal((await contract('billing')).bills.length,1);
+    }
     for(const op of ['schools','options','list','issue','revoke']){
       const write=['issue','revoke'].includes(op);
       const allowed=has('invitations.manage')||!write&&has('invitations.view');
@@ -736,6 +820,32 @@ async function roleMatrix(pilotId:string){
     if(chat){
       assert.deepEqual(campusList.campuses.map((c:{id:string})=>c.id),[s.campusId]);
       assert.deepEqual(conversations.rooms,[]);
+      const teacher=role==='TEACHER'?profileId:(await fixtureProfile(s,'TEACHER','9160000001')).activeProfile.profileId;
+      const parent=role==='PARENT'?profileId:guardian.activeProfile.profileId;
+      const child=role==='PARENT'?studentId:sample;
+      if(role==='PARENT')await db.query(`INSERT INTO student_academic_details(student_id,institution_id,campus_id,academic_year_id,course_id,campus_course_section_id)
+        VALUES($1,$2,$3,$4,$5,$6)`,[child,s.institutionId,s.campusId,yearId,courseId,localClass.sectionId]);
+      await db.query("UPDATE auth_profiles SET profile_type='STAFF' WHERE id=$1 AND institution_id=$2",[teacher,s.institutionId]);
+      const staff=randomUUID();
+      await db.query(`INSERT INTO staff(id,institution_id,primary_campus_id,first_name,full_name,staff_unique_id)
+        VALUES($1,$2,$3,'Tutor','Tutor Test',$4)`,[staff,s.institutionId,s.campusId,staff.slice(0,10)]);
+      await db.query('INSERT INTO staff_contacts(staff_id,mobile_primary) VALUES($1,$2)',[staff,role==='TEACHER'?mobile:'9160000001']);
+      await db.query(`INSERT INTO class_section_staff_assignments(institution_id,campus_course_section_id,software_role_id,staff_id)
+        VALUES($1,$2,$3,$4)`,[s.institutionId,localClass.sectionId,assignmentRole,staff]);
+      const group=teacher+':'+localClass.sectionId,room=group+':'+child+':'+parent;
+      const file={mime:'application/pdf',data:Buffer.from('%PDF-1.4\nFixture\n%%EOF').toString('base64')};
+      const send={...s,room,file,text:'Class update'};
+      const {id}=await assertAction('family/send',send,true);
+      const log=await assertAction('family/history',{...s,room},true);
+      assert(log.messages.some((m:{id:string})=>m.id===id));
+      assert.deepEqual((await assertAction('family/file',{...s,room,id},true)).file,file);
+      await assertAction('family/read',{...s,room,ids:[id]},true);
+      await assertAction('family/discussion',{...s,room:group,replies:true},role==='TEACHER');
+      await request('family/file',token,{...s,room:group,id},403);
+      await db.query('DELETE FROM class_section_staff_assignments WHERE institution_id=$1 AND staff_id=$2',[s.institutionId,staff]);
+      await request('family/file',token,{...s,room,id},403);
+      await db.query('DELETE FROM staff WHERE institution_id=$1 AND id=$2',[s.institutionId,staff]);
+      if(role==='PARENT')await db.query('DELETE FROM student_academic_details WHERE institution_id=$1 AND student_id=$2',[s.institutionId,child]);
     }
     await assertAction('family/preferences',{...s,direct:true,groups:true},chat&&conversations.alertsEditable);
     for(const op of ['discussion','history','file','read','send']){
@@ -887,7 +997,78 @@ async function roleMatrix(pilotId:string){
           await give(op,false,{id});
       }
       if(!has('fees.discount.request'))for(const op of ['award','invoices','students','grant'])await give(op,false,{id});
+      resetFixtureBuckets();
+      const ownerGiving=(op:string,data:object)=>request('giving/'+op,boardOwner,{...s,id,...data});
+      if(collect){
+        await give('publish',true,{id});
+        await give('unpublish',true,{id});
+        const online=(await pledge()).id;
+        await give('checkout',true,{id,pledgeId:online});
+        await give('check',true,{id,pledgeId:online});
+        if(has('fees.reconcile')){
+          assert.equal((await db.query(`UPDATE giving_payments SET status='Review' WHERE institution_id=$1 AND campus_id=$2
+            AND pledge=$3 AND status='Pending'`,[s.institutionId,s.campusId,online])).rowCount,1);
+          await give('recheck',true,{id,pledgeId:online,reason:'Check payment status'});
+        }
+        if(has('fees.refund')){
+          const refund={id,pledgeId,reason:'Donor request'};
+          const {id:control}=await give('refund',true,refund);
+          if(has('fees.refund.approve')){
+            await give('approve',false,{id,control});
+            await give('retry',false,{id,control});
+            await ownerGiving('reject',{control});
+            const second=await ownerGiving('refund',refund);
+            await give('reject',true,{id,control:second.id});
+            const final=await ownerGiving('refund',refund);
+            await give('approve',true,{id,control:final.id});
+            await give('payout',true,{id,control:final.id,reference:'REF-'+role});
+          }else{
+            await ownerGiving('approve',{control});
+            await give('payout',true,{id,control,reference:'REF-'+role});
+          }
+          assert((await give('receipt',true,{id,pledgeId})).receipt.refunded);
+        }
+      }
+      resetFixtureBuckets();
+      const sponsor=await ownerGiving('donor',{kind:'Organization',label:'Sponsor '+role});
+      const funds=await ownerGiving('pledge',{amount:3000,donor:sponsor.id});
+      await ownerGiving('receive',{pledgeId:funds.id,method:'Cash',amount:3000,reference:'FUND-'+role});
+      const spend={id,amount:100,purpose:'Library supplies',vendor:'Book store',category:'Other',bill:'GIVE-'+role};
+      const canSpend=allCampuses&&has('fees.books.manage')&&has('fees.books.view');
+      const canReview=allCampuses&&has('fees.books.approve')&&has('fees.books.view');
+      if(canSpend)await give('expense',true,{...spend,bill:'PENDING-'+role});
+      const {id:billId}=await ownerGiving('expense',spend);
+      const review={id,billId,decision:'Approved',reason:'Verified'};
+      if(canReview)await give('reviewSpend',true,review);
+      else await request('giving/reviewSpend',token,{...s,...review},403);
+      if(canReview){
+        await give('paySpend',true,{id,billId,method:'Cash',reference:'SPEND-'+role,amount:100});
+        const cert=await give('certify',true,{id});
+        certificate={id,certificate:cert.id};
+      }else if(!certificate){
+        const reviewer=await login(s,'SUPER_ADMIN','9177700001');
+        await request('giving/reviewSpend',reviewer,{...s,...review});
+        await ownerGiving('paySpend',{billId,method:'Cash',reference:'SPEND-'+role,amount:100});
+        certificate={id,certificate:(await ownerGiving('certify',{})).id};
+      }
+      if(certificate){
+        await give('certificate',true,certificate);
+        const other=await ownerGiving('create',{kind:'Donation',title:'Other '+role,purpose:'Books',goal:2000,deadline:'2099-01-01'});
+        await request('giving/certificate',token,{...s,id:other.id,certificate:certificate.certificate},403);
+      }
+      if(collect&&has('fees.discount.request')){
+        const scholarship=(await give('create',true,{kind:'Scholarship',title:'Study '+role,purpose:'Materials',goal:5000,deadline:'2099-01-01'})).id;
+        const gift=await give('pledge',true,{id:scholarship,amount:1000,donor});
+        await give('receive',true,{id:scholarship,pledgeId:gift.id,method:'Cash',amount:1000,reference:'STUDY-'+role});
+        const plan=await request('fees/plan',boardOwner,{...s,yearId,name:'Scholarship '+role,due:'2027-01-01',components:[{name:'Course',amount:500}]});
+        const invoice=await request('fees/issue',boardOwner,{...s,yearId,plan:plan.id,student:sample});
+        await give('invoices',true,{id:scholarship,yearId});
+        await give('award',true,{id:scholarship,yearId,invoice:invoice.id,amount:100});
+        await give('students',canSpend,{id:scholarship});
+        await give('grant',canSpend,{id:scholarship,amount:100,student:sample,purpose:'Books',bill:'GRANT-'+role});
+      }
       await give('close',true,{id});
+      resetFixtureBuckets();
     }
     if(internal&&has('facilities.view')){
       const manage=has('facilities.manage');
@@ -1010,6 +1191,23 @@ async function roleMatrix(pilotId:string){
       }
     }
     resetFixtureBuckets();
+    if(vendor&&has('store.fulfil')){
+      assert(vendorKit);
+      const {kit,sku}=vendorKit;
+      await db.query("UPDATE auth_profiles SET profile_type='STAFF' WHERE id=$1 AND institution_id=$2",[profileId,s.institutionId]);
+      const scope={...s,yearId,kit};
+      const assign=(vendor:string|null)=>request('store/distribution/vendor',boardOwner,{...scope,vendor});
+      await assign(profileId);
+      const rows=async()=>(await request('store/distribution/read',token,scope)).rows;
+      const [allocation]=await rows();
+      assert(allocation&&!allocation.student&&!allocation.admission);
+      const delivery={...s,yearId,id:allocation.id,version:allocation.version,lines:[{sku,quantity:1}]};
+      await assertAction('store/distribution/handover',delivery,true);
+      const version=(await rows())[0].version;
+      await assign(null);
+      assert.deepEqual(await rows(),[]);
+      await request('store/distribution/handover',token,{...delivery,version},409);
+    }
     const linked=await assertAction('enrollment/wards',{institutionId:s.institutionId},family,false);
     if(family)assert.deepEqual(linked.wards.map((r:{studentId:string})=>r.studentId),[studentId]);
     const manageIntake=!family&&has('admissions.manage'),approveIntake=!family&&has('admissions.approve');
@@ -1067,6 +1265,11 @@ async function roleMatrix(pilotId:string){
         for(const op of ['details','apply'])await request('enrollment/'+op,token,{...s,mode:'admissions',...other,...form},403);
       }else{
         await admit('capacity',{seats:100});
+        await admit('portal');
+        await admit('publish',{amount:0,plan:null,open:true});
+        assert.equal((await admit('portal')).current.enabled,true);
+        await admit('merit',{page:1});
+        resetFixtureBuckets();
         await admit('crmSettings',{join:false});
         await admit('crm');
         const rec={id,version:2};
@@ -1082,6 +1285,43 @@ async function roleMatrix(pilotId:string){
         const version=(await db.query('SELECT version FROM admission_requests WHERE id=$1',[second.id])).rows[0].version;
         await admit('cancel',{id:second.id,version});
         if(approveIntake){
+          resetFixtureBuckets();
+          const portal=(await admit('portal')).current.id;
+          await db.query(`INSERT INTO admission_intakes(request_id,institution_id,campus_id,portal_id,digest,amount)
+            VALUES($1::uuid,$2,$3,$4,encode(digest($1::uuid::text,'sha256'),'hex'),0)`,[id,s.institutionId,s.campusId,portal]);
+          await admit('offer',{id,version:6,days:7});
+          const approval={id,version:7,roll:'AD'+profiles.length,plan:'Standard'};
+          await request('enrollment/approve',token,{...s,mode:'admissions',...approval},409);
+          assert.equal((await db.query(`UPDATE admission_intakes SET accepted=now()
+            WHERE request_id=$1 AND institution_id=$2 AND campus_id=$3 AND expires>now()`,[id,s.institutionId,s.campusId])).rowCount,1);
+          const admitted=await admit('approve',approval);
+          assert.equal(admitted.status,'Admitted');
+          const pupil=(await db.query('SELECT id,updated_at::text AS revision FROM students WHERE institution_id=$1 AND campus_id=$2 AND admission_number=$3',
+            [s.institutionId,s.campusId,admitted.admission])).rows[0];
+          assert(pupil);
+          if(has('students.promote')){
+            resetFixtureBuckets();
+            const destination=(await db.query(`INSERT INTO campus_course_sections(campus_id,course_id,section_name,campus_course_offering_id)
+              SELECT campus_id,course_id,$2,campus_course_offering_id FROM campus_course_sections WHERE id=$1 RETURNING id`,
+              [section,'Transfer '+profiles.length])).rows[0].id;
+            await lifecycle('move',{...pupil,section:destination,destination:s.campusId,kind:'Transferred',roll:approval.roll,reason:'Section change'});
+            const revision=(await db.query('SELECT updated_at::text AS revision FROM students WHERE id=$1 AND institution_id=$2',
+              [pupil.id,s.institutionId])).rows[0].revision;
+            await lifecycle('exit',{id:pupil.id,revision,kind:'Withdrawn',reason:'Fixture withdrawal',cleared:true});
+            assert((await lifecycle('history',{id:pupil.id})).history.some((e:{kind:string})=>e.kind==='Withdrawn'));
+            const graduate=randomUUID();
+            await db.query(`INSERT INTO students(id,institution_id,campus_id,student_unique_id,first_name,full_name,admission_number)
+              VALUES($1,$2,$3,$4,'Graduate','Graduate Test',$4)`,[graduate,s.institutionId,s.campusId,graduate.slice(0,10)]);
+            await db.query(`INSERT INTO student_academic_details(student_id,institution_id,campus_id,academic_year_id,course_id,campus_course_section_id)
+              VALUES($1,$2,$3,$4,$5,$6)`,[graduate,s.institutionId,s.campusId,yearId,courseId,destination]);
+            const source=await lifecycle('roster',{source:destination});
+            const decisions=[{id:graduate,revision:source.students[0].revision,kind:'Alumni',cleared:true}];
+            const {batch}=await lifecycle('previewYear',{source:destination,year:null,reason:'Graduation',decisions});
+            const confirm={batch,confirmed:true};
+            await request('enrollment/commitYear',boardOwner,{...s,mode:'lifecycle',...confirm},409);
+            assert.equal((await lifecycle('commitYear',confirm)).completed,1);
+            resetFixtureBuckets();
+          }
           const third=await admit('enquire',{...enquiry,last:'Transfer'});
           await admit('apply',{...form,id:third.id,version:1});
           await admit('exempt',{id:third.id,version:2,reason:'Transfer policy'});
@@ -1115,9 +1355,107 @@ async function roleMatrix(pilotId:string){
         await request('fees/list',token,{...scopedBody,studentId:id},403);
     }
     if(!allCampuses||!has('fees.accounts.manage'))await assertAction('fees/accounts/register',s,false);
+    else{
+      resetFixtureBuckets();
+      const account=(op:string,data:object={})=>assertAction('fees/accounts/'+op,{...s,...data},true);
+      const owner=(op:string,data:object)=>request('fees/accounts/'+op,boardOwner,{...s,...data});
+      const credentials=(name:string)=>({name,key:'rzp_test_'+randomUUID().replaceAll('-',''),secret:randomUUID(),webhook:randomUUID(),allowLive:false});
+      const keys=credentials('test_'+role.toLowerCase());
+      const registered=await account('register',keys);
+      const list=await account('list');
+      assert(!JSON.stringify(list).includes(keys.secret));
+      assert(list.pending.some((x:{id:string;reviewable:boolean})=>x.id===registered.id&&!x.reviewable));
+      await owner('decline',{id:registered.id});
+      const active=await owner('register',credentials('active_'+role.toLowerCase()));
+      await account('activate',{id:active.id});
+      await account('retire',{id:active.id});
+      const pending=await owner('register',credentials('decline_'+role.toLowerCase()));
+      await account('decline',{id:pending.id});
+      const rule={institution:false,category:'Matrix '+role,merchant:'legacy'};
+      const mine=await account('propose',rule);
+      await request('fees/accounts/approve',token,{...s,id:mine.id},403);
+      await owner('reject',{id:mine.id});
+      for(const op of ['reject','approve']){
+        const draft=await owner('propose',rule);
+        await account(op,{id:draft.id});
+      }
+      resetFixtureBuckets();
+    }
     await assertAction('fees/finance/sync',{...s,day:'2025-01-01',merchant:'matrix'},false,false);
+    if(allCampuses&&has('fees.finance.view')&&has('fees.finance.close')){
+      const day='2025-02-'+String(profiles.length+1).padStart(2,'0'),utr='BANKREF'+profiles.length;
+      const finance=(op:string,data:object={})=>decision('POST','/v1/fees/finance/'+op,true,{institutionId:s.institutionId,day,...data});
+      await decision('POST','/v1/fees/finance/bank',false,{institutionId:s.institutionId,day,merchant:'legacy',rows:[{day,utr,amount:500}]});
+      await db.query('INSERT INTO fee_bank_entries(institution_id,merchant,utr,day,amount,imported_by) VALUES($1,\'legacy\',$2,$3,500,$4)',
+        [s.institutionId,utr,day,profileId]);
+      const dashboard=await finance('dashboard');
+      assert.equal(dashboard.open,1);
+      await finance('note',{issue:dashboard.items[0].key,state:'Accepted',note:'Verified synthetic credit'});
+      const close={version:(await finance('dashboard')).version,cash:0,note:'Checked'};
+      await finance('close',close);
+      await request('fees/finance/close',token,{institutionId:s.institutionId,day,...close},409);
+    }
     if(feeRead){
       const fee=(op:string,data:object)=>assertAction('fees/'+op,{...scopedBody,...data},true);
+      const trip={title:'Museum '+role,category:'Trip',description:'Visit the museum',amount:500,
+        capacity:100,sections:[section],deadline:'2027-03-30',event:'2027-03-31'};
+      if(specialManager){
+        const {id}=await fee('publishSpecial',trip);
+        await fee('special',{collection:id});
+        await fee('participants',{collection:id});
+        resetFixtureBuckets();
+      }
+      if(!feePlan||feeActions.review){
+        if(family)await db.query(`INSERT INTO student_academic_details(student_id,institution_id,campus_id,academic_year_id,course_id,campus_course_section_id)
+          VALUES($1,$2,$3,$4,$5,$6)`,[studentId,s.institutionId,s.campusId,yearId,courseId,section]);
+        const ownerFee=(op:string,data:object)=>request('fees/'+op,boardOwner,{...s,yearId,...data});
+        const plan=await ownerFee('plan',{name:'Review '+role,due:'2027-01-01',components:[{name:'Activity',amount:2000}]});
+        const invoice=(await ownerFee('issue',{plan:plan.id,student:studentId||sample})).id;
+        const bill=await fee('receipts',{invoice});
+        assert.equal(bill.item.student,studentId||sample);
+        if(feeActions.refundReview){
+          const receipt=await ownerFee('collect',{invoice,balance:2000,amount:200,method:'Cash',reference:'REFCHECK-'+role});
+          const maker=(await request('auth/me/bootstrap',boardOwner)).activeProfile.profileId;
+          const job=(await db.query(`INSERT INTO fee_refund_jobs(institution_id,campus_id,invoice_id,requested_by,receipt_id,amount,reason)
+            VALUES($1,$2,$3,$4,$5,100,'Fixture review') RETURNING id`,[s.institutionId,s.campusId,invoice,maker,receipt.id])).rows[0].id;
+          const review={invoice,job,approve:false};
+          await request('fees/refundReview',boardOwner,{...s,yearId,...review},409);
+          await fee('refundReview',review);
+        }
+        if(!feePlan&&feeActions.collect)
+          await fee('collect',{invoice,balance:2000,amount:100,method:'Cash',reference:'CASH-'+role});
+        const concession={invoice,amount:100,note:'Fixture concession'};
+        if(feeActions.review){
+          const made=await ownerFee('request',concession);
+          const review={invoice,request:made.id,decision:'Rejected',note:'Not eligible'};
+          await request('fees/review',boardOwner,{...s,yearId,...review},409);
+          await fee('review',review);
+        }
+        if(!feePlan&&feeActions.request)await fee('request',concession);
+        if(payer){
+          resetFixtureBuckets();
+          if(specialParent){
+            for(const op of ['decline','consent']){
+              const {id:collection}=await ownerFee('publishSpecial',{...trip,title:trip.title+' '+op});
+              await fee('special',{collection});
+              await fee(op,{collection,consent:true,amount:500,mode:'test'});
+              await fee('registrationStatus',{collection});
+            }
+          }
+          const issue=async(name:string)=>{
+            const plan=await ownerFee('plan',{name,due:'2027-01-01',components:[{name:'Materials',amount:500}]});
+            return (await ownerFee('issue',{plan:plan.id,student:studentId})).id;
+          };
+          const single=await issue('Parent checkout');
+          await fee('checkout',{invoice:single,mode:'test',amount:200,balance:500});
+          await fee('check',{invoice:single});
+          const items=[];
+          for(const name of ['Books','Supplies'])items.push({invoice:await issue(name),amount:500,balance:500});
+          await fee('familyCheckout',{mode:'test',items});
+        }
+        if(family)await db.query('DELETE FROM student_academic_details WHERE student_id=$1 AND institution_id=$2 AND campus_id=$3',
+          [studentId,s.institutionId,s.campusId]);
+      }
       if(credit||family)await fee('credit',{student:sample});
       if(credit)await fee('advance',{student:sample,method:'Cash',reference:'ADV-'+role,amount:500,note:'Fixture deposit'});
       if(feePlan){
@@ -1240,9 +1578,35 @@ async function roleMatrix(pilotId:string){
       await career('list',true);
       for(const op of ['register','visibility'])await career(op,false,{listed:false,mentor:false});
       await career('milestone',student,{day:today,kind:'Education',title:'Study',organization:'School',notes:'Matrix'});
-      const post=await career('publish',manage,{kind:'Guidance',title:'Careers '+role,organization:'School',
+      const post=await career('publish',manage,{kind:'Internship',title:'Careers '+role,organization:'School',
         deadline:'2099-01-01',description:'Guidance'});
       const id=post.id||randomUUID();
+      if(manage){
+        const graduate=await fixtureProfile(s,'USER',String(9171100000+profiles.length));
+        const member=(await db.query(`INSERT INTO career_members(institution_id,campus_id,student,account,batch,profession,listed,mentor)
+          VALUES($1,$2,$3,$4,2024,'Teacher',true,true) RETURNING id`,[s.institutionId,s.campusId,sample,graduate.accountId])).rows[0].id;
+        await career('verify',true,{id:member,state:'Approved'});
+        const exchange=await db.query(`INSERT INTO career_exchanges(institution_id,campus_id,sender,student,recipient,kind,state)
+          VALUES($1,$2,$3,$4,$5,'Mentorship','Review') RETURNING id`,[s.institutionId,s.campusId,responder.accountId,sample,member]);
+        await career('respond',true,{id:exchange.rows[0].id,state:'Invited'});
+        const app=await db.query(`INSERT INTO career_applications(institution_id,campus_id,post,account,student,statement)
+          VALUES($1,$2,$3,$4,$5,pgp_sym_encrypt('Fixture',$6)) RETURNING id`,[s.institutionId,s.campusId,id,
+          responder.accountId,sample,process.env.STUDENT_PII_SECRET]);
+        await career('advance',true,{id:app.rows[0].id,from:'Applied',to:'Shortlisted'});
+        await db.query('DELETE FROM career_members WHERE institution_id=$1 AND campus_id=$2 AND id=$3',[s.institutionId,s.campusId,member]);
+      }
+      if(student){
+        const opportunity=await request('alumni/publish',boardOwner,{...s,kind:'Internship',title:'Library',organization:'School',
+          deadline:'2099-01-01',description:'Library internship'});
+        const applied=await career('apply',true,{id:opportunity.id,statement:'I enjoy reading'});
+        await career('advance',false,{id:applied.id,from:'Applied',to:'Shortlisted'});
+        await career('advance',true,{id:applied.id,from:'Applied',to:'Withdrawn'});
+        const mentor=await db.query(`INSERT INTO career_members(institution_id,campus_id,student,account,batch,profession,listed,mentor,state)
+          VALUES($1,$2,$3,$4,2024,'Teacher',true,true,'Approved') RETURNING id`,[s.institutionId,s.campusId,sample,responder.accountId]);
+        const asked=await career('request',true,{id:mentor.rows[0].id,kind:'Mentorship',question:'What should I study?'});
+        await career('respond',false,{id:asked.id,state:'Invited'});
+        await db.query('DELETE FROM career_members WHERE institution_id=$1 AND campus_id=$2 AND id=$3',[s.institutionId,s.campusId,mentor.rows[0].id]);
+      }
       await career('close',manage,{id});
       if(!student)for(const op of ['request','apply'])await career(op,false,{id});
       if(!manage)await career('verify',false,{id,state:'Approved'});
@@ -1287,6 +1651,23 @@ async function roleMatrix(pilotId:string){
       }
     }
     if(!editStudent)decisions.set('POST /v1/students/upsert',403);
+    else{
+      const upsert=(name:string,id?:string)=>decision('POST','/v1/students/upsert',true,
+        {payload:{...s,studentId:id,identity:{firstName:name,lastName:'Fixture'}}});
+      const created=await upsert('New');
+      assert.equal((await upsert('Updated',created.studentId)).studentId,created.studentId);
+      const saved=await db.query('SELECT first_name FROM students WHERE institution_id=$1 AND campus_id=$2 AND id=$3',
+        [s.institutionId,s.campusId,created.studentId]);
+      assert.deepEqual(saved.rows,[{first_name:'Updated'}]);
+      const update={...s,studentId:created.studentId,identity:{firstName:'Updated'},academic:{academicYearId:yearId,courseId,sectionId:section}};
+      await request('students/upsert',token,{payload:update});
+      await request('students/upsert',token,{payload:{...update,academic:{...update.academic,sectionId:otherClass.sectionId}}},403);
+      await upsert('Preserved',created.studentId);
+      const placement=await db.query(`SELECT campus_course_section_id FROM student_academic_details
+        WHERE student_id=$1 AND institution_id=$2 AND campus_id=$3 AND is_current AND is_active`,[created.studentId,s.institutionId,s.campusId]);
+      assert.deepEqual(placement.rows,[{campus_course_section_id:section}]);
+      await request('students/archive',token,{...s,studentId:created.studentId},200,'PATCH');
+    }
     const hr=has('hr.view')||has('hr.manage'),hrManage=has('hr.manage');
     const staffBase='/v1/hr-staff/';
     await decision('GET',staffBase+'capability-status?featureCode=STAFF_MANAGEMENT',true);
@@ -1475,17 +1856,43 @@ async function roleMatrix(pilotId:string){
           await request('planning/intervene',token,{...lessonScope,...intervention,student:otherSchool},403);
           const {id}=await plan('intervene',intervention);
           await plan('supportCase',{id});
+          const advisorMobile=String(9163000000+profiles.length);
+          const advisor=await fixtureProfile(s,'TEACHER',advisorMobile);
+          await db.query("UPDATE auth_profiles SET profile_type='STAFF' WHERE id=$1",[advisor.activeProfile.profileId]);
+          await db.query('INSERT INTO staff_contacts(staff_id,mobile_primary) VALUES($1,$2)',[teacher,advisorMobile]);
+          await db.query("UPDATE staff_employment SET designation_id=(SELECT id FROM product_designations WHERE designation_code='COUNSELOR') WHERE staff_id=$1",[teacher]);
+          await plan('balance',{due:today});
           await plan('homePractice',{id,version:1,due:today,instructions:'Read one story'});
           const active=async()=>(await plan('interventions')).plans.find((p:{id:string})=>p.id===id);
-          await plan('withdrawPractice',{id,version:2,task:(await active()).practice[0].id});
-          await plan('remedial',{...slot,id,version:3,period:period+3});
-          await plan('cancelRemedial',{id,version:4,lesson:(await active()).lessons[0].id});
-          await plan('coordinate',{id,version:5,operation:'escalate',note:'Review reading progress'});
-          await plan('coordinate',{id,version:6,operation:'clear',note:'Reviewed'});
-          const review={id,version:7,score:85,feedback:'Met goal'};
+          const task=(await active()).practice[0].id;
+          await db.query('UPDATE intervention_home SET flagged_at=now() WHERE institution_id=$1 AND campus_id=$2 AND id=$3',[s.institutionId,s.campusId,task]);
+          await plan('contacted',{id,version:2});
+          await plan('withdrawPractice',{id,version:3,task});
+          await plan('remedial',{...slot,id,version:4,period:period+3});
+          await plan('cancelRemedial',{id,version:5,lesson:(await active()).lessons[0].id});
+          await plan('coordinate',{id,version:6,operation:'escalate',note:'Review reading progress'});
+          await plan('coordinate',{id,version:7,operation:'clear',note:'Reviewed'});
+          const review={id,version:8,score:85,feedback:'Met goal'};
           await plan('review',review);
           await request('planning/review',token,{...lessonScope,...review},409);
-          await plan('resolve',{id,version:8});
+          await plan('resolve',{id,version:9});
+          if(has('timetable.manage')){
+            resetFixtureBuckets();
+            await db.query(`INSERT INTO institution_course_subject_map(institution_id,course_id,institution_subject_id)
+              VALUES($1,$2,$3) ON CONFLICT DO NOTHING`,[s.institutionId,courseId,matrixSubject]);
+            const scope={...s,yearId,manage:true},start='2026-06-01';
+            const {plan:calendar,version}=await request('timetable/read',token,{...scope,start});
+            const draft={...scope,version,plan:calendar};
+            const settings={periods:[{start:'09:00',end:'09:45'}],rooms:['Library'],daily:1,weekly:5,
+              targets:[{section,subject:matrixSubject,count:1}]};
+            const generated=await assertAction('timetable/generate',{...draft,settings},true);
+            assert.equal(generated.additions.length,1);
+            const proposal={...draft,plan:{...calendar,slots:generated.additions}};
+            await assertAction('timetable/recommend',{...proposal,from:start,to:'2026-06-05'},true);
+            const saved=await assertAction('timetable/save',proposal,true);
+            await request('timetable/save',token,proposal,409);
+            await assertAction('timetable/publish',{...draft,version:saved.version},true);
+          }
         }
       }
     }
@@ -1601,6 +2008,38 @@ async function roleMatrix(pilotId:string){
         if(stockRights.invoice)await action('store/invoice',true,{ref,bill:'BILL-'+role,day:today,amount:2000});
         await action('store/issue',true,{ref:'OUT-'+role,purpose,lines:[{sku,quantity:1}]});
         if(stockRights.damage)await action('store/damage',true,{ref:'DMG-'+role,sku,quantity:1,reason:'Damaged cover',operation:'Quarantine'});
+        if(stockRights.dispatch){
+          resetFixtureBuckets();
+          await request('store/product',boardOwner,{...product,campusId:sibling});
+          const transfer={ref:'TR-'+role,destination:sibling,sku,quantity:1,reason:'Shared books'};
+          await assertAction('store/dispatch',{...s,...transfer},true);
+          await request('store/accept',token,{...s,ref:transfer.ref},409);
+          await assertAction('store/cancel',{...s,ref:transfer.ref},true);
+          const incoming='IN-'+role;
+          await request('store/dispatch',boardOwner,{...s,...transfer,ref:incoming});
+          await request('store/accept',boardOwner,{...s,campusId:sibling,ref:incoming});
+          const back='BACK-'+role;
+          await request('store/dispatch',boardOwner,{...s,...transfer,campusId:sibling,destination:s.campusId,ref:back});
+          await assertAction('store/accept',{...s,ref:back},true);
+          await request('store/accept',token,{...s,ref:back},409);
+        }
+        if(store&&has('store.manage')){
+          resetFixtureBuckets();
+          const dist=(op:string,data:object)=>assertAction('store/distribution/'+op,{...s,yearId,...data},true);
+          const {id:kit}=await dist('create',{section,name:'Kit '+role,items:[{label:'Book',category:'Books',skus:[sku],quantity:2}]});
+          const target={kit,student:sample};
+          const {version}=await dist('preview',target);
+          assert.equal((await dist('allocate',{...target,version})).count,1);
+          const row=async()=>(await dist('read',{kit})).rows[0];
+          const allocated=await row();
+          assert.equal(allocated.student,sample);
+          const delivery={id:allocated.id,version:allocated.version,lines:[{sku,quantity:1}]};
+          await dist('handover',delivery);
+          await request('store/distribution/handover',token,{...s,yearId,...delivery},409);
+          await dist('return',{id:allocated.id,version:(await row()).version,sku,quantity:1,damaged:false,reason:'Unused'});
+          if(has('store.vendors'))await dist('vendor',{kit,vendor:null});
+          vendorKit={kit,sku};
+        }
       }
     }
     const proofFile={mime:'application/pdf',content:Buffer.from('%PDF-1.4\nMatrix evidence\n%%EOF').toString('base64')};
@@ -2004,6 +2443,8 @@ async function roleMatrix(pilotId:string){
   try{await verify('PRODUCT');}
   finally{await db.query("UPDATE feature_flags SET is_enabled=true WHERE id=ANY($1::uuid[])",[enabled.rows.map(r=>r.id)]);}
   console.log('Policy matrix passed:',profiles.length,'roles x',codes.size,'capabilities across product, school and campus');
+  globalThis.fetch=nativeFetch;
+  delete process.env.FEE_RAZORPAY_SCHOOLS;
   if(process.env.REQUIRE_HANDLER_MATRIX==='1')
     assert.equal(verified,protectedPaths.length*profiles.length,'Incomplete protected handler role matrix');
 }
