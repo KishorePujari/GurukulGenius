@@ -87,7 +87,9 @@ export async function boundaries(app:Express,roles:string[],tenantId:string,fore
   let checked=0;
   const middleware=createGateway({mode:'gateway',secret:'',workerCode:'',targets:new Map(),
     placement:async()=>({code:'LOCAL',enabled:true}),
-    getAuthContext:async({token})=>({ok:true,accountId:'fixture',profiles:[],requiresPasswordChange:false,
+    getAuthContext:async({token})=>({ok:true,accountId:'fixture',profiles:[{
+      profileId:'fixture',roleCode:token,roleCodes:[token],tenantId,campusId:null,name:'Fixture',offlineAccessDays:1,verifiedAtMs:Date.now()
+    }],requiresPasswordChange:false,
       activeProfile:{profileId:'fixture',roleCode:token,roleCodes:[token],tenantId,campusId:null,name:'Fixture'}})});
   for(const key of paths){
     const [method,template]=key.split(' ');
@@ -105,7 +107,7 @@ export async function boundaries(app:Express,roles:string[],tenantId:string,fore
     const check=async(role:string,school:string,expected:number)=>{
       let status=0;
       const path=template.replace(/:\w+/g,school);
-      const req={path,method,query:method==='GET'?{institutionId:school}:{},body:method==='GET'?{}:{institutionId:school},
+      const req={path,method,query:method==='GET'?{institutionId:school}:{},body:method==='GET'?{}:{institutionId:school,profileId:'fixture'},
         get:(name:string)=>name==='authorization'&&role?'Bearer '+role:undefined};
       const res={status(code:number){status=code;return this;},json(){}};
       await middleware(req as unknown as Request,res as unknown as Response,()=>{status=204;});
@@ -114,7 +116,7 @@ export async function boundaries(app:Express,roles:string[],tenantId:string,fore
     await check('',tenantId,401);
     for(const role of roles){
       await check(role,tenantId,204);
-      await check(role,foreign,['COMPANY_CEO','COMPANY_ASSOCIATE'].includes(role)?204:403);
+      await check(role,foreign,template!=='/v1/sync-telemetry/school'&&['COMPANY_CEO','COMPANY_ASSOCIATE'].includes(role)?204:403);
     }
     if(process.env.ENDPOINT_REPORT==='1')console.log('Gateway session and school checks passed:',key);
     protectedPaths.push(key);

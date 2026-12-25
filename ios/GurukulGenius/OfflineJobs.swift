@@ -185,6 +185,12 @@ final class OfflineJobs: NSObject, WKScriptMessageHandlerWithReply {
 
     func command(_ input: Record, _ root: URL) throws -> String {
         let op = input["op"] as? String
+        if op == "switchCheck" {
+            for kind in kinds {
+                if let item = try read(kind), item["status"] as? String != "ok" { return "pending" }
+            }
+            return "ready"
+        }
         if op == "clear" {
             try save("reauth",nil)
             try save("calendar",nil)

@@ -1,172 +1,22 @@
-(async function(){
-  'use strict';
-  const shell=window.GGShell;
-  const {mode,title,nav}=document.body.dataset;
-  const daily=mode==='attendance',self=mode==='self';
-  const $=id=>document.getElementById(id);
-  const esc=v=>String(v??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
-  const money=v=>new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR'}).format(v/100);
-  const today=new Date(Date.now()+19800000).toISOString().slice(0,10);
-  const labels={basic:'Basic',allowances:'Allowances',pf:'PF',tax:'Tax',other:'Other deductions'};
-  const btn=(op,name,primary=false)=>`<button type="button" class="pill${primary?' primary':''}" data-op="${op}">${name}</button>`;
-  shell.mountPage({title,activeNav:nav,contentHtml:`
+(async function(){"use strict";const y=window.GGShell,{mode:v,title:O,nav:D}=document.body.dataset,c=v==="attendance",u=v==="self",o=e=>document.getElementById(e),p=e=>String(e??"").replace(/[&<>"']/g,t=>"&#"+t.charCodeAt(0)+";"),P=e=>new Intl.NumberFormat("en-IN",{style:"currency",currency:"INR"}).format(e/100),k=new Date(Date.now()+198e5).toISOString().slice(0,10),T={basic:"Basic",allowances:"Allowances",pf:"PF",tax:"Tax",other:"Other deductions"},r=(e,t,n=!1)=>`<button type="button" class="pill${n?" primary":""}" data-op="${e}">${t}</button>`;y.mountPage({title:O,activeNav:D,contentHtml:`
     <section class="schedule registry" id="payRoot">
       <article class="dash-card">
-        <h2>${title}</h2>
+        <h2>${O}</h2>
         <div class="fields">
           <label hidden>Institution<select id="paySchool"></select></label>
           <label hidden>Campus<select id="payCampus"></select></label>
-          <label>${daily?'Work date':'Month'}<input id="payDate" type="${daily?'date':'month'}"
-            value="${daily?today:today.slice(0,7)}" ${daily?'max="'+today+'"':''}></label>
-          ${self?'':'<label>Find employee<input id="paySearch" type="search" placeholder="Name or code"></label>'}
+          <label>${c?"Work date":"Month"}<input id="payDate" type="${c?"date":"month"}"
+            value="${c?k:k.slice(0,7)}" ${c?'max="'+k+'"':""}></label>
+          ${u?"":'<label>Find employee<input id="paySearch" type="search" placeholder="Name or code"></label>'}
         </div>
-        <div class="line">${btn('reload','Reload')}<div class="line" id="payTools"></div></div>
+        <div class="line">${r("reload","Reload")}<div class="line" id="payTools"></div></div>
         <div id="payInfo"></div><div role="status" class="status" id="payStatus"></div>
       </article>
       <article class="dash-card records" id="payList"></article>
-    </section>`});
-  await shell.boot();
-  const school=$('paySchool'),campus=$('payCampus'),date=$('payDate'),list=$('payList'),
-    status=$('payStatus'),tools=$('payTools'),info=$('payInfo'),root=$('payRoot');
-  let data,dirty=false,busy=false,previous=[];
-  function fill(el,rows,preferred){
-    el.replaceChildren(...rows.map(x=>new Option(x.name,x.id)));
-    if(rows.some(x=>x.id===preferred)) el.value=preferred;
-    el.parentElement.hidden=rows.length<2;
-    if(!rows.length) throw Error('No accessible school or campus.');
-  }
-  async function api(action,values={}){
-    const res=await fetch(shell.api('/payroll/'+action),{method:'POST',headers:{
-      Authorization:'Bearer '+shell.getSessionToken(),'Content-Type':'application/json'
-    },body:JSON.stringify({mode,institutionId:school.value||undefined,campusId:campus.value||undefined,
-      date:date.value+(daily?'':'-01'),...values})});
-    const out=await res.json();
-    if(!out.ok) throw Error(out.error||'Could not complete this action.');
-    return out;
-  }
-  async function perform(fn){
-    if(busy) return;
-    root.inert=busy=true;
-    status.textContent='Loading...';
-    try{await fn();}
-    catch(e){status.textContent=e.message;}
-    finally{root.inert=busy=false;}
-  }
-  function details(r){
-    const fields={...labels,earned:'Earned pay',deductions:'Total deductions',net:'Net pay'};
-    return `<div class="fields">${Object.entries(fields).map(([k,label])=>
-      `<div>${label}<br><strong>${money(r.terms?.[k]??r[k]??0)}</strong></div>`).join('')}</div>`;
-  }
-  function render(r,i){
-    let body;
-    if(daily){
-      body=r.status==='Leave'||data.frozen?`<strong>${esc(r.status)}</strong>`:
-        `<label>Status<select data-mark="${i}" aria-label="Attendance for ${esc(r.name)}">
-        <option value="" disabled ${!r.status?'selected':''}>Unmarked</option>
-        ${['Present','Late','Half day','Absent','Off'].map(x=>`<option ${r.status===x?'selected':''}>${x}</option>`).join('')}</select></label>`;
-    }else if(mode==='salary'){
-      body=`<details><summary>${r.terms?'Review salary from '+esc(r.effective):'Set monthly salary'}</summary>
-        <form data-row="${i}" autocomplete="off"><div class="fields">${Object.entries(labels).map(([k,label])=>
-        `<label>${label} (INR)<input type="number" required step="0.01" min="${k==='basic'?'0.01':'0'}"
-          name="${k}" value="${(r.terms?.[k]||0)/100}" ${data.frozen?'disabled':''}></label>`).join('')}</div>
-        ${data.frozen?'':'<button class="pill primary">Save for '+esc(date.value)+' onward</button>'}</form></details>`;
-    }else{
-      body=`<div class="identity"><span>${r.paidDays} paid days &middot; ${r.leave} leave &middot; ${r.absent} absent &middot; ${r.half} half days</span>
-        ${r.issue?`<strong>${esc(r.issue)} (${r.missing} unmarked)</strong>`:self?details(r):'<details><summary>Pay breakdown</summary>'+details(r)+'</details>'}</div>`;
-    }
-    return `<section class="record"><div class="identity"><strong>${esc(r.name)}</strong><small>${esc(r.code)}</small></div>${body}</section>`;
-  }
-  function search(){
-    const q=$('paySearch')?.value.toLowerCase().trim()||'';
-    [...list.children].forEach((node,i)=>{
-      const row=data.rows[i];
-      node.style.display=(row.name+' '+row.code).toLowerCase().includes(q)?'':'none';
-    });
-  }
-  async function load(message=''){
-    list.replaceChildren();
-    tools.replaceChildren();
-    info.textContent='';
-    if(!date.value) throw Error('Choose a valid date.');
-    data=await api('load');
-    previous=[school.value,campus.value,date.value];
-    dirty=false;
-    if(!self) $('paySearch').value='';
-    list.innerHTML=data.rows.map(render).join('');
-    if(!data.rows.length){status.textContent=self?'No published payslip for this account and month.':'No eligible employees.';return;}
-    if(daily&&!data.frozen){
-      tools.innerHTML=btn('Present','Fill unmarked: Present')+btn('Off','Fill unmarked: Off')+btn('mark','Save changes',true);
-      info.textContent='Bulk actions apply to visible employees only. Approved leave is read-only.';
-    }
-    if(mode==='salary') info.textContent='Amounts are monthly. Revisions apply until the next effective salary.';
-    if(mode==='run'){
-      const issues=data.rows.filter(x=>x.issue).length;
-      info.textContent=data.status+' | '+issues+' blockers. Calendar days: off days, late arrivals and approved leave are paid. Prepare only after month end.';
-      if(!issues) info.innerHTML+='<details><summary>Total net pay</summary>'+money(data.rows.reduce((n,r)=>n+r.net,0))+'</details>';
-      tools.innerHTML=(data.ready?btn('prepare','Send for review',true):'')+
-        (data.cancel?btn('cancel','Cancel run'):'')+(data.publish?btn('publish','Approve and publish',true):'');
-    }
-    if(self){
-      const h=document.createElement('h3');
-      h.textContent=[school.selectedOptions[0].text,campus.selectedOptions[0].text,'Payslip',date.value].join(' | ');
-      list.prepend(h);
-      tools.innerHTML=btn('print','Print payslip');
-    }
-    status.textContent=message||(data.frozen?'Locked by payroll.':self?'Published':data.rows.length+' employees');
-  }
-  async function options(){
-    tools.replaceChildren();list.replaceChildren();info.textContent='';
-    campus.replaceChildren();
-    fill(campus,(await api('options')).campuses,shell.getActiveProfile()?.campusId);
-    await load();
-  }
-  function discard(){return !dirty||confirm('Discard unsaved changes?');}
-  for(const field of [school,campus,date]) field.onchange=()=>{
-    if(!discard()){[school.value,campus.value,date.value]=previous;return;}
-    perform(field===school?options:()=>load());
-  };
-  list.oninput=()=>{dirty=true;};
-  if(!self) $('paySearch').oninput=search;
-  list.onsubmit=e=>{
-    e.preventDefault();
-    const form=e.target,r=data.rows[form.dataset.row];
-    if(!form.closest('details').open) return;
-    if([...list.querySelectorAll('form')].some(other=>other!==form&&
-      [...other.querySelectorAll('input')].some(input=>input.value!==input.defaultValue))){
-      status.textContent='Save one employee at a time. Revert the other edits before saving.';
-      return;
-    }
-    perform(async()=>{
-      const terms=Object.fromEntries([...new FormData(form)].map(([k,v])=>[k,Math.round(Number(v)*100)]));
-      await api('save',{id:r.id,revision:r.revision,terms});
-      await load('Salary saved for '+r.name+'.');
-    });
-  };
-  tools.parentElement.onclick=e=>{
-    const op=e.target.dataset.op;
-    if(!op) return;
-    if(op==='reload') return discard()&&perform(()=>load());
-    if(op==='print') return window.print();
-    const marks=[...list.querySelectorAll('[data-mark]')];
-    if(['Present','Off'].includes(op)){
-      for(const el of marks) if(!el.value&&el.closest('.record').style.display!=='none'){el.value=op;dirty=true;}
-      status.textContent='Review and save your changes.';
-      return;
-    }
-    if(op==='mark') return perform(async()=>{
-      const changes=marks.flatMap(el=>{
-        const r=data.rows[el.dataset.mark];
-        return el.value&&el.value!==r.status?[{id:r.id,status:el.value,version:r.version}]:[];
-      });
-      if(!changes.length) throw Error('No changes to save.');
-      await api('mark',{changes});
-      await load('Attendance saved.');
-    });
-    if(confirm(e.target.textContent+' for all '+data.rows.length+' employees in '+date.value+'?'+(op==='publish'?' This cannot be undone.':'')))
-      perform(async()=>{await api(op,{version:data.version,id:data.id});await load();});
-  };
-  await perform(async()=>{
-    fill(school,(await api('schools')).schools,shell.getActiveProfile()?.tenantId);
-    await options();
-  });
-})();
+    </section>`}),await y.boot();const f=o("paySchool"),m=o("payCampus"),d=o("payDate"),l=o("payList"),h=o("payStatus"),b=o("payTools"),w=o("payInfo"),I=o("payRoot");let s,x=!1,A=!1,L=[];function N(e,t,n){if(e.replaceChildren(...t.map(a=>new Option(a.name,a.id))),t.some(a=>a.id===n)&&(e.value=n),e.parentElement.hidden=t.length<2,!t.length)throw Error("No accessible school or campus.")}async function $(e,t={}){const a=await(await fetch(y.api("/payroll/"+e),{method:"POST",headers:{Authorization:"Bearer "+y.getSessionToken(),"Content-Type":"application/json"},body:JSON.stringify({mode:v,institutionId:f.value||void 0,campusId:m.value||void 0,date:d.value+(c?"":"-01"),...t})})).json();if(!a.ok)throw Error(a.error||"Could not complete this action.");return a}async function g(e){if(!A){I.inert=A=!0,h.textContent="Loading...";try{await e()}catch(t){h.textContent=t.message}finally{I.inert=A=!1}}}function E(e){const t={...T,earned:"Earned pay",deductions:"Total deductions",net:"Net pay"};return`<div class="fields">${Object.entries(t).map(([n,a])=>`<div>${a}<br><strong>${P(e.terms?.[n]??e[n]??0)}</strong></div>`).join("")}</div>`}function M(e,t){let n;return c?n=e.status==="Leave"||s.frozen?`<strong>${p(e.status)}</strong>`:`<label>Status<select data-mark="${t}" aria-label="Attendance for ${p(e.name)}">
+        <option value="" disabled ${e.status?"":"selected"}>Unmarked</option>
+        ${["Present","Late","Half day","Absent","Off"].map(a=>`<option ${e.status===a?"selected":""}>${a}</option>`).join("")}</select></label>`:v==="salary"?n=`<details><summary>${e.terms?"Review salary from "+p(e.effective):"Set monthly salary"}</summary>
+        <form data-row="${t}" autocomplete="off"><div class="fields">${Object.entries(T).map(([a,i])=>`<label>${i} (INR)<input type="number" required step="0.01" min="${a==="basic"?"0.01":"0"}"
+          name="${a}" value="${(e.terms?.[a]||0)/100}" ${s.frozen?"disabled":""}></label>`).join("")}</div>
+        ${s.frozen?"":'<button class="pill primary">Save for '+p(d.value)+" onward</button>"}</form></details>`:n=`<div class="identity"><span>${e.paidDays} paid days &middot; ${e.leave} leave &middot; ${e.absent} absent &middot; ${e.half} half days</span>
+        ${e.issue?`<strong>${p(e.issue)} (${e.missing} unmarked)</strong>`:u?E(e):"<details><summary>Pay breakdown</summary>"+E(e)+"</details>"}</div>`,`<section class="record"><div class="identity"><strong>${p(e.name)}</strong><small>${p(e.code)}</small></div>${n}</section>`}function H(){const e=o("paySearch")?.value.toLowerCase().trim()||"";[...l.children].forEach((t,n)=>{const a=s.rows[n];t.style.display=(a.name+" "+a.code).toLowerCase().includes(e)?"":"none"})}async function C(e=""){if(l.replaceChildren(),b.replaceChildren(),w.textContent="",!d.value)throw Error("Choose a valid date.");if(s=await $("load"),L=[f.value,m.value,d.value],x=!1,u||(o("paySearch").value=""),l.innerHTML=s.rows.map(M).join(""),!s.rows.length){h.textContent=u?"No published payslip for this account and month.":"No eligible employees.";return}if(c&&!s.frozen&&(b.innerHTML=r("Present","Fill unmarked: Present")+r("Off","Fill unmarked: Off")+r("mark","Save changes",!0),w.textContent="Bulk actions apply to visible employees only. Approved leave is read-only."),v==="salary"&&(w.textContent="Amounts are monthly. Revisions apply until the next effective salary."),v==="run"){const t=s.rows.filter(n=>n.issue).length;w.textContent=s.status+" | "+t+" blockers. Calendar days: off days, late arrivals and approved leave are paid. Prepare only after month end.",t||(w.innerHTML+="<details><summary>Total net pay</summary>"+P(s.rows.reduce((n,a)=>n+a.net,0))+"</details>"),b.innerHTML=(s.ready?r("prepare","Send for review",!0):"")+(s.cancel?r("cancel","Cancel run"):"")+(s.publish?r("publish","Approve and publish",!0):"")}if(u){const t=document.createElement("h3");t.textContent=[f.selectedOptions[0].text,m.selectedOptions[0].text,"Payslip",d.value].join(" | "),l.prepend(t),b.innerHTML=r("print","Print payslip")}h.textContent=e||(s.frozen?"Locked by payroll.":u?"Published":s.rows.length+" employees")}async function j(){b.replaceChildren(),l.replaceChildren(),w.textContent="",m.replaceChildren(),N(m,(await $("options")).campuses,y.getActiveProfile()?.campusId),await C()}function R(){return!x||confirm("Discard unsaved changes?")}for(const e of[f,m,d])e.onchange=()=>{if(!R()){[f.value,m.value,d.value]=L;return}g(e===f?j:()=>C())};l.oninput=()=>{x=!0},u||(o("paySearch").oninput=H),l.onsubmit=e=>{e.preventDefault();const t=e.target,n=s.rows[t.dataset.row];if(t.closest("details").open){if([...l.querySelectorAll("form")].some(a=>a!==t&&[...a.querySelectorAll("input")].some(i=>i.value!==i.defaultValue))){h.textContent="Save one employee at a time. Revert the other edits before saving.";return}g(async()=>{const a=Object.fromEntries([...new FormData(t)].map(([i,S])=>[i,Math.round(Number(S)*100)]));await $("save",{id:n.id,revision:n.revision,terms:a}),await C("Salary saved for "+n.name+".")})}},b.parentElement.onclick=e=>{const t=e.target.dataset.op;if(!t)return;if(t==="reload")return R()&&g(()=>C());if(t==="print")return window.print();const n=[...l.querySelectorAll("[data-mark]")];if(["Present","Off"].includes(t)){for(const a of n)!a.value&&a.closest(".record").style.display!=="none"&&(a.value=t,x=!0);h.textContent="Review and save your changes.";return}if(t==="mark")return g(async()=>{const a=n.flatMap(i=>{const S=s.rows[i.dataset.mark];return i.value&&i.value!==S.status?[{id:S.id,status:i.value,version:S.version}]:[]});if(!a.length)throw Error("No changes to save.");await $("mark",{changes:a}),await C("Attendance saved.")});confirm(e.target.textContent+" for all "+s.rows.length+" employees in "+d.value+"?"+(t==="publish"?" This cannot be undone.":""))&&g(async()=>{await $(t,{version:s.version,id:s.id}),await C()})},await g(async()=>{N(f,(await $("schools")).schools,y.getActiveProfile()?.tenantId),await j()})})();

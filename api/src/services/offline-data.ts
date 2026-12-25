@@ -4,6 +4,8 @@ import {parseFile,privateFile} from './private-files.js';
 import {mediaSignature,mediaTypes} from './offline-media.js';
 import {z} from 'zod';
 import {db} from '../db.js';
+import {assignedSections} from '../repositories/offline-rosters.js';
+import {teacherHomework} from '../repositories/offline-data.js';
 import {assignments,notices,familyRegister,publishedEvents,assignmentsForDuty,dutyCount,type OfflineRow} from '../repositories/offline-data.js';
 import {approvalCounts} from '../repositories/daily-work.js';
 import {eligible,offlineLayout} from './dashboard.js';
@@ -172,6 +174,11 @@ async function workspaceRows(a:TenantAccessProfile,campus:string,day:string,stud
   return rows;
 }
 
+export function homeworkEnabled(a:TenantAccessProfile){
+  return a.permissions.some(p=>p==='homework.view'||p==='homework.manage') &&
+    !a.disabledFeatures.has('HOMEWORK') && !a.disabledFeatures.has('COMMUNICATION_HOMEWORK');
+}
+
 export async function download(token:string,input:z.infer<typeof downloadSchema>){
   const result=await resolveTenantAccessFromToken({token});
   if(!result.ok)return null;
@@ -203,6 +210,18 @@ export async function download(token:string,input:z.infer<typeof downloadSchema>
     }
   }
   if(input.timetable)output.timetable=delta(await academicRows(token,a,input.ward),input.timetable);
+  if(input.homework && a.roleCode==='TEACHER' && homeworkEnabled(a)){
+    const campus=a.campusId||(a.allowedCampusIds.length===1?a.allowedCampusIds[0]:null);
+    if(campus && a.allowedCampusIds.includes(campus)){
+      const scoped=await resolveTenantAccessFromToken({token,targetCampusId:campus});
+      if(scoped.ok && scoped.access.profileId===a.profileId && scoped.access.roleCode==='TEACHER' &&
+          scoped.access.tenantId===a.tenantId && homeworkEnabled(scoped.access)){
+        const day=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Kolkata'}).format(new Date());
+        const sections=(await assignedSections(db,scoped.access,day)).filter(s=>s.campusId===campus);
+        output.homework=delta(await teacherHomework(db,a.tenantId,campus,sections.map(s=>s.id)),input.homework);
+      }
+    }
+  }
   if(input.notices && a.permissions.includes('noticeboard.view') && !a.disabledFeatures.has('DIGITAL_NOTICE_BOARD'))
     output.notices=await attachmentDelta(token,a.tenantId,'notice',await notices(db,a),input.notices,input.images,input.media,input.multiple);
   if(input.homework && input.ward && ['PARENT','STUDENT'].includes(a.roleCode) &&

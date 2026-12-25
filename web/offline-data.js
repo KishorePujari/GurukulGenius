@@ -13,7 +13,8 @@
   const family=p=>['PARENT','STUDENT'].includes(p.roleCode);
   const wardId=p=>family(p)?localStorage.getItem('gg_active_ward_'+p.tenantId+'_'+p.profileId)||'':'';
   const eligible=(p,name)=>!!p && (name==='workspace'||!p.roleCode.startsWith('COMPANY_')) && shell.canSync(feeds[name].page) &&
-    (name==='notices' || (!family(p)&&['calendar','workspace'].includes(name)) || (name==='timetable' && p.roleCode==='TEACHER') ||
+    (name==='notices' || (!family(p)&&['calendar','workspace'].includes(name)) ||
+      (p.roleCode==='TEACHER' && (name==='timetable'||(sync.nativeRecords&&name==='homework'))) ||
       (family(p) && wardId(p) && shell.getActiveWard()?.studentId===wardId(p)));
   const valid=row=>!row.until || Date.parse(row.until)>Date.now();
   const chunkKey=(revision,n)=>'feed:media:'+revision+':'+n;

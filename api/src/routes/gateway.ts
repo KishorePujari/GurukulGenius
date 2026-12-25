@@ -59,7 +59,12 @@ export function createGateway(config = { mode, secret, workerCode, targets, plac
         if (!context.ok || !context.activeProfile) return fail(401,'Session expired');
         if (context.requiresPasswordChange) return fail(403,'PASSWORD_CHANGE_REQUIRED');
         profileId=context.activeProfile.profileId;
-        institution=schoolFor(context.activeProfile,school);
+        if(req.method==='POST'&&req.path==='/v1/sync-telemetry/school'){
+          // Keep the session pinned to its real active profile. Only this read
+          // projection may route to another explicitly linked school.
+          const linked=context.profiles.find(p=>p.profileId===req.body?.profileId&&p.tenantId===school);
+          institution=linked?.tenantId;
+        }else institution=schoolFor(context.activeProfile,school);
       }
       if (!institution) return fail(403,'Not authorized for institution');
       if(admin)return profileScope.run(profileId,next);

@@ -8,6 +8,29 @@ have several profiles; the active profile determines the institution, campus, ro
 
 ## Functional review
 
+### Phase 107: mobile school workspaces
+
+Apply migration 198 and deploy the gateway and school APIs before distributing
+the new mobile builds. Open Dashboard online once per device/session. For
+linked teacher, parent and student profiles, the shared mobile code requests
+read-only summaries from `POST /v1/sync-telemetry/school` without switching
+the server session. The gateway verifies the account link before routing.
+The regional service derives the permitted campuses, sections and children.
+Only changed rows are returned, along with the complete authorized order.
+
+Offline, use the school selector or Saved school records on Dashboard.
+Secondary views are text-only, expire within eight hours or at midnight India
+time and cannot submit changes. Downloads are checked on dashboard entry
+after 15 minutes. Active teacher registers and private drafts use the existing
+queue. Sync pending work before switching the active profile online.
+Revocations require connectivity to discover; local expiry still applies.
+This does not enable offline payments, school administration or all roles.
+
+From api, run `npm run test:release` in an isolated test environment,
+`npm run test:ui` and `node scripts/check-offline-screens.mjs`. For device
+acceptance, check school and child separation, airplane mode, access expiry,
+reconnection and upload under the original profile on both platforms.
+
 ### Phase 106: mobile dashboard updates
 
 Deploy the API and gateway before shipping the updated Android and iOS bundles.

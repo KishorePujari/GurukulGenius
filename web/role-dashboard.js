@@ -356,14 +356,35 @@ window.GGDashboard=function(root,attendance,loadAttendance){
   }
   if(!shell.networkUnavailable())$('tasksLoadBtn').addEventListener('click',load);
   if(window.GGSync?.nativeRecords){
+    let retry,checking=false,attempt=0;
+    const delays=[5000,15000,30000,60000,120000];
+    const schedule=()=>{
+      clearTimeout(retry);
+      if(shell.networkUnavailable()&&!document.hidden&&navigator.onLine&&attempt<delays.length)
+        retry=setTimeout(()=>{attempt++;void recover();},delays[attempt]);
+    };
+    async function recover(){
+      if(checking||document.hidden||!navigator.onLine||!shell.networkUnavailable())return;
+      checking=true;
+      clearTimeout(retry);
+      try{
+        if(await shell.recoverDashboard())return;
+      }finally{checking=false;}
+      schedule();
+    }
     const resume=()=>{
+      clearTimeout(retry);
       if(document.hidden||dialog?.open||!navigator.onLine)return;
-      if(shell.networkUnavailable()){location.reload();return;}
+      attempt=0;
+      if(shell.networkUnavailable()){schedule();return;}
       if(Date.now()-lastCheck>60000||savedView)load(true);
     };
+    schedule();
+    window.addEventListener('gg:access-verified',recover);
     window.addEventListener('online',resume);
     document.addEventListener('visibilitychange',resume);
     window.addEventListener('gg:reads-revoked',()=>{
+      clearTimeout(retry);
       ++generation;
       clearTimeout(timer);
       clearTimeout(expiryTimer);

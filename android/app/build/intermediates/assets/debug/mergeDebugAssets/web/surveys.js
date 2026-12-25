@@ -1,15 +1,4 @@
-(async function(){
-  'use strict';
-  const shell=window.GGShell,$=id=>document.getElementById(id);
-  const esc=v=>String(v??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
-  const options=items=>items.map(r=>`<option value="${esc(r.id)}">${esc(r.name)}</option>`).join('');
-  const templates={
-    'Parent satisfaction':['The school keeps me informed.','My child feels safe at school.','I receive helpful support when I raise concerns.','Overall, I am satisfied with the school.'],
-    'Teacher evaluation':['Lessons are explained clearly.','The teacher treats learners with respect.','Feedback helps students improve.'],
-    'Student feedback':['I understand my lessons.','I feel safe and respected.','I can get help when I need it.','I enjoy learning at school.']
-  };
-  const button=(op,name,id='')=>`<button type="button" class="pill" data-op="${op}" data-id="${esc(id)}">${esc(name)}</button>`;
-  shell.mountPage({activeNav:'surveys',title:'Surveys',contentHtml:`
+(async function(){"use strict";const g=window.GGShell,n=s=>document.getElementById(s),i=s=>String(s??"").replace(/[&<>"']/g,t=>"&#"+t.charCodeAt(0)+";"),N=s=>s.map(t=>`<option value="${i(t.id)}">${i(t.name)}</option>`).join(""),E={"Parent satisfaction":["The school keeps me informed.","My child feels safe at school.","I receive helpful support when I raise concerns.","Overall, I am satisfied with the school."],"Teacher evaluation":["Lessons are explained clearly.","The teacher treats learners with respect.","Feedback helps students improve."],"Student feedback":["I understand my lessons.","I feel safe and respected.","I can get help when I need it.","I enjoy learning at school."]},C=(s,t,e="")=>`<button type="button" class="pill" data-op="${s}" data-id="${i(e)}">${i(t)}</button>`;g.mountPage({activeNav:"surveys",title:"Surveys",contentHtml:`
     <section class="schedule" id="surveys">
       <article class="dash-card"><div class="line"><h2>Surveys &amp; Feedback</h2>
         <button type="button" class="pill" id="svNew" hidden>New survey</button></div>
@@ -24,162 +13,33 @@
       </article>
       <div id="svList"></div>
       <dialog id="svDialog" aria-labelledby="svHeading"><form id="svForm" autocomplete="off"></form></dialog>
-    </section>`});
-  await shell.boot();
-  const school=$('svSchool'),campus=$('svCampus'),status=$('svStatus'),list=$('svList');
-  const dialog=$('svDialog'),form=$('svForm'),field=k=>form.elements.namedItem(k);
-  let busy=false,page=1,rows=[],current,action;
-  async function api(op,extra={}){
-    const response=await fetch(shell.api('/surveys/'+op),{method:'POST',cache:'no-store',
-      headers:{Authorization:'Bearer '+shell.getSessionToken(),'Content-Type':'application/json'},
-      body:JSON.stringify({institutionId:school.value||undefined,campusId:campus.value||undefined,...extra})});
-    const result=await response.json();
-    if(!response.ok||!result.ok)throw Error(result.error||'Survey unavailable.');
-    return result;
-  }
-  function choose(el,items,id){
-    el.innerHTML=options(items);
-    el.parentElement.hidden=items.length<2;
-    if(items.some(r=>r.id===id))el.value=id;
-    if(!items.length)throw Error('No eligible campus for this profile.');
-  }
-  const subtitle=r=>[r.category,r.teacher,r.audience==='PARENT'?'Parents':'Students',r.questions.length+' statements'].filter(Boolean).join(' / ');
-  async function load(reset=false,next=1,message=''){
-    if(busy)return;
-    busy=true;
-    const controls=[school,campus,$('svReload')];
-    controls.forEach(el=>el.disabled=true);
-    $('svNew').hidden=$('svPrev').disabled=$('svNext').disabled=true;
-    list.replaceChildren();
-    $('svContext').textContent='';
-    status.textContent='Loading surveys...';
-    try{
-      const profile=shell.getActiveProfile();
-      if(!school.value)choose(school,(await api('schools')).schools,profile?.tenantId);
-      if(reset||!campus.value){
-        campus.replaceChildren();
-        choose(campus,(await api('options')).campuses,profile?.campusId);
-      }
-      const data=await api('list',{page:next});
-      page=next;
-      rows=data.rows;
-      $('svContext').textContent=school.selectedOptions[0].text+' / '+campus.selectedOptions[0].text;
-      $('svNew').hidden=!data.manage;
-      $('svPrev').disabled=page===1;
-      $('svNext').disabled=!data.more;
-      status.textContent=message||'Page '+page+' / '+rows.length+' surveys';
-      list.innerHTML=rows.map(r=>{
-        const label=r.closed?'Closed':r.done?'Submitted':'Open';
-        const item=data.manage?(r.closed?button('report','View report',r.id):button('close','Close survey',r.id)):
-          !r.closed&&!r.done?button('respond','Give feedback',r.id):'';
-        return `<article class="dash-card sv-card ${r.closed||r.done?'finished':''}">
-          <div class="line"><h3>${esc(r.title)}</h3><b>${label}</b></div><p>${esc(subtitle(r))}</p>
-          <div class="line"><span>Closing date: ${esc(r.deadline)} (IST)</span>${item}</div></article>`;
-      }).join('')||'<article class="dash-card">No surveys available in this campus.</article>';
-    }catch(e){status.textContent=e.message;}
-    finally{busy=false;controls.forEach(el=>el.disabled=false);}
-  }
-  function show(title,html,submit){
-    form.innerHTML=`<div class="line"><h3 id="svHeading">${esc(title)}</h3>${button('dismiss','Back')}</div>
-      ${html}<div role="alert" id="svError"></div>${submit?`<button type="submit" class="pill">${submit}</button>`:''}`;
-    dialog.showModal();
-  }
-  function create(){
-    action='create';
-    const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Kolkata'}).format(new Date()).slice(0,10);
-    show('New anonymous survey',`
-      <label>Template<select name="category">${Object.keys(templates).map(k=>'<option>'+k+'</option>').join('')}</select></label>
+    </section>`}),await g.boot();const m=n("svSchool"),d=n("svCampus"),S=n("svStatus"),k=n("svList"),h=n("svDialog"),y=n("svForm"),c=s=>y.elements.namedItem(s);let r=!1,f=1,w=[],u,p;async function b(s,t={}){const e=await fetch(g.api("/surveys/"+s),{method:"POST",cache:"no-store",headers:{Authorization:"Bearer "+g.getSessionToken(),"Content-Type":"application/json"},body:JSON.stringify({institutionId:m.value||void 0,campusId:d.value||void 0,...t})}),a=await e.json();if(!e.ok||!a.ok)throw Error(a.error||"Survey unavailable.");return a}function I(s,t,e){if(s.innerHTML=N(t),s.parentElement.hidden=t.length<2,t.some(a=>a.id===e)&&(s.value=e),!t.length)throw Error("No eligible campus for this profile.")}const T=s=>[s.category,s.teacher,s.audience==="PARENT"?"Parents":"Students",s.questions.length+" statements"].filter(Boolean).join(" / ");async function v(s=!1,t=1,e=""){if(r)return;r=!0;const a=[m,d,n("svReload")];a.forEach(o=>o.disabled=!0),n("svNew").hidden=n("svPrev").disabled=n("svNext").disabled=!0,k.replaceChildren(),n("svContext").textContent="",S.textContent="Loading surveys...";try{const o=g.getActiveProfile();m.value||I(m,(await b("schools")).schools,o?.tenantId),(s||!d.value)&&(d.replaceChildren(),I(d,(await b("options")).campuses,o?.campusId));const x=await b("list",{page:t});f=t,w=x.rows,n("svContext").textContent=m.selectedOptions[0].text+" / "+d.selectedOptions[0].text,n("svNew").hidden=!x.manage,n("svPrev").disabled=f===1,n("svNext").disabled=!x.more,S.textContent=e||"Page "+f+" / "+w.length+" surveys",k.innerHTML=w.map(l=>{const R=l.closed?"Closed":l.done?"Submitted":"Open",A=x.manage?l.closed?C("report","View report",l.id):C("close","Close survey",l.id):!l.closed&&!l.done?C("respond","Give feedback",l.id):"";return`<article class="dash-card sv-card ${l.closed||l.done?"finished":""}">
+          <div class="line"><h3>${i(l.title)}</h3><b>${R}</b></div><p>${i(T(l))}</p>
+          <div class="line"><span>Closing date: ${i(l.deadline)} (IST)</span>${A}</div></article>`}).join("")||'<article class="dash-card">No surveys available in this campus.</article>'}catch(o){S.textContent=o.message}finally{r=!1,a.forEach(o=>o.disabled=!1)}}function $(s,t,e){y.innerHTML=`<div class="line"><h3 id="svHeading">${i(s)}</h3>${C("dismiss","Back")}</div>
+      ${t}<div role="alert" id="svError"></div>${e?`<button type="submit" class="pill">${e}</button>`:""}`,h.showModal()}function P(){p="create";const s=new Intl.DateTimeFormat("sv-SE",{timeZone:"Asia/Kolkata"}).format(new Date).slice(0,10);$("New anonymous survey",`
+      <label>Template<select name="category">${Object.keys(E).map(e=>"<option>"+e+"</option>").join("")}</select></label>
       <label>Survey title<input name="title" required minlength="3" maxlength="160"></label>
       <label>Audience<select name="audience"><option value="PARENT">Parents</option><option value="STUDENT">Students</option></select></label>
       <label hidden>Teacher with active class assignments<select name="teacher"></select></label>
-      <label>Closing date (IST)<input type="date" name="deadline" required min="${today}"></label>
+      <label>Closing date (IST)<input type="date" name="deadline" required min="${s}"></label>
       <label>Positive statements, one per line (1-10)<textarea name="questions" rows="6" maxlength="1610" required></textarea></label>
       <small>Changing the template replaces the statements. Use 3-160 characters each. Ratings range from 1 (strongly disagree) to 5 (strongly agree).</small>
-      <div class="sv-note">Publishing immediately invites eligible users on this campus. Statements cannot be edited after publishing.</div>`,'Publish survey');
-    const category=field('category');
-    category.onchange=async()=>{
-      const teacher=field('teacher'),isTeacher=category.value==='Teacher evaluation';
-      field('questions').value=templates[category.value].join('\n');
-      field('audience').disabled=!isTeacher;
-      field('audience').value=category.value==='Student feedback'?'STUDENT':'PARENT';
-      teacher.parentElement.hidden=!isTeacher;
-      teacher.required=isTeacher;
-      teacher.replaceChildren();
-      $('svError').textContent='';
-      if(!isTeacher)return;
-      try{
-        const {teachers}=await api('teachers');
-        if(!teacher.isConnected||category.value!=='Teacher evaluation')return;
-        teacher.innerHTML='<option value="">Choose a teacher</option>'+options(teachers);
-        if(!teachers.length)$('svError').textContent='No teaching assignments found in this campus.';
-      }catch(e){if(teacher.isConnected)$('svError').textContent=e.message;}
-    };
-    category.onchange();
-  }
-  function respond(r){
-    show(r.title,`<p>${esc(subtitle(r))}</p>
+      <div class="sv-note">Publishing immediately invites eligible users on this campus. Statements cannot be edited after publishing.</div>`,"Publish survey");const t=c("category");t.onchange=async()=>{const e=c("teacher"),a=t.value==="Teacher evaluation";if(c("questions").value=E[t.value].join(`
+`),c("audience").disabled=!a,c("audience").value=t.value==="Student feedback"?"STUDENT":"PARENT",e.parentElement.hidden=!a,e.required=a,e.replaceChildren(),n("svError").textContent="",!!a)try{const{teachers:o}=await b("teachers");if(!e.isConnected||t.value!=="Teacher evaluation")return;e.innerHTML='<option value="">Choose a teacher</option>'+N(o),o.length||(n("svError").textContent="No teaching assignments found in this campus.")}catch(o){e.isConnected&&(n("svError").textContent=o.message)}},t.onchange()}function q(s){$(s.title,`<p>${i(T(s))}</p>
       <div class="sv-note">Your account is marked as having participated to prevent duplicates. Managers receive only group totals, not your answers or comment. Do not include names or personal details.</div>
       <strong>1 = Strongly disagree / 3 = Neutral / 5 = Strongly agree</strong>
-      ${r.questions.map((q,i)=>`<fieldset><legend>${i+1}. ${esc(q)}</legend>
-        <div class="sv-scale">${[1,2,3,4,5].map(n=>`<label><input type="radio" required name="q${i}" value="${n}"><span>${n}</span></label>`).join('')}</div>
-      </fieldset>`).join('')}
+      ${s.questions.map((t,e)=>`<fieldset><legend>${e+1}. ${i(t)}</legend>
+        <div class="sv-scale">${[1,2,3,4,5].map(a=>`<label><input type="radio" required name="q${e}" value="${a}"><span>${a}</span></label>`).join("")}</div>
+      </fieldset>`).join("")}
       <label>Optional comment<textarea name="comment" maxlength="1000"></textarea></label>
-      <small>English keywords estimate sentiment. Comment text is discarded. For issues requiring a reply, use Helpdesk.</small>`,'Submit anonymously');
-  }
-  function report(r,d){
-    if(d.suppressed)return show(r.title,'<p>Results are private because fewer than five accounts responded.</p>');
-    show(r.title,`<p>${esc(subtitle(r))}</p><div class="sv-score">${d.average} / 5</div>
-      <p>${d.responses} responses. Favorable means a rating of 4 or 5.</p>
-      ${d.results.map(v=>`<section><b>${esc(v.question)}</b>
-        <meter aria-label="Favorable share" min="0" max="100" value="${v.favorable}"></meter>
-        ${v.mean} / 5 average · ${v.favorable}% favorable</section>`).join('')}
+      <small>English keywords estimate sentiment. Comment text is discarded. For issues requiring a reply, use Helpdesk.</small>`,"Submit anonymously")}function j(s,t){if(t.suppressed)return $(s.title,"<p>Results are private because fewer than five accounts responded.</p>");$(s.title,`<p>${i(T(s))}</p><div class="sv-score">${t.average} / 5</div>
+      <p>${t.responses} responses. Favorable means a rating of 4 or 5.</p>
+      ${t.results.map(e=>`<section><b>${i(e.question)}</b>
+        <meter aria-label="Favorable share" min="0" max="100" value="${e.favorable}"></meter>
+        ${e.mean} / 5 average · ${e.favorable}% favorable</section>`).join("")}
       <h3>Comment sentiment</h3>
-      ${d.sentiment?Object.entries(d.sentiment).map(([k,v])=>esc(k)+': '+v).join(' / '):'Hidden until at least five comments are received.'}
+      ${t.sentiment?Object.entries(t.sentiment).map(([e,a])=>i(e)+": "+a).join(" / "):"Hidden until at least five comments are received."}
       <small>English keyword estimates can miss nuance. Use these results for discussion, not as a staff performance verdict.</small>
       <h3>Suggested improvements</h3>
-      ${d.recommendations.map(x=>`<div class="sv-note"><b>${esc(x.question)}</b><br>${esc(x.step)}</div>`).join('')||
-        'All statements reached 75% favorable. Repeat next term to check progress.'}`);
-  }
-  list.onclick=async e=>{
-    const {op,id}=e.target.dataset;
-    if(busy||!op)return;
-    action=op;
-    current=rows.find(r=>r.id===id);
-    if(op==='respond')return respond(current);
-    if(op==='close')return show(current.title,'<p>Closing is permanent. If fewer than five accounts responded, the results will remain hidden.</p>','Close permanently');
-    try{
-      const r=current,d=await api('report',{id});
-      if(!busy&&!dialog.open&&rows.includes(r))report(r,d);
-    }catch(err){status.textContent=err.message;}
-  };
-  form.onsubmit=async e=>{
-    e.preventDefault();
-    if(busy||action==='report')return;
-    busy=true;
-    let body;
-    try{
-      if(action==='create'){
-        const value=k=>field(k).value;
-        body={category:value('category'),title:value('title'),deadline:value('deadline'),audience:value('audience'),
-          teacher:value('category')==='Teacher evaluation'?value('teacher'):undefined,
-          questions:value('questions').split('\n').map(q=>q.trim()).filter(Boolean)};
-      }else if(action==='respond'){
-        body={id:current.id,ratings:current.questions.map((_,i)=>Number(field('q'+i).value)),comment:field('comment').value};
-      }else body={id:current.id};
-      await api(action,body);
-      dialog.close();
-    }catch(err){$('svError').textContent=err.message;return;}
-    finally{busy=false;}
-    await load(false,1,{create:'Survey published.',respond:'Thank you. Feedback submitted.',close:'Survey closed.'}[action]);
-  };
-  form.onclick=e=>{if(!busy&&e.target.dataset.op==='dismiss')dialog.close();};
-  dialog.oncancel=e=>{if(busy)e.preventDefault();};
-  dialog.onclose=()=>form.replaceChildren();
-  school.onchange=()=>load(true);
-  campus.onchange=()=>load();
-  $('svNew').onclick=create;
-  $('svPrev').onclick=()=>load(false,page-1);
-  $('svNext').onclick=()=>load(false,page+1);
-  $('svReload').onclick=()=>load(false,page);
-  await load(true);
-})();
+      ${t.recommendations.map(e=>`<div class="sv-note"><b>${i(e.question)}</b><br>${i(e.step)}</div>`).join("")||"All statements reached 75% favorable. Repeat next term to check progress."}`)}k.onclick=async s=>{const{op:t,id:e}=s.target.dataset;if(!(r||!t)){if(p=t,u=w.find(a=>a.id===e),t==="respond")return q(u);if(t==="close")return $(u.title,"<p>Closing is permanent. If fewer than five accounts responded, the results will remain hidden.</p>","Close permanently");try{const a=u,o=await b("report",{id:e});!r&&!h.open&&w.includes(a)&&j(a,o)}catch(a){S.textContent=a.message}}},y.onsubmit=async s=>{if(s.preventDefault(),r||p==="report")return;r=!0;let t;try{if(p==="create"){const e=a=>c(a).value;t={category:e("category"),title:e("title"),deadline:e("deadline"),audience:e("audience"),teacher:e("category")==="Teacher evaluation"?e("teacher"):void 0,questions:e("questions").split(`
+`).map(a=>a.trim()).filter(Boolean)}}else p==="respond"?t={id:u.id,ratings:u.questions.map((e,a)=>Number(c("q"+a).value)),comment:c("comment").value}:t={id:u.id};await b(p,t),h.close()}catch(e){n("svError").textContent=e.message;return}finally{r=!1}await v(!1,1,{create:"Survey published.",respond:"Thank you. Feedback submitted.",close:"Survey closed."}[p])},y.onclick=s=>{!r&&s.target.dataset.op==="dismiss"&&h.close()},h.oncancel=s=>{r&&s.preventDefault()},h.onclose=()=>y.replaceChildren(),m.onchange=()=>v(!0),d.onchange=()=>v(),n("svNew").onclick=P,n("svPrev").onclick=()=>v(!1,f-1),n("svNext").onclick=()=>v(!1,f+1),n("svReload").onclick=()=>v(!1,f),await v(!0)})();

@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { syncDraft } from '../services/private-drafts.js';
 import {download,downloadSchema} from '../services/offline-data.js';
+import {schoolRequest,schoolWorkspace} from '../services/school-workspace.js';
 import {upload,workflowBatch} from '../services/offline-workflows.js';
 import {syncHealth} from '../services/sync-telemetry-service.js';
 import {resolveTenantAccessFromToken} from '../services/tenant-access-service.js';
@@ -19,6 +20,19 @@ sync_telemetryRouter.post('/workflows',async(req,res)=>{
   }catch{
     return res.status(503).json({ok:false,error:'Retry later'});
   }
+});
+
+sync_telemetryRouter.post('/school',async(req,res,next)=>{
+  res.set('Cache-Control','private, no-store');
+  const token=req.get('authorization')?.match(/^Bearer (\S+)$/i)?.[1];
+  if(!token)return res.status(401).json({ok:false});
+  const input=schoolRequest.safeParse(req.body);
+  if(!input.success)return res.status(400).json({ok:false});
+  try{
+    const workspace=await schoolWorkspace(token,input.data);
+    if(!workspace)return res.status(403).json({ok:false});
+    return res.json({ok:true,...workspace});
+  }catch(error){next(error);}
 });
 
 sync_telemetryRouter.post('/download',async(req,res,next)=>{

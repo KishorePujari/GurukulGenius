@@ -4,7 +4,8 @@ import {productionAsset} from '../../shared/release-web.mjs';
 
 const browser=await chromium.launch({channel:'chrome'});
 try {
-  for(const online of [false,true,'refresh','outage'])for(const screen of ['attendance_take','attendance_parent','manage_homework','homework_parent','timetable','notice_board']){
+  for(const online of [false,true,'refresh','outage','teacher'])for(const screen of ['attendance_take','attendance_parent','manage_homework','homework_parent','timetable','notice_board']){
+    if(online==='teacher'&&screen!=='homework_parent')continue;
     if(online==='outage' && !['notice_board','attendance_parent'].includes(screen))continue;
     if(online==='refresh' && screen!=='homework_parent')continue;
     const page=await browser.newPage({viewport:{width:390,height:844}});
@@ -18,7 +19,7 @@ try {
     await page.goto('https://school.test/'+screen+'.html');
     await page.context().setOffline(!online);
     await page.evaluate(({screen,online})=>{
-      const roleCode=['homework_parent','attendance_parent','notice_board'].includes(screen)?'PARENT':'TEACHER';
+      const roleCode=online!=='teacher'&&['homework_parent','attendance_parent','notice_board'].includes(screen)?'PARENT':'TEACHER';
       const profile={tenantId:'school',campusId:'campus',profileId:'profile',roleCode};
       const auth={session:'opaque',activeProfile:profile};
       localStorage.gg_auth=JSON.stringify(auth);
@@ -34,7 +35,7 @@ try {
         window.fetch=async(url,options)=>{
           const path=new URL(url).pathname;
           calls.push(path);
-          if(online==='outage')return new Response('',{status:503});
+          if(online==='outage'||online==='teacher')return new Response('',{status:503});
           if(path==='/v1/sync-telemetry/download'){
             downloads.push(JSON.parse(options.body));
             if(window.failOnce){
@@ -88,7 +89,7 @@ try {
     for(const file of ['styles.css','timetable.css'])await page.addStyleTag({content:productionAsset(file).toString()});
     for(const name of ['shell','session-sync','offline-work','offline-register','offline-workflows','offline-data','attendance_common',screen])
       await page.addScriptTag({content:productionAsset(name+'.js').toString()});
-    if(online && online!=='outage'){
+    if(online && online!=='outage'&&online!=='teacher'){
       const preview=page.locator('#localPreview');
       await preview.waitFor();
       assert.match(await preview.innerText(),/Grade A|Add Homework|Reading|Mathematics/);

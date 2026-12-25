@@ -1,14 +1,4 @@
-(async function(){
-  'use strict';
-  const shell=window.GGShell,$=id=>document.getElementById(id);
-  const esc=v=>String(v??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
-  const currency=new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR',minimumFractionDigits:0});
-  const money=v=>currency.format(Number(v)/100);
-  const date=v=>new Date(v).toLocaleDateString('en-IN',{timeZone:'Asia/Kolkata'});
-  const button=(op,name,id='')=>`<button type="button" class="pill" data-op="${op}" data-id="${esc(id)}">${esc(name)}</button>`;
-  const options=items=>items.map(r=>`<option value="${esc(r.id)}">${esc(r.name)}</option>`).join('');
-  const totals=items=>'<div class="give-totals">'+items.map(([label,n])=>`<span>${label}<b>${money(n)}</b></span>`).join('')+'</div>';
-  shell.mountPage({activeNav:'giving',title:'Giving & Impact',contentHtml:`
+(async function(){"use strict";const D=window.GGShell,p=e=>document.getElementById(e),o=e=>String(e??"").replace(/[&<>"']/g,t=>"&#"+t.charCodeAt(0)+";"),W=new Intl.NumberFormat("en-IN",{style:"currency",currency:"INR",minimumFractionDigits:0}),g=e=>W.format(Number(e)/100),O=e=>new Date(e).toLocaleDateString("en-IN",{timeZone:"Asia/Kolkata"}),m=(e,t,n="")=>`<button type="button" class="pill" data-op="${e}" data-id="${o(n)}">${o(t)}</button>`,B=e=>e.map(t=>`<option value="${o(t.id)}">${o(t.name)}</option>`).join(""),U=e=>'<div class="give-totals">'+e.map(([t,n])=>`<span>${t}<b>${g(n)}</b></span>`).join("")+"</div>";D.mountPage({activeNav:"giving",title:"Giving & Impact",contentHtml:`
     <section class="schedule" id="giving">
       <article class="dash-card">
         <div class="line"><h2>Giving &amp; Impact</h2><div id="giveActions"></div></div>
@@ -23,345 +13,60 @@
       </article>
       <div id="giveBoard"></div>
       <dialog id="giveDialog" aria-labelledby="giveHeading"><form id="givingForm"></form></dialog>
-    </section>`});
-  await shell.boot();
-  const school=$('giveSchool'),campus=$('giveCampus'),board=$('giveBoard'),status=$('giveStatus');
-  const dialog=$('giveDialog'),form=$('givingForm'),field=k=>form.elements.namedItem(k);
-  let busy=false,view='list',page=1,access={},detail,selected='',op,pledgeId,lookupPage=1;
-  async function api(action,extra={}){
-    const response=await fetch(shell.api('/giving/'+action),{method:'POST',cache:'no-store',
-      headers:{Authorization:'Bearer '+shell.getSessionToken(),'Content-Type':'application/json'},
-      body:JSON.stringify({institutionId:school.value||undefined,campusId:campus.value||undefined,...extra})});
-    if(['pdf','certificate'].includes(action)&&response.ok)return response.blob();
-    const result=await response.json();
-    if(!response.ok||!result.ok)throw Error(result.error||'Giving unavailable.');
-    return result;
-  }
-  function choose(el,items,id){
-    el.innerHTML=options(items);
-    el.parentElement.hidden=items.length<2;
-    if(items.some(r=>r.id===id))el.value=id;
-    if(!items.length)throw Error('No eligible campus. Alumni need an approved profile.');
-  }
-  function summary(r){
-    return `<small>${esc(r.kind)} · ${r.closed?'Closed':'Open until '+esc(r.deadline)}</small>
-      <h3>${esc(r.title)}</h3><p>${esc(r.purpose)}</p>
-      <progress aria-label="Received toward goal" max="${r.goal}" value="${r.received}"></progress>
-      ${totals([['Received',r.received],['Goal',r.goal],['Still pledged',r.pledged]])}`;
-  }
-  function actions(x,d,act){
-    const active=d.controls?.find(c=>c.pledge===x.id&&!['Rejected','Failed','Rechecked'].includes(c.state));
-    if(['Received','Refunded'].includes(x.state)){
-      const refund=d.canRefund&&!active&&x.state==='Received'&&(x.method!=='Razorpay'||d.liveRefunds);
-      return (access.collect||!access.manage?button('receipt','View receipt',x.id):'')+
-        (refund?act('refund','Request refund',x.id):'');
-    }
-    if(x.state!=='Pledged')return '';
-    if(x.paymentStatus==='Review')return '<p>Payment needs finance review. Do not pay again.</p>'+
-      (d.reconcile&&!active?act('recheck','Request verification',x.id):'');
-    const pending=x.paymentStatus==='Pending';
-    const pay=d.onlineMode&&Number(x.amount)>=100?act('checkout',d.onlineMode==='test'?'Test checkout':access.manage?'Payment link':'Pay online',x.id):'';
-    return '<div class="line">'+(x.paymentStatus?esc(x.paymentStatus)+' ':'')+pay+
-      (pending?(access.collect||!access.manage?act('check','Check payment',x.id):''):
-      (access.collect?act('receive','Confirm receipt',x.id):'')+act('cancel','Cancel pledge',x.id))+'</div>';
-  }
-  async function payment(action,id){
-    busy=true;
-    const heading=action==='receipt'?'Contribution receipt':'Online payment';
-    form.innerHTML='<div class="line"><h3 id="giveHeading">'+heading+'</h3>'+button('dismiss','Back')+'</div><div id="giveResult" role="status">Loading...</div>';
-    if(!dialog.open)dialog.showModal();
-    const el=$('giveResult');
-    try{
-      const data={id:selected||undefined,pledgeId:id};
-      const result=await api(action,data);
-      if(result.receipt){
-        const r=result.receipt;
-        const lines=[r.school+' / '+r.campus,'Contribution receipt '+r.number,r.day,r.kind+': '+r.campaign,
-          'Received from: '+r.donor,'Amount: '+money(r.amount),r.method+' / '+r.reference,'Acknowledgement only. Not a tax certificate.'];
-        if(r.refunded)lines.unshift('Refunded on '+r.refunded);
-        el.innerHTML=lines.map(line=>'<p>'+esc(line)+'</p>').join('');
-        const download=document.createElement('button');
-        download.type='button';download.className='pill';download.textContent='Download PDF';
-        download.onclick=async()=>{
-          download.disabled=true;
-          try{
-            const file=await api('pdf',data);
-            const a=document.createElement('a');
-            a.href=URL.createObjectURL(file);a.download=r.number+'.pdf';a.click();
-            setTimeout(()=>URL.revokeObjectURL(a.href),60000);
-          }catch(err){el.append(err.message);}
-          finally{download.disabled=false;}
-        };
-        el.append(download);
-        return;
-      }
-      el.textContent=result.status==='Test paid'?'Test payment only. No funds recorded.':result.status==='Review'?
-        'Payment needs finance review. Do not pay again.':result.status;
-      if(result.url){
-        const a=document.createElement('a');
-        a.href=result.url;a.target='_blank';a.rel='noopener noreferrer';
-        a.textContent=(result.mode==='test'?'Test checkout: ':'Pay via Razorpay: ')+result.url;
-        el.append(document.createElement('p'),a);
-      }
-      if(result.status==='Pending')el.insertAdjacentHTML('beforeend','<p>After checkout, return here to verify.</p>'+button('check','Check payment',id));
-      if(result.status==='Paid')el.insertAdjacentHTML('beforeend',button('receipt','View receipt',id));
-    }catch(err){el.textContent=err.message;}
-    finally{busy=false;}
-    if(action!=='receipt')await load('detail',selected);
-  }
-  function renderDetail(d){
-    const {item:r,pledges,updates,awards,funds,utilization:u,books}=d;
-    const {manage,collect,demo}=access;
-    const act=(action,title,id)=>demo?'':button(action,title,id);
-    board.innerHTML=`<article class="dash-card">${summary(r)}
-      <div class="line">${!r.closed?act('pledge',manage?'Record pledge':'Make a pledge'):''}
-        ${manage?act('impact','Post outcome')+(!r.closed?act('close','Close intake'):''):''}</div>
+    </section>`}),await D.boot();const N=p("giveSchool"),C=p("giveCampus"),x=p("giveBoard"),A=p("giveStatus"),L=p("giveDialog"),I=p("givingForm"),S=e=>I.elements.namedItem(e);let w=!1,u="list",j=1,h={},v,$="",c,z,V=1;async function k(e,t={}){const n=await fetch(D.api("/giving/"+e),{method:"POST",cache:"no-store",headers:{Authorization:"Bearer "+D.getSessionToken(),"Content-Type":"application/json"},body:JSON.stringify({institutionId:N.value||void 0,campusId:C.value||void 0,...t})});if(["pdf","certificate"].includes(e)&&n.ok)return n.blob();const a=await n.json();if(!n.ok||!a.ok)throw Error(a.error||"Giving unavailable.");return a}function H(e,t,n){if(e.innerHTML=B(t),e.parentElement.hidden=t.length<2,t.some(a=>a.id===n)&&(e.value=n),!t.length)throw Error("No eligible campus. Alumni need an approved profile.")}function _(e){return`<small>${o(e.kind)} · ${e.closed?"Closed":"Open until "+o(e.deadline)}</small>
+      <h3>${o(e.title)}</h3><p>${o(e.purpose)}</p>
+      <progress aria-label="Received toward goal" max="${e.goal}" value="${e.received}"></progress>
+      ${U([["Received",e.received],["Goal",e.goal],["Still pledged",e.pledged]])}`}function X(e,t,n){const a=t.controls?.find(s=>s.pledge===e.id&&!["Rejected","Failed","Rechecked"].includes(s.state));if(["Received","Refunded"].includes(e.state)){const s=t.canRefund&&!a&&e.state==="Received"&&(e.method!=="Razorpay"||t.liveRefunds);return(h.collect||!h.manage?m("receipt","View receipt",e.id):"")+(s?n("refund","Request refund",e.id):"")}if(e.state!=="Pledged")return"";if(e.paymentStatus==="Review")return"<p>Payment needs finance review. Do not pay again.</p>"+(t.reconcile&&!a?n("recheck","Request verification",e.id):"");const l=e.paymentStatus==="Pending",r=t.onlineMode&&Number(e.amount)>=100?n("checkout",t.onlineMode==="test"?"Test checkout":h.manage?"Payment link":"Pay online",e.id):"";return'<div class="line">'+(e.paymentStatus?o(e.paymentStatus)+" ":"")+r+(l?h.collect||!h.manage?n("check","Check payment",e.id):"":(h.collect?n("receive","Confirm receipt",e.id):"")+n("cancel","Cancel pledge",e.id))+"</div>"}async function J(e,t){w=!0;const n=e==="receipt"?"Contribution receipt":"Online payment";I.innerHTML='<div class="line"><h3 id="giveHeading">'+n+"</h3>"+m("dismiss","Back")+'</div><div id="giveResult" role="status">Loading...</div>',L.open||L.showModal();const a=p("giveResult");try{const l={id:$||void 0,pledgeId:t},r=await k(e,l);if(r.receipt){const s=r.receipt,d=[s.school+" / "+s.campus,"Contribution receipt "+s.number,s.day,s.kind+": "+s.campaign,"Received from: "+s.donor,"Amount: "+g(s.amount),s.method+" / "+s.reference,"Acknowledgement only. Not a tax certificate."];s.refunded&&d.unshift("Refunded on "+s.refunded),a.innerHTML=d.map(T=>"<p>"+o(T)+"</p>").join("");const b=document.createElement("button");b.type="button",b.className="pill",b.textContent="Download PDF",b.onclick=async()=>{b.disabled=!0;try{const T=await k("pdf",l),q=document.createElement("a");q.href=URL.createObjectURL(T),q.download=s.number+".pdf",q.click(),setTimeout(()=>URL.revokeObjectURL(q.href),6e4)}catch(T){a.append(T.message)}finally{b.disabled=!1}},a.append(b);return}if(a.textContent=r.status==="Test paid"?"Test payment only. No funds recorded.":r.status==="Review"?"Payment needs finance review. Do not pay again.":r.status,r.url){const s=document.createElement("a");s.href=r.url,s.target="_blank",s.rel="noopener noreferrer",s.textContent=(r.mode==="test"?"Test checkout: ":"Pay via Razorpay: ")+r.url,a.append(document.createElement("p"),s)}r.status==="Pending"&&a.insertAdjacentHTML("beforeend","<p>After checkout, return here to verify.</p>"+m("check","Check payment",t)),r.status==="Paid"&&a.insertAdjacentHTML("beforeend",m("receipt","View receipt",t))}catch(l){a.textContent=l.message}finally{w=!1}e!=="receipt"&&await R("detail",$)}function Y(e){const{item:t,pledges:n,updates:a,awards:l,funds:r,utilization:s,books:d}=e,{manage:b,collect:T,demo:q}=h,f=(i,Q,te)=>q?"":m(i,Q,te);x.innerHTML=`<article class="dash-card">${_(t)}
+      <div class="line">${t.closed?"":f("pledge",b?"Record pledge":"Make a pledge")}
+        ${b?f("impact","Post outcome")+(t.closed?"":f("close","Close intake")):""}</div>
       <small>Pledges do not transfer money. Only confirmed receipts count toward the goal.</small>
     </article>
-    ${d.sharing&&!demo?`<article class="dash-card"><h3>Public fundraising</h3>
-      ${d.sharing.published?`<p>${r.closed?'Intake closed':d.sharing.monthly?'One-time and monthly gifts':'One-time gifts'} / ${esc(d.onlineMode||'No account available')}</p>
-      ${d.sharing.url&&!r.closed?`<div class="give-share"><img src="${esc(d.sharing.qr)}" alt="Campaign QR code">
-        <div><a target="_blank" rel="noopener noreferrer" href="${esc(d.sharing.url)}">${esc(d.sharing.url)}</a>
-        <div class="line">${button('copy','Copy link')}<a href="${esc(d.sharing.qr)}" download="campaign.png">Download QR</a></div></div></div>`:''}
-      ${button('unpublish','Unpublish')}`:r.closed?'Intake closed':button('publish','Publish campaign')}
-    </article>`:''}
-    ${u?`<article class="dash-card"><h3>Fund utilization</h3>
-      <p>${esc(u.restriction?'Restricted to '+u.restriction:'Unrestricted within this campaign')}</p>
-      ${totals([['Utilized',u.used],['Reserved',u.reserved],['Available',u.available]])}
+    ${e.sharing&&!q?`<article class="dash-card"><h3>Public fundraising</h3>
+      ${e.sharing.published?`<p>${t.closed?"Intake closed":e.sharing.monthly?"One-time and monthly gifts":"One-time gifts"} / ${o(e.onlineMode||"No account available")}</p>
+      ${e.sharing.url&&!t.closed?`<div class="give-share"><img src="${o(e.sharing.qr)}" alt="Campaign QR code">
+        <div><a target="_blank" rel="noopener noreferrer" href="${o(e.sharing.url)}">${o(e.sharing.url)}</a>
+        <div class="line">${m("copy","Copy link")}<a href="${o(e.sharing.qr)}" download="campaign.png">Download QR</a></div></div></div>`:""}
+      ${m("unpublish","Unpublish")}`:t.closed?"Intake closed":m("publish","Publish campaign")}
+    </article>`:""}
+    ${s?`<article class="dash-card"><h3>Fund utilization</h3>
+      <p>${o(s.restriction?"Restricted to "+s.restriction:"Unrestricted within this campaign")}</p>
+      ${U([["Utilized",s.used],["Reserved",s.reserved],["Available",s.available]])}
       <small>Utilized includes recorded payouts and approved fee concessions. Reserved includes unpaid bills, pending concessions and refunds.</small>
-      ${u.categories.map(x=>`<p>${esc(x.category)} · ${money(x.paid)}</p>`).join('')}
-      ${Number(u.concessions)?'<p>Fee concessions · '+money(u.concessions)+'</p>':''}
-      <div class="line">${books?.manage&&Number(u.available)>0?(r.kind==='Scholarship'?(funds?act('grant','Request student payout'):''):act('expense','Submit expense')):''}
-      ${books?.approve&&Number(u.used)>0?act('certify','Issue certificate'):''}</div>
-      ${u.certificates.map(x=>button('certificate',x.number+' / '+date(x.issued)+' / PDF',x.id)).join('')}
-      ${(d.spending||[]).map(b=>`<div class="entry"><b>${esc(b.student||b.vendor)} · ${esc(b.bill)} · ${esc(b.state)}</b>
-        <p>${esc(b.day)} · ${esc(b.category)} · ${esc(b.purpose)}</p>
-        <p>${money(b.paid)} paid of ${money(b.amount)} · ${esc(b.reason)}</p>
-        ${b.state==='Pending'&&books.approve&&!b.mine?act('reviewSpend','Review',b.id):''}
-        ${b.state==='Approved'&&books.manage&&BigInt(b.paid)<BigInt(b.amount)?act('paySpend','Record payment',b.id):''}</div>`).join('')}
-    </article>`:''}
-    ${funds?`<article class="dash-card"><h3>Scholarship allocations</h3>
-      ${totals([['Available',funds.available],['Pending',funds.pending],['Approved',funds.approved]])}
-      ${Number(funds.available)>0?act('award','Request fee concession'):''}
-      ${awards.map(x=>`<p class="entry">${esc(x.student)} / ${esc(x.plan)} · ${money(x.amount)} · ${esc(x.status)}</p>`).join('')}
-      <small>A different account must approve the concession in Fees.</small></article>`:''}
-    <article class="dash-card"><h3>${manage?'Contribution register':'My contributions'}</h3>
-      ${pledges.map(x=>`<div class="entry"><b>${manage?esc(x.label)+' · ':''}${money(x.amount)} · ${esc(x.state)}</b>
-        <p>${date(x.received_at||x.created_at)} ${esc(x.method)} ${esc(x.reference)}</p>
-        ${x.terms?'<p>'+esc(x.terms)+'</p>':''}
-        ${actions(x,d,act)}</div>`).join('')||'No contributions yet.'}
+      ${s.categories.map(i=>`<p>${o(i.category)} · ${g(i.paid)}</p>`).join("")}
+      ${Number(s.concessions)?"<p>Fee concessions · "+g(s.concessions)+"</p>":""}
+      <div class="line">${d?.manage&&Number(s.available)>0?t.kind==="Scholarship"?r?f("grant","Request student payout"):"":f("expense","Submit expense"):""}
+      ${d?.approve&&Number(s.used)>0?f("certify","Issue certificate"):""}</div>
+      ${s.certificates.map(i=>m("certificate",i.number+" / "+O(i.issued)+" / PDF",i.id)).join("")}
+      ${(e.spending||[]).map(i=>`<div class="entry"><b>${o(i.student||i.vendor)} · ${o(i.bill)} · ${o(i.state)}</b>
+        <p>${o(i.day)} · ${o(i.category)} · ${o(i.purpose)}</p>
+        <p>${g(i.paid)} paid of ${g(i.amount)} · ${o(i.reason)}</p>
+        ${i.state==="Pending"&&d.approve&&!i.mine?f("reviewSpend","Review",i.id):""}
+        ${i.state==="Approved"&&d.manage&&BigInt(i.paid)<BigInt(i.amount)?f("paySpend","Record payment",i.id):""}</div>`).join("")}
+    </article>`:""}
+    ${r?`<article class="dash-card"><h3>Scholarship allocations</h3>
+      ${U([["Available",r.available],["Pending",r.pending],["Approved",r.approved]])}
+      ${Number(r.available)>0?f("award","Request fee concession"):""}
+      ${l.map(i=>`<p class="entry">${o(i.student)} / ${o(i.plan)} · ${g(i.amount)} · ${o(i.status)}</p>`).join("")}
+      <small>A different account must approve the concession in Fees.</small></article>`:""}
+    <article class="dash-card"><h3>${b?"Contribution register":"My contributions"}</h3>
+      ${n.map(i=>`<div class="entry"><b>${b?o(i.label)+" · ":""}${g(i.amount)} · ${o(i.state)}</b>
+        <p>${O(i.received_at||i.created_at)} ${o(i.method)} ${o(i.reference)}</p>
+        ${i.terms?"<p>"+o(i.terms)+"</p>":""}
+        ${X(i,e,f)}</div>`).join("")||"No contributions yet."}
     </article>
-    ${d.controls?.length?`<article class="dash-card"><h3>Finance review</h3>
-      <p>Reserved for refunds: ${money(r.reserved)}</p>
-      ${d.controls.map(c=>`<div class="entry"><b>${esc(c.kind)} · ${money(c.amount)} · ${esc(c.state)}</b>
-      <p>${date(c.created_at)} · ${esc(c.original||c.provider)} ${esc(c.merchant)} ${esc(c.reference)}</p>
-      <p>${esc(c.reason)}</p><div class="line">
-      ${c.state==='Requested'?(c.mine?'Awaiting another approver':d.canCheck?act('approve','Approve',c.id)+act('reject','Reject',c.id):''):''}
-      ${c.state==='Queued'&&c.method!=='Razorpay'&&d.canRefund?act('payout','Record payout',c.id):''}
-      ${c.state==='Review'&&d.canCheck&&!c.mine?act('retry','Retry verification',c.id):''}
-      </div></div>`).join('')}</article>`:''}
+    ${e.controls?.length?`<article class="dash-card"><h3>Finance review</h3>
+      <p>Reserved for refunds: ${g(t.reserved)}</p>
+      ${e.controls.map(i=>`<div class="entry"><b>${o(i.kind)} · ${g(i.amount)} · ${o(i.state)}</b>
+      <p>${O(i.created_at)} · ${o(i.original||i.provider)} ${o(i.merchant)} ${o(i.reference)}</p>
+      <p>${o(i.reason)}</p><div class="line">
+      ${i.state==="Requested"?i.mine?"Awaiting another approver":e.canCheck?f("approve","Approve",i.id)+f("reject","Reject",i.id):"":""}
+      ${i.state==="Queued"&&i.method!=="Razorpay"&&e.canRefund?f("payout","Record payout",i.id):""}
+      ${i.state==="Review"&&e.canCheck&&!i.mine?f("retry","Retry verification",i.id):""}
+      </div></div>`).join("")}</article>`:""}
     <article class="dash-card"><h3>Community outcomes</h3>
-      <p>${updates.reduce((n,x)=>n+x.beneficiaries,0)} beneficiaries reported across ${updates.length} updates</p>
-      ${updates.map(x=>`<p class="entry">${esc(x.day)} · ${x.beneficiaries} beneficiaries<br>${esc(x.outcome)}</p>`).join('')}</article>`;
-  }
-  async function load(next='list',id='',number=1,reset=false){
-    if(busy)return;
-    busy=true;
-    view=next;page=number;selected=id;
-    const controls=[school,campus,$('giveLoad')];
-    controls.forEach(el=>el.disabled=true);
-    $('givePrev').disabled=$('giveNext').disabled=true;
-    $('giveActions').replaceChildren();
-    board.replaceChildren();
-    $('giveContext').textContent='';
-    status.textContent='Loading...';
-    $('giveSearch').hidden=view!=='donors';
-    try{
-      const profile=shell.getActiveProfile();
-      if(!school.value)choose(school,(await api('schools')).schools,profile?.tenantId);
-      if(reset||!campus.value){
-        campus.replaceChildren();
-        choose(campus,(await api('options')).campuses,profile?.campusId);
-      }
-      const d=await api(view,{id:id||undefined,page,q:view==='donors'?$('giveQuery').value:''});
-      if(view==='list')access=d;
-      $('giveContext').textContent=school.selectedOptions[0].text+' / '+campus.selectedOptions[0].text+(access.demo?' / Read-only demo':'');
-      $('giveActions').innerHTML=(view!=='list'?button('list','Campaigns'):'')+
-        (access.manage?(view!=='donors'?button('donors','Donors'):'')+
-          (access.demo?'':view==='list'?button('create','New campaign'):view==='donors'?button('donor','Add donor'):''):'');
-      $('givePrev').hidden=$('giveNext').hidden=view==='detail';
-      $('givePrev').disabled=page===1;
-      $('giveNext').disabled=!d.more;
-      status.textContent=view==='detail'?'Campaign details':(view==='donors'?'Donors':view==='contributions'?'Donor history':'Campaigns')+' / Page '+page;
-      if(view==='detail'){detail=d;renderDetail(d);return;}
-      board.innerHTML=`<div class="give-grid">${d.rows.map(r=>`<article class="dash-card">${view==='list'?summary(r)+button('detail','View campaign',r.id):
-        view==='donors'?`<small>${esc(r.kind)}</small><h3>${esc(r.label)}</h3>${totals([['Received',r.received],['Pledged',r.pledged]])}${button('contributions','History',r.id)}`:
-        `<h3>${esc(r.title)}</h3><p>${money(r.amount)} · ${esc(r.state)} · ${date(r.created_at)}</p>${esc(r.terms)}`}</article>`).join('')||
-          '<article class="dash-card">No matching records.</article>'}</div>`;
-    }catch(err){status.textContent=err.message;}
-    finally{busy=false;controls.forEach(el=>el.disabled=false);}
-  }
-  const input=(k,label,attr='minlength="2" maxlength="100"')=>`<label>${label}<input name="${k}" required ${attr}></label>`;
-  const select=(k,label,items)=>`<label>${label}<select required name="${k}">${options(items.map(x=>typeof x==='string'?{id:x,name:x}:x))}</select></label>`;
-  const amount=(k='amount',label='Amount')=>input(k,label+' (INR)','type="number" min="0.01" step="0.01" max="1000000000"');
-  const note=(k,label)=>`<label>${label}<textarea name="${k}" required minlength="3" maxlength="500"></textarea></label>`;
-  const search=k=>`<div class="entry"><label>Search by name<input name="q" maxlength="80"></label>
-    <div class="line">${button('search','Search')}${button('back','Prev')}${button('more','Next')}</div>
-    <label>${k==='invoice'?'Invoice':k==='student'?'Student':'Donor'}<select name="${k}" required></select></label></div>`;
-  async function lookup(number){
-    const invoice=op==='award',student=op==='grant',el=field(invoice?'invoice':student?'student':'donor');
-    el.replaceChildren();
-    const q=field('q').value;
-    const d=await api(invoice?'invoices':student?'students':'donors',{q,page:number,id:selected,yearId:field('yearId')?.value});
-    if(!el.isConnected)return;
-    lookupPage=number;
-    const available=d.rows.filter(x=>invoice||x.kind!=='Alumnus');
-    el.innerHTML='<option value="">Select a record</option>'+options(available.map(x=>({id:x.id,name:invoice?
-      x.name+' / '+x.plan+' / '+x.due+' / '+money(x.balance):student?x.name+' / '+x.admission:x.label+' / '+x.kind})));
-    form.querySelector('[data-op=back]').disabled=number===1;
-    form.querySelector('[data-op=more]').disabled=!d.more;
-    $('giveError').textContent=available.length?'':'No eligible records on this page.';
-  }
-  function open(action,id){
-    op=action;pledgeId=id;
-    let title,fields;
-    if(op==='expense'||op==='grant'){
-      const restriction=detail.item.restriction;
-      title=op==='grant'?'Student scholarship payout':'Campaign expense';
-      fields=(op==='grant'?search('student'):select('category','Category',restriction?[restriction]:access.categories)+input('vendor','Vendor'))+
-        input('bill','Bill or award reference','minlength="2" maxlength="60"')+
-        input('purpose','Purpose','minlength="3" maxlength="240"')+amount()+
-        '<small>A second account must approve this request. No payment is sent.</small>';
-    }else if(op==='reviewSpend'||op==='paySpend'){
-      const b=detail.spending.find(x=>x.id===id);
-      title=(op==='reviewSpend'?'Review request':'Record completed payment')+' / '+money(Number(b.amount)-Number(b.paid));
-      fields='<p>'+esc(b.student||b.vendor)+' · '+esc(b.bill)+' · '+esc(b.purpose)+'</p>'+
-        (op==='reviewSpend'?select('decision','Decision',['Approved','Rejected'])+input('reason','Reason','minlength="3" maxlength="240"'):
-        amount()+select('method','Payment method',['Bank','UPI','Cash'])+input('reference','Transaction reference','minlength="2" maxlength="60"'));
-    }else if(op==='certify'){
-      title='Issue utilization certificate';
-      fields='Publish a dated PDF of these campaign totals to donors? It will not contain student or vendor details.';
-    }else if(op==='publish'){
-      title='Publish campaign';
-      fields='<p>Anyone with the link can see the school, campus, campaign title, purpose, goal, progress and deadline. Check these for private information.</p>'+
-        select('monthly','Payment options',[{id:'no',name:'One-time only'},{id:'yes',name:'One-time and monthly'}])+
-        '<small>Monthly gifts require Razorpay Subscriptions. Existing mandates continue after intake closes.</small>';
-    }else if(op==='unpublish'){
-      title='Revoke link and QR code';
-      fields='Stop new checkouts? Existing payments, subscriptions and private receipt links will continue.';
-    }else if(['refund','recheck'].includes(op)){
-      const p=detail.pledges.find(x=>x.id===id);
-      title=(op==='refund'?'Request full refund':'Request gateway verification')+' / '+money(p.amount);
-      fields=note('reason','Reason for review');
-    }else if(['approve','reject','retry','payout'].includes(op)){
-      const c=detail.controls.find(x=>x.id===id);
-      title=({approve:'Approve',reject:'Reject',retry:'Retry gateway refund',payout:'Confirm offline payout'})[op]+' / '+money(c.amount);
-      fields='<p>'+esc(c.kind)+' · '+esc(c.method||c.provider)+' · '+esc(c.original)+'</p><p>'+esc(c.reason)+'</p>';
-      if(op==='payout')fields+=input('reference','Completed payout reference','minlength="3" maxlength="64"');
-      if(c.method==='Razorpay'&&op!=='reject')fields+='<strong>This authorizes a real refund through Razorpay.</strong>';
-    }else if(op==='create'){
-      title='New campaign';
-      fields=select('kind','Purpose',['Alumni fund','Donation','Sponsorship','Scholarship','Community project'])+
-        input('title','Campaign title')+note('purpose','Public description')+amount('goal','Goal')+input('deadline','Accept pledges through','type="date"')+
-        select('restriction','Allowed spending',['Unrestricted',...access.categories])+'<small>Scholarship campaigns are always restricted to student support. Restrictions cannot be changed later.</small>';
-    }else if(op==='donor'){
-      title='Add donor';
-      fields=select('kind','Type',['Individual','Organization'])+input('label','Internal donor label');
-    }else if(op==='pledge'){
-      title='Pledge to '+detail.item.title;
-      fields=(access.manage?search('donor'):'')+amount()+(detail.item.kind==='Sponsorship'?note('terms','Sponsorship terms and commitments'):'')+
-        '<small>This records a commitment, not a payment.</small>';
-    }else if(op==='award'){
-      title='Request scholarship';
-      fields=select('yearId','Academic year',detail.years)+search('invoice')+amount()+'<small>Available: '+money(detail.funds.available)+'</small>';
-    }else if(op==='impact'){
-      title='Post public outcome';
-      fields=input('day','Activity date','type="date"')+input('beneficiaries','Additional beneficiaries','type="number" min="0" max="10000000"')+note('outcome','Outcome');
-    }else if(op==='close'){
-      title='Close intake';fields='Stop new pledges? Outstanding commitments can still be settled.';
-    }else{
-      const p=detail.pledges.find(x=>x.id===id);
-      title=(op==='receive'?'Confirm full receipt':'Cancel pledge')+' / '+money(p.amount);
-      fields=op==='receive'?select('method','Verified offline method',['Bank','UPI','Cash'])+
-        input('reference','Unique receipt reference','minlength="3" maxlength="64"')+
-        '<small>Verify the full amount before recording. This issues a receipt and posts to the general ledger.</small>':'Cancel this unpaid commitment?';
-    }
-    form.innerHTML=`<div class="line"><h3 id="giveHeading">${esc(title)}</h3>${button('dismiss','Back')}</div>
-      ${fields}<small>Do not enter personal identifiers or bank details.</small>
-      <div id="giveError" role="alert"></div><button class="pill" type="submit">Confirm</button>`;
-    dialog.showModal();
-    if(op==='create')field('kind').onchange=()=>{field('restriction').parentElement.hidden=field('kind').value==='Scholarship';};
-    if(field('q')){
-      const find=()=>lookup(1).catch(err=>{$('giveError').textContent=err.message;});
-      if(field('yearId'))field('yearId').onchange=find;
-      find();
-    }
-  }
-  form.onsubmit=async e=>{
-    e.preventDefault();
-    if(busy)return;
-    busy=true;
-    const v=Object.fromEntries(new FormData(form));
-    delete v.q;
-    if(v.restriction==='Unrestricted')delete v.restriction;
-    if(op==='publish')v.monthly=v.monthly==='yes';
-    if(selected)v.id=selected;
-    if(pledgeId){
-      const key=['reviewSpend','paySpend'].includes(op)?'billId':['approve','reject','payout','retry'].includes(op)?'control':'pledgeId';
-      v[key]=pledgeId;
-    }
-    for(const k of ['goal','amount'])if(v[k])v[k]=Math.round(Number(v[k])*100);
-    if(op==='receive')v.amount=Number(detail.pledges.find(p=>p.id===pledgeId).amount);
-    if(op==='impact')v.beneficiaries=Number(v.beneficiaries);
-    try{await api(op,v);dialog.close();}
-    catch(err){$('giveError').textContent=err.message;return;}
-    finally{busy=false;}
-    if(op==='donor')$('giveQuery').value='';
-    await load(view,selected,op==='donor'||op==='create'?1:page);
-  };
-  dialog.oncancel=e=>{if(busy)e.preventDefault();};
-  $('giving').onclick=async e=>{
-    const {op:action,id}=e.target.dataset;
-    if(!action||busy)return;
-    if(action==='certificate'){
-      try{
-        const file=await api('certificate',{id:selected,certificate:id});
-        const a=document.createElement('a');
-        a.href=URL.createObjectURL(file);a.download=detail.utilization.certificates.find(x=>x.id===id).number+'.pdf';a.click();
-        setTimeout(()=>URL.revokeObjectURL(a.href),60000);
-      }catch(err){status.textContent=err.message;}
-      return;
-    }
-    if(action==='copy'){
-      try{await navigator.clipboard.writeText(detail.sharing.url);status.textContent='Campaign link copied.';}
-      catch{status.textContent='Select and copy the campaign address.';}
-      return;
-    }
-    if(['checkout','check','receipt'].includes(action))return payment(action,id);
-    if(action==='dismiss')return dialog.close();
-    if(['list','donors','detail','contributions'].includes(action))return load(action,id);
-    if(['search','back','more'].includes(action)){
-      try{await lookup(action==='search'?1:lookupPage+(action==='back'?-1:1));}
-      catch(err){$('giveError').textContent=err.message;}
-      return;
-    }
-    open(action,id);
-  };
-  school.onchange=()=>load('list','',1,true);
-  campus.onchange=()=>load();
-  $('giveLoad').onclick=()=>load(view,selected);
-  $('giveNext').onclick=()=>load(view,selected,page+1);
-  $('givePrev').onclick=()=>load(view,selected,page-1);
-  const params=new URLSearchParams(location.search);
-  const target=params.get('receipt');
-  if(target){
-    try{
-      choose(school,(await api('schools')).schools,params.get('school'));
-      if(school.value!==params.get('school'))throw Error('Switch to your donor profile to open this receipt.');
-      choose(campus,(await api('options')).campuses,params.get('campus'));
-      if(campus.value!==params.get('campus'))throw Error('Receipt campus unavailable.');
-      await load();
-      await payment('receipt',target);
-    }catch(err){status.textContent=err.message;}
-  }else await load('list','',1,true);
-})();
+      <p>${a.reduce((i,Q)=>i+Q.beneficiaries,0)} beneficiaries reported across ${a.length} updates</p>
+      ${a.map(i=>`<p class="entry">${o(i.day)} · ${i.beneficiaries} beneficiaries<br>${o(i.outcome)}</p>`).join("")}</article>`}async function R(e="list",t="",n=1,a=!1){if(w)return;w=!0,u=e,j=n,$=t;const l=[N,C,p("giveLoad")];l.forEach(r=>r.disabled=!0),p("givePrev").disabled=p("giveNext").disabled=!0,p("giveActions").replaceChildren(),x.replaceChildren(),p("giveContext").textContent="",A.textContent="Loading...",p("giveSearch").hidden=u!=="donors";try{const r=D.getActiveProfile();N.value||H(N,(await k("schools")).schools,r?.tenantId),(a||!C.value)&&(C.replaceChildren(),H(C,(await k("options")).campuses,r?.campusId));const s=await k(u,{id:t||void 0,page:j,q:u==="donors"?p("giveQuery").value:""});if(u==="list"&&(h=s),p("giveContext").textContent=N.selectedOptions[0].text+" / "+C.selectedOptions[0].text+(h.demo?" / Read-only demo":""),p("giveActions").innerHTML=(u!=="list"?m("list","Campaigns"):"")+(h.manage?(u!=="donors"?m("donors","Donors"):"")+(h.demo?"":u==="list"?m("create","New campaign"):u==="donors"?m("donor","Add donor"):""):""),p("givePrev").hidden=p("giveNext").hidden=u==="detail",p("givePrev").disabled=j===1,p("giveNext").disabled=!s.more,A.textContent=u==="detail"?"Campaign details":(u==="donors"?"Donors":u==="contributions"?"Donor history":"Campaigns")+" / Page "+j,u==="detail"){v=s,Y(s);return}x.innerHTML=`<div class="give-grid">${s.rows.map(d=>`<article class="dash-card">${u==="list"?_(d)+m("detail","View campaign",d.id):u==="donors"?`<small>${o(d.kind)}</small><h3>${o(d.label)}</h3>${U([["Received",d.received],["Pledged",d.pledged]])}${m("contributions","History",d.id)}`:`<h3>${o(d.title)}</h3><p>${g(d.amount)} · ${o(d.state)} · ${O(d.created_at)}</p>${o(d.terms)}`}</article>`).join("")||'<article class="dash-card">No matching records.</article>'}</div>`}catch(r){A.textContent=r.message}finally{w=!1,l.forEach(r=>r.disabled=!1)}}const y=(e,t,n='minlength="2" maxlength="100"')=>`<label>${t}<input name="${e}" required ${n}></label>`,P=(e,t,n)=>`<label>${t}<select required name="${e}">${B(n.map(a=>typeof a=="string"?{id:a,name:a}:a))}</select></label>`,E=(e="amount",t="Amount")=>y(e,t+" (INR)",'type="number" min="0.01" step="0.01" max="1000000000"'),F=(e,t)=>`<label>${t}<textarea name="${e}" required minlength="3" maxlength="500"></textarea></label>`,G=e=>`<div class="entry"><label>Search by name<input name="q" maxlength="80"></label>
+    <div class="line">${m("search","Search")}${m("back","Prev")}${m("more","Next")}</div>
+    <label>${e==="invoice"?"Invoice":e==="student"?"Student":"Donor"}<select name="${e}" required></select></label></div>`;async function K(e){const t=c==="award",n=c==="grant",a=S(t?"invoice":n?"student":"donor");a.replaceChildren();const l=S("q").value,r=await k(t?"invoices":n?"students":"donors",{q:l,page:e,id:$,yearId:S("yearId")?.value});if(!a.isConnected)return;V=e;const s=r.rows.filter(d=>t||d.kind!=="Alumnus");a.innerHTML='<option value="">Select a record</option>'+B(s.map(d=>({id:d.id,name:t?d.name+" / "+d.plan+" / "+d.due+" / "+g(d.balance):n?d.name+" / "+d.admission:d.label+" / "+d.kind}))),I.querySelector("[data-op=back]").disabled=e===1,I.querySelector("[data-op=more]").disabled=!r.more,p("giveError").textContent=s.length?"":"No eligible records on this page."}function ee(e,t){c=e,z=t;let n,a;if(c==="expense"||c==="grant"){const l=v.item.restriction;n=c==="grant"?"Student scholarship payout":"Campaign expense",a=(c==="grant"?G("student"):P("category","Category",l?[l]:h.categories)+y("vendor","Vendor"))+y("bill","Bill or award reference",'minlength="2" maxlength="60"')+y("purpose","Purpose",'minlength="3" maxlength="240"')+E()+"<small>A second account must approve this request. No payment is sent.</small>"}else if(c==="reviewSpend"||c==="paySpend"){const l=v.spending.find(r=>r.id===t);n=(c==="reviewSpend"?"Review request":"Record completed payment")+" / "+g(Number(l.amount)-Number(l.paid)),a="<p>"+o(l.student||l.vendor)+" · "+o(l.bill)+" · "+o(l.purpose)+"</p>"+(c==="reviewSpend"?P("decision","Decision",["Approved","Rejected"])+y("reason","Reason",'minlength="3" maxlength="240"'):E()+P("method","Payment method",["Bank","UPI","Cash"])+y("reference","Transaction reference",'minlength="2" maxlength="60"'))}else if(c==="certify")n="Issue utilization certificate",a="Publish a dated PDF of these campaign totals to donors? It will not contain student or vendor details.";else if(c==="publish")n="Publish campaign",a="<p>Anyone with the link can see the school, campus, campaign title, purpose, goal, progress and deadline. Check these for private information.</p>"+P("monthly","Payment options",[{id:"no",name:"One-time only"},{id:"yes",name:"One-time and monthly"}])+"<small>Monthly gifts require Razorpay Subscriptions. Existing mandates continue after intake closes.</small>";else if(c==="unpublish")n="Revoke link and QR code",a="Stop new checkouts? Existing payments, subscriptions and private receipt links will continue.";else if(["refund","recheck"].includes(c)){const l=v.pledges.find(r=>r.id===t);n=(c==="refund"?"Request full refund":"Request gateway verification")+" / "+g(l.amount),a=F("reason","Reason for review")}else if(["approve","reject","retry","payout"].includes(c)){const l=v.controls.find(r=>r.id===t);n={approve:"Approve",reject:"Reject",retry:"Retry gateway refund",payout:"Confirm offline payout"}[c]+" / "+g(l.amount),a="<p>"+o(l.kind)+" · "+o(l.method||l.provider)+" · "+o(l.original)+"</p><p>"+o(l.reason)+"</p>",c==="payout"&&(a+=y("reference","Completed payout reference",'minlength="3" maxlength="64"')),l.method==="Razorpay"&&c!=="reject"&&(a+="<strong>This authorizes a real refund through Razorpay.</strong>")}else if(c==="create")n="New campaign",a=P("kind","Purpose",["Alumni fund","Donation","Sponsorship","Scholarship","Community project"])+y("title","Campaign title")+F("purpose","Public description")+E("goal","Goal")+y("deadline","Accept pledges through",'type="date"')+P("restriction","Allowed spending",["Unrestricted",...h.categories])+"<small>Scholarship campaigns are always restricted to student support. Restrictions cannot be changed later.</small>";else if(c==="donor")n="Add donor",a=P("kind","Type",["Individual","Organization"])+y("label","Internal donor label");else if(c==="pledge")n="Pledge to "+v.item.title,a=(h.manage?G("donor"):"")+E()+(v.item.kind==="Sponsorship"?F("terms","Sponsorship terms and commitments"):"")+"<small>This records a commitment, not a payment.</small>";else if(c==="award")n="Request scholarship",a=P("yearId","Academic year",v.years)+G("invoice")+E()+"<small>Available: "+g(v.funds.available)+"</small>";else if(c==="impact")n="Post public outcome",a=y("day","Activity date",'type="date"')+y("beneficiaries","Additional beneficiaries",'type="number" min="0" max="10000000"')+F("outcome","Outcome");else if(c==="close")n="Close intake",a="Stop new pledges? Outstanding commitments can still be settled.";else{const l=v.pledges.find(r=>r.id===t);n=(c==="receive"?"Confirm full receipt":"Cancel pledge")+" / "+g(l.amount),a=c==="receive"?P("method","Verified offline method",["Bank","UPI","Cash"])+y("reference","Unique receipt reference",'minlength="3" maxlength="64"')+"<small>Verify the full amount before recording. This issues a receipt and posts to the general ledger.</small>":"Cancel this unpaid commitment?"}if(I.innerHTML=`<div class="line"><h3 id="giveHeading">${o(n)}</h3>${m("dismiss","Back")}</div>
+      ${a}<small>Do not enter personal identifiers or bank details.</small>
+      <div id="giveError" role="alert"></div><button class="pill" type="submit">Confirm</button>`,L.showModal(),c==="create"&&(S("kind").onchange=()=>{S("restriction").parentElement.hidden=S("kind").value==="Scholarship"}),S("q")){const l=()=>K(1).catch(r=>{p("giveError").textContent=r.message});S("yearId")&&(S("yearId").onchange=l),l()}}I.onsubmit=async e=>{if(e.preventDefault(),w)return;w=!0;const t=Object.fromEntries(new FormData(I));if(delete t.q,t.restriction==="Unrestricted"&&delete t.restriction,c==="publish"&&(t.monthly=t.monthly==="yes"),$&&(t.id=$),z){const n=["reviewSpend","paySpend"].includes(c)?"billId":["approve","reject","payout","retry"].includes(c)?"control":"pledgeId";t[n]=z}for(const n of["goal","amount"])t[n]&&(t[n]=Math.round(Number(t[n])*100));c==="receive"&&(t.amount=Number(v.pledges.find(n=>n.id===z).amount)),c==="impact"&&(t.beneficiaries=Number(t.beneficiaries));try{await k(c,t),L.close()}catch(n){p("giveError").textContent=n.message;return}finally{w=!1}c==="donor"&&(p("giveQuery").value=""),await R(u,$,c==="donor"||c==="create"?1:j)},L.oncancel=e=>{w&&e.preventDefault()},p("giving").onclick=async e=>{const{op:t,id:n}=e.target.dataset;if(!(!t||w)){if(t==="certificate"){try{const a=await k("certificate",{id:$,certificate:n}),l=document.createElement("a");l.href=URL.createObjectURL(a),l.download=v.utilization.certificates.find(r=>r.id===n).number+".pdf",l.click(),setTimeout(()=>URL.revokeObjectURL(l.href),6e4)}catch(a){A.textContent=a.message}return}if(t==="copy"){try{await navigator.clipboard.writeText(v.sharing.url),A.textContent="Campaign link copied."}catch{A.textContent="Select and copy the campaign address."}return}if(["checkout","check","receipt"].includes(t))return J(t,n);if(t==="dismiss")return L.close();if(["list","donors","detail","contributions"].includes(t))return R(t,n);if(["search","back","more"].includes(t)){try{await K(t==="search"?1:V+(t==="back"?-1:1))}catch(a){p("giveError").textContent=a.message}return}ee(t,n)}},N.onchange=()=>R("list","",1,!0),C.onchange=()=>R(),p("giveLoad").onclick=()=>R(u,$),p("giveNext").onclick=()=>R(u,$,j+1),p("givePrev").onclick=()=>R(u,$,j-1);const M=new URLSearchParams(location.search),Z=M.get("receipt");if(Z)try{if(H(N,(await k("schools")).schools,M.get("school")),N.value!==M.get("school"))throw Error("Switch to your donor profile to open this receipt.");if(H(C,(await k("options")).campuses,M.get("campus")),C.value!==M.get("campus"))throw Error("Receipt campus unavailable.");await R(),await J("receipt",Z)}catch(e){A.textContent=e.message}else await R("list","",1,!0)})();

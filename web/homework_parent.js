@@ -436,7 +436,7 @@
 
   function bind() {
     window.addEventListener('gg:feed-change',event=>{
-      if(event.detail==='homework' && isParentLike() && state.institutionId)
+      if(event.detail==='homework' && (isParentLike()||state.roleCode==='TEACHER') && state.institutionId)
         void loadRows().catch(()=>setStatus('Refresh to check for new homework.',true));
     });
     if (el.refreshBtn) el.refreshBtn.addEventListener('click', async () => {
@@ -509,6 +509,11 @@
     if(saved){
       el.filters.hidden=true;
       el.refreshBtn.onclick=()=>location.reload();
+      if(saved.record.missing){
+        el.feed.replaceChildren();
+        setStatus('Go online once to download homework.');
+        return;
+      }
       state.rows=saved.record.rows.map(r=>({...r,saved:true,dueAt:r.date}));
       renderFeed();
       const cards=el.feed.querySelectorAll('.hwp-card');
@@ -524,7 +529,7 @@
         image.src=row.image;
         card.append(image);
       }
-      setStatus('Showing saved assignments. Reconnect to submit work.');
+      setStatus('Last updated '+new Date(saved.record.syncedAt).toLocaleString());
       return;
     }
     state.activeProfile = window.GGShell.getActiveProfile?.() || null;

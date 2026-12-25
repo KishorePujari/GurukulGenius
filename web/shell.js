@@ -2298,6 +2298,12 @@
           if(!select.value)return;
           select.disabled=true;
           try{
+            if(window.GGSync?.nativeRecords&&!await safeSchoolSwitch()){
+              select.disabled=false;
+              select.value='';
+              layer.querySelector('p').textContent='Finish syncing saved work before switching schools.';
+              return;
+            }
             const out=await postJson(api('/auth/profile/select'),{token:state.sessionToken,profileId:select.value});
             if(!out.ok||out.activeProfile?.profileId!==select.value)throw Error();
             await storeAuth({...auth,activeProfile:out.activeProfile});
@@ -2354,7 +2360,7 @@
             if(!valid)return {ok:false,offline:true,error:'Unable to verify the update.'};
             if(response.status===426&&payload.update.required)return payload;
           }
-          return response.ok ? payload : {ok:false,error:payload.error||'Unable to verify access.'};
+          return response.ok ? payload : {ok:false,denied:[401,403].includes(response.status),error:payload.error||'Unable to verify access.'};
         } catch (error) {
           return {ok:false,offline:error instanceof TypeError||error?.name==='TimeoutError',error:'Unable to reach the server.'};
         }
@@ -2376,6 +2382,34 @@
     return state.permissionsLoaded && isItemAllowedByPermission({key});
   }
 
+  function schoolProfiles(profiles,active){
+    return [active,...profiles.filter(p=>p.profileId!==active.profileId &&
+      ['TEACHER','PARENT','STUDENT'].includes(p.roleCode)).map(p=>({
+        profileId:p.profileId,tenantId:p.tenantId,tenantName:p.tenantName,roleCode:p.roleCode,
+        roleName:p.roleName,campusId:p.campusId,campusName:p.campusName
+      }))];
+  }
+
+  async function safeSchoolSwitch(){
+    try{
+      if(await window.GGBackground({op:'switchCheck'})!=='ready')return false;
+      const sync=window.GGSync;
+      const owner=sync.identity();
+      await loadHelper('GGWork','offline-work');
+      const work=window.GGWork;
+      for(const kind of ['homework','message']){
+        const scope=work.draftScope(kind);
+        await work.reconcile(scope);
+        if((await sync.read(work.draftKey(scope)))?.value?.action)return false;
+      }
+      await work.reconcile();
+      if((await sync.read('attendance-pending'))?.item)return false;
+      const flows=await sync.read('workflow-pending');
+      if(flows?.body?.items?.length||flows?.blocked?.length)return false;
+      return !!owner&&owner===sync.identity();
+    }catch{return false;}
+  }
+
   async function saveNavigation(out){
     const sync=window.GGSync;
     if(!sync?.nativeRecords||!state.permissionsLoaded||state.isDemo||out.requiresPasswordChange)return;
@@ -2384,7 +2418,8 @@
     const [,session,tenant,profile,role,campus]=JSON.parse(owner);
     if(!session||tenant!==p.tenantId||profile!==p.profileId||role!==p.roleCode||
         (campus??null)!==(p.campusId??null))return;
-    await sync.write(navResource,{owner,permissions:state.activePermissions,flags:state.activeFeatureFlags,
+    const profiles=schoolProfiles(state.profiles,p);
+    await sync.write(navResource,{owner,profiles,permissions:state.activePermissions,flags:state.activeFeatureFlags,
       pins:state.pins,profile:p,expires:Date.now()+navLifetime},navLifetime);
   }
 
@@ -2404,7 +2439,7 @@
     state.activeFeatureFlags=nav.flags;
     state.pins=Array.isArray(nav.pins)?nav.pins:null;
     state.permissionsLoaded=true;
-    renderContext(nav.profile,[nav.profile]);
+    renderContext(nav.profile,nav.profiles?.length?nav.profiles:[nav.profile]);
     refreshTopTabs(state.activeNavKey);
     document.getElementById('refreshContextBtn')?.addEventListener('click',event=>{
       event.stopImmediatePropagation();
@@ -2467,13 +2502,15 @@
     const family=['PARENT','STUDENT'].includes(p.roleCode);
     const resource=name==='attendance_take' && p.roleCode==='TEACHER'?'teacher-roster':
       name==='homework' && p.roleCode==='TEACHER'?'feed:homework-editor':
-      name==='homework_parent' && family?'feed:homework':
+      name==='homework_parent' && (family || p.roleCode==='TEACHER')?'feed:homework':
       name==='attendance_parent' && family?'feed:attendance':
       name==='notice_board' && !p.roleCode.startsWith('COMPANY_')?'feed:notices':
       name==='timetable' && (family || p.roleCode==='TEACHER')?'feed:timetable':null;
     if(!resource)return false;
     const owner=sync.identity(),epoch=localStorage.getItem('gg_read_epoch');
     let record=await sync.read(resource);
+    if(!record && resource==='feed:homework' && networkUnavailable && sync.nativeRecords)
+      record={missing:true,rows:[],syncedAt:Date.now(),expires:Date.now()+navLifetime};
     if(name==='timetable'){
       const week=await sync.read('feed:work:timetable');
       if(week?.rows?.length && week.syncedAt>(record?.syncedAt||0) && (!p.campusId || week.campus===p.campusId)){
@@ -2499,7 +2536,7 @@
     let expires=record.expires;
     let stamp=record.syncedAt;
     let rows=record.rows;
-    if(name==='homework_parent'){
+    if(name==='homework_parent'&&['PARENT','STUDENT'].includes(auth.activeProfile.roleCode)){
       const baseline=await sync.read('feed:baseline:homework');
       const params=new URLSearchParams(baseline?.query||'');
       if(baseline?.parts?.length && baseline.syncedAt>stamp && baseline.syncedAt<=Date.now() &&
@@ -2597,7 +2634,7 @@
     for(const event of ['gg:unlocked','storage','pageshow','gg:reads-revoked','gg:ward-changed'])window.addEventListener(event,check);
     document.addEventListener('visibilitychange',check);
     setTimeout(check,Math.max(1,record.expires-Date.now()+50));
-    if(family || name==='timetable')window.addEventListener('online',()=>location.reload(),{once:true});
+    if(family || name==='timetable'||name==='homework_parent')window.addEventListener('online',()=>location.reload(),{once:true});
     return true;
   }
   async function recoverNoticeBoard(){
@@ -2681,6 +2718,7 @@
         }
         if(localPage() && await openSavedScreen(auth))return;
         if(state.activeNavKey==='dashboard' && document.getElementById('roleHome') && window.GGDashboardSync){
+          void window.GGSchools?.showChooser(state.profiles).catch(()=>{});
           const status=document.getElementById('pageAccessStatus');
           status.hidden=true;
           status.nextElementSibling.style.display='grid';
@@ -2775,9 +2813,10 @@
     state.pins=Array.isArray(out.navigation?.pins)?out.navigation.pins:null;
     renderContext(out.activeProfile, out.profiles || []);
     if(window.GGSession){
+      const membership=state.profiles.map(p=>JSON.stringify([p.tenantId,p.profileId,p.campusId,p.roleCode])).sort();
       const rules=JSON.stringify(['dashboard','academic_calendar','attendance_parent','attendance_take','homework_parent','notice_board','timetable','marks_entry','planning',
         'transport','hostel','manage_library','school_store','facilities','support','fixed_assets','governance','accreditation'].map(canSync).concat([...state.activePermissions].sort(),
-        Object.keys(state.activeFeatureFlags).filter(k=>!state.activeFeatureFlags[k].enabled).sort()));
+        Object.keys(state.activeFeatureFlags).filter(k=>!state.activeFeatureFlags[k].enabled).sort(),membership));
       if(!state.permissionsLoaded || rules!==localStorage.getItem('gg_read_rules'))revokeOfflineReads();
       localStorage.setItem('gg_read_rules',rules);
       localStorage.setItem('gg_read_policy',readPolicy(state.activePermissions,state.activeFeatureFlags));
@@ -2801,7 +2840,7 @@
       const allowed = pageAllowed();
       if(!allowed)finishPreview();
       if (!allowed && ['academic_calendar','students','attendance_take','manage_homework','notifications_communication'].includes(key)) {
-        if(window.GGSession && key==='attendance_take')revokeOfflineReads();
+        if(window.GGSession)revokeOfflineReads();
         else clearLocalSnapshots();
       }
       status.hidden = allowed;
@@ -2815,6 +2854,10 @@
     if(window.GG_CONFIG?.nativeApp && state.permissionsLoaded && !state.isDemo)
       await bindHints(out.activeProfile);
     if(state.permissionsLoaded && !state.isDemo)window.GGData?.start();
+    if(state.permissionsLoaded && !state.isDemo && window.GGSync?.nativeRecords && state.activeNavKey==='dashboard' && window.GGSchools){
+      const profiles=schoolProfiles(state.profiles,state.activeProfile);
+      void window.GGSchools.prepare(profiles).catch(()=>{});
+    }
     if (!state.isDemo && state.permissionsLoaded && window.GG_CONFIG?.nativeApp &&
         location.pathname.endsWith('/dashboard.html')) {
       void resumeWebWork(true).catch(()=>setMessage('Check pending drafts in Sync Center.',true));
@@ -3670,6 +3713,22 @@
         if (state.suppressSelectChange) return;
         const profileId = String(el.profileSelect.value || '').trim();
         if (!profileId) return;
+        if(window.GGSync?.nativeRecords){
+          const selected=state.profiles.find(p=>p.profileId===profileId);
+          el.profileSelect.value=state.activeProfile.profileId;
+          if(!selected||profileId===state.activeProfile.profileId)return;
+          if(networkUnavailable||!navigator.onLine){
+            try{
+              await loadHelper('GGSchools','school-workspaces');
+              await window.GGSchools.open(selected);
+            }catch{setMessage('Go online to prepare this school.');}
+            return;
+          }
+          if(!await safeSchoolSwitch()){
+            setMessage('Finish syncing saved work before switching schools.');
+            return;
+          }
+        }
         if (window.GGWork?.hasPending() && !window.confirm('Switching profiles will discard unsynced work in this tab. Switch anyway?')) {
           el.profileSelect.value=state.activeProfile.profileId;
           return;
@@ -3679,7 +3738,7 @@
         try {
           const out = await postJson(api('/auth/profile/select'), { token: state.sessionToken, profileId });
           if (!out.ok) return setMessage(out.error || 'Switch failed', true);
-          clearLocalSnapshots();
+          if(!window.GGSync?.nativeRecords)clearLocalSnapshots();
           closeInbox();
           const auth=JSON.parse(localStorage.getItem('gg_auth')||'null');
           if ((window.GGSession?auth?.session:auth?.token===state.sessionToken) && out.activeProfile?.profileId===profileId) {
@@ -3918,6 +3977,17 @@
   }
 
   window.GGShell = {
+    async recoverDashboard(){
+      if(!networkUnavailable || !state.sessionToken || document.hidden || !navigator.onLine)return false;
+      const version=contextVersion;
+      const result=await bootstrap(state.sessionToken);
+      if(version!==contextVersion || document.hidden || !networkUnavailable)return false;
+      // A locked bridge is not evidence that the session was revoked.
+      if(!result.ok && !result.denied && !result.update?.required)return false;
+      if(result.denied)revokeOfflineReads();
+      location.reload();
+      return true;
+    },
     receiveHints,marker,savedMarker,pushReady,
     finishPreview,
     async mobileRead(path,params,field,retain){

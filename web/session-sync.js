@@ -129,6 +129,7 @@
     };
     // Never return legacy data unless native ownership checks and import succeeded.
     const prior=async()=>resource!=='feed:navigation-v1' && !resource.startsWith('feed:dashboard:') &&
+      !resource.startsWith('feed:school:') &&
       window.indexedDB && localStorage.getItem(generationName) && current()
       ? vault(resource,false,true):null;
     return {
@@ -365,5 +366,28 @@
     return out;
   }
 
-  window.GGSync={calendar,lastCalendar,clear,merge,ttl,read,write,identity,mobile,vault,prune,nativeRecords,incremental};
+  async function saveEditorContext(out,owner,epoch){
+    const sync=window.GGSync,p=window.GGShell.getActiveProfile();
+    const valid=()=>owner===sync.identity() && epoch===localStorage.getItem('gg_read_epoch');
+    if(!window.GGSession || !owner || !valid() || p?.roleCode!=='TEACHER' || out.institutionId!==p.tenantId)return;
+    const store=await sync.vault('feed:homework-editor');
+    if(!store || !valid())return;
+    const campus=p.campusId || (out.campuses.length===1?out.campuses[0].id:null);
+    if(!campus || !out.canCreate || !window.GGShell.canSync('manage_homework'))return store.remove();
+    const roster=await sync.read('teacher-roster');
+    if(!valid())return;
+    const periods=(out.periods||[]).filter(x=>x.campusId===campus);
+    const sections=out.sections.filter(s=>s.campusId===campus &&
+      (periods.some(x=>x.sectionId===s.id) || (roster?.expires>Date.now() && roster.classes?.some(c=>c.id===s.id && c.campusId===campus))));
+    if(!sections.length)return store.remove();
+    const syncedAt=Date.now();
+    const expires=Math.min(syncedAt+8*3600000,roster?.expires||Infinity);
+    await store.save({syncedAt,expires,canCreate:true,sections,periods,
+      institutions:out.institutions.filter(i=>i.id===p.tenantId),campuses:out.campuses.filter(c=>c.id===campus),
+      courses:out.courses.filter(c=>sections.some(s=>s.courseId===c.id)),
+      subjects:out.subjects.filter(s=>periods.some(x=>x.subjectId===s.id)),
+      academicYears:out.academicYears.filter(y=>sections.some(s=>s.academicYearId===y.id))},expires-syncedAt);
+  }
+
+  window.GGSync={calendar,lastCalendar,clear,merge,ttl,read,write,identity,mobile,vault,prune,nativeRecords,incremental,saveEditorContext};
 })();

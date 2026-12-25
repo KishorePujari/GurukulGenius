@@ -5,6 +5,13 @@ import {noticeVisibility} from './private-files.js';
 export type OfflineRow={id:string;title:string;body:string;date:string;until:string|null;
   filePaths?:string[];fileVersion?:string;hasAttachments?:boolean};
 
+export async function auditSchoolDownload(c:Client,a:TenantAccessProfile,groups:number){
+  await c.query(`INSERT INTO audit_logs
+    (tenant_institution_id,actor_account_id,actor_profile_id,event_code,event_status,module_code,payload_json,created_at)
+    VALUES ($1,$2,$3,'OFFLINE_SCHOOL_DOWNLOAD','SUCCESS','SYNC', $4::jsonb,now())`,
+    [a.tenantId,a.accountId,a.profileId,JSON.stringify({groups})]);
+}
+
 export async function familyRegister(c:Client,school:string,campus:string,student:string,today:string):Promise<OfflineRow[]>{
   const args=[school,campus,student,today];
   const child=await c.query(`SELECT s.full_name,coalesce(k.course_name||' / '||cs.section_name,'') AS section
@@ -87,6 +94,25 @@ export async function notices(c:Client,a:TenantAccessProfile):Promise<OfflineRow
     ORDER BY c.created_at DESC,c.id LIMIT 15`,params)).rows;
 }
 
+export async function teacherHomework(c:Client,school:string,campus:string,sections:string[]):Promise<OfflineRow[]>{
+  if(!sections.length)return [];
+  return (await c.query(`SELECT h.id,left(h.title,200) AS title,
+    left(concat_ws(' / ',k.course_name,s.section_name,t.subject_name),300)||E'\\n'||left(coalesce(h.description,''),3500) AS body,
+    h.due_at AS date,NULL AS until,
+    EXISTS(SELECT FROM homework_attachments f WHERE f.homework_id=h.id AND f.is_active) AS "hasAttachments"
+    FROM homework h
+    JOIN campus_course_sections s ON s.id=h.section_id AND s.campus_id=$2 AND s.is_active
+    JOIN campus_course_offerings o ON o.id=s.campus_course_offering_id AND o.institution_id=$1
+      AND o.campus_id=$2 AND o.course_id=h.course_id
+      AND (h.academic_year_id IS NULL OR o.academic_year_id=h.academic_year_id)
+    JOIN institution_courses k ON k.id=o.course_id AND k.institution_id=$1
+    LEFT JOIN institution_subjects t ON t.id=h.subject_id AND t.institution_id=$1
+    WHERE h.institution_id=$1 AND h.campus_id=$2 AND h.section_id=ANY($3::uuid[])
+      AND h.is_active AND h.status='PUBLISHED'
+      AND h.due_at BETWEEN now()-interval '1 day' AND now()+interval '7 days'
+    ORDER BY h.due_at,h.id LIMIT 20`,[school,campus,sections])).rows;
+}
+
 export async function assignments(c:Client,school:string,campus:string,student:string):Promise<OfflineRow[]>{
   return (await c.query(`SELECT h.id,left(h.title,200) AS title,left(coalesce(h.description,''),4000) AS body,
     files.total>0 AS "hasAttachments",files.paths AS "filePaths",files.version AS "fileVersion",
@@ -98,6 +124,7 @@ export async function assignments(c:Client,school:string,campus:string,student:s
     AND h.due_at BETWEEN now()-interval '1 day' AND now()+interval '7 days'
     AND EXISTS(SELECT FROM student_academic_details d WHERE d.institution_id=h.institution_id
       AND d.campus_id=h.campus_id AND d.student_id=$3 AND d.is_active AND d.is_current
-      AND d.course_id=h.course_id AND d.campus_course_section_id=h.section_id)
+      AND d.course_id=h.course_id AND d.campus_course_section_id=h.section_id
+      AND (h.academic_year_id IS NULL OR d.academic_year_id=h.academic_year_id))
     ORDER BY h.due_at,h.id LIMIT 20`,[school,campus,student])).rows;
 }

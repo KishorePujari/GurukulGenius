@@ -1772,28 +1772,6 @@
     updatePager();
   }
 
-  async function saveEditorContext(out,owner,epoch){
-    const sync=window.GGSync,p=window.GGShell.getActiveProfile();
-    const valid=()=>owner===sync.identity() && epoch===localStorage.getItem('gg_read_epoch');
-    if(!window.GGSession || !owner || !valid() || p?.roleCode!=='TEACHER' || out.institutionId!==p.tenantId)return;
-    const store=await sync.vault('feed:homework-editor');
-    if(!store || !valid())return;
-    const campus=p.campusId || (out.campuses.length===1?out.campuses[0].id:null);
-    if(!campus || !out.canCreate || !window.GGShell.canSync('manage_homework'))return store.remove();
-    const roster=await sync.read('teacher-roster');
-    if(!valid())return;
-    const periods=(out.periods||[]).filter(x=>x.campusId===campus);
-    const sections=out.sections.filter(s=>s.campusId===campus &&
-      (periods.some(x=>x.sectionId===s.id) || roster?.classes?.some(c=>c.id===s.id && c.campusId===campus)));
-    if(!sections.length)return store.remove();
-    const syncedAt=Date.now();
-    const expires=Math.min(syncedAt+window.GGWork.lifetime,roster?.expires||Infinity);
-    await store.save({syncedAt,expires,canCreate:true,sections,periods,
-      institutions:out.institutions.filter(i=>i.id===p.tenantId),campuses:out.campuses.filter(c=>c.id===campus),
-      courses:out.courses.filter(c=>sections.some(s=>s.courseId===c.id)),
-      subjects:out.subjects.filter(s=>periods.some(x=>x.subjectId===s.id)),
-      academicYears:out.academicYears.filter(y=>sections.some(s=>s.academicYearId===y.id))},expires-syncedAt);
-  }
 
   async function loadLookups() {
     const requested = institutionId() || activeInstitutionId();
@@ -1814,7 +1792,7 @@
       return false;
     }
 
-    if(!saved && window.GGSession)await saveEditorContext(out,owner,epoch).catch(()=>{});
+    if(!saved && window.GGSession)await window.GGSync.saveEditorContext(out,owner,epoch).catch(()=>{});
     state.canCreate = Boolean(out.canCreate ?? out.canManage);
     state.periods=out.periods||[];
     state.canEvaluate = Boolean(out.canEvaluate ?? out.canManage);

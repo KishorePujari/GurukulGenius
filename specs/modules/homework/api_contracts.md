@@ -1,5 +1,16 @@
 # Homework API Contracts
 
+## Phase 107: mobile school workspaces
+
+POST /v1/sync-telemetry/school with bearer, institutionId, profileId and known
+row revisions. Resolve a linked profile from the current account, route to
+its institution, then recheck role, feature, campus and assignment/ward scope.
+This projection cannot select a server profile or authorize any write.
+Return ordered keys and changed text rows grouped by learner or teacher campus.
+Only recent published assignments and authorized attendance are eligible.
+Native clients replace membership, discard denied copies, and expire reads
+within eight hours. No credentials or role grants in downloaded rows.
+
 Mobile saved previews use POST /v1/sync-telemetry/download with homework
 revisions and one verified linked ward. See the Phase 88 offline strategy.
 These read-only text previews never submit work or update read receipts.

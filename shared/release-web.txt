@@ -211,6 +211,7 @@ school_store.js
 server_routing.html
 server_routing.js
 session-sync.js
+school-workspaces.js
 shell.js
 staff_attendance.html
 staff_settings.html

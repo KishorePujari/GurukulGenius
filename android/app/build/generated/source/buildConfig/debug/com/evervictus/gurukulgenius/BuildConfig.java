@@ -14,5 +14,5 @@ public final class BuildConfig {
   // Field from build type: debug
   public static final boolean DEBUG_WEBVIEW = true;
   // Field from default config.
-  public static final String WEB_BASE_URL = "file:///android_asset/web/index.html";
+  public static final String WEB_BASE_URL = "http://localhost:8080/index.html";
 }

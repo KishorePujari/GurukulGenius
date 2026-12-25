@@ -1,7 +1,4 @@
-(async function () {
-  'use strict';
-  const shell = window.GGShell;
-  shell.mountPage({title:'Server Routing', activeNav:'server_routing', contentHtml:`
+(async function(){"use strict";const c=window.GGShell;c.mountPage({title:"Server Routing",activeNav:"server_routing",contentHtml:`
     <article class="dash-card routing">
       <div class="dash-card-head"><h3>Institution Routing</h3><button class="pill" id="reloadRoutes">Refresh</button></div>
       <p id="routeStatus" role="status" class="msg">Loading assignments...</p>
@@ -26,77 +23,4 @@
         <button class="pill">Save server</button>
       </form>
       <p id="serverList"></p>
-    </article>`});
-  const el = id => document.getElementById(id);
-  const school = el('school'), target = el('destination'), code = el('serverCode');
-  const review = el('reviewRoute'), status = el('routeStatus');
-  let data, pending;
-  const current = () => data.schools.find(s => s.id === school.value);
-  function showSchool() {
-    review.hidden = true;
-    target.value = current()?.code || '';
-    status.textContent = current() ? 'Current server: ' + current().code : 'No active institutions.';
-  }
-  function showServer() {
-    const server = data.servers.find(s => s.code === code.value);
-    el('serverRegion').value = server?.region || '';
-    el('enabled').selectedIndex = server?.enabled === false ? 1 : 0;
-  }
-  async function request(path, body) {
-    const response = await fetch(shell.api('/routing/' + path), {
-      method: body ? 'PUT' : 'GET', body: JSON.stringify(body),
-      headers: {Authorization:'Bearer ' + shell.getSessionToken(), 'Content-Type':'application/json'}
-    });
-    const out = await response.json();
-    if (!response.ok || !out.ok) throw new Error(out.error || 'Routing request failed');
-    return out;
-  }
-  async function refresh(path, body) {
-    review.hidden = el('reloadRoutes').disabled = true;
-    el('assignment').hidden = el('editServer').hidden = true;
-    try {
-      if (body) await request(path, body);
-      const selected = school.value || new URLSearchParams(location.search).get('institutionId'), selectedCode = code.value;
-      data = await request('registry');
-      school.replaceChildren(...data.schools.map(s => new Option(s.name + ' (' + s.school + ')',s.id)));
-      if (selected) school.value = selected;
-      target.replaceChildren(...data.servers.filter(s => s.enabled && data.approved.includes(s.code))
-        .map(s => new Option(s.code + ' / ' + s.region,s.code)));
-      code.replaceChildren(...data.approved.filter(c => c !== 'LOCAL').map(c => new Option(c,c)));
-      if (data.approved.includes(selectedCode)) code.value = selectedCode;
-      el('serverList').textContent = data.servers.map(s => s.code + ' / ' + s.region +
-        (!data.approved.includes(s.code) ? ' (not configured)' : s.enabled ? '' : ' (disabled)')).join(' | ');
-      showServer();
-      showSchool();
-      el('assignment').hidden = !school.value;
-      el('editServer').hidden = !code.value;
-      if (body) status.textContent = 'Saved. ' + status.textContent;
-    } catch (error) {
-      status.textContent = error.message;
-    } finally {
-      el('reloadRoutes').disabled = false;
-    }
-  }
-  school.onchange = showSchool;
-  target.onchange = () => { review.hidden = true; };
-  code.onchange = showServer;
-  el('reloadRoutes').onclick = () => refresh();
-  el('editServer').onsubmit = event => {
-    event.preventDefault();
-    refresh('servers',{code:code.value,region:el('serverRegion').value.trim(),enabled:!el('enabled').selectedIndex});
-  };
-  el('assignment').onsubmit = event => {
-    event.preventDefault();
-    const row = current();
-    if (row.code === target.value) return showSchool();
-    pending = {institutionId:row.id,code:target.value,version:row.version};
-    el('summary').textContent = school.selectedOptions[0].text + ': ' + row.code + ' to ' + target.value +
-      '. New requests will use this server immediately. No data will be moved.';
-    review.hidden = false;
-    el('confirmRoute').focus();
-  };
-  el('confirmRoute').onclick = () => refresh('assignments',pending);
-  el('cancelRoute').onclick = showSchool;
-  await shell.boot();
-  await refresh();
-})();
+    </article>`});const e=n=>document.getElementById(n),r=e("school"),l=e("destination"),s=e("serverCode"),u=e("reviewRoute"),v=e("routeStatus");let o,m;const h=()=>o.schools.find(n=>n.id===r.value);function p(){u.hidden=!0,l.value=h()?.code||"",v.textContent=h()?"Current server: "+h().code:"No active institutions."}function f(){const n=o.servers.find(i=>i.code===s.value);e("serverRegion").value=n?.region||"",e("enabled").selectedIndex=n?.enabled===!1?1:0}async function b(n,i){const a=await fetch(c.api("/routing/"+n),{method:i?"PUT":"GET",body:JSON.stringify(i),headers:{Authorization:"Bearer "+c.getSessionToken(),"Content-Type":"application/json"}}),d=await a.json();if(!a.ok||!d.ok)throw new Error(d.error||"Routing request failed");return d}async function g(n,i){u.hidden=e("reloadRoutes").disabled=!0,e("assignment").hidden=e("editServer").hidden=!0;try{i&&await b(n,i);const a=r.value||new URLSearchParams(location.search).get("institutionId"),d=s.value;o=await b("registry"),r.replaceChildren(...o.schools.map(t=>new Option(t.name+" ("+t.school+")",t.id))),a&&(r.value=a),l.replaceChildren(...o.servers.filter(t=>t.enabled&&o.approved.includes(t.code)).map(t=>new Option(t.code+" / "+t.region,t.code))),s.replaceChildren(...o.approved.filter(t=>t!=="LOCAL").map(t=>new Option(t,t))),o.approved.includes(d)&&(s.value=d),e("serverList").textContent=o.servers.map(t=>t.code+" / "+t.region+(o.approved.includes(t.code)?t.enabled?"":" (disabled)":" (not configured)")).join(" | "),f(),p(),e("assignment").hidden=!r.value,e("editServer").hidden=!s.value,i&&(v.textContent="Saved. "+v.textContent)}catch(a){v.textContent=a.message}finally{e("reloadRoutes").disabled=!1}}r.onchange=p,l.onchange=()=>{u.hidden=!0},s.onchange=f,e("reloadRoutes").onclick=()=>g(),e("editServer").onsubmit=n=>{n.preventDefault(),g("servers",{code:s.value,region:e("serverRegion").value.trim(),enabled:!e("enabled").selectedIndex})},e("assignment").onsubmit=n=>{n.preventDefault();const i=h();if(i.code===l.value)return p();m={institutionId:i.id,code:l.value,version:i.version},e("summary").textContent=r.selectedOptions[0].text+": "+i.code+" to "+l.value+". New requests will use this server immediately. No data will be moved.",u.hidden=!1,e("confirmRoute").focus()},e("confirmRoute").onclick=()=>g("assignments",m),e("cancelRoute").onclick=p,await c.boot(),await g()})();

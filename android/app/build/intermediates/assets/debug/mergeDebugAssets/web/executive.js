@@ -1,11 +1,4 @@
-(async function(){
-  'use strict';
-  const shell=window.GGShell,$=id=>document.getElementById(id);
-  const esc=v=>String(v??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
-  const amount=new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR',minimumFractionDigits:0});
-  const money=v=>amount.format(Number(v)/100);
-  const pct=v=>v==null?'No results':v.toFixed(1)+'%';
-  shell.mountPage({activeNav:'executive',title:'Executive Dashboard',contentHtml:`
+(async function(){"use strict";const M=window.GGShell,i=e=>document.getElementById(e),u=e=>String(e??"").replace(/[&<>"']/g,a=>"&#"+a.charCodeAt(0)+";"),J=new Intl.NumberFormat("en-IN",{style:"currency",currency:"INR",minimumFractionDigits:0}),p=e=>J.format(Number(e)/100),S=e=>e==null?"No results":e.toFixed(1)+"%";M.mountPage({activeNav:"executive",title:"Executive Dashboard",contentHtml:`
     <section id="bi">
       <article class="dash-card">
         <h2>Executive Dashboard</h2>
@@ -31,249 +24,44 @@
         </details>
       </article>
       <div id="biReport"></div>
-    </section>`});
-  await shell.boot();
-  const school=$('biSchool'),year=$('biYear'),campus=$('biCampus'),out=$('biReport'),status=$('biState');
-  function choices(el,items,id,all=false){
-    el.innerHTML=(all?'<option value="">All accessible campuses</option>':'')+
-      items.map(x=>'<option value="'+esc(x.id)+'">'+esc(x.name)+'</option>').join('');
-    if(items.some(x=>x.id===id))el.value=id;
-    el.parentElement.hidden=items.length<=1;
-  }
-  async function api(op,body={}){
-    const response=await fetch(shell.api('/executive/'+op),{method:'POST',cache:'no-store',
-      headers:{Authorization:'Bearer '+shell.getSessionToken(),'Content-Type':'application/json'},body:JSON.stringify(body)});
-    const data=await response.json();
-    if(!response.ok||!data.ok)throw Error('Report unavailable');
-    return data;
-  }
-  const card=(label,value,detail)=>`<article class="dash-card"><h3>${label}</h3><strong>${value}</strong>${detail}</article>`;
-  const focus=r=>`<button class="pill" data-campus="${esc(r.id)}">${esc(r.name)}</button>`;
-  const metrics=[
-    ['students','Enrollments',r=>r.enrollment?.students],
-    ['admissions','Admissions',r=>r.enrollment?.admissions],
-    ['passRate','Pass rate',r=>r.exams?.passRate],
-    ['paid','Fees paid',r=>r.fees?.invoices?Number(r.fees.paid):null],
-    ['overdue','Overdue fees',r=>r.fees?.invoices?Number(r.fees.overdue):null],
-    ['net','Operating result',r=>r.books?.posted?Number(r.books.net):null]
-  ];
-  const monetary=k=>['net','overdue','paid'].includes(k);
-  const format=(k,v)=>v==null?'Unavailable':monetary(k)?money(v):k==='passRate'?pct(v):String(v);
-  const table=(headers,rows)=>`<div class="bi-scroll" tabindex="0"><table>
-    <thead><tr>${headers.map(h=>'<th>'+esc(h)+'</th>').join('')}</tr></thead>
-    <tbody>${rows.map(row=>'<tr>'+row.map(v=>'<td>'+esc(v)+'</td>').join('')+'</tr>').join('')}</tbody></table></div>`;
-  function download(rows,prefix='management'){
-    const cell=v=>{
-      const s=String(v??'');
-      return '"'+(/^\s*[=+@-]/.test(s)?"'":'')+s.replaceAll('"','""')+'"';
-    };
-    const url=URL.createObjectURL(new Blob(['\uFEFF',rows.map(row=>row.map(cell).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}));
-    const link=document.createElement('a');
-    link.href=url;
-    link.download=prefix+'-'+year.value+'.csv';
-    link.click();
-    setTimeout(()=>URL.revokeObjectURL(url),30000);
-  }
-  function advanced(d){
-    const byCampus=new Map(d.rows.map(r=>[r.id,r]));
-    const signals=d.analysis?.insights||[];
-    const exportInsights=d.analysis?[[],['Campus','Priority','Insight','Evidence','Action'],
-      ...signals.map(i=>[byCampus.get(i.campus)?.name,i.priority,i.title,i.reason,i.action]),
-      ...d.analysis.gaps.map(g=>[g])]:[];
-    const signal=i=>{
-      const campusRow=byCampus.get(i.campus);
-      return `<section class="bi-signal" data-level="${esc(i.priority)}">
-        <header><b>${esc(i.priority)}</b>${d.rows.length>1&&campusRow?focus(campusRow):esc(campusRow?.name)}</header>
-        <h4>${esc(i.title)}</h4><p>${esc(i.reason)}</p><p><b>Next step:</b> ${esc(i.action)}</p>
-      </section>`;
-    };
-    const intelligence=d.analysis?`<article class="dash-card"><h3>Executive intelligence</h3>
-      ${signals.length?'<div class="bi-grid">'+signals.slice(0,4).map(signal).join('')+'</div>':'<p>No supported signals for this selection.</p>'}
-      ${signals.length>4?`<details class="bi-more"><summary>Show ${signals.length-4} more insights</summary>
-        <div class="bi-grid">${signals.slice(4).map(signal).join('')}</div></details>`:''}
-      ${d.analysis.gaps.map(g=>'<p><small>'+esc(g)+'</small></p>').join('')}
+    </section>`}),await M.boot();const y=i("biSchool"),w=i("biYear"),x=i("biCampus"),T=i("biReport"),F=i("biState");function O(e,a,o,c=!1){e.innerHTML=(c?'<option value="">All accessible campuses</option>':"")+a.map(r=>'<option value="'+u(r.id)+'">'+u(r.name)+"</option>").join(""),a.some(r=>r.id===o)&&(e.value=o),e.parentElement.hidden=a.length<=1}async function U(e,a={}){const o=await fetch(M.api("/executive/"+e),{method:"POST",cache:"no-store",headers:{Authorization:"Bearer "+M.getSessionToken(),"Content-Type":"application/json"},body:JSON.stringify(a)}),c=await o.json();if(!o.ok||!c.ok)throw Error("Report unavailable");return c}const L=(e,a,o)=>`<article class="dash-card"><h3>${e}</h3><strong>${a}</strong>${o}</article>`,q=e=>`<button class="pill" data-campus="${u(e.id)}">${u(e.name)}</button>`,G=[["students","Enrollments",e=>e.enrollment?.students],["admissions","Admissions",e=>e.enrollment?.admissions],["passRate","Pass rate",e=>e.exams?.passRate],["paid","Fees paid",e=>e.fees?.invoices?Number(e.fees.paid):null],["overdue","Overdue fees",e=>e.fees?.invoices?Number(e.fees.overdue):null],["net","Operating result",e=>e.books?.posted?Number(e.books.net):null]],P=e=>["net","overdue","paid"].includes(e),$=(e,a)=>a==null?"Unavailable":P(e)?p(a):e==="passRate"?S(a):String(a),W=(e,a)=>`<div class="bi-scroll" tabindex="0"><table>
+    <thead><tr>${e.map(o=>"<th>"+u(o)+"</th>").join("")}</tr></thead>
+    <tbody>${a.map(o=>"<tr>"+o.map(c=>"<td>"+u(c)+"</td>").join("")+"</tr>").join("")}</tbody></table></div>`;function z(e,a="management"){const o=l=>{const b=String(l??"");return'"'+(/^\s*[=+@-]/.test(b)?"'":"")+b.replaceAll('"','""')+'"'},c=URL.createObjectURL(new Blob(["\uFEFF",e.map(l=>l.map(o).join(",")).join(`\r
+`)],{type:"text/csv;charset=utf-8"})),r=document.createElement("a");r.href=c,r.download=a+"-"+w.value+".csv",r.click(),setTimeout(()=>URL.revokeObjectURL(c),3e4)}function Q(e){const a=new Map(e.rows.map(t=>[t.id,t])),o=e.analysis?.insights||[],c=e.analysis?[[],["Campus","Priority","Insight","Evidence","Action"],...o.map(t=>[a.get(t.campus)?.name,t.priority,t.title,t.reason,t.action]),...e.analysis.gaps.map(t=>[t])]:[],r=t=>{const h=a.get(t.campus);return`<section class="bi-signal" data-level="${u(t.priority)}">
+        <header><b>${u(t.priority)}</b>${e.rows.length>1&&h?q(h):u(h?.name)}</header>
+        <h4>${u(t.title)}</h4><p>${u(t.reason)}</p><p><b>Next step:</b> ${u(t.action)}</p>
+      </section>`},l=e.analysis?`<article class="dash-card"><h3>Executive intelligence</h3>
+      ${o.length?'<div class="bi-grid">'+o.slice(0,4).map(r).join("")+"</div>":"<p>No supported signals for this selection.</p>"}
+      ${o.length>4?`<details class="bi-more"><summary>Show ${o.length-4} more insights</summary>
+        <div class="bi-grid">${o.slice(4).map(r).join("")}</div></details>`:""}
+      ${e.analysis.gaps.map(t=>"<p><small>"+u(t)+"</small></p>").join("")}
       <details class="bi-more"><summary>How these estimates work</summary>
         <p>Campus forecasts use the median slope of historical observations. Error measures past misses, not a guaranteed range.
         The enrollment model uses up to seven completed years. The operating model skips the current partial month.
         Unusual activity compares the latest complete month with the preceding median and typical variation.
         Seasonality, transfers and delayed postings can affect these estimates. Verify them before acting.</p>
-      </details></article>`:'';
-    const goals=new Map((d.targets||[]).map(t=>[t.campusId+t.metric,t.goal]));
-    const lines=[],history=[],progress=[],campuses=[];
-    const headers=['Metric',year.selectedOptions[0].text,d.previous?.year.name||'No prior year','Change'];
-    for(const [key,label,read] of metrics){
-      const now=read(d.total),before=d.previous?read(d.previous.total):null;
-      if(now!=null||before!=null){
-        const delta=now==null||before==null?null:now-before;
-        const diff=delta==null?'Unavailable':(delta>0?'+':'')+(key==='passRate'?delta.toFixed(1)+' pp':format(key,delta));
-        history.push([label,format(key,now),format(key,before),diff]);
-        if(now!=null)lines.push(label+': '+format(key,now)+(delta==null?'':' ('+diff+' vs '+d.previous.year.name+')'));
-      }
-      for(const r of d.rows){
-        const goal=goals.get(r.id+key),actual=read(r);
-        if(actual!=null)campuses.push([r.name,label,format(key,actual)]);
-        if(goal==null)continue;
-        const met=key==='overdue'?actual<=goal:actual>=goal;
-        progress.push([r.name,label,format(key,actual),(key==='overdue'?'Max ':'Min ')+format(key,goal),
-          actual==null?'Awaiting data':met?'Met':'Off target']);
-      }
-    }
-    if(progress.length)lines.unshift(progress.filter(r=>r[4]==='Off target').length+' off target, '+
-      progress.filter(r=>r[4]==='Met').length+' met, '+progress.filter(r=>r[4]==='Awaiting data').length+' awaiting data');
-    const f=d.forecast;
-    const prediction=f?'Estimate for '+f.month+': '+[f.admissions!=null?'admissions '+f.admissions:'',
-      f.net!=null?'operating result '+money(f.net):''].filter(Boolean).join(', ')+
-      '. Average of '+f.from+' to '+f.to+' including zero months. Does not adjust for seasonality.':
-      'No forecast. Requires three complete months with activity and a full next month within this academic year.';
-    const note='Year totals as recorded, not matched periods. An open year may be incomplete. Pass-rate change is in percentage points (pp).';
-    const goalHeaders=['Campus','KPI','Actual','Target','Status'];
-    const r=d.rows[0];
-    const editable=metrics.filter(([k])=>({admissions:r.enrollment,passRate:r.exams,overdue:r.fees,net:r.books})[k]);
-    const html=`<article class="dash-card"><h3>Executive summary</h3>
-      <p>${esc(lines.join(' / ')||'No aggregate figures available.')}</p>
-      <p>Three-month baseline: ${esc(prediction)}</p>
+      </details></article>`:"",b=new Map((e.targets||[]).map(t=>[t.campusId+t.metric,t.goal])),d=[],R=[],v=[],j=[],s=["Metric",w.selectedOptions[0].text,e.previous?.year.name||"No prior year","Change"];for(const[t,h,A]of G){const n=A(e.total),f=e.previous?A(e.previous.total):null;if(n!=null||f!=null){const g=n==null||f==null?null:n-f,k=g==null?"Unavailable":(g>0?"+":"")+(t==="passRate"?g.toFixed(1)+" pp":$(t,g));R.push([h,$(t,n),$(t,f),k]),n!=null&&d.push(h+": "+$(t,n)+(g==null?"":" ("+k+" vs "+e.previous.year.name+")"))}for(const g of e.rows){const k=b.get(g.id+t),I=A(g);if(I!=null&&j.push([g.name,h,$(t,I)]),k==null)continue;const se=t==="overdue"?I<=k:I>=k;v.push([g.name,h,$(t,I),(t==="overdue"?"Max ":"Min ")+$(t,k),I==null?"Awaiting data":se?"Met":"Off target"])}}v.length&&d.unshift(v.filter(t=>t[4]==="Off target").length+" off target, "+v.filter(t=>t[4]==="Met").length+" met, "+v.filter(t=>t[4]==="Awaiting data").length+" awaiting data");const m=e.forecast,D=m?"Estimate for "+m.month+": "+[m.admissions!=null?"admissions "+m.admissions:"",m.net!=null?"operating result "+p(m.net):""].filter(Boolean).join(", ")+". Average of "+m.from+" to "+m.to+" including zero months. Does not adjust for seasonality.":"No forecast. Requires three complete months with activity and a full next month within this academic year.",Y="Year totals as recorded, not matched periods. An open year may be incomplete. Pass-rate change is in percentage points (pp).",V=["Campus","KPI","Actual","Target","Status"],E=e.rows[0],Z=G.filter(([t])=>({admissions:E.enrollment,passRate:E.exams,overdue:E.fees,net:E.books})[t]),_=`<article class="dash-card"><h3>Executive summary</h3>
+      <p>${u(d.join(" / ")||"No aggregate figures available.")}</p>
+      <p>Three-month baseline: ${u(D)}</p>
       <div class="bi-tools"><button class="pill" id="biCsv">Download CSV</button>
-        <button class="pill" id="biPrint">Print / Save PDF</button></div></article>`;
-    const detail=`<article class="dash-card"><h3>Academic year comparison</h3>
-      ${history.length?table(headers,history):'No comparable metrics.'}<small>${note}</small></article>
+        <button class="pill" id="biPrint">Print / Save PDF</button></div></article>`,ee=`<article class="dash-card"><h3>Academic year comparison</h3>
+      ${R.length?W(s,R):"No comparable metrics."}<small>${Y}</small></article>
       <article class="dash-card"><h3>Campus targets</h3>
-      ${progress.length?table(goalHeaders,progress):'<p>No targets set for visible metrics.</p>'}
-      ${!d.canManage?'':d.rows.length>1?'<small>Select a campus to configure its targets.</small>':editable.length?`
-      <form class="bi-tools" id="biEdit"><label>KPI<select id="biMetric">${editable.map(([k,label])=>'<option value="'+k+'">'+label+'</option>').join('')}</select></label>
+      ${v.length?W(V,v):"<p>No targets set for visible metrics.</p>"}
+      ${e.canManage?e.rows.length>1?"<small>Select a campus to configure its targets.</small>":Z.length?`
+      <form class="bi-tools" id="biEdit"><label>KPI<select id="biMetric">${Z.map(([t,h])=>'<option value="'+t+'">'+h+"</option>").join("")}</select></label>
       <label><span id="biUnit"></span><input id="biGoal" type="number" required></label>
       <button class="pill" type="submit">Save target</button><button type="button" class="pill" id="biClear">Clear target</button></form>
-      <p role="status" id="biFeedback"></p>`:''}</article>`;
-    function bind(){
-      $('biCsv').onclick=()=>download([[status.textContent],...lines.map(l=>[l]),[prediction],[note],headers,...history,
-        ...exportInsights,[],goalHeaders,...progress,[],['Campus','Metric','Actual'],...campuses,[],['Month','Admissions','Income','Expense'],
-        ...d.trend.map(t=>[t.month,t.admissions,t.income==null?'':money(t.income),t.expense==null?'':money(t.expense)]),
-        ...Array.from(out.querySelectorAll('li'),li=>[li.textContent])]);
-      $('biPrint').onclick=()=>window.print();
-      if(!$('biEdit'))return;
-      const metric=$('biMetric'),input=$('biGoal');
-      metric.onchange=()=>{
-        const k=metric.value,v=goals.get(r.id+k);
-        input.value=v==null?'':v/(monetary(k)?100:1);
-        input.min=k==='net'?'':'0';
-        input.max=k==='passRate'?'100':'';
-        input.step=monetary(k)?'0.01':'1';
-        $('biUnit').textContent=(k==='overdue'?'Maximum':'Minimum')+(monetary(k)?' (INR)':k==='passRate'?' (%)':'');
-        $('biClear').disabled=v==null;
-      };
-      metric.onchange();
-      const save=async goal=>{
-        const k=metric.value;
-        const next=await load(false,{institutionId:school.value,yearId:d.yearId,campusId:r.id,metric:k,goal});
-        if(next&&$('biEdit')){
-          $('biMetric').value=k;
-          $('biMetric').onchange();
-          $('biFeedback').textContent=goal===null?'Target cleared.':'Target saved.';
-          $('biMetric').focus();
-        }
-      };
-      $('biEdit').onsubmit=e=>{e.preventDefault();save(Math.round(input.valueAsNumber*(monetary(metric.value)?100:1)));};
-      $('biClear').onclick=()=>save(null);
-    }
-    return {html,detail,bind,goals,intelligence};
-  }
-  function render(d){
-    const analysis=advanced(d);
-    const {enrollment:n,exams:x,fees:f,books:b}=d.total;
-    const cards=[];
-    if(n)cards.push(card('Campus enrollments',n.students,n.admissions+' new admissions'));
-    if(x)cards.push(card('Exam pass rate',pct(x.passRate),x.assessed?x.passed+' of '+x.assessed+' published results passed. Mean score: '+pct(x.average):'Awaiting published results'));
-    if(f)cards.push(card('Outstanding fees',f.invoices?money(f.balance):'No invoices',money(f.overdue)+' overdue / '+money(f.paid)+' paid'));
-    if(b)cards.push(card('Operating result',b.posted?money(b.net):'No entries','Income '+money(b.income)+' / expenses '+money(b.expense)+
-      (Number(b.central)?' (includes '+money(b.central)+' central costs)':'')));
-    const alerts=[];
-    for(const r of d.rows){
-      const actions=[];
-      if(Number(r.fees?.overdue)>0)actions.push('Follow up on '+money(r.fees.overdue)+' in overdue fees.');
-      const threshold=analysis.goals.get(r.id+'passRate')??80;
-      if(r.exams?.passRate!=null&&r.exams.passRate<threshold)actions.push('Review subject results with teachers. Pass rate '+pct(r.exams.passRate)+' is below '+threshold+'%.');
-      if(Number(r.books?.net)<0)actions.push('Review costs against income. Operating deficit: '+money(-Number(r.books.net))+'.');
-      if(actions.length)alerts.push('<li>'+(d.rows.length>1?focus(r):esc(r.name))+': '+actions.join(' ')+'</li>');
-    }
-    if(Number(b?.net)<0&&Number(b.central)>0)alerts.push('<li>Review central costs alongside the institution deficit.</li>');
-    const peak=Math.max(1,...d.trend.map(t=>t.admissions||0));
-    const bars=n&&d.trend.length?`<article class="dash-card"><h3>New admissions by month</h3>
-      <div class="bi-bars">${d.trend.map(t=>`<div><b>${t.admissions}</b>
-        <meter min="0" max="${peak}" value="${t.admissions}" aria-label="${esc(t.month)} admissions"></meter>
-        <span>${new Date(t.month+'-01T00:00Z').toLocaleDateString('en-IN',{month:'short',year:'2-digit',timeZone:'UTC'})}</span></div>`).join('')}</div>
-      </article>`:'';
-    const columns=[
-      ['Enrollments',r=>r.enrollment?.students],['Admissions',r=>r.enrollment?.admissions],
-      ['Pass rate',r=>r.exams&&pct(r.exams.passRate)],['Mean score',r=>r.exams&&pct(r.exams.average)],
-      ['Outstanding',r=>r.fees&&(r.fees.invoices?money(r.fees.balance):'No invoices')],
-      ['Overdue',r=>r.fees&&money(r.fees.overdue)],['Operating result',r=>r.books&&(r.books.posted?money(r.books.net):'No entries')]
-    ].filter(([,read])=>d.rows.some(r=>read(r)!=null));
-    out.innerHTML=`<div class="bi-grid">${cards.join('')}</div>
-      ${cards.length<4?'<small>Unavailable totals are omitted. Each total requires source access across the entire selection.</small>':''}
-      ${alerts.length?'<article class="dash-card"><h3>Recommended follow-up</h3><ul>'+alerts.join('')+'</ul></article>':''}
-      ${d.planning?.length?'<div id="biPlanner"></div>':''}
-      ${analysis.intelligence}${analysis.html}${analysis.detail}${bars}
-      ${d.rows.length>1&&columns.length?`<article class="dash-card"><h3>Compare campuses</h3>
-        <div class="bi-scroll" tabindex="0"><table><thead><tr><th>Campus</th>${columns.map(([label])=>'<th>'+label+'</th>').join('')}</tr></thead>
-        <tbody>${d.rows.map(r=>`<tr><th scope="row">${focus(r)}</th>${columns.map(([,read])=>'<td>'+(read(r)??'Unavailable')+'</td>').join('')}</tr>`).join('')}</tbody></table></div></article>`:''}
-      <small>Enrollments count each student once per active campus in the academic year. Admissions use admission dates through the current month. Financial figures use the academic year, not the fiscal year.</small>`;
-    analysis.bind();
-    if(d.planning?.length)window.mountStrategicPlanning($('biPlanner'),d,
-      {id:school.value,school:school.selectedOptions[0].text,year:year.selectedOptions[0].text},{api,esc,download,table});
-  }
-  const cadence=$('biCadence'),hour=$('biHour'),weekday=$('biWeekday'),alerts=$('biAlerts');
-  ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'].forEach((name,i)=>weekday.add(new Option(name,String(i))));
-  for(let i=0;i<24;i++)hour.add(new Option(String(i).padStart(2,'0')+':00',String(i)));
-  cadence.onchange=()=>{
-    weekday.parentElement.hidden=cadence.value!=='weekly';
-    hour.parentElement.hidden=cadence.value==='off';
-  };
-  $('biPlan').onsubmit=e=>{
-    e.preventDefault();
-    load(false,null,{cadence:cadence.value,hour:Number(hour.value),weekday:Number(weekday.value),alerts:alerts.value==='on'});
-  };
-  async function load(reset=false,target=null,plan=null){
-    $('biSchedule').hidden=true;
-    out.replaceChildren();
-    status.textContent='Loading dashboard...';
-    const controls=[school,year,campus,$('biReload')];
-    controls.forEach(el=>el.disabled=true);
-    try{
-      if(!school.value){
-        const {schools}=await api('schools');
-        choices(school,schools,shell.getActiveProfile()?.tenantId);
-      }
-      if(reset){choices(campus,[]);choices(year,[]);}
-      const campusId=campus.value||undefined;
-      const d=target?await api('target',target):await api(plan?'schedule':'report',
-        {institutionId:school.value,yearId:year.value||undefined,campusId,...plan});
-      if(d.canSchedule){
-        const s=d.schedule||{cadence:'off',hour:8,weekday:1,alerts:false};
-        cadence.value=s.cadence;
-        hour.value=s.hour;
-        weekday.value=s.weekday;
-        alerts.value=s.alerts?'on':'off';
-        cadence.onchange();
-        $('biSchedule').hidden=false;
-        $('biScheduleState').textContent=[plan?'Schedule saved.':'',s.status,
-          s.checked?'Last checked: '+new Date(s.checked).toLocaleString():'',
-          s.lastDigest?'Last digest queued: '+s.lastDigest:''].filter(Boolean).join(' / ');
-      }
-      choices(year,d.years,d.yearId);
-      choices(campus,d.campuses,campusId,true);
-      render(d);
-      const scope=campusId||d.rows.length===1?d.rows[0].name:d.whole?'Institution-wide':'Accessible campuses';
-      status.textContent=[school.selectedOptions[0].text,scope,year.selectedOptions[0].text,
-        'Snapshot '+new Date(d.at).toLocaleTimeString()+' (cached for 60s)'].join(' / ');
-      return d;
-    }catch{
-      status.textContent=target||plan?'Could not confirm update. Refresh to verify.':'Dashboard unavailable. Check institution access and academic year setup, then refresh.';
-    }finally{controls.forEach(el=>el.disabled=false);}
-  }
-  school.onchange=()=>load(true);
-  year.onchange=campus.onchange=$('biReload').onclick=()=>load();
-  out.onclick=e=>{
-    const button=e.target.closest('[data-campus]');
-    if(button){campus.value=button.dataset.campus;load().then(()=>campus.focus());}
-  };
-  await load();
-})();
+      <p role="status" id="biFeedback"></p>`:"":""}</article>`;function te(){if(i("biCsv").onclick=()=>z([[F.textContent],...d.map(n=>[n]),[D],[Y],s,...R,...c,[],V,...v,[],["Campus","Metric","Actual"],...j,[],["Month","Admissions","Income","Expense"],...e.trend.map(n=>[n.month,n.admissions,n.income==null?"":p(n.income),n.expense==null?"":p(n.expense)]),...Array.from(T.querySelectorAll("li"),n=>[n.textContent])]),i("biPrint").onclick=()=>window.print(),!i("biEdit"))return;const t=i("biMetric"),h=i("biGoal");t.onchange=()=>{const n=t.value,f=b.get(E.id+n);h.value=f==null?"":f/(P(n)?100:1),h.min=n==="net"?"":"0",h.max=n==="passRate"?"100":"",h.step=P(n)?"0.01":"1",i("biUnit").textContent=(n==="overdue"?"Maximum":"Minimum")+(P(n)?" (INR)":n==="passRate"?" (%)":""),i("biClear").disabled=f==null},t.onchange();const A=async n=>{const f=t.value;await N(!1,{institutionId:y.value,yearId:e.yearId,campusId:E.id,metric:f,goal:n})&&i("biEdit")&&(i("biMetric").value=f,i("biMetric").onchange(),i("biFeedback").textContent=n===null?"Target cleared.":"Target saved.",i("biMetric").focus())};i("biEdit").onsubmit=n=>{n.preventDefault(),A(Math.round(h.valueAsNumber*(P(t.value)?100:1)))},i("biClear").onclick=()=>A(null)}return{html:_,detail:ee,bind:te,goals:b,intelligence:l}}function X(e){const a=Q(e),{enrollment:o,exams:c,fees:r,books:l}=e.total,b=[];o&&b.push(L("Campus enrollments",o.students,o.admissions+" new admissions")),c&&b.push(L("Exam pass rate",S(c.passRate),c.assessed?c.passed+" of "+c.assessed+" published results passed. Mean score: "+S(c.average):"Awaiting published results")),r&&b.push(L("Outstanding fees",r.invoices?p(r.balance):"No invoices",p(r.overdue)+" overdue / "+p(r.paid)+" paid")),l&&b.push(L("Operating result",l.posted?p(l.net):"No entries","Income "+p(l.income)+" / expenses "+p(l.expense)+(Number(l.central)?" (includes "+p(l.central)+" central costs)":"")));const d=[];for(const s of e.rows){const m=[];Number(s.fees?.overdue)>0&&m.push("Follow up on "+p(s.fees.overdue)+" in overdue fees.");const D=a.goals.get(s.id+"passRate")??80;s.exams?.passRate!=null&&s.exams.passRate<D&&m.push("Review subject results with teachers. Pass rate "+S(s.exams.passRate)+" is below "+D+"%."),Number(s.books?.net)<0&&m.push("Review costs against income. Operating deficit: "+p(-Number(s.books.net))+"."),m.length&&d.push("<li>"+(e.rows.length>1?q(s):u(s.name))+": "+m.join(" ")+"</li>")}Number(l?.net)<0&&Number(l.central)>0&&d.push("<li>Review central costs alongside the institution deficit.</li>");const R=Math.max(1,...e.trend.map(s=>s.admissions||0)),v=o&&e.trend.length?`<article class="dash-card"><h3>New admissions by month</h3>
+      <div class="bi-bars">${e.trend.map(s=>`<div><b>${s.admissions}</b>
+        <meter min="0" max="${R}" value="${s.admissions}" aria-label="${u(s.month)} admissions"></meter>
+        <span>${new Date(s.month+"-01T00:00Z").toLocaleDateString("en-IN",{month:"short",year:"2-digit",timeZone:"UTC"})}</span></div>`).join("")}</div>
+      </article>`:"",j=[["Enrollments",s=>s.enrollment?.students],["Admissions",s=>s.enrollment?.admissions],["Pass rate",s=>s.exams&&S(s.exams.passRate)],["Mean score",s=>s.exams&&S(s.exams.average)],["Outstanding",s=>s.fees&&(s.fees.invoices?p(s.fees.balance):"No invoices")],["Overdue",s=>s.fees&&p(s.fees.overdue)],["Operating result",s=>s.books&&(s.books.posted?p(s.books.net):"No entries")]].filter(([,s])=>e.rows.some(m=>s(m)!=null));T.innerHTML=`<div class="bi-grid">${b.join("")}</div>
+      ${b.length<4?"<small>Unavailable totals are omitted. Each total requires source access across the entire selection.</small>":""}
+      ${d.length?'<article class="dash-card"><h3>Recommended follow-up</h3><ul>'+d.join("")+"</ul></article>":""}
+      ${e.planning?.length?'<div id="biPlanner"></div>':""}
+      ${a.intelligence}${a.html}${a.detail}${v}
+      ${e.rows.length>1&&j.length?`<article class="dash-card"><h3>Compare campuses</h3>
+        <div class="bi-scroll" tabindex="0"><table><thead><tr><th>Campus</th>${j.map(([s])=>"<th>"+s+"</th>").join("")}</tr></thead>
+        <tbody>${e.rows.map(s=>`<tr><th scope="row">${q(s)}</th>${j.map(([,m])=>"<td>"+(m(s)??"Unavailable")+"</td>").join("")}</tr>`).join("")}</tbody></table></div></article>`:""}
+      <small>Enrollments count each student once per active campus in the academic year. Admissions use admission dates through the current month. Financial figures use the academic year, not the fiscal year.</small>`,a.bind(),e.planning?.length&&window.mountStrategicPlanning(i("biPlanner"),e,{id:y.value,school:y.selectedOptions[0].text,year:w.selectedOptions[0].text},{api:U,esc:u,download:z,table:W})}const C=i("biCadence"),H=i("biHour"),B=i("biWeekday"),K=i("biAlerts");["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"].forEach((e,a)=>B.add(new Option(e,String(a))));for(let e=0;e<24;e++)H.add(new Option(String(e).padStart(2,"0")+":00",String(e)));C.onchange=()=>{B.parentElement.hidden=C.value!=="weekly",H.parentElement.hidden=C.value==="off"},i("biPlan").onsubmit=e=>{e.preventDefault(),N(!1,null,{cadence:C.value,hour:Number(H.value),weekday:Number(B.value),alerts:K.value==="on"})};async function N(e=!1,a=null,o=null){i("biSchedule").hidden=!0,T.replaceChildren(),F.textContent="Loading dashboard...";const c=[y,w,x,i("biReload")];c.forEach(r=>r.disabled=!0);try{if(!y.value){const{schools:d}=await U("schools");O(y,d,M.getActiveProfile()?.tenantId)}e&&(O(x,[]),O(w,[]));const r=x.value||void 0,l=a?await U("target",a):await U(o?"schedule":"report",{institutionId:y.value,yearId:w.value||void 0,campusId:r,...o});if(l.canSchedule){const d=l.schedule||{cadence:"off",hour:8,weekday:1,alerts:!1};C.value=d.cadence,H.value=d.hour,B.value=d.weekday,K.value=d.alerts?"on":"off",C.onchange(),i("biSchedule").hidden=!1,i("biScheduleState").textContent=[o?"Schedule saved.":"",d.status,d.checked?"Last checked: "+new Date(d.checked).toLocaleString():"",d.lastDigest?"Last digest queued: "+d.lastDigest:""].filter(Boolean).join(" / ")}O(w,l.years,l.yearId),O(x,l.campuses,r,!0),X(l);const b=r||l.rows.length===1?l.rows[0].name:l.whole?"Institution-wide":"Accessible campuses";return F.textContent=[y.selectedOptions[0].text,b,w.selectedOptions[0].text,"Snapshot "+new Date(l.at).toLocaleTimeString()+" (cached for 60s)"].join(" / "),l}catch{F.textContent=a||o?"Could not confirm update. Refresh to verify.":"Dashboard unavailable. Check institution access and academic year setup, then refresh."}finally{c.forEach(r=>r.disabled=!1)}}y.onchange=()=>N(!0),w.onchange=x.onchange=i("biReload").onclick=()=>N(),T.onclick=e=>{const a=e.target.closest("[data-campus]");a&&(x.value=a.dataset.campus,N().then(()=>x.focus()))},await N()})();

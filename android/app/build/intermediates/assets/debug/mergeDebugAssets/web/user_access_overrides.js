@@ -1,10 +1,4 @@
-(function () {
-  'use strict';
-
-  window.GGShell.mountPage({
-    title: 'User Access Overrides',
-    activeNav: 'user_access_overrides',
-    contentHtml: `
+(function(){"use strict";window.GGShell.mountPage({title:"User Access Overrides",activeNav:"user_access_overrides",contentHtml:`
       <article class="dash-card">
         <div class="dash-card-head">
           <h3>User-Level Allow / Revoke Exceptions</h3>
@@ -84,274 +78,32 @@
           </table>
         </div>
       </article>
-    `
-  });
-
-  const statusEl = document.getElementById('userOverrideStatus');
-  const refreshBtn = document.getElementById('userOverrideRefreshBtn');
-  const searchInput = document.getElementById('userOverrideSearchInput');
-  const searchBtn = document.getElementById('userOverrideSearchBtn');
-  const accountsPane = document.getElementById('userOverrideAccountsPane');
-  const selectedAccountIdInput = document.getElementById('selectedAccountIdInput');
-  const permissionCodeInput = document.getElementById('overridePermissionCodeInput');
-  const permissionListEl = document.getElementById('overridePermissionList');
-  const effectInput = document.getElementById('overrideEffectInput');
-  const reasonPresetInput = document.getElementById('overrideReasonPresetInput');
-  const reasonInput = document.getElementById('overrideReasonInput');
-  const validityPresetInput = document.getElementById('overrideValidityPresetInput');
-  const validUntilInput = document.getElementById('overrideValidUntilInput');
-  const applyBtn = document.getElementById('applyUserOverrideBtn');
-  const tableBody = document.getElementById('userOverrideTableBody');
-  const previewSearchInput = document.getElementById('accessPreviewSearchInput');
-  const previewMetaEl = document.getElementById('accessPreviewMeta');
-  const previewTableBody = document.getElementById('accessPreviewTableBody');
-  let previewRows = [];
-  let previewRoles = [];
-  const ROLE_MANAGEMENT_RANK = {
-    COMPANY_CEO: 1000,
-    COMPANY_ASSOCIATE: 900,
-    CHAIRMAN_FOUNDER: 800,
-    SUPER_ADMIN: 700,
-    CAMPUS_ADMIN: 600,
-    PRINCIPAL: 500,
-    VICE_PRINCIPAL: 450,
-    HR_ADMIN: 420,
-    TEACHER: 400,
-    PARENT: 300,
-    STUDENT: 200,
-    USER: 100
-  };
-
-  function setStatus(text, isError) {
-    statusEl.textContent = String(text || '');
-    statusEl.style.color = isError ? 'var(--message-error,#b42318)' : '';
-  }
-
-  function escapeHtml(value) {
-    return String(value || '')
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;')
-      .replace(/'/g, '&#39;');
-  }
-
-  function roleRank(roleCode) {
-    return Number(ROLE_MANAGEMENT_RANK[String(roleCode || '').trim().toUpperCase()] || 10);
-  }
-
-  function actorRoleCodes() {
-    const profile = window.GGShell.getActiveProfile ? window.GGShell.getActiveProfile() : null;
-    const fromProfile = Array.isArray(profile && profile.roleCodes) ? profile.roleCodes : [];
-    const primary = String(window.GGShell.getRoleCode ? window.GGShell.getRoleCode() : '').trim();
-    return Array.from(
-      new Set(
-        fromProfile
-          .concat(primary ? [primary] : [])
-          .map((x) => String(x || '').trim().toUpperCase())
-          .filter(Boolean)
-      )
-    );
-  }
-
-  function canManageTargetRoles(targetRoles) {
-    const actorCodes = actorRoleCodes();
-    const targetCodes = Array.isArray(targetRoles) ? targetRoles.map((x) => String(x || '').trim().toUpperCase()).filter(Boolean) : [];
-    const targetMax = targetCodes.reduce((max, code) => Math.max(max, roleRank(code)), 0);
-    if (actorCodes.includes('COMPANY_CEO')) return true;
-    if (actorCodes.includes('COMPANY_ASSOCIATE')) return targetMax < roleRank('COMPANY_ASSOCIATE');
-    const actorMax = actorCodes.reduce((max, code) => Math.max(max, roleRank(code)), 0);
-    return targetMax < actorMax;
-  }
-
-  function renderOverrides(rows) {
-    const items = Array.isArray(rows) ? rows : [];
-    if (!items.length) {
-      tableBody.innerHTML = '<tr><td colspan="5">No overrides for selected account.</td></tr>';
-      return;
-    }
-
-    tableBody.innerHTML = items.map((row) => `
+    `});const A=document.getElementById("userOverrideStatus"),L=document.getElementById("userOverrideRefreshBtn"),E=document.getElementById("userOverrideSearchInput"),G=document.getElementById("userOverrideSearchBtn"),c=document.getElementById("userOverrideAccountsPane"),h=document.getElementById("selectedAccountIdInput"),C=document.getElementById("overridePermissionCodeInput"),M=document.getElementById("overridePermissionList"),T=document.getElementById("overrideEffectInput"),f=document.getElementById("overrideReasonPresetInput"),p=document.getElementById("overrideReasonInput"),v=document.getElementById("overrideValidityPresetInput"),m=document.getElementById("overrideValidUntilInput"),N=document.getElementById("applyUserOverrideBtn"),O=document.getElementById("userOverrideTableBody"),P=document.getElementById("accessPreviewSearchInput"),b=document.getElementById("accessPreviewMeta"),R=document.getElementById("accessPreviewTableBody");let l=[],g=[];const U={COMPANY_CEO:1e3,COMPANY_ASSOCIATE:900,CHAIRMAN_FOUNDER:800,SUPER_ADMIN:700,CAMPUS_ADMIN:600,PRINCIPAL:500,VICE_PRINCIPAL:450,HR_ADMIN:420,TEACHER:400,PARENT:300,STUDENT:200,USER:100};function o(t,n){A.textContent=String(t||""),A.style.color=n?"var(--message-error,#b42318)":""}function i(t){return String(t||"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;")}function S(t){return Number(U[String(t||"").trim().toUpperCase()]||10)}function $(){const t=window.GGShell.getActiveProfile?window.GGShell.getActiveProfile():null,n=Array.isArray(t&&t.roleCodes)?t.roleCodes:[],e=String(window.GGShell.getRoleCode?window.GGShell.getRoleCode():"").trim();return Array.from(new Set(n.concat(e?[e]:[]).map(r=>String(r||"").trim().toUpperCase()).filter(Boolean)))}function x(t){const n=$(),r=(Array.isArray(t)?t.map(a=>String(a||"").trim().toUpperCase()).filter(Boolean):[]).reduce((a,u)=>Math.max(a,S(u)),0);if(n.includes("COMPANY_CEO"))return!0;if(n.includes("COMPANY_ASSOCIATE"))return r<S("COMPANY_ASSOCIATE");const s=n.reduce((a,u)=>Math.max(a,S(u)),0);return r<s}function I(t){const n=Array.isArray(t)?t:[];if(!n.length){O.innerHTML='<tr><td colspan="5">No overrides for selected account.</td></tr>';return}O.innerHTML=n.map(e=>`
       <tr>
-        <td>${escapeHtml(row.permissionCode)}</td>
-        <td>${escapeHtml(row.effect)}</td>
-        <td>${escapeHtml(row.reason || '-')}</td>
-        <td>${escapeHtml(row.validFrom || '-')}</td>
-        <td>${escapeHtml(row.validUntil || '-')}</td>
+        <td>${i(e.permissionCode)}</td>
+        <td>${i(e.effect)}</td>
+        <td>${i(e.reason||"-")}</td>
+        <td>${i(e.validFrom||"-")}</td>
+        <td>${i(e.validUntil||"-")}</td>
       </tr>
-    `).join('');
-  }
-
-  function updatePermissionPicker(rows) {
-    const permissions = Array.from(new Set((Array.isArray(rows) ? rows : []).map((row) => String(row.permissionCode || '').trim()).filter(Boolean)))
-      .sort((a, b) => a.localeCompare(b));
-    permissionListEl.innerHTML = permissions.map((code) => `<option value="${escapeHtml(code)}"></option>`).join('');
-  }
-
-  function renderPreview() {
-    const query = String(previewSearchInput.value || '').trim().toLowerCase();
-    const rows = previewRows.filter((row) => {
-      if (!query) return true;
-      const hay = `${row.permissionCode} ${row.permissionName} ${row.moduleCode} ${row.source} ${row.userOverride || ''}`.toLowerCase();
-      return hay.includes(query);
-    });
-
-    if (!rows.length) {
-      previewTableBody.innerHTML = '<tr><td colspan="6">No preview rows found.</td></tr>';
-      return;
-    }
-
-    previewTableBody.innerHTML = rows.map((row) => `
+    `).join("")}function k(t){const n=Array.from(new Set((Array.isArray(t)?t:[]).map(e=>String(e.permissionCode||"").trim()).filter(Boolean))).sort((e,r)=>e.localeCompare(r));M.innerHTML=n.map(e=>`<option value="${i(e)}"></option>`).join("")}function y(){const t=String(P.value||"").trim().toLowerCase(),n=l.filter(e=>t?`${e.permissionCode} ${e.permissionName} ${e.moduleCode} ${e.source} ${e.userOverride||""}`.toLowerCase().includes(t):!0);if(!n.length){R.innerHTML='<tr><td colspan="6">No preview rows found.</td></tr>';return}R.innerHTML=n.map(e=>`
       <tr>
         <td>
-          <strong>${escapeHtml(row.permissionName || row.permissionCode)}</strong>
-          <div class="context-meta">${escapeHtml(row.permissionCode)} • ${escapeHtml(row.moduleCode)}</div>
+          <strong>${i(e.permissionName||e.permissionCode)}</strong>
+          <div class="context-meta">${i(e.permissionCode)} • ${i(e.moduleCode)}</div>
         </td>
-        <td>${row.roleAllowed ? 'ALLOWED' : 'BLOCKED'}</td>
-        <td>${escapeHtml(row.institutionOverride || '-')}</td>
-        <td>${escapeHtml(row.userOverride || '-')}</td>
-        <td><strong>${row.finalAllowed ? 'ALLOWED' : 'BLOCKED'}</strong></td>
-        <td>${escapeHtml(row.source)}</td>
+        <td>${e.roleAllowed?"ALLOWED":"BLOCKED"}</td>
+        <td>${i(e.institutionOverride||"-")}</td>
+        <td>${i(e.userOverride||"-")}</td>
+        <td><strong>${e.finalAllowed?"ALLOWED":"BLOCKED"}</strong></td>
+        <td>${i(e.source)}</td>
       </tr>
-    `).join('');
-  }
-
-  function renderAccounts(accounts) {
-    const rows = Array.isArray(accounts) ? accounts : [];
-    if (!rows.length) {
-      accountsPane.innerHTML = '<section class="policy-row"><div class="policy-head">No users found.</div></section>';
-      return;
-    }
-    accountsPane.innerHTML = '';
-    rows.forEach((account) => {
-      const canSelect = canManageTargetRoles(account.roles || []);
-      const row = document.createElement('section');
-      row.className = 'policy-row';
-      row.innerHTML = `
-        <div class="policy-head">${escapeHtml(account.displayName)} <span class="context-meta">(${escapeHtml(account.mobile)})</span></div>
-        <div class="context-meta">Account: ${escapeHtml(account.accountId)} • Roles: ${escapeHtml((account.roles || []).join(', ') || '-')}</div>
+    `).join("")}function D(t){const n=Array.isArray(t)?t:[];if(!n.length){c.innerHTML='<section class="policy-row"><div class="policy-head">No users found.</div></section>';return}c.innerHTML="",n.forEach(e=>{const r=x(e.roles||[]),s=document.createElement("section");s.className="policy-row",s.innerHTML=`
+        <div class="policy-head">${i(e.displayName)} <span class="context-meta">(${i(e.mobile)})</span></div>
+        <div class="context-meta">Account: ${i(e.accountId)} • Roles: ${i((e.roles||[]).join(", ")||"-")}</div>
         <div class="policy-form">
-          <button type="button" class="choose-btn ${canSelect ? '' : 'readonly-dither'}" ${canSelect ? '' : 'disabled aria-disabled="true" title="You cannot modify peer or higher roles."'}>Select</button>
+          <button type="button" class="choose-btn ${r?"":"readonly-dither"}" ${r?"":'disabled aria-disabled="true" title="You cannot modify peer or higher roles."'}>Select</button>
           <span></span>
           <span></span>
         </div>
-      `;
-      if (canSelect) {
-        row.querySelector('.choose-btn').addEventListener('click', async () => {
-          selectedAccountIdInput.value = String(account.accountId || '');
-          await loadSelectedAccountOverrides();
-        });
-      }
-      accountsPane.appendChild(row);
-    });
-  }
-
-  async function loadSelectedAccountOverrides() {
-    const accountId = String(selectedAccountIdInput.value || '').trim();
-    if (!accountId) {
-      renderOverrides([]);
-      previewRows = [];
-      previewRoles = [];
-      previewMetaEl.textContent = '';
-      renderPreview();
-      return;
-    }
-    setStatus('Loading selected account overrides and preview...');
-    const token = window.GGShell.getSessionToken();
-    const out = await window.GGShell.getJson(
-      window.GGShell.api('/security/users/overrides?token=' + encodeURIComponent(token) + '&accountId=' + encodeURIComponent(accountId))
-    );
-    if (!out.ok) return setStatus(out.error || 'Failed to load overrides', true);
-    renderOverrides(out.overrides || []);
-
-    const previewOut = await window.GGShell.getJson(
-      window.GGShell.api('/security/users/access-preview?token=' + encodeURIComponent(token) + '&accountId=' + encodeURIComponent(accountId))
-    );
-    if (!previewOut.ok) return setStatus(previewOut.error || 'Failed to load access preview', true);
-    previewRows = Array.isArray(previewOut.preview) ? previewOut.preview : [];
-    previewRoles = Array.isArray(previewOut.roles) ? previewOut.roles : [];
-    updatePermissionPicker(previewRows);
-    renderPreview();
-    previewMetaEl.textContent = `Roles: ${previewRoles.join(', ') || '-'} • Rows: ${previewRows.length}`;
-    setStatus('Loaded selected account overrides and preview.');
-  }
-
-  async function searchAccounts() {
-    const q = String(searchInput.value || '').trim();
-    if (!q) {
-      accountsPane.innerHTML = '<section class="policy-row"><div class="policy-head">Enter search text to find users.</div></section>';
-      return;
-    }
-    setStatus('Searching users...');
-    const token = window.GGShell.getSessionToken();
-    const out = await window.GGShell.getJson(
-      window.GGShell.api('/security/users/search?token=' + encodeURIComponent(token) + '&q=' + encodeURIComponent(q))
-    );
-    if (!out.ok) return setStatus(out.error || 'Failed to search users', true);
-    renderAccounts(out.accounts || []);
-    setStatus('Search complete.');
-  }
-
-  async function applyOverride() {
-    const accountId = String(selectedAccountIdInput.value || '').trim();
-    const permissionCode = String(permissionCodeInput.value || '').trim();
-    const reason = String(reasonInput.value || '').trim();
-    if (!accountId || !permissionCode) return setStatus('Select user and enter permission code.', true);
-    if (!reason) return setStatus('Reason is required for user-level exception.', true);
-
-    const validPreset = String(validityPresetInput.value || 'none');
-    let validUntil = '';
-    if (validPreset === 'custom') {
-      validUntil = String(validUntilInput.value || '').trim();
-      if (!validUntil) return setStatus('Select custom valid-until date/time.', true);
-    } else if (validPreset !== 'none') {
-      const now = new Date();
-      const next = new Date(now.getTime());
-      if (validPreset === '1d') next.setDate(next.getDate() + 1);
-      if (validPreset === '7d') next.setDate(next.getDate() + 7);
-      if (validPreset === '30d') next.setDate(next.getDate() + 30);
-      validUntil = next.toISOString();
-    }
-
-    setStatus('Saving override...');
-    const out = await window.GGShell.putJson(window.GGShell.api('/security/users/overrides'), {
-      token: window.GGShell.getSessionToken(),
-      accountId,
-      permissionCode,
-      effect: effectInput.value,
-      reason,
-      validUntil: validUntil || undefined
-    });
-    if (!out.ok) return setStatus(out.error || 'Failed to save override', true);
-    permissionCodeInput.value = '';
-    reasonInput.value = '';
-    reasonPresetInput.value = '';
-    validityPresetInput.value = 'none';
-    validUntilInput.value = '';
-    validUntilInput.style.display = 'none';
-    setStatus('Override saved.');
-    await loadSelectedAccountOverrides();
-  }
-
-  refreshBtn.addEventListener('click', loadSelectedAccountOverrides);
-  searchBtn.addEventListener('click', searchAccounts);
-  searchInput.addEventListener('keydown', (event) => {
-    if (event.key === 'Enter') searchAccounts();
-  });
-  reasonPresetInput.addEventListener('change', () => {
-    const preset = String(reasonPresetInput.value || '').trim();
-    if (preset && !String(reasonInput.value || '').trim()) reasonInput.value = preset;
-  });
-  validityPresetInput.addEventListener('change', () => {
-    validUntilInput.style.display = validityPresetInput.value === 'custom' ? '' : 'none';
-  });
-  previewSearchInput.addEventListener('input', renderPreview);
-  applyBtn.addEventListener('click', applyOverride);
-
-  (async () => {
-    await window.GGShell.boot();
-    accountsPane.innerHTML = '<section class="policy-row"><div class="policy-head">Search users to apply access exceptions.</div></section>';
-    renderOverrides([]);
-    renderPreview();
-  })();
-})();
+      `,r&&s.querySelector(".choose-btn").addEventListener("click",async()=>{h.value=String(e.accountId||""),await w()}),c.appendChild(s)})}async function w(){const t=String(h.value||"").trim();if(!t){I([]),l=[],g=[],b.textContent="",y();return}o("Loading selected account overrides and preview...");const n=window.GGShell.getSessionToken(),e=await window.GGShell.getJson(window.GGShell.api("/security/users/overrides?token="+encodeURIComponent(n)+"&accountId="+encodeURIComponent(t)));if(!e.ok)return o(e.error||"Failed to load overrides",!0);I(e.overrides||[]);const r=await window.GGShell.getJson(window.GGShell.api("/security/users/access-preview?token="+encodeURIComponent(n)+"&accountId="+encodeURIComponent(t)));if(!r.ok)return o(r.error||"Failed to load access preview",!0);l=Array.isArray(r.preview)?r.preview:[],g=Array.isArray(r.roles)?r.roles:[],k(l),y(),b.textContent=`Roles: ${g.join(", ")||"-"} • Rows: ${l.length}`,o("Loaded selected account overrides and preview.")}async function B(){const t=String(E.value||"").trim();if(!t){c.innerHTML='<section class="policy-row"><div class="policy-head">Enter search text to find users.</div></section>';return}o("Searching users...");const n=window.GGShell.getSessionToken(),e=await window.GGShell.getJson(window.GGShell.api("/security/users/search?token="+encodeURIComponent(n)+"&q="+encodeURIComponent(t)));if(!e.ok)return o(e.error||"Failed to search users",!0);D(e.accounts||[]),o("Search complete.")}async function H(){const t=String(h.value||"").trim(),n=String(C.value||"").trim(),e=String(p.value||"").trim();if(!t||!n)return o("Select user and enter permission code.",!0);if(!e)return o("Reason is required for user-level exception.",!0);const r=String(v.value||"none");let s="";if(r==="custom"){if(s=String(m.value||"").trim(),!s)return o("Select custom valid-until date/time.",!0)}else if(r!=="none"){const u=new Date,d=new Date(u.getTime());r==="1d"&&d.setDate(d.getDate()+1),r==="7d"&&d.setDate(d.getDate()+7),r==="30d"&&d.setDate(d.getDate()+30),s=d.toISOString()}o("Saving override...");const a=await window.GGShell.putJson(window.GGShell.api("/security/users/overrides"),{token:window.GGShell.getSessionToken(),accountId:t,permissionCode:n,effect:T.value,reason:e,validUntil:s||void 0});if(!a.ok)return o(a.error||"Failed to save override",!0);C.value="",p.value="",f.value="",v.value="none",m.value="",m.style.display="none",o("Override saved."),await w()}L.addEventListener("click",w),G.addEventListener("click",B),E.addEventListener("keydown",t=>{t.key==="Enter"&&B()}),f.addEventListener("change",()=>{const t=String(f.value||"").trim();t&&!String(p.value||"").trim()&&(p.value=t)}),v.addEventListener("change",()=>{m.style.display=v.value==="custom"?"":"none"}),P.addEventListener("input",y),N.addEventListener("click",H),(async()=>(await window.GGShell.boot(),c.innerHTML='<section class="policy-row"><div class="policy-head">Search users to apply access exceptions.</div></section>',I([]),y()))()})();

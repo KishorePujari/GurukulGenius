@@ -1,18 +1,1 @@
-#giving .pill {min-height:44px}
-#giving .give-share{display:flex;flex-wrap:wrap;align-items:center;gap:1rem;margin:1rem 0}
-#giving .give-share img{width:175px;max-width:100%}
-#giving .give-share>div{flex:1 1 16rem;min-width:0;overflow-wrap:anywhere}
-#giving .give-share .line{margin-top:1rem}
-#giving .give-tools {display:flex;align-items:end;gap:.75rem;flex-wrap:wrap;margin:.9rem 0}
-.give-tools label {flex:1 1 12rem}
-#giving .give-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,21rem),1fr));gap:1rem}
-#giving .give-grid article {margin:0;border-top:3px solid #198678}
-#giving progress {width:100%;height:.9rem;accent-color:#198678}
-.give-totals {display:flex;gap:1rem;flex-wrap:wrap;margin:1rem 0}
-.give-totals span {flex:1 1 8rem}
-.give-totals b {display:block;font-size:1.2rem}
-#giving dialog {width:min(94%,38rem)}
-#givingForm {display:grid;gap:.8rem}
-#givingForm textarea {color:var(--text);background:var(--surface);border:1px solid var(--line);border-radius:.7rem;padding:.7rem;min-height:6rem;resize:vertical;font:inherit}
-#givingForm .entry {display:grid;gap:.6rem}
-@media(max-width:580px){.give-tools label {flex-basis:100%}#giving dialog {padding:.9rem}}
+#giving .pill{min-height:44px}#giving .give-share{display:flex;flex-wrap:wrap;align-items:center;gap:1rem;margin:1rem 0}#giving .give-share img{width:175px;max-width:100%}#giving .give-share>div{flex:1 1 16rem;min-width:0;overflow-wrap:anywhere}#giving .give-share .line{margin-top:1rem}#giving .give-tools{display:flex;align-items:end;gap:.75rem;flex-wrap:wrap;margin:.9rem 0}.give-tools label{flex:1 1 12rem}#giving .give-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,21rem),1fr));gap:1rem}#giving .give-grid article{margin:0;border-top:3px solid #198678}#giving progress{width:100%;height:.9rem;accent-color:#198678}.give-totals{display:flex;gap:1rem;flex-wrap:wrap;margin:1rem 0}.give-totals span{flex:1 1 8rem}.give-totals b{display:block;font-size:1.2rem}#giving dialog{width:min(94%,38rem)}#givingForm{display:grid;gap:.8rem}#givingForm textarea{color:var(--text);background:var(--surface);border:1px solid var(--line);border-radius:.7rem;padding:.7rem;min-height:6rem;resize:vertical;font:inherit}#givingForm .entry{display:grid;gap:.6rem}@media(max-width:580px){.give-tools label{flex-basis:100%}#giving dialog{padding:.9rem}}

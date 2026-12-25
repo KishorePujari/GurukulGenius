@@ -25,7 +25,7 @@ const base='http://127.0.0.1:'+address.port+'/v1/';
 async function request(path:string,token='',body?:object,status=200,method=body?'POST':'GET'){
   const url=path.startsWith('/')?new URL(path,base):new URL(base+path);
   assert.equal(url.origin,new URL(base).origin);
-  const bearerOnly=/^\/v1\/(?:dashboard(?:\/|$)|routing\/|monitoring\/|people-import\/|onboarding\/|sync-telemetry\/(device|download)$|attendance\/offline-roster$|enrollment\/wards$)/.test(url.pathname);
+  const bearerOnly=/^\/v1\/(?:dashboard(?:\/|$)|routing\/|monitoring\/|people-import\/|onboarding\/|sync-telemetry\/(device|download|school)$|attendance\/offline-roster$|enrollment\/wards$)/.test(url.pathname);
   const res=await fetch(url,{method,redirect:'error',signal:AbortSignal.timeout(8000),
     headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},
     body:body?JSON.stringify(token&&!bearerOnly&&!/^\/v1\/(timetable|licenses)\//.test(url.pathname)&&url.pathname!=='/v1/executive/simulate'?{...body,token}:body):undefined});
@@ -722,6 +722,12 @@ async function roleMatrix(pilotId:string){
     for(const bad of [{profileId:randomUUID()},{campusId:sibling},{...foreign},{role:'UNKNOWN'}])
       await request(telemetry+'download',token,{...selection,...bad},403);
     campusChecks.add('POST '+telemetry+'download');
+    const schoolInput={...identity,known:[]};
+    const projection=await decision('POST',telemetry+'school',family||role==='TEACHER',schoolInput);
+    for(const group of projection.groups||[])assert.equal(group.campusId,s.campusId);
+    await request(telemetry+'school',token,{...schoolInput,profileId:randomUUID()},403);
+    await request(telemetry+'school',token,{...schoolInput,institutionId:foreign.institutionId},403);
+    campusChecks.add('POST '+telemetry+'school');
     const device={...identity,platform:'android',maker:'other',os:32,build:1,issues:[]};
     await request(telemetry+'device',token,device,204);
     await request(telemetry+'device',token,{...device,profileId:randomUUID()},403);
@@ -2540,6 +2546,25 @@ try {
   const selection={...a,role:'PARENT',profileId:activeProfile.profileId,ward:student,attendance:[],workspace:[],calendar:[]};
   const result=await request(download,parent,selection);
   const details=result.feeds.attendance.changed[0];
+  const readSchool='sync-telemetry/school';
+  const primary={profileId:activeProfile.profileId,institutionId:a.institutionId,known:[]};
+  const linked={profileId:randomUUID(),institutionId:b.institutionId,known:[]};
+  await request(readSchool,parent,linked,403);
+  await db.query(`INSERT INTO auth_profiles(id,account_id,institution_id,campus_id,display_name,profile_type,is_default)
+    SELECT $1,account_id,$2,$3,'Second school','PARENT',false FROM auth_profiles WHERE id=$4`,
+    [linked.profileId,b.institutionId,b.campusId,primary.profileId]);
+  await db.query(`INSERT INTO auth_profile_roles(profile_id,role_id,is_primary,is_active)
+    SELECT $1,id,true,true FROM roles WHERE role_code='PARENT'`,[linked.profileId]);
+  const otherChild=randomUUID();
+  await db.query(`INSERT INTO students(id,institution_id,campus_id,student_unique_id,first_name,full_name)
+    VALUES($1,$2,$3,'OFFLINE2','Second','Second child')`,[otherChild,b.institutionId,b.campusId]);
+  await db.query("INSERT INTO student_parents(student_id,parent_type,mobile_number) VALUES($1,'MOTHER','9000000013')",[otherChild]);
+  const secondary=await request(readSchool,parent,linked);
+  assert.deepEqual(secondary.groups.map((g:any)=>g.id),[otherChild]);
+  assert.equal((await request('auth/me/bootstrap',parent)).activeProfile.profileId,primary.profileId);
+  await request(readSchool,other,linked,403);
+  await db.query('UPDATE auth_profiles SET is_active=false WHERE id=$1',[linked.profileId]);
+  await request(readSchool,parent,linked,403);
   assert.equal(details.title,'Example Student');
   assert(!JSON.stringify(result).includes('9000000013'));
   const same=await request(download,parent,{...selection,attendance:[{id:details.id,revision:details.revision}]});
@@ -2567,6 +2592,7 @@ try {
     await db.query("INSERT INTO student_parents(student_id,parent_type,mobile_number) VALUES($1,'MOTHER',$2)",[id,mobile]);
   }
   assert.deepEqual((await request('support/options',parent,{...a,studentId:siblingStudent})).campuses,[]);
+  assert.deepEqual((await request(readSchool,parent,primary)).groups.map((g:any)=>g.id),[student]);
   assert.deepEqual((await request('support/list',peer,{...a,studentId:peerStudent})).tickets,[]);
   for(const op of ['detail','reply','escalate','rate','resolve','claim','route','reopen']){
     const payload={...mine,id:ownTicket.id,revision:ownTicket.revision,message:'Fixture reply',rating:5,department:'General'};
@@ -2580,6 +2606,7 @@ try {
   await request('support/detail',parent,{...mine,id:ownTicket.id},403);
   await request(workflows,parent,{...support,items:[{...support.items[0],requestId:randomUUID()}]},409);
   await request(download,parent,selection,403);
+  assert.deepEqual((await request(readSchool,parent,primary)).groups,[]);
   console.log('Offline student projection, revisions, role, school and revoked family link passed');
   const batch={...a,profileId:activeProfile.profileId,role:'PARENT',requestId:randomUUID(),
     items:[{op:'notice',action:'acknowledge',noticeId,revision:current.revision,campusId:a.campusId,

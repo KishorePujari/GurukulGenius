@@ -1,9 +1,4 @@
-(async function(){
-  'use strict';
-  const shell=window.GGShell;
-  const $=id=>document.getElementById(id);
-  const esc=v=>String(v??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
-  shell.mountPage({title:'Payment Accounts',activeNav:'payment_accounts',contentHtml:`
+(async function(){"use strict";const p=window.GGShell,t=a=>document.getElementById(a),i=a=>String(a??"").replace(/[&<>"']/g,e=>"&#"+e.charCodeAt(0)+";");p.mountPage({title:"Payment Accounts",activeNav:"payment_accounts",contentHtml:`
     <section class="schedule registry" id="routeRoot">
       <article class="dash-card">
         <div class="line"><h2>Payment Accounts</h2><button class="pill" id="routeReload">Refresh</button></div>
@@ -51,117 +46,17 @@
           An invoice requiring different accounts cannot be paid online.</p>
         <div class="records" id="routeRules"></div>
       </article>
-    </section>`});
-  await shell.boot();
-  const school=$('routeSchool'),campus=$('routeCampus'),scope=$('routeScope'),category=$('routeCategory'),
-    dest=$('routeDestination'),status=$('routeStatus'),rules=$('routeRules'),root=$('routeRoot');
-  let data;
-  const form=$('merchantForm'),key=form.elements.namedItem('key');
-  key.oninput=()=>{$('merchantMode').textContent=key.value.startsWith('rzp_live_')?'Live payments':key.value.startsWith('rzp_test_')?'Test only':'';};
-  form.onreset=()=>{$('merchantAdd').open=false;$('merchantMode').textContent='';};
-  form.onsubmit=e=>{
-    e.preventDefault();
-    const values=Object.fromEntries(new FormData(form));
-    const live=values.key.startsWith('rzp_live_');
-    if(live&&!confirm('Submit a LIVE Razorpay account for '+label(school)+'? Verify the settlement account before approval.')) return;
-    form.reset();
-    load(2,()=>request('register',{...values,allowLive:live}));
-  };
-  $('routeAccounts').onclick=e=>{
-    const {action,id}=e.target.dataset;
-    if(!action) return;
-    const prompt=action==='retire'?'Permanently remove these credentials? The alias cannot be reused.':
-      action==='activate'?'Have you verified this merchant and settlement account for '+label(school)+'?':'Reject and delete these credentials?';
-    if(confirm(prompt)) load(2,()=>request(action,{id}));
-  };
-  const label=el=>el.selectedOptions[0]?.text||'';
-  const names={blocked:'Block online payment',inherit:'Remove override'};
-  function fill(el,rows,value){
-    el.replaceChildren(...rows.map(r=>new Option(r.name,r.id)));
-    el.parentElement.hidden=rows.length<2;
-    if(!rows.length) throw Error('No accessible institution or campus.');
-    if(rows.some(x=>x.id===value)) el.value=value;
-  }
-  async function request(action,extra={}){
-    const res=await fetch(shell.api('/fees/accounts/'+action),{method:'POST',headers:{
-      Authorization:'Bearer '+shell.getSessionToken(),'Content-Type':'application/json'
-    },body:JSON.stringify({institutionId:school.value||undefined,campusId:campus.value||undefined,...extra})});
-    const out=await res.json();
-    if(!out.ok) throw Error(out.error||'Unable to update payment accounts.');
-    return out;
-  }
-  function preview(){
-    const name=category.value.trim().replace(/\s+/g,' ').toLowerCase();
-    const find=(local,key)=>data.rules.find(r=>r.state==='Active'&&r.merchant!=='inherit'&&!!r.campus===local&&r.category===key);
-    const rule=find(true,name)||find(true,'')||find(false,name)||find(false,'');
-    const current=rule?(rule.available&&rule.merchant!=='blocked'?rule.merchant:'Blocked'):
-      data.accounts.some(x=>x.name==='legacy')?'legacy':'Not configured';
-    $('routePreview').textContent='Current destination at '+label(campus)+': '+current;
-  }
-  function render(){
-    $('merchantSetup').hidden=!data.global;
-    $('merchantAdd').hidden=!data.vaultReady;
-    $('merchantHint').textContent=data.vaultReady?
-      'Use the public gateway URL with this webhook path: /v1/fees/payment-callback/'+school.value:
-      'The deployment administrator must configure FEE_CREDENTIAL_KEY once to enable credential storage.';
-    $('routeAccounts').innerHTML=data.accounts.map(a=>`<div class="record">
-      <div class="identity"><strong>${esc(a.name)}</strong><small>Razorpay / ${a.suffix?'Key ending '+esc(a.suffix):'Server configuration'}</small></div>
-      <strong>${a.mode==='live'?'Live':'Test only'}</strong>
-      ${a.id?'<button class="pill" data-action="retire" data-id="'+esc(a.id)+'">Retire</button>':''}</div>`).join('')||
-      '<p>No active accounts for this institution.</p>';
-    for(const a of data.pending||[]) $('routeAccounts').insertAdjacentHTML('beforeend',`<div class="record">
-      <div class="identity"><strong>${esc(a.name)} / ${esc(a.mode)}</strong><small>Key ending ${esc(a.suffix)} / Pending approval</small></div>
-      ${a.reviewable?`<button class="pill" data-action="decline" data-id="${esc(a.id)}">Reject</button>
-        <button class="pill primary" data-action="activate" data-id="${esc(a.id)}">Activate</button>`:'Awaiting another administrator'}</div>`);
-    scope.replaceChildren(new Option(label(campus)+' (campus)','campus'));
-    if(data.global) scope.add(new Option(label(school)+' (institution)','institution'));
-    category.value='';
-    const categories=new Set(['Giving',...data.categories.map(x=>x.name)]);
-    $('routeNames').replaceChildren(...Array.from(categories,name=>new Option(name,name)));
-    dest.replaceChildren(new Option('Choose an account',''),...data.accounts.map(a=>new Option(a.name+' / '+a.mode,a.name)),
-      ...Object.entries(names).map(([id,text])=>new Option(text,id)));
-    rules.innerHTML=data.rules.map(r=>`<div class="record">
-      <div class="identity"><strong>${esc(r.category||'All categories')}</strong>
-        <small>${esc(r.campus?label(campus):label(school)+' (institution)')}</small></div>
-      <div class="identity"><strong>${esc(Object.hasOwn(names,r.merchant)?names[r.merchant]:r.merchant)}</strong>
-        <small>${esc(r.state)}${r.available?'':' / Account unavailable or changed'}</small></div>
-      ${r.state==='Pending'?(r.reviewable?`<div class="line">
-        <button class="pill" data-action="reject" data-id="${esc(r.id)}">Reject</button>
-        <button class="pill primary" data-action="approve" data-id="${esc(r.id)}" ${r.available?'':'disabled'}>Approve</button></div>`:
-        '<small>Awaiting another administrator</small>'):''}</div>`).join('')||'<p>No custom rules yet.</p>';
-    preview();
-    $('routeEditor').hidden=$('routeBoard').hidden=false;
-  }
-  async function load(level,change){
-    if(root.inert) return;
-    root.inert=true;
-    status.textContent='Loading payment accounts...';
-    try{
-      if(change) await change();
-      form.reset();
-      $('merchantSetup').hidden=true;
-      $('routeEditor').hidden=$('routeBoard').hidden=true;
-      $('routeAccounts').replaceChildren();
-      if(level===0) fill(school,(await request('schools')).schools,school.value||shell.getActiveProfile()?.tenantId);
-      if(level<=1) fill(campus,(await request('campuses')).campuses,campus.value||shell.getActiveProfile()?.campusId);
-      data=await request('list');
-      render();
-      status.textContent=change?'Change recorded.':label(school)+' / '+label(campus);
-    }catch(e){status.textContent=e.message;}
-    finally{root.inert=false;}
-  }
-  school.onchange=()=>load(1);
-  campus.onchange=()=>load(2);
-  $('routeReload').onclick=()=>load(0);
-  category.oninput=preview;
-  $('routeForm').onsubmit=e=>{
-    e.preventDefault();
-    load(2,()=>request('propose',{category:category.value,institution:scope.value==='institution',merchant:dest.value}));
-  };
-  rules.onclick=e=>{
-    const {action,id}=e.target.dataset;
-    if(action&&confirm(e.target.textContent+' this routing change? Existing checkouts will keep their original account.'))
-      load(2,()=>request(action,{id}));
-  };
-  await load(0);
-})();
+    </section>`}),await p.boot();const r=t("routeSchool"),c=t("routeCampus"),f=t("routeScope"),h=t("routeCategory"),C=t("routeDestination"),g=t("routeStatus"),k=t("routeRules"),b=t("routeRoot");let o;const m=t("merchantForm"),y=m.elements.namedItem("key");y.oninput=()=>{t("merchantMode").textContent=y.value.startsWith("rzp_live_")?"Live payments":y.value.startsWith("rzp_test_")?"Test only":""},m.onreset=()=>{t("merchantAdd").open=!1,t("merchantMode").textContent=""},m.onsubmit=a=>{a.preventDefault();const e=Object.fromEntries(new FormData(m)),n=e.key.startsWith("rzp_live_");n&&!confirm("Submit a LIVE Razorpay account for "+l(r)+"? Verify the settlement account before approval.")||(m.reset(),d(2,()=>u("register",{...e,allowLive:n})))},t("routeAccounts").onclick=a=>{const{action:e,id:n}=a.target.dataset;if(!e)return;const s=e==="retire"?"Permanently remove these credentials? The alias cannot be reused.":e==="activate"?"Have you verified this merchant and settlement account for "+l(r)+"?":"Reject and delete these credentials?";confirm(s)&&d(2,()=>u(e,{id:n}))};const l=a=>a.selectedOptions[0]?.text||"",w={blocked:"Block online payment",inherit:"Remove override"};function R(a,e,n){if(a.replaceChildren(...e.map(s=>new Option(s.name,s.id))),a.parentElement.hidden=e.length<2,!e.length)throw Error("No accessible institution or campus.");e.some(s=>s.id===n)&&(a.value=n)}async function u(a,e={}){const s=await(await fetch(p.api("/fees/accounts/"+a),{method:"POST",headers:{Authorization:"Bearer "+p.getSessionToken(),"Content-Type":"application/json"},body:JSON.stringify({institutionId:r.value||void 0,campusId:c.value||void 0,...e})})).json();if(!s.ok)throw Error(s.error||"Unable to update payment accounts.");return s}function S(){const a=h.value.trim().replace(/\s+/g," ").toLowerCase(),e=(A,x)=>o.rules.find(v=>v.state==="Active"&&v.merchant!=="inherit"&&!!v.campus===A&&v.category===x),n=e(!0,a)||e(!0,"")||e(!1,a)||e(!1,""),s=n?n.available&&n.merchant!=="blocked"?n.merchant:"Blocked":o.accounts.some(A=>A.name==="legacy")?"legacy":"Not configured";t("routePreview").textContent="Current destination at "+l(c)+": "+s}function $(){t("merchantSetup").hidden=!o.global,t("merchantAdd").hidden=!o.vaultReady,t("merchantHint").textContent=o.vaultReady?"Use the public gateway URL with this webhook path: /v1/fees/payment-callback/"+r.value:"The deployment administrator must configure FEE_CREDENTIAL_KEY once to enable credential storage.",t("routeAccounts").innerHTML=o.accounts.map(e=>`<div class="record">
+      <div class="identity"><strong>${i(e.name)}</strong><small>Razorpay / ${e.suffix?"Key ending "+i(e.suffix):"Server configuration"}</small></div>
+      <strong>${e.mode==="live"?"Live":"Test only"}</strong>
+      ${e.id?'<button class="pill" data-action="retire" data-id="'+i(e.id)+'">Retire</button>':""}</div>`).join("")||"<p>No active accounts for this institution.</p>";for(const e of o.pending||[])t("routeAccounts").insertAdjacentHTML("beforeend",`<div class="record">
+      <div class="identity"><strong>${i(e.name)} / ${i(e.mode)}</strong><small>Key ending ${i(e.suffix)} / Pending approval</small></div>
+      ${e.reviewable?`<button class="pill" data-action="decline" data-id="${i(e.id)}">Reject</button>
+        <button class="pill primary" data-action="activate" data-id="${i(e.id)}">Activate</button>`:"Awaiting another administrator"}</div>`);f.replaceChildren(new Option(l(c)+" (campus)","campus")),o.global&&f.add(new Option(l(r)+" (institution)","institution")),h.value="";const a=new Set(["Giving",...o.categories.map(e=>e.name)]);t("routeNames").replaceChildren(...Array.from(a,e=>new Option(e,e))),C.replaceChildren(new Option("Choose an account",""),...o.accounts.map(e=>new Option(e.name+" / "+e.mode,e.name)),...Object.entries(w).map(([e,n])=>new Option(n,e))),k.innerHTML=o.rules.map(e=>`<div class="record">
+      <div class="identity"><strong>${i(e.category||"All categories")}</strong>
+        <small>${i(e.campus?l(c):l(r)+" (institution)")}</small></div>
+      <div class="identity"><strong>${i(Object.hasOwn(w,e.merchant)?w[e.merchant]:e.merchant)}</strong>
+        <small>${i(e.state)}${e.available?"":" / Account unavailable or changed"}</small></div>
+      ${e.state==="Pending"?e.reviewable?`<div class="line">
+        <button class="pill" data-action="reject" data-id="${i(e.id)}">Reject</button>
+        <button class="pill primary" data-action="approve" data-id="${i(e.id)}" ${e.available?"":"disabled"}>Approve</button></div>`:"<small>Awaiting another administrator</small>":""}</div>`).join("")||"<p>No custom rules yet.</p>",S(),t("routeEditor").hidden=t("routeBoard").hidden=!1}async function d(a,e){if(!b.inert){b.inert=!0,g.textContent="Loading payment accounts...";try{e&&await e(),m.reset(),t("merchantSetup").hidden=!0,t("routeEditor").hidden=t("routeBoard").hidden=!0,t("routeAccounts").replaceChildren(),a===0&&R(r,(await u("schools")).schools,r.value||p.getActiveProfile()?.tenantId),a<=1&&R(c,(await u("campuses")).campuses,c.value||p.getActiveProfile()?.campusId),o=await u("list"),$(),g.textContent=e?"Change recorded.":l(r)+" / "+l(c)}catch(n){g.textContent=n.message}finally{b.inert=!1}}}r.onchange=()=>d(1),c.onchange=()=>d(2),t("routeReload").onclick=()=>d(0),h.oninput=S,t("routeForm").onsubmit=a=>{a.preventDefault(),d(2,()=>u("propose",{category:h.value,institution:f.value==="institution",merchant:C.value}))},k.onclick=a=>{const{action:e,id:n}=a.target.dataset;e&&confirm(a.target.textContent+" this routing change? Existing checkouts will keep their original account.")&&d(2,()=>u(e,{id:n}))},await d(0)})();

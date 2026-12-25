@@ -1,174 +1,17 @@
-(async function(){
-  'use strict';
-  const shell=window.GGShell,$=id=>document.getElementById(id);
-  const esc=v=>String(v??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
-  const btn=(op,label)=>'<button type="button" class="pill" data-op="'+op+'">'+label+'</button>';
-  const date=v=>new Date(v).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',dateStyle:'medium',timeStyle:'short'});
-  shell.mountPage({activeNav:'school_health',title:'School Health',contentHtml:`
+(async function(){"use strict";const y=window.GGShell,a=e=>document.getElementById(e),d=e=>String(e??"").replace(/[&<>"']/g,t=>"&#"+t.charCodeAt(0)+";"),l=(e,t)=>'<button type="button" class="pill" data-op="'+e+'">'+t+"</button>",D=e=>new Date(e).toLocaleString("en-IN",{timeZone:"Asia/Kolkata",dateStyle:"medium",timeStyle:"short"});y.mountPage({activeNav:"school_health",title:"School Health",contentHtml:`
     <section class="schedule registry" id="books">
       <article class="dash-card">
-        <div class="line"><h2>School Health</h2>${btn('refresh','Refresh')}</div>
+        <div class="line"><h2>School Health</h2>${l("refresh","Refresh")}</div>
         <div class="fields">
           <label>Institution<select id="school"></select></label><label>Campus<select id="campus"></select></label>
           <label hidden>Student<input id="query" type="search" placeholder="Name or admission number" maxlength="80"></label>
-          <div id="find" hidden>${btn('search','Find student')}</div>
+          <div id="find" hidden>${l("search","Find student")}</div>
         </div>
         <div id="matches" class="line"></div><p id="status" role="status"></p>
       </article>
       <div id="chart"></div>
       <dialog id="enrollDialog" aria-labelledby="heading"><form id="care" autocomplete="off">
         <h3 id="heading"></h3><p id="patient"></p><div id="bookFields"></div>
-        <p role="alert" id="error"></p><div class="line">${btn('dismiss','Back')}<button id="save" class="pill primary">Confirm</button></div>
+        <p role="alert" id="error"></p><div class="line">${l("dismiss","Back")}<button id="save" class="pill primary">Confirm</button></div>
       </form></dialog>
-    </section>`});
-  await shell.boot();
-  const school=$('school'),campus=$('campus'),query=$('query'),dialog=$('enrollDialog'),chart=$('chart'),form=$('care');
-  let family=false,student,data,page=0,epoch=0,busy=false,pending,timer;
-  const ward=()=>shell.getActiveWard()?.studentId;
-  const titles={profile:'Medical profile',visit:'Infirmary visit',close:'Close visit',order:'Medication request',
-    consent:'Authorize dose',revoke:'Decline or withdraw',dose:'Log medication',cancel:'Cancel order'};
-  const labels={allergies:'Allergies and reactions',history:'Medical history and care plan',bloodGroup:'Blood group',
-    summary:'Summary for family',privateNote:'Clinical notes (staff only)',outcome:'Disposition',medicine:'Medication',
-    dose:'Prescribed dose and units',route:'Route',prescriber:'Prescriber and order reference',scheduled:'Scheduled time (local)',
-    result:'Administration status',details:'Actual dose and time, or reason not given',checked:'Identity, order, consent and allergies checked',
-    confirmed:'I authorize this single scheduled dose',chronicIllness:'Chronic illness',specialNeeds:'Special needs',
-    regularMedication:'Regular medication',doctorName:'Doctor',emergencyContact:'Emergency contact'};
-  function fill(el,rows){
-    el.replaceChildren(...rows.map(r=>new Option(r.name,r.id)));
-    el.parentElement.hidden=rows.length<=1;
-  }
-  async function api(action,p={}){
-    const id=epoch;
-    const response=await fetch(shell.api('/school-health/'+action),{method:'POST',cache:'no-store',headers:{
-      Authorization:'Bearer '+shell.getSessionToken(),'Content-Type':'application/json'},body:JSON.stringify({
-      institutionId:school.value||undefined,campusId:campus.value||undefined,studentId:student,...p})});
-    const out=await response.json();
-    if(id!==epoch)throw Error('Selection changed.');
-    if(!out.ok)throw Error(out.error||'Health service unavailable.');
-    return out;
-  }
-  function clear(){
-    clearTimeout(timer);dialog.close();$('bookFields').replaceChildren();chart.replaceChildren();
-    pending=data=null;$('status').textContent='';
-  }
-  async function run(fn){
-    if(busy)return;
-    const id=epoch;busy=true;
-    const controls=[school,campus,query,$('save')];
-    controls.forEach(v=>v.disabled=true);
-    $('error').textContent='';
-    try{await fn();}catch(e){if(id===epoch)$(dialog.open?'error':'status').textContent=e.message;}
-    finally{if(id===epoch){busy=false;controls.forEach(v=>v.disabled=false);}}
-  }
-  async function options(){
-    clear();$('matches').replaceChildren();query.value='';student=family?ward():undefined;
-    if(family&&!student)throw Error('Select a linked child first.');
-    fill(campus,(await api('options')).campuses);
-    if(!campus.value)throw Error('No accessible campus.');
-    if(family)await openChart();
-    else{query.parentElement.hidden=$('find').hidden=false;}
-  }
-  async function search(n){
-    clear();student=undefined;page=n;$('matches').replaceChildren();
-    if(query.value.trim().length<2)throw Error('Enter at least two characters.');
-    const {matches}=await api('search',{q:query.value,page});
-    $('matches').innerHTML=(page?btn('prev','Previous'):'')+matches.slice(0,20).map(r=>
-      btn('open:'+r.id,esc(r.name+' / '+r.admission))).join('')+(matches.length>20?btn('next','Next'):'');
-    if(!matches.length)$('status').textContent='No matching students.';
-  }
-  const details=obj=>Object.entries(obj).filter(([k,v])=>labels[k]&&typeof v==='string'&&v).map(([k,v])=>
-    '<p><strong>'+labels[k]+': </strong>'+esc(k==='scheduled'?date(v)+' IST':v)+'</p>').join('');
-  function card(e){
-    const x=data.access,related=data.events.filter(r=>r.ref===e.id),active=!related.some(r=>r.kind!=='consent');
-    let actions='';
-    if(active&&e.kind==='visit'&&x.manage)actions=btn('close:'+e.id,'Close visit');
-    if(active&&e.kind==='order'){
-      const approved=related.length>0;
-      actions='<span class="badge">'+(approved?'Authorized':Date.parse(e.data.scheduled)<=Date.now()?'Expired':'Awaiting consent')+'</span>';
-      if(x.manage)actions+=(approved?btn('dose:'+e.id,'Log medication'):'')+btn('cancel:'+e.id,'Cancel order');
-      if(x.consent)actions+=(!approved&&Date.parse(e.data.scheduled)>Date.now()?btn('consent:'+e.id,'Authorize'):'')+
-        btn('revoke:'+e.id,approved?'Withdraw':'Decline');
-    }
-    return '<section><h3>'+titles[e.kind]+'</h3><small>'+date(e.at)+' IST</small>'+details(e.data)+
-      related.reverse().map(r=>'<hr><strong>'+({consent:'Authorized',revoke:'Declined or withdrawn',dose:'Medication log',
-      cancel:'Cancelled',close:'Visit closed'})[r.kind]+'</strong> / '+date(r.at)+' IST'+details(r.data)).join('')+
-      '<div class="line">'+actions+'</div></section>';
-  }
-  async function openChart(reveal=false){
-    clear();
-    data=await api(reveal?'reveal':'chart');
-    const x=data.access,p=data.events.find(e=>e.kind==='profile')?.data;
-    chart.innerHTML='<article class="dash-card"><div class="line"><h2>'+esc(data.name)+' / '+esc(data.admission)+'</h2>'+
-      (x.update?btn('profile','Update profile')+btn(reveal?'refresh':'reveal',reveal?'Hide contacts':'Reveal contacts'):'')+
-      (x.manage?btn('visit','New visit')+btn('order','Request dose'):'')+'</div><div class="bookGrid"><section>'+
-      '<h3>Medical profile</h3>'+(p?details(p):'<p>Allergy status unknown. No clinical profile recorded.</p>')+
-      '</section><section><h3>Emergency contacts</h3>'+(p?p.contacts.map(c=>'<p>'+esc(c.name+' / '+c.relationship+' / '+c.phone)+'</p>').join(''):'None recorded')+
-      '</section>'+(!family&&details(data.intake)?'<section><h3>Admission intake (unverified)</h3>'+details(data.intake)+'</section>':'')+
-      '</div></article><article class="dash-card"><h2>Visits and medication</h2><div class="bookGrid">'+
-      (data.events.filter(e=>['visit','order'].includes(e.kind)).map(card).join('')||'No visits or medication requests.')+'</div></article>';
-    if(reveal)timer=setTimeout(()=>{if(data){clear();$('status').textContent='Contacts hidden. Refresh to reopen.';}},60000);
-  }
-  const fields={profile:['allergies','history','bloodGroup'],visit:['summary','privateNote'],close:['outcome','summary'],
-    order:['medicine','dose','route','prescriber','scheduled'],dose:['result','details','checked'],consent:['confirmed']};
-  const choices={outcome:['Returned to class','Sent home','Referred','Emergency transfer'],result:['Given','Held','Refused']};
-  function edit(op,ref){
-    const target=data.events.find(e=>e.id===ref),p=data.events.find(e=>e.kind==='profile')?.data;
-    pending={op,ref,version:data.version};
-    $('heading').textContent=titles[op];
-    $('patient').textContent=data.name+' / '+data.admission;
-    $('bookFields').innerHTML=(target?'<section>'+details(target.data)+'</section>':'')+
-      (op==='dose'?'<p>Allergies: '+esc(p?.allergies||'Unknown')+'. Admission: '+esc(data.intake?.allergies||'Not recorded')+
-        '. Log during the scheduled hour. Details are shared with family.</p>':'')+
-      (fields[op]||[]).map(k=>{
-        const value=esc(p?.[k]),attrs=' name="'+k+'" required';
-        const control=choices[k]?'<select'+attrs+'><option value="">Select</option>'+choices[k].map(v=>'<option>'+v+'</option>').join('')+'</select>':
-          ['checked','confirmed'].includes(k)?'<input type="checkbox"'+attrs+'>':
-          ['allergies','history','privateNote','summary','details'].includes(k)?'<textarea maxlength="1500"'+attrs+'>'+value+'</textarea>':
-          '<input type="'+(k==='scheduled'?'datetime-local':'text')+'" maxlength="120" value="'+value+'"'+attrs+'>';
-        return '<label>'+labels[k]+control+'</label>';
-      }).join('')+(op==='profile'?'<p>Replace the emergency contact list. Re-enter phone numbers for all contacts.</p>'+
-        [0,1,2].map(i=>'<fieldset><legend>Contact '+(i+1)+(i?' (optional)':'')+'</legend>'+
-        ['name','relationship','phone'].map(k=>'<label>'+k+'<input name="'+k+i+'" maxlength="120" '+
-        (i?'':'required ')+(k==='phone'?'type="tel" placeholder="7 to 15 digits"':'value="'+esc(p?.contacts[i]?.[k])+'"')+'></label>').join('')+'</fieldset>').join(''):'');
-    dialog.showModal();
-  }
-  form.onsubmit=e=>{
-    e.preventDefault();
-    run(async()=>{
-      const {op,ref,version}=pending;
-      const payload={...Object.fromEntries(new FormData(form)),ref,version};
-      if(payload.scheduled)payload.scheduled=new Date(payload.scheduled).toISOString();
-      for(const k of ['checked','confirmed'])if(payload[k])payload[k]=true;
-      if(op==='profile')payload.contacts=[0,1,2].map(i=>({name:payload['name'+i],relationship:payload['relationship'+i],
-        phone:payload['phone'+i]})).filter(v=>v.name||v.relationship||v.phone);
-      const result=await api(op,payload);
-      await openChart();
-      $('status').textContent=family?'Response saved.':'Saved. Parent notifications queued: '+result.queued;
-    });
-  };
-  dialog.oncancel=e=>{if(busy)e.preventDefault();};
-  dialog.onclose=()=>{if(!dialog.open)$('bookFields').replaceChildren();};
-  $('books').onclick=e=>{
-    if(!e.target.dataset.op)return;
-    const [op,id]=e.target.dataset.op.split(':');
-    run(async()=>{
-      if(op==='dismiss')return dialog.close();
-      if(op==='search'||op==='next'||op==='prev')return search(op==='search'?0:page+(op==='next'?1:-1));
-      if(op==='open')student=id;
-      if(['open','refresh','reveal'].includes(op))return student?openChart(op==='reveal'):options();
-      edit(op,id);
-    });
-  };
-  school.onchange=()=>run(options);
-  campus.onchange=()=>{clear();student=undefined;$('matches').replaceChildren();};
-  query.onkeydown=e=>{if(e.key==='Enter')run(()=>search(0));};
-  window.addEventListener('gg:ward-changed',()=>{
-    if(!family||student===ward())return;
-    epoch++;busy=false;run(options);
-  });
-  await run(async()=>{
-    const out=await api('schools');family=out.family;
-    fill(school,out.schools);
-    await options();
-  });
-})();
+    </section>`}),await y.boot();const S=a("school"),b=a("campus"),m=a("query"),u=a("enrollDialog"),j=a("chart"),R=a("care");let p=!1,h,r,x=0,f=0,w=!1,N,q;const M=()=>y.getActiveWard()?.studentId,T={profile:"Medical profile",visit:"Infirmary visit",close:"Close visit",order:"Medication request",consent:"Authorize dose",revoke:"Decline or withdraw",dose:"Log medication",cancel:"Cancel order"},A={allergies:"Allergies and reactions",history:"Medical history and care plan",bloodGroup:"Blood group",summary:"Summary for family",privateNote:"Clinical notes (staff only)",outcome:"Disposition",medicine:"Medication",dose:"Prescribed dose and units",route:"Route",prescriber:"Prescriber and order reference",scheduled:"Scheduled time (local)",result:"Administration status",details:"Actual dose and time, or reason not given",checked:"Identity, order, consent and allergies checked",confirmed:"I authorize this single scheduled dose",chronicIllness:"Chronic illness",specialNeeds:"Special needs",regularMedication:"Regular medication",doctorName:"Doctor",emergencyContact:"Emergency contact"};function H(e,t){e.replaceChildren(...t.map(n=>new Option(n.name,n.id))),e.parentElement.hidden=t.length<=1}async function C(e,t={}){const n=f,i=await(await fetch(y.api("/school-health/"+e),{method:"POST",cache:"no-store",headers:{Authorization:"Bearer "+y.getSessionToken(),"Content-Type":"application/json"},body:JSON.stringify({institutionId:S.value||void 0,campusId:b.value||void 0,studentId:h,...t})})).json();if(n!==f)throw Error("Selection changed.");if(!i.ok)throw Error(i.error||"Health service unavailable.");return i}function k(){clearTimeout(q),u.close(),a("bookFields").replaceChildren(),j.replaceChildren(),N=r=null,a("status").textContent=""}async function g(e){if(w)return;const t=f;w=!0;const n=[S,b,m,a("save")];n.forEach(o=>o.disabled=!0),a("error").textContent="";try{await e()}catch(o){t===f&&(a(u.open?"error":"status").textContent=o.message)}finally{t===f&&(w=!1,n.forEach(o=>o.disabled=!1))}}async function E(){if(k(),a("matches").replaceChildren(),m.value="",h=p?M():void 0,p&&!h)throw Error("Select a linked child first.");if(H(b,(await C("options")).campuses),!b.value)throw Error("No accessible campus.");p?await I():m.parentElement.hidden=a("find").hidden=!1}async function L(e){if(k(),h=void 0,x=e,a("matches").replaceChildren(),m.value.trim().length<2)throw Error("Enter at least two characters.");const{matches:t}=await C("search",{q:m.value,page:x});a("matches").innerHTML=(x?l("prev","Previous"):"")+t.slice(0,20).map(n=>l("open:"+n.id,d(n.name+" / "+n.admission))).join("")+(t.length>20?l("next","Next"):""),t.length||(a("status").textContent="No matching students.")}const v=e=>Object.entries(e).filter(([t,n])=>A[t]&&typeof n=="string"&&n).map(([t,n])=>"<p><strong>"+A[t]+": </strong>"+d(t==="scheduled"?D(n)+" IST":n)+"</p>").join("");function z(e){const t=r.access,n=r.events.filter(s=>s.ref===e.id),o=!n.some(s=>s.kind!=="consent");let i="";if(o&&e.kind==="visit"&&t.manage&&(i=l("close:"+e.id,"Close visit")),o&&e.kind==="order"){const s=n.length>0;i='<span class="badge">'+(s?"Authorized":Date.parse(e.data.scheduled)<=Date.now()?"Expired":"Awaiting consent")+"</span>",t.manage&&(i+=(s?l("dose:"+e.id,"Log medication"):"")+l("cancel:"+e.id,"Cancel order")),t.consent&&(i+=(!s&&Date.parse(e.data.scheduled)>Date.now()?l("consent:"+e.id,"Authorize"):"")+l("revoke:"+e.id,s?"Withdraw":"Decline"))}return"<section><h3>"+T[e.kind]+"</h3><small>"+D(e.at)+" IST</small>"+v(e.data)+n.reverse().map(s=>"<hr><strong>"+{consent:"Authorized",revoke:"Declined or withdrawn",dose:"Medication log",cancel:"Cancelled",close:"Visit closed"}[s.kind]+"</strong> / "+D(s.at)+" IST"+v(s.data)).join("")+'<div class="line">'+i+"</div></section>"}async function I(e=!1){k(),r=await C(e?"reveal":"chart");const t=r.access,n=r.events.find(o=>o.kind==="profile")?.data;j.innerHTML='<article class="dash-card"><div class="line"><h2>'+d(r.name)+" / "+d(r.admission)+"</h2>"+(t.update?l("profile","Update profile")+l(e?"refresh":"reveal",e?"Hide contacts":"Reveal contacts"):"")+(t.manage?l("visit","New visit")+l("order","Request dose"):"")+'</div><div class="bookGrid"><section><h3>Medical profile</h3>'+(n?v(n):"<p>Allergy status unknown. No clinical profile recorded.</p>")+"</section><section><h3>Emergency contacts</h3>"+(n?n.contacts.map(o=>"<p>"+d(o.name+" / "+o.relationship+" / "+o.phone)+"</p>").join(""):"None recorded")+"</section>"+(!p&&v(r.intake)?"<section><h3>Admission intake (unverified)</h3>"+v(r.intake)+"</section>":"")+'</div></article><article class="dash-card"><h2>Visits and medication</h2><div class="bookGrid">'+(r.events.filter(o=>["visit","order"].includes(o.kind)).map(z).join("")||"No visits or medication requests.")+"</div></article>",e&&(q=setTimeout(()=>{r&&(k(),a("status").textContent="Contacts hidden. Refresh to reopen.")},6e4))}const F={profile:["allergies","history","bloodGroup"],visit:["summary","privateNote"],close:["outcome","summary"],order:["medicine","dose","route","prescriber","scheduled"],dose:["result","details","checked"],consent:["confirmed"]},G={outcome:["Returned to class","Sent home","Referred","Emergency transfer"],result:["Given","Held","Refused"]};function O(e,t){const n=r.events.find(i=>i.id===t),o=r.events.find(i=>i.kind==="profile")?.data;N={op:e,ref:t,version:r.version},a("heading").textContent=T[e],a("patient").textContent=r.name+" / "+r.admission,a("bookFields").innerHTML=(n?"<section>"+v(n.data)+"</section>":"")+(e==="dose"?"<p>Allergies: "+d(o?.allergies||"Unknown")+". Admission: "+d(r.intake?.allergies||"Not recorded")+". Log during the scheduled hour. Details are shared with family.</p>":"")+(F[e]||[]).map(i=>{const s=d(o?.[i]),c=' name="'+i+'" required',P=G[i]?"<select"+c+'><option value="">Select</option>'+G[i].map(B=>"<option>"+B+"</option>").join("")+"</select>":["checked","confirmed"].includes(i)?'<input type="checkbox"'+c+">":["allergies","history","privateNote","summary","details"].includes(i)?'<textarea maxlength="1500"'+c+">"+s+"</textarea>":'<input type="'+(i==="scheduled"?"datetime-local":"text")+'" maxlength="120" value="'+s+'"'+c+">";return"<label>"+A[i]+P+"</label>"}).join("")+(e==="profile"?"<p>Replace the emergency contact list. Re-enter phone numbers for all contacts.</p>"+[0,1,2].map(i=>"<fieldset><legend>Contact "+(i+1)+(i?" (optional)":"")+"</legend>"+["name","relationship","phone"].map(s=>"<label>"+s+'<input name="'+s+i+'" maxlength="120" '+(i?"":"required ")+(s==="phone"?'type="tel" placeholder="7 to 15 digits"':'value="'+d(o?.contacts[i]?.[s])+'"')+"></label>").join("")+"</fieldset>").join(""):""),u.showModal()}R.onsubmit=e=>{e.preventDefault(),g(async()=>{const{op:t,ref:n,version:o}=N,i={...Object.fromEntries(new FormData(R)),ref:n,version:o};i.scheduled&&(i.scheduled=new Date(i.scheduled).toISOString());for(const c of["checked","confirmed"])i[c]&&(i[c]=!0);t==="profile"&&(i.contacts=[0,1,2].map(c=>({name:i["name"+c],relationship:i["relationship"+c],phone:i["phone"+c]})).filter(c=>c.name||c.relationship||c.phone));const s=await C(t,i);await I(),a("status").textContent=p?"Response saved.":"Saved. Parent notifications queued: "+s.queued})},u.oncancel=e=>{w&&e.preventDefault()},u.onclose=()=>{u.open||a("bookFields").replaceChildren()},a("books").onclick=e=>{if(!e.target.dataset.op)return;const[t,n]=e.target.dataset.op.split(":");g(async()=>{if(t==="dismiss")return u.close();if(t==="search"||t==="next"||t==="prev")return L(t==="search"?0:x+(t==="next"?1:-1));if(t==="open"&&(h=n),["open","refresh","reveal"].includes(t))return h?I(t==="reveal"):E();O(t,n)})},S.onchange=()=>g(E),b.onchange=()=>{k(),h=void 0,a("matches").replaceChildren()},m.onkeydown=e=>{e.key==="Enter"&&g(()=>L(0))},window.addEventListener("gg:ward-changed",()=>{!p||h===M()||(f++,w=!1,g(E))}),await g(async()=>{const e=await C("schools");p=e.family,H(S,e.schools),await E()})})();

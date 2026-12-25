@@ -85,6 +85,12 @@ android {
 }
 
 val syncWebAssets by tasks.registering(Exec::class) {
+  inputs.property("webBaseUrl", webBaseUrlFromProp)
+  doFirst {
+    require(!webBaseUrlFromProp.get().startsWith("file:", ignoreCase = true)) {
+      "The Android bridge rejects file: pages. Omit WEB_BASE_URL for local debug builds; the WebView serves bundled assets."
+    }
+  }
   val repo = rootProject.layout.projectDirectory.dir("..")
   val dir = layout.buildDirectory.dir("generated/debugAssets").get().asFile
   inputs.dir(repo.dir("web"))

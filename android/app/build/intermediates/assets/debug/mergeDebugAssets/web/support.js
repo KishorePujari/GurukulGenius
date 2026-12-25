@@ -1,145 +1,19 @@
-(async function(){
-  'use strict';
-  const shell=window.GGShell,$=id=>document.getElementById(id);
-  const esc=v=>String(v??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
-  const button=(key,label,primary=false)=>'<button type="button" class="pill'+(primary?' primary':'')+'" data-op="'+key+'">'+esc(label)+'</button>';
-  const options=values=>values.map(v=>'<option>'+esc(v)+'</option>').join('');
-  const when=date=>new Date(date).toLocaleString('en-IN',{dateStyle:'medium',timeStyle:'short'});
-  const labels={create:'New ticket',claim:'Take ownership',reply:'Reply',route:'Transfer',resolve:'Resolve',
-    escalate:'Escalate',reopen:'Reopen',rate:'Rate and close'};
-  const events={create:'Submitted',claim:'Assigned',reply:'Replied',route:'Transferred',resolve:'Resolved',
-    escalate:'Escalated',reopen:'Reopened',rate:'Rated and closed'};
-  shell.mountPage({activeNav:'support',title:'Support Tickets',contentHtml:`
+(async function(){"use strict";const d=window.GGShell,a=e=>document.getElementById(e),n=e=>String(e??"").replace(/[&<>"']/g,t=>"&#"+t.charCodeAt(0)+";"),p=(e,t,s=!1)=>'<button type="button" class="pill'+(s?" primary":"")+'" data-op="'+e+'">'+n(t)+"</button>",k=e=>e.map(t=>"<option>"+n(t)+"</option>").join(""),S=e=>new Date(e).toLocaleString("en-IN",{dateStyle:"medium",timeStyle:"short"}),E={create:"New ticket",claim:"Take ownership",reply:"Reply",route:"Transfer",resolve:"Resolve",escalate:"Escalate",reopen:"Reopen",rate:"Rate and close"},A={create:"Submitted",claim:"Assigned",reply:"Replied",route:"Transferred",resolve:"Resolved",escalate:"Escalated",reopen:"Reopened",rate:"Rated and closed"};d.mountPage({activeNav:"support",title:"Support Tickets",contentHtml:`
     <section class="schedule registry" id="support">
       <article class="dash-card">
-        <div class="tools"><h2>Support Tickets</h2>${button('refresh','Refresh')}<span id="addTicket"></span></div>
+        <div class="tools"><h2>Support Tickets</h2>${p("refresh","Refresh")}<span id="addTicket"></span></div>
         <div class="tools">
           <label hidden>Institution<select id="school"></select></label>
           <label hidden>Campus<select id="campus"></select></label>
           <label hidden>View<select id="view"><option value="Mine">My tickets</option><option value="Queue">Department queue</option><option>Escalated</option></select></label>
-          <label>Status<select id="status">${options(['All','Open','In progress','Resolved','Closed'])}</select></label>
+          <label>Status<select id="status">${k(["All","Open","In progress","Resolved","Closed"])}</select></label>
         </div>
         <p id="supportError" role="alert"></p><div id="metrics" class="metrics"></div>
-        <div class="tools"><small id="count" role="status"></small>${button('prev','Previous')}${button('next','Next')}</div>
+        <div class="tools"><small id="count" role="status"></small>${p("prev","Previous")}${p("next","Next")}</div>
       </article>
       <div id="tickets" class="tickets"></div>
       <dialog id="enrollDialog" aria-labelledby="heading"><form id="ticketForm">
         <h3 id="heading"></h3><div id="bodyFields"></div><p role="alert" id="issue"></p>
-        <div class="tools">${button('dismiss','Back')}<button class="pill primary" id="save">Save</button></div>
+        <div class="tools">${p("dismiss","Back")}<button class="pill primary" id="save">Save</button></div>
       </form></dialog>
-    </section>`});
-  await shell.boot();
-  const dialog=$('enrollDialog'),form=$('ticketForm');
-  let generation=0,page=0,family=false,studentId,data,submit,busy=false;
-  async function api(op,extra={}){
-    const current=generation;
-    const response=await fetch(shell.api('/support/'+op),{method:'POST',cache:'no-store',
-      headers:{Authorization:'Bearer '+shell.getSessionToken(),'Content-Type':'application/json'},
-      body:JSON.stringify({institutionId:$('school').value||undefined,campusId:$('campus').value||undefined,studentId,...extra})});
-    const result=await response.json();
-    if(current!==generation)throw Error('Context changed.');
-    if(!result.ok)throw Error(result.error||'Support unavailable.');
-    return result;
-  }
-  async function run(task){
-    if(busy)return;
-    busy=true;
-    const current=generation;
-    const fields=[$('school'),$('campus'),$('view'),$('status'),$('save')];
-    fields.forEach(f=>f.disabled=true);
-    $('issue').textContent=$('supportError').textContent='';
-    try{await task();}
-    catch(e){if(current===generation)$(dialog.open?'issue':'supportError').textContent=e.message;}
-    finally{if(current===generation){busy=false;fields.forEach(f=>f.disabled=false);}}
-  }
-  function fill(id,rows,chosen){
-    $(id).replaceChildren(...rows.map(r=>new Option(r.name,r.id,false,r.id===chosen)));
-    $(id).parentElement.hidden=rows.length<2;
-    if(!rows.length)throw Error('No accessible '+(id==='school'?'institution':'campus')+'.');
-  }
-  function reset(){
-    dialog.close();submit=null;data=null;
-    for(const key of ['bodyFields','tickets','metrics','count','addTicket'])$(key).replaceChildren();
-  }
-  async function load(scope=false){
-    reset();
-    if(scope){
-      page=0;$('campus').replaceChildren();
-      studentId=family?shell.getActiveWard()?.studentId:undefined;
-      if(family&&!studentId)throw Error('Select a linked student first.');
-      fill('campus',(await api('options')).campuses,shell.getActiveProfile()?.campusId);
-    }
-    data=await api('list',{page,view:$('view').value,status:$('status').value});
-    const {tickets,stats,access,demo}=data;
-    if(!tickets.length&&page){page=0;return load();}
-    $('view').parentElement.hidden=!access.queues.length;
-    $('addTicket').innerHTML=access.create&&!demo?button('create','New ticket',true):'';
-    $('metrics').innerHTML=[['Active',stats.active],['Escalated',stats.escalations],['Resolved incl. closed',stats.resolved],
-      ['Satisfaction',stats.satisfaction?stats.satisfaction+' / 5':'Not rated']].map(([name,value])=>'<div>'+name+'<strong>'+esc(value)+'</strong></div>').join('');
-    $('count').textContent=(demo?'Read-only demo. ':'')+stats.total+' tickets / Page '+(page+1)+' of '+Math.max(1,Math.ceil(stats.total/20));
-    $('support').querySelector('[data-op=prev]').disabled=!page;
-    $('support').querySelector('[data-op=next]').disabled=(page+1)*20>=stats.total;
-    $('tickets').innerHTML=tickets.map(t=>'<article class="dash-card'+(t.elevated?' flag':'')+'"><small>#'+esc(t.number)+' / '+
-      esc(t.department)+' / '+esc(t.priority)+'</small><h3>'+esc(t.title)+'</h3><p>'+esc(t.state)+(t.elevated?' / Escalated':'')+
-      (t.claimed?' / Assigned to you':'')+'<br>'+(t.resolved_at?'Resolved '+when(t.resolved_at):'Due '+when(t.due))+'</p>'+
-      button('detail:'+t.id,'View ticket')+'</article>').join('')||'<article class="dash-card">No tickets in this view.</article>';
-  }
-  function modal(title,html,caption,fn){
-    $('heading').textContent=title;$('bodyFields').innerHTML=html;
-    $('save').hidden=!fn;$('save').textContent=caption||'';submit=fn;
-    if(!dialog.open)dialog.showModal();
-    dialog.scrollTop=0;
-  }
-  const select=(key,label,values)=>'<label>'+label+'<select name="'+key+'" required><option value="">Choose</option>'+options(values)+'</select></label>';
-  function editor(op,t){
-    const messageLabel={create:'Describe the issue',resolve:'Resolution shared with requester',rate:'Comments (optional)',reply:'Message'}[op]||'Reason';
-    let html=t?'<p>#'+esc(t.number)+' / '+esc(t.title)+'</p>':'<label>Subject<input name="title" required maxlength="140"></label>';
-    if(op==='create'||op==='route')html+=select('department','Department',data.departments.filter(d=>d!==t?.department));
-    if(op==='create')html+='<label>Priority<select name="priority">'+options(['Normal','Urgent'])+'</select></label><small>Normal: 72 hours. Urgent: 24 hours. Do not use for emergencies.</small>';
-    if(op==='rate')html+=select('rating','Satisfaction (1 = very dissatisfied, 5 = very satisfied)',[1,2,3,4,5]);
-    if(op!=='claim')html+='<label>'+messageLabel+'<textarea maxlength="2500" name="message" '+(op==='rate'?'':'required')+'></textarea></label>'+
-      '<small>Shared with the requester and authorized staff. Do not include passwords or payment details.</small>';
-    modal(labels[op],html,op==='create'?'Submit ticket':labels[op],async v=>{
-      await api(op,{...v,id:t?.id,revision:t?.revision,rating:v.rating?Number(v.rating):undefined});
-      page=0;$('status').value='All';
-      if(op==='create')$('view').value='Mine';
-      await load();
-    });
-  }
-  async function detail(id){
-    const {ticket:t,history,controls}=await api('detail',{id});
-    modal('#'+t.number+' / '+t.title,'<p>'+esc(t.department)+' / '+esc(t.state)+(t.elevated?' / Escalated':'')+
-      '</p>'+(t.learner?'<p>Student: '+esc(t.learner)+'</p>':'')+'<section class="timeline">'+history.map(h=>'<strong>'+esc(events[h.action])+'</strong> / '+(h.requester?'Requester':'Support')+
-      '<br><small>'+when(h.created_at)+'</small><p>'+esc(h.message)+'</p>').join('')+'</section><div class="tools">'+
-      controls.map(op=>button('action:'+op,labels[op],op==='reply')).join('')+'</div>');
-    for(const b of $('bodyFields').querySelectorAll('[data-op]'))b.onclick=e=>{
-      e.stopPropagation();editor(b.dataset.op.split(':')[1],t);
-    };
-  }
-  $('support').onclick=e=>{
-    const key=e.target.closest('[data-op]')?.dataset.op;
-    if(!key)return;
-    const [op,id]=key.split(':');
-    run(()=>{
-      if(op==='dismiss')return dialog.close();
-      if(op==='detail')return detail(id);
-      if(op==='create')return editor(op);
-      if(op==='next')page++;
-      if(op==='prev')page--;
-      return load();
-    });
-  };
-  dialog.oncancel=e=>{if(busy)e.preventDefault();};
-  dialog.onclose=()=>{if(!dialog.open){submit=null;$('bodyFields').replaceChildren();}};
-  form.onsubmit=e=>{e.preventDefault();if(submit)run(()=>submit(Object.fromEntries(new FormData(form))));};
-  for(const key of ['school','campus','status','view'])$(key).onchange=()=>run(()=>{page=0;return load(key==='school');});
-  window.addEventListener('gg:ward-changed',()=>{
-    if(!family||studentId===shell.getActiveWard()?.studentId)return;
-    generation++;busy=false;run(()=>load(true));
-  });
-  await run(async()=>{
-    const out=await api('schools');family=out.family;
-    fill('school',out.schools,shell.getActiveProfile()?.tenantId);
-    await load(true);
-  });
-})();
+    </section>`}),await d.boot();const c=a("enrollDialog"),x=a("ticketForm");let m=0,r=0,w=!1,f,u,v,b=!1;async function g(e,t={}){const s=m,o=await(await fetch(d.api("/support/"+e),{method:"POST",cache:"no-store",headers:{Authorization:"Bearer "+d.getSessionToken(),"Content-Type":"application/json"},body:JSON.stringify({institutionId:a("school").value||void 0,campusId:a("campus").value||void 0,studentId:f,...t})})).json();if(s!==m)throw Error("Context changed.");if(!o.ok)throw Error(o.error||"Support unavailable.");return o}async function y(e){if(b)return;b=!0;const t=m,s=[a("school"),a("campus"),a("view"),a("status"),a("save")];s.forEach(i=>i.disabled=!0),a("issue").textContent=a("supportError").textContent="";try{await e()}catch(i){t===m&&(a(c.open?"issue":"supportError").textContent=i.message)}finally{t===m&&(b=!1,s.forEach(i=>i.disabled=!1))}}function C(e,t,s){if(a(e).replaceChildren(...t.map(i=>new Option(i.name,i.id,!1,i.id===s))),a(e).parentElement.hidden=t.length<2,!t.length)throw Error("No accessible "+(e==="school"?"institution":"campus")+".")}function D(){c.close(),v=null,u=null;for(const e of["bodyFields","tickets","metrics","count","addTicket"])a(e).replaceChildren()}async function h(e=!1){if(D(),e){if(r=0,a("campus").replaceChildren(),f=w?d.getActiveWard()?.studentId:void 0,w&&!f)throw Error("Select a linked student first.");C("campus",(await g("options")).campuses,d.getActiveProfile()?.campusId)}u=await g("list",{page:r,view:a("view").value,status:a("status").value});const{tickets:t,stats:s,access:i,demo:o}=u;if(q(),!t.length&&r)return r=0,h();a("view").parentElement.hidden=!i.queues.length,a("addTicket").innerHTML=i.create&&!o?p("create","New ticket",!0):"",a("metrics").innerHTML=[["Active",s.active],["Escalated",s.escalations],["Resolved incl. closed",s.resolved],["Satisfaction",s.satisfaction?s.satisfaction+" / 5":"Not rated"]].map(([l,M])=>"<div>"+l+"<strong>"+n(M)+"</strong></div>").join(""),a("count").textContent=(o?"Read-only demo. ":"")+s.total+" tickets / Page "+(r+1)+" of "+Math.max(1,Math.ceil(s.total/20)),a("support").querySelector("[data-op=prev]").disabled=!r,a("support").querySelector("[data-op=next]").disabled=(r+1)*20>=s.total,a("tickets").innerHTML=t.map(l=>'<article class="dash-card'+(l.elevated?" flag":"")+'"><small>#'+n(l.number)+" / "+n(l.department)+" / "+n(l.priority)+"</small><h3>"+n(l.title)+"</h3><p>"+n(l.state)+(l.elevated?" / Escalated":"")+(l.claimed?" / Assigned to you":"")+"<br>"+(l.resolved_at?"Resolved "+S(l.resolved_at):"Due "+S(l.due))+"</p>"+p("detail:"+l.id,"View ticket")+"</article>").join("")||'<article class="dash-card">No tickets in this view.</article>'}function R(e,t,s,i){a("heading").textContent=e,a("bodyFields").innerHTML=t,a("save").hidden=!i,a("save").textContent=s||"",v=i,c.open||c.showModal(),c.scrollTop=0}const T=(e,t,s)=>"<label>"+t+'<select name="'+e+'" required><option value="">Choose</option>'+k(s)+"</select></label>";function N(e,t){const s={create:"Describe the issue",resolve:"Resolution shared with requester",rate:"Comments (optional)",reply:"Message"}[e]||"Reason";let i=t?"<p>#"+n(t.number)+" / "+n(t.title)+"</p>":'<label>Subject<input name="title" required maxlength="140"></label>';(e==="create"||e==="route")&&(i+=T("department","Department",u.departments.filter(o=>o!==t?.department))),e==="create"&&(i+='<label>Priority<select name="priority">'+k(["Normal","Urgent"])+"</select></label><small>Normal: 72 hours. Urgent: 24 hours. Do not use for emergencies.</small>"),e==="rate"&&(i+=T("rating","Satisfaction (1 = very dissatisfied, 5 = very satisfied)",[1,2,3,4,5])),e!=="claim"&&(i+="<label>"+s+'<textarea maxlength="2500" name="message" '+(e==="rate"?"":"required")+"></textarea></label><small>Shared with the requester and authorized staff. Do not include passwords or payment details.</small>"),R(E[e],i,e==="create"?"Submit ticket":E[e],async o=>{await g(e,{...o,id:t?.id,revision:t?.revision,rating:o.rating?Number(o.rating):void 0}),r=0,a("status").value="All",e==="create"&&(a("view").value="Mine"),await h()})}function q(e,t=[]){if(!window.GGSync?.nativeRecords||!u)return;const s=[];!u.demo&&u.access.create&&s.push({op:"ticket",studentId:f,label:"New support ticket"});const i=t.filter(o=>["reply","escalate","reopen"].includes(o));!u.demo&&i.length&&s.push({op:"respond",studentId:f,id:e.id,revision:e.revision,actions:i,label:"#"+e.number+" / "+e.department}),window.GGFlows?.capture("support",a("school").value,a("campus").value,a("campus").selectedOptions[0].text,s)}async function I(e){const{ticket:t,history:s,controls:i}=await g("detail",{id:e});q(t,i),R("#"+t.number+" / "+t.title,"<p>"+n(t.department)+" / "+n(t.state)+(t.elevated?" / Escalated":"")+"</p>"+(t.learner?"<p>Student: "+n(t.learner)+"</p>":"")+'<section class="timeline">'+s.map(o=>"<strong>"+n(A[o.action])+"</strong> / "+(o.requester?"Requester":"Support")+"<br><small>"+S(o.created_at)+"</small><p>"+n(o.message)+"</p>").join("")+'</section><div class="tools">'+i.map(o=>p("action:"+o,E[o],o==="reply")).join("")+"</div>");for(const o of a("bodyFields").querySelectorAll("[data-op]"))o.onclick=l=>{l.stopPropagation(),N(o.dataset.op.split(":")[1],t)}}a("support").onclick=e=>{const t=e.target.closest("[data-op]")?.dataset.op;if(!t)return;const[s,i]=t.split(":");y(()=>s==="dismiss"?c.close():s==="detail"?I(i):s==="create"?N(s):(s==="next"&&r++,s==="prev"&&r--,h()))},c.oncancel=e=>{b&&e.preventDefault()},c.onclose=()=>{c.open||(v=null,a("bodyFields").replaceChildren())},x.onsubmit=e=>{e.preventDefault(),v&&y(()=>v(Object.fromEntries(new FormData(x))))};for(const e of["school","campus","status","view"])a(e).onchange=()=>y(()=>(r=0,h(e==="school")));window.addEventListener("gg:ward-changed",()=>{!w||f===d.getActiveWard()?.studentId||(m++,b=!1,y(()=>h(!0)))}),await y(async()=>{const e=await g("schools");w=e.family,C("school",e.schools,d.getActiveProfile()?.tenantId),await h(!0)})})();

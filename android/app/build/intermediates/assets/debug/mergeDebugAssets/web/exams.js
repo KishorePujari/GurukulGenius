@@ -1,14 +1,9 @@
-(async function(){
-  'use strict';
-  const shell=window.GGShell;
-  const {mode,page,title}=document.body.dataset;
-  const manage=mode==='manage',entry=mode==='entry';
-  shell.mountPage({activeNav:page,title,contentHtml:`
+(async function(){"use strict";const q=window.GGShell,{mode:Y,page:ce,title:ae}=document.body.dataset,C=Y==="manage",Z=Y==="entry";q.mountPage({activeNav:ce,title:ae,contentHtml:`
     <section class="schedule exams" id="examRoot">
       <article class="dash-card">
-        <div class="line"><h2>${title}</h2>
+        <div class="line"><h2>${ae}</h2>
           <button class="pill" id="reloadExam">Refresh</button>
-          ${manage?'<button class="pill primary" id="newExam">New exam</button>':''}
+          ${C?'<button class="pill primary" id="newExam">New exam</button>':""}
         </div>
         <div class="fields">
           <label hidden>Institution<select id="exSchool"></select></label>
@@ -25,370 +20,59 @@
           <button class="pill primary" value="yes">Confirm</button></div>
         </form>
       </dialog>
-    </section>`});
-  const $=id=>document.getElementById(id);
-  const root=$('examRoot'),body=$('exBody'),status=$('exStatus'),school=$('exSchool'),campus=$('exCampus'),year=$('exYear'),choice=$('exChoice');
-  let refs,exam,canExport,canEnter,dirty=false,pending=false;
-  const esc=v=>String(v??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
-  const selected=el=>el.selectedOptions[0]?.text||'';
-  const button=(label,id,primary=false)=>'<button type="button" class="pill'+(primary?' primary':'')+'" id="'+id+'">'+label+'</button>';
-  const fields=(label,name,value='',type='text',attrs='')=>`<label>${label}<input name="${name}" type="${type}" required value="${esc(value)}" ${attrs}></label>`;
-  const options=(items,value)=>items.map(x=>`<option value="${esc(x.id)}" ${x.id===value?'selected':''}>${esc(x.name)}</option>`).join('');
-  const select=(label,name,items,value)=>`<label>${label}<select required name="${name}">${options(items,value)}</select></label>`;
-  const context=()=>({mode,institutionId:school.value||undefined,campusId:campus.value||undefined,yearId:year.value||undefined,
-    studentId:shell.getActiveWard()?.studentId||undefined});
-  async function api(action,values={}) {
-    const res=await fetch(shell.api('/exams/'+action),{method:'POST',headers:{
-      Authorization:'Bearer '+shell.getSessionToken(),'Content-Type':'application/json'
-    },body:JSON.stringify({...context(),...values})});
-    const data=await res.json();
-    if (!data.ok) throw new Error(data.error||'Exam request failed.');
-    return data;
-  }
-  function confirmAction(text) {
-    const d=$('exDialog');
-    $('exQuestion').textContent=text;d.returnValue='';
-    return new Promise(resolve=>{d.onclose=()=>resolve(d.returnValue==='yes');d.showModal();});
-  }
-  function message(text,error=false) {
-    status.textContent=text;
-    status.classList.toggle('error',error);
-    if (text) status.scrollIntoView({block:'nearest'});
-  }
-  async function run(fn) {
-    if (root.inert) return;
-    root.inert=true;
-    message('');
-    try { await fn(); }
-    catch(e) { message(e.message,true); }
-    finally {
-      root.inert=false;
-      if (pending) {pending=false;await run(loadOptions);}
-    }
-  }
-  function fill(el,items,id) {
-    el.innerHTML=options(items,id);
-    el.parentElement.hidden=el===choice?!items.length:items.length<2;
-    el.dataset.current=el.value;
-  }
-  async function loadOptions() {
-    body.replaceChildren();
-    fill(choice,[]);
-    fill(year,[]);fill(campus,[]);
-    const data=await api('options');
-    fill(campus,data.campuses,shell.getActiveProfile()?.campusId);
-    fill(year,data.years,data.years.find(x=>x.current)?.id);
-    await list();
-  }
-  async function list(id) {
-    body.replaceChildren();exam=null;dirty=false;fill(choice,[]);
-    if (!year.value||!campus.value) return message('No accessible campus or academic year.');
-    const data=await api('list');
-    refs=data.refs;canExport=data.canExport;canEnter=data.canEnter;
-    fill(choice,data.items.map(x=>({id:x.id,name:x.name+' / '+x.term+' / '+x.sectionName+' / '+x.state})),id);
-    if (!choice.value) return message(manage?'Create the first exam for this academic year.':'No exams available for this selection.');
-    await detail();
-  }
-  async function detail() {
-    body.replaceChildren();dirty=false;
-    const data=await api('detail',{id:choice.value});
-    if (pending) return;
-    exam=data.exam;
-    if (manage&&exam.state==='Draft') return setup();
-    body.innerHTML=`<article class="dash-card">
-      <div class="line"><h3>${esc(exam.name)}</h3><strong class="badge">${esc(exam.state)}</strong></div>
-      <p>${[exam.type,exam.term,exam.sectionName,selected(campus),selected(year)].map(esc).join(' / ')}</p>
-      <div id="overview"></div></article><div id="papers"></div>`;
-    if (data.analytics) return analytics(data.analytics);
-    if (entry||manage) return marking(data.additional,data.departed);
-    if (data.card) reportCard(data.card);
-    $('papers').innerHTML='<article class="dash-card"><h3>Exam schedule</h3><div class="results">'+
-      [...exam.papers].sort((a,b)=>(a.date+a.start).localeCompare(b.date+b.start)).map(p=>
-        `<section class="day"><h3>${esc(p.subjectName)} / ${esc(p.component)}</h3>
-          <strong>${esc(p.date)} &middot; ${esc(p.start)} to ${esc(p.end)}</strong>
-          <span>${esc(p.room)} / ${esc(p.teacherName)}</span><small>Maximum ${p.max} &middot; Pass ${p.pass}</small></section>`
-      ).join('')+'</div></article>';
-  }
-  async function save(action,extra={}) {
-    const out=await api(action,{id:exam?.id,version:exam?.version||0,...extra});
-    dirty=false;
-    await list(out.id);
-    if (extra.paper!==undefined) {
-      const picker=$('overview')?.querySelector('[name=paper]');
-      const index=exam.papers.findIndex((p,i)=>(p.index??i)===extra.paper);
-      if (picker&&index>=0) { picker.value=picker.dataset.current=String(index);picker.renderPaper(); }
-    }
-    message(out.notification||({publish:'Results published.',schedule:'Schedule released.',submit:'Marks submitted for review.',approve:'Paper approved.',request:'Correction sent for review.'}[action]||'Changes saved.'));
-  }
-  function setup() {
-    const e=exam||{};
-    const scale=e.scale||[90,80,70,60,35,0].map((min,i)=>({min,grade:['A+','A','B','C','D','F'][i]}));
-    body.innerHTML=`<form id="exSetup" class="dash-card">
-      <h3>${exam?'Edit draft':'New exam'}</h3>
+    </section>`});const n=e=>document.getElementById(e),J=n("examRoot"),N=n("exBody"),ee=n("exStatus"),L=n("exSchool"),k=n("exCampus"),S=n("exYear"),w=n("exChoice");let M,s,_,ne,y=!1,O=!1;const i=e=>String(e??"").replace(/[&<>"']/g,t=>"&#"+t.charCodeAt(0)+";"),V=e=>e.selectedOptions[0]?.text||"",p=(e,t,r=!1)=>'<button type="button" class="pill'+(r?" primary":"")+'" id="'+t+'">'+e+"</button>",v=(e,t,r="",d="text",h="")=>`<label>${e}<input name="${t}" type="${d}" required value="${i(r)}" ${h}></label>`,W=(e,t)=>e.map(r=>`<option value="${i(r.id)}" ${r.id===t?"selected":""}>${i(r.name)}</option>`).join(""),F=(e,t,r,d)=>`<label>${e}<select required name="${t}">${W(r,d)}</select></label>`,ue=()=>({mode:Y,institutionId:L.value||void 0,campusId:k.value||void 0,yearId:S.value||void 0,studentId:q.getActiveWard()?.studentId||void 0});async function B(e,t={}){const d=await(await fetch(q.api("/exams/"+e),{method:"POST",headers:{Authorization:"Bearer "+q.getSessionToken(),"Content-Type":"application/json"},body:JSON.stringify({...ue(),...t})})).json();if(!d.ok)throw new Error(d.error||"Exam request failed.");return d}function G(e){const t=n("exDialog");return n("exQuestion").textContent=e,t.returnValue="",new Promise(r=>{t.onclose=()=>r(t.returnValue==="yes"),t.showModal()})}function E(e,t=!1){ee.textContent=e,ee.classList.toggle("error",t),e&&ee.scrollIntoView({block:"nearest"})}async function A(e){if(!J.inert){J.inert=!0,E("");try{await e()}catch(t){E(t.message,!0)}finally{J.inert=!1,O&&(O=!1,await A(K))}}}function j(e,t,r){e.innerHTML=W(t,r),e.parentElement.hidden=e===w?!t.length:t.length<2,e.dataset.current=e.value}async function K(){N.replaceChildren(),j(w,[]),j(S,[]),j(k,[]);const e=await B("options");j(k,e.campuses,q.getActiveProfile()?.campusId),j(S,e.years,e.years.find(t=>t.current)?.id),await z()}async function z(e){if(N.replaceChildren(),s=null,y=!1,j(w,[]),!S.value||!k.value)return E("No accessible campus or academic year.");const t=await B("list");if(M=t.refs,_=t.canExport,ne=t.canEnter,j(w,t.items.map(r=>({id:r.id,name:r.name+" / "+r.term+" / "+r.sectionName+" / "+r.state})),e),!w.value)return E(C?"Create the first exam for this academic year.":"No exams available for this selection.");await se()}async function se(){N.replaceChildren(),y=!1;const e=await B("detail",{id:w.value});if(!O){if(s=e.exam,C&&s.state==="Draft")return re();if(N.innerHTML=`<article class="dash-card">
+      <div class="line"><h3>${i(s.name)}</h3><strong class="badge">${i(s.state)}</strong></div>
+      <p>${[s.type,s.term,s.sectionName,V(k),V(S)].map(i).join(" / ")}</p>
+      <div id="overview"></div></article><div id="papers"></div>`,e.analytics)return pe(e.analytics);if(Z||C)return me(e.additional,e.departed);e.card&&ve(e.card),n("papers").innerHTML='<article class="dash-card"><h3>Exam schedule</h3><div class="results">'+[...s.papers].sort((t,r)=>(t.date+t.start).localeCompare(r.date+r.start)).map(t=>`<section class="day"><h3>${i(t.subjectName)} / ${i(t.component)}</h3>
+          <strong>${i(t.date)} &middot; ${i(t.start)} to ${i(t.end)}</strong>
+          <span>${i(t.room)} / ${i(t.teacherName)}</span><small>Maximum ${t.max} &middot; Pass ${t.pass}</small></section>`).join("")+"</div></article>"}}async function Q(e,t={}){const r=await B(e,{id:s?.id,version:s?.version||0,...t});if(y=!1,await z(r.id),t.paper!==void 0){const d=n("overview")?.querySelector("[name=paper]"),h=s.papers.findIndex((P,a)=>(P.index??a)===t.paper);d&&h>=0&&(d.value=d.dataset.current=String(h),d.renderPaper())}E(r.notification||{publish:"Results published.",schedule:"Schedule released.",submit:"Marks submitted for review.",approve:"Paper approved.",request:"Correction sent for review."}[e]||"Changes saved.")}function re(){const e=s||{},t=e.scale||[90,80,70,60,35,0].map((a,o)=>({min:a,grade:["A+","A","B","C","D","F"][o]}));N.innerHTML=`<form id="exSetup" class="dash-card">
+      <h3>${s?"Edit draft":"New exam"}</h3>
       <div class="fields">
-       ${fields('Exam name','name',e.name)}${fields('Exam type','type',e.type||'Unit test')}
-       ${fields('Term / semester','term',e.term||'Term 1')}${select('Section','section',refs.sections,e.section)}
+       ${v("Exam name","name",e.name)}${v("Exam type","type",e.type||"Unit test")}
+       ${v("Term / semester","term",e.term||"Term 1")}${F("Section","section",M.sections,e.section)}
       </div>
       <details class="ex-scale"><summary>Grading scale</summary>
         <p>The highest minimum percentage reached determines the grade. Include a band starting at zero.</p>
-        <div id="gradeBands"></div>${button('Add grade','addGrade')}</details>
-      <div class="line"><h3>Papers</h3>${button('Add paper','addPaper')}</div>
+        <div id="gradeBands"></div>${p("Add grade","addGrade")}</details>
+      <div class="line"><h3>Papers</h3>${p("Add paper","addPaper")}</div>
       <p>Weights are relative. A student must pass every non-exempt paper.</p>
       <div id="exRows"></div>
-      <div class="line"><button class="pill primary">Save draft</button>${exam?button('Release schedule','release'):''}</div>
-    </form>`;
-    const form=$('exSetup'),section=form.elements.section;
-    function band(g={}) {
-      const row=document.createElement('div');
-      row.className='fields';
-      row.innerHTML=fields('Minimum %','minimum',g.min,'number','min="0" max="100" step="0.01"')+
-        fields('Grade','grade',g.grade,'text','maxlength="12"')+'<button type="button" class="pill">Remove</button>';
-      row.querySelector('button').onclick=()=>{row.remove();dirty=true;};
-      $('gradeBands').append(row);
-    }
-    scale.forEach(band);
-    $('addGrade').onclick=()=>{band();dirty=true;};
-    form.addEventListener('invalid',ev=>{
-      if (ev.target.closest('.ex-scale')) form.querySelector('.ex-scale').open=true;
-    },true);
-    function add(p={}) {
-      const row=document.createElement('section');
-      row.className='paper';
-      const numeric=(label,key,value)=>fields(label,key,p[key]??value,'number','min="0" step="any" max="10000"');
-      row.innerHTML=`<div class="fields">${select('Subject','subject',[])}${fields('Component','component',p.component||'Theory')}
-        ${select('Evaluator','teacher',[])}${fields('Room','room',p.room)}
-        ${fields('Date','date',p.date,'date')}${fields('Start','start',p.start||'09:00','time')}${fields('End','end',p.end||'10:00','time')}
-        ${numeric('Maximum','max',100)}${numeric('Pass mark','pass',35)}${numeric('Weight','weight',100)}
-        <button type="button" class="pill">Remove</button></div>`;
-      const [subject,teacher]=row.querySelectorAll('select');
-      const teachers=id=>{
-        const mapped=refs.assignments.filter(x=>x.section===section.value&&x.subject===subject.value);
-        teacher.innerHTML=options(refs.teachers.filter(t=>!mapped.length||mapped.some(x=>x.teacher===t.id)),id);
-      };
-      row.refresh=()=>{
-        const course=refs.sections.find(x=>x.id===section.value)?.course;
-        const mapped=refs.subjects.filter(x=>x.course===course);
-        const items=mapped.length?mapped:refs.subjects;
-        subject.innerHTML=options([...new Map(items.map(x=>[x.id,x])).values()],subject.value||p.subject);
-        teachers(teacher.value||p.teacher);
-      };
-      subject.onchange=()=>teachers(teacher.value);
-      row.refresh();
-      row.querySelector('button').onclick=()=>{row.remove();dirty=true;};
-      $('exRows').append(row);
-    }
-    section.onchange=()=>[...$('exRows').children].forEach(r=>r.refresh());
-    (e.papers||[{}]).forEach(add);
-    $('addPaper').onclick=()=>{add();dirty=true;};
-    form.onsubmit=ev=>{
-      ev.preventDefault();
-      run(async()=>{
-        const {name,type,term}=Object.fromEntries(new FormData(form));
-        const grades=[...$('gradeBands').children].map(row=>({
-          min:Number(row.querySelector('[name=minimum]').value),grade:row.querySelector('[name=grade]').value.trim()
-        }));
-        if (!grades.some(g=>g.min===0)||new Set(grades.map(g=>g.min)).size!==grades.length)
-          throw new Error('Use unique grade thresholds and include zero.');
-        const papers=[...$('exRows').children].map(r=>Object.fromEntries([...r.querySelectorAll('input,select')].map(f=>[f.name,f.type==='number'?Number(f.value):f.value])));
-        if (!papers.length) throw new Error('Add at least one paper.');
-        await save('configure',{definition:{name,type,term,scale:grades,section:section.value,papers}});
-      });
-    };
-    if (exam) $('release').onclick=async()=>{
-      if (dirty) return message('Save your changes before releasing the schedule.',true);
-      if (await confirmAction('Release this schedule and lock the papers and class roster?')) run(()=>save('schedule'));
-    };
-  }
-  function marking(additional=0,departed=[]) {
-    const studentLabel=(s,i)=>s.name+' ('+(s.admission||'#'+(i+1))+')';
-    const ready=!additional&&!departed.length&&exam.papers.every(p=>p.status==='Approved'&&!p.request);
-    $('overview').innerHTML=`<div class="fields">${select('Paper','paper',exam.papers.map((p,i)=>({id:i,name:p.subjectName+' / '+p.component+' / '+p.status+(p.request?' / Correction pending':'')})),0)}</div>
-      <p>${exam.papers.filter(p=>p.status==='Approved').length} of ${exam.papers.length} papers approved &middot; ${exam.students.length} students</p>
-      ${departed.length?'<p>No longer enrolled: '+departed.map((s,i)=>esc(studentLabel(s,i))).join(', ')+'</p>'+
-        fields('Reason for roster change','rosterReason','','text','minlength="3" maxlength="400"'):''}
-      ${additional||departed.length?button('Update roster (add '+additional+', remove '+departed.length+')','addStudents'):''}
-      ${manage&&exam.state==='Scheduled'?(ready?`<details class="ex-scale"><summary>Report card remarks (optional)</summary>
-      ${exam.students.map((s,i)=>`<label>${esc(studentLabel(s,i))}<input data-remark="${esc(s.id)}" maxlength="240" value="${esc(exam.remarks?.[s.id])}"></label>`).join('')}</details>
+      <div class="line"><button class="pill primary">Save draft</button>${s?p("Release schedule","release"):""}</div>
+    </form>`;const r=n("exSetup"),d=r.elements.section;function h(a={}){const o=document.createElement("div");o.className="fields",o.innerHTML=v("Minimum %","minimum",a.min,"number",'min="0" max="100" step="0.01"')+v("Grade","grade",a.grade,"text",'maxlength="12"')+'<button type="button" class="pill">Remove</button>',o.querySelector("button").onclick=()=>{o.remove(),y=!0},n("gradeBands").append(o)}t.forEach(h),n("addGrade").onclick=()=>{h(),y=!0},r.addEventListener("invalid",a=>{a.target.closest(".ex-scale")&&(r.querySelector(".ex-scale").open=!0)},!0);function P(a={}){const o=document.createElement("section");o.className="paper";const $=(m,c,l)=>v(m,c,a[c]??l,"number",'min="0" step="any" max="10000"');o.innerHTML=`<div class="fields">${F("Subject","subject",[])}${v("Component","component",a.component||"Theory")}
+        ${F("Evaluator","teacher",[])}${v("Room","room",a.room)}
+        ${v("Date","date",a.date,"date")}${v("Start","start",a.start||"09:00","time")}${v("End","end",a.end||"10:00","time")}
+        ${$("Maximum","max",100)}${$("Pass mark","pass",35)}${$("Weight","weight",100)}
+        <button type="button" class="pill">Remove</button></div>`;const[R,f]=o.querySelectorAll("select"),H=m=>{const c=M.assignments.filter(l=>l.section===d.value&&l.subject===R.value);f.innerHTML=W(M.teachers.filter(l=>!c.length||c.some(u=>u.teacher===l.id)),m)};o.refresh=()=>{const m=M.sections.find(u=>u.id===d.value)?.course,c=M.subjects.filter(u=>u.course===m),l=c.length?c:M.subjects;R.innerHTML=W([...new Map(l.map(u=>[u.id,u])).values()],R.value||a.subject),H(f.value||a.teacher)},R.onchange=()=>H(f.value),o.refresh(),o.querySelector("button").onclick=()=>{o.remove(),y=!0},n("exRows").append(o)}d.onchange=()=>[...n("exRows").children].forEach(a=>a.refresh()),(e.papers||[{}]).forEach(P),n("addPaper").onclick=()=>{P(),y=!0},r.onsubmit=a=>{a.preventDefault(),A(async()=>{const{name:o,type:$,term:R}=Object.fromEntries(new FormData(r)),f=[...n("gradeBands").children].map(m=>({min:Number(m.querySelector("[name=minimum]").value),grade:m.querySelector("[name=grade]").value.trim()}));if(!f.some(m=>m.min===0)||new Set(f.map(m=>m.min)).size!==f.length)throw new Error("Use unique grade thresholds and include zero.");const H=[...n("exRows").children].map(m=>Object.fromEntries([...m.querySelectorAll("input,select")].map(c=>[c.name,c.type==="number"?Number(c.value):c.value])));if(!H.length)throw new Error("Add at least one paper.");await Q("configure",{definition:{name:o,type:$,term:R,scale:f,section:d.value,papers:H}})})},s&&(n("release").onclick=async()=>{if(y)return E("Save your changes before releasing the schedule.",!0);await G("Release this schedule and lock the papers and class roster?")&&A(()=>Q("schedule"))})}function me(e=0,t=[]){const r=(a,o)=>a.name+" ("+(a.admission||"#"+(o+1))+")",d=!e&&!t.length&&s.papers.every(a=>a.status==="Approved"&&!a.request);n("overview").innerHTML=`<div class="fields">${F("Paper","paper",s.papers.map((a,o)=>({id:o,name:a.subjectName+" / "+a.component+" / "+a.status+(a.request?" / Correction pending":"")})),0)}</div>
+      <p>${s.papers.filter(a=>a.status==="Approved").length} of ${s.papers.length} papers approved &middot; ${s.students.length} students</p>
+      ${t.length?"<p>No longer enrolled: "+t.map((a,o)=>i(r(a,o))).join(", ")+"</p>"+v("Reason for roster change","rosterReason","","text",'minlength="3" maxlength="400"'):""}
+      ${e||t.length?p("Update roster (add "+e+", remove "+t.length+")","addStudents"):""}
+      ${C&&s.state==="Scheduled"?d?`<details class="ex-scale"><summary>Report card remarks (optional)</summary>
+      ${s.students.map((a,o)=>`<label>${i(r(a,o))}<input data-remark="${i(a.id)}" maxlength="240" value="${i(s.remarks?.[a.id])}"></label>`).join("")}</details>
       <label class="tick"><input id="notifyExam" type="checkbox">Notify students and parents</label>
-      ${button('Publish results','publishExam',true)}`:'<p>Approve all papers and resolve corrections to publish.</p>'):''}`;
-    if ($('addStudents')) $('addStudents').onclick=async()=>{
-      if (dirty) return message('Save your changes first.',true);
-      const reason=$('overview').querySelector('[name=rosterReason]');
-      if (reason&&!reason.reportValidity()) return;
-      if (await confirmAction('Reopen all papers for entry and approval? Current students keep their marks. Departed students will remain only in the audit history.'))
-        run(()=>save('roster',{reason:reason?.value}));
-    };
-    if ($('publishExam')) $('publishExam').onclick=async()=>{
-      const remarks=Object.fromEntries([...body.querySelectorAll('[data-remark]')].filter(r=>r.value.trim()).map(r=>[r.dataset.remark,r.value.trim()]));
-      if (await confirmAction('Publish these results and remarks to students and families?')) run(()=>save('publish',{notify:$('notifyExam').checked,remarks}));
-    };
-    const picker=$('overview').querySelector('select');
-    if (manage&&canExport&&exam.state==='Published') {
-      $('overview').insertAdjacentHTML('beforeend','<div class="line">'+
-        select('Report card','recipient',exam.students.map((s,i)=>({...s,name:studentLabel(s,i)})))+
-        button('Download PDF','downloadStudent')+button('Print card','printStudent')+button('Print section','printSection')+'</div>');
-      const student=()=>$('overview').querySelector('[name=recipient]').value;
-      $('downloadStudent').onclick=()=>exportCards(false,student());
-      $('printStudent').onclick=()=>exportCards(true,student());
-      $('printSection').onclick=async()=>{
-        if (await confirmAction('Print all '+exam.students.length+' report cards in this section?')) exportCards(true,undefined,true);
-      };
-    }
-    function render() {
-      const p=exam.papers[Number(picker.value)],paper=p.index??Number(picker.value);
-      const editable=p.status==='Draft'&&(entry||canEnter);
-      const rows=exam.students.map((s,i)=>{
-        const value=p.marks[s.id];
-        const name=esc(studentLabel(s,i));
-        return `<div class="mark"><strong>${name}</strong>${editable?`
-          <select aria-label="Status for ${name}">${options(['Marks','Absent','Exempt'].map(x=>({id:x,name:x})),value)}</select>
-          <input type="number" aria-label="Marks for ${name}" min="0" max="${p.max}" step="any" placeholder="Pending" value="${typeof value==='number'?value:''}">`:
-          `<span>${esc(value)}</span><span>${value==='Exempt'?'-':value==='Absent'||value<p.pass?'Below pass':'Pass'}</span>`}</div>`;
-      }).join('');
-      const req=p.request;
-      const correction=req?`<p>Correction requested for ${esc(exam.students.find(s=>s.id===req.student)?.name)}:
-        ${esc(p.marks[req.student])} to ${esc(req.value)}. ${esc(req.reason)}</p>
-        ${manage?fields('Review reason','reason')+'<div class="line">'+button('Reject','reject')+button('Accept correction','accept',true)+'</div>':''}`:
-        `<details><summary>Request a correction</summary><div class="fields">
-          ${select('Student','student',exam.students.map((s,i)=>({...s,name:studentLabel(s,i)})))}
-          ${fields('New mark, Absent or Exempt','replacement')}${fields('Reason','reason')}
-          ${button('Request correction','request')}</div></details>`;
-      $('papers').innerHTML=`<article class="dash-card"><h3>${esc(p.subjectName)} / ${esc(p.component)}</h3>
-        <p>${p.status} &middot; Maximum ${p.max} &middot; Pass ${p.pass} &middot; ${esc(p.teacherName)}</p>
+      ${p("Publish results","publishExam",!0)}`:"<p>Approve all papers and resolve corrections to publish.</p>":""}`,n("addStudents")&&(n("addStudents").onclick=async()=>{if(y)return E("Save your changes first.",!0);const a=n("overview").querySelector("[name=rosterReason]");a&&!a.reportValidity()||await G("Reopen all papers for entry and approval? Current students keep their marks. Departed students will remain only in the audit history.")&&A(()=>Q("roster",{reason:a?.value}))}),n("publishExam")&&(n("publishExam").onclick=async()=>{const a=Object.fromEntries([...N.querySelectorAll("[data-remark]")].filter(o=>o.value.trim()).map(o=>[o.dataset.remark,o.value.trim()]));await G("Publish these results and remarks to students and families?")&&A(()=>Q("publish",{notify:n("notifyExam").checked,remarks:a}))});const h=n("overview").querySelector("select");if(C&&_&&s.state==="Published"){n("overview").insertAdjacentHTML("beforeend",'<div class="line">'+F("Report card","recipient",s.students.map((o,$)=>({...o,name:r(o,$)})))+p("Download PDF","downloadStudent")+p("Print card","printStudent")+p("Print section","printSection")+"</div>");const a=()=>n("overview").querySelector("[name=recipient]").value;n("downloadStudent").onclick=()=>U(!1,a()),n("printStudent").onclick=()=>U(!0,a()),n("printSection").onclick=async()=>{await G("Print all "+s.students.length+" report cards in this section?")&&U(!0,void 0,!0)}}function P(){const a=s.papers[Number(h.value)],o=a.index??Number(h.value),$=a.status==="Draft"&&(Z||ne);Z&&window.GGFlows?.capture("marks_entry",L.value,k.value,s.name+" / "+s.sectionName,$?[{op:"marks",id:s.id,yearId:S.value,version:s.version,paper:o,label:a.subjectName+" / "+a.component,max:a.max,students:s.students.map((l,u)=>({id:l.id,name:l.name+" / "+(u+1),value:a.marks[l.id]}))}]:[]);const R=s.students.map((l,u)=>{const g=a.marks[l.id],x=i(r(l,u));return`<div class="mark"><strong>${x}</strong>${$?`
+          <select aria-label="Status for ${x}">${W(["Marks","Absent","Exempt"].map(I=>({id:I,name:I})),g)}</select>
+          <input type="number" aria-label="Marks for ${x}" min="0" max="${a.max}" step="any" placeholder="Pending" value="${typeof g=="number"?g:""}">`:`<span>${i(g)}</span><span>${g==="Exempt"?"-":g==="Absent"||g<a.pass?"Below pass":"Pass"}</span>`}</div>`}).join(""),f=a.request,H=f?`<p>Correction requested for ${i(s.students.find(l=>l.id===f.student)?.name)}:
+        ${i(a.marks[f.student])} to ${i(f.value)}. ${i(f.reason)}</p>
+        ${C?v("Review reason","reason")+'<div class="line">'+p("Reject","reject")+p("Accept correction","accept",!0)+"</div>":""}`:`<details><summary>Request a correction</summary><div class="fields">
+          ${F("Student","student",s.students.map((l,u)=>({...l,name:r(l,u)})))}
+          ${v("New mark, Absent or Exempt","replacement")}${v("Reason","reason")}
+          ${p("Request correction","request")}</div></details>`;n("papers").innerHTML=`<article class="dash-card"><h3>${i(a.subjectName)} / ${i(a.component)}</h3>
+        <p>${a.status} &middot; Maximum ${a.max} &middot; Pass ${a.pass} &middot; ${i(a.teacherName)}</p>
         <div class="line"><strong id="pendingCount" role="status"></strong></div>
         <div class="fields"><label>Find student<input id="markSearch" type="search" placeholder="Name or admission"></label>
         <label>Show<select id="markFilter"><option>All</option><option>Missing</option><option>Below pass</option><option>Absent</option><option>Exempt</option></select></label></div>
-        <div id="scores">${rows}</div>
-        <div class="line">${editable?button('Save draft','draft')+button('Submit marks','submit',true):
-          manage&&p.status==='Submitted'&&!req?button('Approve and lock','approve',true):''}</div>
-        ${p.status==='Draft'?'':correction}</article>`;
-      const inputs=[...$('scores').children];
-      function marks() {
-        const values={};
-        let below=0,missing=0;
-        const filter=$('markFilter').value,query=$('markSearch').value.trim().toLowerCase();
-        inputs.forEach((r,i)=>{
-          const [kind,input]=r.querySelectorAll('select,input');
-          const id=exam.students[i].id;
-          let v=p.marks[id];
-          if (editable) {
-            input.disabled=kind.value!=='Marks';
-            v=input.disabled?kind.value:input.value===''?undefined:Number(input.value);
-          }
-          if (v!==undefined) values[id]=v;
-          else missing++;
-          const low=v==='Absent'||typeof v==='number'&&v<p.pass;
-          if (low) below++;
-          const matches=filter==='All'||filter==='Missing'&&v===undefined||filter==='Below pass'&&low||v===filter;
-          r.hidden=(!matches||!studentLabel(exam.students[i],i).toLowerCase().includes(query))&&!r.contains(document.activeElement);
-        });
-        $('pendingCount').textContent=missing+' missing of '+inputs.length+' / '+below+' below pass';
-        return values;
-      }
-      marks();
-      $('markSearch').oninput=$('markFilter').onchange=marks;
-      if (editable) {
-        $('scores').oninput=marks;
-        $('scores').onfocusout=()=>setTimeout(()=>{if ($('scores')?.firstElementChild===inputs[0]) marks();},0);
-      }
-      for (const action of ['draft','submit','approve','request','accept','reject']) {
-        const el=$(action);
-        if (!el||!$('papers').contains(el)) continue;
-        el.onclick=async()=>{
-          let values;
-          if (editable) {
-            values=marks();
-            const invalid=$('scores').querySelector('input:invalid');
-            if (invalid) {
-              $('markSearch').value='';$('markFilter').value='All';marks();
-              return invalid.reportValidity();
-            }
-            if (action==='submit'&&Object.keys(values).length!==inputs.length) {
-              $('markSearch').value='';$('markFilter').value='Missing';marks();
-              return message('Complete the missing marks or choose Absent or Exempt.',true);
-            }
-          }
-          const read=name=>$('papers').querySelector('[name='+name+']')?.value.trim();
-          if (action==='request') {
-            const v=read('replacement');
-            if (!v||(!['Absent','Exempt'].includes(v)&&!Number.isFinite(Number(v)))) return message('Enter a mark, Absent or Exempt.',true);
-            values={[read('student')]:['Absent','Exempt'].includes(v)?v:Number(v)};
-          }
-          const question={submit:'Submit and lock these marks for review?',approve:'Approve and lock this paper?',
-            accept:'Apply this change and withdraw any published results until reapproved?',reject:'Reject this correction?'};
-          if (question[action]&&!await confirmAction(question[action])) return;
-          run(()=>save(action,{paper,values,reason:['request','accept','reject'].includes(action)?read('reason'):undefined}));
-        };
-      }
-    }
-    picker.dataset.current='0';
-    picker.renderPaper=render;
-    picker.onchange=()=>switchTo(picker,render);
-    render();
-  }
-  function analytics(a) {
-    $('overview').innerHTML=`<div class="grade"><strong>${a.average??'-'}%</strong>Weighted class average
-      <span>${a.passed} passed / ${a.count} assessed / ${a.exempt} exempt</span></div>
-      <div class="results">${a.papers.map(p=>`<div class="day"><h3>${esc(p.name)}</h3>
-      <progress max="${p.max}" value="${p.average??0}" aria-label="Mean marks"></progress>
-      Average ${p.average??'-'} / ${p.max} &middot; ${p.failed} below pass</div>`).join('')}</div>`;
-  }
-  function exportCards(print,studentId=shell.getActiveWard()?.studentId,wholeSection=false) {
-    run(async()=>{
-      const out=await api('export',{id:exam.id,version:exam.version,studentId,wholeSection});
-      if (pending) return;
-      const render=print?window.printExamCards:window.downloadExamCard;
-      render(out,selected(school),selected(campus),selected(year));
-    });
-  }
-  function reportCard(c) {
-    $('overview').innerHTML=`<h3>${esc(c.name)}</h3>
-      <div class="grade"><strong>${c.percentage===null?'-':c.percentage+'%'}</strong>
-      <span>Weighted grade ${esc(c.grade)} / ${c.status}</span><span>Total ${c.total} / ${c.max}</span></div>
-      <div class="results">${(c.breakdown||[]).map(s=>`<div class="day"><strong>${esc(s.name)}</strong>
-      <span>${s.percentage===null?'-':s.percentage+'%'} / ${esc(s.grade)} / ${esc(s.status)}</span></div>`).join('')}</div>
-      ${c.remark?'<p class="history">Remarks: '+esc(c.remark)+'</p>':''}
-      ${c.rows.map(r=>`<div class="mark"><strong>${esc(r.subject)} / ${esc(r.component)}</strong>
-      <span>${esc(r.value)} / ${r.max}</span><span>${esc(r.grade)} / ${r.status}</span></div>`).join('')}
-      <div class="line">${canExport?button('Download PDF','downloadCard',true)+button('Print card','printCard'):''}</div>`;
-    if (canExport) {
-      $('downloadCard').onclick=()=>exportCards(false);
-      $('printCard').onclick=()=>exportCards(true);
-    }
-  }
-  async function switchTo(field,fn) {
-    if (dirty&&!await confirmAction('Discard unsaved changes?')) {
-      if (field) field.value=field.dataset.current;
-      return;
-    }
-    if (field) field.dataset.current=field.value;
-    dirty=false;
-    run(fn);
-  }
-  body.addEventListener('input',event=>{
-    if (event.target.closest('#exSetup,#scores,[data-remark],#papers details,[name=reason]')) dirty=true;
-  });
-  window.addEventListener('beforeunload',ev=>{if (dirty) {ev.preventDefault();ev.returnValue='';}});
-  school.onchange=()=>switchTo(school,loadOptions);
-  campus.onchange=()=>switchTo(campus,list);
-  year.onchange=()=>switchTo(year,list);
-  choice.onchange=()=>switchTo(choice,detail);
-  $('reloadExam').onclick=()=>switchTo(null,()=>campus.value&&year.value?list(choice.value):start());
-  if (manage) $('newExam').onclick=()=>switchTo(null,()=>{
-    if (!refs||!campus.value||!year.value) return message('Load a campus and academic year first.',true);
-    exam=null;choice.value='';choice.dataset.current='';setup();
-  });
-  async function start() {
-    const data=await api('schools');
-    fill(school,data.schools,shell.getActiveProfile()?.tenantId);
-    if (!school.value) throw new Error('No accessible school.');
-    await loadOptions();
-  }
-  await shell.boot();
-  window.addEventListener('gg:ward-changed',()=>{
-    if (mode!=='view') return;
-    body.replaceChildren();fill(choice,[]);
-    if (root.inert) pending=true;else run(loadOptions);
-  });
-  await run(start);
-})();
+        <div id="scores">${R}</div>
+        <div class="line">${$?p("Save draft","draft")+p("Submit marks","submit",!0):C&&a.status==="Submitted"&&!f?p("Approve and lock","approve",!0):""}</div>
+        ${a.status==="Draft"?"":H}</article>`;const m=[...n("scores").children];function c(){const l={};let u=0,g=0;const x=n("markFilter").value,I=n("markSearch").value.trim().toLowerCase();return m.forEach((b,te)=>{const[oe,X]=b.querySelectorAll("select,input"),le=s.students[te].id;let T=a.marks[le];$&&(X.disabled=oe.value!=="Marks",T=X.disabled?oe.value:X.value===""?void 0:Number(X.value)),T!==void 0?l[le]=T:g++;const de=T==="Absent"||typeof T=="number"&&T<a.pass;de&&u++;const he=x==="All"||x==="Missing"&&T===void 0||x==="Below pass"&&de||T===x;b.hidden=(!he||!r(s.students[te],te).toLowerCase().includes(I))&&!b.contains(document.activeElement)}),n("pendingCount").textContent=g+" missing of "+m.length+" / "+u+" below pass",l}c(),n("markSearch").oninput=n("markFilter").onchange=c,$&&(n("scores").oninput=c,n("scores").onfocusout=()=>setTimeout(()=>{n("scores")?.firstElementChild===m[0]&&c()},0));for(const l of["draft","submit","approve","request","accept","reject"]){const u=n(l);!u||!n("papers").contains(u)||(u.onclick=async()=>{let g;if($){g=c();const b=n("scores").querySelector("input:invalid");if(b)return n("markSearch").value="",n("markFilter").value="All",c(),b.reportValidity();if(l==="submit"&&Object.keys(g).length!==m.length)return n("markSearch").value="",n("markFilter").value="Missing",c(),E("Complete the missing marks or choose Absent or Exempt.",!0)}const x=b=>n("papers").querySelector("[name="+b+"]")?.value.trim();if(l==="request"){const b=x("replacement");if(!b||!["Absent","Exempt"].includes(b)&&!Number.isFinite(Number(b)))return E("Enter a mark, Absent or Exempt.",!0);g={[x("student")]:["Absent","Exempt"].includes(b)?b:Number(b)}}const I={submit:"Submit and lock these marks for review?",approve:"Approve and lock this paper?",accept:"Apply this change and withdraw any published results until reapproved?",reject:"Reject this correction?"};I[l]&&!await G(I[l])||A(()=>Q(l,{paper:o,values:g,reason:["request","accept","reject"].includes(l)?x("reason"):void 0}))})}}h.dataset.current="0",h.renderPaper=P,h.onchange=()=>D(h,P),P()}function pe(e){n("overview").innerHTML=`<div class="grade"><strong>${e.average??"-"}%</strong>Weighted class average
+      <span>${e.passed} passed / ${e.count} assessed / ${e.exempt} exempt</span></div>
+      <div class="results">${e.papers.map(t=>`<div class="day"><h3>${i(t.name)}</h3>
+      <progress max="${t.max}" value="${t.average??0}" aria-label="Mean marks"></progress>
+      Average ${t.average??"-"} / ${t.max} &middot; ${t.failed} below pass</div>`).join("")}</div>`}function U(e,t=q.getActiveWard()?.studentId,r=!1){A(async()=>{const d=await B("export",{id:s.id,version:s.version,studentId:t,wholeSection:r});if(O)return;(e?window.printExamCards:window.downloadExamCard)(d,V(L),V(k),V(S))})}function ve(e){n("overview").innerHTML=`<h3>${i(e.name)}</h3>
+      <div class="grade"><strong>${e.percentage===null?"-":e.percentage+"%"}</strong>
+      <span>Weighted grade ${i(e.grade)} / ${e.status}</span><span>Total ${e.total} / ${e.max}</span></div>
+      <div class="results">${(e.breakdown||[]).map(t=>`<div class="day"><strong>${i(t.name)}</strong>
+      <span>${t.percentage===null?"-":t.percentage+"%"} / ${i(t.grade)} / ${i(t.status)}</span></div>`).join("")}</div>
+      ${e.remark?'<p class="history">Remarks: '+i(e.remark)+"</p>":""}
+      ${e.rows.map(t=>`<div class="mark"><strong>${i(t.subject)} / ${i(t.component)}</strong>
+      <span>${i(t.value)} / ${t.max}</span><span>${i(t.grade)} / ${t.status}</span></div>`).join("")}
+      <div class="line">${_?p("Download PDF","downloadCard",!0)+p("Print card","printCard"):""}</div>`,_&&(n("downloadCard").onclick=()=>U(!1),n("printCard").onclick=()=>U(!0))}async function D(e,t){if(y&&!await G("Discard unsaved changes?")){e&&(e.value=e.dataset.current);return}e&&(e.dataset.current=e.value),y=!1,A(t)}N.addEventListener("input",e=>{e.target.closest("#exSetup,#scores,[data-remark],#papers details,[name=reason]")&&(y=!0)}),window.addEventListener("beforeunload",e=>{y&&(e.preventDefault(),e.returnValue="")}),L.onchange=()=>D(L,K),k.onchange=()=>D(k,z),S.onchange=()=>D(S,z),w.onchange=()=>D(w,se),n("reloadExam").onclick=()=>D(null,()=>k.value&&S.value?z(w.value):ie()),C&&(n("newExam").onclick=()=>D(null,()=>{if(!M||!k.value||!S.value)return E("Load a campus and academic year first.",!0);s=null,w.value="",w.dataset.current="",re()}));async function ie(){const e=await B("schools");if(j(L,e.schools,q.getActiveProfile()?.tenantId),!L.value)throw new Error("No accessible school.");await K()}await q.boot(),window.addEventListener("gg:ward-changed",()=>{Y==="view"&&(N.replaceChildren(),j(w,[]),J.inert?O=!0:A(K))}),await A(ie)})();

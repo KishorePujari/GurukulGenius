@@ -39,3 +39,11 @@
 1. Parent opens ward attendance screen.
 2. Selects ward if multiple.
 3. Views summary, trend, leave history, and class-average comparison.
+
+## Phase 107: mobile school workspaces
+
+Use the school selector offline to read downloaded attendance for linked
+children or assigned class registers. Other profiles are read-only; marking
+uses the active authenticated teacher's existing register and queue. Never
+move unsent marks to another profile. See Homework API contracts for the
+school download protocol. Test expiry, reassignment and device unlock.

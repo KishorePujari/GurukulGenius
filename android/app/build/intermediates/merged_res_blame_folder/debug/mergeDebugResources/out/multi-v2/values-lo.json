@@ -1,7 +1,7 @@
 {
     "logs": [
         {
-            "outputFile": "com.evervictus.gurukulgenius.app-mergeDebugResources-44:/values-lo/values-lo.xml",
+            "outputFile": "com.evervictus.gurukulgenius.app-mergeDebugResources-45:/values-lo/values-lo.xml",
             "map": [
                 {
                     "source": "/Users/kp020987/.gradle/caches/8.9/transforms/e9712ff960b674c7d66f5bca6e607afa/transformed/play-services-base-18.0.1/res/values-lo/values.xml",

@@ -50,7 +50,7 @@ try{
         }
         if(!url.endsWith('/auth/me/bootstrap'))return Response.json({ok:true,rows:[]});
         if(mode==='deny')return Response.json({ok:false,error:'Access denied'},{status:403});
-        if(!['online','damaged','revoked'].includes(mode))return new Response('',{status:503});
+        if(!window.gatewayRestored&&!['online','damaged','revoked'].includes(mode))return new Response('',{status:503});
         return Response.json({ok:true,activeProfile:profile,profiles:[profile],navigation:{pins:['attendance_take']},
           snapshot:{...profile,effectivePermissions:['dashboard.view','attendance.manage','noticeboard.view','homework.manage'],
             effectiveFeatureFlags:[{featureCode:'DIGITAL_NOTICE_BOARD',enabled:false}]}});
@@ -87,6 +87,14 @@ try{
   assert.equal(await page.locator('#rhEdit').count(),0);
   assert.equal(await page.locator('#roleHome a[href*="attendance_take"]').count()>0,true);
   assert.deepEqual(headers,['d1']);
+  await page.evaluate(()=>{
+    document.dispatchEvent(new Event('visibilitychange'));
+    window.dispatchEvent(new Event('gg:access-verified'));
+  });
+  await page.waitForTimeout(250);
+  assert.equal(await page.locator('#rhGreeting').count(),1);
+  await page.evaluate(()=>{window.gatewayRestored=true;});
+  await page.waitForEvent('framenavigated',{timeout:8000});
   await open('damaged',true);
   await page.waitForFunction(()=>window.beforeRollback&&!window.beforeRollback.isConnected&&
     document.querySelector('#rhError')?.textContent.includes('Last updated'));
