@@ -1,0 +1,284 @@
+(async function(){
+  'use strict';
+  const shell=window.GGShell;
+  shell.mountPage({title:'Student Registration Designer',activeNav:'registration_designer',contentHtml:`
+    <article class="dash-card rd">
+      <header><h3>Student registration</h3><span id="rdVersion"></span></header>
+      <p>Design one form for your school. Campus templates and board rules apply during preview.</p>
+      <p id="rdStatus" role="status">Loading school settings...</p>
+      <fieldset id="rdTools" hidden>
+        <div class="rdActions">
+          <button class="pill" id="rdNew">Add field</button>
+          <button class="pill" id="rdDraft">Save draft</button>
+          <button class="pill" id="rdPreview">Preview form</button>
+          <button class="pill rdPrimary" id="rdPublish">Publish</button>
+        </div>
+        <section id="rdLibrary">
+          <div class="rdFilters">
+            <label>Search fields<input type="search" id="rdSearch" placeholder="Name, language, transport..."></label>
+            <label>Show<select id="rdFilter"><option value="">All fields</option><option value="custom">Custom fields</option>
+              <option value="changed">School changes</option><option>Application</option><option>Admission</option>
+              <option>Post-admission</option><option>Reporting</option></select></label>
+          </div>
+          <div id="rdRows"></div>
+        </section>
+        <section id="rdTest" hidden>
+          <p>Use sample answers only. Nothing you enter here is submitted or saved.</p>
+          <div class="rdFilters"><label>Campus<select id="rdCampus"></select></label>
+            <label>Board<select id="rdBoard"><option value="">No board override</option></select></label></div>
+          <h4 id="rdTitle"></h4>
+          <form autocomplete="off" id="rdSample"><div id="rdInputs"></div>
+            <button class="pill rdPrimary">Check answers</button> <span id="rdResult" role="status"></span>
+          </form>
+        </section>
+      </fieldset>
+      <dialog id="rdEditor" aria-labelledby="rdHeading">
+        <form id="rdEdit">
+          <h3 id="rdHeading"></h3>
+          <div class="rdFilters">
+            <label>Field label<input id="rdLabel" maxlength="90" required></label>
+            <label>Visibility<select id="rdMode"><option value="inherit">Use default</option>
+              <option value="optional">Optional</option><option value="required">Required when shown</option>
+              <option value="hidden">Hidden</option></select></label>
+            <label>Field type<select id="rdType"><option value="text">Short text</option><option value="number">Number</option>
+              <option value="date">Date</option><option value="email">Email</option><option value="phone">Phone</option>
+              <option value="boolean">Yes / No</option><option value="select">Dropdown</option></select></label>
+            <label>Collection stage<select id="rdStage"><option>Application</option><option>Admission</option><option>Post-admission</option></select></label>
+          </div>
+          <label hidden>Choices, one per line<textarea rows="4" id="rdChoices"></textarea></label>
+          <div class="rdFilters" id="rdLimits">
+            <label><span id="rdLow"></span><input type="number" id="rdMin"></label>
+            <label><span id="rdHigh"></span><input type="number" id="rdMax"></label>
+          </div>
+          <div class="rdFilters">
+            <label>Show only when<select id="rdParent"></select></label>
+            <label>Answer equals<input id="rdEquals" maxlength="90" list="rdExamples"></label>
+            <datalist id="rdExamples"></datalist>
+          </div>
+          <p id="rdError" role="alert"></p>
+          <div class="rdActions"><button type="button" class="pill" id="rdReset"></button>
+            <button type="button" class="pill" id="rdCancel">Cancel</button><button class="pill rdPrimary">Apply</button></div>
+        </form>
+      </dialog>
+      <dialog id="rdConfirm" aria-labelledby="rdConfirmTitle">
+        <h3 id="rdConfirmTitle">Publish school settings?</h3>
+        <p>These rules will replace the published configuration across all campuses. Existing student records will not change.</p>
+        <div class="rdActions"><button class="pill" id="rdKeep">Keep editing</button>
+          <button class="pill rdPrimary" id="rdAccept">Publish settings</button></div>
+      </dialog>
+    </article>`});
+  const $=key=>document.getElementById('rd'+key);
+  const node=(tag,text)=>{const n=document.createElement(tag);n.textContent=text;return n;};
+  const status=text=>$('Status').textContent=text;
+  const groups={identity:'Student',parents:'Parents and guardians',governmentIds:'Government identifiers',
+    academic:'Academic details',contact:'Address',health:'Health',social:'Social information',
+    consent:'Consent',hostel:'Hostel',transport:'Transport',custom:'Custom fields'};
+  const group=f=>groups[f.fieldKey.split('.')[0]]||'Other';
+  const custom=k=>k.startsWith('custom.');
+  let data,changes,dirty=false,editing,base;
+  const all=()=>[...changes.values()].filter(f=>custom(f.fieldKey)).concat(data.fields.map(f=>({...f,...changes.get(f.fieldKey)})));
+  const version=()=>$('Version').textContent=dirty?'Unsaved changes':data.draft?'Saved draft':
+    data.publishedRevision?'Published version '+data.publishedRevision:'School defaults';
+  async function request(action){
+    if(!shell.canOpen('registration_designer'))throw Error('Reconnect or check your school access.');
+    const body=action&&{institutionId:data.institutionId,revision:data.revision,fields:[...changes.values()],action};
+    if(action==='preview'){
+      body.campusId=$('Campus').value||undefined;
+      body.boardId=$('Board').value||undefined;
+    }
+    const res=await fetch(shell.api('/students/field-policy/designer'),{method:body?'POST':'GET',cache:'no-store',
+      headers:{Authorization:'Bearer '+shell.getSessionToken(),'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});
+    const out=await res.json();
+    if(!res.ok||!out.ok)throw Error(out.error||'Unable to load school settings.');
+    return out;
+  }
+  async function run(work){
+    $('Tools').disabled=true;
+    status('');
+    try{await work();}catch(e){status(e.message);}
+    finally{$('Tools').disabled=false;}
+  }
+  function list(){
+    const filter=$('Filter').value,search=$('Search').value.toLowerCase().trim();
+    $('Rows').replaceChildren();
+    let last;
+    for(const f of all()){
+      if(filter==='custom'?!custom(f.fieldKey):filter==='changed'?!changes.has(f.fieldKey):filter&&filter!==f.stage)continue;
+      if(![group(f),f.label,f.fieldKey].join(' ').toLowerCase().includes(search))continue;
+      if(group(f)!==last){last=group(f);$('Rows').append(node('h4',last));}
+      const row=node('div',''),edit=node('button','Edit');
+      row.className='rdRow';edit.className='pill';edit.type='button';
+      edit.setAttribute('aria-label','Edit '+f.label);
+      edit.onclick=()=>editor(f);
+      const title=node('strong',f.label);
+      if(f.sensitive)title.append(node('small',' · Sensitive'));
+      const mode=f.mode&&f.mode!=='inherit'?f.mode:'Default: '+(f.overrides?.IN||f.recommendation);
+      row.append(title,node('span',f.stage),node('span',mode+(f.when?' · Conditional':'')),edit);
+      $('Rows').append(row);
+    }
+    if(!last)$('Rows').textContent='No fields match these filters.';
+    version();
+  }
+  function limits(){
+    const type=base?.inputType||$('Type').value,num=type==='number';
+    $('Choices').parentElement.hidden=type!=='select';
+    $('Limits').hidden=!['number','text','phone'].includes(type);
+    $('Low').textContent=num?'Minimum value':'Minimum characters';
+    $('High').textContent=num?'Maximum value':'Maximum characters';
+    for(const key of ['Min','Max']){
+      $(key).disabled=$('Limits').hidden;
+      $(key).step=num?'any':'1';$(key).min=num?'-1000000000':'0';$(key).max=num?'1000000000':'2000';
+    }
+  }
+  function parent(){
+    const f=all().find(f=>f.fieldKey===$('Parent').value);
+    $('Equals').required=!!f;$('Equals').parentElement.hidden=!f;
+    const choices=f?.inputType==='boolean'?['Yes','No']:f?.choices||[];
+    $('Examples').replaceChildren(...choices.map(v=>new Option(v,v)));
+    $('Equals').placeholder=choices.join(' / ');
+  }
+  function editor(f){
+    editing=f?.fieldKey||'custom.'+crypto.randomUUID().replaceAll('-','');
+    base=data.fields.find(x=>x.fieldKey===editing);
+    $('Heading').textContent=f?'Edit '+f.label:'Add custom field';
+    $('Error').textContent='';
+    $('Label').value=f?.label||'';$('Label').disabled=!!base?.sensitive;
+    $('Mode').options[0].disabled=!base;
+    $('Mode').options[2].disabled=base?.stage==='Reporting'||/aadhaar|\.pan$|^academic\.tc|^governmentIds\./i.test(editing);
+    $('Mode').value=f?.mode||(base?'inherit':'optional');
+    $('Type').parentElement.hidden=$('Stage').parentElement.hidden=!!base;
+    $('Type').value=base?'text':f?.inputType||'text';
+    $('Stage').value=f?.stage||'Application';
+    $('Choices').value=f?.choices?.join('\n')||'';
+    $('Min').value=f?.min??'';$('Max').value=f?.max??'';
+    $('Parent').replaceChildren(new Option('Always show when enabled',''));
+    for(const item of all()){
+      if(item.fieldKey===editing||item.sensitive||item.mode==='hidden'||(item.regions&&!item.regions.includes('IN')))continue;
+      $('Parent').add(new Option(group(item)+' / '+item.label,item.fieldKey));
+    }
+    $('Parent').value=f?.when?.key||'';
+    $('Equals').value=f?.when?.equals||'';
+    $('Reset').hidden=!changes.has(editing);
+    $('Reset').textContent=base?'Use defaults':'Remove field';
+    limits();parent();$('Editor').showModal();
+  }
+  function finish(){
+    dirty=true;$('Editor').close();list();status('Changes are local until you save a draft or publish.');
+  }
+  $('Edit').onsubmit=e=>{
+    e.preventDefault();
+    const f={fieldKey:editing,mode:$('Mode').value};
+    const label=$('Label').value.trim();
+    const error=text=>$('Error').textContent=text;
+    if(!label)return error('Enter a field label.');
+    if(label!==base?.label)f.label=label;
+    if(!base){
+      f.stage=$('Stage').value;f.inputType=$('Type').value;
+      if(f.inputType==='select'){
+        f.choices=$('Choices').value.split('\n').map(x=>x.trim()).filter(Boolean);
+        if(f.choices.length<2||new Set(f.choices.map(x=>x.toLowerCase())).size!==f.choices.length)
+          return error('Enter at least two distinct choices.');
+      }
+    }
+    if(!$('Limits').hidden){
+      if($('Min').value)f.min=Number($('Min').value);
+      if($('Max').value)f.max=Number($('Max').value);
+      if(f.min>f.max)return error('Maximum must not be below minimum.');
+    }
+    if($('Parent').value)f.when={key:$('Parent').value,equals:$('Equals').value.trim()};
+    if(f.mode==='hidden'&&dependent())return;
+    changes.set(editing,f);finish();
+  };
+  function dependent(){
+    const child=all().find(f=>f.when?.key===editing);
+    if(child)$('Error').textContent='Remove the condition on '+child.label+' first.';
+    return !!child;
+  }
+  $('Reset').onclick=()=>{if(!base&&dependent())return;changes.delete(editing);finish();};
+  $('Cancel').onclick=()=>$('Editor').close();
+  $('Type').onchange=limits;
+  $('Parent').onchange=()=>{$('Equals').value='';parent();};
+  $('New').onclick=()=>editor();
+  $('Filter').onchange=$('Search').oninput=list;
+  function sample(out){
+    $('Title').textContent=out.template.title+' · Form preview';
+    $('Inputs').replaceChildren();$('Result').textContent='';
+    const controls=new Map();
+    for(const stage of ['Application','Admission','Post-admission','Reporting']){
+      const grid=node('div','');grid.className='rdFilters';
+      for(const f of out.rules.filter(f=>f.stage===stage&&f.visible)){
+        const choices=f.inputType==='boolean'?['Yes','No']:f.choices;
+        const field=document.createElement(choices?'select':'input');
+        if(choices)field.append(new Option('Choose...',''),...choices.map(x=>new Option(x,x)));
+        else{
+          field.type=({number:'number',date:'date',phone:'tel',email:'email'})[f.inputType]||'text';
+          if(field.type==='tel')field.pattern='[0-9]{7,15}';
+          if(field.type==='number')field.step='any';
+          for(const attr of ['min','max'])if(f[attr]!=null)field.setAttribute(attr+(field.type==='number'?'':'length'),f[attr]);
+        }
+        const label=node('label',f.label+(f.required?' *':''));
+        label.append(field);grid.append(label);field.required=f.required;
+        controls.set(f.fieldKey,{f,field,label});
+      }
+      if(grid.children.length)$('Inputs').append(node('h4',stage),grid);
+    }
+    function refresh(){
+      $('Result').textContent='';
+      function visible(item){
+        if(!item)return false;
+        const rule=item.f.when;
+        if(!rule)return true;
+        const p=controls.get(rule.key);
+        return visible(p)&&p.field.value.trim()===rule.equals;
+      }
+      for(const item of controls.values()){
+        const hide=!visible(item);
+        item.label.hidden=hide;item.field.disabled=hide||!item.f.editable;
+        if(hide)item.field.value='';
+        item.field.setCustomValidity(item.f.required&&!item.field.value.trim()?'Complete this field.':'');
+      }
+    }
+    $('Sample').oninput=refresh;
+    $('Sample').onsubmit=e=>{e.preventDefault();$('Result').textContent='Sample answers passed. Nothing was saved.';};
+    refresh();
+  }
+  function preview(){
+    run(async()=>{
+      $('Sample').hidden=true;
+      sample(await request('preview'));
+      $('Sample').hidden=false;$('Library').hidden=true;$('Test').hidden=false;
+      $('New').hidden=true;$('Preview').textContent='Back to design';
+    });
+  }
+  $('Board').onchange=$('Campus').onchange=preview;
+  $('Preview').onclick=()=>{
+    if($('Test').hidden)return preview();
+    $('Inputs').replaceChildren();$('Test').hidden=true;$('Library').hidden=$('New').hidden=false;
+    $('Preview').textContent='Preview form';
+  };
+  function save(publish){
+    run(async()=>{
+      const out=await request(publish?'publish':'draft');
+      data.revision=out.revision;dirty=false;
+      data.draft=!publish;
+      if(publish)data.publishedRevision=out.revision;
+      version();status(publish?'School settings published.':'Draft saved. Published rules are unchanged.');
+    });
+  }
+  $('Draft').onclick=()=>save(false);
+  $('Publish').onclick=()=>$('Confirm').showModal();
+  $('Keep').onclick=()=>$('Confirm').close();
+  $('Accept').onclick=()=>{$('Confirm').close();save(true);};
+  window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue=true;}});
+  await shell.boot();
+  if(!shell.canOpen('registration_designer'))return;
+  await run(async()=>{
+    data=await request();
+    changes=new Map((data.draft??data.published).map(f=>[f.fieldKey,f]));
+    for(const item of data.campuses)$('Campus').add(new Option(item.name,item.id));
+    for(const item of data.boards)$('Board').add(new Option(item.name,item.id));
+    $('Campus').parentElement.hidden=data.campuses.length<2;
+    $('Board').parentElement.hidden=!data.boards.length;
+    $('Tools').hidden=false;list();
+  });
+})();

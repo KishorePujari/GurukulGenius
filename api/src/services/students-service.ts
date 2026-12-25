@@ -1,6 +1,8 @@
 import { db } from '../db.js';
 import {catalogue,campusState,type Template} from '../repositories/registration-catalogue.js';
 import {fieldsFor,templateFor,admissionRequired} from './registration-catalogue.js';
+import {designFor} from '../repositories/registration-design.js';
+import {designerAccess,type Design} from './registration-design.js';
 import {linkedStudentIdsForProfile} from '../repositories/timetable.js';
 import type {TenantAccessProfile} from './tenant-access-service.js';
 import { env } from '../config.js';
@@ -1471,6 +1473,7 @@ export async function upsertStudentFieldPolicyInstitution(input: {
     errorMessage: 'Not allowed to manage institution student field policy'
   });
   if (!auth.ok) return auth;
+  if(!designerAccess(auth.access)&&!auth.access.isCompanyRole)return {ok:false,error:'Not allowed to manage school settings'};
   const institutionId = resolveInstitutionId(auth.access, input.institutionId);
   if (!institutionId) return { ok: false, error: 'Institution context is required' };
 
@@ -1630,6 +1633,7 @@ export async function upsertStudentFieldPolicyBoard(input: {
     errorMessage: 'Not allowed to manage board student field policy'
   });
   if (!auth.ok) return auth;
+  if(!designerAccess(auth.access)&&!auth.access.isCompanyRole)return {ok:false,error:'Not allowed to manage school settings'};
   const institutionId = resolveInstitutionId(auth.access, input.institutionId);
   if (!institutionId) return { ok: false, error: 'Institution context is required' };
   const actorId = cleanText(auth.access.accountId) || null;
@@ -1724,7 +1728,7 @@ export async function getStudentFieldPolicyEffective(input: {
   institutionId?: string;
   campusId?: string;
   boardId?: string;
-}): Promise<
+},preview?:Design): Promise<
   | { ok: true; institutionId:string; campusId:string|null; boardId:string|null; template:Template; rules:StudentFieldPolicyRule[] }
   | { ok: false; error: string }
 > {
@@ -1746,7 +1750,8 @@ export async function getStudentFieldPolicyEffective(input: {
       || (auth.access.allowedCampusIds.length===1?auth.access.allowedCampusIds[0]:null);
     const campus=campusId?await campusState(institutionId,campusId):null;
     if(campusId&&!campus)return {ok:false,error:'Not authorized for campus'};
-    const [registry,softwareRows, instRows, boardRows] = await Promise.all([
+    const [design,registry,softwareRows, instRows, boardRows] = await Promise.all([
+      preview??designFor(institutionId).then(d=>d.published),
       catalogue(),
       db.query(
         `SELECT field_key, visible, required, editable, default_value_json, validation_rule_json
@@ -1791,15 +1796,17 @@ export async function getStudentFieldPolicyEffective(input: {
     const template=templateFor(registry.templates,campus?.state);
     const selected=new Map(fieldsFor(registry.fields,template.code).map(f=>[f.fieldKey,f]));
     const known=new Set(registry.fields.map(f=>f.fieldKey));
+    const changes=new Map(design.map(f=>[f.fieldKey,f]));
     const keys = new Set<string>([
       ...selected.keys(),
+      ...changes.keys(),
       ...softwareMap.keys(),
       ...instMap.keys(),
       ...boardMap.keys()
     ]);
 
     const rules: StudentFieldPolicyRule[] = Array.from(keys)
-      .filter(key=>!known.has(key)||selected.has(key))
+      .filter(key=>(!known.has(key)||selected.has(key))&&(!key.startsWith('custom.')||changes.has(key)))
       .sort((a, b) => a.localeCompare(b))
       .map((fieldKey) => {
         const field=selected.get(fieldKey);
@@ -1809,9 +1816,12 @@ export async function getStudentFieldPolicyEffective(input: {
         const inst = instMap.get(fieldKey);
         const board = boardMap.get(fieldKey);
 
-        const visible = board?.visibleOverride ?? inst?.visibleOverride ?? software.visible;
+        const change=changes.get(fieldKey);
+        const mode=change?.mode==='inherit'?undefined:change?.mode;
+        const visible = board?.visibleOverride ?? (mode?mode!=='hidden':inst?.visibleOverride ?? software.visible);
         const editable = board?.editableOverride ?? inst?.editableOverride ?? software.editable;
-        const required = admissionRequired(fieldKey,board?.requiredOverride ?? inst?.requiredOverride ?? software.required,visible,editable);
+        const required = field?.stage!=='Reporting'&&admissionRequired(fieldKey,
+          board?.requiredOverride ?? (mode?mode==='required':inst?.requiredOverride ?? software.required),visible,editable);
         const defaultValueJson =
           board?.defaultValueOverrideJson ??
           inst?.defaultValueOverrideJson ??
@@ -1825,6 +1835,9 @@ export async function getStudentFieldPolicyEffective(input: {
 
         return {
           ...field,
+          ...(change&&{label:change.label??field?.label,inputType:field?.inputType??change.inputType,
+            stage:field?.stage??change.stage,sensitive:field?.sensitive??true,choices:change.choices,
+            when:change.when,min:change.min,max:change.max}),
           fieldKey,
           visible,
           required,

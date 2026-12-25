@@ -4,6 +4,19 @@
 school acceptance, deployment, billing change or mobile release. No new modules
 until MVP-08 unless the pilot owner records a launch blocker here.
 
+## MVP-07: school registration designer
+
+Settings > Student Registration Designer, using the school's Super Admin with
+students.manage. Migration 204 stores configuration, not student answers.
+
+- [x] Local database draft, revision conflict, publication and isolation checks.
+- [x] Mocked browser sessions at 390 and 1366 pixels: custom field, conditional
+  visibility, mandatory input, minimum length, draft reload and publish.
+- [ ] Full tenant authorization matrix and pilot school sign-off.
+- [ ] MVP-08: apply published settings to actual student entry and public applications.
+
+Run `npm run test:designer` in api with a migrated development DB and Chrome.
+
 ## MVP-06: student registration catalogue
 
 Platform Settings > Student Registration Templates previews India, Karnataka,

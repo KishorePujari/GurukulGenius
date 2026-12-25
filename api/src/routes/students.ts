@@ -2,6 +2,11 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { sendBadRequest, sendZodValidationError } from '../utils/http-errors.js';
 import { requireModuleAccess } from './_authz.js';
+import {assertTenantPermission} from '../services/tenant-access-service.js';
+import {designRequest,designerAccess,designError} from '../services/registration-design.js';
+import {catalogue} from '../repositories/registration-catalogue.js';
+import {designFor,writeDesign} from '../repositories/registration-design.js';
+import {transaction} from '../repositories/onboarding.js';
 import {
   archiveStudent,
   getStudentFieldPolicyBoard,
@@ -181,6 +186,40 @@ studentsRouter.get('/list', async (req, res) => {
   if (!out.ok) return res.status(statusFromError(out.error)).json(out);
   return res.json(out);
 });
+
+studentsRouter.route('/field-policy/designer').get(designHandler).post(designHandler);
+async function designHandler(req:import('express').Request,res:import('express').Response){
+  res.set('Cache-Control','no-store');
+  try{
+    const token=resolveToken(req as unknown as {headers:Record<string,unknown>;query:Record<string,unknown>});
+    if(!token)return res.status(401).json({ok:false,error:'Sign in to continue.'});
+    const auth=await assertTenantPermission({token,anyOf:['students.manage']});
+    if(!auth.ok)return res.status(statusFromError(auth.error)).json(auth);
+    const actor=auth.access;
+    if(!designerAccess(actor))return res.status(403).json({ok:false,error:'School administrator access required.'});
+    if(req.method==='GET'||req.method==='HEAD'){
+      const [design,registry,options]=await Promise.all([designFor(actor.tenantId),catalogue(),listStudentLookups({token})]);
+      if(!options.ok)return res.status(statusFromError(options.error)).json(options);
+      return res.json({ok:true,...design,institutionId:actor.tenantId,fields:registry.fields,
+        campuses:options.campuses,boards:options.boards});
+    }
+    const parsed=designRequest.safeParse(req.body);
+    if(!parsed.success)return sendZodValidationError(res,parsed.error,'body');
+    const {action,fields,institutionId,revision,campusId,boardId}=parsed.data;
+    if(institutionId!==actor.tenantId)return res.status(403).json({ok:false,error:'School context changed. Reload the page.'});
+    const error=designError(fields,(await catalogue()).fields);
+    if(error)return res.status(400).json({ok:false,error});
+    if(action==='preview'){
+      const result=await getStudentFieldPolicyEffective({token,institutionId,campusId,boardId},fields);
+      return res.status(result.ok?200:statusFromError(result.error)).json(result);
+    }
+    const saved=await transaction(c=>writeDesign(c,actor,revision,fields,action==='publish'));
+    if(!saved)return res.status(409).json({ok:false,error:'A newer version exists. Reload before editing again.'});
+    return res.json({ok:true,revision:revision+1});
+  }catch{
+    return res.status(503).json({ok:false,error:'The registration designer is unavailable. Please retry.'});
+  }
+}
 
 studentsRouter.get('/field-policy/software', async (req, res) => {
   res.set('Cache-Control','no-store');

@@ -44,6 +44,7 @@ A page/menu is considered available only if all checks pass:
 | Settings -> Access Control -> Access Audit | `audit.view` | `access_audit.html` | Available |
 | Settings -> Access Control -> Access Debug | `access.debug.view` | `access_debug.html` | Available |
 | My Space -> Personal Settings | `profile.manage` | `personal_settings.html` | Available |
+| Settings -> Student Registration Designer | SUPER_ADMIN + `students.manage` + STUDENT_MANAGEMENT | `registration_designer.html` | Online school configuration |
 | Platform Settings -> Software Capabilities | `capability.software.manage` | `company_config.html` | Available |
 | Platform Settings -> Student Registration Templates | `students.manage` + STUDENT_MANAGEMENT | `registration_templates.html` | Online preview |
 | Platform Settings -> Institution Overrides | `capability.institution.manage` | `institution_config.html` | Available |

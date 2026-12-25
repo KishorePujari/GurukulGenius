@@ -46,6 +46,7 @@
     "release:pack": "node scripts/release-pack.mjs",
     "test:pages": "node scripts/review-pages.cjs",
     "test:registration": "tsx scripts/check-registration-templates.ts",
+    "test:designer": "tsx scripts/check-registration-designer.ts",
     "audit:modules": "node scripts/module-audit.mjs",
     "test:ui": "node scripts/regression-ui.mjs"
   },

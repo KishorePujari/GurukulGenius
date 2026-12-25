@@ -176,6 +176,7 @@
     {
       group: 'Settings',
       items: [
+        {key:'registration_designer',href:'./registration_designer.html',label:'Student Registration Designer',icon:'<path d="M4 3h16v18H4zm2 2v14h12V5zm2 2h8v2H8zm0 4h8v2H8zm0 4h5v2H8z" fill-rule="evenodd"/>'},
         { key: 'students', href: './students.html', label: 'Students', icon: '<path d="M16 13c2 0 3.5-1.6 3.5-3.5S18 6 16 6s-3.5 1.6-3.5 3.5S14 13 16 13zm-8 0c2 0 3.5-1.6 3.5-3.5S10 6 8 6 4.5 7.6 4.5 9.5 6 13 8 13zm0 2c-2.8 0-5 1.7-5 3.8V21h10v-2.2C13 16.7 10.8 15 8 15zm8 0c-.9 0-1.8.2-2.5.5 1.2.8 2 2 2 3.3V21H21v-2.2c0-2.1-2.2-3.8-5-3.8z"/>' },
         { key: 'hr_settings', href: './hr_settings.html', label: 'HR Settings', icon: '<path d="M12 2a2 2 0 0 1 2 2v1.2a7.1 7.1 0 0 1 1.8.8l.9-.9a2 2 0 1 1 2.8 2.8l-.9.9a7.1 7.1 0 0 1 .8 1.8H21a2 2 0 1 1 0 4h-1.2a7.1 7.1 0 0 1-.8 1.8l.9.9a2 2 0 1 1-2.8 2.8l-.9-.9a7.1 7.1 0 0 1-1.8.8V22a2 2 0 1 1-4 0v-1.2a7.1 7.1 0 0 1-1.8-.8l-.9.9a2 2 0 1 1-2.8-2.8l.9-.9a7.1 7.1 0 0 1-.8-1.8H3a2 2 0 1 1 0-4h1.2a7.1 7.1 0 0 1 .8-1.8l-.9-.9a2 2 0 1 1 2.8-2.8l.9.9a7.1 7.1 0 0 1 1.8-.8V4a2 2 0 0 1 2-2zm0 6a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/>' },
         { key: 'staff_settings', href: './staff_settings.html', label: 'Staff Management', icon: '<path d="M16 13c2 0 3.5-1.6 3.5-3.5S18 6 16 6s-3.5 1.6-3.5 3.5S14 13 16 13zm-8 0c2 0 3.5-1.6 3.5-3.5S10 6 8 6 4.5 7.6 4.5 9.5 6 13 8 13zm0 2c-2.8 0-5 1.7-5 3.8V21h10v-2.2C13 16.7 10.8 15 8 15zm8 0c-.9 0-1.8.2-2.5.5 1.2.8 2 2 2 3.3V21H21v-2.2c0-2.1-2.2-3.8-5-3.8z"/>' },
@@ -327,6 +328,7 @@
 
     students: { anyOf: ['students.view', 'students.manage'] },
     registration_templates: { anyOf: ['students.manage'] },
+    registration_designer: { anyOf: ['students.manage'] },
     admissions: { anyOf: ['admissions.view','admissions.manage','admissions.approve'] },
     library: { anyOf: ['library.view'] },
     manage_library: { anyOf: ['library.manage'] },
@@ -427,6 +429,7 @@
     notifications_communication: ['COMMUNICATION_CENTER', 'NOTIFICATIONS_CENTER'],
     students: ['STUDENT_MANAGEMENT'],
     registration_templates: ['STUDENT_MANAGEMENT'],
+    registration_designer: ['STUDENT_MANAGEMENT'],
     admissions: ['STUDENT_MANAGEMENT','ADMISSIONS'],
     library: ['LIBRARY_MANAGEMENT'],
     manage_library: ['LIBRARY_MANAGEMENT'],
@@ -951,6 +954,7 @@
     const key = item.key === 'readiness' ? 'onboarding' : String(item.key || '').trim();
     if (!key) return true;
     const role = currentRoleCode();
+    if(key==='registration_designer'&&(role!=='SUPER_ADMIN'||state.isDemo||networkUnavailable||!navigator.onLine))return false;
     if (key === 'manage_circulars' && (role === 'PARENT' || role === 'STUDENT')) return false;
     if(key==='giving'){
       const granted=getCurrentPermissionSet();
@@ -4049,11 +4053,11 @@
     window.addEventListener('offline',closeInbox);
     window.addEventListener('offline',()=>{
       if (platformPage()) lockPlatform();
-      else if (COMPANY_ROLES.has(currentRoleCode())) refreshPlatformNav();
+      else if (COMPANY_ROLES.has(currentRoleCode())||currentRoleCode()==='SUPER_ADMIN') refreshPlatformNav();
     });
     window.addEventListener('online',()=>{
       if (platformPage() && networkUnavailable) location.reload();
-      else if (COMPANY_ROLES.has(currentRoleCode())) refreshPlatformNav();
+      else if (COMPANY_ROLES.has(currentRoleCode())||currentRoleCode()==='SUPER_ADMIN') refreshPlatformNav();
     });
     window.addEventListener('pageshow',event=>{
       if (event.persisted && platformPage()) location.reload();

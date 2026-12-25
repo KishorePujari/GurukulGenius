@@ -32,7 +32,7 @@ try{
   for(const width of [390,1366]){
     const page=await browser.newPage({viewport:{width,height:820}});
     page.setDefaultTimeout(5000);
-    const profile={profileId:'actor',tenantId:'hq',roleCode:'COMPANY_ASSOCIATE'};
+    const profile={profileId:'actor',tenantId:'hq',roleCode:width===390?'COMPANY_ASSOCIATE':'COMPANY_CEO'};
     let requests=0;
     await page.addInitScript(p=>localStorage.gg_auth=JSON.stringify({token:'test',activeProfile:p}),profile);
     await page.route('**/*',r=>{
@@ -44,11 +44,13 @@ try{
       if(path.endsWith('/field-policy/software')){
         requests++;
         assert.equal(r.request().headers().authorization,'Bearer test');
-        return r.fulfill({json:{ok:true,templates}});
+        return r.fulfill({json:requests===1?{ok:true,rules:[]}:{ok:true,templates}});
       }
       return r.abort();
     });
     await page.goto('https://localhost/registration_templates.html');
+    await page.getByText(/server needs an update/).waitFor();
+    await page.reload();
     await page.selectOption('#region','KA');
     await page.selectOption('#subset','stateSpecific');
     await page.getByText(/SATS enrolment number/).waitFor();
@@ -63,7 +65,7 @@ try{
     profile.roleCode='SUPER_ADMIN';
     await page.context().setOffline(false);
     await page.waitForSelector('#pageAccessStatus:has-text("do not have access")');
-    assert.equal(requests,1);
+    assert.equal(requests,2);
     await page.close();
   }
   console.log('Template inheritance, privacy, mobile and desktop preview, offline lock and role denial passed.');

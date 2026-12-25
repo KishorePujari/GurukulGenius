@@ -1,0 +1,101 @@
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+import {resolve} from 'node:path';
+import {chromium} from 'playwright-core';
+import {db} from '../src/db.js';
+import {env} from '../src/config.js';
+import {catalogue} from '../src/repositories/registration-catalogue.js';
+import {writeDesign,designFor} from '../src/repositories/registration-design.js';
+import {designerAccess,designError,designRequest,type Design} from '../src/services/registration-design.js';
+
+assert(['development','test'].includes(env.NODE_ENV)&&!process.env.DEPLOY_ENV);
+const {fields}=await catalogue();
+const actor={tenantId:randomUUID(),profileId:randomUUID(),accountId:randomUUID(),roleCode:'SUPER_ADMIN',
+  permissions:['students.manage'],disabledFeatures:new Set<string>(),roleCodes:['SUPER_ADMIN'],campusId:null,
+  allowedCampusIds:[],isCompanyRole:false,isInstitutionAdminRole:true};
+assert(designerAccess(actor));
+for(const roleCode of ['TEACHER','CAMPUS_ADMIN','PARENT','COMPANY_CEO'])assert(!designerAccess({...actor,roleCode}));
+assert(!designerAccess({...actor,disabledFeatures:new Set(['STUDENT_MANAGEMENT'])}));
+const entry:Design[number]={fieldKey:'custom.stop',label:'Preferred stop',inputType:'text',mode:'required',stage:'Application',
+  when:{key:'transport.transportRequired',equals:'Yes'},min:3,max:20};
+assert(!designError([entry],fields));
+for(const invalid of [{max:1},{when:{key:'custom.stop',equals:'No'}},{when:{key:'unknown',equals:'a'}},
+  {inputType:'select' as const,choices:['A','a']}])assert(designError([{...entry,...invalid}],fields));
+assert(designError([{fieldKey:'governmentIds.aadhaarNumber',mode:'required'}],fields));
+assert(!designRequest.safeParse({institutionId:actor.tenantId,revision:0,fields:[{...entry,script:'unsafe'}],action:'draft'}).success);
+const c=await db.connect();
+try{
+  await c.query('BEGIN');
+  const code='QA'+actor.tenantId.slice(0,8);
+  await c.query('INSERT INTO institutions(id,code,name) VALUES($1,$2,$2)',[actor.tenantId,code]);
+  await c.query("INSERT INTO auth_accounts(id,mobile,password_hash) VALUES ($1,$2,'disabled')",[actor.accountId,'91'+Date.now().toString().slice(-8)]);
+  await c.query("INSERT INTO auth_profiles(id,account_id,institution_id,display_name,profile_type) VALUES ($1,$2,$3,'QA','SYSTEM')",
+    [actor.profileId,actor.accountId,actor.tenantId]);
+  assert(await writeDesign(c,actor,0,[entry],false));
+  assert.deepEqual((await designFor(actor.tenantId,c)).published,[]);
+  assert(!await writeDesign(c,actor,0,[],true));
+  assert(await writeDesign(c,actor,1,[entry],true));
+  assert(!await writeDesign(c,actor,1,[],true));
+  assert(await writeDesign(c,actor,2,[],false));
+  assert.deepEqual((await designFor(actor.tenantId,c)).published,[entry]);
+  assert.deepEqual((await designFor(randomUUID(),c)).published,[]);
+}finally{await c.query('ROLLBACK');c.release();await db.end();}
+const browser=await chromium.launch({channel:'chrome'});
+try{
+  for(const width of [390,1366]){
+    const page=await browser.newPage({viewport:{width,height:820}});
+    page.setDefaultTimeout(5000);
+    const errors:string[]=[];
+    page.on('pageerror',e=>{errors.push(e.message);console.error(e);});
+    const profile={profileId:actor.profileId,tenantId:actor.tenantId,roleCode:actor.roleCode};
+    await page.addInitScript(p=>localStorage.gg_auth=JSON.stringify({activeProfile:p,token:'test'}),profile);
+    let draft:Design|null=null,revision=0;
+    await page.route('**/*',r=>{
+      const file=new URL(r.request().url()).pathname.slice(1);
+      if(['shell.js','config.js','styles.css','registration_designer.html','registration_designer.js','registration_designer.css'].includes(file))
+        return r.fulfill({path:resolve('../web',file)});
+      const ok=(data:object)=>r.fulfill({json:{ok:true,...data}});
+      if(file.endsWith('/bootstrap'))return ok({activeProfile:profile,profiles:[profile],
+        snapshot:{...profile,effectivePermissions:['students.manage']}});
+      if(!file.endsWith('/field-policy/designer'))return r.abort();
+      if(r.request().method()==='GET')return ok({fields,revision,draft,published:[],campuses:[],boards:[],institutionId:actor.tenantId});
+      const body=designRequest.parse(r.request().postDataJSON());
+      assert(!designError(body.fields,fields));
+      assert.equal(body.revision,revision);
+      if(body.action==='preview')return ok({template:{title:'India'},rules:[
+        {...fields.find(f=>f.fieldKey==='transport.transportRequired'),visible:true,editable:true},
+        {...body.fields[0],visible:true,required:true,editable:true}
+      ]});
+      draft=body.fields;
+      return ok({revision:++revision});
+    });
+    await page.goto('https://localhost/registration_designer.html');
+    await page.click('#rdNew');
+    await page.fill('#rdLabel','Preferred stop');
+    await page.selectOption('#rdMode','required');
+    await page.fill('#rdMin','3');
+    await page.selectOption('#rdParent','transport.transportRequired');
+    await page.fill('#rdEquals','Yes');
+    await page.click('#rdEdit button[type=submit],#rdEdit .rdPrimary');
+    await page.click('#rdDraft');
+    await page.getByText('Saved draft',{exact:true}).waitFor();
+    await page.reload();
+    await page.getByText('Preferred stop',{exact:true}).waitFor();
+    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+    await page.click('#rdPreview');
+    await page.waitForSelector('#rdInputs select');
+    assert(await page.locator('#rdInputs input').isHidden());
+    await page.selectOption('#rdInputs select','Yes');
+    await page.fill('#rdInputs input','A');
+    assert(!await page.locator('#rdSample').evaluate((e:HTMLFormElement)=>e.checkValidity()));
+    await page.fill('#rdInputs input','Main');
+    await page.click('#rdSample button');
+    await page.getByText(/Sample answers passed/).waitFor();
+    await page.click('#rdPublish');
+    await page.click('#rdAccept');
+    await page.getByText('Published version 2').waitFor();
+    assert.deepEqual(errors,[]);
+    await page.close();
+  }
+  console.log('Designer validation, database isolation, draft publication, conflict and browser previews passed.');
+}finally{await browser.close();}

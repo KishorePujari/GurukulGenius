@@ -1666,7 +1666,16 @@ async function roleMatrix(pilotId:string){
       const path='/v1/students/field-policy/'+level;
       const grant=level==='effective'?directory:has('students.manage')&&(level!=='software'||company);
       await decision('GET',path,grant);
-      if(level!=='effective')await decision('PUT',path,grant,{institutionId:s.institutionId,boardId,rules:[{fieldKey:'firstName'}]});
+      if(level!=='effective')await decision('PUT',path,grant&&(company||role==='SUPER_ADMIN'),{institutionId:s.institutionId,boardId,rules:[{fieldKey:'firstName'}]});
+    }
+    const designer='/v1/students/field-policy/designer',canDesign=role==='SUPER_ADMIN'&&has('students.manage');
+    const currentDesign=await decision('GET',designer,canDesign);
+    const designBody={institutionId:s.institutionId,fields:[],action:'draft',revision:currentDesign.revision||0};
+    await decision('POST',designer,canDesign,designBody);
+    if(canDesign){
+      await request(designer,token,{...designBody,institutionId:foreign.institutionId},403);
+      await request(designer,token,designBody,409);
+      await request(designer,token,{...designBody,action:'preview',campusId:foreign.campusId},403);
     }
     const editStudent=!family&&role!=='TEACHER'&&has('students.manage');
     if(directory){

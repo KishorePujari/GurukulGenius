@@ -3,7 +3,6 @@
   const shell=window.GGShell;
   shell.mountPage({title:'Student Registration Templates',activeNav:'registration_templates',contentHtml:`
     <article class="dash-card registration-library">
-      <h3>Student Registration Templates</h3>
       <p>Preview recommended fields by campus state. These are starting points, not government mandates or live school forms.</p>
       <div id="templateControls" hidden>
         <div class="template-filters">
@@ -35,8 +34,19 @@
     const response=await shell.platformFetch(shell.api('/students/field-policy/software'),{
       headers:{Authorization:'Bearer '+shell.getSessionToken()}
     });
-    if(!response.ok)throw Error();
+    if(!response.ok){
+      el('templateStatus').textContent=({
+        401:'Your session expired. Sign in again to view templates.',
+        403:'The current profile does not have access to registration templates.',
+        404:'The registration catalogue is not installed on this server. Contact your administrator.'
+      })[response.status]||'The school server could not load templates. Please retry.';
+      return;
+    }
     const {templates}=await response.json();
+    if(!Array.isArray(templates)||!templates.length){
+      el('templateStatus').textContent='The server needs an update before it can provide registration templates.';
+      return;
+    }
     for(const t of templates)el('region').add(new Option(t.title,t.code));
     function render(){
       const t=templates.find(item=>item.code===el('region').value);
@@ -76,6 +86,6 @@
     };
     render();
   }catch{
-    el('templateStatus').textContent='Unable to load registration templates. Check your access and refresh.';
+    el('templateStatus').textContent='Unable to load registration templates. Check your connection and refresh.';
   }
 })();

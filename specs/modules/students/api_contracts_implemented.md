@@ -1,5 +1,22 @@
 # Students — API Contracts Implemented
 
+## MVP-07: school designer
+
+GET /v1/students/field-policy/designer returns the active school's draft, published
+configuration, revision, catalogue, campuses and boards. Only SUPER_ADMIN with
+students.manage and STUDENT_MANAGEMENT. Use Bearer authentication, no offline cache.
+POST the same path with institutionId, revision, action (draft, preview or publish)
+and fields. Preview accepts campusId and boardId and writes nothing. A stale
+write returns 409. Writes are atomic with an audit record. Only publish changes
+the effective policy. Board overrides still take precedence.
+
+Fields use fieldKey, mode (inherit/hidden/optional/required), optional label,
+min/max (text length or numeric bounds), and when {key,equals}. Custom fields
+use custom.* keys, a stage, label, inputType and choices for select. No scripts.
+Hidden answers are cleared in preview. Never enter real student information.
+The preview is not an enrolment endpoint. Student and public submission handling
+must re-resolve rules server-side in MVP-08.
+
 ## MVP-06: registration templates
 
 - GET /v1/students/field-policy/software returns rules plus templates with field
