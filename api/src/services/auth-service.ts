@@ -1118,6 +1118,7 @@ export async function requestPasswordResetAdminApproval(input: {
     institutionId = String(scope.rows[0]?.institution_id || '');
   }
   const accountId = await resolveAccountByMobileInInstitution({ mobile, institutionId });
+  if(!accountId)return {ok:false,error:'Unable to request password reset for this institution.'};
 
   const inserted = await db.query(
     `INSERT INTO auth_password_reset_approval_requests
@@ -1388,13 +1389,16 @@ export async function selectActiveProfile(input: {
   const active = profiles.find((p) => p.profileId === profileId);
   if (!active) return { ok: false, error: 'Profile not found' };
 
-  await db.query(
+  const switched=await db.query(
     `UPDATE auth_sessions
      SET active_profile_id = $2
      WHERE access_token_hash = $1
-       AND revoked_at IS NULL`,
-    [hashToken(token), profileId]
+       AND account_id=$3 AND id=$4 AND revoked_at IS NULL AND expires_at>now()
+       AND EXISTS(SELECT FROM auth_profiles p JOIN institutions i ON i.id=p.institution_id AND i.is_active
+         WHERE p.id=$2 AND p.account_id=$3 AND p.is_active AND p.institution_id=$5)`,
+    [hashToken(token), profileId,accountId,session.sessionId,active.tenantId]
   );
+  if(!switched.rowCount)return {ok:false,error:'Session or profile unavailable'};
 
   await writeAudit({
     institutionId: active.tenantId,

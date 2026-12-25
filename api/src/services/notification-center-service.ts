@@ -1,4 +1,5 @@
 import { db } from '../db.js';
+import { recordDelivery } from '../repositories/delivery-callback.js';
 import {notificationDecisions} from './notifications-service.js';
 import { hasAnyPermission, resolveTenantAccessFromToken } from './tenant-access-service.js';
 import { sendViaProvider } from './notification-providers-service.js';
@@ -1712,67 +1713,9 @@ export async function handleDeliveryCallback(input: {
   const providerMessageId = cleanText(input.providerMessageId);
   if (!providerCode || !providerMessageId) return { ok: false, error: 'providerCode and providerMessageId are required' };
 
-  const lookup = await db.query(
-    `SELECT id::text, institution_id::text, notification_id::text, profile_id::text, channel_type, COALESCE(attempt_no, 1) AS attempt_no
-     FROM channel_delivery_logs
-     WHERE provider_code = $1
-       AND provider_message_id = $2
-     ORDER BY created_at DESC
-     LIMIT 1`,
-    [providerCode, providerMessageId]
-  );
-  if (!lookup.rowCount) return { ok: true, notificationId: null };
-  const row = lookup.rows[0] as any;
-
-  await db.query(
-    `INSERT INTO channel_delivery_logs
-      (institution_id, notification_id, profile_id, channel_type, provider_code, provider_message_id, attempt_no, status, error_code, error_message, callback_payload, metadata_json, created_at)
-     VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5, $6, $7, 'CALLBACK_RECEIVED', $8, $9, $10::jsonb, '{}'::jsonb, NOW())`,
-    [
-      row.institution_id,
-      row.notification_id,
-      row.profile_id || null,
-      row.channel_type,
-      providerCode,
-      providerMessageId,
-      Number(row.attempt_no || 1),
-      cleanText(input.errorCode) || null,
-      cleanText(input.errorMessage) || null,
-      JSON.stringify(safeJsonParseObject(input.callbackPayload))
-    ]
-  );
-
-  const normalized = cleanText(input.status).toUpperCase();
-  if (normalized === 'DELIVERED') {
-    await db.query(
-      `UPDATE notifications
-       SET status = CASE WHEN status = 'ACK_PENDING' THEN status ELSE 'DELIVERED' END,
-           delivered_at = NOW(),
-           updated_at = NOW()
-       WHERE id = $1::uuid`,
-      [row.notification_id]
-    );
-  } else if (normalized === 'FAILED') {
-    await db.query(
-      `UPDATE notifications
-       SET status = 'FAILED',
-           error_message = COALESCE($2, error_message),
-           updated_at = NOW()
-       WHERE id = $1::uuid`,
-      [row.notification_id, cleanText(input.errorMessage) || null]
-    );
-  } else {
-    await db.query(
-      `UPDATE notifications
-       SET status = CASE WHEN status IN ('DELIVERED', 'ACK_PENDING', 'ACKED') THEN status ELSE 'SENT' END,
-           sent_at = COALESCE(sent_at, NOW()),
-           updated_at = NOW()
-       WHERE id = $1::uuid`,
-      [row.notification_id]
-    );
-  }
-
-  return { ok: true, notificationId: String(row.notification_id || '') || null };
+  const notificationId=await recordDelivery(providerCode,providerMessageId,input.status,
+    cleanText(input.errorCode)||null,cleanText(input.errorMessage)||null);
+  return {ok:true,notificationId};
 }
 
 export async function previewTemplate(input: {

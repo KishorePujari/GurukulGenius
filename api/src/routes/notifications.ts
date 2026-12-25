@@ -610,7 +610,8 @@ const callbackSchema = z.object({
 notificationsRouter.post('/callbacks/delivery', async (req, res) => {
   const secret = cleanText(env.WEBHOOK_SIGNATURE_SECRET);
   const signatureHeader = cleanText(req.header('x-gg-signature'));
-  if (secret) {
+  if (!secret) return res.status(503).json({ok:false,error:'Delivery callbacks unavailable'});
+  {
     const verified = verifyWebhookSignature({
       signatureHeader,
       secret,
@@ -622,9 +623,13 @@ notificationsRouter.post('/callbacks/delivery', async (req, res) => {
 
   const parsed = callbackSchema.safeParse(req.body);
   if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
-  const out = await handleDeliveryCallbackV2(parsed.data);
-  if (!out.ok) return res.status(400).json(out);
-  return res.json(out);
+  try {
+    const out = await handleDeliveryCallbackV2(parsed.data);
+    if (!out.ok) return res.status(400).json(out);
+    return res.json({ok:true});
+  } catch {
+    return res.status(503).json({ok:false,error:'Delivery callbacks unavailable'});
+  }
 });
 
 const scenarioRunSchema = z.object({

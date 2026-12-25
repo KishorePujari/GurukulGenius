@@ -7,6 +7,7 @@ import {createHash,randomUUID} from 'node:crypto';
 import {db} from '../src/db.js';
 import {app} from '../src/server.js';
 import {boundaries,endpoints} from './endpoint-boundaries.js';
+import {checkSeparateContracts} from './check-separate-contracts.js';
 import {assignmentsForDuty,dutyCount,publishedEvents} from '../src/repositories/offline-data.js';
 import {resolveTenantAccessFromToken,resolveProfileAccess} from '../src/services/tenant-access-service.js';
 import {sharedBinding} from '../src/services/feature-policy.js';
@@ -189,6 +190,10 @@ async function roleMatrix(pilotId:string){
   let verified=0,scopeChecks=0;
   const roles=(await db.query('SELECT role_code FROM roles WHERE is_active ORDER BY role_code')).rows;
   const protectedPaths=await boundaries(app,roles.map(r=>r.role_code),s.institutionId,foreign.institutionId);
+  resetFixtureBuckets();
+  await checkSeparateContracts(base,endpoints(app).filter(key=>!protectedPaths.includes(key)),s,foreign,sibling,localClass.sectionId,
+    await fixtureProfile(s,'TEACHER','9167771111'),await fixtureProfile(foreign,'TEACHER','9167771112'),boardOwner);
+  resetFixtureBuckets();
   const familyPaths=protectedPaths.filter(k=>/^POST \/v1\/(lms|planning|support|school-health|hostel|visitor|alumni|surveys|giving|library|transport|timetable|exams)\/\w+$/.test(k)
     && !/^POST \/v1\/(giving\/(check|checkout)|transport\/live|timetable\/(generate|recommend))$/.test(k));
   const bindings=(await db.query(`SELECT upper(c.feature_code) AS feature_code,c.allow_institution_override,lower(p.permission_code) AS permission_code FROM product_capabilities c
