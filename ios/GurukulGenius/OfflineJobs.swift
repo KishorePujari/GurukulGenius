@@ -3,6 +3,32 @@ import Security
 import WebKit
 import UserNotifications
 
+enum OfflineAccess {
+    // Only called with the native gateway response, not WebView metadata.
+    static func issue(_ record: inout [String:Any], _ profile: [String:Any]) throws {
+        let now = Date().timeIntervalSince1970 * 1000
+        guard let days = profile["offlineAccessDays"] as? Int, (1...7).contains(days),
+              let verified = profile["verifiedAtMs"] as? Double, abs(now-verified) <= 300000,
+              let owner = record["owner"] as? String else { throw CocoaError(.fileReadCorruptFile) }
+        record["verified"] = verified
+        record["until"] = verified + Double(days)*86400000
+        record["wall"] = now
+        record["elapsed"] = ProcessInfo.processInfo.systemUptime*1000
+        record["boundOwner"] = owner
+    }
+
+    static func remaining(_ record:[String:Any], now:Double = Date().timeIntervalSince1970*1000,
+                          uptime:Double = ProcessInfo.processInfo.systemUptime*1000) -> Double {
+        guard let verified = record["verified"] as? Double, verified > 0,
+              let until = record["until"] as? Double, until > verified, until-verified <= 604800000,
+              let wall = record["wall"] as? Double, wall > 0, now >= wall-120000,
+              let elapsed = record["elapsed"] as? Double, elapsed > 0,
+              let owner = record["owner"] as? String, !owner.isEmpty,
+              record["boundOwner"] as? String == owner else { return 0 }
+        return max(0,until-max(now,verified+max(0,now-wall,uptime-elapsed)))
+    }
+}
+
 final class NoRedirect: NSObject, URLSessionTaskDelegate {
     func urlSession(_ session: URLSession, task: URLSessionTask,
                     willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
@@ -335,9 +361,15 @@ final class OfflineJobs: NSObject, WKScriptMessageHandlerWithReply {
         request.setValue("application/json",forHTTPHeaderField:"Content-Type")
         request.httpBody = try JSONSerialization.data(withJSONObject:["refreshToken":credential])
         let (data,response) = try await session.data(for:request)
+        if runID == attempt, processing, let status = (response as? HTTPURLResponse)?.statusCode,
+           [401,403].contains(status), try read("session")?["refreshToken"] as? String == credential {
+            saved.removeValue(forKey:"until")
+            try save("session",saved)
+            return false
+        }
         guard runID == attempt, processing, (response as? HTTPURLResponse)?.statusCode == 200,
               let out = try JSONSerialization.jsonObject(with:data) as? Record,
-              out["ok"] as? Bool == true, out["requiresPasswordChange"] as? Bool == false,
+              out["ok"] as? Bool == true,
               let profile = out["activeProfile"] as? Record,
               let tenant = profile["tenantId"] as? String, tenant == body["institutionId"] as? String,
               let user = profile["profileId"] as? String, user == body["profileId"] as? String,
@@ -345,6 +377,15 @@ final class OfflineJobs: NSObject, WKScriptMessageHandlerWithReply {
               let next = out["refreshToken"] as? String, !next.isEmpty,
               let expiry = out["expiresAt"] as? String,
               try read("session")?["refreshToken"] as? String == credential else { return false }
+        let scope:[Any] = [root.absoluteString.trimmingCharacters(in:CharacterSet(charactersIn:"/"))] +
+            ["tenantId","profileId","campusId","roleCode"].map{profile[$0] ?? NSNull()}
+        let owner = String(decoding:try JSONSerialization.data(withJSONObject:scope,options:.withoutEscapingSlashes),as:UTF8.self)
+        guard saved["owner"] as? String == owner, out["requiresPasswordChange"] as? Bool == false else {
+            saved.removeValue(forKey:"until")
+            try save("session",saved)
+            return false
+        }
+        try OfflineAccess.issue(&saved,profile)
         saved["token"] = token
         saved["refreshToken"] = next
         saved["expiresAt"] = expiry

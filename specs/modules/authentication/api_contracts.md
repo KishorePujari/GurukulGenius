@@ -89,3 +89,9 @@ When true:
 - `PASSWORD_CHANGE_REQUIRED`
   - returned by protected APIs when account still has forced password change flag
   - client should redirect to first-login password change screen
+## Mobile offline policy (Phase 102)
+
+Authenticated profile responses include `offlineAccessDays` (integer 1–7)
+and `verifiedAtMs` (database epoch milliseconds). Mobile clients consume them
+only from native login, OTP verification, profile selection and token rotation
+responses. Neither field is accepted as authority in an API request.

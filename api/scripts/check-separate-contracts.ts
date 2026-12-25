@@ -39,7 +39,9 @@ export async function checkSeparateContracts(base:string,inventory:string[],s:Sc
   assert.equal((await call('auth/login/options?mobile='+mobile,200)).otpEnabled,false);
   await call('auth/otp/request',401,{mobile});
   await call('auth/otp/verify',401,{mobile,otp:'000000'});
-  const {token,refreshToken}=await call('auth/login',200,{mobile,password:user.password});
+  const {token,refreshToken,activeProfile}=await call('auth/login',200,{mobile,password:user.password});
+  assert.equal(activeProfile.offlineAccessDays,7);
+  assert(Math.abs(Date.now()-activeProfile.verifiedAtMs)<30000);
   assert(token&&refreshToken);
   await call('auth/profile/select',401,{token,profileId:peer.activeProfile.profileId});
   for(const path of ['bootstrap','context']){
@@ -52,7 +54,11 @@ export async function checkSeparateContracts(base:string,inventory:string[],s:Sc
   await call('auth/me/navigation',200,nav,token);
   for(const change of [other,{campusId:sibling},{profileId:peer.activeProfile.profileId}])
     await call('auth/me/navigation',403,{...nav,...change},token);
+  await db.query('UPDATE institutions SET offline_access_days=1 WHERE id=$1',[s.institutionId]);
   const renewed=await call('auth/refresh',200,{refreshToken});
+  assert.equal(renewed.activeProfile.offlineAccessDays,1);
+  assert(renewed.activeProfile.verifiedAtMs>=activeProfile.verifiedAtMs);
+  await db.query('UPDATE institutions SET offline_access_days=7 WHERE id=$1',[s.institutionId]);
   await call('auth/refresh',401,{refreshToken});
   await call('auth/me/context',401,undefined,token);
   await call('auth/logout',200,{token:renewed.token});

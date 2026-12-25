@@ -1,5 +1,15 @@
 # Offline Sync Strategy
 
+## Phase 102: authorization lifetime
+
+Enforce the active institution's 1–7 day policy in native storage. Derive
+the deadline from server verification, not a client-provided expiry. Bind
+to gateway, institution, profile, campus and role. Check device wall time
+and elapsed time on unlock, during foreground use and on bridge access.
+Network failure does not renew or revoke the grant. Explicit rejection
+requires sign-in. A matching private draft handle is not an access grant.
+Do not extend a record TTL or private draft retention on renewal.
+
 ## Phase 100: role-based downloads
 
 Migration 189 indexes active student attendance and assigned transport routes.

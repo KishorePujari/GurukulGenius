@@ -162,6 +162,7 @@
       return auth;
     }
     async function start(value){
+      if (nativeHttp && (await command('recovery')).pending) localStorage.setItem('gg_draft_reauth','1');
       if (!localStorage.getItem('gg_draft_reauth') || value.isDemo || value.requiresPasswordChange) {
         if (window.GGSync?.mobile) await window.GGSync.clear();
         else await window.GGBackground({op:'clear'});
@@ -201,6 +202,7 @@
       if (!saved.token) {
         localStorage.removeItem('gg_auth');
         localStorage.removeItem('gg_mobile_vault');
+        if (nativeHttp && (await command('recovery')).pending) localStorage.setItem('gg_draft_reauth','1');
         return null;
       }
       if (saved.draftSession && !meta.draftSession) {
@@ -256,6 +258,17 @@
     function renew(){
       if (!renewing) renewing=rotate().finally(()=>{renewing=null;});
       return renewing;
+    }
+    // Revalidate on connectivity recovery, including a still-valid access token.
+    if (nativeHttp) {
+      const reconnect=async()=>{
+        if (!auth || auth.isDemo || auth.requiresPasswordChange || !navigator.onLine) return;
+        try {
+          if (await renew()) window.dispatchEvent(new Event('gg:access-verified'));
+        } catch { /* A temporary outage is not a revocation. */ }
+      };
+      window.addEventListener('online',reconnect);
+      window.addEventListener('gg:unlocked',reconnect);
     }
     // Update only authenticated requests to our configured gateway, before dispatch.
     const issued=new Set();

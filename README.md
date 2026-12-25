@@ -8,6 +8,37 @@ have several profiles; the active profile determines the institution, campus, ro
 
 ## Functional review
 
+### Phase 102: mobile offline access
+
+Apply migration 195 before deploying the API, hosted assets and rebuilt Android
+and iOS clients, in that order. Require the updated versions for enforcement.
+The school policy is `institutions.offline_access_days` (1–7, default 7);
+configuration currently requires a database change, not an app setting.
+Login, OTP verification, profile selection and refresh supply the active
+profile's policy and server timestamp. Only the native gateway response can
+issue the saved authorization. Keep device clocks automatic (five minutes
+maximum skew). A school policy change reaches devices on the next grant.
+
+First login, account changes, expired or pre-102 sessions require connectivity.
+Returning users unlock with the OS device credential or enrolled biometrics.
+Only previously provisioned data is available, and record expiry may be
+shorter than session authorization. The release interface is hosted with
+bundled fallback screens; do not assume every web page is available offline.
+Disconnected devices cannot observe new revocations. Clock checks are not
+tamper-proof on a compromised device or across reboot.
+
+Before upgrading, sync outstanding work. Expiry pauses eligible private
+homework and message drafts until the same owner signs in within their
+original retention period. Other queued transactions do not survive session
+expiry. Logging out, clearing storage or signing into another account can
+discard drafts.
+
+Pilot device checks: verify biometric and PIN unlock, cancel, cold start
+in airplane mode, expiry while open and while locked, account suspension
+on reconnect, and same-owner draft recovery without cross-campus access.
+
+### Phase 101
+
 Phase 101: run `npm ci` in `api` (including dev dependencies for the bundled
 PDF.js reader), apply migrations through 193 and rebuild both mobile clients. While online,
 prepare a selection for marks, lessons, bus boarding, hostel attendance,

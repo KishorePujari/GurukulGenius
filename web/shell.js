@@ -2364,6 +2364,29 @@
   let contextVersion = 0;
   let networkUnavailable=false;
   let savedScreen=null;
+  function readPolicy(permissions,flags){
+    return JSON.stringify([[...permissions].sort(),Object.keys(flags).sort().map(k=>[k,flags[k].enabled])]);
+  }
+  if(window.GGSession)window.addEventListener('gg:access-verified',async()=>{
+    if(!savedScreen && !window.GGBundledScreen && !networkUnavailable){
+      if(state.sessionToken)await loadContext();
+      return;
+    }
+    const auth=await window.GGSession.read();
+    if(!auth?.token)return;
+    const out=await bootstrap(auth.token);
+    if(out.offline || (await window.GGSession.read())?.token!==auth.token)return;
+    const snapshot=out.snapshot;
+    if(out.ok && !out.requiresPasswordChange && !out.update?.required &&
+       ['tenantId','profileId','campusId','roleCode'].every(k=>(auth.activeProfile?.[k]??null)===(out.activeProfile?.[k]??null)) &&
+       snapshot?.profileId===auth.activeProfile.profileId && snapshot.tenantId===auth.activeProfile.tenantId &&
+       Array.isArray(snapshot.effectivePermissions) &&
+       readPolicy(snapshot.effectivePermissions.map(normalizePermissionCode).filter(Boolean),
+         normalizeFeatureFlags(snapshot.effectiveFeatureFlags))===localStorage.getItem('gg_read_policy'))return;
+    revokeOfflineReads();
+    document.body.replaceChildren(document.createTextNode('Access changed. Reconnect to refresh your account.'));
+    location.replace('./dashboard.html');
+  });
   const localPages=['attendance_take.html','attendance_parent.html','manage_homework.html','homework_parent.html','timetable.html','notice_board.html'];
   const localPage=()=>localPages.includes(location.pathname.split('/').pop());
   let preview=null;
@@ -2684,6 +2707,7 @@
         Object.keys(state.activeFeatureFlags).filter(k=>!state.activeFeatureFlags[k].enabled).sort()));
       if(!state.permissionsLoaded || rules!==localStorage.getItem('gg_read_rules'))revokeOfflineReads();
       localStorage.setItem('gg_read_rules',rules);
+      localStorage.setItem('gg_read_policy',readPolicy(state.activePermissions,state.activeFeatureFlags));
     }
     if (window.GGRegister && state.permissionsLoaded && !canSync('attendance_take')) {
       await window.GGSync.write('teacher-roster',{},0).catch(()=>{});
@@ -3772,7 +3796,7 @@
     window.addEventListener('pageshow',event=>{if (event.persisted) resumeInbox();});
     window.addEventListener('online',resumeInbox);
     window.addEventListener('gg:unlocked',()=>{
-      if (navigator.onLine && !savedScreen) void loadContext();
+      if (navigator.onLine && !savedScreen && !window.GGSession) void loadContext();
     });
     window.addEventListener('offline',closeInbox);
     window.addEventListener('gg:nativeContext',()=>{

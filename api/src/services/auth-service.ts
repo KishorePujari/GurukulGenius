@@ -14,6 +14,8 @@ type SessionResult = {
 };
 
 type ProfileView = {
+  offlineAccessDays: number;
+  verifiedAtMs: number;
   profileId: string;
   roleCode: string;
   roleName?: string;
@@ -117,7 +119,8 @@ export async function fetchProfiles(accountId: string, client: Pick<typeof db,'q
        p.id AS profile_id,
        p.display_name,
        p.institution_id,
-       i.name AS institution_name, i.logo_url,
+       i.name AS institution_name, i.logo_url, i.offline_access_days,
+       floor(extract(epoch FROM statement_timestamp()) * 1000)::bigint AS verified_at_ms,
        p.campus_id,
        c.name AS campus_name,
        COALESCE(
@@ -156,7 +159,7 @@ export async function fetchProfiles(accountId: string, client: Pick<typeof db,'q
            WHERE access_role.profile_id=p.id AND access_role.is_active AND allowed.is_active
              AND allowed.role_code IN ('SUPER_ADMIN','CAMPUS_ADMIN','COMPANY_CEO','COMPANY_ASSOCIATE')
          )))
-     GROUP BY p.id, p.display_name, p.institution_id, i.name, i.logo_url, p.campus_id, c.name
+     GROUP BY p.id, p.display_name, p.institution_id, i.name, i.logo_url, i.offline_access_days, p.campus_id, c.name
      ORDER BY MAX(CASE WHEN pr.is_primary THEN 1 ELSE 0 END) DESC, p.created_at ASC`,
     [accountId,env.NODE_ENV==='production',env.DEMO_INSTITUTION_CODE]
   );
@@ -165,6 +168,8 @@ export async function fetchProfiles(accountId: string, client: Pick<typeof db,'q
     const roleCodes = Array.isArray(row.role_codes) ? row.role_codes : [];
     return {
       profileId: String(row.profile_id),
+      offlineAccessDays: Number(row.offline_access_days),
+      verifiedAtMs: Number(row.verified_at_ms),
       roleCode: String(row.primary_role_code || roleCodes[0] || 'USER'),
       roleName: String(row.primary_role_name || ''),
       roleCodes,

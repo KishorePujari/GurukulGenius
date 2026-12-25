@@ -243,7 +243,42 @@ final class PushDelegate: NSObject, UIApplicationDelegate, ObservableObject,
         DispatchQueue.main.async { self.unlock() }
     }
 
+    private var accessTimer: DispatchWorkItem?
+
+    private func accessAllowed() -> Bool {
+        do {
+            guard let saved = try store.read("session") else { return true }
+            return saved["root"] as? String == Self.webRoot.absoluteString && OfflineAccess.remaining(saved)>0
+        } catch { return false }
+    }
+
+    private func checkAccess() -> Bool {
+        accessTimer?.cancel()
+        do {
+            guard let saved = try store.read("session") else { return true }
+            let remaining = OfflineAccess.remaining(saved)
+            guard remaining > 0, saved["root"] as? String == Self.webRoot.absoluteString else {
+                bus.stop()
+                pendingPage = nil
+                loginGrant = nil
+                storage.async { [records] in records.close() }
+                browser?.loadHTMLString("",baseURL:nil)
+                try store.expire()
+                browser?.load(URLRequest(url:URL(string:"/index.html?reason=offline-expired",relativeTo:Self.webRoot)!.absoluteURL))
+                return false
+            }
+            let timer = DispatchWorkItem { [weak self] in
+                guard let self, !self.locked else { return }
+                _ = self.checkAccess()
+            }
+            accessTimer = timer
+            DispatchQueue.main.asyncAfter(deadline:.now()+min(60,remaining/1000),execute:timer)
+            return true
+        } catch { locked = true; return false }
+    }
+
     func lock() {
+        accessTimer?.cancel()
         storage.async { [records] in records.close() }
         context?.invalidate()
         authenticating = false
@@ -265,7 +300,9 @@ final class PushDelegate: NSObject, UIApplicationDelegate, ObservableObject,
             retry()
             return
         }
-        if (try? store.read("session")) == nil {
+        let hasSession: Bool
+        do { hasSession = try store.read("session") != nil } catch { return }
+        if !hasSession {
             locked = false
             retry()
             return
@@ -278,6 +315,7 @@ final class PushDelegate: NSObject, UIApplicationDelegate, ObservableObject,
                 self.authenticating = false
                 guard success else { return }
                 self.locked = false
+                guard self.checkAccess() else { return }
                 if self.pendingPage != nil { self.openPendingPage() }
                 else if self.browser?.url == nil || self.loadFailed { self.retry() }
                 else {
@@ -325,7 +363,7 @@ final class PushDelegate: NSObject, UIApplicationDelegate, ObservableObject,
     }
 
     func allowsBridge(_ message: WKScriptMessage) -> Bool {
-        guard !locked, let browser, message.webView === browser, message.frameInfo.isMainFrame,
+        guard !locked, accessAllowed(), let browser, message.webView === browser, message.frameInfo.isMainFrame,
               Self.trustedPage(browser.url), Self.trustedPage(message.frameInfo.request.url) else { return false }
         let origin = message.frameInfo.securityOrigin
         return origin.protocol == Self.webRoot.scheme && origin.host == Self.webRoot.host &&
@@ -443,12 +481,16 @@ final class PushDelegate: NSObject, UIApplicationDelegate, ObservableObject,
             if switching {
                 guard var current=try currentSession() else {throw invalid}
                 current["owner"]=owner
+                if temporary == nil { try OfflineAccess.issue(&current,profile) }
                 if temporary != nil {temporary=current} else {try store.save("session",current)}
+                _ = checkAccess()
             } else {
                 guard let token=grant["token"] as? String, grant["refreshToken"] is String else {throw invalid}
                 if refresh {
                     guard var next=saved,try currentSession()?["token"] as? String==next["token"] as? String else {throw invalid}
                     guard next["owner"] as? String==owner else {httpReply(id,["status":401]);return}
+                    guard grant["requiresPasswordChange"] as? Bool == false else {httpReply(id,["status":401]);return}
+                    try OfflineAccess.issue(&next,profile)
                     for field in ["token","refreshToken","expiresAt"] { next[field]=grant[field] }
                     if temporary != nil {temporary=next} else {try store.save("session",next)}
                     for kind in ["attendance","homework","message","workflows"] {
@@ -588,6 +630,8 @@ final class PushDelegate: NSObject, UIApplicationDelegate, ObservableObject,
                     } catch { replyHandler(nil,"Settings unavailable") }
                 }
                 return
+            case "recovery":
+                result["pending"] = try store.read("reauth") != nil
             case "save":
                 guard let grant=loginGrant, let ref=grant["ref"] as? String, input["token"] as? String==ref,
                       let session=input["session"] as? String, UUID(uuidString:session) != nil,
@@ -615,7 +659,12 @@ final class PushDelegate: NSObject, UIApplicationDelegate, ObservableObject,
                 }
                 let persist = input["persist"] as? Bool == true &&
                     LAContext().canEvaluatePolicy(.deviceOwnerAuthentication, error: nil)
+                if persist {
+                    guard let profile=grant["activeProfile"] as? [String:Any] else {throw GatewayError.invalid}
+                    try OfflineAccess.issue(&input,profile)
+                }
                 try store.save("session",persist ? input : nil)
+                _ = checkAccess()
                 try store.save("reauth",nil)
                 temporary = persist ? nil : input
                 if resume {
@@ -630,14 +679,10 @@ final class PushDelegate: NSObject, UIApplicationDelegate, ObservableObject,
                     }
                 }
             case "read":
-                if var record = try temporary ?? store.read("session"),
+                if let record = try temporary ?? store.read("session"),
+                   temporary != nil || record["owner"] as? String == input["owner"] as? String,
                    record["root"] as? String == Self.webRoot.absoluteString,
                    let session = input["session"] as? String, session == record["session"] as? String {
-                    if temporary == nil, record["draftSession"] == nil, let owner = input["owner"] {
-                        record["owner"] = owner
-                        record["draftSession"] = session
-                        try store.save("session",record)
-                    }
                     result["draftSession"] = record["draftSession"]
                     result["expiresAt"] = record["expiresAt"]
                     result["token"] = session

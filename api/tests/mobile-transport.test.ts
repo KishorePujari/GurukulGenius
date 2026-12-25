@@ -12,10 +12,13 @@ for(const platform of ['android','ios']){
     const localStorage={getItem:(k:string)=>storage.get(k),setItem:(k:string,v:string)=>storage.set(k,v),
       removeItem:(k:string)=>storage.delete(k)};
     let ref='',wakeups=0,browserCalls=0;
+    const listeners=new Map<string,()=>Promise<void>>();
     const requests:any[]=[];
     const session=(text:string)=>{
       const cmd=JSON.parse(text);
+      if(cmd.op==='recovery')return JSON.stringify({pending:true});
       if(cmd.op==='save'){
+        assert.equal(storage.get('gg_draft_reauth'),'1');
         assert.equal(cmd.token,'one-use-ticket');
         assert.equal(cmd.refreshToken,undefined);
         ref=cmd.session;
@@ -42,7 +45,7 @@ for(const platform of ['android','ios']){
       }else json({ok:true});
       return 'ok';
     };
-    const window:any={addEventListener(){},dispatchEvent(){}};
+    const window:any={addEventListener:(key:string,fn:()=>Promise<void>)=>listeners.set(key,fn),dispatchEvent(){}};
     if(platform==='android')window.prompt=(key:string,data:string)=>key==='gg:device'?origin:
       key==='gg:http'?http(data):key==='gg:session'?session(data):'ok';
     else window.webkit={messageHandlers:{ggSession:{postMessage:session},ggHttp:{postMessage:async(t:string)=>http(t)},
@@ -78,6 +81,8 @@ for(const platform of ['android','ios']){
     assert.equal(new TextDecoder().decode((await reader.read()).value),'data: ready\n\n');
     controller.abort();
     assert.equal(requests.at(-1).cancel,true);
+    await listeners.get('online')!();
+    assert.equal(wakeups,2);
     await window.GGSession.end();
     assert.equal(requests.at(-1).path,'/v1/auth/logout');
     assert.equal(browserCalls,0);

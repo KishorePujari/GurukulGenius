@@ -107,7 +107,7 @@ class MainActivity : AppCompatActivity() {
       override fun onJsPrompt(view: WebView, url: String, message: String, defaultValue: String?,
                               result: android.webkit.JsPromptResult): Boolean {
         if (message in setOf("gg:session","gg:device","gg:offline","gg:http","gg:records") &&
-            (!biometricUnlocked || !trusted(url) || !trusted(view.url) ||
+            (!biometricUnlocked || !trusted(url) || !trusted(view.url) || !accessAllowed() ||
              (defaultValue?.length ?: 0) > (if(message=="gg:http") 13000000 else 4000000))) {
           result.confirm(if (message=="gg:device") "" else "unavailable")
           return true
@@ -256,6 +256,7 @@ class MainActivity : AppCompatActivity() {
       override fun onPageFinished(view: WebView?, url: String?) {
         super.onPageFinished(view, url)
         if (clearBackStack && trusted(url)) {
+          webView.visibility=android.view.View.VISIBLE
           webView.clearHistory()
           clearBackStack = false
         }
@@ -304,6 +305,7 @@ class MainActivity : AppCompatActivity() {
   }
 
   override fun onStop() {
+    webView.removeCallbacks(accessTimer)
     hints.unregisterOnSharedPreferenceChangeListener(hintListener)
     super.onStop()
     storage.execute { records.close() }
@@ -318,7 +320,39 @@ class MainActivity : AppCompatActivity() {
     }
   }
 
+  private val accessTimer = Runnable { if (biometricUnlocked) checkAccess() }
+
+  private fun accessAllowed(): Boolean {
+    val raw=vault.getString(sessionKey,null) ?: return true
+    return secure && runCatching {
+      val saved=JSONObject(raw)
+      saved.optString("root")==BuildConfig.API_ROOT && OfflineAccess.remaining(saved)>0
+    }.getOrDefault(false)
+  }
+
+  private fun checkAccess(): Boolean {
+    webView.removeCallbacks(accessTimer)
+    if (!accessAllowed()) {
+      stopHttp()
+      webView.visibility=android.view.View.INVISIBLE
+      sessionCommand(JSONObject().put("op","expire"))
+      storage.execute { records.close() }
+      started=true
+      webView.loadUrl(BuildConfig.WEB_BASE_URL+"?reason=offline-expired")
+      return false
+    }
+    vault.getString(sessionKey,null)?.let {
+      webView.postDelayed(accessTimer,OfflineAccess.remaining(JSONObject(it)).coerceIn(1L,60000L))
+    }
+    return true
+  }
+
   private fun unlock() {
+    if (!checkAccess()) {
+      biometricUnlocked=true
+      swipeRefresh.visibility=android.view.View.VISIBLE
+      return
+    }
     if (!biometricUnlocked) OfflineJob.resumePending(applicationContext)
     biometricUnlocked = true
     if (!started) {
@@ -363,6 +397,7 @@ class MainActivity : AppCompatActivity() {
     val result = JSONObject()
     when (input.getString("op")) {
       "compatibility" -> return@synchronized phoneSettings.compatibility()
+      "recovery" -> result.put("pending",vault.contains(OfflineJob.REAUTH))
       "tripLocation" -> {
         require(android.net.Uri.parse(webView.url).lastPathSegment=="transport.html")
         when(input.getString("action")){
@@ -404,6 +439,7 @@ class MainActivity : AppCompatActivity() {
           input.put("persist",grant.getBoolean("persist")).put("owner",grant.getString("owner"))
           input.remove("draftSession")
           input.put("expiresAt",grant.opt("expiresAt"))
+          if (grant.getBoolean("persist")) OfflineAccess.issue(input,grant.getJSONObject("activeProfile"))
         }
         OfflineJob.foregroundUntil = 0
         input.put("root",BuildConfig.API_ROOT)
@@ -429,6 +465,7 @@ class MainActivity : AppCompatActivity() {
         }
         temporary = if (secure && input.getBoolean("persist")) null else input
         check(vault.edit().remove(OfflineJob.REAUTH).putString(sessionKey,if (temporary == null) input.toString() else null).commit())
+        webView.post { if (biometricUnlocked) checkAccess() }
         if (resume) for (kind in listOf("homework","message")) {
           val job = vault.getString("offline:$kind",null)?.let { JSONObject(it) } ?: continue
           if (job.optString("status") != "auth") continue
@@ -439,12 +476,9 @@ class MainActivity : AppCompatActivity() {
       }
       "read" -> {
         val saved = temporary ?: vault.getString(sessionKey,null)?.let { JSONObject(it) }
-        if (saved != null && saved.optString("root") == BuildConfig.API_ROOT &&
+        if (saved != null && (temporary != null || saved.optString("owner")==input.optString("owner")) &&
+            saved.optString("root") == BuildConfig.API_ROOT &&
             saved.optString("session") == input.getString("session")) {
-          if (temporary == null && !saved.has("draftSession") && input.has("owner")) {
-            saved.put("draftSession",saved.getString("session")).put("owner",input.getString("owner"))
-            check(vault.edit().putString(sessionKey,saved.toString()).commit())
-          }
           if (saved.has("draftSession")) result.put("draftSession",saved.getString("draftSession"))
           if (saved.has("expiresAt")) result.put("expiresAt",saved.getString("expiresAt"))
           result.put("token",saved.getString("session"))
@@ -476,7 +510,7 @@ class MainActivity : AppCompatActivity() {
       runOnUiThread {
         if(isDestroyed || !biometricUnlocked || page!=webView.url || !trusted(page))return@runOnUiThread
         val active=currentSession()
-        val valid=active?.optString("session")==saved.optString("session") &&
+        val valid=accessAllowed() && active?.optString("session")==saved.optString("session") &&
           active?.optString("owner")==saved.optString("owner")
         val reply=if(valid)result else null
         webView.evaluateJavascript("window.GGRecordReply?.('$id',$reply)",null)
@@ -569,13 +603,17 @@ class MainActivity : AppCompatActivity() {
             if(switchProfile){
               val current=currentSession()!!
               current.put("owner",owner)
+              if(temporary==null) OfflineAccess.issue(current,profile)
               if(temporary==null)check(vault.edit().putString(sessionKey,current.toString()).commit())
+              webView.post { if (biometricUnlocked) checkAccess() }
               event
             }else if(refresh){
               require(currentSession()?.optString("token")==saved!!.getString("token"))
               if(saved.optString("owner")!=owner)
                 return@runCatching JSONObject().put("status",401)
               val next=JSONObject(saved.toString()).put("op","save").put("previous",saved.getString("token"))
+              if(grant.optBoolean("requiresPasswordChange")) return@runCatching JSONObject().put("status",401)
+              OfflineAccess.issue(next,profile)
               for(field in listOf("token","refreshToken","expiresAt"))next.put(field,grant.getString(field))
               sessionCommand(next,true)
               rotated(next,grant.optBoolean("requiresPasswordChange"))

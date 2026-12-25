@@ -189,6 +189,7 @@ function applyLoginNoticeFromQuery() {
     const reason = String(params.get('reason') || '').trim();
     if (!reason) return;
     const noticeMap = {
+      'offline-expired': 'Offline access has ended. Connect and sign in with the same account to recover pending private drafts.',
       'session-expired': 'Your session expired. Sign in with the same account to resume pending drafts.',
       unauthorized: 'Please login to continue.',
       'logged-out': 'You have been logged out.'
@@ -429,7 +430,12 @@ if (resumeSession && window.GGSync?.mobile) {
     resumeSession.addEventListener('click',resume);
   } catch (_) { resumeSession.hidden=true; }
   if(window.GGSession){
-    if(!resumeSession.hidden && !location.search)void resume();
+    if(location.search==='?reason=offline-expired'){
+      resumeSession.hidden=hint.hidden=true;
+      void window.GGSession.read().then(saved=>{
+        if(saved?.token)resumeSession.hidden=hint.hidden=false;
+      }).catch(()=>{});
+    }else if(!resumeSession.hidden && !location.search)void resume();
     else if(!navigator.onLine && !location.search)explainOfflineLogin();
     window.addEventListener('offline',explainOfflineLogin);
     window.addEventListener('online',()=>setMessage('Network available. Try again.'));

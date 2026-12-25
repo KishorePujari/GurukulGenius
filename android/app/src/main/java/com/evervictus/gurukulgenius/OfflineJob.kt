@@ -365,6 +365,13 @@ class OfflineJob : JobService() {
             !saved.has("refreshToken") || saved.isNull("refreshToken")) return Renewal.SIGN_IN
         renewing = true
       }
+      fun reject(): Renewal = synchronized(this) {
+        if (prefs.getString(SESSION,null) == original) {
+          saved.remove("until")
+          check(prefs.edit().putString(SESSION,saved.toString()).commit())
+        }
+        Renewal.SIGN_IN
+      }
       try {
         val conn = URL(root + "/v1/auth/refresh").openConnection() as HttpURLConnection
         val out = try {
@@ -375,18 +382,23 @@ class OfflineJob : JobService() {
           conn.doOutput = true
           conn.setRequestProperty("Content-Type","application/json")
           conn.outputStream.use { it.write(JSONObject().put("refreshToken",saved.getString("refreshToken")).toString().toByteArray()) }
-          if (conn.responseCode in listOf(401,403)) return Renewal.SIGN_IN
+          if (conn.responseCode in listOf(401,403)) return reject()
           if (conn.responseCode != 200) return Renewal.RETRY
           conn.inputStream.bufferedReader().use { JSONObject(it.readText()) }
         } finally { conn.disconnect() }
-        val profile = out.optJSONObject("activeProfile") ?: return Renewal.SIGN_IN
+        val profile = out.optJSONObject("activeProfile") ?: return reject()
         if (!out.optBoolean("ok") || out.optBoolean("requiresPasswordChange",true) ||
             profile.optString("profileId") != body.getString("profileId") ||
             profile.optString("tenantId") != body.getString("institutionId") ||
             listOf("token","refreshToken","expiresAt").any { (out.opt(it) as? String).isNullOrBlank() })
-          return Renewal.SIGN_IN
+          return reject()
         synchronized(this) {
           if (prefs.getString(SESSION,null) != original) return Renewal.RETRY
+          val owner=org.json.JSONArray(saved.getString("owner"))
+          if (owner.getString(1)!=profile.getString("tenantId") || owner.getString(2)!=profile.getString("profileId") ||
+              owner.opt(3)!=profile.opt("campusId") || owner.getString(4)!=profile.getString("roleCode"))
+            return reject()
+          OfflineAccess.issue(saved,profile)
           val edit = prefs.edit()
           for (slot in kinds) {
             val job = prefs.getString(PREFIX+slot,null)?.let { JSONObject(it) } ?: continue
