@@ -8,6 +8,24 @@ have several profiles; the active profile determines the institution, campus, ro
 
 ## Functional review
 
+### Phase 106: mobile dashboard updates
+
+Deploy the API and gateway before shipping the updated Android and iOS bundles.
+No database migration or new service is required. On dashboard startup, reconnect
+and foreground resume (after 60 seconds for a live view), the app refreshes
+personalized dashboard configuration and content. No polling or terminated-app
+execution is required. Only changed sections are transferred; the server still
+authorizes and computes the current dashboard. Disabling rowSync sends full sections.
+
+The native encrypted database keeps up to two verified versions for up to eight
+hours, bounded by offline access. Offline editing and assignments are disabled.
+This is a data-only update channel, not a mechanism to download HTML, CSS or JS.
+See [dashboard contract](specs/modules/dashboards/role_layouts.md).
+
+From api run `node --import tsx --test tests/dashboard-sync.test.ts tests/row-sync.test.ts`
+and `npm run test:ui` (Chrome; simulated native storage). On devices, personalize,
+restart offline, verify shortcuts, reconnect and check the new assignment.
+
 ### Phase 105: packaged mobile interface
 
 Run `npm ci` in api before building either mobile app. Both use

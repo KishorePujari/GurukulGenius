@@ -2680,6 +2680,12 @@
           return new Promise(()=>{});
         }
         if(localPage() && await openSavedScreen(auth))return;
+        if(state.activeNavKey==='dashboard' && document.getElementById('roleHome') && window.GGDashboardSync){
+          const status=document.getElementById('pageAccessStatus');
+          status.hidden=true;
+          status.nextElementSibling.style.display='grid';
+          return;
+        }
         if(state.activeNavKey==='sync_center')return;
         const status=document.getElementById('pageAccessStatus');
         const path=location.pathname.split('/').pop().replace(/\.html$/,'');

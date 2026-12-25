@@ -1,6 +1,19 @@
 import {createHash} from 'node:crypto';
 import type {RequestHandler} from 'express';
 
+// The order is part of the dashboard wire format. Only compare an authorized landing response.
+export function dashboardPatch(body:Record<string,unknown>,header:string,scope:string[]){
+  if(!/^d1(?:,[a-f0-9]{64}){0,3}$/.test(header))return {ok:true,...body};
+  const {serverTime,data,periods,...layout}=body;
+  const parts=[layout,data,periods];
+  const previous=header.split(',').slice(1);
+  const hash=(value:unknown)=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
+  const hashes=parts.map(hash);
+  return {ok:true,dashboardVersion:1,serverTime,scope,
+    digest:hash([1,scope,serverTime,hashes]),
+    parts:parts.map((part,i)=>previous[i]===hashes[i]?null:part)};
+}
+
 const paths=new Set(['homework','homework/calendar','circulars','notices','students/list',
   'notifications/inbox','attendance/sessions','attendance/sessions/entries','attendance/compliance',
   'attendance/reports','attendance/leaves','attendance/corrections','hr-staff/tasks']);

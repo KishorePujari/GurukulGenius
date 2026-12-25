@@ -10,7 +10,7 @@ window.GGDashboard=function(root,attendance,loadAttendance){
   const option=(id,label)=>'<option value="'+esc(id)+'">'+esc(label)+'</option>';
   const $=id=>document.getElementById(id);
   let generation=0,links,model,campus,dialog,unread;
-  let offset=0,loadedDay,timer;
+  let offset=0,loadedDay,timer,expiryTimer,lastCheck=0,savedView=false;
   const zone='Asia/Kolkata';
   const dateKey=new Intl.DateTimeFormat('sv-SE',{timeZone:zone});
   const calendar=new Intl.DateTimeFormat(undefined,{weekday:'long',month:'long',day:'numeric',timeZone:zone});
@@ -114,13 +114,14 @@ window.GGDashboard=function(root,attendance,loadAttendance){
     return item?'<a class="rh-link" href="'+esc(item.href)+'"><svg aria-hidden="true" viewBox="0 0 24 24">'+
       (item.icon||'<path d="M4 11h12l-4-4 2-2 7 7-7 7-2-2 4-4H4z"/>')+'</svg>'+esc(item.label)+'</a>':'';
   };
-  async function api(action,fields={}){
+  async function api(action,fields={},header){
     const p=shell.getActiveProfile();
     const response=await fetch(shell.api('/dashboard/'+action),{method:'POST',cache:'no-store',
-      headers:{Authorization:'Bearer '+shell.getSessionToken(),'Content-Type':'application/json'},
+      headers:{Authorization:'Bearer '+shell.getSessionToken(),'Content-Type':'application/json',...(header?{'X-GG-Rows':header}:{})},
       body:JSON.stringify({institutionId:p.tenantId,profileId:p.profileId,...fields})});
     const out=await response.json().catch(()=>null);
-    if(!response.ok||!out?.ok)throw Error(out?.error||'Unable to load the dashboard. Please retry.');
+    if(!response.ok||!out?.ok)throw Object.assign(Error(out?.error||'Unable to load the dashboard. Please retry.'),
+      {denied:response.status>=400&&response.status<500&&![408,429].includes(response.status)});
     return out;
   }
   function metric(key,prefix='metric'){
@@ -175,6 +176,11 @@ window.GGDashboard=function(root,attendance,loadAttendance){
       <p id="rhError" role="status"></p></article>
       <div class="rh-grid">${cards}</div>`;
     updateContext();
+    if(savedView){
+      for(const id of ['rhCampus','rhEdit','rhAssign','rhOptions','rhAttendance'])$(id)?.remove();
+      $('rhRefresh').onclick=()=>shell.networkUnavailable()?location.reload():load();
+      return;
+    }
     if($('rhCampus')){
       $('rhCampus').value=model.campusId;
       $('rhCampus').onchange=e=>{campus=e.target.value;load();};
@@ -279,29 +285,94 @@ window.GGDashboard=function(root,attendance,loadAttendance){
     $('rhSave').onclick=()=>save(false);$('rhReset').onclick=()=>save(true);
     select();d.showModal();
   }
-  async function load(){
-    clearTimeout(timer);
-    model=null;
-    $('dailyActions').replaceChildren();
+  function display(result,savedAt){
+    savedView=!!savedAt;
+    offset=Date.parse(result.serverTime)-(savedAt||Date.now())||0;
+    loadedDay=dateKey.format(now());
+    model=result;
+    if(savedView&&dateKey.format(new Date(result.serverTime))!==loadedDay){
+      model={...result,data:{},periods:[]};
+    }
+    render();
+    if(savedView)$('rhError').textContent='Last updated '+new Date(savedAt).toLocaleString();
+  }
+  async function load(background=false){
+    const quiet=background===true&&model&&!savedView&&shell.canOpen('dashboard');
+    clearTimeout(expiryTimer);
     const v=++generation;
-    dialog?.remove();attendance.classList.add('hidden');
-    root.innerHTML='<p role="status">Loading dashboard...</p>';
+    if(!quiet){
+      clearTimeout(timer);
+      model=null;
+      $('dailyActions').replaceChildren();
+      dialog?.remove();attendance.classList.add('hidden');
+      root.innerHTML='<p role="status">Loading dashboard...</p>';
+    }
     if(!shell.canOpen('dashboard')){root.replaceChildren();return;}
     links=new Map(shell.dashboardLinks().map(x=>[x.key,x]));
+    let sync;
+    const active=()=>v===generation;
+    const restore=()=>{
+      if(!active()||!sync?.saved)return false;
+      display(sync.saved,sync.savedAt);
+      clearTimeout(expiryTimer);
+      expiryTimer=setTimeout(()=>{if(active())load();},Math.max(1,sync.savedAt+sync.lifetime-Date.now()+10));
+      return true;
+    };
     try{
+      lastCheck=Date.now();
+      sync=await window.GGDashboardSync?.(campus,active);
+      if(!active())return;
+      const restored=!quiet&&restore();
+      if(shell.networkUnavailable()){
+        if(restored)return;
+        throw Error('Connect to your school to refresh your dashboard.');
+      }
       const role=shell.getActiveProfile()?.roleCode;
-      const result=await api('landing',{campusId:campus,studentId:['PARENT','STUDENT'].includes(role)?shell.getActiveWard()?.studentId||undefined:undefined});
-      if(v!==generation)return;
-      offset=Date.parse(result.serverTime)-Date.now()||0;
-      loadedDay=dateKey.format(now());
-      model=result;render();
+      const studentId=['PARENT','STUDENT'].includes(role)?shell.getActiveWard()?.studentId||undefined:undefined;
+      const result=await api('landing',{campusId:campus,studentId},sync?.header());
+      if(!active()||(sync&&!sync.valid()))return;
+      if(quiet&&dialog?.open)return;
+      if(sync){
+        await sync.accept(result,value=>display(value));
+      }else display(result);
+      if(!active())return;
+      clearTimeout(expiryTimer);
     }catch(error){
-      if(v!==generation)return;
+      if(!active()||(sync&&!sync.valid()))return;
+      if(error.denied){
+        dialog?.remove();
+        attendance.classList.add('hidden');
+        await sync?.deny();
+      }
+      else if(restore())return;
+      if(!active())return;
+      clearTimeout(timer);
+      clearTimeout(expiryTimer);
+      model=null;
+      $('dailyActions').replaceChildren();
       root.innerHTML='<article class="dash-card"><p role="status">'+esc(error.message)+'</p>'+button('rhRetry','Retry')+'</article>';
-      $('rhRetry').onclick=()=>{campus=undefined;load();};
+      $('rhRetry').onclick=()=>{campus=undefined;shell.networkUnavailable()?location.reload():load();};
     }
   }
-  $('tasksLoadBtn').addEventListener('click',load);
+  if(!shell.networkUnavailable())$('tasksLoadBtn').addEventListener('click',load);
+  if(window.GGSync?.nativeRecords){
+    const resume=()=>{
+      if(document.hidden||dialog?.open||!navigator.onLine)return;
+      if(shell.networkUnavailable()){location.reload();return;}
+      if(Date.now()-lastCheck>60000||savedView)load(true);
+    };
+    window.addEventListener('online',resume);
+    document.addEventListener('visibilitychange',resume);
+    window.addEventListener('gg:reads-revoked',()=>{
+      ++generation;
+      clearTimeout(timer);
+      clearTimeout(expiryTimer);
+      model=null;
+      dialog?.remove();
+      root.replaceChildren();
+      $('dailyActions')?.replaceChildren();
+    });
+  }
   document.addEventListener('visibilitychange',()=>{
     if(document.hidden)clearTimeout(timer);else updateContext();
   });

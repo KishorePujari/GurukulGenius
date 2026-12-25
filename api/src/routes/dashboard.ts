@@ -2,6 +2,7 @@ import { Router } from 'express';
 import {resolveToken} from './_authz.js';
 import {ZodError} from 'zod';
 import {dashboard} from '../services/dashboard.js';
+import {dashboardPatch} from '../middleware/row-sync.js';
 import {getAuthContext} from '../services/auth-service.js';
 import {SetupConflict} from '../repositories/onboarding.js';
 import {AccessDenied} from '../services/timetable.js';
@@ -22,6 +23,10 @@ dashboardRouter.route(['/', '/:action']).all(async(req,res)=>{
       input={institutionId:ctx.activeProfile.tenantId,profileId:ctx.activeProfile.profileId};
     }
     const out=await dashboard(token,req.params.action||'landing',input);
+    const baseline=req.get('X-GG-Rows');
+    if(req.params.action==='landing'&&baseline?.startsWith('d1')){
+      return res.json(dashboardPatch(out,baseline,[input.institutionId,input.profileId,input.campusId||'',input.studentId||'']));
+    }
     return res.json({ok:true,module:'dashboard',...out});
   }catch(error){
     const fail=(status:number,message:string)=>res.status(status).json({ok:false,error:message});

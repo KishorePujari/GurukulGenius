@@ -552,13 +552,17 @@
     function showSelectedTab() {
       const tasks = location.hash === '#tasks';
       setTab(tasks ? 'tasks' : 'dashboard');
-      if (tasks) void loadTasks();
+      if (tasks&&!window.GGShell.networkUnavailable()) void loadTasks();
     }
     dashboardTabBtn.addEventListener('click', () => { location.hash = 'dashboard'; });
     tasksTabBtn.addEventListener('click', () => { location.hash = 'tasks'; });
     window.addEventListener('hashchange', showSelectedTab);
     showSelectedTab();
-    tasksLoadBtn.addEventListener('click', loadTasks);
+    if(window.GGShell.networkUnavailable()){
+      tasksLoadBtn.onclick=()=>location.reload();
+      void window.GGData?.open({activeProfile:window.GGShell.getActiveProfile(),token:window.GGShell.getSessionToken()},
+        ()=>{},tasksListWrap).catch(()=>{});
+    }else tasksLoadBtn.addEventListener('click', loadTasks);
 
     bindAttendanceEvents();
     window.GGDashboard(document.getElementById('roleHome'),dashSubAttendancePane,campusId=>{

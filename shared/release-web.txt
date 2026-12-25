@@ -80,6 +80,7 @@ config.js
 countries_master.html
 courses_master.html
 dashboard.html
+dashboard-sync.js
 dashboard.js
 departments_master.html
 designations_master.html

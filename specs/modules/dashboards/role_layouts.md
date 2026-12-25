@@ -1,5 +1,22 @@
 # Phase 76: dashboard layouts
 
+## Phase 106: restoring a mobile dashboard
+
+POST landing accepts X-GG-Rows: d1 optionally followed by three comma-separated
+SHA-256 hex hashes for layout, widget values and periods. A version 1 response
+uses null for matching sections. Digest input is UTF-8 JSON.stringify of
+[1, [institutionId, profileId, requestedCampusOrEmpty, studentOrEmpty], serverTime, hashes].
+Hashes detect corruption, not server impersonation. Production requires the trusted
+HTTPS gateway; the native store protects local records. The client checks scope,
+timestamp order, layout constraints and digest before rendering. Only a successfully
+rendered candidate replaces the saved model. Never use a rejected version to grant
+access. An access denial removes the requested snapshot rather than rolling back.
+
+Snapshot keys include session, institution, profile, role, profile campus, selected
+campus, child and read epoch. Restore the newest valid copy within eight hours only
+after navigation authorization. Hide yesterday's metrics and periods after midnight.
+Assignments, personalization edits and live analytics require connectivity.
+
 Migration 183 separates personal choices across authorized campuses on the same profile. Landing and personal requests resolve the selected campus or linked child's campus before looking up the layout.
 
 Dashboard is the landing screen. Top Tasks, Notifications, Profile and Guru remain independent. A role template supplies ordered widget and destination keys. Users may hide and reorder widgets, choose personal shortcuts and reset. Managers open Dashboard > Assign dashboards to select a role, institution or campus, configure a template and save or remove its override. Preview lists requested keys, never another user's data.

@@ -1,5 +1,5 @@
 import {execFileSync} from 'node:child_process';
-execFileSync(process.execPath,['scripts/check-bundled-navigation.mjs'],{stdio:'inherit',timeout:90000});
+execFileSync(process.execPath,['--import','tsx','scripts/check-bundled-navigation.mjs'],{stdio:'inherit',timeout:90000});
 execFileSync(process.execPath,['scripts/check-offline-media.mjs'],{stdio:'inherit',timeout:90000});
 for(const suite of ['dashboard-tabs','offline-register','offline-data','offline-workflows','web-recovery','monitoring-ui','fees-ui','exams-ui','health-ui','donate-ui','sync-center','pilot-ui','mobile-security']){
   console.log('Browser regression:',suite);
