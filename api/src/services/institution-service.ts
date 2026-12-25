@@ -1401,7 +1401,9 @@ export async function setCampusActive(input: {
   isActive: boolean;
 }): Promise<{ ok: true } | { ok: false; error: string }> {
   const targetInstitutionId = cleanText(input.institutionId);
-  const auth = await resolveTenantAccessFromToken({ token: input.token });
+  // Campus administrators cannot change status. School-wide managers must also
+  // be able to reactivate a campus absent from the active-campus list.
+  const auth = await resolveTenantAccessFromToken({ token: input.token, targetInstitutionId });
   if (!auth.ok) return auth;
   if (!canUseCampusProfile(auth.access)) return { ok: false, error: 'Not allowed to manage campus profile' };
   if (!hasAnyPermission(auth.access.permissions, ['campus.manage', 'access_control.manage'])) {
@@ -1421,7 +1423,7 @@ export async function setCampusActive(input: {
        AND institution_id = $2::uuid`,
     [input.campusId, institutionId, Boolean(input.isActive)]
   );
-    if (!result.rowCount) return { ok: false, error: 'Campus not found' };
+    if (!result.rowCount) return { ok: false, error: 'Not authorized for campus' };
     return { ok: true };
   } catch (error) {
     if ((error as {code?:string}).code==='GG001') return {ok:false,error:'Renew or increase campus capacity before activation.'};

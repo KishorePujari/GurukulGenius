@@ -3295,7 +3295,9 @@ export async function updateMyTaskState(input: {
   const accountId = cleanText(resolved.access.accountId);
   if (!accountId) return { ok: false, error: 'Account context is required' };
   const taskType = cleanText(input.taskType).toUpperCase();
-  if (!taskType.startsWith('MY_')) return { ok: false, error: 'Only personal tasks can be updated' };
+  if (['PARENT','STUDENT','VENDOR','ALUMNI_USER'].includes(resolved.access.roleCode) ||
+      !['MY_PROFILE_COMPLETION','MY_QUALIFICATION_REQUESTS','MY_EXPERIENCE_REQUESTS','MY_LEAVE_REQUESTS'].includes(taskType))
+    return { ok:false, error:'Not allowed to update this personal task' };
   const meta = taskMeta(taskType, new Date());
   if (meta.isApprovalTask) return { ok: false, error: 'Approval tasks cannot be marked done or snoozed' };
 

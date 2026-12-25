@@ -8,6 +8,7 @@ import {assignmentsForDuty,dutyCount,publishedEvents} from '../src/repositories/
 import {resolveTenantAccessFromToken,resolveProfileAccess} from '../src/services/tenant-access-service.js';
 import {sharedBinding} from '../src/services/feature-policy.js';
 import {resetFixtureBuckets} from '../src/middleware/rate-limit.js';
+import {stopInboxSignals} from '../src/services/inbox-events.js';
 
 const fixture=process.env.RELEASE_FIXTURE;
 assert.ok(fixture && /^\/tmp\/gg-ci-\w+$/.test(fixture) && process.env.NODE_ENV==='test');
@@ -122,6 +123,10 @@ async function roleMatrix(){
     return {sectionId,sessionId};
   };
   const localClass=await makeRegister(s.campusId,sample),otherClass=await makeRegister(sibling,otherCampus);
+  const privateWork=randomUUID(),neighborWork=randomUUID();
+  await db.query(`INSERT INTO homework(id,institution_id,campus_id,course_id,section_id,title,due_at,status,assigned_by_profile_id)
+    VALUES ($1,$2,$3,$4,$5,'Private','2026-06-05','DRAFT',$6),($7,$2,$8,$4,$9,'Sibling','2026-06-05','PUBLISHED',$6)`,
+    [privateWork,s.institutionId,s.campusId,courseId,localClass.sectionId,responder.activeProfile.profileId,neighborWork,sibling,otherClass.sectionId]);
   const adminPaths=endpoints(app).filter(k=>/^POST \/v1\/(governance|accreditation|store(?:\/assets)?|facilities|fees\/(accounts|finance|books)|executive)\/\w+$/.test(k)
     &&!k.endsWith('/accounts/register')&&!k.endsWith('/finance/sync'));
   const roots:Record<string,string[]>={
@@ -176,6 +181,33 @@ async function roleMatrix(){
     };
     const canSend=has('notifications.send')||has('notifications.manage');
     const admin=allCampuses||role==='CAMPUS_ADMIN';
+    const inst='/v1/institution/',schoolAdmin=company&&(has('institution.manage')||has('access_control.manage'));
+    const campusAdmin=allCampuses&&(has('campus.manage')||has('access_control.manage'));
+    const campusRead=campusAdmin||allCampuses&&has('campus.read');
+    const yearEdit=admin&&['institution.manage','campus.manage','access_control.manage'].some(has);
+    const currentYear={institutionId:s.institutionId,academicYearId:yearId};
+    const targetYear='?institutionId='+s.institutionId+'&academicYearId='+yearId;
+    await decision('GET',inst+'institutions',schoolAdmin||company&&has('institution.read'));
+    await decision('GET',inst+'campuses'+targetYear,campusRead);
+    await decision('GET',inst+'campuses/course-structure'+targetYear+'&campusId='+s.campusId,campusRead);
+    await decision('GET',inst+'academic-years?institutionId='+s.institutionId,yearEdit||admin&&(has('campus.read')||has('institution.read')));
+    await decision('PATCH',inst+'institutions/status',schoolAdmin,{institutionId:s.institutionId,isActive:true});
+    await decision('PATCH',inst+'campuses/status',campusAdmin,{...s,isActive:true});
+    if(campusAdmin){
+      await request(inst+'campuses/status',token,{...s,campusId:sibling,isActive:false},200,'PATCH');
+      await request(inst+'campuses/status',token,{...s,campusId:sibling,isActive:true},200,'PATCH');
+    }
+    await request(inst+'campuses/status',token,{...s,campusId:foreign.campusId,isActive:false},403,'PATCH');
+    campusChecks.add('PATCH '+inst+'campuses/status');
+    if(!schoolAdmin){
+      await decision('POST',inst+'institutions/upsert',false,{institutionId:s.institutionId,code:'MATRIX',name:'Matrix'});
+      await decision('POST',inst+'institutions/logo/upload',false,{institutionId:s.institutionId,mimeType:'image/png',dataBase64:'A'.repeat(32)});
+    }
+    if(!campusAdmin)await decision('POST',inst+'campuses/upsert',false,{...s,code:'MATRIX',name:'Matrix'});
+    if(!yearEdit){
+      await decision('POST',inst+'academic-years/upsert',false,{...currentYear,yearCode:'2026'});
+      await decision('POST',inst+'academic-years/set-current',false,currentYear);
+    }
     const audit=admin||has('access_control.manage');
     const overrides=admin&&has('functionality.override'),rbac=admin&&has('rbac.manage');
     const security='/v1/security',software='/v1/software-capabilities';
@@ -281,6 +313,15 @@ async function roleMatrix(){
         decisions.set(method+' '+prefix+path.split('?')[0],status);
         return out;
       };
+      await check('GET','',true);
+      await check('GET','/catalog',true);
+      const events=prefix+'/inbox/events';
+      const stream=await fetch(new URL(events,base),{headers:{Authorization:'Bearer '+token},signal:AbortSignal.timeout(8000)});
+      try{
+        assert.equal(stream.status,inbox?200:403,role+' '+events);
+        if(inbox)assert.match(stream.headers.get('content-type')||'',/^text\/event-stream/);
+        decisions.set('GET '+events,stream.status);
+      }finally{await stream.body?.cancel();}
       await check('GET','/status',inbox);
       await check('GET','/reports',report);
       await check('GET','/health',broadcast||report);
@@ -347,6 +388,21 @@ async function roleMatrix(){
     }
     const unread=await db.query('SELECT thread_id FROM communication_inbox WHERE profile_id=$1 AND unread_count=1',[profileId]);
     assert.equal(unread.rowCount,inbox?3:4);
+    for(const prefix of ['/v1/notifications','/api/notifications','/v1/api/notifications']){
+      const path=prefix+'/thread/send';
+      const direct={title:'Fixture',body:'Test message',threadType:'DIRECT',campusId:s.campusId,
+        targetProfileIds:[responder.activeProfile.profileId]};
+      const compose=inbox&&(has('notifications.broadcast')||has('notifications.manage'));
+      const sent=await decision('POST',path,compose,direct);
+      if(compose){
+        const recipients=await db.query('SELECT profile_id FROM notification_delivery_queue WHERE thread_id=$1 AND institution_id=$2',
+          [sent.threadId,s.institutionId]);
+        assert.deepEqual([...new Set(recipients.rows.map(r=>r.profile_id))],direct.targetProfileIds);
+      }
+      for(const campusId of [foreign.campusId,...allCampuses?[]:[sibling]])
+        await request(path,token,{...direct,campusId},403);
+      campusChecks.add('POST '+path);
+    }
     if(inbox&&has('communication.sos.send')){
       for(const prefix of ['/v1/notifications','/api/notifications','/v1/api/notifications']){
         const studentAlert=role!=='TEACHER';
@@ -468,6 +524,81 @@ async function roleMatrix(){
       decisions.set(key,status);
       return out;
     };
+    const chat=inbox&&has('communication.family')&&['PARENT','TEACHER'].includes(role);
+    const campusList=await assertAction('family/campuses',s,chat,false);
+    const conversations=await assertAction('family/rooms',s,chat);
+    if(chat){
+      assert.deepEqual(campusList.campuses.map((c:{id:string})=>c.id),[s.campusId]);
+      assert.deepEqual(conversations.rooms,[]);
+    }
+    await assertAction('family/preferences',{...s,direct:true,groups:true},chat&&conversations.alertsEditable);
+    for(const op of ['discussion','history','file','read','send']){
+      const path='family/'+op,body={...s,room:randomUUID()};
+      if(!chat)await assertAction(path,body,false);
+      else await request(path,token,body,403);
+    }
+    const hw='/v1/homework',viewWork=has('homework.view')||has('homework.manage');
+    const manageWork=!family&&has('homework.manage');
+    const homeworkDraft={...s,courseId,sectionId:localClass.sectionId,academicYearId:yearId,title:'My private homeworkDraft',
+      dueAt:'2026-06-05',status:'DRAFT'};
+    const savedWork=await decision('POST',hw+'/upsert',manageWork,homeworkDraft);
+    const workId=manageWork?savedWork.homeworkId:privateWork;
+    const file={fileName:'test.pdf',fileUrl:'https://example.org/test.pdf'};
+    await decision('GET',hw+'/'+workId,manageWork,undefined,hw+'/:id');
+    await decision('GET',hw+'/'+workId+'/read-log',manageWork,undefined,hw+'/:id/read-log');
+    await decision('POST',hw+'/'+workId+'/attachments',manageWork,file,hw+'/:id/attachments');
+    if(manageWork){
+      await request(hw+'/upsert',token,{...homeworkDraft,homeworkId:workId,title:'Updated homeworkDraft'});
+      await request(hw+'/upsert',token,{...homeworkDraft,sectionId:otherClass.sectionId},403);
+    }
+    for(const id of [privateWork,...allCampuses?[]:[neighborWork]]){
+      await request(hw+'/'+id,token,undefined,403);
+      await request(hw+'/'+id+'/read-log',token,undefined,403);
+      await request(hw+'/'+id+'/attachments',token,file,403);
+      await request(hw+'/upsert',token,{...homeworkDraft,homeworkId:id},403);
+    }
+    const workList=await decision('GET',hw,viewWork);
+    await decision('GET',hw+'/lookups',viewWork);
+    const month=await decision('GET',hw+'/calendar?month=2026-06',viewWork);
+    const stats=await decision('GET',hw+'/analytics?fromDate=2026-06-01&toDate=2026-06-30',viewWork);
+    if(viewWork){
+      const expected=[...manageWork?[workId]:[],...allCampuses?[neighborWork]:[]];
+      assert.deepEqual(workList.rows.map((r:{homeworkId:string})=>r.homeworkId).sort(),expected.sort());
+      assert.equal(month.totals.total,expected.length);
+      assert.equal(stats.summary.totalHomework,expected.length);
+      if(family)await request(hw+'?studentId='+sample,token,undefined,403);
+    }
+    resetFixtureBuckets();
+    const vendor=role==='VENDOR',internal=!family&&!vendor;
+    const purchasing=internal&&has('procurement.view'),assets=internal&&has('assets.view');
+    const store=has('store.view')&&(!vendor||has('store.fulfil'));
+    const stockRights:Record<string,boolean>={
+      product:has('procurement.manage'),order:has('procurement.manage'),review:has('procurement.approve'),
+      invoice:allCampuses&&has('procurement.invoice')&&has('fees.books.manage')&&has('fees.books.view'),
+      receive:has('procurement.stock'),issue:has('procurement.stock'),damage:has('procurement.damage'),
+      dispatch:has('procurement.transfer'),accept:has('procurement.transfer'),cancel:has('procurement.transfer')
+    };
+    for(const [op,grant] of Object.entries(stockRights))
+      if(!purchasing||!grant)await assertAction('store/'+op,s,false);
+    await assertAction('store/read',{...s,tab:'stock',q:'',page:0},purchasing);
+    for(const op of ['read','rounds'])await assertAction('store/assets/'+op,s,assets);
+    for(const op of ['register','custody','service','start','observe','finish','history','report']){
+      const grant=['history','report'].includes(op)||has(['start','observe','finish'].includes(op)?'assets.verify':'assets.manage');
+      if(!assets||!grant)await assertAction('store/assets/'+op,s,false);
+    }
+    for(const op of ['schools','options','wards','read','create','preview','allocate','handover','return','vendor']){
+      const lookup=['schools','wards','options'].includes(op);
+      const allowed=store&&(lookup||op==='read'||(op==='handover'?vendor||internal&&has('store.distribute'):
+        internal&&has(op==='vendor'?'store.vendors':op==='return'?'store.returns':'store.manage')));
+      if(!allowed||lookup||op==='read'){
+        const path='store/distribution/'+op;
+        const out=await assertAction(path,scopedBody,allowed,!lookup);
+        if(allowed&&family&&op==='wards')assert.deepEqual(out.wards.map((w:{studentId:string})=>w.studentId),[studentId]);
+        if(allowed&&family&&(op==='options'||op==='read'))for(const id of [sample,otherSchool,otherCampus])
+          await request(path,token,{...scopedBody,studentId:id},403);
+      }
+    }
+    resetFixtureBuckets();
     const linked=await assertAction('enrollment/wards',{institutionId:s.institutionId},family,false);
     if(family)assert.deepEqual(linked.wards.map((r:{studentId:string})=>r.studentId),[studentId]);
     const manageIntake=!family&&has('admissions.manage'),approveIntake=!family&&has('admissions.approve');
@@ -553,6 +684,20 @@ async function roleMatrix(){
     if(!editStudent)decisions.set('POST /v1/students/upsert',403);
     const hr=has('hr.view')||has('hr.manage'),hrManage=has('hr.manage');
     const staffBase='/v1/hr-staff/';
+    await decision('GET',staffBase+'capability-status?featureCode=STAFF_MANAGEMENT',true);
+    await decision('GET',staffBase+'leave/requests',hr);
+    await decision('GET',staffBase+'tasks',true);
+    const personalTask=internal&&role!=='ALUMNI_USER';
+    const task={institutionId:s.institutionId,taskType:'MY_PROFILE_COMPLETION',action:'DONE',accountId:responder.accountId};
+    await decision('POST',staffBase+'tasks/state',personalTask,task);
+    const state=await db.query(`SELECT account_id FROM user_task_states WHERE institution_id=$1 AND task_type=$2 AND is_done`,
+      [s.institutionId,task.taskType]);
+    assert.deepEqual(state.rows.map(r=>r.account_id),personalTask?[ctx.accountId]:[]);
+    if(personalTask)await request(staffBase+'tasks/state',token,{...task,action:'RESET'});
+    await request(staffBase+'tasks/state',token,{...task,taskType:'MY_UNRECOGNIZED'},403);
+    await decision('POST',staffBase+'validation-rules/upsert',hrManage,{requireDob:true});
+    if(!hrManage)await decision('POST',staffBase+'staff/workflow/request/review',false,
+      {requestId:randomUUID(),requestType:'QUALIFICATION',decision:'APPROVE'});
     await decision('GET',staffBase+'leave/policies',hr);
     await decision('GET',staffBase+'validation-rules',hr);
     await decision('GET',staffBase+'staff/workflow/requests',hrManage);
@@ -610,6 +755,25 @@ async function roleMatrix(){
       let allowed=grantsByModule[domain];
       const lookup=['schools','wards','options'].includes(op);
       const body={...s,studentId,manage:false,mode:'view',yearId:randomUUID()};
+      const learning=domain==='lms'||domain==='planning';
+      if(learning&&!lookup){
+        body.yearId=yearId;
+        if(allowed&&!['supportBoard','supportCase','coordinate','balance'].includes(op)){
+          const outside={...body,section:otherClass.sectionId,subject:randomUUID()};
+          await request(path,token,family?{...outside,studentId:sample}:outside,403);
+        }
+        if(domain==='lms'){
+          if(['reflect','submit','complete','practise'].includes(op))allowed&&=role==='STUDENT'&&has('lms.attempt');
+          if(op==='tutor')allowed&&=role==='STUDENT'&&has('lms.ai_tutor.use');
+          if(op==='material')allowed&&=!family&&has('lms.content.manage');
+          if(['question','test'].includes(op))allowed&&=!family&&has('lms.quiz.manage');
+          if(['pending','review','skill','assess'].includes(op))allowed&&=!family&&has('lms.life_skills.manage');
+          if(['entry','shareEntry','archiveEntry'].includes(op))allowed&&=!family&&has('lms.portfolio.manage')&&has('lms.portfolio.view');
+          if(op==='portfolio')allowed&&=has('lms.portfolio.view');
+        }else if(['acknowledge','practiceDone','parentFeedback'].includes(op))allowed&&=role==='PARENT';
+        else if(!['list','interventions','supportBoard','supportCase','coordinate','balance'].includes(op))
+          allowed&&=!family&&(role==='TEACHER'?has('planning.teach')&&!['publish','unit','remove'].includes(op):has('planning.manage'));
+      }
       if(domain==='library'&&!lookup&&!['list','open'].includes(op)){
         const personal=['reserve','cancel','renew'].includes(op)&&['TEACHER','STUDENT'].includes(role)||
           ['progress','current'].includes(op)&&role==='STUDENT';
@@ -631,8 +795,12 @@ async function roleMatrix(){
         else if(['sharing','position'].includes(op))allowed=allowed&&operate;
         else if(!transportManager)allowed=allowed&&operate&&['roster','start','mark','finish','delay','arrive'].includes(op);
       }
-      if(!allowed||lookup){
+      if(!allowed||lookup||learning&&op==='list'){
         const data=await request(path,token,body,allowed?200:403);
+        if(allowed&&learning&&op==='list'){
+          assert(!data.sections.some((section:{id:string})=>section.id===otherClass.sectionId));
+          if(family||role==='TEACHER')assert.equal(data.sections.length,0);
+        }
         if(allowed&&op==='wards')assert.deepEqual(data.wards.map((w:{studentId:string})=>w.studentId),family?[studentId]:[]);
         if(allowed&&family&&op==='options'&&['hostel','school-health','visitor','lms','planning','exams'].includes(domain))
           await request(path,token,{...body,studentId:randomUUID()},403);
@@ -1040,5 +1208,6 @@ try {
   console.log('Gateway authentication, notice lifecycle, role and tenant isolation, logout passed');
 }finally{
   server.close();
+  stopInboxSignals();
   await db.end();
 }

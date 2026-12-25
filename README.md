@@ -38,6 +38,10 @@ They also exercise template and recipient-preference aliases, acknowledgements,
 scheduled in-app messages and operator queue controls. The disposable database
 has two campuses and a separate institution for account overrides, staff
 workflow records, section assignments, attendance entries and register reports.
+The matrix also exercises notification stream authorization and direct delivery,
+family conversation membership, store distribution, LMS and planning selections,
+and institution and campus settings. Homework fixtures check draft visibility,
+attachment and read-log access, class changes and calendar/analytics totals.
 No external delivery provider or production school is needed for these checks.
 Enrollment, fees and payroll include explicit permission and campus assertions;
 an unexercised authorized write remains untested even if other roles were denied.

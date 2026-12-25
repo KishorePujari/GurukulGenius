@@ -24,9 +24,11 @@ export class InboxSignals {
 }
 
 export const inboxSignals=new InboxSignals();
-let listening=false;
+let unsubscribe:(()=>void)|undefined;
 export function startInboxSignals() {
-  if (listening) return;
-  listening=true;
-  listen('gg_inbox',key=>inboxSignals.changed(key),()=>inboxSignals.reconnect());
+  unsubscribe??=listen('gg_inbox',key=>inboxSignals.changed(key),()=>inboxSignals.reconnect());
+}
+export function stopInboxSignals() {
+  unsubscribe?.();
+  unsubscribe=undefined;
 }
