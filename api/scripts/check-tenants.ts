@@ -2493,6 +2493,37 @@ try {
   const owner=await login(a,'SUPER_ADMIN','9000000011');
   const other=await login(b,'SUPER_ADMIN','9000000012');
   const parent=await login(a,'PARENT','9000000013');
+  {
+    const pilot=await school('MVP_01');
+    const ceo=await login(pilot,'COMPANY_CEO','9100977101');
+    const contract={institutionId:pilot.institutionId,plan:'Standard',trial:true,expiry:'2099-01-01',
+      studentLimit:500,campusLimit:3,version:0};
+    const snapshot=async(token:string)=>(await request('auth/me/bootstrap',token)).snapshot;
+    const before=await snapshot(ceo),control=await snapshot(owner);
+    const featurePlan='PILOT_MVP_V1';
+    await request('licenses/save',owner,{...contract,featurePlan},403);
+    await request('licenses/save',ceo,{...contract,featurePlan:'UNKNOWN'},400);
+    await request('licenses/save',ceo,{...contract,featurePlan});
+    await request('licenses/save',ceo,{...contract,version:1});
+    const plan=(await request('licenses/list',ceo,{search:'MVP_01',page:1})).rows[0];
+    assert.equal(plan.featurePlan,featurePlan);
+    assert.equal(plan.plan,contract.plan);
+    const restricted=await snapshot(ceo);
+    for(const permission of ['fees.view','students.promote','staff.attendance.manage','communication.family']){
+      assert(before.effectivePermissions.includes(permission),permission);
+      assert(!restricted.effectivePermissions.includes(permission),permission);
+    }
+    for(const permission of ['attendance.manage','homework.manage','students.manage','hr.manage','licenses.manage'])
+      assert(restricted.effectivePermissions.includes(permission),permission);
+    for(const code of ['FEES_MANAGEMENT','EXAMS_MANAGEMENT','GIVING','ADMISSIONS','BOT_ASSISTANT'])
+      assert(restricted.effectiveFeatureFlags.some((f:any)=>f.featureCode===code&&!f.isEnabled),code);
+    await request('bot',ceo,undefined,403);
+    assert.deepEqual((await snapshot(owner)).effectivePermissions,control.effectivePermissions);
+    await request('licenses/save',ceo,{...contract,version:1,featurePlan:null},409);
+    await request('licenses/save',ceo,{...contract,version:2,featurePlan:null});
+    assert.deepEqual((await snapshot(ceo)).effectivePermissions,before.effectivePermissions);
+    console.log('Pilot scope, legacy save, school isolation and rollback passed');
+  }
   const newUser={institutionId:a.institutionId,mobile:'9188888819',roleCodes:['TEACHER'],campusIds:[a.campusId]};
   await request('auth/users/upsert',owner,newUser,400);
   const created=await request('auth/users/upsert',owner,{...newUser,defaultPassword:randomUUID()});

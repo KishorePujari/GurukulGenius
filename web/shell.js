@@ -1033,7 +1033,7 @@
     const tabs=allowed.has('dashboard')?['dashboard','tasks']:[];
     if(primary!=='tasks'&&allowed.has(primary))tabs.push(primary);
     if(allowed.has('notifications_communication'))tabs.push('notifications');
-    if(tabs.length<4)tabs.push('guru');
+    if(tabs.length<4&&botAvailable())tabs.push('guru');
     return [...tabs,'more'];
   }
 
@@ -1168,6 +1168,7 @@
       if (key!=='personal_settings') location.assign('./personal_settings.html');
     };
     document.getElementById('guruTabBtn').onclick=()=>document.getElementById('botLauncher')?.click();
+    document.getElementById('guruTabBtn').hidden=!botAvailable();
   }
 
   function refreshTopTabs(key) {
@@ -2173,6 +2174,14 @@
   }
 
   function applyRoleGatedNav() {
+    for(const id of ['botLauncher','guruTabBtn']){
+      const node=document.getElementById(id);
+      if(node)node.hidden=!botAvailable();
+    }
+    if(!botAvailable()){
+      el.botPanel?.classList.add('hidden');
+      el.botNudge?.classList.add('hidden');
+    }
     for(const [name,shown] of Object.entries(roleGates(currentRoleCode()))){
       document.querySelectorAll('.'+name).forEach(node=>node.classList.toggle('hidden',!shown));
     }
@@ -3562,7 +3571,13 @@
     });
   }
 
+  function botAvailable(){
+    const flag=state.activeFeatureFlags?.BOT_ASSISTANT;
+    return state.permissionsLoaded && (flag==null || isFeatureEnabled(flag));
+  }
+
   function openBot() {
+    if(!botAvailable())return;
     el.botPanel?.classList.remove('hidden');
     el.botLauncher?.classList.remove('bot-pulse');
     el.botNudge?.classList.add('hidden');
@@ -3578,6 +3593,7 @@
   }
 
   function showBotAttentionNudge() {
+    if(!botAvailable())return;
     try {
       if (sessionStorage.getItem('gg_bot_nudge_seen') === '1') return;
       sessionStorage.setItem('gg_bot_nudge_seen', '1');
@@ -3691,7 +3707,7 @@
       el.userAvatarBtn.addEventListener('click', () => {
         if (phone.matches) {
           mobileActions(el.userAvatarBtn, 'Profile and settings', [
-            ['botLauncher','GURU'],
+            ...(botAvailable()?[['botLauncher','GURU']]:[]),
             ['uiModeToggleBtn'], ['themeToggleBtn'], ['refreshContextBtn','Refresh context'], ['logoutBtn','Log out']
           ], true);
           return;

@@ -219,6 +219,7 @@ async function resolveAccess(input: { token: string; targetInstitutionId?: strin
 }
 
 type CapabilityRow = {
+  plan_allowed?: boolean;
   feature_code: string;
   feature_name: string | null;
   module_code: string | null;
@@ -324,6 +325,7 @@ async function fetchEffectiveCapabilityStates(institutionId: string): Promise<Ma
          c.feature_code,
          c.feature_name,
          c.module_code,
+         school_plan_allows($1,c.feature_code) AS plan_allowed,
          c.allow_institution_override,
          ${schema.hasCoreCapabilityColumn ? 'c.is_core_capability' : 'FALSE::boolean AS is_core_capability'},
          pf.is_enabled AS product_enabled,
@@ -347,6 +349,7 @@ async function fetchEffectiveCapabilityStates(institutionId: string): Promise<Ma
     feature_name?: string | null;
     module_code?: string | null;
     allow_institution_override?: boolean | null;
+    plan_allowed: boolean;
     is_core_capability?: boolean | null;
     product_enabled?: boolean | null;
     institution_enabled?: boolean | null;
@@ -359,7 +362,7 @@ async function fetchEffectiveCapabilityStates(institutionId: string): Promise<Ma
     const allowInstitutionOverride = row.allow_institution_override == null ? true : Boolean(row.allow_institution_override);
     const productEnabled = row.product_enabled == null ? true : Boolean(row.product_enabled);
     const institutionEnabled = row.institution_enabled == null ? null : Boolean(row.institution_enabled);
-    const effectiveEnabled = featureEnabled(productEnabled, institutionEnabled, null, allowInstitutionOverride);
+    const effectiveEnabled = row.plan_allowed && featureEnabled(productEnabled, institutionEnabled, null, allowInstitutionOverride);
     out.set(featureCode, {
       capabilityId: String(row.capability_id || '').trim(),
       featureCode,
@@ -508,6 +511,7 @@ export async function listCapabilities(input: {
            c.feature_name,
            c.module_code,
            c.description,
+           school_plan_allows($1,c.feature_code) AS plan_allowed,
            c.allow_institution_override,
            ${schema.hasCoreCapabilityColumn ? 'c.is_core_capability' : 'FALSE::boolean AS is_core_capability'},
            pf.is_enabled AS product_enabled,
@@ -561,8 +565,9 @@ export async function listCapabilities(input: {
     const allowInstitutionOverride = row.allow_institution_override == null ? true : Boolean(row.allow_institution_override);
     const productEnabled = row.product_enabled ?? true;
     const institutionEnabled = row.institution_enabled == null ? null : Boolean(row.institution_enabled);
-    const effectiveEnabled = featureEnabled(productEnabled, institutionEnabled, null, allowInstitutionOverride);
+    const effectiveEnabled = row.plan_allowed!==false && featureEnabled(productEnabled, institutionEnabled, null, allowInstitutionOverride);
     return {
+      planRestricted: row.plan_allowed===false,
       featureCode: String(row.feature_code || '').trim(),
       featureName: String(row.feature_name || row.feature_code || '').trim(),
       moduleCode: normalizeModuleCode(row.module_code),
@@ -755,13 +760,14 @@ export async function upsertInstitutionCapability(input: {
 
   if (schema.hasProductCapabilities) {
     const check = await db.query(
-      `SELECT feature_code, allow_institution_override
+      `SELECT feature_code, allow_institution_override,school_plan_allows($2,feature_code) AS plan_allowed
        FROM product_capabilities
        WHERE feature_code = $1
          AND is_active = TRUE`,
-      [featureCode]
+      [featureCode,institutionId]
     );
     if (!check.rowCount) return asAccessControlError('Unknown capability code');
+    if (!check.rows[0].plan_allowed) return asAccessControlError('This feature is outside the pilot plan.');
     if (!Boolean(check.rows[0].allow_institution_override)) {
       return asAccessControlError('Institution override not allowed for this capability');
     }
@@ -2587,6 +2593,7 @@ export async function upsertCapabilityPlanMapping(input: {
     .trim()
     .toUpperCase();
   if (!planCode) return asAccessControlError('planCode is required', 'INVALID_PLAN_CODE');
+  if (planCode==='PILOT_MVP_V1') return asAccessControlError('The pilot scope is frozen. Use a versioned migration.', 'INVALID_PLAN_CODE');
   if (!capabilityCode) return asAccessControlError('capabilityCode is required', 'INVALID_CAPABILITY_CODE');
 
   const capabilityRow = (

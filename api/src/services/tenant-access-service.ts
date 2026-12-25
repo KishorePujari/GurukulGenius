@@ -320,6 +320,8 @@ async function fetchFeatureDisabledPermissions(input: {
     await db.query(
       `SELECT
          c.feature_code,
+         l.feature_plan,
+         (l.feature_plan IS NULL OR (c.is_active AND coalesce(m.default_enabled,false))) AS plan_enabled,
          COALESCE(c.module_code, 'GENERAL') AS module_code,
          c.allow_institution_override,
          (
@@ -350,11 +352,16 @@ async function fetchFeatureDisabledPermissions(input: {
            LIMIT 1
          ) AS institution_enabled
        FROM product_capabilities c
-       WHERE c.is_active = TRUE`,
+       LEFT JOIN institution_licenses l ON l.institution_id=$1::uuid
+       LEFT JOIN software_capability_plan_mappings m
+         ON m.plan_code=l.feature_plan AND m.capability_id=c.id AND m.is_active
+       WHERE c.is_active = TRUE OR l.feature_plan IS NOT NULL`,
       [institutionId, campusId]
     )
   ).rows as Array<{
     feature_code?: string;
+    feature_plan: string | null;
+    plan_enabled: boolean;
     module_code?: string;
     allow_institution_override?: boolean;
     product_enabled?: boolean | null;
@@ -366,7 +373,7 @@ async function fetchFeatureDisabledPermissions(input: {
   capabilityRows.forEach((row) => {
     const featureCode = String(row.feature_code || '').trim().toUpperCase();
     if (!featureCode) return;
-    if (!featureEnabled(row.product_enabled, row.institution_enabled, row.campus_enabled,
+    if (!row.plan_enabled || !featureEnabled(row.product_enabled, row.institution_enabled, row.campus_enabled,
       row.allow_institution_override ?? true)) disabledCapabilityCodes.add(featureCode);
   });
   if (!disabledCapabilityCodes.size) return new Set<string>();
@@ -377,7 +384,7 @@ async function fetchFeatureDisabledPermissions(input: {
       await db.query(
         `SELECT c.feature_code, p.permission_code
          FROM capability_permission_map m
-         JOIN product_capabilities c ON c.id = m.capability_id AND c.is_active = TRUE
+         JOIN product_capabilities c ON c.id = m.capability_id
          JOIN rbac_permissions p ON p.id = m.permission_id AND p.is_active = TRUE
          WHERE m.is_active = TRUE`
       )
@@ -393,6 +400,10 @@ async function fetchFeatureDisabledPermissions(input: {
   }
 
   const out = new Set<string>();
+  // Staff and student setup share capabilities with later releases.
+  if (capabilityRows.some(row=>row.feature_plan==='PILOT_MVP_V1')) {
+    for (const code of ['students.promote','certificates.manage','staff.attendance.manage']) out.add(code);
+  }
   const blockAttendance = attendanceBlocked(disabledCapabilityCodes, input.attendanceScope ?? attendanceFeatures);
   if (input.hrScope && hrBlocked(disabledCapabilityCodes, input.hrScope)) {
     out.add('hr.view');
@@ -671,7 +682,8 @@ export async function resolveFeatureFlag(input: {
   const institutionId = String(input.institutionId || '').trim();
   const campusId = String(input.campusId || '').trim();
   const result = await db.query(
-    `SELECT scope_type, scope_ref_id::text AS scope_ref_id, is_enabled
+    `SELECT scope_type, scope_ref_id::text AS scope_ref_id,
+       is_enabled AND school_plan_allows(NULLIF($2, '')::uuid,$1) AS is_enabled
      FROM feature_flags
      WHERE feature_code = $1
        AND (
@@ -846,6 +858,14 @@ async function accessSnapshot(access:TenantAccessProfile,compact:boolean): Promi
     });
   }
 
+  // Publish the same denials used by handlers, including missing plan mappings.
+  const flagNames=new Map(Array.from(effectiveFeatureMap.keys(),key=>[key.toUpperCase(),key]));
+  for (const code of access.disabledFeatures) {
+    const existing=flagNames.get(code);
+    if(existing && !effectiveFeatureMap.get(existing)?.isEnabled)continue;
+    const featureCode=existing??code;
+    effectiveFeatureMap.set(featureCode,{featureCode,isEnabled:false,source:'INSTITUTION',config:{}});
+  }
   return {
     ok: true,
     snapshot: {

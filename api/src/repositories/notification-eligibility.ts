@@ -10,7 +10,7 @@ export async function audiencePolicy(institution:string,code:string,profiles:str
   if(!rule)return null;
   if(!rule.catalog.is_active)return {rule,flags:[],rows:[]};
   const features=[rule.catalog.feature_code,...rule.catalog.audience_features];
-  const flags=(await c.query(`SELECT feature_code,is_enabled,scope_type,scope_ref_id FROM feature_flags
+  const flags=(await c.query(`SELECT feature_code,is_enabled AND school_plan_allows($1,feature_code) AS is_enabled,scope_type,scope_ref_id FROM feature_flags
     WHERE feature_code=ANY($2::text[]) AND ((scope_type='PRODUCT' AND scope_ref_id IS NULL)
       OR (scope_type='INSTITUTION' AND scope_ref_id=$1) OR (scope_type='CAMPUS' AND scope_ref_id IN
       (SELECT id FROM campuses WHERE institution_id=$1 AND is_active)))`,[institution,features])).rows;

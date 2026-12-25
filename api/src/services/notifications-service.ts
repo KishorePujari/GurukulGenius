@@ -234,7 +234,8 @@ async function fetchUserPreferences(profileId: string, accountId:string): Promis
 async function fetchFeatureFlags(featureCodes: string[], institutionId: string): Promise<FeatureFlagRow[]> {
   if (!featureCodes.length) return [];
   const result = await db.query(
-    `SELECT feature_code, scope_type, scope_ref_id::text, is_enabled
+    `SELECT feature_code, scope_type, scope_ref_id::text,
+       is_enabled AND school_plan_allows($2,feature_code) AS is_enabled
      FROM feature_flags
      WHERE feature_code = ANY($1::text[])
        AND (

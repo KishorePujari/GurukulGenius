@@ -35,11 +35,16 @@
         <form id="contractForm">
           <div class="fields">
             <label>Plan name<input name="plan" required minlength="2" maxlength="64"></label>
+            <label>Feature access<select name="featurePlan" aria-describedby="scopeHelp">
+              <option value="">Standard school settings</option>
+              <option value="PILOT_MVP_V1">Pilot MVP 1.0</option>
+            </select></label>
             <label>Type<select name="type"><option>Subscription</option><option>Trial</option></select></label>
             <label>Active students<input name="students" type="number" required max="10000000"></label>
             <label>Active campuses<input name="campuses" type="number" required max="100000"></label>
             <label>Valid through (India)<input name="expiry" type="date" required></label>
           </div>
+          <p id="scopeHelp">Pilot limits this school to daily academic workflows, communication and essential setup. Standard restores the school's configured features. Sync pending work before changing access.</p>
           <h4>Capacity policy</h4>
           <p>Limits apply immediately. Expiry stops additions and reactivations, not existing access. Saving pauses automatic billing until you review and enable rates again.</p>
           <p role="status" id="planError"></p>
@@ -154,6 +159,7 @@
     el('planError').textContent='';
     const fields=form.elements;
     fields.plan.value=row.plan||'';
+    fields.featurePlan.value=row.featurePlan||'';
     fields.type.value=row.trial?'Trial':'Subscription';
     fields.expiry.value=row.expiry||'';
     for (const [field,limit] of [['students','studentLimit'],['campuses','campusLimit']]) {
@@ -169,6 +175,7 @@
     school.textContent=row.name;
     const details=document.createElement('small');
     details.textContent=row.code+' | '+(row.plan?(row.trial?'Trial: ':'')+row.plan:'No plan');
+    if(row.featurePlan==='PILOT_MVP_V1')details.textContent+=' | Pilot MVP 1.0';
     school.append(details);
     line.append(school);
     for (const [label,used,limit] of [['Students',row.students,row.studentLimit],['Campuses',row.campuses,row.campusLimit]]) {
@@ -230,6 +237,7 @@
     el('cancelPlan').disabled=el('savePlan').disabled=true;
     try {
       await api('save',{institutionId:current.id,version:current.version,plan:f.plan.value,trial:f.type.value==='Trial',
+        featurePlan:f.featurePlan.value||null,
         expiry:f.expiry.value,studentLimit:f.students.valueAsNumber,campusLimit:f.campuses.valueAsNumber});
       dialog.close();
       await load(page);

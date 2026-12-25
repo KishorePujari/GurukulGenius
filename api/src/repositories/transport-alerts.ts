@@ -35,6 +35,7 @@ export async function policy(c:Client,s:{institutionId:string;campusId:string|nu
     ARRAY(SELECT to_jsonb(f) FROM feature_flags f WHERE f.feature_code=n.feature_code AND
       ((f.scope_type='PRODUCT' AND f.scope_ref_id IS NULL) OR (f.scope_type='INSTITUTION' AND f.scope_ref_id=$1))) AS flags
     FROM notification_catalog n WHERE n.notification_code=$3 AND n.is_active
+      AND school_plan_allows($1,n.feature_code)
       AND NOT EXISTS(SELECT FROM feature_flags f WHERE f.feature_code=n.feature_code
         AND f.scope_type='CAMPUS' AND f.scope_ref_id=$2 AND NOT f.is_enabled)`,[s.institutionId,s.campusId,code,role])).rows[0];
 }

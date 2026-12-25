@@ -10,7 +10,9 @@ export async function switches(c:Client,institution:string,feature='GOVERNANCE')
   return (await c.query(`SELECT scope_type,scope_ref_id,is_enabled FROM feature_flags
     WHERE feature_code=$2 AND ((scope_type='PRODUCT' AND scope_ref_id IS NULL)
       OR (scope_type='INSTITUTION' AND scope_ref_id=$1) OR (scope_type='CAMPUS' AND scope_ref_id IN
-      (SELECT id FROM campuses WHERE institution_id=$1 AND is_active)))`,[institution,feature])).rows;
+      (SELECT id FROM campuses WHERE institution_id=$1 AND is_active)))
+    UNION ALL SELECT 'PRODUCT',NULL,false WHERE NOT school_plan_allows($1,$2)
+    ORDER BY is_enabled ASC`,[institution,feature])).rows;
 }
 export async function owners(c:Client,s:Scope){
   return (await c.query(`SELECT DISTINCT p.id,p.display_name AS name FROM auth_profiles p

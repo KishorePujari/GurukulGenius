@@ -43,7 +43,7 @@ export async function requireModuleAccess(
   }
 
   const canView = hasAnyPermission(resolved.access.permissions, input.viewAnyOf);
-  if (!canView) {
+  if (!canView || (input.moduleName==='bot' && resolved.access.disabledFeatures.has('BOT_ASSISTANT'))) {
     res.status(403).json({ ok: false, error: `Not allowed to view ${input.moduleName}` });
     return null;
   }

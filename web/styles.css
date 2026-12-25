@@ -2295,6 +2295,7 @@ select:focus {
   color: #dce8f8;
 }
 
+.bot-launcher[hidden] { display: none !important; }
 .bot-launcher {
   position: fixed;
   right: 22px;

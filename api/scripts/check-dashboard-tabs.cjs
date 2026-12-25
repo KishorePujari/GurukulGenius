@@ -30,7 +30,8 @@ const path=require('node:path');
       const errors=[],requests=[];
       page.on('pageerror',err=>errors.push(err.message));
       const profile={tenantId:'school',profileId:'self',roleCode:width===390?'PARENT':'TEACHER',name:'Sample User'};
-      let permissions=['dashboard.view','notifications.view','circular.view','admissions.approve'];
+      let pilot=true;
+      let permissions=['dashboard.view','notifications.view','circular.view','admissions.approve','fees.view'];
       let delivery,responded,personal,assigned,changes;
       let roster=[],landing;
       const layout={widgets:['inbox'],actions:['circulars_feed','notifications_communication']};
@@ -85,7 +86,8 @@ const path=require('node:path');
         const feed=file.endsWith('/circulars');
         if(file.endsWith('/events')) return route.abort();
         return route.fulfill({json:{ok:true,profiles:[profile],activeProfile:profile,
-          snapshot:{...profile,effectivePermissions:permissions,effectiveFeatureFlags:[]},
+          snapshot:{...profile,effectivePermissions:permissions,effectiveFeatureFlags:pilot?[
+            {featureCode:'BOT_ASSISTANT',isEnabled:false},{featureCode:'FEES_MANAGEMENT',isEnabled:false}]:[]},
           schools:[{id:'school',name:'School'}],campuses:[{id:'campus',name:'Campus'}],
           access:{approve:true},sections:[],inviteChannels:['MANUAL','SMS'],
           items:[{name:'Applicant',id:'application',status:'Verified',version:1}],
@@ -98,11 +100,19 @@ const path=require('node:path');
       });
       const check=async id=>{
         await page.locator('#'+id+'TabBtn.active[aria-selected=true]').waitFor({state:'attached'});
-        assert.equal(await page.locator('.dashboard-tab-btn:visible').count(),width===390?0:5);
+        assert.equal(await page.locator('.dashboard-tab-btn:visible').count(),width===390?0:pilot?4:5);
         assert.equal(await page.locator('.dashboard-tab-btn.active').count(),1);
         assert.equal(await page.locator('#pageAccessStatus').isVisible(),false);
       };
       await page.goto('https://localhost/dashboard.html');
+      await check('dashboard');
+      assert.equal(await page.locator('#botLauncher').isVisible(),false);
+      assert.equal(await page.locator('#guruTabBtn').isVisible(),false);
+      assert.equal(await page.locator('[data-mobile-action="guru"]').count(),0);
+      assert.equal(await page.evaluate(()=>window.GGShell.canOpen('fees_collections')),false);
+      pilot=false;
+      permissions=permissions.filter(p=>p!=='fees.view');
+      await page.reload();
       await check('dashboard');
       await page.locator('.gg-skip').focus();
       await page.keyboard.press('Enter');
