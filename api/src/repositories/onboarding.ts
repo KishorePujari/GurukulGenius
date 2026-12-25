@@ -1,10 +1,11 @@
 import { env } from '../config.js';
 import { db } from '../db.js';
 import { createInitialSetup } from './institution-setup.js';
-import type { School, Starter } from '../services/onboarding.js';
+import type { School, Starter, SetupDraft } from '../services/onboarding.js';
 
 type Client = Pick<typeof db, 'query'>;
 type Actor = {accountId: string; profileId: string};
+type Owner = Actor & {tenantId:string;campusId:string|null};
 export class SetupConflict extends Error {}
 
 export async function transaction<T>(work: (client: Client) => Promise<T>) {
@@ -32,6 +33,41 @@ export async function boards() {
   return (await db.query('SELECT id,board_code AS code,board_name AS name FROM product_boards WHERE is_active ORDER BY sort_order,board_name')).rows;
 }
 
+const ownerWhere='institution_id=$1 AND account_id=$2 AND profile_id=$3 AND campus_id IS NOT DISTINCT FROM $4::uuid';
+const owner=(a:Owner)=>[a.tenantId,a.accountId,a.profileId,a.campusId];
+const stale=()=>new SetupConflict('Setup has changed or is no longer available. Reopen the latest draft.');
+function draftKey(){
+  const key=env.STUDENT_PII_SECRET.trim();
+  if(key.length<32)throw new SetupConflict('Draft storage is unavailable. Contact your administrator.');
+  return 'onboarding:v1:'+key;
+}
+export async function drafts(a:Owner,page:number){
+  return (await db.query(`SELECT id,revision,updated_at AS updated,
+    pgp_sym_decrypt(payload,$5)::jsonb->>'name' AS name FROM onboarding_drafts
+    WHERE ${ownerWhere} ORDER BY updated_at DESC,id LIMIT 11 OFFSET $6`,
+    [...owner(a),draftKey(),(page-1)*10])).rows;
+}
+export async function openDraft(a:Owner,id:string,c:Client=db){
+  const row=(await c.query(`SELECT revision,pgp_sym_decrypt(payload,$6)::jsonb AS data
+    FROM onboarding_drafts WHERE ${ownerWhere} AND id=$5`,[...owner(a),id,draftKey()])).rows[0];
+  if(!row)throw stale();
+  return {...row.data,requestId:id,revision:row.revision};
+}
+export async function saveDraft(c:Client,a:Owner,d:SetupDraft){
+    await c.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[d.requestId]);
+    const args=[...owner(a),d.requestId,JSON.stringify(d),draftKey()];
+    const sealed="pgp_sym_encrypt($6,$7,'cipher-algo=aes256')";
+    const result=d.revision===0
+      ? await c.query(`INSERT INTO onboarding_drafts(institution_id,account_id,profile_id,campus_id,id,payload)
+          SELECT $1,$2,$3,$4,$5,${sealed} WHERE NOT EXISTS (SELECT FROM onboarding_jobs WHERE id=$5)
+          ON CONFLICT DO NOTHING RETURNING revision`,args)
+      : await c.query(`UPDATE onboarding_drafts SET payload=${sealed},revision=revision+1,updated_at=now()
+          WHERE ${ownerWhere} AND id=$5 AND revision=$8 RETURNING revision`,[...args,d.revision]);
+    if(!result.rowCount)throw stale();
+    await audit(c,a,a.tenantId,'ONBOARDING_DRAFT_SAVED',d.requestId);
+    return result.rows[0].revision;
+}
+
 const summary = `SELECT j.id, i.id AS "institutionId", i.code, i.name, j.template_code AS template, j.created_at AS created,
   CASE WHEN j.activated_at IS NOT NULL THEN 'Activated'
        WHEN j.expires_at <= now() THEN 'Expired' ELSE 'Pending' END AS invitation
@@ -42,11 +78,16 @@ export async function history(page: number, job?:string) {
   return (await db.query(summary+' ORDER BY j.created_at DESC,j.id LIMIT 11 OFFSET $1',[(page-1)*10])).rows;
 }
 
-export async function provision(client: Client, actor: Actor, school: School, starter: Starter,
+export async function provision(client: Client, actor: Owner, school: School, starter: Starter,
   code: string, logo: string | null, digest: string) {
   await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[school.requestId]);
   const existing = (await client.query(summary+' WHERE j.id=$1 AND j.initiated_by=$2',[school.requestId,actor.accountId])).rows[0];
   if (existing) return {job:existing,replayed:true};
+  if(school.revision){
+    const consumed=await client.query(`DELETE FROM onboarding_drafts WHERE ${ownerWhere} AND id=$5 AND revision=$6`,
+      [...owner(actor),school.requestId,school.revision]);
+    if(!consumed.rowCount)throw stale();
+  }else if((await client.query('SELECT FROM onboarding_drafts WHERE id=$1',[school.requestId])).rowCount)throw stale();
   const blocked = await client.query(`SELECT 1 FROM auth_accounts a
     WHERE a.mobile=$1 AND (NOT a.is_active OR a.is_locked OR EXISTS (
       SELECT 1 FROM auth_profiles p JOIN institutions i ON i.id=p.institution_id
@@ -69,6 +110,14 @@ export async function provision(client: Client, actor: Actor, school: School, st
   });
   await client.query(`UPDATE campuses SET address_line1=$3, city=$4, state=$5, postal_code=$6, country='India'
     WHERE institution_id=$1 AND id=$2`,[id,campusId,school.address,school.city,school.state,school.pin]);
+  const campusIds=[campusId];
+  for(const branch of school.campuses||[]){
+    const added=await client.query(`INSERT INTO campuses
+      (institution_id,code,name,is_active,address_line1,city,state,postal_code,country)
+      VALUES ($1,$2,$3,true,$4,$5,$6,$7,'India') RETURNING id`,
+      [id,'CAMPUS'+(campusIds.length+1),branch.campusName,branch.address,branch.city,branch.state,branch.pin]);
+    campusIds.push(added.rows[0].id);
+  }
   if (starter.classes.length) {
     const policy = school.daily ? (await client.query(`INSERT INTO attendance_policies
       (institution_id,policy_code,policy_name,attendance_mode,created_by,updated_by)
@@ -78,9 +127,10 @@ export async function provision(client: Client, actor: Actor, school: School, st
       SELECT $1,'C'||n,label,n,$5 FROM unnest($4::text[]) WITH ORDINALITY AS s(label,n) RETURNING id
     ), offerings AS (
       INSERT INTO campus_course_offerings(institution_id,campus_id,course_id,academic_year_id,is_enabled,is_active,seats_filled)
-      SELECT $1,$2,id,$3,true,true,0 FROM courses RETURNING id,course_id,campus_id
+      SELECT $1,branch.id,courses.id,$3,true,true,0 FROM courses CROSS JOIN unnest($2::uuid[]) branch(id)
+      RETURNING id,course_id,campus_id
     ) INSERT INTO campus_course_sections(campus_id,course_id,campus_course_offering_id,section_name,sort_order,is_active)
-      SELECT campus_id,course_id,id,'A',1,true FROM offerings`,[id,campusId,academicYearId,starter.classes,policy]);
+      SELECT campus_id,course_id,id,'A',1,true FROM offerings`,[id,campusIds,academicYearId,starter.classes,policy]);
     await client.query(`INSERT INTO institution_subjects(institution_id,subject_name,sort_order)
       SELECT $1,label,n FROM unnest($2::text[]) WITH ORDINALITY AS s(label,n)`,[id,starter.subjects]);
   }
@@ -135,7 +185,8 @@ export async function claim(client: Client, digest: string, mobile: string, pass
   const role = await client.query(`INSERT INTO auth_profile_roles(profile_id,role_id,is_primary,is_active)
     SELECT $1,id,true,true FROM roles WHERE role_code='SUPER_ADMIN' AND is_active`,[profileId]);
   if (role.rowCount!==1) throw new SetupConflict('Administrator role unavailable. Contact support.');
-  await client.query('INSERT INTO auth_profile_campuses(profile_id,campus_id,is_active) VALUES ($1,$2,true)',[profileId,job.campus_id]);
+  await client.query(`INSERT INTO auth_profile_campuses(profile_id,campus_id,is_active)
+    SELECT $1,id,true FROM campuses WHERE institution_id=$2 AND is_active`,[profileId,job.institution_id]);
   await client.query(`UPDATE onboarding_jobs SET invitation_hash=NULL, activated_at=now()
     WHERE id=$1 AND institution_id=$2`,[job.id,job.institution_id]);
   await audit(client,{accountId,profileId},job.institution_id,'ADMIN_INVITATION_ACCEPTED',job.id);

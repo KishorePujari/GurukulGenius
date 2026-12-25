@@ -636,7 +636,10 @@ async function roleMatrix(pilotId:string){
       await request('auth/password/reset/approval/review',token,reject,403);
     }
     const provision=company&&['institution.manage','campus.manage','users.manage','onboarding.manage'].every(has);
-    for(const op of ['schools','templates','jobs'])await decision('GET','/v1/onboarding/'+op,provision);
+    for(const op of ['schools','templates','jobs','drafts'])await decision('GET','/v1/onboarding/'+op,provision);
+    const draftPath='/v1/onboarding/drafts',draftId=randomUUID();
+    await decision('POST',draftPath,provision,{requestId:draftId,revision:0,step:1,name:'Setup'});
+    await decision('GET',draftPath+'/'+draftId,provision,undefined,draftPath+'/:id');
     const readiness='/v1/onboarding/schools/:id/readiness';
     await decision('GET',readiness.replace(':id',s.institutionId),provision,undefined,readiness);
     if(!provision||!has('onboarding.lifecycle.manage'))

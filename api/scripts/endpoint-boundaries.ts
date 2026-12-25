@@ -73,7 +73,8 @@ export function endpoints(app:Express){
   }
   visit(app._router.stack);
   // Two routers use middleware instead of Express method registrations.
-  for(const path of ['schools','schools/:id/readiness','templates','jobs'])add('GET','/v1/onboarding/'+path);
+  for(const path of ['schools','schools/:id/readiness','templates','jobs','drafts','drafts/:id'])add('GET','/v1/onboarding/'+path);
+  add('POST','/v1/onboarding/drafts');
   for(const path of ['schools/:id/readiness','jobs/create','jobs/:id/invitation'])add('POST','/v1/onboarding/'+path);
   for(const path of ['context','registry'])add('GET','/v1/routing/'+path);
   for(const path of ['assignments','servers'])add('PUT','/v1/routing/'+path);

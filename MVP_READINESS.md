@@ -4,6 +4,24 @@
 school acceptance, deployment, billing change or mobile release. No new modules
 until MVP-08 unless the pilot owner records a launch blocker here.
 
+## MVP-05: guided school onboarding
+
+Platform Settings > Onboard Institution is company-only and online-only.
+Quick setup remains the default. Guided setup covers school/year, campuses,
+first administrator and final review. Save draft explicitly before leaving.
+Resume from My saved setups with the same company profile and campus.
+
+- [x] Quick and guided setup at 390 and 1366 pixels, using mocked API responses.
+- [x] Local PostgreSQL: account, profile, campus and institution isolation, stale
+  revision rejection, activation, two-campus starter sections and safe retries.
+- [ ] Pilot operator: save, sign in again, resume, verify each campus, issue
+  the invitation and check institution readiness before launch.
+
+Migration 202 requires the existing stable STUDENT_PII_SECRET for encrypted
+drafts. Do not rotate without migrating saved drafts. Run from api:
+`node scripts/check-guided-onboarding.cjs`, `node --import tsx --test tests/onboarding.test.ts`
+and `npx tsx scripts/check-onboarding.ts` (development DB only; rolls back).
+
 ## MVP-01: automatic school defaults
 
 New schools created through onboarding or manual setup start with core

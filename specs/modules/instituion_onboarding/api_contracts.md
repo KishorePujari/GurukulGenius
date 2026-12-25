@@ -3,6 +3,25 @@
 Base:
 `/v1/onboarding`
 
+## MVP-05: online company setup
+
+Authenticated operations require company onboarding grants and enabled features.
+Draft ownership is bound to the active institution, campus, account and profile.
+
+- GET /drafts?page=1: up to ten summaries and a more flag.
+- GET /drafts/:id: resume a private draft including step (0-3) and revision.
+- POST /drafts: partial school fields, requestId, step and revision (0 for new).
+  Returns the new revision. No school, account or invitation is created.
+- POST /jobs/create: existing quick setup fields plus optional campuses (0-49
+  additional entries with campusName, address, city, state, pin). For a saved
+  draft include its requestId and latest revision. A stale or inaccessible draft
+  returns 409. Creation consumes the draft atomically. Retry with the same ID
+  to retrieve job status without issuing another invitation.
+
+Each campus starts with the same year and template. Only the main campus is
+required. Activation grants the first Super Admin access to all active campuses
+of that school. Readiness and launch remain separate.
+
 ## Existing institution wizard integration
 
 POST /v1/institution/institutions/upsert accepts optional initialSetup on creation only:

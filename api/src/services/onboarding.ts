@@ -16,14 +16,35 @@ export const starters = [
 export type Starter = typeof starters[number];
 const mobile = z.string().trim().regex(/^\d{10,15}$/);
 const label = z.string().trim().min(2).max(120);
-export const schoolSchema = z.object({
+const campus = z.object({
+  campusName:label,address:label.max(200),city:label.max(80),state:label.max(80),pin:z.string().regex(/^[1-9]\d{5}$/)
+}).strict();
+const schoolFields = campus.extend({
   requestId:z.string().uuid(), name:label, shortName:label.max(40), template:z.enum(['SCHOOL','PRIMARY','PRESCHOOL','BLANK']),
-  address:label.max(200), city:label.max(80), state:label.max(80), pin:z.string().regex(/^[1-9]\d{5}$/),
+  campuses:z.array(campus).max(49).optional(),
   adminName:label, mobile, boardId:z.string().uuid().optional(), campusName:label.default('Main Campus'),
   startDate:z.string().date(), endDate:z.string().date(), daily:z.boolean().default(false),
   logo:z.string().max(180000).regex(/^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/]+=*$/).optional()
-}).strict().refine(s=>s.startDate<s.endDate && s.startDate.slice(0,4)!=='0000',
-  {path:['endDate'],message:'End date must be after start date.'});
+}).strict();
+export const schoolSchema = schoolFields.extend({revision:z.number().int().positive().optional()})
+  .refine(s=>s.startDate<s.endDate && s.startDate.slice(0,4)!=='0000',
+    {path:['endDate'],message:'End date must be after start date.'})
+  .refine(s=>{
+    const names=[s,...s.campuses||[]].map(c=>c.campusName.replace(/\s+/g,' ').toLowerCase());
+    return new Set(names).size===names.length;
+  },{path:['campuses'],message:'Give each campus a different name.'});
+
+// Drafts can contain incomplete fields. Provisioning always uses the stricter schema above.
+const partialCampus=z.object({campusName:z.string().max(120),address:z.string().max(200),
+  city:z.string().max(80),state:z.string().max(80),pin:z.string().max(6)}).strict().partial();
+export const draftSchema=partialCampus.extend({
+  requestId:z.string().uuid(),revision:z.number().int().nonnegative(),step:z.number().int().min(0).max(3),
+  name:z.string().max(120).optional(),shortName:z.string().max(40).optional(),
+  campuses:z.array(partialCampus).max(49).optional(),adminName:z.string().max(120).optional(),
+  mobile:z.string().max(15).optional(),startDate:z.string().max(10).optional(),endDate:z.string().max(10).optional(),
+  ...schoolFields.pick({template:true,boardId:true,daily:true,logo:true}).partial().shape
+}).strict();
+export type SetupDraft=z.infer<typeof draftSchema>;
 export type School = z.infer<typeof schoolSchema>;
 export const activationSchema = z.object({
   invitation:z.string().regex(/^[a-f0-9]{64}$/), mobile, existing:z.boolean(),

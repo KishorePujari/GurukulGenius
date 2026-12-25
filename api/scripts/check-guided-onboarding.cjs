@@ -1,0 +1,80 @@
+const assert=require('node:assert/strict');
+const path=require('node:path');
+const {chromium}=require('playwright-core');
+
+(async()=>{
+  const browser=await chromium.launch({channel:'chrome'});
+  try{
+    for(const width of [390,1366]){
+      const page=await browser.newPage({viewport:{width,height:820}});
+      page.setDefaultTimeout(4500);
+      const errors=[],created=[];
+      let draft;
+      page.on('pageerror',e=>{errors.push(e.message);console.error(e);});
+      const profile={profileId:'company',tenantId:'hq',roleCode:'COMPANY_CEO'};
+      await page.addInitScript(p=>localStorage.gg_auth=JSON.stringify({token:'test',activeProfile:p}),profile);
+      await page.route('**/*',r=>{
+        const file=new URL(r.request().url()).pathname.slice(1);
+        if(['shell.js','config.js','styles.css','onboarding.js','onboarding.css','onboarding.html'].includes(file))
+          return r.fulfill({path:path.resolve(__dirname,'../../web',file)});
+        const ok=data=>r.fulfill({json:{ok:true,...data}});
+        if(file.endsWith('/bootstrap'))return ok({activeProfile:profile,profiles:[profile],
+          snapshot:{...profile,effectivePermissions:['institution.manage','campus.manage','users.manage','onboarding.manage']}});
+        if(file.endsWith('/templates'))return ok({templates:[{code:'PRIMARY',name:'Primary',classes:['Class 1'],subjects:['Math']}],boards:[],daily:true});
+        if(file.endsWith('/jobs'))return ok({rows:[]});
+        if(file.endsWith('/drafts')){
+          if(r.request().method()==='GET')return ok({rows:draft?[{id:draft.requestId,name:draft.name,updated:new Date()}]:[]});
+          draft=r.request().postDataJSON();
+          return ok({revision:++draft.revision});
+        }
+        if(draft&&file.endsWith('/drafts/'+draft.requestId))return ok({draft});
+        if(file.endsWith('/jobs/create')){
+          const data=r.request().postDataJSON();
+          created.push(data);draft=null;
+          return ok({job:{name:data.name},invitation:'a'.repeat(64)});
+        }
+        return r.abort();
+      });
+      await page.goto('https://localhost/onboarding.html');
+      const fill=async values=>{
+        for(const [key,value] of Object.entries(values))await page.fill('[name="'+key+'"]',value);
+      };
+      const school={name:'Example Academy',shortName:'Example'};
+      const address={address:'Main Road',city:'City',state:'State',pin:'500001'};
+      const admin={adminName:'School Admin',mobile:'9100000000'};
+      await page.click('#guided');
+      await fill(school);
+      await page.click('#createSchool');
+      await fill(address);
+      await page.click('#addCampus');
+      await page.fill('[data-field=campusName]','North');
+      await page.click('#branches button:first-child');
+      await page.click('#saveDraft');
+      await page.waitForSelector('#draftRows button');
+      assert.equal(created.length,0);
+      await page.reload();
+      await page.click('#draftRows button');
+      await page.waitForSelector('#branches input');
+      assert.equal(await page.inputValue('[data-field=pin]'),address.pin);
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+      await page.click('#createSchool');
+      await fill(admin);
+      await page.click('#createSchool');
+      await page.waitForSelector('#review');
+      assert.equal(created.length,0);
+      await page.click('#createSchool');
+      await page.waitForSelector('#invitePanel');
+      assert.equal(created[0].revision,1);
+      assert.deepEqual(created[0].campuses,[{campusName:'North',...address}]);
+      await page.click('#dismissInvite');
+      await fill({...school,...address,...admin});
+      await page.click('#createSchool');
+      await page.waitForSelector('#invitePanel');
+      assert.deepEqual(created[1].campuses,[]);
+      assert.equal(created[1].daily,true);
+      assert.deepEqual(errors,[]);
+      await page.close();
+      console.log(width,'guided draft, resume, campus review and quick setup passed');
+    }
+  }finally{await browser.close();}
+})();

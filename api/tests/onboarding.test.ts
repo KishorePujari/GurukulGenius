@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { activationSchema, canOnboard, schoolSchema } from '../src/services/onboarding.js';
+import { activationSchema, canOnboard, schoolSchema, draftSchema } from '../src/services/onboarding.js';
 
 test('onboarding requires company scope, all grants and enabled capabilities', () => {
   const permissions = ['institution.manage','campus.manage','users.manage','onboarding.manage'];
@@ -21,6 +21,13 @@ test('onboarding cannot target existing tenants or override server-selected role
     address:'Main Road',city:'Test',state:'Test',pin:'500001',adminName:'Principal',mobile:'9000000000',
     startDate:'2026-04-01',endDate:'2027-03-31'};
   assert.equal(schoolSchema.parse(data).campusName,'Main Campus');
+  const branch={campusName:'North',address:'North Road',city:'Test',state:'Test',pin:'500002'};
+  assert.equal(schoolSchema.safeParse({...data,campuses:[branch]}).success,true);
+  for(const campus of [{campusName:'MAIN  Campus'},{pin:''},{institutionId:randomUUID()}])
+    assert.equal(schoolSchema.safeParse({...data,campuses:[{...branch,...campus}]}).success,false);
+  const draft={requestId:data.requestId,step:1,revision:0,campuses:[{city:'A'}]};
+  assert.equal(draftSchema.safeParse(draft).success,true);
+  assert.equal(draftSchema.safeParse({...draft,profileId:randomUUID()}).success,false);
   for (const invalid of [{institutionId:randomUUID()},{role:'COMPANY_CEO'},{template:'OTHER'},
     {endDate:data.startDate},{pin:'000000'},{logo:'https://example.org/image'}]) {
     assert.equal(schoolSchema.safeParse({...data,...invalid}).success,false);

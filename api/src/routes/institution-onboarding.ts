@@ -3,7 +3,8 @@ import { changeSchema, readiness } from '../services/readiness.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import { createSimpleRateLimiter } from '../middleware/rate-limit.js';
-import { boards, history, SetupConflict } from '../repositories/onboarding.js';
+import { boards, drafts, openDraft, saveDraft, history, SetupConflict, transaction } from '../repositories/onboarding.js';
+import { draftSchema } from '../services/onboarding.js';
 import { activate, activationSchema, canOnboard, canSetDaily, onboard, renew, schoolSchema, starters } from '../services/onboarding.js';
 import { resolveTenantAccessFromToken } from '../services/tenant-access-service.js';
 import { resolveToken } from './_authz.js';
@@ -23,6 +24,18 @@ onboardingRouter.use(async (req,res) => {
     if (!auth.ok) return fail(401,auth.error);
     const actor = auth.access;
     if (!canOnboard(actor)) return fail(403,'Company onboarding permissions required.');
+    if (req.path==='/drafts' && req.method==='GET') {
+      const page=z.coerce.number().int().min(1).max(100000).parse(req.query.page??1);
+      const rows=await drafts(actor,page);
+      return res.json({ok:true,rows:rows.slice(0,10),more:rows.length>10});
+    }
+    if (req.path==='/drafts' && req.method==='POST'){
+      const draft=draftSchema.parse(req.body);
+      return res.json({ok:true,revision:await transaction(c=>saveDraft(c,actor,draft))});
+    }
+    const draft=req.path.match(/^\/drafts\/([^/]+)$/);
+    if (req.method==='GET' && draft)
+      return res.json({ok:true,draft:await openDraft(actor,z.string().uuid().parse(draft[1]))});
     if (req.method==='GET' && req.path==='/schools') {
       const search = z.string().trim().max(120).parse(req.query.search ?? '');
       const page = z.coerce.number().int().min(1).max(100000).parse(req.query.page ?? 1);
@@ -58,6 +71,7 @@ onboardingRouter.use(async (req,res) => {
     if (error instanceof z.ZodError) return fail(400,error.issues[0].path.join('.')+': '+error.issues[0].message);
     if (error instanceof SetupConflict) return fail(409,error.message);
     const code = (error as {code?:string}).code;
+    if (code==='GG001') return fail(409,'Check the school subscription and campus limit before continuing.');
     if (code==='23505') return fail(409,'School or administrator already exists. Check onboarding history.');
     console.error('onboarding_failed',{code});
     return fail(503,'Setup unavailable. Check onboarding history before retrying.');
