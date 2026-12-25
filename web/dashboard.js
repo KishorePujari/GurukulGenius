@@ -32,11 +32,7 @@
               <article class="ad-kpi-card"><span>Marked Entries</span><strong id="adActualPeriods">0</strong><small>Monthly recorded</small></article>
               <article class="ad-kpi-card"><span>Teachers Covered</span><strong id="adTeachersCovered">0</strong><small>With section assignment</small></article>
             </div>
-            <div class="ad-diag-row">
-              <span class="pill">Sessions <strong id="adDiagSessions">0</strong></span>
-              <span class="pill">Mapped <strong id="adDiagMapped">0</strong></span>
-              <span class="pill">Unmapped <strong id="adDiagUnmapped">0</strong></span>
-            </div>
+            <p id="adMissingStaff" class="msg" hidden></p>
 
             <div class="ad-charts-grid">
               <article class="ad-chart-card ad-chart-donut">
@@ -125,9 +121,7 @@
     const adDonutProgress = document.getElementById('adDonutProgress');
     const adDonutPercent = document.getElementById('adDonutPercent');
     const adDonutMeta = document.getElementById('adDonutMeta');
-    const adDiagSessions = document.getElementById('adDiagSessions');
-    const adDiagMapped = document.getElementById('adDiagMapped');
-    const adDiagUnmapped = document.getElementById('adDiagUnmapped');
+    const missingStaff = document.getElementById('adMissingStaff');
     const adTrendSvg = document.getElementById('adTrendSvg');
     const adTrendPath = document.getElementById('adTrendPath');
     const adTrendArea = document.getElementById('adTrendArea');
@@ -411,10 +405,9 @@
 
       attendanceState.rows = Array.isArray(out.rows) ? out.rows : [];
       renderAttendanceAnalytics(attendanceState.rows);
-      const diagnostics = out.diagnostics || {};
-      animateNumber(adDiagSessions, Number(diagnostics.sessions || 0), (v) => formatCompact(v));
-      animateNumber(adDiagMapped, Number(diagnostics.mappedActors || 0), (v) => formatCompact(v));
-      animateNumber(adDiagUnmapped, Number(diagnostics.unmappedActors || 0), (v) => formatCompact(v));
+      const missing=Number(out.diagnostics?.unmappedActors || 0);
+      missingStaff.hidden=!missing;
+      missingStaff.textContent=missing?missing+' attendance '+(missing===1?'session has':'sessions have')+' no staff member recorded.':'';
       const label = attendanceState.rows.length
         ? `Updated ${attendanceState.rows.length} teacher row(s)`
         : 'No compliance rows';

@@ -231,11 +231,11 @@
     }
 
     if (el.pageMeta instanceof HTMLElement) {
-      el.pageMeta.textContent = `Page ${state.page} of ${state.totalPages} • ${state.total} record(s)`;
+      el.pageMeta.textContent = `Page ${state.page} of ${state.totalPages} • ${state.total} ${state.total===1?'circular':'circulars'}`;
     }
     if (el.prevBtn instanceof HTMLButtonElement) el.prevBtn.disabled = state.page <= 1;
     if (el.nextBtn instanceof HTMLButtonElement) el.nextBtn.disabled = state.page >= state.totalPages;
-    setMsg('Circular feed loaded.');
+    setMsg('');
   }
 
   async function acknowledge(circularId, institutionId) {
@@ -348,6 +348,7 @@
             if (!out.ok) throw new Error(out.error || 'Unable to submit response');
           }
           await loadRows();
+          setMsg('Response saved.');
         } catch (err) {
           setMsg(err instanceof Error ? err.message : 'Unable to acknowledge circular', true);
         } finally {

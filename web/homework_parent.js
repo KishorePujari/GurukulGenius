@@ -431,7 +431,7 @@
 
     state.rows = Array.isArray(out.rows) ? out.rows : [];
     renderFeed();
-    setStatus(isParentLike() ? 'Showing homework for selected ward.' : 'Homework list loaded.');
+    setStatus('');
   }
 
   function bind() {

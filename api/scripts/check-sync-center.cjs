@@ -47,7 +47,7 @@ const path=require('node:path');
         window.GGNative={};
         window.GGDevice={
           health:async()=>({platform:innerWidth<600?'android':'ios',alerts:window.reviewed?'on':'off',
-            background:'restricted',lowPower:true,dataSaver:true,autostartGuide:innerWidth<600}),
+            os:36,build:1,background:'restricted',lowPower:true,dataSaver:true,autostartGuide:innerWidth<600}),
           settings:async target=>{window.reviewed=target;return {ok:true};}
         };
         if (innerWidth<600) {
@@ -58,14 +58,18 @@ const path=require('node:path');
       await page.goto('https://localhost/sync_center.html');
       await page.getByText('No uploads waiting').waitFor();
       const health=page.locator('#deviceHealth');
-      await health.getByText(/school service did not respond/).waitFor();
+      assert.ok(await page.locator('#retryAll').isHidden());
+      assert.ok(await page.locator('#deviceChecks').isHidden());
+      await page.locator('#syncHelp summary').click();
+      await health.getByText(/reach your school/).waitFor();
+      assert.doesNotMatch(await health.innerText(),/Android API|Build 1|Compatibility/);
       await health.getByText(width===390?'Background autostart':'Background App Refresh',{exact:true}).waitFor();
       await health.getByRole('button',{name:'Review Notifications settings'}).click();
       assert.equal(await page.evaluate(()=>window.reviewed),'alerts');
       reachable=true;
       await page.evaluate(()=>window.dispatchEvent(new Event('gg:unlocked')));
       await health.getByText('Allowed',{exact:true}).waitFor();
-      await health.getByText(/School service reachable/).waitFor();
+      await health.getByText(/Connected to your school/).waitFor();
       assert.equal(writes.length,0);
       await page.addScriptTag({path:path.resolve(__dirname,'../../web/device-intelligence.js')});
       await page.evaluate(()=>{
@@ -89,6 +93,9 @@ const path=require('node:path');
         assert.ok(body.issues.includes('alerts_off') && body.issues.includes('no_camera'));
         return route.fulfill({status:++attempts===1?503:204});
       });
+      assert.ok(await page.locator('#shareDiagnostics').isHidden());
+      await page.locator('#reportSettings summary').click();
+      assert.ok(await page.locator('#diagnosticInfo').isVisible());
       await page.locator('#shareDiagnostics').check();
       await page.getByText(/Will retry automatically/).waitFor();
       await page.evaluate(()=>{
@@ -107,8 +114,8 @@ const path=require('node:path');
       });
       await page.reload();
       const homework=page.locator('.sync-row').filter({hasText:'Homework'});
-      await homework.getByText('Nothing queued',{exact:true}).waitFor();
-      assert.doesNotMatch(await homework.innerText(),/Last sync/);
+      await page.getByText('No uploads waiting').waitFor();
+      assert.equal(await homework.count(),0);
       await page.evaluate(async()=>{
         const key=GGWork.draftKey(GGWork.draftScope('homework'));
         if(GGWork.draftLifetime!==604800000 || GGWork.lifetime!==28800000) throw Error('Unexpected retention');

@@ -809,7 +809,7 @@
       const queued=await window.GGWork.background(null,await sync.read(outbox),'queue',true);
       showPending(item);
       if(queued==='pending') notice.append(' Background sync scheduled.');
-      C.setStatus(el.status,'Not confirmed by server.',true);
+      C.setStatus(el.status,'We couldn’t confirm that attendance was saved. Check your connection and try again.',true);
       return;
     }
     if(!out?.ok) return C.setStatus(el.status,out?.error||'Unable to save attendance',true);

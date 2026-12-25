@@ -31,3 +31,6 @@
   #syncCenter .sync-actions { width:100%; justify-content:flex-start; }
   #syncCenter .sync-row { gap:.25rem; }
 }
+#deviceHealth summary { cursor:pointer; padding:.75rem 0; font-weight:600; min-height:44px; }
+#deviceHealth details + details { border-top:1px solid var(--line); }
+#deviceHealth details[hidden], #syncCenter [hidden] { display:none; }

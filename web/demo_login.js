@@ -102,7 +102,7 @@ async function loadRoles() {
     setMessage(`Demo school ready (${String(out.data.institutionCode || '')}) • sample data is refreshed regularly.`);
   } catch (_err) {
     roleSelect.innerHTML = '<option value="">No roles available</option>';
-    setMessage('Unable to load demo roles. Check API connectivity.', true);
+    setMessage('Couldn’t load the demo roles. Check your connection and try again.', true);
   }
 }
 
@@ -123,7 +123,7 @@ form?.addEventListener('submit', async (event) => {
       window.location.href = './dashboard.html';
     }, 220);
   } catch (_err) {
-    setMessage('Unable to reach server. Check API and network.', true);
+    setMessage('Couldn’t open the demo. Check your connection and try again.', true);
   } finally {
     setBusy(false);
   }

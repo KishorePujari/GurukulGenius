@@ -498,7 +498,7 @@
           } catch (err) {
             if (row) {
               openModal(row);
-              setMsg('Detail API failed. Loaded list-level details.', true);
+              setMsg('Only the summary is available. Try again to see the full circular.', true);
             } else {
               setMsg(err instanceof Error ? err.message : 'Unable to load circular detail', true);
             }

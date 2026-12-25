@@ -103,6 +103,8 @@
       }
       toggle.disabled=paused&&!localStorage.getItem(key);
       document.getElementById('diagnosticOption').hidden=false;
+      const settings=document.getElementById('reportSettings');
+      if(settings)settings.hidden=false;
       document.getElementById('diagnosticInfo').hidden=false;
       toggle.checked=!!localStorage.getItem(key);
       toggle.onchange=()=>{

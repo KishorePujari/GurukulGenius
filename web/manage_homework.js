@@ -2086,7 +2086,7 @@
     const out = await window.GGShell.postJson(window.GGShell.api('/homework/upsert'), payload);
     if (!out || out.ok === false) {
       if (isDraftSave && draftAtSubmit && draftAtSubmit===privateDraft && (out?.offline || out?.retryable)) {
-        setModalStatus('Server save unconfirmed. Backing up the private draft only, without attachments.');
+        setModalStatus('We couldn’t confirm the save. Keeping a private draft without attachments.');
         return draftAtSubmit.save();
       }
       if (window.GGShell.applyFieldErrors && el.modal instanceof HTMLElement && out && Array.isArray(out.errors)) {

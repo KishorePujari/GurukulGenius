@@ -1881,6 +1881,7 @@
   }
 
   function extractApiError(payload, status, fallback) {
+    if(status>=500)return 'We couldn’t complete that request. Please try again shortly.';
     const directError = String(payload?.error || payload?.message || '').trim();
     if (directError.toLowerCase().includes('password_change_required')) {
       return 'Password update required before using this page.';
@@ -1900,12 +1901,11 @@
       }
     }
     if (status === 400) return 'Invalid request. Please check highlighted fields.';
-    if (status === 401) return 'Your session is invalid. Please login again.';
+    if (status === 401) return 'Please sign in again.';
     if (status === 403) return 'You are not allowed to perform this action.';
     if (status === 404) return 'Requested data was not found.';
     if (status === 409) return 'Conflict detected. Refresh and try again.';
-    if (status >= 500) return 'Server error. Please try again.';
-    return normalizeErrorText('', fallback || `Request failed (${status})`);
+    return 'We couldn’t complete that request. Please try again.';
   }
 
   function extractApiErrors(payload) {
@@ -1933,7 +1933,7 @@
         body: JSON.stringify(body)
       });
     } catch (_err) {
-      return { ok: false, offline:true, error: 'Unable to reach server. Check API and network.' };
+      return { ok: false, offline:true, error: 'Can’t connect to your school. Check your connection and try again.' };
     }
     const payload = await parseJsonSafe(res).catch(()=>null);
     const draftRequest=url===api('/sync-telemetry/draft');
@@ -2038,7 +2038,7 @@
     try {
       res = await fetch(url,versions||revisionHeader?{headers:{'X-GG-Rows':revisionHeader||['v1',...versions].join(',')},cache:'no-store'}:undefined);
     } catch (_err) {
-      return { ok: false, offline:true, error: 'Unable to reach server. Check API and network.' };
+      return { ok: false, offline:true, error: 'Can’t connect to your school. Check your connection and try again.' };
     }
     const payload = await parseJsonSafe(res);
     if (!res.ok) {

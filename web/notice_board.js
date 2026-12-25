@@ -234,11 +234,11 @@
     state.totalPages = Number(out.totalPages || 1);
     renderRows();
     if (el.pageMeta instanceof HTMLElement) {
-      el.pageMeta.textContent = `Page ${state.page} of ${state.totalPages} • ${state.total} record(s)`;
+      el.pageMeta.textContent = `Page ${state.page} of ${state.totalPages} • ${state.total} ${state.total===1?'notice':'notices'}`;
     }
     if (el.prevBtn instanceof HTMLButtonElement) el.prevBtn.disabled = state.page <= 1;
     if (el.nextBtn instanceof HTMLButtonElement) el.nextBtn.disabled = state.page >= state.totalPages;
-    setMsg(`${state.rows.length} notice(s) loaded.`);
+    setMsg('');
   }
 
   function bind() {

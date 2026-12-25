@@ -12,9 +12,9 @@
         '<div class="admin-filters">' +
           '<select id="wfInstitutionSelect" aria-label="Institution"></select>' +
           '<select id="wfStatusFilter" aria-label="Status"><option value="PENDING">Pending</option><option value="">All</option><option value="APPROVED">Approved</option><option value="REJECTED">Rejected</option></select>' +
-          '<input id="wfStaffIdInput" placeholder="Optional staff id filter" />' +
+          '<input id="wfStaffIdInput" type="search" aria-label="Staff name" placeholder="Search by staff name" />' +
         '</div>' +
-        '<div class="table-wrap"><table class="entity-table"><thead><tr><th>When</th><th>Type</th><th>Staff</th><th>Action</th><th>Status</th><th>Payload</th><th>Review</th></tr></thead><tbody id="wfTableBody"></tbody></table></div>' +
+        '<div class="table-wrap"><table class="entity-table"><thead><tr><th>When</th><th>Type</th><th>Staff</th><th>Action</th><th>Status</th><th>Requested changes</th><th>Review</th></tr></thead><tbody id="wfTableBody"></tbody></table></div>' +
         '<p id="wfStatus" class="msg"></p>' +
       '</section>'
   });
@@ -59,7 +59,26 @@
     return cleanText(institutionSelect.value);
   }
 
+  let taskStaff='',requests=[],sequence=0;
+  function filterNames(){
+    const term=staffIdInput.value.trim().toLowerCase();
+    for(const row of tableBody.rows)row.hidden=!!row.cells[2]&&!row.cells[2].textContent.toLowerCase().includes(term);
+    setStatus(requests.length && !Array.from(tableBody.rows).some(r=>!r.hidden)?'No matching staff.':'');
+  }
+  function details(data){
+    const labels={qualificationName:'Qualification',degreeName:'Degree',institutionName:'Institution',
+      completionYear:'Year',percentageOrCgpa:'Grade',teacherTraining:'Teacher training',certificationName:'Certificate',
+      isHighest:'Highest qualification',employerName:'Employer',roleName:'Position',startDate:'From',endDate:'To',
+      notes:'Notes',documentUrl:'Document'};
+    return Object.entries(labels).filter(([key])=>data?.[key]!=null && data[key]!=='').map(([key,label])=>{
+      const value=data[key];
+      const text=key==='documentUrl'?'Attached':typeof value==='boolean'?(value?'Yes':'No'):String(value);
+      return '<div><strong>'+label+':</strong> '+escapeHtml(text)+'</div>';
+    }).join('')||'No additional details';
+  }
   async function loadRows() {
+    const current=++sequence;
+    tableBody.replaceChildren();
     const institutionId = selectedInstitutionId();
     if (!institutionId) return;
     setStatus('Loading workflow requests...');
@@ -68,12 +87,14 @@
       institutionId
     });
     const status = cleanText(statusFilter.value);
-    const staffId = cleanText(staffIdInput.value);
+    const staffId = taskStaff;
     if (status) q.set('status', status);
     if (staffId) q.set('staffId', staffId);
     const out = await window.GGShell.getJson(window.GGShell.api('/hr-staff/staff/workflow/requests?' + q.toString()));
+    if(current!==sequence)return;
     if (!out.ok) return setStatus(out.error || 'Unable to load workflow requests', true);
     const rows = Array.isArray(out.rows) ? out.rows : [];
+    requests=rows;
     tableBody.innerHTML = rows.map((row) => {
       const canReview = String(row.status || '') === 'PENDING';
       const actions = canReview
@@ -87,7 +108,7 @@
         '<td>' + escapeHtml(row.full_name || '-') + '</td>' +
         '<td>' + escapeHtml(row.action_type || '-') + '</td>' +
         '<td>' + escapeHtml(row.status || '-') + '</td>' +
-        '<td><pre class="wf-payload-pre">' + escapeHtml(JSON.stringify(row.payload || {}, null, 2)) + '</pre></td>' +
+        '<td>' + details(row.payload) + '</td>' +
         '<td>' + actions + '</td>' +
       '</tr>';
     }).join('') || '<tr><td colspan="7">No requests found.</td></tr>';
@@ -101,7 +122,7 @@
     tableBody.querySelectorAll('button[data-action="reject"]').forEach((btn) => {
       btn.addEventListener('click', () => reviewRequest(btn, true, false));
     });
-    setStatus('Loaded.');
+    filterNames();
   }
 
   async function reviewRequest(btn, isReject, lockAfterApprove) {
@@ -126,12 +147,10 @@
 
   loadBtn.addEventListener('click', loadRows);
   statusFilter.addEventListener('change', loadRows);
-  institutionSelect.addEventListener('change', loadRows);
-  staffIdInput.addEventListener('keydown', async (event) => {
-    if (event.key !== 'Enter') return;
-    event.preventDefault();
-    await loadRows();
+  institutionSelect.addEventListener('change', ()=>{
+    taskStaff='';staffIdInput.value='';taskContextHint.classList.add('hidden');void loadRows();
   });
+  staffIdInput.addEventListener('input',filterNames);
 
   (async function boot() {
     await window.GGShell.boot();
@@ -141,10 +160,16 @@
     const statusFromQuery = cleanText(params.get('status')).toUpperCase();
     const staffIdFromQuery = cleanText(params.get('staffId'));
     if (['PENDING', 'APPROVED', 'REJECTED'].includes(statusFromQuery)) statusFilter.value = statusFromQuery;
-    if (staffIdFromQuery) staffIdInput.value = staffIdFromQuery;
-    if (taskContextHint && sourceFromQuery === 'tasks') {
+    taskStaff=staffIdFromQuery;
+    if (taskContextHint && (sourceFromQuery === 'tasks'||taskStaff)) {
       taskContextHint.classList.remove('hidden');
-      taskContextHint.textContent = 'Opened from Tasks: showing workflow approvals with task filters.';
+      taskContextHint.textContent = taskStaff?'Showing requests for one staff member. ':'Showing requests from Tasks.';
+      if(taskStaff){
+        const reset=document.createElement('button');
+        reset.type='button';reset.className='pill';reset.textContent='Show all staff';
+        reset.onclick=()=>{taskStaff='';staffIdInput.value='';taskContextHint.classList.add('hidden');void loadRows();};
+        taskContextHint.append(reset);
+      }
     }
     await loadRows();
   })();

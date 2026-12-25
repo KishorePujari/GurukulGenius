@@ -568,7 +568,7 @@
   }
 
   function detectLocation() {
-    if (!navigator.geolocation) return setStatus('Location API not supported in this browser.', true);
+    if (!navigator.geolocation) return setStatus('This browser can’t share your location. Try another browser.', true);
     navigator.geolocation.getCurrentPosition(
       (position) => {
         staffLatitudeInput.value = String(position.coords.latitude.toFixed(7));

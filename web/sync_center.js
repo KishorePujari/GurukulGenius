@@ -6,22 +6,27 @@
   }
   const shell=window.GGShell, sync=window.GGSync, work=window.GGWork;
   shell.mountPage({title:'Sync Center',activeNav:'sync_center',contentHtml:`
-    <article class="dash-card" id="deviceHealth">
-      <header><h2>Device health</h2><button class="pill" id="checkHealth" type="button">Check again</button></header>
-      <p id="serviceState" role="status"></p>
-      <div id="deviceChecks"></div>
-      <p id="settingsHelp" role="status"></p>
-      <label id="diagnosticOption" hidden><input type="checkbox" id="shareDiagnostics">
-        Share automatic diagnostics for this profile on this device</label>
-      <p id="diagnosticInfo" hidden>Share app build, device family, OS version, rollout version, feature success or failure and issue types for up to 7 days to guide staged releases. No messages, locations or draft contents. Turn off to stop future reports.</p>
-      <p role="status" id="diagnosticStatus"></p>
-    </article>
     <article class="dash-card" id="syncCenter">
       <header><h2>Sync status</h2><span id="connection" class="sync-tag"></span></header>
       <p id="scopeNote"></p>
       <header><strong role="status" id="syncSummary">Checking saved work...</strong>
         <button class="pill" id="retryAll" type="button" disabled>Retry all</button></header>
       <div id="syncGroups"></div>
+    </article>
+    <article class="dash-card" id="deviceHealth">
+      <details id="syncHelp">
+        <summary>Having trouble syncing?</summary>
+        <header><p id="serviceState" role="status"></p><button class="pill" id="checkHealth" type="button">Check again</button></header>
+        <div id="deviceChecks"></div>
+        <p id="settingsHelp" role="status"></p>
+      </details>
+      <details id="reportSettings" hidden>
+        <summary>Privacy and optional error reports</summary>
+        <p id="diagnosticInfo" hidden>Reports include your app and phone software versions, device family, which updates you received, and which features worked or failed. We use them to improve updates and keep them for up to 7 days. Reports exclude messages, locations and draft contents.</p>
+        <label id="diagnosticOption" hidden><input type="checkbox" id="shareDiagnostics" aria-describedby="diagnosticInfo">
+          Automatically share reports for this profile on this device. Turn off to stop future reports.</label>
+        <p role="status" id="diagnosticStatus"></p>
+      </details>
     </article>`});
   const byId=id=>document.getElementById(id);
   function showChecks(state){
@@ -51,10 +56,6 @@
       return;
     }
     const ios=state.platform==='ios';
-    if (state.os && state.build) {
-      check('Compatibility',(ios?'iOS ':'Android API ')+state.os+' / Build '+state.build,
-        [state.camera===false?'Camera unavailable.':'',state.biometrics===false?'Biometrics unavailable.':''].filter(Boolean).join(' '));
-    }
     const alertLabels={on:'Allowed',off:'Off',quiet:'Quiet delivery',partial:'Some categories muted',unrequested:'Not requested'};
     check('Notifications',alertLabels[state.alerts]||'Unknown',state.alerts==='on'?null:
       'Allow alerts for school updates and reminders before unsynced drafts expire.',state.alerts==='on'?null:'alerts');
@@ -95,13 +96,14 @@
         credentials:'omit',cache:'no-store',redirect:'error',signal:current.signal
       });
       if (!response.ok || (await response.json()).ok!==true) throw Error();
-      if (current===probe) service.textContent='School service reachable. Checked '+new Date().toLocaleTimeString()+'.';
+      if (current===probe) service.textContent='Connected to your school.';
     } catch {
-      if (current===probe) service.textContent='Network detected, but the school service did not respond. Try another network or check again later.';
+      if (current===probe) service.textContent='Can’t reach your school. Check your connection or try again later.';
     } finally { clearTimeout(timeout); }
   }
   await shell.boot();
   if (shell.networkUnavailable()) {
+    byId('syncHelp').open=true;
     // Only the device panel may leave the access-controlled content grid.
     byId('pageAccessStatus').nextElementSibling.after(byId('deviceHealth'));
     byId('checkHealth').onclick=()=>location.reload();
@@ -117,8 +119,7 @@
     await window.GGFlows.retry();
     await window.GGFlows.panel(byId('scopeNote'));
   }
-  byId('scopeNote').textContent='Current school and profile on '+(sync.mobile?'this device.':'this tab.')+
-    ' Retrying a private draft never sends or publishes it.';
+  byId('scopeNote').textContent='Syncing a private draft won’t send or publish it.';
   const modules=[
     ...Object.entries(window.GGData?.feeds||{}).filter(([name])=>window.GGData.eligible(shell.getActiveProfile(),name))
       .map(([name,feed])=>({key:feed.page,label:feed.name,snapshot:'feed:'+name})),
@@ -190,11 +191,11 @@
       details.append(node('summary','Local copy expires '+stamp(item.expires)));
       details.append(node('p',item.snapshot?.startsWith('feed:')?'Use Refresh offline data to update the saved text.':item.snapshot?'Open this screen online to refresh the copy.':
         item.review?'Open the original screen to compare and resolve changes. Automatic retry is paused.':
-        item.kind?'Only draft fields are backed up. Attachments are excluded.':'Retries use the original register version.'));
+        item.kind?'Attachments aren’t included in private drafts.':'If someone else changed attendance, you’ll be asked to review it.'));
       copy.append(details);
     }
     if (item.review || item.status==='Failed') copy.append(node('p',item.review?
-      'Review in the original screen before saving again.':'Check your connection and server settings, then retry.'));
+      'Review the changes before saving again.':'Check your connection and try again.'));
     actions.append(tag);
     if (item.pending && !item.review) {
       const retry=work.button('Retry',()=>refresh(item.key));
@@ -232,7 +233,8 @@
         items=await inspectAll();
       }
       if (!valid()) return;
-      byId('connection').textContent=navigator.onLine?'Network detected':'Offline';
+      byId('connection').textContent=navigator.onLine?'':'Offline';
+      byId('connection').hidden=navigator.onLine;
       if(target==='all')await window.GGFlows?.retry();
       const extra=await window.GGFlows?.summary();
       if(!valid())return;
@@ -242,12 +244,12 @@
       const blocked=items.filter(i=>i.review).length+conflicts;
       summary.textContent=ready+blocked?ready+' awaiting sync · '+blocked+(blocked===1?' needs review':' need review'):'No uploads waiting';
       all.disabled=!ready || !navigator.onLine;
-      all.hidden=!extra?.count&&!items.some(i=>!i.snapshot);
+      all.hidden=!ready;
       for (const snapshots of [false,true]) {
-        const rows=items.filter(i=>!!i.snapshot===snapshots);
+        const rows=items.filter(i=>!!i.snapshot===snapshots && (snapshots || i.pending || i.review || i.last || i.status==='Draft available'));
         if (!rows.length) continue;
         const section=node('section',null,'sync-group');
-        section.append(node('h2',snapshots?'Offline copies':'Uploads'),...rows.map(row));
+        section.append(node('h2',snapshots?'Offline copies':'Saved work'),...rows.map(row));
         groups.append(section);
       }
       const expiry=Math.min(extra?.count?extra.expires:Infinity,...items.flatMap(i=>i.pending && i.expires-Date.now()>86400000
@@ -261,10 +263,11 @@
   window.addEventListener('gg:workflow-sync',()=>refresh());
   function checkAll(){
     if (!valid()) return;
-    void diagnose();
+    if(byId('syncHelp').open)void diagnose();
     void refresh();
   }
   byId('checkHealth').onclick=checkAll;
+  byId('syncHelp').ontoggle=()=>{if(byId('syncHelp').open)void diagnose();};
   for(const event of ['online','offline','gg:unlocked']) window.addEventListener(event,checkAll);
   window.addEventListener('pageshow',event=>{if(event.persisted) checkAll();});
   document.addEventListener('visibilitychange',()=>{if(!document.hidden) checkAll();});

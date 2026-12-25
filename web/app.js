@@ -215,7 +215,7 @@ async function postOrGetJson(url, method = 'GET', body) {
 
 async function refreshOtpAvailability(options = { silent: false }) {
   if (window.GGSession && !navigator.onLine) {
-    otpDisabledReason='Connect to the school server to use OTP.';
+    otpDisabledReason='Connect to the internet to request a sign-in code.';
     return false;
   }
   const mobileRaw = document.getElementById('mobile').value;
@@ -283,7 +283,7 @@ async function handlePasswordLogin() {
     setTimeout(goToDashboard, 250);
   } catch (_err) {
     setMessage(window.GGSession && _err instanceof TypeError
-      ? 'School server unavailable. Reconnect to sign in or resume your saved session if available.'
+      ? 'Can’t connect to your school. Try again or resume your saved session if available.'
       : 'Login request failed', true);
   } finally {
     setBusy(false);
@@ -402,7 +402,7 @@ const resumeSession=document.getElementById('resumeSessionBtn');
 function explainOfflineLogin(){
   setMessage(resumeSession && !resumeSession.hidden
     ? 'Offline. Resume your saved session to use downloaded work. Connect to sign in with another account.'
-    : 'Connect to the school server to sign in. A new session cannot start offline.',true);
+    : 'Connect to the internet to sign in.',true);
 }
 if (resumeSession && window.GGSync?.mobile) {
   const hint=document.getElementById('resumeHint');

@@ -193,7 +193,7 @@ const path=require('node:path');
         await page.selectOption('#wardSelect','second');
         await page.getByText('Poll for second').waitFor();
         await page.click('[data-action=yes]');
-        await page.getByText('Circular feed loaded.').waitFor();
+        await page.getByText('Response saved.').waitFor();
         assert.equal(responded,'second');
         await page.reload();
         await page.getByText('Poll for second').waitFor();

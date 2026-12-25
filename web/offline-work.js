@@ -204,7 +204,7 @@
     const status=await background(scope,record,'status');
     if (!['ok','conflict','blocked'].includes(status)) return;
     const next=status==='ok'?confirmed(scope,record):{...record,conflict:status==='conflict',failed:true,
-      error:status==='conflict'?'Conflict: review saved work.':'Background upload denied. Review access and server settings.'};
+      error:status==='conflict'?'Review the changes before saving again.':'Couldn’t sync. Check that you still have permission to save this work.'};
     await store.save(next,lifetime,previous);
     if (status==='ok' || !scope) await background(scope,record,'cancel');
   }
