@@ -91,6 +91,11 @@ export async function boundaries(app:Express,roles:string[],tenantId:string,fore
       activeProfile:{profileId:'fixture',roleCode:token,roleCodes:[token],tenantId,campusId:null,name:'Fixture'}})});
   for(const key of paths){
     const [method,template]=key.split(' ');
+    // Static guest assets are served before the API gateway.
+    if(method==='GET'&&/^\/(?:apply\.(?:html|css|js)|donate\.(?:html|css|js)|public-theme\.(?:css|js))$/.test(template)){
+      if(process.env.ENDPOINT_REPORT==='1')console.log('Public web asset:',key);
+      continue;
+    }
     if(/^\/v1\/(?:public-giving\/|public-admissions\/|health$|ready$|(?:invitations|onboarding)\/activate$|fees\/payment-callback\/)/.test(template)||
       template.endsWith('/callbacks/delivery')||
       (/^\/v1\/auth(?:\/|$)/.test(template)&&!/^\/v1\/auth\/(users|roles|password\/reset\/(approvals|approval\/review))/.test(template))){

@@ -32,6 +32,12 @@ The default summary lists missing role decisions by API module. With
 and active role. Additional record fixtures check linked and unrelated students,
 revoked family access, out-of-campus staff, notice ownership boundaries,
 restricted circular audiences and poll options belonging to a different circular.
+Notification fixtures cover all three mounted prefixes, including inbox visibility,
+read state, revoked membership, campus reminder rules and queued SOS recipients.
+Enrollment, fees and payroll include explicit permission and campus assertions;
+an unexercised authorized write remains untested even if other roles were denied.
+The eight public application/donation web assets are separate contracts, not
+protected API routes. This removes 168 non-API pairs from the 21-role baseline.
 These checks cover specific workflows, not every role and object combination.
 Role 200/403 means the authenticated fixture matched an expected response;
 campus denial is a separate check. School=gateway is not a handler-level

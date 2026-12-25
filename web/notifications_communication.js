@@ -47,6 +47,7 @@
           '<select id="sosPickupRequired"><option value="true">Pickup Required</option><option value="false">Not Pickup Related</option></select>' +
           '<input id="sosTargetProfileIds" placeholder="Additional profile IDs (optional)" />' +
         '</div>' +
+        '<p>Only campus responders and parents linked to the selected student can receive this alert. Leave student details out of the message.</p>' +
         '<div id="sosRolesWrap" class="admin-filters"></div>' +
         '<p id="sosStatus" class="msg"></p>' +
       '</article>' +
@@ -250,7 +251,8 @@
 
   function renderRoleChecks(wrapper, prefix, defaults) {
     const wanted = new Set(Array.isArray(defaults) ? defaults : []);
-    wrapper.innerHTML = ROLE_OPTIONS.map((role) => {
+    const roles = prefix === 'sos_role' ? ['PARENT','PRINCIPAL','CAMPUS_ADMIN','FRONT_DESK','SECURITY','HEALTH_OFFICER'] : ROLE_OPTIONS;
+    wrapper.innerHTML = roles.map((role) => {
       const id = `${prefix}_${role}`;
       const checked = wanted.has(role) ? ' checked' : '';
       return `<label for="${id}" class="pill" style="display:inline-flex;align-items:center;gap:8px"><input id="${id}" type="checkbox" name="${prefix}" value="${role}"${checked}/> ${role}</label>`;

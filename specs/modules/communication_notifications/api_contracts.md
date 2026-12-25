@@ -30,6 +30,13 @@ Base: `/v1/notifications`
 - `PUT /reminder-rules`
 - `POST /reminder-rules/run-now`
 - `POST /sos/send`
+  - Select an authorized campus. The default audience is campus responders
+    and, for a selected student, linked parents. PARENT is never a campus broadcast.
+    Explicit profile IDs must be eligible responders or linked parents.
+    The queued alert is generic; open the authorized thread to read the message.
+  - Inbox totals, previews and read updates require active participation in the
+    current institution and an accessible campus (or an institution-wide thread).
+    A removed participant cannot continue reading a thread through an old inbox row.
 - `POST /send`
 - `POST /broadcast`
 - `GET /reports`

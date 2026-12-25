@@ -23,7 +23,7 @@ const school=randomUUID(),profile=randomUUID();
 async function exercise(label:string){
   await Promise.all(Array.from({length:CONCURRENCY},async()=>{
     await pool.query(sessionSql,['1']);
-    await pool.query(inboxSql,[profile,school]);
+    await pool.query(inboxSql,[profile,school,[]]);
   }));
   let cursor=0,peakWaiting=0;
   const elapsed:number[]=[];
@@ -38,7 +38,7 @@ async function exercise(label:string){
       try{
         const token=String(1+(i*7919)%ROWS);
         assert.equal((await client.query(sessionSql,[token])).rowCount,1);
-        const result=await client.query(inboxSql,[profile,school]);
+        const result=await client.query(inboxSql,[profile,school,[]]);
         assert.equal(result.rows[0].total_threads,Math.min(1000,ROWS));
       }finally{client.release();}
       elapsed.push(performance.now()-start);
@@ -62,9 +62,13 @@ try {
         now() created_at,now()+interval '1 day' expires_at,NULL::timestamptz revoked_at FROM generate_series(1,${ROWS}) i;
       CREATE TABLE communication_inbox AS SELECT '${school}'::uuid institution_id,
         CASE WHEN i<=1000 THEN '${profile}'::uuid ELSE gen_random_uuid() END profile_id,
-        false is_archived,false is_muted,true is_unread,1 unread_count,i last_message_id,now() updated_at
+        i thread_id,false is_archived,false is_muted,true is_unread,1 unread_count,i last_message_id,now() updated_at
         FROM generate_series(1,${ROWS}) i;
       CREATE INDEX ON communication_inbox(profile_id,is_archived,is_unread,updated_at DESC);
+      CREATE TABLE communication_threads AS SELECT thread_id id,institution_id,NULL::uuid campus_id FROM communication_inbox;
+      CREATE UNIQUE INDEX ON communication_threads(id);
+      CREATE TABLE communication_thread_participants AS SELECT thread_id,profile_id,true is_active FROM communication_inbox;
+      CREATE UNIQUE INDEX ON communication_thread_participants(thread_id,profile_id);
       CREATE TABLE ops_samples(id int);
       CREATE TABLE staff_contacts(mobile_primary text);
       CREATE TABLE attendance_sessions(institution_id uuid,attendance_date date,campus_id uuid,is_active boolean);

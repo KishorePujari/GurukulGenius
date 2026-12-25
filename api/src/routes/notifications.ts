@@ -153,7 +153,7 @@ notificationsRouter.get('/institution/policies', async (req, res) => {
   if (!token) return sendBadRequest(res, 'Token is required', 'token');
 
   const out = await listInstitutionNotificationPolicies({ token });
-  if (!out.ok) return res.status(401).json(out);
+  if (!out.ok) return res.status(statusFromAccessError(out.error,401)).json(out);
   return res.json(out);
 });
 
@@ -162,7 +162,7 @@ notificationsRouter.get('/software/policies', async (req, res) => {
   if (!token) return sendBadRequest(res, 'Token is required', 'token');
 
   const out = await listSoftwareNotificationPolicies({ token });
-  if (!out.ok) return res.status(401).json(out);
+  if (!out.ok) return res.status(statusFromAccessError(out.error,401)).json(out);
   return res.json(out);
 });
 

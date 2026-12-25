@@ -1,7 +1,7 @@
 import { communicationActions, featureEnabled } from './feature-policy.js';
-import {inboxSql} from '../repositories/frequent-reads.js';
+import {inboxSql,visibleInbox} from '../repositories/frequent-reads.js';
 import { db } from '../db.js';
-import { audiencePolicy, saveOptional } from '../repositories/notification-eligibility.js';
+import { audiencePolicy, saveOptional, sosRecipients, validTargets } from '../repositories/notification-eligibility.js';
 import { transaction } from '../repositories/onboarding.js';
 import { authenticatedAccess } from './tenant-access-service.js';
 import {changeScopes} from './mobile-changes.js';
@@ -697,6 +697,8 @@ async function resolveAccessForToken(token: string, targetCampusId?: string | nu
       context: ActiveContext;
       activeProfile: ActiveProfileView;
       actions: ReturnType<typeof communicationActions>;
+      allowedCampusIds: string[];
+      wholeSchool:boolean;
       permissions: string[];
       isCompanyRole: boolean;
     }
@@ -711,6 +713,8 @@ async function resolveAccessForToken(token: string, targetCampusId?: string | nu
       roleCode:normalizeRoleCode(activeProfile.roleCode),institutionId:targetInstitutionId||activeProfile.tenantId},
     activeProfile,
     actions: communicationActions(access.access.permissions, access.access.disabledFeatures),
+    allowedCampusIds: access.access.allowedCampusIds,
+    wholeSchool:access.access.isCompanyRole||['SUPER_ADMIN','CHAIRMAN_FOUNDER'].includes(access.access.roleCode),
     permissions: access.access.permissions,
     isCompanyRole: access.access.isCompanyRole
   };
@@ -977,7 +981,10 @@ async function sendCommunicationMessageInternal(input: {
     [input.actor.institutionId, input.actor.profileId, threadId, messageId]
   );
 
-  const deliveryPayload = {
+  const deliveryPayload = notificationCode==='SOS_ALERT' ? {
+    title:'SOS Alert',body:'Open the app to review an urgent alert.',priority:input.priority,
+    notificationCode,threadType:input.threadType,messageType:input.messageType
+  } : {
     title: input.title,
     body: input.body,
     priority: input.priority,
@@ -1007,8 +1014,8 @@ async function sendCommunicationMessageInternal(input: {
     `SELECT DISTINCT profile_id::text AS profile_id
      FROM notification_device_tokens
      WHERE profile_id = ANY($1::uuid[])
-       AND is_active = TRUE`,
-    [recipients.map((r) => r.profileId)]
+       AND institution_id=$2 AND is_active = TRUE`,
+    [recipients.map((r) => r.profileId),input.actor.institutionId]
   );
   const profilesWithPush = new Set(tokenRows.rows.map((row: any) => String(row.profile_id)));
 
@@ -1323,6 +1330,9 @@ export async function sendCommunicationMessage(input: {
   const title = String(input.title || '').trim();
   const body = String(input.body || '').trim();
   if (!title || !body) return { ok: false, error: 'Title and body are required' };
+  const campus=input.campusId||(access.wholeSchool?null:access.activeProfile.campusId);
+  if(!campus&&!access.wholeSchool||campus&&!access.allowedCampusIds.includes(campus))
+    return {ok:false,error:'Not allowed to send to this campus'};
 
   return await sendCommunicationMessageInternal({
     actor: {
@@ -1338,7 +1348,7 @@ export async function sendCommunicationMessage(input: {
     threadType: input.threadType || 'ANNOUNCEMENT',
     messageType: input.messageType || 'TEXT',
     priority: input.priority || 'NORMAL',
-    campusId: input.campusId || null,
+    campusId: campus,
     targetRoles: normalizeArrayStrings(input.targetRoles).map(normalizeRoleCode),
     targetProfileIds: normalizeArrayStrings(input.targetProfileIds),
     notificationCode: String(input.notificationCode || '').trim().toUpperCase() || undefined,
@@ -1392,14 +1402,9 @@ export async function listCommunicationInbox(input: {
   const offset = (page - 1) * pageSize;
   const includeArchived = Boolean(input.includeArchived);
 
-  const countResult = await db.query(
-    `SELECT COUNT(*)::int AS total
-     FROM communication_inbox
-     WHERE profile_id = $1::uuid
-       AND institution_id = $3::uuid
-       AND ($2::boolean OR is_archived = FALSE)`,
-    [access.context.profileId, includeArchived, access.context.institutionId]
-  );
+  const scope=[access.context.profileId,access.context.institutionId,access.allowedCampusIds,includeArchived];
+  const countResult = await db.query(`SELECT COUNT(*)::int AS total
+    FROM (${visibleInbox}) v WHERE $4::boolean OR NOT v.is_archived`,scope);
   const total = Number(countResult.rows[0]?.total || 0);
 
   const result = await db.query(
@@ -1417,17 +1422,15 @@ export async function listCommunicationInbox(input: {
        m.body AS message_body,
        m.priority,
        m.created_at AS message_created_at
-     FROM communication_inbox i
+     FROM (${visibleInbox}) i
      JOIN communication_threads t
        ON t.id = i.thread_id AND t.institution_id = i.institution_id
      LEFT JOIN communication_messages m
        ON m.id = i.last_message_id AND m.institution_id = i.institution_id AND m.thread_id = i.thread_id
-     WHERE i.profile_id = $1::uuid
-       AND i.institution_id = $5::uuid
-       AND ($2::boolean OR i.is_archived = FALSE)
+     WHERE ($4::boolean OR NOT i.is_archived)
      ORDER BY i.updated_at DESC, i.thread_id DESC
-     LIMIT $3 OFFSET $4`,
-    [access.context.profileId, includeArchived, pageSize, offset, access.context.institutionId]
+     LIMIT $5 OFFSET $6`,
+    [...scope,pageSize,offset]
   );
 
   return {
@@ -1485,7 +1488,7 @@ export async function getCommunicationInboxSummary(input: {
 
   const result = await db.query(
     inboxSql,
-    [access.context.profileId, access.context.institutionId]
+    [access.context.profileId, access.context.institutionId,access.allowedCampusIds]
   );
   const row = (result.rows[0] || {}) as {
     total_threads?: number;
@@ -1542,24 +1545,14 @@ export async function getCommunicationThreadMessages(input: {
   if (!access.ok) return access;
   if (!access.actions.inbox) return { ok: false, error: 'Not allowed to view communication inbox' };
 
-  const participantCheck = await db.query(
-    `SELECT 1
-     FROM communication_thread_participants
-     WHERE thread_id = $1::uuid
-       AND profile_id = $2::uuid
-       AND is_active = TRUE
-     LIMIT 1`,
-    [threadId, access.context.profileId]
-  );
-  if (!participantCheck.rowCount) return { ok: false, error: 'Not allowed to view this thread' };
-
   const threadResult = await db.query(
-    `SELECT id::text, title, thread_type, meta_json
-     FROM communication_threads
-     WHERE id = $1::uuid AND institution_id = $2::uuid`,
-    [threadId, access.context.institutionId]
+    `SELECT t.id::text, t.title, t.thread_type, t.meta_json
+     FROM communication_threads t JOIN communication_thread_participants p ON p.thread_id=t.id
+     WHERE t.id=$1 AND t.institution_id=$2 AND p.profile_id=$3 AND p.is_active
+       AND (t.campus_id IS NULL OR t.campus_id=ANY($4::uuid[]))`,
+    [threadId, access.context.institutionId,access.context.profileId,access.allowedCampusIds]
   );
-  if (!threadResult.rowCount) return { ok: false, error: 'Thread not found' };
+  if (!threadResult.rowCount) return { ok: false, error: 'Not allowed to view this thread' };
 
   const page = Math.max(1, Number(input.page || 1));
   const pageSize = Math.min(200, Math.max(10, Number(input.pageSize || 50)));
@@ -1639,11 +1632,11 @@ export async function markCommunicationThreadRead(input: {
          is_unread = FALSE,
          last_read_at = NOW(),
          updated_at = NOW()
-     WHERE profile_id = $1::uuid
-       AND thread_id = $2::uuid AND institution_id = $3::uuid`,
-    [access.context.profileId, threadId, access.context.institutionId]
+     WHERE profile_id=$1 AND institution_id=$2 AND thread_id=$4
+       AND EXISTS (${visibleInbox} AND i.thread_id=$4)`,
+    [access.context.profileId,access.context.institutionId,access.allowedCampusIds,threadId]
   );
-  if (!result.rowCount) return { ok: false, error: 'Thread not found in inbox' };
+  if (!result.rowCount) return { ok: false, error: 'Not allowed to update this thread' };
   return { ok: true, threadId };
 }
 
@@ -1746,8 +1739,9 @@ export async function listReminderRules(input: {
      FROM notification_reminder_rules
      WHERE institution_id = $1::uuid
        AND ($2::uuid IS NULL OR campus_id = $2::uuid)
+       AND ((campus_id IS NULL AND $4) OR campus_id=ANY($3::uuid[]))
      ORDER BY is_enabled DESC, rule_name ASC`,
-    [access.context.institutionId, String(input.campusId || '').trim() || null]
+    [access.context.institutionId, String(input.campusId || '').trim() || null,access.allowedCampusIds,access.wholeSchool]
   );
 
   return {
@@ -1809,9 +1803,12 @@ export async function upsertReminderRule(input: {
 
   const ruleId = String(input.ruleId || '').trim();
   const triggerTime = String(input.triggerTime || '').trim();
+  const campus=input.campusId||null;
+  if((!campus&&!access.wholeSchool)||!await validTargets(access.context.institutionId,campus,targetProfileIds))
+    return {ok:false,error:'Not allowed to manage this reminder audience'};
 
   if (ruleId) {
-    await db.query(
+    const changed=await db.query(
       `UPDATE notification_reminder_rules
        SET campus_id = $1::uuid,
            rule_code = $2,
@@ -1826,7 +1823,8 @@ export async function upsertReminderRule(input: {
            updated_by_profile_id = $11::uuid,
            updated_at = NOW()
        WHERE id = $12::uuid
-         AND institution_id = $13::uuid`,
+         AND institution_id = $13::uuid
+         AND ((campus_id IS NULL AND $14) OR campus_id=ANY($15::uuid[]))`,
       [
         String(input.campusId || '').trim() || null,
         ruleCode,
@@ -1840,9 +1838,10 @@ export async function upsertReminderRule(input: {
         JSON.stringify(input.configJson || {}),
         access.context.profileId,
         ruleId,
-        access.context.institutionId
+        access.context.institutionId,access.wholeSchool,access.allowedCampusIds
       ]
     );
+    if(!changed.rowCount)return {ok:false,error:'Not allowed to update this reminder'};
     return { ok: true, ruleId, ruleCode };
   }
 
@@ -1857,7 +1856,7 @@ export async function upsertReminderRule(input: {
   );
 
   if (existing.rowCount) {
-    await db.query(
+    const changed=await db.query(
       `UPDATE notification_reminder_rules
        SET rule_name = $1,
            rule_type = $2,
@@ -1869,7 +1868,7 @@ export async function upsertReminderRule(input: {
            config_json = $8::jsonb,
            updated_by_profile_id = $9::uuid,
            updated_at = NOW()
-       WHERE id = $10::uuid`,
+       WHERE id = $10::uuid AND institution_id=$11 AND campus_id IS NOT DISTINCT FROM $12::uuid`,
       [
         ruleName,
         input.ruleType,
@@ -1880,9 +1879,10 @@ export async function upsertReminderRule(input: {
         input.isEnabled === undefined ? true : Boolean(input.isEnabled),
         JSON.stringify(input.configJson || {}),
         access.context.profileId,
-        existing.rows[0].id
+        existing.rows[0].id,access.context.institutionId,campus
       ]
     );
+    if(!changed.rowCount)return {ok:false,error:'Not allowed to update this reminder'};
     return { ok: true, ruleId: String(existing.rows[0].id), ruleCode };
   }
 
@@ -1971,8 +1971,9 @@ export async function runReminderRulesNow(input: {
      WHERE institution_id = $1::uuid
        AND is_enabled = TRUE
        AND ($2::uuid IS NULL OR campus_id = $2::uuid)
+       AND ((campus_id IS NULL AND $4) OR campus_id=ANY($3::uuid[]))
      ORDER BY rule_name ASC`,
-    [access.context.institutionId, String(input.campusId || '').trim() || null]
+    [access.context.institutionId, String(input.campusId || '').trim() || null,access.allowedCampusIds,access.wholeSchool]
   );
 
   const details: Array<{ ruleCode: string; recipients: number }> = [];
@@ -2034,19 +2035,18 @@ export async function sendSosAlert(input: {
   }
 
   const studentId = String(input.studentId || '').trim() || null;
-  let studentName = '';
-  if (studentId) {
-    const studentResult = await db.query(
-      `SELECT full_name
-       FROM students
-       WHERE id = $1::uuid
-         AND institution_id = $2::uuid`,
-      [studentId, access.context.institutionId]
-    );
-    if (!studentResult.rowCount) return { ok: false, error: 'Student not found for selected institution' };
-    studentName = String(studentResult.rows[0].full_name || '').trim();
-  }
-
+  const campus=input.campusId||access.activeProfile.campusId;
+  if(!campus||!access.allowedCampusIds.includes(campus))return {ok:false,error:'Not allowed: select an assigned campus'};
+  const responders=['PRINCIPAL','CAMPUS_ADMIN','FRONT_DESK','SECURITY','HEALTH_OFFICER'];
+  const requested=normalizeArrayStrings(input.targetRoles).map(normalizeRoleCode);
+  const roles=requested.length?requested:[...responders,'PARENT'];
+  const explicit=normalizeArrayStrings(input.targetProfileIds);
+  const audience=await sosRecipients(access.context.institutionId,campus,studentId,access.context.accountId,
+    access.context.roleCode,responders);
+  if(!audience||roles.some(r=>r!=='PARENT'&&!responders.includes(r))||explicit.some(id=>!audience.some(p=>p.id===id)))
+    return {ok:false,error:'Not allowed to use this student or recipient'};
+  const targets=[...new Set(audience.filter(p=>roles.includes(p.role_code)||explicit.includes(p.id)).map(p=>p.id))];
+  if(!targets.length)return {ok:false,error:'No matching responders or linked parents'};
   const sosRow = await db.query(
     `INSERT INTO sos_alerts
       (institution_id, campus_id, student_id, alert_message, pickup_required, raised_by_account_id, raised_by_profile_id, status, meta_json, created_at, updated_at)
@@ -2054,7 +2054,7 @@ export async function sendSosAlert(input: {
      RETURNING id::text`,
     [
       access.context.institutionId,
-      String(input.campusId || '').trim() || access.activeProfile.campusId || null,
+      campus,
       studentId,
       message,
       Boolean(input.pickupRequired),
@@ -2062,16 +2062,11 @@ export async function sendSosAlert(input: {
       access.context.profileId,
       JSON.stringify({
         actorRole: access.context.roleCode,
-        actorName: access.activeProfile.name || '',
-        studentName
+        actorName: access.activeProfile.name || ''
       })
     ]
   );
   const sosAlertId = String(sosRow.rows[0].id);
-
-  const defaultRoles = ['PARENT', 'PRINCIPAL', 'CAMPUS_ADMIN', 'FRONT_DESK', 'SECURITY'];
-  const targetRoles = normalizeArrayStrings(input.targetRoles).map(normalizeRoleCode);
-  const finalRoles = targetRoles.length ? targetRoles : defaultRoles;
 
   const sent = await sendCommunicationMessageInternal({
     actor: {
@@ -2082,20 +2077,18 @@ export async function sendSosAlert(input: {
       roleCode: access.context.roleCode,
       actorName: access.activeProfile.name || ''
     },
-    title: `SOS Alert${studentName ? ` • ${studentName}` : ''}`,
+    title: 'SOS Alert',
     body: message,
     threadType: 'SYSTEM',
     messageType: 'SYSTEM',
     priority: 'URGENT',
-    campusId: String(input.campusId || '').trim() || access.activeProfile.campusId || null,
-    targetRoles: finalRoles,
-    targetProfileIds: normalizeArrayStrings(input.targetProfileIds),
+    campusId: campus,
+    targetRoles: [],
+    targetProfileIds: targets,
     notificationCode: 'SOS_ALERT',
     metaJson: {
       sosAlertId,
-      pickupRequired: Boolean(input.pickupRequired),
-      studentId,
-      studentName
+      pickupRequired: Boolean(input.pickupRequired)
     }
   });
 

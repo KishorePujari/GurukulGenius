@@ -51,3 +51,43 @@ export async function saveOptional(c:Client,owner:{institutionId:string;accountI
     VALUES($1,$2,$3,'NOTIFICATION_PREFERENCES_UPDATED','SUCCESS','NOTIFICATIONS',$4)`,
     [owner.institutionId,owner.accountId,owner.profileId,JSON.stringify({codes})]);
 }
+export async function validTargets(school:string,campus:string|null,profiles:string[]){
+  if(!profiles.length)return true;
+  const result=await db.query(`SELECT id FROM auth_profiles WHERE institution_id=$1 AND is_active
+    AND ($2::uuid IS NULL OR campus_id=$2) AND id=ANY($3::uuid[])`,[school,campus,profiles]);
+  return result.rowCount===new Set(profiles).size;
+}
+
+export async function sosRecipients(school:string,campus:string,student:string|null,account:string,role:string,responders:string[]){
+  if(student){
+    const found=await db.query(`SELECT FROM students s WHERE s.institution_id=$1 AND s.campus_id=$2
+      AND s.id=$3 AND s.is_active AND NOT s.soft_deleted AND EXISTS (
+        SELECT FROM auth_accounts a WHERE a.id=$4 AND a.is_active AND NOT a.is_locked AND
+          CASE $5::text WHEN 'PARENT' THEN EXISTS(SELECT FROM student_parents sp WHERE sp.student_id=s.id
+            AND (sp.mobile_number=a.mobile OR sp.mobile_lookup=contact_index(a.mobile)))
+          WHEN 'STUDENT' THEN s.student_mobile=a.mobile
+          WHEN 'TEACHER' THEN EXISTS (
+            SELECT FROM student_academic_details d JOIN staff st ON st.institution_id=d.institution_id AND st.is_active AND NOT st.soft_deleted
+            JOIN staff_contacts sc ON sc.staff_id=st.id AND (sc.mobile_primary=a.mobile OR sc.mobile_lookup=contact_index(a.mobile))
+            WHERE d.student_id=s.id AND d.institution_id=s.institution_id AND d.campus_id=s.campus_id AND d.is_current AND d.is_active
+              AND (EXISTS(SELECT FROM class_section_staff_assignments m WHERE m.staff_id=st.id AND m.institution_id=s.institution_id
+                AND m.campus_course_section_id=d.campus_course_section_id AND m.is_active
+                AND current_date BETWEEN coalesce(m.valid_from,current_date) AND coalesce(m.valid_to,current_date))
+              OR EXISTS(SELECT FROM staff_teaching_assignments m WHERE m.staff_id=st.id
+                AND m.campus_course_section_id=d.campus_course_section_id AND m.is_active
+                AND current_date BETWEEN coalesce(m.valid_from,current_date) AND coalesce(m.valid_to,current_date))))
+          ELSE true END)`,[school,campus,student,account,role]);
+    if(!found.rowCount)return null;
+  }
+  const rows=await db.query(`SELECT DISTINCT p.id,r.role_code FROM auth_profiles p
+    JOIN auth_accounts a ON a.id=p.account_id AND a.is_active AND NOT a.is_locked
+    JOIN auth_profile_roles pr ON pr.profile_id=p.id AND pr.is_active
+    JOIN roles r ON r.id=pr.role_id AND r.is_active
+    WHERE p.institution_id=$1 AND p.campus_id=$2 AND p.is_active AND
+      (r.role_code=ANY($4::text[]) OR (r.role_code='PARENT' AND EXISTS (
+        SELECT FROM student_parents sp JOIN students s ON s.id=sp.student_id
+        WHERE s.institution_id=$1 AND s.campus_id=$2 AND s.id=$3 AND s.is_active AND NOT s.soft_deleted
+          AND (sp.mobile_number=a.mobile OR sp.mobile_lookup=contact_index(a.mobile)))))`,
+    [school,campus,student,responders]);
+  return rows.rows as {id:string;role_code:string}[];
+}

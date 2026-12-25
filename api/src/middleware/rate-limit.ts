@@ -7,6 +7,13 @@ type RateLimitBucket = {
 
 const buckets = new Map<string, RateLimitBucket>();
 
+// The disposable release suite represents many independent clients on one loopback IP.
+export function resetFixtureBuckets() {
+  if (process.env.NODE_ENV !== 'test' || !/^\/tmp\/gg-ci-\w+$/.test(process.env.RELEASE_FIXTURE || ''))
+    throw new Error('Release fixture required');
+  buckets.clear();
+}
+
 function nowMs(): number {
   return Date.now();
 }
