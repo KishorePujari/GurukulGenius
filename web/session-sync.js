@@ -6,6 +6,10 @@
   const mobile=window.GG_CONFIG?.nativeApp ?? (!!window.GGNative || /\bGurukulGeniusMobile\b/.test(navigator.userAgent||''));
   const digest=async value=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',encoder.encode(value)))).join('.');
   const ttl=30*60*1000;
+  function academicLifetime(profile,now=Date.now()){
+    const end=Date.parse(profile?.academicYearEnd+'T00:00:00+05:30')+86400000;
+    return Number.isFinite(end)?Math.max(0,Math.min(end-now,366*86400000)):8*3600000;
+  }
   const storage='snapshots';
   const tasks=new Map();
   let connection;
@@ -116,14 +120,24 @@
     const expected=identity();
     if(!expected)return null;
     const [,session,tenant,profile,role,campus,ward]=JSON.parse(expected);
-    const disposable=resource.startsWith('feed:') || ['teacher-roster','recent-students'].includes(resource);
+    const disposable=resource.startsWith('feed:') || ['teacher-directory','teacher-roster','recent-students'].includes(resource);
     const generation=()=>disposable?localStorage.getItem('gg_read_epoch')||'':'';
     const epoch=generation();
     const current=()=>expected===identity() && epoch===generation();
     const request=async(op,extra={})=>{
       if(!current())throw Error('Profile changed');
-      const out=await record({op,resource,session,ward,epoch,
-        scope:[window.GG_CONFIG.API_ROOT,tenant,profile,campus,role],...extra});
+      const input={op,resource,session,ward,epoch,
+        scope:[window.GG_CONFIG.API_ROOT,tenant,profile,campus,role],...extra};
+      let out;
+      for(let attempt=0;;attempt++){
+        try{out=await record(input);break;}
+        catch(error){
+          // A WebView transition can interrupt a native read. Never replay writes.
+          if(op!=='get'||!disposable||attempt>=2||!current())throw error;
+          await new Promise(resolve=>setTimeout(resolve,100*(attempt+1)));
+          if(!current())throw Error('Profile changed');
+        }
+      }
       if(!current())throw Error('Profile changed');
       return out;
     };
@@ -374,14 +388,14 @@
     if(!store || !valid())return;
     const campus=p.campusId || (out.campuses.length===1?out.campuses[0].id:null);
     if(!campus || !out.canCreate || !window.GGShell.canSync('manage_homework'))return store.remove();
-    const roster=await sync.read('teacher-roster');
+    const roster=await sync.read('teacher-directory')||await sync.read('teacher-roster');
     if(!valid())return;
     const periods=(out.periods||[]).filter(x=>x.campusId===campus);
     const sections=out.sections.filter(s=>s.campusId===campus &&
       (periods.some(x=>x.sectionId===s.id) || (roster?.expires>Date.now() && roster.classes?.some(c=>c.id===s.id && c.campusId===campus))));
     if(!sections.length)return store.remove();
     const syncedAt=Date.now();
-    const expires=Math.min(syncedAt+8*3600000,roster?.expires||Infinity);
+    const expires=Math.min(syncedAt+academicLifetime(p,syncedAt),roster?.expires||Infinity);
     await store.save({syncedAt,expires,canCreate:true,sections,periods,
       institutions:out.institutions.filter(i=>i.id===p.tenantId),campuses:out.campuses.filter(c=>c.id===campus),
       courses:out.courses.filter(c=>sections.some(s=>s.courseId===c.id)),
@@ -389,5 +403,5 @@
       academicYears:out.academicYears.filter(y=>sections.some(s=>s.academicYearId===y.id))},expires-syncedAt);
   }
 
-  window.GGSync={calendar,lastCalendar,clear,merge,ttl,read,write,identity,mobile,vault,prune,nativeRecords,incremental,saveEditorContext};
+  window.GGSync={calendar,lastCalendar,clear,merge,ttl,read,write,identity,mobile,vault,prune,nativeRecords,incremental,saveEditorContext,academicLifetime};
 })();

@@ -75,6 +75,80 @@ These checks use test data. Leave both MVP-03 gates below open until the
 school verifies the actual role assignments, offline navigation, touch,
 keyboard and enlarged text on pilot devices.
 
+## MVP-04: teacher and parent recovery
+
+**Xiaomi update passed; workflow acceptance pending.** ADB installed the
+update in place with `install -r`. The package UID and existing offline
+database filename were unchanged. No uninstall or data clearing was used.
+This checks file retention, not decryption, record contents or sync.
+Installed debug APK (not a release build):
+SHA-256 `443900df79a2e7d868df61215ec7d310cd13eac3e57e33d20e081f08e728f4ae`.
+All 261 bundled web assets and their integrity manifest matched the build inputs.
+
+Xiaomi: teacher login, empty upload queue and 51 students online verified.
+The existing API rejected the Circulars download field (400). A temporary
+current API returned 200 and saved the teacher roster, editor, timetable,
+notices and circulars. Restart the original API with current code before
+further testing. Parent, cold offline start and real writes remain unverified.
+
+The Xiaomi provisioned 51 students through 31 May 2027, today's register
+and seven upcoming day plans. A second check sent one section revision
+and returned zero changed sections. The offline register correctly blocked
+resubmission of the already recorded session. No marks were changed.
+The first build intermittently failed navigation during an outage. A second
+in-place update added bounded local read retries without retrying writes.
+With the final build and only the Xiaomi API tunnel removed, Manage Homework
+(editor), Notice Board, Circulars, Timetable, Academic Calendar (empty) and
+Take Attendance (already marked) opened with 23 teacher menu links. The
+dashboard was visible and API readiness returned 200 after tunnel restoration.
+This was not airplane mode. No school records were submitted during the run.
+The simulated new-day test queues today's attendance with today's leave,
+ignoring yesterday's completed session. Keep MVP-04 open for real next-day
+marking, server reconciliation, parent and iOS device acceptance.
+
+The active school's saved feeds are bounded snapshots, not complete history.
+Revalidate the login grant independently of the school year. Secondary school
+summaries, attachments and pending work have shorter limits. Missing date plans
+are read-only. School administration and payments still require connectivity.
+
+Browser fixtures exercised saved navigation, attendance with approved leave,
+private homework drafts, family feeds, duplicate leave prevention, notice
+acknowledgement and access denial. The reconnect test covers a notice replay
+before reload and a leave submission returning 503, retaining its request ID,
+then succeeding on reconnect without another submission after confirmation.
+These are simulated responses, not proof of database commits or Android retries.
+Repeat from `api`:
+
+```sh
+node scripts/check-android-assets.mjs ../android/app/build/outputs/apk/debug/app-debug.apk
+node --import tsx --test tests/offline-data.test.ts tests/dashboard-sync.test.ts
+node scripts/check-offline-screens.mjs
+```
+
+### Physical device runbook
+
+Use a test school with a linked teacher, parent and child, not live records.
+Record pending counts before and after the in-place update. Use `adb -s SERIAL install -r`
+with the APK above. Stop on signature or version errors; never uninstall or clear
+data. Use `adb -s SERIAL reverse tcp:3000 tcp:3000` for the local API.
+
+1. Teacher online: verify assigned roster, timetable and attendance period.
+   Publish a test assignment to the test class and check it from the parent
+   account later. Confirm an unrelated section cannot see it.
+2. Teacher offline: test cold unlock, dashboard, roster, approved leave,
+   attendance save and a separate private homework draft. Check pending counts
+   after restart. Restore connectivity while locked. Confirm one register and
+   one private draft server-side before reopening. Do not switch with unsynced work.
+3. Parent online: confirm the correct child's assignment, attendance, notices,
+   timetable, holidays and circulars. Verify sibling and school separation.
+4. Parent offline: repeat cold unlock and saved reads, acknowledge a notice,
+   request leave and reject overlapping dates. Reconnect while locked. Verify
+   one request and acknowledgement, teacher review and parent status after approval.
+5. Test API outage separately using `adb -s SERIAL reverse --remove tcp:3000`
+   only for the test tunnel, then restore it. Airplane mode disconnects wireless
+   ADB; re-establish the tunnel before timing recovery. Record retry latency,
+   conflicts, expiry and revocation separately. Do not count manual retries as automatic.
+
 ## Scope and acceptance
 
 Use a fresh copy of this checklist per school and release. Check only after

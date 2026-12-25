@@ -4,7 +4,9 @@ import {productionAsset} from '../../shared/release-web.mjs';
 
 const browser=await chromium.launch({channel:'chrome'});
 try {
-  for(const online of [false,true,'refresh','outage','teacher'])for(const screen of ['attendance_take','attendance_parent','manage_homework','homework_parent','timetable','notice_board','academic_calendar','attendance_leaves','circulars_feed']){
+  for(const mode of [false,'reconnect',true,'refresh','outage','teacher'])for(const screen of ['attendance_take','attendance_parent','manage_homework','homework_parent','timetable','notice_board','academic_calendar','attendance_leaves','circulars_feed']){
+    const online=mode==='reconnect'?false:mode;
+    if(mode==='reconnect'&&!['attendance_leaves','notice_board'].includes(screen))continue;
     if(online==='teacher'&&screen!=='homework_parent')continue;
     if(online==='outage' && !['notice_board','attendance_parent'].includes(screen))continue;
     if(online==='refresh' && screen!=='homework_parent')continue;
@@ -70,7 +72,11 @@ try {
           {id:day,title:day,body:'Period 1: PRESENT',date:day}]},
         'feed:notices':{rows:[{id:'notice',title:'School update',body:'Reading reminders',date:day,
           noticeVersion:'version',requiresAcknowledgement:true}]},
-        'teacher-roster':{day,profileId:'profile',institutionId:'school',classes:[section]},
+        'teacher-roster':{day:online?day:'2000-01-01',profileId:'profile',institutionId:'school',
+          classes:[{...section,taken:[1],students:section.students.map(s=>({...s,leave:s.id==='one'}))}]},
+        'teacher-directory':{directoryOnly:true,profileId:'profile',institutionId:'school',
+          classes:[{...section,yearEnd:day,students:section.students.map(({id,name,roll})=>({id,name,roll}))}],
+          days:{[day]:[{id:'section',daily:true,periods:[],leave:['two']}]}},
         'feed:homework':{rows:[{id:'reading',title:'Reading',body:'Read <b>carefully</b>',date:day,hasAttachments:true,
           image:'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='}]},
         'feed:timetable':{rows:[{id:day,body:'09:00-10:00 Mathematics'}]},
@@ -85,6 +91,7 @@ try {
       window.webkit={messageHandlers:{ggRecords:{postMessage:async raw=>{
         const q=JSON.parse(raw),k=q.resource;
         if(q.op==='put')writes[k]=JSON.parse(q.payload);
+        if(q.op==='put'&&k==='workflow-pending'&&writes[k].confirmed)sessionStorage.confirmed='yes';
         const data=writes[k]||records[k],expires=Date.now()+60000;
         return data?{payload:JSON.stringify({syncedAt:Date.now(),expires,...data}),expires,revision:'rev'}:{};
       }}}};
@@ -159,6 +166,8 @@ try {
       await page.locator('#atSaveBtn').click();
       await page.waitForFunction(()=>writes['attendance-pending']);
       const rows=await page.evaluate(()=>writes['attendance-pending'].item.payload.registers[0].entries);
+      assert.equal(await page.evaluate(()=>writes['attendance-pending'].item.payload.registers[0].attendanceDate),
+        new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Kolkata'}).format(new Date()));
       assert.deepEqual(rows.map(r=>r.status),['PRESENT','LEAVE']);
     }else if(screen==='manage_homework'){
       await page.locator('#hwModalTitleField').fill('Private title');
@@ -192,6 +201,36 @@ try {
       await page.waitForFunction(()=>writes['workflow-pending'].body.items.length===2);
       assert.deepEqual(await page.evaluate(()=>writes['workflow-pending'].body.items.map(i=>i.action)),['read','acknowledge']);
     }else await page.getByText('09:00-10:00 Mathematics').waitFor();
+    if(mode==='reconnect'){
+      const expected=await page.evaluate(()=>writes['workflow-pending'].body.items.map(i=>i.requestId));
+      const batches=[];
+      await page.route('**/sync-telemetry/workflows',async route=>{
+        const body=route.request().postDataJSON();
+        const accepted=body.items.map(i=>i.requestId);
+        batches.push([body.institutionId,body.profileId,body.role,accepted]);
+        if(screen==='attendance_leaves'&&batches.length===1)return route.fulfill({status:503});
+        await route.fulfill({json:{ok:true,accepted,review:[]}});
+      });
+      await page.context().setOffline(false);
+      if(screen==='attendance_leaves'){
+        await page.waitForFunction(()=>navigator.onLine);
+        await page.evaluate(()=>GGFlows.whenIdle());
+        assert.equal(batches.length,1);
+        assert.deepEqual(await page.evaluate(()=>writes['workflow-pending'].body.items.map(i=>i.requestId)),expected);
+        await page.context().setOffline(true);
+        await page.context().setOffline(false);
+      }
+      await page.waitForFunction(()=>sessionStorage.confirmed==='yes',null,{timeout:4000});
+      if(screen==='attendance_leaves')await page.evaluate(async()=>{
+        dispatchEvent(new Event('online'));
+        await GGFlows.retry();
+      });
+      assert.deepEqual(batches,Array(screen==='attendance_leaves'?2:1).fill(['school','profile','PARENT',expected]));
+      assert.deepEqual(errors,[]);
+      console.log(screen,'reconnect passed');
+      await page.close();
+      continue;
+    }
     await page.evaluate(()=>{localStorage.gg_read_epoch='revoked';dispatchEvent(new Event('gg:reads-revoked'));});
     assert.equal(await page.locator('#pageContent').count(),0);
     assert.deepEqual(errors,[]);

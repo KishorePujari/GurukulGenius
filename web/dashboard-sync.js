@@ -1,6 +1,5 @@
 (function(){
   'use strict';
-  const lifetime=8*3600000;
   const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
   async function hash(value){
     const bytes=new TextEncoder().encode(JSON.stringify(value));
@@ -54,6 +53,7 @@
     const owner=sync.identity(),epoch=localStorage.getItem('gg_read_epoch');
     const [,session,tenant,profile,role,site,ward]=JSON.parse(owner);
     const p=shell.getActiveProfile();
+    const lifetime=sync.academicLifetime?.(p)??8*3600000;
     check(session&&tenant===p.tenantId&&profile===p.profileId&&role===p.roleCode&&(site||'')===(p.campusId||''));
     const scope=[tenant,profile,campus||'',ward||''];
     const valid=()=>active()&&owner===sync.identity()&&epoch===localStorage.getItem('gg_read_epoch')&&shell.canOpen('dashboard');

@@ -203,7 +203,7 @@ Run `npm --prefix api run audit:modules` for the [module inventory](docs/phase-9
 Route matches are discovery aids, not proof that the requirements pass.
 Migration 188 adds versioned notice receipts. Rebuild both mobile clients for
 offline Notice Board support. The active profile can search its latest 15 saved
-notices for up to eight hours. Reads and explicit acknowledgements queue for
+notices within their visibility and academic-year limits. Reads and explicit acknowledgements queue for
 revalidation; reconnect for attachments not saved locally. Payments still require a server.
 
 ## Staging and release management
@@ -574,14 +574,23 @@ students get the selected student's timetable and homework. Published notices
 remain role-filtered. All downloads require the corresponding permissions.
 An ambiguous campus or missing ward is not guessed. No new database migration.
 
-Foreground refresh checks run on launch, reconnect, unlock, resume and at
-15-minute intervals on supported pages. Fresh rosters and schedules are reused
-for 30 minutes. Data Saver and 2G defer automatic transfers. Use **Sync Center >
-Refresh offline data** to refresh manually. The device sends IDs and revisions,
-not student names, and receives changed sections, days and the subject list
-when changed. Offline copies expire within eight hours; daily rosters and the
-rolling timetable also expire at midnight India time. Access removals take
-effect on successful revalidation or expiry, not instantly while disconnected.
+MVP-04: deploy the current API before updating bundled clients. Dashboard entry,
+unlock and reconnect check revisions automatically. No new migration is needed.
+The active profile's encrypted directory, dashboard, editor and bounded academic
+feeds use the current academic year end (India time, maximum 366 days). This
+is not a full-year history download. Session, scope, publication expiry,
+permission changes, storage budgets and offline authorization still apply.
+Without a current year, feeds fall back to eight hours. Attachments, pending
+transactions, secondary school summaries and live work counters have separate limits.
+
+`POST /v1/attendance/offline-roster` with `directory:true` returns the
+authorized section order, changed section directories and compact attendance
+settings for today and up to seven upcoming days. A section revision excludes
+daily leave and marks. The client joins today's settings to saved students,
+not yesterday's attendance. Unknown assignments or missing day plans do not
+grant marking rights. The server checks current ownership, policy, calendar,
+roster, leave and conflicts on replay. Sync Center shows work, not downloaded
+class lists. Revocations are learned on reconnect or enforced at access expiry.
 Run `node scripts/check-offline-data.cjs` and `node scripts/check-offline-register.cjs`
 from `api` with Chrome installed. These use simulated mobile sessions.
 

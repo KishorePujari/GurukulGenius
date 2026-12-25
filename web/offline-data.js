@@ -234,10 +234,7 @@
         if(!out.feeds[name] || !eligible(p,name)){await store.remove();continue;}
         const rows=merge(name,previous,out.feeds[name]);
         const syncedAt=Date.now();
-        const day=name==='timetable' && rows.find(r=>r.id!=='subjects')?.id;
-        const expires=name==='workspace'?syncedAt+3600000:day
-          ? Math.min(syncedAt+lifetime,Date.parse(day+'T00:00:00+05:30')+86400000)
-          : syncedAt+lifetime;
+        const expires=syncedAt+(name==='workspace'?3600000:sync.academicLifetime?.(p,syncedAt)??lifetime);
         if(name==='notices'||name==='homework')
           await provision(rows,out.feeds[name].changed,current,syncedAt).catch(()=>{});
         if(!current())return;
@@ -258,10 +255,12 @@
     return task;
   }
   function start(){
-    const auto=()=>{
+    const auto=(event)=>{
       if(document.hidden || reader)return;
-      void refresh().catch(()=>{});
-      void window.GGRegister?.refresh().catch(()=>{});
+      const checkRoster=event?.type==='gg:unlocked'||event?.type==='online'||
+        (!event&&location.pathname.endsWith('/dashboard.html'));
+      void refresh(checkRoster).catch(()=>{});
+      void window.GGRegister?.refresh(checkRoster).catch(()=>{});
     };
     if(!started){
       started=true;
@@ -363,7 +362,8 @@
         expiry=Math.min(expiry,week.expires);
       }
     }
-    const roster=!route&&auth.activeProfile?.roleCode==='TEACHER' && (!host||shell.canSync('attendance_take')) && await sync.read('teacher-roster');
+    const roster=!route&&auth.activeProfile?.roleCode==='TEACHER' && (!host||shell.canSync('attendance_take')) &&
+      await (window.GGRegister?.forToday?.(auth.activeProfile)??sync.read('teacher-roster'));
     if(owner!==sync.identity() || epoch!==localStorage.getItem('gg_read_epoch'))return false;
     if(roster?.classes?.length && roster.expires>Date.now() && window.GGRegister?.matches(roster,auth.activeProfile)){
       expiry=Math.min(expiry,roster.expires);
@@ -420,7 +420,7 @@
       if(owner!==sync.identity() || epoch!==localStorage.getItem('gg_read_epoch') || Date.now()>=expiry)
         main.replaceChildren(node('p','Reconnect to update saved items.'),back);
     };
-    if(Number.isFinite(expiry))setTimeout(check,Math.max(1,expiry-Date.now()+50));
+    if(Number.isFinite(expiry))setTimeout(check,Math.max(1,Math.min(2147483647,expiry-Date.now()+50)));
     for(const event of ['gg:unlocked','storage','pageshow','gg:reads-revoked','gg:ward-changed'])window.addEventListener(event,check);
     document.addEventListener('visibilitychange',check);
     check();

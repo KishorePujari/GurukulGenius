@@ -9,18 +9,21 @@ export async function assignedSections(c:Client,a:TenantAccessProfile,day:string
       AND (sc.mobile_primary=u.mobile OR sc.mobile_lookup=contact_index(u.mobile))
     WHERE s.institution_id=$1 AND s.is_active AND NOT s.soft_deleted
   ), assignments AS (
-    SELECT x.campus_course_section_id AS section FROM class_section_staff_assignments x
+    SELECT x.campus_course_section_id AS section, x.valid_to FROM class_section_staff_assignments x
     JOIN software_class_assignment_roles r ON r.id=x.software_role_id AND r.is_active
     JOIN identity i ON x.staff_id=i.id
     WHERE x.institution_id=$1 AND x.is_active AND coalesce(x.valid_from,$4::date)<=$4
       AND coalesce(x.valid_to,$4::date)>=$4
     UNION
-    SELECT x.campus_course_section_id FROM staff_teaching_assignments x JOIN identity i ON i.id=x.staff_id
+    SELECT x.campus_course_section_id,x.valid_to FROM staff_teaching_assignments x JOIN identity i ON i.id=x.staff_id
     WHERE x.is_active AND coalesce(x.valid_from,$4::date)<=$4 AND coalesce(x.valid_to,$4::date)>=$4
   )
   SELECT s.id, o.campus_id AS "campusId",o.course_id AS "courseId",o.academic_year_id AS "yearId",
+    to_char(y.end_date,'YYYY-MM-DD') AS "yearEnd",
+    to_char(least(y.end_date,x.until),'YYYY-MM-DD') AS "assignedUntil",
     concat_ws(' / ',cp.name,k.course_name,s.section_name) AS label
-  FROM assignments x JOIN campus_course_sections s ON s.id=x.section AND s.is_active
+  FROM (SELECT section,max(coalesce(valid_to,'infinity'::date)) AS until FROM assignments GROUP BY section) x
+  JOIN campus_course_sections s ON s.id=x.section AND s.is_active
   JOIN campus_course_offerings o ON o.id=s.campus_course_offering_id AND o.institution_id=$1
     AND o.campus_id=ANY($3::uuid[]) AND o.is_active AND o.is_enabled
   JOIN campuses cp ON cp.id=o.campus_id AND cp.institution_id=$1 AND cp.is_active
@@ -31,7 +34,18 @@ export async function assignedSections(c:Client,a:TenantAccessProfile,day:string
     AND NOT EXISTS (SELECT FROM staff_leave_requests l JOIN identity i ON i.id=l.staff_id
       WHERE l.institution_id=$1 AND l.status='APPROVED' AND $4 BETWEEN l.from_date AND l.to_date)
   ORDER BY label,s.id`,[a.tenantId,a.accountId,a.allowedCampusIds,day,only??null])).rows as
-    {id:string;campusId:string;courseId:string;yearId:string;label:string}[];
+    {id:string;campusId:string;courseId:string;yearId:string;yearEnd:string;assignedUntil:string;label:string}[];
+}
+
+export async function upcomingLeave(c:Client,a:TenantAccessProfile,staff:string,sections:string[],day:string){
+  const rows=await c.query(`SELECT campus_course_section_id AS section,student_id AS student,
+    to_char(from_date,'YYYY-MM-DD') AS start,to_char(to_date,'YYYY-MM-DD') AS finish
+    FROM student_leave_requests WHERE institution_id=$1 AND campus_course_section_id=ANY($2::uuid[])
+      AND is_active AND status='APPROVED' AND from_date<=$3::date+7 AND to_date>$3::date
+    UNION ALL SELECT NULL,NULL,to_char(from_date,'YYYY-MM-DD'),to_char(to_date,'YYYY-MM-DD')
+    FROM staff_leave_requests WHERE institution_id=$1 AND staff_id=$4 AND status='APPROVED'
+      AND from_date<=$3::date+7 AND to_date>$3::date`,[a.tenantId,sections,day,staff]);
+  return rows.rows as {section:string|null;student:string|null;start:string;finish:string}[];
 }
 
 export async function rosterRows(c:Client,a:TenantAccessProfile,sections:string[],day:string){

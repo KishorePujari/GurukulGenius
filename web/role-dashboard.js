@@ -316,7 +316,13 @@ window.GGDashboard=function(root,attendance,loadAttendance){
       if(!active()||!sync?.saved)return false;
       display(sync.saved,sync.savedAt);
       clearTimeout(expiryTimer);
-      expiryTimer=setTimeout(()=>{if(active())load();},Math.max(1,sync.savedAt+sync.lifetime-Date.now()+10));
+      const expire=()=>{
+        if(!active())return;
+        const remaining=sync.savedAt+sync.lifetime-Date.now();
+        if(remaining<=0)return load();
+        expiryTimer=setTimeout(expire,Math.min(2147483647,remaining+10));
+      };
+      expire();
       return true;
     };
     try{

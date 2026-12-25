@@ -5,9 +5,9 @@ import {SummaryCache} from './summary-cache.js';
 import { linkedStudentIdsForProfile } from '../repositories/timetable.js';
 import { load as loadSchedule } from '../repositories/timetable.js';
 import { dailyWork } from './daily-work.js';
-import { assignedSections, rosterRows } from '../repositories/offline-rosters.js';
+import { assignedSections, rosterRows, upcomingLeave } from '../repositories/offline-rosters.js';
 import { delta } from './offline-data.js';
-import { effective, working, patternDay, type Schedule } from './schedule-rules.js';
+import { effective, working, patternDay, plusDays, type Schedule } from './schedule-rules.js';
 import { resolveFeatureFlag } from './tenant-access-service.js';
 import { featureEnabled } from './feature-policy.js';
 import { requestedScope } from './tenant-access-service.js';
@@ -1129,6 +1129,7 @@ async function resolveApprovedLeaveDaysByStudent(input: {
 }
 
 export async function offlineRoster(token:string,input?:{institutionId:string;profileId:string;campusId:string|null;
+  directory?:true;
   versions:{id:string;revision:string}[]}) {
   const resolved=await resolveTenantAccessFromToken({token,attendanceScope:['ATTENDANCE_TAKE']});
   if(!resolved.ok)return resolved;
@@ -1147,6 +1148,9 @@ export async function offlineRoster(token:string,input?:{institutionId:string;pr
   }
   const sections=(await assignedSections(db,a,day)).filter(x=>!campus || x.campusId===campus);
   const {students,taken}=await rosterRows(db,a,sections.map(s=>s.id),day);
+  const staff=input?.directory?await resolveOwnStaffId({accountId:a.accountId,institutionId:a.tenantId}):null;
+  const absences=staff?await upcomingLeave(db,a,staff,sections.map(s=>s.id),day):[];
+  const upcoming:Record<string,unknown[]>={};
   const lessons=await dailyWork(db,a,a.tenantId,campus);
   // Read each published calendar once, not once per assigned section.
   const plans=new Map<string,Schedule|null>();
@@ -1164,10 +1168,25 @@ export async function offlineRoster(token:string,input?:{institutionId:string;pr
     }
     const plan=plans.get(key);
     const calendar=plan?attendanceDay(plan,section.id,day,policy.attendanceMode):null;
+    if(staff){
+      const scheduled=policy.attendanceMode==='EVERY_PERIOD'&&plan?.slots.some(s=>s.kind==='Lesson'&&s.section===section.id);
+      const membersById=new Set(members.map(s=>s.id));
+      for(let offset=1;offset<=7;offset++){
+        const date=plusDays(day,offset);
+        if(date>section.assignedUntil)break;
+        const absent=absences.filter(l=>l.start<=date&&date<=l.finish);
+        if(absent.some(l=>!l.section))continue;
+        const periods=plan?effective(plan,date).flatMap(s=>s.kind==='Lesson'&&s.section===section.id&&s.teacher===staff?
+          [{period:s.period,start:s.start,end:s.end}]:[]):[];
+        (upcoming[date]??=[]).push({id:section.id,periods,closed:!!plan&&(!working(plan,date)||!!scheduled&&!periods.length),
+          attendanceMode:policy.attendanceMode,afternoonStart:policy.afternoonStart,daily:policy.attendanceMode==='ONCE_DAILY',
+          leave:absent.filter(l=>l.section===section.id&&l.student&&membersById.has(l.student)).map(l=>l.student)});
+      }
+    }
     const periods=lessons.filter(l=>l.sectionId===section.id&&l.day===day)
       .filter(l=>!calendar?.lessons||calendar.lessons.some(slot=>slot.period===l.period))
       .map(({period,start,end})=>({period,start,end}));
-    classes.push({id:section.id,campusId:section.campusId,label:section.label,periods,
+    classes.push({id:section.id,campusId:section.campusId,label:section.label,yearId:section.yearId,yearEnd:section.yearEnd,periods,
       closed:calendar?.summary.working===false || (!!calendar?.lessons&&!periods.length),
       attendanceMode:policy.attendanceMode,afternoonStart:policy.afternoonStart,
       daily:policy.attendanceMode==='ONCE_DAILY',taken:taken.filter(x=>x.section===section.id).map(x=>x.period),
@@ -1176,6 +1195,14 @@ export async function offlineRoster(token:string,input?:{institutionId:string;pr
   await writeAudit({institutionId:a.tenantId,actorAccountId:a.accountId,actorProfileId:a.profileId,
     actionCode:'ATTENDANCE_OFFLINE_DOWNLOAD',entityType:'AUTH_PROFILE',entityId:a.profileId,
     payload:{classes:classes.length,students:students.length}});
+  if(input?.directory){
+    const directory=classes.map(({id,campusId,label,yearId,yearEnd,students})=>({
+      id,campusId,label,yearId,yearEnd,students:students.map(({id,name,roll})=>({id,name,roll}))
+    }));
+    const daily=classes.map(({students,...settings})=>({...settings,
+      leave:students.filter(s=>s.leave).map(s=>s.id)}));
+    return {ok:true,profileId:a.profileId,institutionId:a.tenantId,day,daily,upcoming,...delta(directory,input.versions)};
+  }
   return {ok:true,profileId:a.profileId,institutionId:a.tenantId,day,
     ...(input?delta(classes,input.versions):{classes})};
 }

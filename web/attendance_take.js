@@ -1583,6 +1583,28 @@
 
   async function savedAttendance(saved){
     const pack=saved.record;
+    if(pack.directoryOnly){
+      const heading=document.createElement('h2');
+      heading.textContent='My classes';
+      const note=document.createElement('p');
+      note.textContent='Connect to load today’s attendance periods and approved leave.';
+      shell.replaceChildren(heading,note);
+      for(const group of pack.classes){
+        const details=document.createElement('details');
+        details.open=pack.classes.length===1;
+        const summary=document.createElement('summary');
+        summary.textContent=group.label;
+        details.append(summary);
+        for(const student of group.students){
+          const line=document.createElement('p');
+          line.textContent=[student.roll,student.name].filter(Boolean).join(' / ');
+          details.append(line);
+        }
+        shell.append(details);
+      }
+      window.addEventListener('online',()=>{if(saved.valid())location.reload();},{once:true});
+      return;
+    }
     owner=sync.identity();
     const valid=()=>saved.valid() && window.GGRegister.matches(pack,window.GGShell.getActiveProfile());
     const pending=await sync.read(outbox);

@@ -78,7 +78,7 @@ class OfflineRecords(private val context:Context) {
     val draft=resource.startsWith("draft:")
     val feed=resource.startsWith("feed:")
     require(resource.length in 1..1024 && (feed || draft || resource.startsWith("[\"calendar\",") ||
-      resource.startsWith("family:") || resource in setOf("recent-students","workflow-pending","attendance-pending","teacher-roster","last-calendar")))
+      resource.startsWith("family:") || resource in setOf("recent-students","workflow-pending","attendance-pending","teacher-roster","teacher-directory","last-calendar")))
     val db=database("gg92-"+hash(saved.getString("owner")+"|"+saved.getString("draftSession")))
     val key=hash(JSONArray().put(if(draft || resource=="workflow-pending" || resource=="attendance-pending")saved.getString("draftSession")
       else saved.getString("session")).put(req.getString("ward")).put(req.getString("epoch")).put(resource).toString())
@@ -96,8 +96,15 @@ class OfflineRecords(private val context:Context) {
           if(req.has("revision"))check(old?.revision==req.getString("revision"))
           val payload=req.getString("payload")
           val expires=req.getLong("expires")
+          val limit=when {
+            resource=="teacher-directory" || resource.startsWith("feed:dashboard:v1:") ||
+              resource in setOf("feed:homework","feed:homework-editor","feed:attendance","feed:leaves",
+                "feed:timetable","feed:notices","feed:circulars","feed:calendar") -> 366L*86400000
+            draft || resource=="feed:navigation-v1" -> 604800000L
+            else -> 28800000L
+          }
           require(payload.toByteArray().size<=1800000 && expires>now &&
-            expires<=now+(if(draft)604800000L else 28800000L))
+            expires<=now+limit)
           dao.put(LocalRecord(key,UUID.randomUUID().toString(),expires,feed,payload))
           if(feed){
             var left=24*1024*1024

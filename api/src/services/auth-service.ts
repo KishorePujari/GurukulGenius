@@ -14,6 +14,7 @@ type SessionResult = {
 };
 
 type ProfileView = {
+  academicYearEnd?: string;
   offlineAccessDays: number;
   verifiedAtMs: number;
   profileId: string;
@@ -121,6 +122,9 @@ export async function fetchProfiles(accountId: string, client: Pick<typeof db,'q
        p.display_name,
        p.institution_id,
        i.name AS institution_name, i.logo_url, i.offline_access_days,
+       (SELECT to_char(min(y.end_date),'YYYY-MM-DD') FROM institution_academic_years y
+        WHERE y.institution_id=p.institution_id AND y.is_current AND y.is_active
+          AND (statement_timestamp() AT TIME ZONE 'Asia/Kolkata')::date BETWEEN y.start_date AND y.end_date) AS academic_year_end,
        floor(extract(epoch FROM statement_timestamp()) * 1000)::bigint AS verified_at_ms,
        p.campus_id,
        c.name AS campus_name,
@@ -170,6 +174,7 @@ export async function fetchProfiles(accountId: string, client: Pick<typeof db,'q
     return {
       profileId: String(row.profile_id),
       offlineAccessDays: Number(row.offline_access_days),
+      academicYearEnd: row.academic_year_end || undefined,
       verifiedAtMs: Number(row.verified_at_ms),
       roleCode: String(row.primary_role_code || roleCodes[0] || 'USER'),
       roleName: String(row.primary_role_name || ''),

@@ -113,7 +113,7 @@ final class OfflineDatabase {
               let epoch=input["epoch"] as? String,let ward=input["ward"] as? String else {throw Failure.unavailable}
         let draft=resource.hasPrefix("draft:"), feed=resource.hasPrefix("feed:")
         guard draft || feed || resource.hasPrefix("[\"calendar\",") ||
-            resource.hasPrefix("family:") || ["recent-students","attendance-pending","workflow-pending","teacher-roster","last-calendar"].contains(resource) else {throw Failure.unavailable}
+            resource.hasPrefix("family:") || ["recent-students","attendance-pending","workflow-pending","teacher-roster","teacher-directory","last-calendar"].contains(resource) else {throw Failure.unavailable}
         try open(hash(owner+"|"+draftSession))
         let fields=[draft || resource=="workflow-pending" || resource=="attendance-pending" ? draftSession : session,ward,epoch,resource]
         let id=hash(String(decoding:try JSONSerialization.data(withJSONObject:fields),as:UTF8.self))
@@ -129,8 +129,13 @@ final class OfflineDatabase {
             case "remove": _=try sql("DELETE FROM records WHERE id=?",[id])
             case "put":
                 if input["missing"] as? Bool==true && old != nil {break}
+                let academic = resource.hasPrefix("feed:dashboard:v1:") ||
+                    ["teacher-directory","feed:homework","feed:homework-editor","feed:attendance","feed:leaves",
+                     "feed:timetable","feed:notices","feed:circulars","feed:calendar"].contains(resource)
+                let limit:Int64 = academic ? 366*86400000 :
+                    ((draft || resource=="feed:navigation-v1") ? 604800000 : 28800000)
                 guard let payload=input["payload"] as? String,payload.utf8.count<=1800000,
-                      let expiry=input["expires"] as? Int64,expiry>now,expiry<=now+(draft ? 604800000 : 28800000),
+                      let expiry=input["expires"] as? Int64,expiry>now,expiry<=now+limit,
                       input["revision"]==nil || input["revision"] as? String==old?.first else {throw Failure.unavailable}
                 _=try sql("INSERT OR REPLACE INTO records VALUES(?,?,?,?,?)",[id,UUID().uuidString,String(expiry),feed ? "1":"0",payload])
                 if feed {

@@ -2406,7 +2406,7 @@
   let networkUnavailable=false;
   let savedScreen=null;
   const navResource='feed:navigation-v1';
-  const navLifetime=8*60*60*1000;
+  const navLifetime=7*86400000;
   function pageAllowed(){
     const page=location.pathname.split('/').pop().replace(/\.html$/,'');
     const aliases={attendance_leaves:state.activeNavKey,homework_calendar:'homework_parent',
@@ -2452,8 +2452,9 @@
     if(!session||tenant!==p.tenantId||profile!==p.profileId||role!==p.roleCode||
         (campus??null)!==(p.campusId??null))return;
     const profiles=schoolProfiles(state.profiles,p);
+    const lifetime=Math.min(navLifetime,Math.max(1,Number(p.offlineAccessDays)||1)*86400000);
     await sync.write(navResource,{owner,profiles,permissions:state.activePermissions,flags:state.activeFeatureFlags,
-      pins:state.pins,profile:p,expires:Date.now()+navLifetime},navLifetime);
+      pins:state.pins,profile:p,expires:Date.now()+lifetime},lifetime);
   }
 
   async function restoreNavigation(auth,version){
@@ -2461,7 +2462,12 @@
     if(!sync?.nativeRecords||auth.isDemo||auth.requiresPasswordChange)return false;
     const owner=sync.identity(),epoch=localStorage.getItem('gg_read_epoch');
     if(!owner)return false;
-    const nav=await sync.read(navResource);
+    let nav=await sync.read(navResource);
+    if(!nav && document.readyState!=='complete'){
+      await new Promise(resolve=>window.addEventListener('load',resolve,{once:true}));
+      if(version!==contextVersion||owner!==sync.identity()||epoch!==localStorage.getItem('gg_read_epoch'))return false;
+      nav=await sync.read(navResource);
+    }
     const valid=()=>version===contextVersion && owner===sync.identity() &&
       epoch===localStorage.getItem('gg_read_epoch') && nav?.owner===owner &&
       nav.syncedAt<=Date.now() && Date.now()<nav.expires && nav.expires<=nav.syncedAt+navLifetime;
@@ -2545,7 +2551,7 @@
       name==='timetable' && (family || p.roleCode==='TEACHER')?'feed:timetable':null;
     if(!resource)return false;
     const owner=sync.identity(),epoch=localStorage.getItem('gg_read_epoch');
-    let record=await sync.read(resource);
+    let record=name==='attendance_take'?await window.GGRegister?.forToday(p):await sync.read(resource);
     if(!record && resource==='feed:homework' && networkUnavailable && sync.nativeRecords)
       record={missing:true,rows:[],syncedAt:Date.now(),expires:Date.now()+navLifetime};
     if(name==='timetable'){
@@ -2557,7 +2563,7 @@
     const valid=()=>owner===sync.identity() && epoch===localStorage.getItem('gg_read_epoch') &&
       record?.syncedAt<=Date.now() && Date.now()<record.expires;
     if(!valid() || (family && name!=='notice_board' && !JSON.parse(owner)[6]) ||
-      (name==='attendance_take' && (!window.GGRegister?.matches(record,p) || !record.classes?.length)))return false;
+      (name==='attendance_take' && (!window.GGRegister?.owns(record,p) || !record.classes?.length)))return false;
     return {record,valid};
   }
 
@@ -2630,7 +2636,7 @@
     const check=()=>{if(!valid() || expires<=Date.now())finishPreview();};
     const events=['gg:reads-revoked','gg:ward-changed','storage','gg:unlocked'];
     window.addEventListener('pagehide',finishPreview,{once:true});
-    const timer=setTimeout(finishPreview,expires-Date.now());
+    const timer=setTimeout(finishPreview,Math.min(2147483647,expires-Date.now()));
     for(const event of events)window.addEventListener(event,check);
     document.addEventListener('visibilitychange',check);
     preview={remove(){
@@ -2670,9 +2676,20 @@
     }
     for(const event of ['gg:unlocked','storage','pageshow','gg:reads-revoked','gg:ward-changed'])window.addEventListener(event,check);
     document.addEventListener('visibilitychange',check);
-    setTimeout(check,Math.max(1,record.expires-Date.now()+50));
+    const recheck=()=>{
+      check();
+      if(valid())setTimeout(recheck,Math.min(2147483647,record.expires-Date.now()+50));
+    };
+    setTimeout(recheck,Math.max(1,Math.min(2147483647,record.expires-Date.now()+50)));
     if(name!=='leaves_root' && (family || ['timetable','homework_parent','academic_calendar','circulars_feed'].includes(name)))
-      window.addEventListener('online',()=>location.reload(),{once:true});
+      window.addEventListener('online',async()=>{
+        // The workflow listener starts replay on this same event. Don't abort its fetch.
+        if(name==='notice_board'){
+          await Promise.resolve();
+          await window.GGFlows?.whenIdle?.();
+        }
+        if(valid())location.reload();
+      },{once:true});
     return true;
   }
   async function recoverNoticeBoard(){
@@ -2851,7 +2868,7 @@
     state.pins=Array.isArray(out.navigation?.pins)?out.navigation.pins:null;
     renderContext(out.activeProfile, out.profiles || []);
     if(window.GGSession){
-      const membership=state.profiles.map(p=>JSON.stringify([p.tenantId,p.profileId,p.campusId,p.roleCode])).sort();
+      const membership=state.profiles.map(p=>JSON.stringify([p.tenantId,p.profileId,p.campusId,p.roleCode,p.academicYearEnd])).sort();
       const rules=JSON.stringify(['dashboard','academic_calendar','attendance_parent','attendance_take','homework_parent','notice_board','timetable','marks_entry','planning',
         'transport','hostel','manage_library','school_store','facilities','support','fixed_assets','governance','accreditation'].map(canSync).concat([...state.activePermissions].sort(),
         Object.keys(state.activeFeatureFlags).filter(k=>!state.activeFeatureFlags[k].enabled).sort(),membership));
@@ -2861,6 +2878,7 @@
     }
     if (window.GGRegister && state.permissionsLoaded && !canSync('attendance_take')) {
       await window.GGSync.write('teacher-roster',{},0).catch(()=>{});
+      await window.GGSync.write('teacher-directory',{},0).catch(()=>{});
     }
     if(window.GGRegister && state.activeNavKey==='attendance_take' && state.permissionsLoaded &&
         canSync('attendance_take') && new URLSearchParams(location.search).get('offline')==='1' &&

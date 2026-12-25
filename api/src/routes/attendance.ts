@@ -195,6 +195,7 @@ attendanceRouter.post('/policies/upsert', async (req, res) => {
 });
 
 const rosterRequest=z.object({
+  directory:z.literal(true).optional(),
   institutionId:z.string().uuid(),profileId:z.string().uuid(),campusId:z.string().uuid().nullable(),
   versions:z.array(z.object({id:z.string().uuid(),revision:z.string().regex(/^[a-f0-9]{64}$/)}).strict()).max(100)
 }).strict();

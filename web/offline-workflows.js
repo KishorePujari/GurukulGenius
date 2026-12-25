@@ -461,7 +461,7 @@
       r.date<=toDate&&r.body>=fromDate))throw Error('A request already covers these dates.');
     return enqueue({op:'leave',studentId,campusId:child.campusId,fromDate,toDate,reason},'Student leave',owner());
   }
-  window.GGFlows={capture,render,retry,panel,notice,leave,routes,summary:async()=>{
+  window.GGFlows={capture,render,retry,whenIdle:()=>chain,panel,notice,leave,routes,summary:async()=>{
     const record=await sync.read(queue);
     const conflicts=blocked(record).length;
     return {count:(record?.review?0:record?.body?.items?.length||0)+conflicts,conflicts,review:!!record?.review,expires:record?.syncedAt+lifetime};

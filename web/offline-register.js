@@ -19,10 +19,33 @@
   const sync=window.GGSync, work=window.GGWork, shell=window.GGShell;
   if(!sync.mobile || !window.GGSession)return;
   const key='teacher-roster';
+  const directoryKey='teacher-directory';
   const today=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Kolkata'}).format(new Date());
+  function owns(pack,p){
+    return p?.roleCode==='TEACHER' && pack?.profileId===p.profileId &&
+      pack.institutionId===p.tenantId && Array.isArray(pack.classes) &&
+      pack.classes.every(c=>c.campusId && (!p.campusId || c.campusId===p.campusId));
+  }
   function matches(pack,p){
     return p?.roleCode==='TEACHER' && pack?.profileId===p.profileId &&
       pack.institutionId===p.tenantId && pack.day===today();
+  }
+  // Never infer today's leave, previous marks or period from yesterday's register.
+  async function forToday(p){
+    const current=await sync.read(key);
+    if(matches(current,p)&&current.expires>Date.now())return current;
+    const directory=await sync.read(directoryKey);
+    if(!owns(directory,p)||!(directory.expires>Date.now()))return null;
+    const day=today(),plans=directory.days?.[day];
+    if(!Array.isArray(plans))return directory;
+    const classes=directory.classes.flatMap(group=>{
+      const plan=plans.find(d=>d.id===group.id);
+      if(!plan||day>group.yearEnd)return [];
+      const leave=new Set(plan.leave);
+      return [{...group,...plan,taken:plan.taken||[],students:group.students.map(s=>({...s,leave:leave.has(s.id)}))}];
+    });
+    return {...directory,directoryOnly:false,day,classes,
+      expires:Math.min(directory.expires,Date.parse(day+'T00:00:00+05:30')+86400000)};
   }
   let running;
   function refresh(force=false,signalled=false){
@@ -38,7 +61,7 @@
     const epoch=localStorage.getItem('gg_read_epoch');
     const owner=sync.identity(),p=shell.getActiveProfile();
     if(!owner || p?.roleCode!=='TEACHER')return;
-    if(!shell.canSync('attendance_take'))return sync.write(key,{},0);
+    if(!shell.canSync('attendance_take'))return Promise.all([key,directoryKey].map(k=>sync.write(k,{},0)));
     const store=await sync.vault(key);
     if(!store || owner!==sync.identity())return;
     const cached=await store.read();
@@ -47,20 +70,23 @@
     if(!navigator.onLine || (!force && matches(cached,p) && (!signal || cached.signal===signal) &&
       Date.now()-cached.syncedAt<1800000))return cached;
     if(!force && (navigator.connection?.saveData || /2g/.test(navigator.connection?.effectiveType||'')))return cached;
-    const prior=matches(cached,p)?cached.classes:[];
+    const directory=await sync.vault(directoryKey);
+    const saved=await directory.read();
+    if(owner!==sync.identity() || epoch!==localStorage.getItem('gg_read_epoch'))return;
+    const prior=owns(saved,p)?saved.classes:owns(cached,p)?cached.classes:[];
     const versions=prior.filter(c=>c.revision).slice(0,100).map(({id,revision})=>({id,revision}));
     const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15000);
     const response=await fetch(shell.api('/attendance/offline-roster'),{
       method:'POST',redirect:'error',cache:'no-store',signal:controller.signal,
       headers:{Authorization:'Bearer '+shell.getSessionToken(),'Content-Type':'application/json'},
-      body:JSON.stringify({institutionId:p.tenantId,profileId:p.profileId,campusId:p.campusId||null,versions})
+      body:JSON.stringify({institutionId:p.tenantId,profileId:p.profileId,campusId:p.campusId||null,versions,directory:true})
     }).finally(()=>clearTimeout(timer));
     if(owner!==sync.identity() || epoch!==localStorage.getItem('gg_read_epoch'))return;
-    if([401,403].includes(response.status))return store.remove();
+    if([401,403].includes(response.status))return Promise.all([store.remove(),directory.remove()]);
     if(!response.ok)throw Error('Class lists unavailable');
     const pack=await response.json();
     if(owner!==sync.identity() || epoch!==localStorage.getItem('gg_read_epoch') || !pack.ok || !matches(pack,p))return;
-    if(!shell.canSync('attendance_take'))return store.remove();
+    if(!shell.canSync('attendance_take'))return Promise.all([store.remove(),directory.remove()]);
     if(!Array.isArray(pack.classes)){
       const {order,changed}=pack;
       if(!Array.isArray(order)||!Array.isArray(changed)||new Set(order).size!==order.length)throw Error('Invalid roster');
@@ -76,6 +102,25 @@
     if(pack.classes.some(c=>!c?.campusId || (p.campusId && c.campusId!==p.campusId) || !Array.isArray(c.students)))
       throw Error('Invalid class list');
     const syncedAt=Date.now();
+    if(!pack.classes.length)await directory.remove();
+    else if(pack.daily){
+      const daily=new Map(pack.daily.map(d=>[d.id,d]));
+      const end=Math.min(...pack.classes.map(c=>Date.parse(c.yearEnd+'T00:00:00+05:30')+86400000));
+      if(!(end>syncedAt))throw Error('Invalid academic year');
+      const classes=pack.classes.map(c=>{
+        const settings=daily.get(c.id);
+        if(!settings||settings.campusId!==c.campusId||settings.yearId!==c.yearId)throw Error('Class changed');
+        const leave=new Set(settings.leave);
+        return {...c,...settings,students:c.students.map(s=>({...s,leave:leave.has(s.id)}))};
+      });
+      const until=Math.min(end,syncedAt+366*86400000);
+      const days={...pack.upcoming,[pack.day]:pack.daily};
+      await directory.save({institutionId:p.tenantId,profileId:p.profileId,classes:pack.classes,
+        days,syncedAt,expires:until,directoryOnly:true},until-syncedAt);
+      pack.classes=classes;
+      delete pack.daily;
+      delete pack.upcoming;
+    }
     const expires=Math.min(syncedAt+work.lifetime,Date.parse(pack.day+'T00:00:00+05:30')+86400000);
     await store.save({...pack,syncedAt,expires,signal},expires-syncedAt);
     return pack;
@@ -124,10 +169,10 @@
   async function openOffline(auth,activate){
     const owner=sync.identity(),p=auth.activeProfile;
     if(!owner || p?.roleCode!=='TEACHER')return false;
-    const pack=await sync.read(key);
+    const pack=await forToday(p);
     const epoch=localStorage.getItem('gg_read_epoch');
     const valid=()=>owner===sync.identity() && epoch===localStorage.getItem('gg_read_epoch') &&
-      matches(pack,p) && Date.now()>=pack.syncedAt && Date.now()<pack.syncedAt+work.lifetime;
+      matches(pack,p) && Date.now()>=pack.syncedAt && Date.now()<pack.expires;
     if(!valid() || !pack.classes.length)return false;
     const pending=await sync.read(work.attendance);
     if(!valid())return false;
@@ -235,7 +280,7 @@
     function check(){
       if(!valid())main.replaceChildren(node('p','Reconnect to update class lists.'),reconnect);
     }
-    setTimeout(check,Math.min(pack.syncedAt+work.lifetime,Date.parse(pack.day+'T00:00:00+05:30')+86400000)-Date.now()+50);
+    setTimeout(check,pack.expires-Date.now()+50);
     document.addEventListener('visibilitychange',check);
     window.addEventListener('pageshow',check);
     window.addEventListener('storage',check);
@@ -243,5 +288,5 @@
     window.addEventListener('online',()=>{if(valid())void work.retry().catch(()=>{});});
     return true;
   }
-  window.GGRegister={refresh,controls,openOffline,matches,enqueue};
+  window.GGRegister={refresh,controls,openOffline,matches,owns,forToday,enqueue};
 })();

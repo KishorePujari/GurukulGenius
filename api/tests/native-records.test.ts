@@ -13,10 +13,11 @@ for(const platform of ['android','ios']){
     const window:any={GGSession:{},GG_CONFIG:{nativeApp:true,API_ROOT:root,API_V1_ROOT:root+'/v1'}};
     let epoch='one',switched=false;
     const localStorage={getItem:(key:string)=>key==='gg_auth'?JSON.stringify(auth):key==='gg_read_epoch'?epoch:null};
-    let row:any={},count=0;
+    let row:any={},count=0,interrupt=false;
     const receive=(text:string)=>{
       count++;
       const q=JSON.parse(text);
+      if(interrupt&&q.op==='get'){interrupt=false;throw Error('Interrupted');}
       if(q.resource==='draft:test')throw Error('Locked');
       assert.deepEqual(q.scope,[root,'school','teacher','north','TEACHER']);
       assert.equal(q.session,'local-reference');
@@ -43,6 +44,7 @@ for(const platform of ['android','ios']){
     const data={syncedAt:Date.now(),title:'Monday'};
     await store.save(data);
     const prior={};
+    interrupt=true;
     assert.equal((await store.read(prior)).title,'Monday');
     await store.save(data,10000,prior);
     await assert.rejects(store.save(data,10000,prior));
