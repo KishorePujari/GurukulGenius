@@ -8,6 +8,7 @@
 
 
       <section id="dashboardTabPane">
+        <div id="setupNext"></div>
         <section id="roleHome" aria-label="My dashboard"></section>
         <section id="dashSubAttendancePane" class="dashboard-subpane hidden">
           <article class="dash-card ad-shell">
@@ -86,6 +87,7 @@
       <section id="tasksTabPane" class="dash-card hidden">
         <div class="dash-card-head"><h2>Today's Work</h2><button id="tasksLoadBtn" type="button" class="pill">Refresh</button></div>
         <div id="dailyActions"></div>
+        <div id="setupWork"></div>
         <div id="tasksListWrap"></div>
         <p id="tasksStatus" class="msg" role="status"></p>
       </section>
@@ -100,6 +102,12 @@
     const dashboardPane = document.getElementById('dashboardTabPane');
     const tasksPane = document.getElementById('tasksTabPane');
     const tasksLoadBtn = document.getElementById('tasksLoadBtn');
+    if(['SUPER_ADMIN','CAMPUS_ADMIN'].includes(window.GGShell.getRoleCode())&&navigator.onLine){
+      const refreshSetup=()=>window.mountCampusSetup?.(document.getElementById('setupNext'),
+        window.GGShell.getActiveProfile()?.tenantId,document.getElementById('setupWork'));
+      refreshSetup();
+      tasksLoadBtn.addEventListener('click',refreshSetup);
+    }
     const tasksListWrap = document.getElementById('tasksListWrap');
     const tasksStatus = document.getElementById('tasksStatus');
 

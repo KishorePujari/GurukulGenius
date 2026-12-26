@@ -156,6 +156,10 @@ export async function fetchProfiles(accountId: string, client: Pick<typeof db,'q
       AND r.is_active = TRUE
      WHERE p.account_id = $1
        AND p.is_active = TRUE
+       AND (p.campus_id IS NULL OR c.setup_stage='LIVE' OR EXISTS (
+         SELECT FROM auth_profile_roles ar JOIN roles admin ON admin.id=ar.role_id
+         WHERE ar.profile_id=p.id AND ar.is_active AND ar.is_primary AND admin.is_active
+           AND admin.role_code IN ('SUPER_ADMIN','CAMPUS_ADMIN','COMPANY_CEO','COMPANY_ASSOCIATE','CHAIRMAN_FOUNDER')))
        AND (NOT $2::boolean OR (NOT i.fixture_data AND upper(trim(i.code)) NOT IN ($3,'GURU','DEMO_SCHOOL')
          AND lower(trim(i.name))<>'gurukul genius demo school'))
        AND i.is_active AND (i.launch_state='LIVE' OR (

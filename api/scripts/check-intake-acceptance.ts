@@ -73,6 +73,26 @@ try{
   const listing=await fetch(campusApi+'campuses?institutionId='+s.institutionId,{headers});
   const campusData=await listing.json();
   assert.equal(campusData.canManage,true,campusData.error);
+  const setupPath='institution/campus-setup';
+  const readSetup={...s,action:'READ'};
+  const report=await post(setupPath,readSetup);
+  assert.equal(report.campuses[0].stage,'LIVE');
+  assert(report.manage);
+  await post(setupPath,{...readSetup,institutionId:actor.tenantId},403);
+  await post(setupPath,{...s,revision:0,action:'LAUNCH'},409);
+  await post(setupPath,{...s,revision:0,action:'DEFER',key:'classes',reason:'Not needed'},409);
+  const delegation={...s,action:'ASSIGN',key:'students',owner:login.activeProfile.profileId,due:'2099-01-01',revision:0};
+  await post(setupPath,{...delegation,owner:randomUUID()},403);
+  await post(setupPath,delegation);
+  await post(setupPath,delegation,409);
+  for(let i=0;i<2;i++){
+    const brief=await post(setupPath,{action:'SUMMARY',institutionId:s.institutionId});
+    assert(brief.campuses[0].items.some((t:any)=>t.mine&&!t.assignment&&t.key==='students'));
+  }
+  assert((await post(setupPath,readSetup)).campuses[0].items.some((t:any)=>t.mine&&t.key==='students'));
+  const {processSetup}=await import('../src/services/campus-setup.js');
+  await processSetup(2);
+  await post(setupPath,{...s,revision:1,action:'RESET',key:'students'});
   assert.equal(campusData.boardOptions.length,2);
   assert.equal((await fetch(campusApi+'institutions',{headers})).status,403);
   assert.equal((await fetch(campusApi+'campuses?institutionId='+actor.tenantId,{headers})).status,403);
@@ -344,6 +364,13 @@ try{
       [profile,campusAccount,s.institutionId,s.campusId]);
     await db.query("INSERT INTO auth_profile_roles(profile_id,role_id,is_primary,is_active) SELECT $1,id,true,true FROM roles WHERE role_code='CAMPUS_ADMIN'",[profile]);
     const maker=(await post('auth/login',{mobile:'9100090188',password})).token;
+    token=maker;
+    const scopedSetup=await post(setupPath,{action:'READ',institutionId:s.institutionId});
+    assert.deepEqual(scopedSetup.campuses.map((r:any)=>r.id),[s.campusId]);
+    assert(!scopedSetup.manage&&!scopedSetup.school);
+    await post(setupPath,{...readSetup,campusId:destination},403);
+    await post(setupPath,delegation,403);
+    token=reviewer;
     const transferAction=(operation:string,extra:object={},status=200)=>post('enrollment/transfer',{...s,mode,operation,...extra},status);
     const start={id:student,revision:pupil.revision,destination,reason:'Family relocation'};
     await post('enrollment/move',{...s,mode,...start,kind:'Transferred',section:section.id,roll:'WEST1'},409);
@@ -408,7 +435,22 @@ try{
     token=maker;
     await post('enrollment/history',{...s,mode,id:student},403);
     console.log('Campus transfer, independent review, academic record, partial payment and credit passed.');
+    token=reviewer;
+    const staged={...s,campusId:destination};
+    await db.query("UPDATE campuses SET setup_stage='DRAFT' WHERE institution_id=$1 AND id=$2",[s.institutionId,destination]);
+    await post(setupPath,{...staged,action:'START',revision:0});
+    await post(setupPath,{...staged,action:'LAUNCH',revision:1},409);
     await db.query("UPDATE institutions SET launch_state='LIVE' WHERE id=$1",[s.institutionId]);
+    await post(setupPath,{...staged,action:'LAUNCH',revision:1},409);
+    const subject=await db.query("INSERT INTO institution_subjects(institution_id,subject_name) VALUES($1,'Setup subject') RETURNING id",[s.institutionId]);
+    await db.query('INSERT INTO institution_course_subject_map(institution_id,course_id,institution_subject_id) VALUES($1,$2,$3)',
+      [s.institutionId,section.courseId,subject.rows[0].id]);
+    assert.equal((await post(setupPath,{...staged,action:'READ'})).campuses[0].canLaunch,true);
+    await post(setupPath,{...staged,action:'LAUNCH',revision:1});
+    assert.equal((await post(setupPath,{...staged,action:'READ'})).campuses[0].stage,'LIVE');
+    assert.equal((await post(setupPath,readSetup)).campuses[0].revision,2);
+    console.log('Scoped campus setup, assignment, stale changes, role isolation and launch passed.');
+    token=maker;
     const parentCredentials={mobile:activate.mobile,password:activate.password};
     const childBefore=await post('auth/login',studentCredentials);
     const parentBefore=await post('auth/login',parentCredentials);

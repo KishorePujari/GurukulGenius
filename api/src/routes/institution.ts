@@ -18,7 +18,30 @@ import {
   upsertInstitution
 } from '../services/institution-service.js';
 
+import {setup,setupInput,SetupDenied} from '../services/campus-setup.js';
+import {SetupConflict} from '../repositories/onboarding.js';
+import {resolveTenantAccessFromToken} from '../services/tenant-access-service.js';
+
 export const institutionRouter = Router();
+
+institutionRouter.post('/campus-setup',async(req,res)=>{
+  res.set('Cache-Control','no-store');
+  const {token,...body}=req.body??{};
+  const parsed=setupInput.safeParse(body);
+  if(!parsed.success)return sendZodValidationError(res,parsed.error,'body');
+  try{
+    const input=parsed.data;
+    const auth=await resolveTenantAccessFromToken({token:resolveToken(req)||(typeof token==='string'?token:''),
+      targetInstitutionId:input.institutionId,targetCampusId:input.campusId});
+    if(!auth.ok)throw new SetupDenied();
+    return res.json({ok:true,...await setup(auth.access,input)});
+  }catch(e){
+    if(e instanceof SetupDenied)return res.status(403).json({ok:false,error:'Campus setup unavailable for this account.'});
+    if(e instanceof SetupConflict)return res.status(409).json({ok:false,error:e.message});
+    console.error('campus_setup_failed',{code:(e as {code?:string}).code});
+    return res.status(503).json({ok:false,error:'Unable to check setup. Please try again.'});
+  }
+});
 
 institutionRouter.get('/', (_req, res) => {
   res.json({ ok: true, module: 'institution', message: 'ready' });
@@ -187,6 +210,7 @@ institutionRouter.post('/academic-years/set-current', async (req, res) => {
 });
 
 const campusUpsertSchema = z.object({
+  staged:z.boolean().optional(),
   token: z.string().min(10),
   institutionId: z.string().uuid().optional(),
   academicYearId: z.string().uuid().optional(),

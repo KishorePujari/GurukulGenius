@@ -20,7 +20,7 @@ const {chromium}=require('playwright-core');
         if(['class_sections.js','class_sections.html'].includes(file))
           return r.fulfill({path:path.resolve(__dirname,'../../web',file)});
         const campusOnly=profile.roleCode==='CAMPUS_ADMIN';
-        if(['masters_catalog.js','courses_master.html','subjects_master.html','class_assignment_roles_institution.html','class_assignment_roles.js','year_setup.js','academic_years_master.js','academic_years_master.html','shell.js','config.js','styles.css','onboarding.js','onboarding.css','onboarding.html','institution_redirect.js','institution_management.html','institution_management.js','readiness.js','campus_management.js','campus_management.html'].includes(file))
+        if(['campus_setup.js','masters_catalog.js','courses_master.html','subjects_master.html','class_assignment_roles_institution.html','class_assignment_roles.js','year_setup.js','academic_years_master.js','academic_years_master.html','shell.js','config.js','styles.css','onboarding.js','onboarding.css','onboarding.html','institution_redirect.js','institution_management.html','institution_management.js','readiness.js','campus_management.js','campus_management.html'].includes(file))
           return r.fulfill({path:path.resolve(__dirname,'../../web',file)});
         const ok=data=>r.fulfill({json:{ok:true,...data}});
         if(file.endsWith('/institution/institutions'))return ok({canManage:true,canOnboard:true,types:[{code:'PRIMARY',name:'Primary'}],
@@ -36,6 +36,10 @@ const {chromium}=require('playwright-core');
           displayName:'Current',isCurrent:true,isActive:true,startDate:'2026-04-01',endDate:'2027-03-31'}]});
         if(file.endsWith('/institution/campuses'))return ok({canManage:!campusOnly,campuses:[{campusId:'north',name:'North',code:'NORTH',isActive:true,boardIds:[]}]});
         if(file.endsWith('/campuses/course-structure'))return ok({enabledCourseIds:['grade'],courseSections:[]});
+        if(file.endsWith('/institution/campus-setup'))return ok({manage:false,live:true,people:[],
+          campuses:[{id:'north',name:'North',year:'year',stage:'LIVE',total:1,completed:0,
+            items:[{key:'staffing',page:'class_sections',label:'Assign section staff',level:'Recommended',
+              examples:['Grade 2 / Sunflower'],count:1,status:'Pending'}]}]});
         if(file.endsWith('/academics/sections'))return ok({canManage:true,rows:[{sectionId:'s',courseId:'grade',academicYearId:'year',
           sectionCode:'C',sectionTitle:'Sunflower',sectionName:'2C',capacity:35,occupied:12,isActive:true}]});
         if(file.endsWith('/sections/upsert')){sections.push(r.request().postDataJSON());return ok({});}
@@ -211,7 +215,12 @@ const {chromium}=require('playwright-core');
       assert.equal(institutionRequests,before);
       Object.assign(profile,{profileId:'campus',campusId:'north',roleCode:'CAMPUS_ADMIN'});
       await page.evaluate(p=>localStorage.gg_auth=JSON.stringify({token:'test',activeProfile:p}),profile);
-      await page.goto('https://localhost/class_sections.html');
+      await page.goto('https://localhost/campus_management.html?institutionId=one&setupSite=north');
+      await page.waitForSelector('#campusSetup a[href*="class_sections"]');
+      assert.equal(await page.locator('#campusSetup form').count(),0);
+      await page.click('#campusSetup a[href*="class_sections"]');
+      await page.waitForSelector('a[href*="setupSite=north"]');
+      assert.equal(new URL(page.url()).searchParams.get('campusId'),'north');
       await page.waitForFunction(()=>document.querySelector('#classCampusSelect')?.value==='north');
       assert(await page.isHidden('#classInstitutionSelect'));
       assert(await page.isHidden('#classCampusSelect'));

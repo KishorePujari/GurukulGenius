@@ -2057,6 +2057,8 @@
       }
       const selectedOk = await ensureCapabilityEnabled('STAFF_MANAGEMENT', selectedInstitutionId());
       if (!selectedOk) return;
+      if(urlParams.has('setupSite')&&[...campusFilter.options].some(o=>o.value===urlParams.get('campusId')))
+        campusFilter.value=urlParams.get('campusId');
       await loadValidationRules();
       await loadRows();
     } catch (err) {

@@ -6,7 +6,7 @@ import {db} from '../db.js';
 const keys=(s:Scope)=>[s.institutionId,s.campusId];
 
 export async function portal(c:Client,s:Scope,id:string,bySection=false){
-  return (await c.query(`SELECT p.*,i.name AS school,cp.name AS campus FROM admission_portals p
+  return (await c.query(`SELECT p.*,i.name AS school,cp.name AS campus,cp.setup_stage FROM admission_portals p
     JOIN institutions i ON i.id=p.institution_id JOIN campuses cp ON cp.id=p.campus_id AND cp.institution_id=i.id
     WHERE p.institution_id=$1 AND p.campus_id=$2 AND ${bySection?'coalesce(p.section_id,p.offering_id)':'p.id'}=$3`,[...keys(s),id])).rows[0];
 }

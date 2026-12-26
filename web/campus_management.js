@@ -6,6 +6,7 @@
     activeNav: 'campus_management',
     includeContextPanel: false,
     contentHtml:
+      '<div id="campusSetup"></div>' +
       '<a id="campusInstitutionLink" class="pill hidden" href="./institution_management.html">Back to Institution Management</a>' +
       window.GGShell.templates.adminTableCard({
         heading: 'Campuses',
@@ -48,6 +49,7 @@
                 '<label>Receipt Prefix<input id="campusReceiptPrefixInput" placeholder="RCPT_MAIN" /></label>' +
                 '<label>Certificate Prefix<input id="campusCertificatePrefixInput" placeholder="CERT_MAIN" /></label>' +
                 '<label>Active<select id="campusActiveInput"><option value="true">true</option><option value="false">false</option></select></label>' +
+                '<label id="stageCampusLabel"><input type="checkbox" id="stageCampus"> Limit sign-in to setup administrators until campus launch</label>' +
               '</div>' +
             '</section>' +
 
@@ -911,6 +913,8 @@
     activeModalCampusId = isEdit ? String(row.campusId || '') : '';
     modalTitle.textContent = isEdit ? 'Edit Campus' : 'Add Campus';
     campusIdInput.value = isEdit ? String(row.campusId) : '';
+    document.getElementById('stageCampusLabel').hidden=isEdit;
+    document.getElementById('stageCampus').checked=false;
     codeInput.value = isEdit ? String(row.code || '') : '';
     nameInput.value = isEdit ? String(row.name || '') : '';
     campusPrintLabelInput.value = isEdit ? String(row.campusPrintLabel || '') : '';
@@ -1529,6 +1533,8 @@
   }
 
   async function loadCampuses() {
+    const setupHost=document.getElementById('campusSetup');
+    setupHost.replaceChildren();
     const institutionId = selectedInstitutionId();
     if (!institutionId) {
       rows = [];
@@ -1561,6 +1567,7 @@
     }
 
     canManage = Boolean(out.canManage);
+    if(institutionId===selectedInstitutionId())window.mountCampusSetup?.(setupHost,institutionId);
     const school=institutions.find(i=>i.institutionId===institutionId);
     if(school&&Array.isArray(out.boardOptions)){
       school.enabledBoardIds=out.boardOptions.map(b=>b.id);
@@ -1620,6 +1627,7 @@
       latitude: point ? point.latitude : undefined,
       longitude: point ? point.longitude : undefined,
       isActive: activeInput.value === 'true',
+      staged:document.getElementById('stageCampus').checked,
       enabledCourseIds: coursesChanged && structureReady ? selectedEnabledCourseIds() : undefined,
       boardIds: !boardsChanged ? undefined : boardMode.value==='inherit' ? null :
         [...campusBoards.querySelectorAll('input:checked')].map(input=>input.value)
@@ -1893,6 +1901,9 @@
       await loadAcademicYearOptions();
       await loadCourseOptions();
       await loadCampuses();
+      const guide=new URLSearchParams(location.search);
+      const target=rows.find(r=>r.campusId===guide.get('setupSite'));
+      if(canManage&&guide.get('setupStep')==='classes'&&target)await openModal(target);
     } else {
       renderAcademicYearOptions();
       renderCourseOptions();

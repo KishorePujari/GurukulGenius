@@ -1463,6 +1463,8 @@
         const current = lookups.academicYears.find((x) => x.isCurrent) || lookups.academicYears[0];
         if (current) stuAcademicYearInput.value = String(current.id || '');
       }
+      if(urlParams.has('setupSite')&&[...campusFilter.options].some(o=>o.value===urlParams.get('campusId')))
+        campusFilter.value=urlParams.get('campusId');
       await loadRows();
     } catch (err) {
       setStatus(String(err && err.message ? err.message : err || 'Failed to load students'), true);

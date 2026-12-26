@@ -4111,6 +4111,16 @@
         return new Promise(()=>{});
       }
       showBotAttentionNudge();
+      const guided=new URLSearchParams(location.search);
+      if(guided.has('setupStep')&&guided.has('setupSite')&&isItemAllowedByPermission({key:'campus_management'})){
+        const back=document.createElement('a');
+        back.className='pill';
+        back.textContent='Return to setup & check progress';
+        back.href='./campus_management.html?'+new URLSearchParams({
+          institutionId:guided.get('institutionId'),setupSite:guided.get('setupSite')
+        });
+        document.getElementById('pageContent')?.prepend(back);
+      }
       initResponsiveWizardTabs();
     } finally {
       setBusy(false);

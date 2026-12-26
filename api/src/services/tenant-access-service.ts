@@ -55,6 +55,7 @@ type RawAccess = {
 };
 
 async function fetchAllowedCampusIdsForAccess(input: {
+  setupAdmin?: boolean;
   profileId: string;
   institutionId: string;
   campusId?: string | null;
@@ -82,14 +83,16 @@ async function fetchAllowedCampusIdsForAccess(input: {
      JOIN campuses c
        ON c.id = apc.campus_id
       AND c.is_active = TRUE
+      AND (c.setup_stage='LIVE' OR $4::boolean)
      WHERE apc.profile_id = $1::uuid
        AND apc.is_active = TRUE
        AND c.institution_id = $2::uuid
      UNION
      SELECT c.id::text FROM campuses c
      WHERE c.id=$3::uuid AND c.institution_id=$2 AND c.is_active
+       AND (c.setup_stage='LIVE' OR $4::boolean)
        AND NOT EXISTS (SELECT FROM auth_profile_campuses WHERE profile_id=$1)`,
-    [input.profileId, institutionId,input.campusId||null]
+    [input.profileId, institutionId,input.campusId||null,!!input.setupAdmin]
   );
   const mappedIds = uniqueSorted((mapped.rows as Array<{ id?: string }>).map((r) => String(r.id || '').trim()).filter(Boolean));
   return mappedIds;
@@ -598,6 +601,7 @@ export async function resolveProfileAccess(input:Omit<AccessRequest,'token'>,ctx
   const isCompanyRole = COMPANY_ROLE_CODES.has(roleCode);
   const isInstitutionAdminRole = roleCodes.some((code) => INSTITUTION_ADMIN_ROLE_CODES.has(code));
   const allowedCampusIds = await fetchAllowedCampusIdsForAccess({
+    setupAdmin: roleCode==='CAMPUS_ADMIN',
     profileId,
     institutionId: actorTenantId,
     campusId: ctx.activeProfile.campusId,

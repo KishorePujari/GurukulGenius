@@ -4,6 +4,42 @@
 school acceptance, deployment, billing change or mobile release. No new modules
 until MVP-08 unless the pilot owner records a launch blocker here.
 
+## MVP-12H: Guided institution and campus setup
+
+Migration 215 applied locally. Restart the API and notifications worker together.
+No separate onboarding menu, duplicate editor or automatic change to existing campus access.
+
+1. Company: Platform Settings > Institution Management > Institution readiness >
+   Campus setup. The existing school lifecycle and production pilot checks still apply.
+2. Super Admin: Settings > My Campuses > Campus setup > Review setup. Progress
+   is per active campus. Campus Admin sees assigned campuses and actionable checks
+   only. Management requires campus.manage and a company or Super Admin profile.
+3. Dashboard shows a next action while setup remains. Today's Work shows assigned
+   open tasks with due dates. These controls require online access.
+4. Open an existing editor, save, then Return to setup & check progress.
+   Check the selected campus and academic year before saving.
+5. Manage task assigns an eligible Super Admin or Campus Admin. The notification
+   worker checks current access, completion and preferences before queuing
+   assignment, due and daily overdue reminders. No student data in alerts.
+6. Current year, enabled classes and subject mappings are launch requirements
+   where applicable. Teaching staff, section assignments, enrolment, missing
+   parent records and timetable are recommendations. Fee plans are optional.
+   Sectionless classes need no section assignment. Postpone recommendations
+   with a reason and date; only optional items allow an indefinite exemption.
+7. Add Campus > Limit sign-in to setup administrators opts a new campus into
+   Draft > Start setup > Go live. A live institution and fresh required checks
+   are necessary. This gates campus sign-in and public applications, not a
+   replacement for the Active switch. Existing and quick-created campuses
+   retain normal behavior. Launch is explicit and does not launch siblings.
+8. POST /v1/institution/campus-setup validates scope and revisions. Changes
+   are audited. Dashboard summaries may reuse aggregates for 30 seconds;
+   detailed reviews and launch always recheck. No background browser polling.
+
+Verified locally: TypeScript, isolated intake/launch and role isolation tests,
+release suite (17,031 handler decisions, 8,677 campus denials), eight page
+routes and guided browser checks at 390 and 1366 px. These checks do not
+certify live push delivery, school sign-off or live Razorpay.
+
 ## MVP-12G: Family access after a campus transfer
 
 Migration 214 applied locally. Approval updates existing active parent and

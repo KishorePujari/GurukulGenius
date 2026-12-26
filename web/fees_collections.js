@@ -569,7 +569,7 @@
     $('feeSummary').hidden=true;
     list.replaceChildren();tools.replaceChildren();fill(campus,[]);fill(year,[]);
     const out=await api('options');
-    fill(campus,out.campuses,focus?link.get('campus'):shell.getActiveProfile()?.campusId);
+    fill(campus,out.campuses,focus?link.get('campus'):link.get('setupSite')||shell.getActiveProfile()?.campusId);
     fill(year,out.years,focus?link.get('year'):out.years.find(y=>y.current)?.id);
     page=1;await load();
   }
@@ -583,7 +583,7 @@
     if (busy) pending=true;else run(options);
   });
   await run(async()=>{
-    fill(school,(await api('schools')).schools,shell.getActiveProfile()?.tenantId);
+    fill(school,(await api('schools')).schools,link.has('setupSite')?link.get('institutionId'):shell.getActiveProfile()?.tenantId);
     if (!school.value) throw new Error('No accessible institution.');
     await options();
   });

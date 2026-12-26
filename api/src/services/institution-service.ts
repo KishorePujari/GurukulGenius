@@ -944,6 +944,7 @@ export async function listCampuses(input: {
 }
 
 export async function upsertCampus(input: {
+  staged?: boolean;
   token: string;
   institutionId?: string;
   academicYearId?: string;
@@ -1174,6 +1175,7 @@ export async function upsertCampus(input: {
       ]
     );
     const campusId = String((insertResult.rows[0] as any).campus_id);
+    if(input.staged)await client.query("UPDATE campuses SET setup_stage='DRAFT' WHERE institution_id=$1 AND id=$2",[institutionId,campusId]);
     if(input.boardIds!==undefined)await saveCampusBoards(client,institutionId,campusId,input.boardIds);
     await auditProfile(client,auth.access,institutionId,'CAMPUS_CREATED');
     if(resolvedAcademicYearId && enabledCourseIds.length){

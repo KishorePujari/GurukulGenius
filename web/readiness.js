@@ -16,6 +16,7 @@ window.attachReadiness = function (host,afterChange) {
           <h4>Launch checklist</h4>
           <p>Only required checks block a new launch. On setup pages, verify the institution name before making changes.</p>
           <div id="checks"></div>
+          <div id="siteChecks"></div>
           <section id="pilot" hidden>
             <h4>Pilot acceptance</h4>
             <p id="pilotBuild" style="overflow-wrap:anywhere"></p>
@@ -177,6 +178,7 @@ window.attachReadiness = function (host,afterChange) {
       const result = await api('/'+encodeURIComponent(id)+'/readiness',change);
       if (ticket!==sequence) return;
       render(result.school);
+      window.mountCampusSetup?.(el('siteChecks'),id);
       if(change)afterChange();
       message.textContent = change?'Saved.':'';
       const url = new URL(location.href);

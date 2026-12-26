@@ -7,6 +7,7 @@ import {processSupport} from '../src/services/support-reminders.js';
 import {processMeetings} from '../src/services/meeting-reminders.js';
 import {processAdmissions} from '../src/services/admissions-crm.js';
 import {processLibrary} from '../src/services/library-reminders.js';
+import {processSetup} from '../src/services/campus-setup.js';
 import {processRecovery} from '../src/services/sync-recovery.js';
 import {processChanges} from '../src/services/mobile-changes.js';
 import {listen} from '../src/repositories/notification-events.js';
@@ -68,6 +69,7 @@ async function reminders(){
   checkingGovernance=true;
   try{
     while(!stopped&&await tracked('governance',()=>processGovernance(20))===20)wake();
+    if(!stopped)await processSetup(10);
   }catch(e){
     console.error('governance_worker_unavailable',{code:(e as {code?:string}).code});
   }finally{checkingGovernance=false;}

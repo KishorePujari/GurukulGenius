@@ -75,7 +75,7 @@ export async function guest(c:Client,op:string,body:unknown){
   }
   await reg.lock(c,s);
   const p=await repo.portal(c,s,s.portal);
-  if(!p)fail();
+  if(!p||p.setup_stage!=='LIVE')fail();
   const newIntake=['info','save','apply'].includes(op);
   if(newIntake){
     const {rows}=await registrationBoards(c,s.institutionId,s.campusId);

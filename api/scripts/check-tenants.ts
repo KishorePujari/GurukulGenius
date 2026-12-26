@@ -249,6 +249,8 @@ async function roleMatrix(pilotId:string){
     const inst='/v1/institution/',schoolAdmin=company&&(has('institution.manage')||has('access_control.manage'));
     const campusAdmin=company&&(has('campus.manage')||has('access_control.manage'))||role==='SUPER_ADMIN'&&has('campus.manage');
     const campusRead=admin&&['campus.read','campus.manage','access_control.manage'].some(has);
+    await decision('POST',inst+'campus-setup',(company||['SUPER_ADMIN','CAMPUS_ADMIN'].includes(role))&&
+      (has('campus.read')||has('campus.manage')),{institutionId:s.institutionId,campusId:s.campusId,action:'READ'});
     const yearRead=admin&&['masters.view','masters.manage','institution.manage','campus.manage','access_control.manage','campus.read','institution.read'].some(has);
     const yearEdit=role==='SUPER_ADMIN'&&has('masters.manage')||company&&['institution.manage','campus.manage','access_control.manage'].some(has);
     const currentYear={institutionId:s.institutionId,academicYearId:yearId};
