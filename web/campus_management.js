@@ -582,12 +582,6 @@
     return { ok: true };
   }
 
-  function renderInstitutionOptions() {
-    const opts = (institutions || [])
-      .map((x) => `<option value="${x.institutionId}">${escapeHtml(x.code)} • ${escapeHtml(x.name)}</option>`)
-      .join('');
-    institutionSelect.innerHTML = opts || '<option value="">No institutions</option>';
-  }
 
   function renderAcademicYearOptions() {
     if (!academicYearInput) return;
@@ -1383,25 +1377,9 @@
   }
 
   async function loadInstitutions() {
-    const params = new URLSearchParams({ token: window.GGShell.getSessionToken(), page: '1', pageSize: '100', isActive: 'true' });
-    const target=new URLSearchParams(location.search);
-    if(target.get('institutionId'))params.delete('isActive');
-    if(target.get('schoolCode'))params.set('search',target.get('schoolCode'));
-    const out = await window.GGShell.getJson(window.GGShell.api('/institution/institutions?' + params.toString()));
-    if (!out.ok) {
-      setStatus(out.error || 'Failed to load institutions', true);
-      institutions = [];
-      renderInstitutionOptions();
-      return false;
-    }
-    institutions = Array.isArray(out.institutions) ? out.institutions : [];
-    renderInstitutionOptions();
-    if(target.get('institutionId')){
-      institutionSelect.value=target.get('institutionId');
-      institutionSelect.disabled=true;
-      if(!institutionSelect.value){addBtn.disabled=true;setStatus('Institution unavailable. Return to Institution Management.',true);return false;}
-    }
-    return institutions.length > 0;
+    institutions=await window.GGShell.loadInstitutionContext(institutionSelect,setStatus);
+    if(!institutions.length)addBtn.disabled=true;
+    return institutions.length>0;
   }
 
   async function loadCourseOptions() {

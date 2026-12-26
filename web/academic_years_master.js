@@ -9,6 +9,7 @@
     title: 'Academic Year Settings',
     activeNav: 'academic_years_master',
     contentHtml:
+      '<a class="pill" href="./institution_management.html">Back to Institution Management</a>' +
       window.GGShell.templates.adminTableCard({
         heading: 'Institution Academic Years',
         addBtnId: 'openAcademicYearCreateBtn',
@@ -31,10 +32,10 @@
         bodyHtml:
           '<input id="academicYearIdInput" type="hidden" />' +
           '<div class="admin-form-grid">' +
-            '<label>Year Code<select id="academicYearCodeInput"><option value="">Select Year Code</option></select></label>' +
-            '<label>Display Name<input id="academicYearDisplayNameInput" maxlength="80" readonly /></label>' +
-            '<label>Start Date<input id="academicYearStartDateInput" type="date" readonly disabled /></label>' +
-            '<label>End Date<input id="academicYearEndDateInput" type="date" readonly disabled /></label>' +
+            '<label>Year Code<input id="academicYearCodeInput" list="academicYearCodes" maxlength="20" required placeholder="2026-27" /><datalist id="academicYearCodes"></datalist></label>' +
+            '<label>Display Name<input id="academicYearDisplayNameInput" maxlength="80" /></label>' +
+            '<label>Start Date<input id="academicYearStartDateInput" type="date" /></label>' +
+            '<label>End Date<input id="academicYearEndDateInput" type="date" /></label>' +
             '<label>Active<select id="academicYearActiveInput"><option value="true">true</option><option value="false">false</option></select></label>' +
             '<label>Current Academic Year<input id="academicYearCurrentHintInput" readonly value="Use Set Current action from table" /></label>' +
           '</div>' +
@@ -67,7 +68,7 @@
   const currentHintInput = document.getElementById('academicYearCurrentHintInput');
 
   let rows = [];
-  let institutions = [];
+  let generation = 0;
   let canManage = false;
   let canForceCurrent = false;
 
@@ -78,10 +79,10 @@
   }
 
   function windowForYearCode(code) {
-    const match = String(code || '').trim().match(/^(\d{4})-(\d{4})$/);
+    const match = String(code || '').trim().match(/^(\d{4})-(\d{2}|\d{4})$/);
     if (!match) return null;
     const start = Number(match[1]);
-    const next = Number(match[2]);
+    const next = match[2].length===2 && String(start+1).endsWith(match[2])?start+1:Number(match[2]);
     if (!Number.isFinite(start) || !Number.isFinite(next) || next !== start + 1) return null;
     return {
       displayName: yearCodeForIndex(start),
@@ -91,19 +92,11 @@
   }
 
   function populateYearCodeOptions(selectedCode) {
-    const now = new Date();
-    const baseStartYear = now.getMonth() >= 4 ? now.getFullYear() : now.getFullYear() - 1;
-    const options = [];
-    for (let i = 0; i <= 5; i += 1) options.push(yearCodeForIndex(baseStartYear + i));
-    const normalizedSelected = String(selectedCode || '').trim();
-    if (normalizedSelected && options.indexOf(normalizedSelected) === -1) options.push(normalizedSelected);
-    options.sort();
-    let html = '<option value="">Select Year Code</option>';
-    options.forEach((code) => {
-      html += `<option value="${code}">${code}</option>`;
-    });
-    codeInput.innerHTML = html;
-    if (normalizedSelected) codeInput.value = normalizedSelected;
+    const now=new Date();
+    const base=now.getFullYear()-(now.getMonth()<5?1:0);
+    const options=Array.from({length:6},(_,i)=>yearCodeForIndex(base+i));
+    document.getElementById('academicYearCodes').replaceChildren(...options.map(code=>new Option(code,code)));
+    codeInput.value=selectedCode||'';
   }
 
   function hydrateDerivedFields() {
@@ -134,44 +127,10 @@
     return COMPANY_ROLES.has(String(window.GGShell.getRoleCode() || '').trim().toUpperCase());
   }
 
-  function applyInstitutionOptions() {
-    if (!institutionSelect) return;
-    const opts = institutions
-      .map((item) => `<option value="${item.institutionId}">${item.code} • ${item.name}</option>`)
-      .join('');
-    institutionSelect.innerHTML = opts || '<option value="">No institution</option>';
-  }
-
   async function loadInstitutions() {
-    if (!isCompanyRole()) {
-      const active = window.GGShell.getActiveProfile() || {};
-      const institutionId = String(active.tenantId || '').trim();
-      const code = String(active.tenantCode || active.tenantId || '').trim() || 'INST';
-      const name = String(active.tenantName || '').trim() || 'Institution';
-      institutions = institutionId ? [{ institutionId, code, name }] : [];
-      applyInstitutionOptions();
-      if (institutionSelect) institutionSelect.closest('label')?.classList.add('hidden');
-      return institutions.length > 0;
-    }
-
-    if (institutionSelect) institutionSelect.closest('label')?.classList.remove('hidden');
-    const params = new URLSearchParams({ token: window.GGShell.getSessionToken(), page: '1', pageSize: '100', isActive: 'true' });
-    const target=new URLSearchParams(location.search);
-    if(target.get('schoolCode'))params.set('search',target.get('schoolCode'));
-    const out = await window.GGShell.getJson(window.GGShell.api('/institution/institutions?' + params.toString()));
-    if (!out.ok) {
-      setStatus(out.error || 'Failed to load institutions', true);
-      institutions = [];
-      applyInstitutionOptions();
-      return false;
-    }
-    institutions = Array.isArray(out.institutions) ? out.institutions : [];
-    applyInstitutionOptions();
-    if(target.get('institutionId')){
-      institutionSelect.value=target.get('institutionId');
-      if(!institutionSelect.value){setStatus('Requested institution unavailable. Select an institution.',true);return false;}
-    }
-    return institutions.length > 0;
+    const schools=await window.GGShell.loadInstitutionContext(institutionSelect,setStatus);
+    if(!schools.length)addBtn.disabled=true;
+    return schools.length>0;
   }
 
   function renderTable() {
@@ -190,19 +149,24 @@
         : `<button type="button" ${disabledAttrs}>Edit</button>
            <button type="button" ${disabledAttrs}>Set Current</button>`;
       tr.innerHTML = `
-        <td>${row.yearCode || '-'}</td>
-        <td>${row.displayName || '-'}</td>
-        <td>${row.startDate || '-'}</td>
-        <td>${row.endDate || '-'}</td>
+        <td></td><td></td><td></td><td></td>
         <td>${row.isCurrent ? 'Yes' : 'No'}</td>
         <td>${row.isActive ? 'true' : 'false'}</td>
         <td>${actionHtml}</td>
       `;
+      [row.yearCode,row.displayName,row.startDate,row.endDate].forEach((value,index)=>{
+        tr.cells[index].textContent=value||'-';
+      });
       tableBody.appendChild(tr);
     });
   }
 
   async function loadAcademicYears() {
+    const request=++generation;
+    canManage=false;
+    addBtn.disabled=true;
+    rows=[];
+    tableBody.replaceChildren();
     refreshSetup();
     const institutionId = selectedInstitutionId();
     if (!institutionId) {
@@ -220,6 +184,7 @@
       includeInactive: 'true'
     });
     const out = await window.GGShell.getJson(window.GGShell.api('/institution/academic-years?' + params.toString()));
+    if(request!==generation||selectedInstitutionId()!==institutionId)return;
     if (!out.ok) {
       if (String(out.error || '').toLowerCase().includes('allowed')) {
         window.location.href = NO_ACCESS_REDIRECT;
@@ -248,12 +213,9 @@
     modalTitle.textContent = isEdit ? 'Modify Academic Year' : 'Add Academic Year';
     idInput.value = isEdit ? String(row.academicYearId || '') : '';
     populateYearCodeOptions(isEdit ? String(row.yearCode || '') : '');
-    if (!isEdit && !String(codeInput.value || '').trim()) {
-      const now = new Date();
-      const defaultStartYear = now.getMonth() >= 4 ? now.getFullYear() : now.getFullYear() - 1;
-      codeInput.value = yearCodeForIndex(defaultStartYear);
-    }
-    hydrateDerivedFields();
+    displayNameInput.value=row?.displayName||'';
+    startDateInput.value=row?.startDate||'';
+    endDateInput.value=row?.endDate||'';
     activeInput.value = isEdit ? String(Boolean(row.isActive)) : 'true';
     if (isEdit && row.isCurrent) activeInput.value = 'true';
     setModalStatus('');
@@ -268,7 +230,8 @@
   function validatePayload(payload) {
     if (!payload.institutionId) return 'Institution is required';
     if (!payload.yearCode) return 'Year code is required';
-    if (!/^\d{4}-\d{4}$/.test(payload.yearCode)) return 'Year code must be in format YYYY-YYYY';
+    if (/\s/.test(payload.yearCode)) return 'Use a year code without spaces.';
+    if (!payload.academicYearId && (!payload.startDate || !payload.endDate)) return 'Enter both start and end dates.';
     if (payload.startDate && payload.endDate && payload.startDate > payload.endDate) return 'Start date must be before end date';
     return '';
   }
@@ -336,7 +299,9 @@
   institutionSelect.addEventListener('change', () => void loadAcademicYears());
   closeBtn.addEventListener('click', closeModal);
   saveBtn.addEventListener('click', saveAcademicYear);
-  codeInput.addEventListener('change', hydrateDerivedFields);
+  codeInput.addEventListener('change',()=>{
+    if(!idInput.value&&!startDateInput.value&&!endDateInput.value&&!displayNameInput.value)hydrateDerivedFields();
+  });
   modal.addEventListener('click', (event) => {
     if (event.target === modal) closeModal();
   });

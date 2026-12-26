@@ -15,7 +15,7 @@ const {chromium}=require('playwright-core');
       await page.addInitScript(p=>localStorage.gg_auth=JSON.stringify({token:'test',activeProfile:p}),profile);
       await page.route('**/*',r=>{
         const file=new URL(r.request().url()).pathname.slice(1);
-        if(['shell.js','config.js','styles.css','onboarding.js','onboarding.css','onboarding.html','institution_redirect.js','institution_management.html','institution_management.js','readiness.js','campus_management.js','campus_management.html'].includes(file))
+        if(['year_setup.js','academic_years_master.js','academic_years_master.html','shell.js','config.js','styles.css','onboarding.js','onboarding.css','onboarding.html','institution_redirect.js','institution_management.html','institution_management.js','readiness.js','campus_management.js','campus_management.html'].includes(file))
           return r.fulfill({path:path.resolve(__dirname,'../../web',file)});
         const ok=data=>r.fulfill({json:{ok:true,...data}});
         if(file.endsWith('/institution/institutions'))return ok({canManage:true,canOnboard:true,types:[{code:'PRIMARY',name:'Primary'}],
@@ -25,7 +25,8 @@ const {chromium}=require('playwright-core');
           return ok({institutionId:'one'});
         }
         if(file.endsWith('/masters/catalog'))return ok({rows:new URL(r.request().url()).searchParams.get('type')==='courses'?[{id:'grade',name:'Grade 2'}]:[]});
-        if(file.endsWith('/institution/academic-years'))return ok({academicYears:[{academicYearId:'year',displayName:'Current',isCurrent:true}]});
+        if(file.endsWith('/institution/academic-years'))return ok({canManage:true,academicYears:[{academicYearId:'year',yearCode:'2026-27',
+          displayName:'Current',isCurrent:true,isActive:true,startDate:'2026-04-01',endDate:'2027-03-31'}]});
         if(file.endsWith('/institution/campuses'))return ok({canManage:true,campuses:[{campusId:'north',name:'North',code:'NORTH',isActive:true,boardIds:[]}]});
         if(file.endsWith('/campuses/course-structure'))return ok({enabledCourseIds:['grade'],courseSections:[]});
         if(file.endsWith('/academics/sections'))return ok({canManage:true,rows:[{sectionId:'s',courseId:'grade',academicYearId:'year',
@@ -33,7 +34,7 @@ const {chromium}=require('playwright-core');
         if(file.endsWith('/sections/upsert')){sections.push(r.request().postDataJSON());return ok({});}
         if(file.endsWith('/campuses/upsert')){campuses.push(r.request().postDataJSON());return ok({});}
         if(file.endsWith('/bootstrap'))return ok({activeProfile:profile,profiles:[profile],
-          snapshot:{...profile,effectivePermissions:['institution.manage','campus.manage','users.manage','onboarding.manage']}});
+          snapshot:{...profile,effectivePermissions:['institution.manage','campus.manage','users.manage','onboarding.manage','masters.manage']}});
         if(file.endsWith('/templates'))return ok({templates:[{code:'PRIMARY',name:'Primary',classes:['Class 1','Class 2']}],boards:[{id:'board',name:'State board'}],daily:true});
         if(file.endsWith('/jobs'))return ok({rows:[]});
         if(file.endsWith('/drafts')){
@@ -153,6 +154,20 @@ const {chromium}=require('playwright-core');
       assert.equal(sections[0].details.capacity,37);
       assert.deepEqual(campuses[0].boardIds,['older']);
       assert(!('courseSections' in campuses[0])&&!('enabledCourseIds' in campuses[0]));
+      await page.getByText('Back to Institution Management',{exact:true}).click();
+      await page.locator('a[href*="academic_years_master.html?"]:visible').first().click();
+      await page.click('.academic-year-edit');
+      assert(await page.isDisabled('#academicYearInstitutionSelect'));
+      assert.equal(await page.inputValue('#academicYearInstitutionSelect'),'one');
+      assert.equal(await page.inputValue('#academicYearCodeInput'),'2026-27');
+      assert.equal(await page.inputValue('#academicYearDisplayNameInput'),'Current');
+      assert.equal(await page.inputValue('#academicYearStartDateInput'),'2026-04-01');
+      assert.equal(await page.inputValue('#academicYearEndDateInput'),'2027-03-31');
+      await page.click('#closeAcademicYearModalBtn');
+      await page.click('#openAcademicYearCreateBtn');
+      await page.fill('#academicYearCodeInput','2027-28');
+      await page.press('#academicYearCodeInput','Tab');
+      assert.equal(await page.inputValue('#academicYearStartDateInput'),'2027-06-01');
       assert.deepEqual(errors,[]);
       await page.close();
       console.log(width,'guided draft, resume, campus review and quick setup passed');

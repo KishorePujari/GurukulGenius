@@ -143,11 +143,9 @@ Actions:
 Purpose:
 Manage academic years for the institution.
 
-Access:
-- CHAIRMAN_FOUNDER
-- SUPER_ADMIN
-- CAMPUS_ADMIN (view only or manage if allowed)
-- PRINCIPAL (view only or manage if allowed)
+Access: authorized company users online, via Institution Management > Academic
+Years. The selected institution is locked. School-facing academic year lookups
+and Class Sections setup retain their separate permissions.
 
 Columns:
 - academic year name

@@ -31,6 +31,7 @@ function resolveToken(req: { headers: Record<string, unknown>; query: Record<str
 }
 
 const institutionListQuerySchema = z.object({
+  institutionId:z.string().uuid().optional(),
   page: z.coerce.number().int().min(1).optional(),
   pageSize: z.coerce.number().int().min(1).max(100).optional(),
   search: z.string().optional(),
@@ -46,6 +47,7 @@ institutionRouter.get('/institutions', async (req, res) => {
 
   const out = await listInstitutions({
     token,
+    institutionId:parsed.data.institutionId,
     page: parsed.data.page,
     pageSize: parsed.data.pageSize,
     search: parsed.data.search,
@@ -152,10 +154,10 @@ const academicYearUpsertSchema = z.object({
   token: z.string().min(10),
   institutionId: z.string().uuid().optional(),
   academicYearId: z.string().uuid().optional(),
-  yearCode: z.string().min(3).max(20),
+  yearCode: z.string().trim().min(1).max(20).regex(/^\S+$/),
   displayName: z.string().max(80).optional(),
-  startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
-  endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  startDate: z.string().date().optional(),
+  endDate: z.string().date().optional(),
   isCurrent: z.boolean().optional(),
   isActive: z.boolean().optional()
 });

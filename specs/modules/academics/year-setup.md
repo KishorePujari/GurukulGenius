@@ -1,6 +1,7 @@
 # Academic year setup (Phase 56)
 
-Academic Year Settings > Set up year. Create the later active year first.
+Institution Management > Academic Years > Set up year, or Class Sections >
+Set up year. Create the later active year first.
 POST /v1/academics/year-setup/{options,preview,confirm} with bearer authentication.
 Options takes institutionId; preview adds campusId, source, target, teachers and fees;
 confirm repeats the selection with the preview ID and confirmed=true.

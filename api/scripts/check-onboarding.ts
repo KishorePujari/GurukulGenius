@@ -8,6 +8,7 @@ import { db } from '../src/db.js';
 import { provision, rotate, claim, SetupConflict, saveDraft, openDraft } from '../src/repositories/onboarding.js';
 import { starters, schoolSchema } from '../src/services/onboarding.js';
 import {registrationBoards} from '../src/repositories/registration-answers.js';
+import {chooseCurrentYear,saveYear} from '../src/repositories/institution-setup.js';
 import {saveSections,saveCampusBoards,setSectionDetails,sectionSeats} from '../src/repositories/institution-profile.js';
 
 const client = await db.connect();
@@ -59,6 +60,24 @@ try {
     const inspect = async () => evaluate(await facts(client,id,true),true);
     assert.equal((await inspect()).state,'ONBOARDING');
     assert.equal((await create()).replayed,true);
+    const currentYears=async()=> (await client.query(
+      'SELECT id FROM institution_academic_years WHERE institution_id=$1 AND is_current AND is_active',[id])).rows.map(r=>r.id);
+    const [original]=await currentYears();
+    assert(original);
+    const next={yearCode:'2027-28',displayName:'New term',startDate:'2027-04-01',endDate:'2028-03-31'};
+    const later=await saveYear(client,id,actor,next);
+    assert(later);
+    assert.deepEqual(await currentYears(),[original]);
+    assert.equal(await chooseCurrentYear(client,id,actor,later),true);
+    assert.deepEqual(await currentYears(),[later]);
+    assert.equal(await chooseCurrentYear(client,id,actor,original),true);
+    assert.equal(await chooseCurrentYear(client,blank.job.institutionId,actor,later),false);
+    assert.equal(await saveYear(client,blank.job.institutionId,actor,{...next,academicYearId:later}),null);
+    assert.deepEqual(await currentYears(),[original]);
+    await saveYear(client,id,actor,{...next,academicYearId:later,isCurrent:true});
+    await saveYear(client,id,actor,{...next,academicYearId:later,isActive:false});
+    assert.equal(await chooseCurrentYear(client,id,actor,later),false);
+    assert.deepEqual(await currentYears(),[original]);
     const counts = await client.query(`SELECT count(*)::int AS sections FROM onboarding_jobs j
       JOIN campus_course_offerings o ON o.institution_id=j.institution_id
       JOIN campus_course_sections s ON s.campus_course_offering_id=o.id WHERE j.id=$1`,[requestId]);

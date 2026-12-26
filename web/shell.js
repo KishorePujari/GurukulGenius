@@ -106,7 +106,6 @@
             { key: 'boards_master', href: './boards_master.html', label: 'Boards', roleClass: 'company-admin-only', icon: '<path d="M4 5h16v3H4zm0 5h16v9H4zm3 2v5h2v-5zm4 0v5h2v-5z"/>' },
             { key: 'countries_master', href: './countries_master.html', label: 'Countries', roleClass: 'company-admin-only', icon: '<path d="M12 3a9 9 0 1 0 9 9 9 9 0 0 0-9-9zm-1 2.1v3.2a14 14 0 0 1-3.7-.8A7 7 0 0 1 11 5.1zm2 13.8v-3.3a14 14 0 0 1 3.8.8A7 7 0 0 1 13 18.9z"/>' },
             { key: 'states_master', href: './states_master.html', label: 'States', roleClass: 'company-admin-only', icon: '<path d="M5 5h14v14H5zm3 3h8v2H8zm0 4h6v2H8z"/>' },
-            { key: 'academic_years_master', href: './academic_years_master.html', label: 'Academic Years', roleClass: 'company-admin-only', icon: '<path d="M7 2v2H5a2 2 0 0 0-2 2v13a3 3 0 0 0 3 3h12a3 3 0 0 0 3-3V6a2 2 0 0 0-2-2h-2V2h-2v2H9V2zm11 8H6v9a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1z"/>' },
             { key: 'qualifications_master', href: './qualifications_master.html', label: 'Qualifications', roleClass: 'company-admin-only', icon: '<path d="m12 3 9 5-9 5-9-5zm-6 7.5 6 3.3 6-3.3V14l-6 3.3L6 14z"/>' },
             { key: 'departments_master', href: './departments_master.html', label: 'Departments', roleClass: 'company-admin-only', icon: '<path d="M4 4h7v7H4zm9 0h7v7h-7zM4 13h7v7H4zm9 0h7v7h-7z"/>' },
             { key: 'designations_master', href: './designations_master.html', label: 'Designations', roleClass: 'company-admin-only', icon: '<path d="M12 2a5 5 0 0 1 5 5v2h1a2 2 0 0 1 2 2v9H4v-9a2 2 0 0 1 2-2h1V7a5 5 0 0 1 5-5zm-3 7h6V7a3 3 0 1 0-6 0z"/>' },
@@ -247,7 +246,7 @@
   function platformTree(items) {
     return items.flatMap(item => [item.key, ...platformTree(item.children || [])]);
   }
-  const platformKeys = new Set(['onboarding','readiness','campus_management',...platformTree(NAV_ITEMS.find(group => group.group === 'Platform Settings').items)]);
+  const platformKeys = new Set(['onboarding','readiness','campus_management','academic_years_master',...platformTree(NAV_ITEMS.find(group => group.group === 'Platform Settings').items)]);
   function platformPage() {
     return platformKeys.has(state.activeNavKey) || platformKeys.has(location.pathname.split('/').pop().replace(/\.html$/, ''));
   }
@@ -286,7 +285,7 @@
   };
 
   const CHILD_ITEM_ORDER = {
-    masters_data_platform: ['boards_master', 'countries_master', 'states_master', 'academic_years_master', 'qualifications_master', 'departments_master', 'designations_master', 'roles_master'],
+    masters_data_platform: ['boards_master', 'countries_master', 'states_master', 'qualifications_master', 'departments_master', 'designations_master', 'roles_master'],
     access_control: ['users', 'user_access_overrides', 'rbac_matrix_institution', 'class_assignment_roles_institution', 'access_audit',
       // DEV_ONLY
       'access_debug'
@@ -4143,6 +4142,19 @@
     fileAttributes,setPhoto,
     selectTopTab,
     canOpen:key=>isItemAllowedByPermission({key}),
+    async loadInstitutionContext(select,showStatus){
+      const id=new URLSearchParams(location.search).get('institutionId');
+      const shell=window.GGShell;
+      const params=new URLSearchParams({token:shell.getSessionToken(),page:'1',pageSize:'100'});
+      if(id)params.set('institutionId',id);
+      else params.set('isActive','true');
+      const result=await shell.getJson(shell.api('/institution/institutions?'+params));
+      const schools=result.ok?(result.institutions||[]).filter(s=>!id||s.institutionId===id):[];
+      select.replaceChildren(...schools.map(s=>new Option(s.code+' • '+s.name,s.institutionId)));
+      select.disabled=!!id||schools.length<=1;
+      if(!schools.length)showStatus(result.error||'Institution unavailable. Return to Institution Management.',true);
+      return schools;
+    },
     canUse:(permission,feature)=>{
       const flag=state.activeFeatureFlags?.[normalizeFeatureCode(feature)];
       return state.permissionsLoaded&&(!permission||getCurrentPermissionSet().has(normalizePermissionCode(permission)))&&

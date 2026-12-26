@@ -4,6 +4,24 @@
 school acceptance, deployment, billing change or mobile release. No new modules
 until MVP-08 unless the pilot owner records a launch blocker here.
 
+## MVP-12C: Academic Year Management consolidation
+
+Platform Settings > Institution Management > Academic Years. The selected
+institution is locked. The standalone Masters menu item is removed; existing
+bookmarks still open the company-only, online editor.
+
+- Add/edit, status filtering, activation and Set Current retained. Suggested
+  dates are editable; existing names, codes and dates load as saved.
+- The first active year becomes current. Deactivation selects the latest
+  remaining active year, if any. Set up year previews and copies campus data
+  without switching years, promoting students or issuing invoices.
+- Shared onboarding/manual save path and audited year changes. Migration runner
+  current through 211; existing schema and unique current-year index reused.
+- Verified: TypeScript, six page routes, mocked Chrome flows at 390 and 1366 px
+  including April-March dates and setup preview/confirmation, PostgreSQL rollback
+  tests for switching, inactive targets, fallback and cross-school rejection.
+- Pending: pilot school acceptance and live payment verification remain deferred.
+
 ## MVP-12B: Campus Management consolidation
 
 Platform Settings > Institution Management > Campuses opens the existing editor

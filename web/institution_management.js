@@ -219,11 +219,14 @@
     setupFields.classList.toggle('hidden', !setupToggle.checked);
   });
 
+  function academicActions(row){
+    const params=new URLSearchParams({institutionId:row.institutionId,schoolCode:row.code});
+    return [['campus_management','Campuses'],['academic_years_master','Academic Years']]
+      .filter(([key])=>window.GGShell.canOpen(key))
+      .map(([key,label])=>'<a class="pill" href="./'+key+'.html?'+escapeHtml(params.toString())+'">'+label+'</a>').join('');
+  }
   function launchButton(row){
-    const url='./campus_management.html?'+new URLSearchParams({institutionId:row.institutionId,schoolCode:row.code});
-    const campuses=window.GGShell.canOpen('campus_management')
-      ? '<a class="pill" href="'+escapeHtml(url)+'">Campuses</a>' : '';
-    return campuses+(canOnboard?'<button class="pill inst-ready" type="button" data-id="'+escapeHtml(row.institutionId)+'">'+
+    return academicActions(row)+(canOnboard?'<button class="pill inst-ready" type="button" data-id="'+escapeHtml(row.institutionId)+'">'+
       (['DRAFT','ONBOARDING'].includes(row.launchState)?'Continue setup':'Readiness')+'</button>':'');
   }
   function setupSummary(row) {
@@ -438,16 +441,7 @@
     if (window.GGShell.denyIfReadOnly(!canManage, (msg) => setPageStatus(msg, true), readOnlyReason)) return;
     const isEdit = Boolean(row && row.institutionId);
     const links=byId('academicLinks');
-    links.replaceChildren();
-    if(isEdit){
-      for(const [key,text] of [['campus_management','Campuses and sections'],['academic_years_master','Academic years']]){
-        if(!window.GGShell.canOpen(key))continue;
-        const link=document.createElement('a');
-        link.className='pill';link.textContent=text;
-        link.href='./'+key+'.html?'+new URLSearchParams({institutionId:row.institutionId,schoolCode:row.code});
-        links.append(link);
-      }
-    }
+    links.innerHTML=isEdit?academicActions(row):'';
     links.hidden=!links.childElementCount;
     modes.hidden=isEdit||!canOnboard;
     basicMode();

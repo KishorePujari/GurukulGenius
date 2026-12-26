@@ -3,7 +3,7 @@ import {starters,canOnboard} from './onboarding.js';
 import {channels} from './invitations.js';
 import { db } from '../db.js';
 import { canCreateInitialSetup, type InitialSetup } from './institution-setup.js';
-import { createInitialSetup, readSetupChecks, type SetupChecks } from '../repositories/institution-setup.js';
+import { saveYear, chooseCurrentYear, createInitialSetup, readSetupChecks, type SetupChecks } from '../repositories/institution-setup.js';
 import { assertTenantPermission, hasAnyPermission, resolveTenantAccessFromToken } from './tenant-access-service.js';
 import path from 'node:path';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -176,8 +176,8 @@ export async function listInstitutionAcademicYears(input: {
        id::text AS academic_year_id,
        year_code,
        display_name,
-       start_date,
-       end_date,
+       start_date::text AS start_date,
+       end_date::text AS end_date,
        is_current,
        is_active
      FROM institution_academic_years
@@ -197,7 +197,7 @@ export async function listInstitutionAcademicYears(input: {
     isActive: Boolean(row.is_active)
   }));
 
-  const current = academicYears.find((x: { isCurrent: boolean }) => x.isCurrent) || academicYears[0] || null;
+  const current = academicYears.find((x: { isCurrent: boolean }) => x.isCurrent) || null;
   return {
     ok: true,
     institutionId,
@@ -240,7 +240,6 @@ export async function upsertInstitutionAcademicYear(input: {
   const endDate = cleanText(input.endDate) || null;
   const isActive = input.isActive !== false;
   const isCurrent = Boolean(input.isCurrent) && isActive;
-  const actorAccountId = auth.access.accountId || null;
 
   if (!yearCode) return { ok: false, error: 'Academic year code is required' };
   if (yearCode.length > 20) return { ok: false, error: 'Academic year code is too long' };
@@ -252,87 +251,15 @@ export async function upsertInstitutionAcademicYear(input: {
   const client = await db.connect();
   try {
     await client.query('BEGIN');
-    let savedAcademicYearId = '';
-    if (academicYearId) {
-      const out = await client.query(
-        `UPDATE institution_academic_years
-         SET year_code = $2,
-             display_name = $3,
-             start_date = $4::date,
-             end_date = $5::date,
-             is_active = $6,
-             is_current = CASE WHEN $6 = FALSE THEN FALSE ELSE is_current END,
-             updated_by = $7::uuid,
-             updated_at = NOW()
-         WHERE id = $1::uuid
-           AND institution_id = $8::uuid
-         RETURNING id::text AS academic_year_id`,
-        [academicYearId, yearCode, displayName, startDate, endDate, isActive, actorAccountId, institutionId]
-      );
-      if (!out.rowCount) {
-        await client.query('ROLLBACK');
-        return { ok: false, error: 'Academic year not found' };
-      }
-      savedAcademicYearId = String((out.rows[0] as any).academic_year_id);
-    } else {
-      const out = await client.query(
-        `INSERT INTO institution_academic_years
-          (institution_id, year_code, display_name, start_date, end_date, is_current, is_active, created_by, updated_by, created_at, updated_at)
-         VALUES
-          ($1::uuid, $2, $3, $4::date, $5::date, FALSE, $6, $7::uuid, $7::uuid, NOW(), NOW())
-         RETURNING id::text AS academic_year_id`,
-        [institutionId, yearCode, displayName, startDate, endDate, isActive, actorAccountId]
-      );
-      savedAcademicYearId = String((out.rows[0] as any).academic_year_id);
+    const savedAcademicYearId=await saveYear(client,institutionId,auth.access,{
+      academicYearId,yearCode,displayName,startDate,endDate,isActive,isCurrent
+    });
+    if(!savedAcademicYearId){
+      await client.query('ROLLBACK');
+      return {ok:false,error:'Academic year not found'};
     }
-
-    if (isCurrent) {
-      await client.query(
-        `UPDATE institution_academic_years
-         SET is_current = (id = $2::uuid),
-             updated_by = $3::uuid,
-             updated_at = NOW()
-         WHERE institution_id = $1::uuid
-           AND is_active = TRUE`,
-        [institutionId, savedAcademicYearId, actorAccountId]
-      );
-    } else {
-      const current = await client.query(
-        `SELECT id::text AS academic_year_id
-         FROM institution_academic_years
-         WHERE institution_id = $1::uuid
-           AND is_active = TRUE
-           AND is_current = TRUE
-         LIMIT 1`,
-        [institutionId]
-      );
-      if (!current.rowCount) {
-        const fallback = await client.query(
-          `SELECT id::text AS academic_year_id
-           FROM institution_academic_years
-           WHERE institution_id = $1::uuid
-             AND is_active = TRUE
-           ORDER BY COALESCE(start_date, DATE '1900-01-01') DESC, year_code DESC
-           LIMIT 1`,
-          [institutionId]
-        );
-        if (fallback.rowCount) {
-          const fallbackId = String((fallback.rows[0] as any).academic_year_id);
-          await client.query(
-            `UPDATE institution_academic_years
-             SET is_current = (id = $2::uuid),
-                 updated_by = $3::uuid,
-                 updated_at = NOW()
-             WHERE institution_id = $1::uuid
-               AND is_active = TRUE`,
-            [institutionId, fallbackId, actorAccountId]
-          );
-        }
-      }
-    }
-
     await client.query('COMMIT');
-    return { ok: true, academicYearId: savedAcademicYearId };
+    return {ok:true,academicYearId:savedAcademicYearId};
   } catch (error) {
     await client.query('ROLLBACK');
     const message = error instanceof Error ? error.message : 'Failed to save academic year';
@@ -361,34 +288,22 @@ export async function setInstitutionCurrentAcademicYear(input: {
 
   const institutionId = resolveInstitutionIdByAccess(auth.access, input.institutionId);
   if (!institutionId) return { ok: false, error: 'institutionId is required' };
-  const actorAccountId = auth.access.accountId || null;
-  const targetAcademicYearId = cleanText(input.academicYearId);
-  if (!targetAcademicYearId) return { ok: false, error: 'academicYearId is required' };
-
-  const target = await db.query(
-    `SELECT 1
-     FROM institution_academic_years
-     WHERE id = $1::uuid
-       AND institution_id = $2::uuid
-       AND is_active = TRUE
-     LIMIT 1`,
-    [targetAcademicYearId, institutionId]
-  );
-  if (!target.rowCount) return { ok: false, error: 'Academic year not found or inactive' };
-
-  await db.query(
-    `UPDATE institution_academic_years
-     SET is_current = (id = $2::uuid),
-         updated_by = $3::uuid,
-         updated_at = NOW()
-     WHERE institution_id = $1::uuid
-       AND is_active = TRUE`,
-    [institutionId, targetAcademicYearId, actorAccountId]
-  );
-  return { ok: true };
+  const id=cleanText(input.academicYearId);
+  if(!id)return {ok:false,error:'Academic year is required'};
+  const client=await db.connect();
+  try{
+    await client.query('BEGIN');
+    const found=await chooseCurrentYear(client,institutionId,auth.access,id);
+    await client.query(found?'COMMIT':'ROLLBACK');
+    return found?{ok:true}:{ok:false,error:'Academic year not found or inactive'};
+  }catch{
+    await client.query('ROLLBACK');
+    return {ok:false,error:'Unable to switch academic year'};
+  }finally{client.release();}
 }
 
 export async function listInstitutions(input: {
+  institutionId?:string;
   token: string;
   page?: number;
   pageSize?: number;
@@ -448,6 +363,10 @@ export async function listInstitutions(input: {
 
   const params: unknown[] = [];
   const filters: string[] = [];
+  if(input.institutionId){
+    params.push(input.institutionId);
+    filters.push(`i.id = $${params.length}::uuid`);
+  }
 
   if (!auth.access.isCompanyRole) {
     params.push(auth.access.tenantId);
