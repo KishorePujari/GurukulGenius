@@ -330,3 +330,9 @@ Functions:
 - termination recording
 - final settlement trigger
 - exit documentation
+
+### Recurring teaching hours (MVP-14)
+
+Staff details and successful teacher creation offer the shared teaching-hours
+editor to authorized timetable managers. Changes are independent of HR profile
+saves. See [academic timetable](../academics/timetable.md) for scope and rules.

@@ -1,3 +1,4 @@
+import {courseReview,protectOccupiedCourses} from '../repositories/institution-profile.js';
 import {createInstitution,saveBoards,auditProfile,saveSections,saveCampusBoards,campusBoardOptions} from '../repositories/institution-profile.js';
 import type {TenantAccessProfile} from './tenant-access-service.js';
 import {starters,canOnboard} from './onboarding.js';
@@ -1090,6 +1091,9 @@ export async function upsertCampus(input: {
     const client = await db.connect();
     try {
       await client.query('BEGIN');
+      if(input.enabledCourseIds && resolvedAcademicYearId)
+        await protectOccupiedCourses(client,institutionId,input.campusId,resolvedAcademicYearId,
+          enabledCourseIds,input.courseSections?courseSections:undefined);
       const updateResult = await client.query(
         `UPDATE campuses
          SET code = $2,
@@ -1219,6 +1223,7 @@ export async function getCampusCourseStructure(input: {
       academicYearId: string;
       enabledCourseIds: string[];
       enabledCourseNames: string[];
+      review: Awaited<ReturnType<typeof courseReview>>;
       courseSections: Array<{
         courseId: string;
         sectionName: string;
@@ -1264,13 +1269,13 @@ export async function getCampusCourseStructure(input: {
        cco.course_id::text AS course_id,
        ic.course_name
      FROM campus_course_offerings cco
-     JOIN institution_courses ic ON ic.id = cco.course_id
-     WHERE cco.campus_id = $1::uuid
+     JOIN institution_courses ic ON ic.id = cco.course_id AND ic.institution_id=$3
+     WHERE cco.campus_id = $1::uuid AND cco.institution_id=$3
        AND cco.academic_year_id = $2::uuid
        AND cco.is_enabled = TRUE
        AND cco.is_active = TRUE
      ORDER BY ic.sort_order ASC, LOWER(ic.course_name) ASC`,
-    [campusId, resolvedAcademicYear.academicYearId]
+    [campusId, resolvedAcademicYear.academicYearId,institutionId]
   );
 
   const sectionRows = await db.query(
@@ -1280,11 +1285,12 @@ export async function getCampusCourseStructure(input: {
        cs.sort_order
      FROM campus_course_sections cs
      JOIN campus_course_offerings cco ON cco.id = cs.campus_course_offering_id
-     WHERE cco.campus_id = $1::uuid
+     WHERE cco.campus_id = $1::uuid AND cco.institution_id=$3 AND cs.campus_id=$1
+       AND cco.is_enabled AND cco.is_active
        AND cco.academic_year_id = $2::uuid
        AND cs.is_active = TRUE
      ORDER BY cco.course_id, cs.sort_order ASC, LOWER(cs.section_name) ASC`,
-    [campusId, resolvedAcademicYear.academicYearId]
+    [campusId, resolvedAcademicYear.academicYearId,institutionId]
   );
 
   return {
@@ -1293,6 +1299,7 @@ export async function getCampusCourseStructure(input: {
     campusId,
     academicYearId: resolvedAcademicYear.academicYearId,
     enabledCourseIds: courseRows.rows.map((row: any) => String(row.course_id || '')),
+    review:await courseReview(db,institutionId,campusId,resolvedAcademicYear.academicYearId),
     enabledCourseNames: courseRows.rows.map((row: any) => String(row.course_name || '')),
     courseSections: sectionRows.rows
       .map((row: any) => ({

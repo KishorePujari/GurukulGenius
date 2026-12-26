@@ -176,7 +176,9 @@ export async function workspace(c:Client,a:Actor,action:keyof typeof requests,bo
       return {count:qCount+eCount};
     });
   }
-  const work=campusId?await dailyWork(c,a,a.tenantId,campusId):[];
+  const work=campusId&&child&&a.permissions.includes('timetable.view')&&!a.disabledFeatures.has('TIMETABLE')
+    ?await repo.familyPeriods(c,a.tenantId,campusId,child.studentId)
+    :campusId?await dailyWork(c,a,a.tenantId,campusId):[];
   const labels=campusId?await repo.periodLabels(c,a.tenantId,campusId,work):[];
   const periods=work.map((p,i)=>({...p,...labels[i]}));
   return {canManage,available,current,data,periods,serverTime:new Date().toISOString(),revision,campuses,campusId,studentId:child?.studentId,student:child?.fullName,

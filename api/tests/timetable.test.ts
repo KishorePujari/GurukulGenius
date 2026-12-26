@@ -130,6 +130,70 @@ test('generator rejects foreign targets and invalid settings, never substitutes 
   settings.targets[0].section=randomUUID();
   assert.throws(()=>generate(emptySchedule(),year,refs,{leave:[],others:[]},settings),/mapped/);
 });
+test('staff windows intersect draft windows; no unrestricted visits; manual and cover recheck',()=>{
+  const {refs,teacher,settings,section,subject}=fixture();
+  refs.assignments=refs.assignments.slice(0,1);
+  const plan=emptySchedule();
+  const window={days:[1],start:'09:00',end:'10:00'};
+  const rules=new Map([[teacher,{windows:[],visiting:true}]]) as import('../src/services/teaching-policy.js').Policies;
+  const availability={rules,leave:[],others:[]};
+  assert.equal(generate(plan,year,refs,availability,settings).additions.length,0);
+  rules.set(teacher,{windows:[window]});
+  assert.deepEqual(generate(plan,year,refs,availability,settings).additions.map(l=>l.day),[1]);
+  plan.teachingHours=[{...window,days:[2],id:randomUUID(),teacher,from:date,to:year.end}];
+  assert.equal(generate(plan,year,refs,availability,settings).additions.length,0);
+  plan.slots=[{...lesson(),teacher,section,subject}];
+  assert.match(publicationIssues(plan,year,[],[],rules)[0],/unavailable/);
+  rules.set(refs.teachers[1].id,{windows:[],visiting:true});
+  assert.equal(recommendCover(plan,year,refs,availability,date,date).gaps.length,1);
+});
+test('paired lessons respect campus, shift, travel, lab and personal limits',()=>{
+  const {refs,teacher,settings,section,subject}=fixture();
+  refs.assignments=refs.assignments.slice(0,1);
+  const plan=emptySchedule();
+  plan.days=[1];
+  const rules=new Map([[teacher,{windows:[],consecutive:2,travel:30}]]);
+  const config=generatorSchema.parse({...settings,daily:2,rooms:['101','Lab'],
+    periods:[...settings.periods,{start:'09:45',end:'10:30'}],
+    targets:[{section,subject,count:2,paired:true,room:'Lab',shift:{start:'09:00',end:'11:00'}}]});
+  const run=()=>generate(plan,year,refs,{rules,leave:[],others:[]},config);
+  assert.deepEqual(run().additions.map(x=>x.room),['Lab','Lab']);
+  rules.get(teacher)!.consecutive=1;
+  assert.equal(run().additions.length,0);
+  rules.get(teacher)!.consecutive=2;
+  plan.campusHours={start:'09:00',end:'10:15'};
+  assert.equal(run().additions.length,0);
+  delete plan.campusHours;
+  const others=[{...year,published:{...emptySchedule(),slots:[{...lesson(),teacher,start:'08:00',end:'08:55'}]}}];
+  assert.equal(generate(plan,year,refs,{rules,leave:[],others},config).additions.length,0);
+  plan.slots=run().additions;
+  assert.match(publicationIssues(plan,year,[],others,rules)[0],/travel/);
+});
+
+test('alternate Saturday and a later external lesson count toward the same week',()=>{
+  const {refs,teacher,section,subject,settings}=fixture();
+  refs.assignments=refs.assignments.slice(0,1);
+  const plan=emptySchedule();
+  plan.days=[1];
+  plan.events.push({kind:'Working',id:randomUUID(),title:'Working Saturday',from:'2026-04-11',to:'2026-04-11'});
+  assert.deepEqual(generate(plan,year,refs,{leave:[],others:[]},settings).additions.map(x=>x.day),[1,6]);
+  plan.slots=[{...lesson(),teacher,section,subject}];
+  const others=[{...year,published:{...emptySchedule(),slots:[{...lesson(),teacher,day:3}]}}];
+  assert.match(publicationIssues(plan,year,[],others,new Map([[teacher,{windows:[],weekly:1}]]))[0],/weekly/);
+});
+
+test('different bells share a room and teacher by actual time, not period number',()=>{
+  const {refs,teacher,settings,section,subject}=fixture();
+  refs.assignments=refs.assignments.slice(0,1);
+  const plan=emptySchedule();
+  plan.days=[1];
+  plan.slots=[{...lesson(),start:'08:30',end:'09:10'}];
+  const config=generatorSchema.parse({...settings,custom:{[section]:[{start:'09:05',end:'09:35'},{start:'09:35',end:'10:05'}]},
+    targets:[{section,subject,count:1}]});
+  const out=generate(plan,year,refs,{leave:[],others:[]},config);
+  assert.deepEqual(out.additions.map(l=>[l.teacher,l.period,l.start]),[[teacher,2,'09:35']]);
+});
+
 function lesson():Lesson {
   return {id:randomUUID(),section:randomUUID(),teacher:randomUUID(),subject:randomUUID(),room:'Lab',
     kind:'Lesson',period:1,day:1,start:'09:00',end:'09:45'};

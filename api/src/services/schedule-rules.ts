@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import {hours,within,exceedsRun,travelConflict,type Policies} from './teaching-policy.js';
 import { SetupConflict } from '../repositories/onboarding.js';
 
 const id=z.string().uuid();
@@ -8,11 +9,13 @@ const day=z.number().int().min(0).max(6);
 const range={from:z.string().date(),to:z.string().date()};
 const slot={id,day,start:time,end:time};
 export const scheduleSchema=z.object({
+  campusHours:hours.optional(),
   days:z.array(day).min(1).max(7),
   teachingHours:z.array(z.object({id,...range,teacher:id,days:z.array(day).min(1).max(7),start:time,end:time}).strict()).max(500).optional(),
   events:z.array(z.object({id,...range,title:label,kind:z.enum(['Holiday','Vacation','Working','Event']),pattern:day.optional()}).strict()).max(500),
   slots:z.array(z.discriminatedUnion('kind',[
-    z.object({...slot,kind:z.literal('Lesson'),section:id,subject:id,teacher:id,room:label,period:z.number().int().min(1).max(20)}).strict(),
+    z.object({...slot,kind:z.literal('Lesson'),section:id,subject:id,teacher:id,room:label,period:z.number().int().min(1).max(20),
+      locked:z.boolean().optional()}).strict(),
     z.object({...slot,kind:z.enum(['Break','Assembly']),title:label}).strict()
   ])).max(4000),
   cover:z.array(z.object({date:z.string().date(),slot:id,teacher:id}).strict()).max(1500),
@@ -48,17 +51,10 @@ export function absent(absences:Absence[],s:Lesson,date:string) {
 
 // A visiting teacher is available only inside the union of their windows.
 // Use the actual weekday, even when a make-up day follows another timetable.
-export function outsideHours(plan:Schedule,date:string):Absence[]{
-  if(!plan.teachingHours?.length)return [];
-  const byTeacher=new Map<string,NonNullable<Schedule['teachingHours']>>();
-  const day=weekday(date);
-  for(const rule of plan.teachingHours){
-    const windows=byTeacher.get(rule.teacher)??[];
-    if(contains(rule,date)&&rule.days.includes(day))windows.push(rule);
-    byTeacher.set(rule.teacher,windows);
-  }
+export function outsideHours(plan:Schedule,date:string,rules?:Policies):Absence[]{
   const blocked:Absence[]=[];
-  for(const [teacher,windows] of byTeacher){
+  const day=weekday(date);
+  function exclude(teacher:string,windows:{start:string;end:string}[]){
     let start='00:00';
     for(const w of windows.sort((a,b)=>a.start.localeCompare(b.start))){
       if(start<w.start)blocked.push({teacher,from:date,to:date,start,end:w.start});
@@ -66,9 +62,24 @@ export function outsideHours(plan:Schedule,date:string):Absence[]{
     }
     blocked.push({teacher,from:date,to:date,start,end:'24:00'});
   }
+  // A year-specific restriction can narrow but never widen the staff policy.
+  for(const [teacher,p] of rules??[]){
+    if(p.windows.length)exclude(teacher,p.windows.filter(w=>w.days.includes(day)&&(!w.from||w.from<=date)&&(!w.to||w.to>=date)));
+    else if(p.visiting&&!plan.teachingHours?.some(w=>w.teacher===teacher))exclude(teacher,[]);
+  }
+  if(!plan.teachingHours?.length)return blocked;
+  const byTeacher=new Map<string,NonNullable<Schedule['teachingHours']>>();
+  for(const rule of plan.teachingHours){
+    const windows=byTeacher.get(rule.teacher)??[];
+    if(contains(rule,date)&&rule.days.includes(day))windows.push(rule);
+    byTeacher.set(rule.teacher,windows);
+  }
+  for(const [teacher,windows] of byTeacher)exclude(teacher,windows);
   return blocked;
 }
 export function checkPlan(plan:Schedule,year:Year) {
+  if(plan.slots.some(slot=>!within(slot,plan.campusHours)))
+    throw new SetupConflict('Move periods and breaks inside campus working hours.');
   if(plan.events.some(e=>e.pattern!==undefined&&e.kind!=='Working'))
     throw new SetupConflict('Only working days can use another weekday timetable.');
   const ids=new Set<string>();
@@ -105,17 +116,34 @@ export function checkPlan(plan:Schedule,year:Year) {
     }
   }
 }
-export function publicationIssues(plan:Schedule,year:Year,leave:Absence[],others:{published:Schedule;start:string;end:string}[]) {
+export function publicationIssues(plan:Schedule,year:Year,leave:Absence[],others:{published:Schedule;start:string;end:string}[],rules?:Policies) {
   const issues:string[]=[];
+  const week=new Map<string,number>();
+  const localThisWeek=new Set<string>();
   if (Date.parse(year.end)-Date.parse(year.start)>550*86400000) throw new SetupConflict('Check the academic year length.');
   for (let date=year.start;date<=year.end && issues.length<12;date=plusDays(date,1)) {
     const occupied=new Map<string,Lesson[]>();
-    const unavailable=[...leave,...plan.unavailable,...outsideHours(plan,date)];
+    if(weekday(date)===1){week.clear();localThisWeek.clear();}
+    const external=new Set<string>();
+    const unavailable=[...leave,...plan.unavailable,...outsideHours(plan,date,rules)];
     for (const schedule of [...others.filter(o=>o.start<=date && date<=o.end).map(o=>o.published),plan]) {
       for (const slot of effective(schedule,date)) {
         if (slot.kind!=='Lesson') continue;
         const prior=occupied.get(slot.teacher)||[];
+        const count=(week.get(slot.teacher)??0)+1;
+        week.set(slot.teacher,count);
+        if(schedule!==plan){
+          external.add(slot.id);
+          if(localThisWeek.has(slot.teacher)&&count>(rules?.get(slot.teacher)?.weekly??Infinity))
+            issues.push(date+': teacher weekly workload exceeded across campuses.');
+        }
         if (schedule===plan) {
+          localThisWeek.add(slot.teacher);
+          const p=rules?.get(slot.teacher);
+          if(p&&(prior.length>=(p.daily??Infinity)||count>(p.weekly??Infinity)||exceedsRun([...prior,slot],p.consecutive)))
+            issues.push(date+' '+slot.start+': teacher workload limit exceeded.');
+          if(p?.travel&&prior.some(x=>external.has(x.id)&&travelConflict(x,slot,p.travel)))
+            issues.push(date+' '+slot.start+': allow more travel time between campuses.');
           if (absent(unavailable,slot,date)) issues.push(date+' '+slot.start+' | Period '+slot.period+': teacher unavailable. Assign cover.');
           if (prior.some(p=>overlaps(p,slot))) issues.push(date+' '+slot.start+': teacher already scheduled.');
         }

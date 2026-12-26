@@ -1,3 +1,4 @@
+import {subjectTarget,pairsFit} from '../services/teaching-policy.js';
 import {section as sectionDetails} from '../services/onboarding.js';
 import { Router } from 'express';
 import {yearSetup} from '../services/year-setup.js';
@@ -217,7 +218,8 @@ const courseSubjectMapUpsertSchema = z.object({
   token: z.string().min(10),
   institutionId: z.string().uuid().optional(),
   courseId: z.string().uuid(),
-  subjectIds: z.array(z.string().uuid()).default([])
+  subjectIds: z.array(z.string().uuid()),
+  targets:z.record(z.string().uuid(),subjectTarget.refine(pairsFit,'Use even weekly targets for double periods.').nullable()).optional()
 });
 
 academicsRouter.post('/course-subject-mappings/upsert', async (req, res) => {

@@ -1,6 +1,7 @@
 import type {Client} from './people-import.js';
 import type {TenantAccessProfile as Actor} from '../services/tenant-access-service.js';
 import type {Layout} from '../services/dashboard.js';
+import {effective,type Schedule} from '../services/schedule-rules.js';
 
 export async function layouts(c:Client,a:Actor){
   const args=[a.tenantId,a.campusId,a.roleCode,a.profileId];
@@ -43,6 +44,24 @@ async function audit(c:Client,a:Actor,event:string,role:string,campusId:string|n
 }
 
 const today="(now() AT TIME ZONE 'Asia/Kolkata')::date";
+
+// Called only with a linked child resolved via wards().
+export async function familyPeriods(c:Client,institution:string,campusId:string,student:string){
+  const rows=(await c.query(`SELECT d.campus_course_section_id AS section,d.academic_year_id AS year,
+      a.published AS plan,(${today})::text AS day
+    FROM student_academic_details d JOIN academic_schedules a ON a.institution_id=d.institution_id
+      AND a.campus_id=d.campus_id AND a.academic_year_id=d.academic_year_id
+    JOIN institution_academic_years y ON y.institution_id=d.institution_id AND y.id=d.academic_year_id
+      AND y.is_active AND ${today} BETWEEN y.start_date AND y.end_date
+    WHERE d.institution_id=$1 AND d.campus_id=$2 AND d.student_id=$3 AND d.is_current
+      AND d.is_active AND d.campus_course_section_id IS NOT NULL AND a.published IS NOT NULL`,
+    [institution,campusId,student])).rows as {section:string;year:string;plan:Schedule;day:string}[];
+  if(rows.length!==1)return [];
+  const [{section,year,plan,day}]=rows;
+  return effective(plan,day).flatMap(l=>l.kind==='Lesson'&&l.section===section?
+    [{campusId,day,yearId:year,sectionId:section,subjectId:l.subject,period:l.period,room:l.room,
+      start:l.start,end:l.end,topic:'',phase:'Scheduled',substitute:l.substitute}]:[]);
+}
 // Resolve only the teacher's selected periods, not a campus-wide staff or roster lookup.
 export async function periodLabels(c:Client,institution:string,campus:string,
   periods:{yearId:string;sectionId:string;subjectId:string}[]){

@@ -167,6 +167,18 @@ try{
   const commit={...upload,jobId:check.jobId};
   await post('people-import/confirm',{...commit,method:'NONE'},400);
   const savedBatch=await post('people-import/confirm',commit);
+  const blockedSection=await post('academics/sections/upsert',{...sectionEdit,isActive:false},400);
+  assert.match(blockedSection.error,/enrolled/);
+  const sectionList=await (await fetch(origin+'/v1/academics/sections?'+structure,{headers})).json();
+  const occupiedSection=sectionList.rows.find((r:any)=>r.sectionId===section.id);
+  assert(occupiedSection.isActive && occupiedSection.occupied===1 && occupiedSection.capacity===null);
+  const review=await (await fetch(campusApi+'campuses/course-structure?'+structure,{headers})).json();
+  for(const courseId of [t.courseId,section.courseId]){
+    assert.equal(review.review.find((r:any)=>r.courseId===courseId)?.occupied,1);
+    const blocked=await post('institution/campuses/upsert',{...campusInput,academicYearId:section.year,
+      enabledCourseIds:review.enabledCourseIds.filter((id:string)=>id!==courseId)},400);
+    assert.match(blocked.error,/enrolled/);
+  }
   assert.equal(savedBatch.links.length,2);
   const studentLink=savedBatch.links.find((l:{role:string})=>l.role==='STUDENT');
   const studentCredentials={mobile:'9100000182',password:randomUUID()};
@@ -443,8 +455,37 @@ try{
     await db.query("UPDATE institutions SET launch_state='LIVE' WHERE id=$1",[s.institutionId]);
     await post(setupPath,{...staged,action:'LAUNCH',revision:1},409);
     const subject=await db.query("INSERT INTO institution_subjects(institution_id,subject_name) VALUES($1,'Setup subject') RETURNING id",[s.institutionId]);
-    await db.query('INSERT INTO institution_course_subject_map(institution_id,course_id,institution_subject_id) VALUES($1,$2,$3)',
-      [s.institutionId,section.courseId,subject.rows[0].id]);
+    const mapping='academics/course-subject-mappings/upsert';
+    const scope={institutionId:s.institutionId,courseId:section.courseId};
+    const requirement={count:4,paired:true,room:'Lab'};
+    await post(mapping,{...scope,token,subjectIds:[subject.rows[0].id],targets:{[subject.rows[0].id]:requirement}});
+    await post(mapping,{...scope,token},400);
+    await post(mapping,{...scope,token,subjectIds:[randomUUID()]},400);
+    token=maker;
+    await post(mapping,{...scope,token,subjectIds:[]},403);
+    token=reviewer;
+    const mapped=await (await fetch(origin+'/v1/academics/course-subject-mappings?'+new URLSearchParams(scope),{headers})).json();
+    assert.deepEqual(mapped.mappedSubjectIds,[subject.rows[0].id]);
+    assert.deepEqual(mapped.subjectRows.find((x:any)=>x.subjectId===subject.rows[0].id).target,requirement);
+    const teacher=(await db.query(`INSERT INTO staff(institution_id,primary_campus_id,first_name,full_name,staff_unique_id)
+      VALUES($1,$2,'Visiting','Visiting Teacher',gen_random_uuid()::text) RETURNING id`,[s.institutionId,s.campusId])).rows[0].id;
+    await db.query("INSERT INTO staff_employment(staff_id,staff_category,employment_status,employment_type) VALUES($1,'TEACHING','ACTIVE','VISITING')",[teacher]);
+    const hours='timetable/teacherHours',employee={...s,manage:true,teacher};
+    const policy={windows:[{days:[1,3],start:'09:00',end:'12:00'}],daily:3,travel:30};
+    assert.equal((await post(hours,employee)).teacher.visiting,true);
+    await post(hours,{...employee,campusId:destination},403);
+    await post(hours,{...employee,change:{version:0,policy:{windows:[]}}},409);
+    const update={...employee,change:{version:0,policy}};
+    assert.equal((await post(hours,update)).teacher.version,1);
+    await post(hours,update,409);
+    assert.deepEqual((await post(hours,employee)).teacher.policy,policy);
+    token=maker;
+    assert.equal((await post(hours,employee)).teacher.version,1);
+    await post(hours,{...employee,campusId:destination},403);
+    await post(hours,{...update,campusId:destination},403);
+    await post(hours,{...employee,institutionId:actor.tenantId},403);
+    token=reviewer;
+    console.log('Subject defaults, visiting teacher hours, stale writes and campus isolation passed.');
     assert.equal((await post(setupPath,{...staged,action:'READ'})).campuses[0].canLaunch,true);
     await post(setupPath,{...staged,action:'LAUNCH',revision:1});
     assert.equal((await post(setupPath,{...staged,action:'READ'})).campuses[0].stage,'LIVE');
@@ -453,6 +494,9 @@ try{
     token=maker;
     const parentCredentials={mobile:activate.mobile,password:activate.password};
     const childBefore=await post('auth/login',studentCredentials);
+    token=childBefore.token;
+    await post(hours,employee,403);
+    token=maker;
     const parentBefore=await post('auth/login',parentCredentials);
     const wards=async()=> (await post('enrollment/wards',{institutionId:s.institutionId})).wards
       .map((w:{admissionNumber:string})=>w.admissionNumber).sort();

@@ -772,10 +772,23 @@
           '<label class="board-check-item">' +
             '<input type="checkbox" data-subject-id="' + escapeHtml(row.subjectId) + '" ' + checked + ' />' +
             '<span>' + escapeHtml(row.subjectName) + '</span>' +
-          '</label>'
+          '</label><div class="period-defaults"></div>'
         );
       })
       .join('');
+    courseSubjectMapList.querySelectorAll('.period-defaults').forEach((box,i)=>{
+      const row=state.courseSubjectRows[i],check=box.previousElementSibling.querySelector('input');
+      const options=window.GGShell.periodTarget(row.target||{});
+      const label=document.createElement('label');
+      label.innerHTML='Weekly periods (optional)<input type="number" min="1" max="140">';
+      const count=label.firstElementChild;
+      count.value=row.target?.count??'';
+      options.box.insertBefore(label,options.box.querySelector('summary').nextSibling);
+      box.append(options.box);
+      check.onchange=()=>{box.hidden=!check.checked;};
+      check.onchange();
+      row.readTarget=()=>count.value?options.read(Number(count.value)):null;
+    });
   }
 
   function selectedMappedSubjectIds() {
@@ -800,7 +813,9 @@
     if (!row || cfg.type !== 'courses') return;
     if (window.GGShell.denyIfReadOnly(!state.canManage, (msg) => setPageStatus(msg, true), READ_ONLY_REASON)) return;
     const institutionId = requiredInstitutionId();
-    state.mappingCourseRow = row;
+    const request={row,institutionId};
+    state.mappingCourseRow = request;
+    saveCourseSubjectMapBtn.disabled=true;
     if (courseSubjectMapCourseIdInput) courseSubjectMapCourseIdInput.value = String(row.id || '');
     if (courseSubjectMapCourseLabel) {
       const label = row.code ? `${row.code} • ${row.name}` : row.name;
@@ -813,7 +828,8 @@
       institutionId,
       courseId: String(row.id || '')
     }).toString()));
-    if (!out || out.ok === false) {
+    if(state.mappingCourseRow!==request || institutionId!==requiredInstitutionId())return;
+    if (!out || out.ok === false || !Array.isArray(out.subjectRows)) {
       state.courseSubjectRows = [];
       renderCourseSubjectMapRows();
       setCourseSubjectMapStatus((out && out.error) || 'Failed to load subject mappings', true);
@@ -822,23 +838,37 @@
     }
     state.courseSubjectRows = Array.isArray(out.subjectRows) ? out.subjectRows : [];
     renderCourseSubjectMapRows();
-    setCourseSubjectMapStatus('Loaded.');
+    saveCourseSubjectMapBtn.disabled=out.canManage!==true || !state.courseSubjectRows.length;
+    setCourseSubjectMapStatus(selectedMappedSubjectIds().length+' of '+state.courseSubjectRows.length+' subjects selected.');
     courseSubjectMapModal.classList.remove('hidden');
   }
 
   async function saveCourseSubjectMap() {
-    if (cfg.type !== 'courses') return;
+    if (cfg.type !== 'courses'||saveCourseSubjectMapBtn.disabled) return;
     if (window.GGShell.denyIfReadOnly(!state.canManage, (msg) => setCourseSubjectMapStatus(msg, true), READ_ONLY_REASON)) return;
     const courseId = String(courseSubjectMapCourseIdInput && courseSubjectMapCourseIdInput.value ? courseSubjectMapCourseIdInput.value : '').trim();
     const institutionId = requiredInstitutionId();
-    if (!courseId) return setCourseSubjectMapStatus('Course context is missing', true);
+    const request=state.mappingCourseRow;
+    if (!courseId || request?.row.id!==courseId || request.institutionId!==institutionId)
+      return setCourseSubjectMapStatus('Reopen the course to review its subjects.', true);
+    saveCourseSubjectMapBtn.disabled=true;
     setCourseSubjectMapStatus('Saving mappings...');
+    const subjectIds=selectedMappedSubjectIds();
+    const targets={};
+    try{
+      for(const r of state.courseSubjectRows)if(subjectIds.includes(r.subjectId))targets[r.subjectId]=r.readTarget();
+    }catch(e){
+      saveCourseSubjectMapBtn.disabled=false;
+      return setCourseSubjectMapStatus(e.message,true);
+    }
     const out = await window.GGShell.postJson(window.GGShell.api('/academics/course-subject-mappings/upsert'), {
       token: window.GGShell.getSessionToken(),
       institutionId,
       courseId,
-      subjectIds: selectedMappedSubjectIds()
+      subjectIds,targets
     });
+    if(state.mappingCourseRow!==request)return;
+    saveCourseSubjectMapBtn.disabled=false;
     if (!out || out.ok === false) return setCourseSubjectMapStatus((out && out.error) || 'Failed to save mappings', true);
     setCourseSubjectMapStatus('Saved.');
     closeCourseSubjectMapModal();
@@ -1294,6 +1324,9 @@
 
     saveBtn.addEventListener('click', saveMaster);
     closeBtn.addEventListener('click', closeModal);
+    courseSubjectMapList?.addEventListener('change',()=>{
+      setCourseSubjectMapStatus(selectedMappedSubjectIds().length+' of '+state.courseSubjectRows.length+' subjects selected.');
+    });
     if (saveCourseSubjectMapBtn) saveCourseSubjectMapBtn.addEventListener('click', () => { void saveCourseSubjectMap(); });
     if (closeCourseSubjectMapBtn) closeCourseSubjectMapBtn.addEventListener('click', closeCourseSubjectMapModal);
 

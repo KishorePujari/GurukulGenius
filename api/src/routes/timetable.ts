@@ -10,7 +10,7 @@ timetableRouter.post('/recommend',createSimpleRateLimiter({bucketKey:'timetable-
 timetableRouter.post('/:action',async(req,res)=>{
   res.set('Cache-Control','no-store');
   try {
-    const action=z.enum(['schools','options','wards','read','calendar','generate','recommend','save','publish']).parse(req.params.action);
+    const action=z.enum(['schools','options','wards','read','calendar','generate','recommend','save','publish','teacherHours']).parse(req.params.action);
     const result=await timetable(req.get('authorization')?.match(/^Bearer (.+)$/)?.[1]||'',action,req.body);
     return res.json({ok:true,...result});
   } catch(error) {

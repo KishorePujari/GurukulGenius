@@ -14,7 +14,7 @@ export async function lock(c:Client,s:Scope) {
 }
 
 // Only pass a saved offering from a portal or request, never a caller-supplied target.
-export async function sections(c:Client,s:Scope,includeClasses=false,savedOffering?:string) {
+export async function sections(c:Client,s:Scope,includeClasses=false,savedOffering?:string,yearId?:string) {
   return (await c.query(`SELECT coalesce(cs.id,o.id) AS id,cs.id IS NULL AS "classOnly",
     k.course_name AS course,coalesce(cs.section_name,'') AS label,k.id AS "courseId",
     o.id AS offering,y.id AS year,y.display_name AS term,y.is_current AS current,y.start_date::text AS start,
@@ -33,8 +33,8 @@ export async function sections(c:Client,s:Scope,includeClasses=false,savedOfferi
     LEFT JOIN (SELECT coalesce(section_id,offering_id) AS id,count(*)::int n FROM admission_requests
       WHERE institution_id=$1 AND campus_id=$2 AND status IN ('Reserved','Verified') GROUP BY 1) a ON a.id=coalesce(cs.id,o.id)
     WHERE o.institution_id=$1 AND o.campus_id=$2 AND o.is_active AND o.is_enabled AND ($3 OR cs.id IS NOT NULL)
-      AND ($4::uuid IS NULL OR o.id=$4)
-    ORDER BY y.start_date,k.course_name,cs.section_name`,[...keys(s),includeClasses,savedOffering])).rows as Array<{
+      AND ($4::uuid IS NULL OR o.id=$4) AND ($5::uuid IS NULL OR o.academic_year_id=$5)
+    ORDER BY y.start_date,k.course_name,cs.section_name`,[...keys(s),includeClasses,savedOffering,yearId])).rows as Array<{
     classOnly?:boolean;
     id:string;course:string;label:string;courseId:string;offering:string;year:string;term:string;start:string;
     current:boolean;seats:number|null;used:number;planned?:number|null}>;

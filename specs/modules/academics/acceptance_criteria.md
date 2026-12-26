@@ -14,3 +14,6 @@ The module is complete when:
 10. Academic setup screens work across desktop/tablet/mobile appropriately.
 11. Reports and exports reflect current academic setup correctly.
 12. Current implementation route/service structure is preserved and extended consistently.
+13. Course review is scoped to the selected institution, campus and year. Active subject counts reflect school mappings. Seat totals use Admissions limits, including sectionless classes.
+14. Both section editors preserve custom codes, titles, display names and limits. Occupied sections cannot be retired or their offerings removed in Campus Management.
+15. Mapping replacement requires an explicit subject list and school management permission. Failed loads do not enable Save.

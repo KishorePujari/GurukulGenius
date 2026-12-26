@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import {policySchema} from './teaching-policy.js';
 import {generate,generatorSchema,validateTargets} from './timetable-generator.js';
 import { db } from '../db.js';
 import { transaction,SetupConflict } from '../repositories/onboarding.js';
@@ -61,8 +62,8 @@ export async function savePlan(client:Parameters<typeof repo.load>[0],actor:Tena
   validateRefs(plan,refs);
   if(input.settings)validateTargets(input.settings,refs);
   if (publish) {
-    const {leave,others}=await repo.availability(client,input);
-    const issues=publicationIssues(plan,row,leave,others);
+    const {leave,others,rules}=await repo.availability(client,input);
+    const issues=publicationIssues(plan,row,leave,others,rules);
     if (issues.length) throw new SetupConflict(issues.join(' '));
   }
   await repo.persist(client,input,actor,plan,publish,row.version+1,input.settings);
@@ -73,10 +74,10 @@ export async function savePlan(client:Parameters<typeof repo.load>[0],actor:Tena
 export async function readPlan(s:repo.Scope,actor:TenantAccessProfile,manage:boolean,start:string,student?:string,client:Parameters<typeof repo.load>[0]=db) {
   const row=await repo.load(client,s);
   const refs=await repo.references(client,s);
-  const {leave,others}=await repo.availability(client,s,manage);
+  const {leave,others,rules}=await repo.availability(client,s,manage);
   const plan:Schedule=(manage?row.draft:row.published)??emptySchedule();
   if (manage) return {plan,version:row.version,publishedVersion:row.publishedVersion,refs,settings:row.settings,
-    issues:publicationIssues(plan,row,leave,others),history:await repo.history(s,client)};
+    publishedSlots:row.published?.slots??[],issues:publicationIssues(plan,row,leave,others,rules),history:await repo.history(s,client)};
   const family=['STUDENT','PARENT'].includes(actor.roleCode);
   const personal=await repo.personal(client,s,actor,student);
   const all=!family && actor.roleCode!=='TEACHER' && (actor.permissions.includes('timetable.manage') ||
@@ -122,10 +123,10 @@ export async function syncCalendar(s:repo.Scope,since:number,client:Parameters<t
 }
 
 export async function timetable(token:string,action:string,body:unknown) {
-  const mutation=['save','publish','generate','recommend'].includes(action);
+  const mutation=['save','publish','generate','recommend','teacherHours'].includes(action);
   const base=action==='schools'?z.object({manage:z.boolean()}).parse(body):common.parse(body);
   const target='institutionId' in base?String(base.institutionId):undefined;
-  const campusId=['schools','options','wards'].includes(action)?undefined:scope.parse(body).campusId;
+  const campusId=['schools','options','wards'].includes(action)?undefined:scope.omit({yearId:true}).parse(body).campusId;
   const auth=await resolveTenantAccessFromToken({token,targetInstitutionId:target,targetCampusId:campusId,
     linkedStudentCampus:['read','calendar'].includes(action) && !base.manage && target?
       async (profile,id)=>(await repo.wards(target,profile)).some(w=>w.campusId===id):undefined});
@@ -141,6 +142,19 @@ export async function timetable(token:string,action:string,body:unknown) {
   }
   const opts=await repo.options(target,actor,student);
   if (!campusId) return opts;
+  if(action==='teacherHours'){
+    const input=z.object({institutionId:uuid,campusId:uuid,manage:z.literal(true),teacher:uuid,
+      change:z.object({version:z.number().int().nonnegative(),policy:policySchema}).strict().optional()}).strict().parse(body);
+    if(['PARENT','STUDENT'].includes(actor.roleCode)||!opts.campuses.some((c:{id:string})=>c.id===campusId)||
+      !(await resolveFeatureFlag({featureCode:'TIMETABLE',institutionId:target,campusId})).isEnabled)
+      throw new AccessDenied('Campus unavailable.');
+    return transaction(async client=>{
+      if(input.change)await repo.saveHours(client,input,actor,input.teacher,input.change.version,input.change.policy);
+      const [teacher]=await repo.teachersAt(client,input,input.teacher);
+      if(!teacher)throw new AccessDenied('Choose a teaching employee assigned to this campus.');
+      return {teacher};
+    });
+  }
   const s=scope.parse(body);
   if (!opts.campuses.some((c:{id:string})=>c.id===campusId) || !opts.years.some((y:{id:string})=>y.id===s.yearId) ||
       !(await resolveFeatureFlag({featureCode:'TIMETABLE',institutionId:target,campusId})).isEnabled)

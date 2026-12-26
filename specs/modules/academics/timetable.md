@@ -1,5 +1,30 @@
 # Academic calendar and timetable
 
+## MVP-14: Staff-owned recurring hours
+
+Migration 217 keys teacher_availability by institution, campus and staff.
+POST /v1/timetable/teacherHours uses the existing bearer transport, TIMETABLE
+and timetable.manage. Send institutionId, campusId, teacher and manage=true.
+Omit change to read; change={version,policy} replaces one record under the
+institution lock. Version zero creates. Reopen on conflict. Writes are audited.
+Only active teaching employees at their primary or assigned campus qualify.
+Staff Management and the weekly editor use the same component. No year
+identifier is required. Times are local HH:mm. Windows are a union; intersect
+with year-specific hours, campus limits, leave and dated restrictions. Visiting
+staff with neither recurring nor dated windows are unavailable. Never copy
+private staff policies to family dashboards or published schedule snapshots.
+
+Migration 218 adds optional timetable_target to existing subject mappings.
+Mapping updates accept targets keyed by mapped subject UUID; omit to preserve,
+null clears. Generator settings override defaults per section. Paired targets
+use adjacent periods in the same room. A gap ends a consecutive teaching run.
+Weekly limits use Monday through Sunday. Cross-campus load estimates use peak
+external counts, and publishing rechecks actual dates. Teacher preferences are
+soft. Course targets guide generation, not a ban on manual adjustments.
+Weekly preview is non-persistent. Regeneration keeps locked and covered
+lessons. Dated Working overrides support alternate Saturdays without a second
+calendar. Published revisions stay unchanged until an explicit publish.
+
 ## MVP-12D: Teaching hours
 
 Manage Timetable and Substitutions share optional plan.teachingHours in

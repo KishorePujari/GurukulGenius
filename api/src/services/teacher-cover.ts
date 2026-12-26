@@ -1,5 +1,6 @@
 import type {references,availability} from '../repositories/timetable.js';
 import {SetupConflict} from '../repositories/onboarding.js';
+import {exceedsRun,travelConflict} from './teaching-policy.js';
 import {absent,effective,plusDays,weekday,outsideHours,type Lesson,type Schedule,type Year} from './schedule-rules.js';
 
 type Refs=Awaited<ReturnType<typeof references>>;
@@ -31,18 +32,19 @@ export function recommendCover(plan:Schedule,year:Year,refs:Refs,availability:Av
         entries.push(l);busy.set(l.teacher,entries);
         weekly.set(l.teacher,(weekly.get(l.teacher)??0)+1);
       };
+      const external=new Set<string>();
       for(const other of availability.others)if(other.start<=date&&date<=other.end)
-        for(const l of effective(other.published,date))if(l.kind==='Lesson')reserve(l);
+        for(const l of effective(other.published,date))if(l.kind==='Lesson'){reserve(l);external.add(l.id);}
       const away=absences.filter(a=>a.from<=date&&date<=a.to);
-      away.push(...outsideHours(plan,date));
+      away.push(...outsideHours(plan,date,availability.rules));
       if(year.start<=date&&date<=year.end)for(const l of effective(plan,date)){
         if(l.kind!=='Lesson')continue;
         if(date>=from&&date<=to&&absent(away,l,date))needs.push(l);
         else reserve(l);
       }
-      return {date,busy,needs,reserve,away};
+      return {date,busy,needs,reserve,away,external};
     });
-    for(const {date,busy,needs,reserve,away} of days){
+    for(const {date,busy,needs,reserve,away,external} of days){
       const unavailable=new Map<string,typeof away>();
       for(const a of away){
         const list=unavailable.get(a.teacher)??[];
@@ -56,8 +58,10 @@ export function recommendCover(plan:Schedule,year:Year,refs:Refs,availability:Av
         let best:Change|undefined,score=Infinity;
         for(const {id} of refs.teachers){
           const booked=busy.get(id)??[],load=weekly.get(id)??0;
-          if(id===l.teacher||booked.length>=limits.daily||load>=limits.weekly||
-            booked.some(x=>overlaps(x,l))||absent(unavailable.get(id)??[],{...l,teacher:id},date))continue;
+          const p=availability.rules?.get(id);
+          if(id===l.teacher||booked.length>=Math.min(limits.daily,p?.daily??Infinity)||load>=Math.min(limits.weekly,p?.weekly??Infinity)||
+            exceedsRun([...booked,l],p?.consecutive)||booked.some(x=>external.has(x.id)?travelConflict(x,l,p?.travel):overlaps(x,l))||
+            absent(unavailable.get(id)??[],{...l,teacher:id},date))continue;
           const fit=id===original.teacher?0:subject.has(id+l.subject)?1:section.has(id+l.section)?2:3;
           const cost=fit*10000+load*32+booked.length;
           if(cost>=score)continue;

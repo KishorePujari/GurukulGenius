@@ -4,6 +4,73 @@
 school acceptance, deployment, billing change or mobile release. No new modules
 until MVP-08 unless the pilot owner records a launch blocker here.
 
+## MVP-14: Teacher availability and timetable generation
+
+Local migrations 217 (teacher availability) and 218 (subject period defaults)
+applied. Restart the API and reload the web assets together. No published
+timetable was changed by either migration.
+
+1. Staff Management > open a teacher > Teaching hours. Managers with
+   timetable.manage can save recurring windows per assigned campus without
+   opening a timetable. Add multiple weekday/time ranges, optional effective
+   dates, preferred time, daily/weekly/back-to-back caps and travel minutes.
+   Full-time staff inherit campus hours by default. Visiting staff require
+   explicit hours; existing year-specific windows still count. Check each
+   campus for shared teachers. A profile change does not republish lessons.
+2. Courses > Map Subjects > Period requirements: enter weekly count, daily
+   maximum, double periods, room and preferred times. Assign subject teachers
+   in Classes & Sections. The generator requires actual sections and active
+   subject assignments. Sectionless admissions are unchanged.
+3. Manage Academic Calendar: choose working days, closures and first working
+   Saturday for alternating dates. Existing calendar overrides take priority.
+4. Manage Timetable: set campus hours, breaks and assemblies, room list,
+   period times and workload limits. Expand a section for shift times, custom
+   bells and subject overrides. Saved targets take priority over course
+   defaults; zero skips a subject. Use settings without generating, then Save
+   draft, to retain the configuration alone.
+5. Preview the schedule. Fill gaps by default or regenerate one section.
+   Lock lessons to keep them; dated cover is retained. Review unplaced
+   lessons, teacher loads, conflicts and differences before applying the draft.
+   Publication is separate. Verify published periods in My Timetable, daily
+   dashboard, attendance, homework and dated substitutions.
+
+Verified: isolated intake and migration rehearsal (teacher ownership, role,
+campus, stale updates, visiting hours and subject targets); 22 timetable and
+dashboard tests; browser preview, profile save and draft at 390/1366 px;
+seven route checks across themes; TypeScript. The isolated release run passed
+17,073 handler-role decisions and 8,681 campus denial cases, with no missing
+protected role pairs. Still required: pilot school
+review of actual staffing, family views and offline device recovery.
+Generation is a best-effort weekly plan, not a guarantee of full placement.
+Manager configuration is online; published offline readers are unchanged.
+
+## MVP-13: Academic configuration review
+
+Implemented in the existing screens. Restart the API and refresh the web app
+together. The local migration runner found no pending migrations through 216;
+no new schema or backfill was needed.
+
+- Academic Years: verify dates and the current year. Campus Management and
+  Classes & Sections respect a scoped year link, then the current active year,
+  a single date match or a sole active year. Otherwise choose explicitly.
+  Save campus course edits before switching years.
+- Courses and Subjects: institution managers review selected subjects in Map
+  Subjects. An unsuccessful load cannot clear mappings. The API requires an
+  explicit subjectIds array (empty clears all). Campus Admin cannot replace it.
+- Campus Management > Edit: review active subject counts, sections and seats
+  per enabled course in the selected year. The total is unlimited if any
+  section has no limit. Classes without sections use Admissions > Seat limits.
+- Classes & Sections and Campus Management share code, name, display name and
+  capacity controls. Blank capacity means no limit. Occupancy includes current
+  active enrollments and Reserved/Verified requests. Resolve these before
+  removing an occupied offering or retiring its section.
+
+Verified: isolated intake acceptance with fresh migrations, enrollment,
+campus removal guards, mapping permissions and transfers; guided browser
+tests at 390 and 1366 pixels; five academic page checks in Classic/Wow,
+Light/Dark; TypeScript check. Pilot sign-off still requires school review of
+real offerings and seat counts, manual contrast review and device testing.
+
 ## MVP-12J: Campus Management simplification
 
 Migration 216 applied locally (optional district). Restart the API and refresh

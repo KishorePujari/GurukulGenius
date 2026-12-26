@@ -1,7 +1,35 @@
-import {capacity} from './enrollment.js';
+import {capacity,sections as enrollmentSections} from './enrollment.js';
 import type {db} from '../db.js';
 import type {Profile} from '../services/institution-profile.js';
 type Client=Pick<typeof db,'query'>;
+
+export async function courseReview(c:Client,institutionId:string,campusId:string,year:string){
+  const targets=await enrollmentSections(c,{institutionId,campusId},true,undefined,year);
+  const summary=new Map<string,{courseId:string;subjects:number;occupied:number;capacity:number|null}>();
+  for(const t of targets){
+    const row=summary.get(t.courseId)??{courseId:t.courseId,subjects:0,occupied:0,capacity:0};
+    row.occupied+=Number(t.used);
+    row.capacity=row.capacity==null||t.seats==null?null:row.capacity+t.seats;
+    summary.set(t.courseId,row);
+  }
+  const counts=await c.query(`SELECT m.course_id,count(*)::int AS n FROM institution_course_subject_map m
+    JOIN institution_subjects s ON s.id=m.institution_subject_id AND s.institution_id=$1 AND s.is_active
+    WHERE m.institution_id=$1 AND m.is_active AND m.course_id=ANY($2::uuid[]) GROUP BY m.course_id`,
+    [institutionId,[...summary.keys()]]);
+  for(const r of counts.rows)summary.get(r.course_id)!.subjects=r.n;
+  return [...summary.values()];
+}
+
+export async function protectOccupiedCourses(c:Client,institutionId:string,campusId:string,year:string,
+  enabled:string[],groups?:{courseId:string;sectionNames:string[]}[]){
+  await c.query('SELECT id FROM institutions WHERE id=$1 FOR UPDATE',[institutionId]);
+  const targets=await enrollmentSections(c,{institutionId,campusId},true,undefined,year);
+  const keep=new Set(enabled);
+  const names=new Map(groups?.map(g=>[g.courseId,new Set(g.sectionNames)]));
+  if(targets.some(t=>t.used>0 && (!keep.has(t.courseId) ||
+    (groups && !t.classOnly && !names.get(t.courseId)?.has(t.label)))))
+    throw new Error('Move enrolled students and resolve reservations before removing a course or section.');
+}
 
 export async function primaryCampus(c:Client,id:string){
   return (await c.query(`SELECT cp.id,cp.name,cp.address_line1 AS "addressLine1",cp.address_line2 AS "addressLine2",

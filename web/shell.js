@@ -4197,6 +4197,83 @@
     fileAttributes,setPhoto,
     selectTopTab,
     canOpen:key=>isItemAllowedByPermission({key}),
+    periodTarget(initial={}){
+      const box=document.createElement('details');
+      box.innerHTML=`<summary>Period requirements</summary><div class="fields admin-form-grid">
+        <label>Maximum per day<input type="number" min="1" max="20"></label>
+        <label>Required room<input maxlength="80" placeholder="Any room"></label>
+        <label>Preferred start<input type="time"></label><label>Preferred end<input type="time"></label>
+        <label class="tick"><input type="checkbox">Double periods</label></div>`;
+      const [daily,room,start,end,paired]=box.querySelectorAll('input');
+      daily.value=initial.perDay??'';
+      room.value=initial.room||'';
+      start.value=initial.preferred?.start||'';
+      end.value=initial.preferred?.end||'';
+      paired.checked=!!initial.paired;
+      return {box,read(count){
+        if((start.value||end.value)&&(!start.value||start.value>=end.value))
+          throw Error('Choose a valid preferred time range.');
+        if(paired.checked&&(count%2||daily.value==='1'))throw Error('Double periods need an even weekly count and at least two periods per day.');
+        return {count,perDay:daily.value?Number(daily.value):undefined,room:room.value.trim()||undefined,
+          preferred:start.value?{start:start.value,end:end.value}:undefined,paired:paired.checked};
+      }};
+    },
+    async activeCourses(institutionId){
+      const params=new URLSearchParams({token:this.getSessionToken(),type:'courses',institutionId,pageSize:'100',isActive:'true'});
+      const rows=[];
+      for(let page=1;;page++){
+        params.set('page',String(page));
+        const out=await this.getJson(this.api('/masters/catalog?'+params));
+        if(!out?.ok||!Array.isArray(out.rows))return {ok:false,error:out?.error||'Could not load courses.'};
+        rows.push(...out.rows);
+        if(page>=Number(out.totalPages||1))return {ok:true,rows};
+      }
+    },
+    selectAcademicYear(select,years,institutionId){
+      const active=years.filter(y=>y.isActive!==false);
+      const params=new URLSearchParams(location.search);
+      const requested=params.get('institutionId')===institutionId?params.get('academicYearId'):null;
+      const now=new Date();
+      const today=new Date(now.getTime()-now.getTimezoneOffset()*60000).toISOString().slice(0,10);
+      const matching=active.filter(y=>y.startDate&&y.endDate&&y.startDate.slice(0,10)<=today&&today<=y.endDate.slice(0,10));
+      const year=years.find(y=>y.academicYearId===requested)||active.find(y=>y.isCurrent)||
+        (matching.length===1?matching[0]:active.length===1?active[0]:null);
+      if(!year && years.length)select.add(new Option('Choose academic year',''),0);
+      select.value=year?.academicYearId||'';
+    },
+    sectionFields(displayId){
+      return '<label>Section code<input id="sectionCode" maxlength="20" placeholder="C"></label>' +
+        '<label>Section name<input id="sectionTitle" maxlength="80" placeholder="Sunflower"></label>' +
+        '<label>Display name<input id="'+displayId+'" maxlength="80" placeholder="2C - 2nd Sunflower"></label>' +
+        '<label>Capacity<input id="sectionSeats" type="number" min="1" max="10000" placeholder="No limit">' +
+        '<small id="sectionSeatHint"></small></label>';
+    },
+    sectionAvailability(row){
+      const used=Number(row.occupied||0);
+      return used+' occupied · '+(row.capacity==null?'No limit':Math.max(0,row.capacity-used)+' of '+Number(row.capacity)+' available');
+    },
+    fillSection(display,row){
+      display.value=row?.sectionName||'';
+      document.getElementById('sectionCode').value=row?.sectionCode||'';
+      document.getElementById('sectionTitle').value=row?.sectionTitle||'';
+      const seats=document.getElementById('sectionSeats');
+      seats.value=row?.capacity??'';
+      seats.min=String(Math.max(1,row?.occupied||0));
+      document.getElementById('sectionSeatHint').textContent=row?.occupied
+        ? row.occupied+' seats in use, including reservations. Blank means no limit.'
+        : 'Leave blank for no limit.';
+    },
+    readSection(display,sectionId){
+      const code=document.getElementById('sectionCode').value.trim();
+      const name=document.getElementById('sectionTitle').value.trim();
+      const displayName=display.value.trim();
+      const seats=document.getElementById('sectionSeats');
+      if(!seats.checkValidity())return {error:'Enter a whole number from '+seats.min+' to 10,000 or leave capacity blank.'};
+      if(!name&&!code&&!(sectionId&&displayName))return {error:'Enter a section code or name.'};
+      return {sectionName:displayName||name||code,details:{
+        code,name:name||(!code?displayName:''),displayName,capacity:seats.value?Number(seats.value):undefined
+      }};
+    },
     academicStructure(institutionId,campusId){
       const group=document.createElement('details');
       const title=document.createElement('summary');

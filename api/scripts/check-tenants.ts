@@ -194,7 +194,7 @@ async function roleMatrix(pilotId:string){
     await fixtureProfile(s,'TEACHER','9167771111'),await fixtureProfile(foreign,'TEACHER','9167771112'),boardOwner);
   resetFixtureBuckets();
   const familyPaths=protectedPaths.filter(k=>/^POST \/v1\/(lms|planning|support|school-health|hostel|visitor|alumni|surveys|giving|library|transport|timetable|exams)\/\w+$/.test(k)
-    && !/^POST \/v1\/(giving\/(check|checkout)|transport\/live|timetable\/(generate|recommend))$/.test(k));
+    && !/^POST \/v1\/(giving\/(check|checkout)|transport\/live|timetable\/(generate|recommend|teacherHours))$/.test(k));
   const bindings=(await db.query(`SELECT upper(c.feature_code) AS feature_code,c.allow_institution_override,lower(p.permission_code) AS permission_code FROM product_capabilities c
     LEFT JOIN capability_permission_map m ON m.capability_id=c.id AND m.is_active
     LEFT JOIN rbac_permissions p ON p.id=m.permission_id AND p.is_active WHERE c.is_active`)).rows;
@@ -1217,7 +1217,7 @@ async function roleMatrix(pilotId:string){
     }
     for(const op of ['read','calendar'])await action('timetable/'+op,has('timetable.view'),
       {...scopedBody,manage:false,...op==='read'?{start:'2026-06-01'}:{}});
-    if(!has('timetable.manage'))for(const op of ['generate','recommend'])
+    if(!has('timetable.manage'))for(const op of ['generate','recommend','teacherHours'])
       await action('timetable/'+op,false,{...scopedBody,manage:true});
     resetFixtureBuckets();
     const purchasing=internal&&has('procurement.view'),assets=internal&&has('assets.view');
@@ -1984,6 +1984,7 @@ async function roleMatrix(pilotId:string){
             const scope={...s,yearId,manage:true},start='2026-06-01';
             const {plan:calendar,version}=await request('timetable/read',token,{...scope,start});
             const draft={...scope,version,plan:calendar};
+            await assertAction('timetable/teacherHours',{...s,manage:true,teacher},true);
             const settings={periods:[{start:'09:00',end:'09:45'}],rooms:['Library'],daily:1,weekly:5,
               targets:[{section,subject:matrixSubject,count:1}]};
             const generated=await assertAction('timetable/generate',{...draft,settings},true);

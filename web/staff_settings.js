@@ -39,6 +39,7 @@
           '<div id="staffDetailBody" class="staff-detail-body"></div>' +
           '<div class="admin-actions">' +
             '<button id="staffDetailSensitiveBtn" type="button" class="pill">Sensitive</button>' +
+            '<button id="staffHours" type="button" class="pill" hidden>Teaching hours</button>' +
             '<button id="staffDetailEditBtn" type="button" class="pill">Edit Staff</button>' +
             '<button id="staffDetailCloseBtn" type="button" class="pill">Close</button>' +
           '</div>' +
@@ -958,6 +959,9 @@
     const row = rows.find((item) => String(item.id) === String(staffId));
     if (!row || !detailModal || !detailBody) return;
     selectedDetailStaffId = String(row.id || '');
+    const hours=document.getElementById('staffHours');
+    hours.hidden=row.staffType!=='TEACHING'||!window.GGShell.canOpen('manage_timetable');
+    hours.onclick=()=>window.GGTeacherHours(selectedInstitutionId(),row.campusId,row.id);
     detailBody.innerHTML =
       '<div class="staff-detail-head">' +
         `<img class="staff-detail-avatar" ${window.GGShell.fileAttributes(mediaUrl(row.profilePhotoUrl),selectedInstitutionId(),true)} alt="${escapeHtml(row.fullName || 'Staff')}" />` +
@@ -1794,6 +1798,11 @@
     await loadRows();
     if (wasCreate && out.id) {
       staffIdInput.value = String(out.id || '');
+      if(payload.staffType==='TEACHING'&&window.GGShell.canOpen('manage_timetable')){
+        closeModal();
+        window.GGTeacherHours(payload.institutionId,payload.campusId,out.id);
+        return;
+      }
     }
     if (wizardStep === 6) {
       setModalStatus('Saved. You can continue workflow updates in this tab.');

@@ -140,10 +140,7 @@
             '<div class="admin-form-grid">' +
               '<label>Academic Year<select id="campusSectionEditorAcademicYearInput"></select></label>' +
               '<label>Course<select id="campusSectionEditorCourseInput"></select></label>' +
-              '<label>Section code<input id="sectionCode" maxlength="20" placeholder="C"></label>' +
-              '<label>Section name<input id="sectionTitle" maxlength="80" placeholder="Sunflower"></label>' +
-              '<label>Display name<input id="campusSectionEditorNameInput" maxlength="80" placeholder="2C - 2nd Sunflower"></label>' +
-              '<label>Capacity<input id="sectionSeats" type="number" min="1" max="10000" placeholder="No limit"></label>' +
+              window.GGShell.sectionFields('campusSectionEditorNameInput') +
               '<label>Sort Order<input id="campusSectionEditorSortInput" type="number" min="1" max="9999" value="100" /></label>' +
               '<label>Active<select id="campusSectionEditorActiveInput"><option value="true">true</option><option value="false">false</option></select></label>' +
             '</div>' +
@@ -322,6 +319,7 @@
   let institutions = [];
   let courseOptions = [];
   let academicYearOptions = [];
+  let savedReview=new Map(), draftYear='';
   let countryOptions = [];
   let stateOptions = [];
   let enabledCourseDraftSet = new Set();
@@ -622,15 +620,7 @@
     academicYearInput.innerHTML = academicYearOptions
       .map((item) => `<option value="${item.academicYearId}">${escapeHtml(item.displayName)}</option>`)
       .join('');
-    const params=new URLSearchParams(location.search);
-    const requested=params.get('institutionId')===selectedInstitutionId()?params.get('academicYearId'):null;
-    const now=new Date();
-    const today=new Date(now.getTime()-now.getTimezoneOffset()*60000).toISOString().slice(0,10);
-    const matching=academicYearOptions.filter(y=>y.startDate&&y.endDate&&y.startDate.slice(0,10)<=today&&today<=y.endDate.slice(0,10));
-    const current=academicYearOptions.find(y=>y.academicYearId===requested)||academicYearOptions.find(y=>y.isCurrent)||
-      (matching.length===1?matching[0]:academicYearOptions.length===1?academicYearOptions[0]:null);
-    if(current)academicYearInput.value=current.academicYearId;
-    else {academicYearInput.add(new Option('Choose academic year',''),0);academicYearInput.value='';}
+    window.GGShell.selectAcademicYear(academicYearInput,academicYearOptions,selectedInstitutionId());
   }
 
   function renderCourseOptions() {
@@ -654,7 +644,11 @@
       const courseId = String(item.id || '');
       const names = parseSectionNames(courseSectionDraft[courseId] || []);
       const count = names.length;
-      const value = count ? `${count} section(s): ${formatSectionNames(names)}` : 'No sections defined';
+      const value = count ? `${count} section(s): ${formatSectionNames(names)}` : 'No sections (optional)';
+      const review=savedReview.get(courseId);
+      const summary=review ? '<div class="context-meta">'+
+        (review.subjects ? Number(review.subjects)+' active subject(s)' : 'No active subjects mapped')+
+        ' · '+window.GGShell.sectionAvailability(review)+'</div>' : '';
       const isEnabled = enabledCourseDraftSet.has(courseId);
       const canOpenSections = isEnabled && Boolean(activeModalCampusId);
       const actionDisabledAttr = canOpenSections ? '' : 'disabled';
@@ -664,9 +658,9 @@
         : (!activeModalCampusId ? 'Save campus first, then configure section-level assignments' : 'Open section-level setup');
       return `
         <div class="course-setup-row" data-course-id="${escapeHtml(courseId)}">
-          <div class="course-setup-name">${escapeHtml(label)}</div>
+          <div class="course-setup-name">${escapeHtml(label)}${summary}</div>
           <label class="course-setup-toggle">
-            <input type="checkbox" data-course-id="${escapeHtml(courseId)}" ${isEnabled ? 'checked' : ''} />
+            <input type="checkbox" aria-label="Enable ${escapeHtml(label)}" data-course-id="${escapeHtml(courseId)}" ${isEnabled ? 'checked' : ''} />
             <span>Enabled</span>
           </label>
           <div class="course-setup-sections-readonly" data-course-id="${escapeHtml(courseId)}" title="${escapeHtml(value)}">${escapeHtml(value)}</div>
@@ -785,7 +779,9 @@
   }
 
 
-  function applyCourseStructure(enabledCourseIds, courseSections) {
+  function applyCourseStructure(enabledCourseIds, courseSections,review=[]) {
+    savedReview=new Map(review.map(r=>[r.courseId,r]));
+    draftYear=selectedAcademicYearId();
     const selectedCourses = new Set(Array.isArray(enabledCourseIds) ? enabledCourseIds.map((x) => String(x || '')) : []);
     const sectionsByCourse = {};
     if (Array.isArray(courseSections)) {
@@ -1134,7 +1130,7 @@
       const tr = document.createElement('tr');
       tr.innerHTML = `
         <td>${escapeHtml(courseLabel || '-')}</td>
-        <td>${escapeHtml(row.sectionName || '-')}<div class="context-meta">${Number(row.occupied||0)} occupied${row.capacity==null?' · No limit':' · '+Math.max(0,row.capacity-row.occupied)+' of '+Number(row.capacity)+' available'}</div></td>
+        <td>${escapeHtml(row.sectionName || '-')}<div class="context-meta">${window.GGShell.sectionAvailability(row)}</div></td>
         <td>${escapeHtml(row.classTeacherName || '-')}</td>
         <td>${escapeHtml(row.classCoordinatorName || '-')}</td>
         <td>${row.isActive ? 'true' : 'false'}</td>
@@ -1333,10 +1329,7 @@
     renderSectionsFilters();
     sectionEditorAcademicYearInput.value = row ? String(row.academicYearId || '') : selectedSectionsAcademicYearId();
     sectionEditorCourseInput.value = row ? String(row.courseId || '') : selectedSectionsCourseId();
-    sectionEditorNameInput.value = row ? String(row.sectionName || '') : '';
-    document.getElementById('sectionCode').value=row?.sectionCode||'';
-    document.getElementById('sectionTitle').value=row?.sectionTitle||'';
-    document.getElementById('sectionSeats').value=row?.capacity??'';
+    window.GGShell.fillSection(sectionEditorNameInput,row);
     sectionEditorAcademicYearInput.disabled=sectionEditorCourseInput.disabled=!!row;
     sectionEditorSortInput.value = row ? String(row.sortOrder || 100) : '100';
     sectionEditorActiveInput.value = row && !row.isActive ? 'false' : 'true';
@@ -1356,14 +1349,9 @@
     const campusId = selectedSectionsCampusId();
     const academicYearId = String(sectionEditorAcademicYearInput.value || '').trim();
     const courseId = String(sectionEditorCourseInput.value || '').trim();
-    const code=document.getElementById('sectionCode').value.trim();
-    const name=document.getElementById('sectionTitle').value.trim();
-    const displayName=sectionEditorNameInput.value.trim();
-    const seats=document.getElementById('sectionSeats');
-    if(!seats.checkValidity())return setSectionEditorStatus('Enter a capacity from 1 to 10,000.',true);
-    const sectionName=displayName||name||code;
-    if(!name&&!code&&(!sectionId||!displayName))return setSectionEditorStatus('Enter a section code or name.',true);
-    const sectionId = String(sectionEditorIdInput.value || '').trim();
+    const sectionId = sectionEditorIdInput.value.trim();
+    const {sectionName,details,error}=window.GGShell.readSection(sectionEditorNameInput,sectionId);
+    if(error)return setSectionEditorStatus(error,true);
     const sortOrder = Number(sectionEditorSortInput.value || 100);
     const isActive = String(sectionEditorActiveInput.value || 'true') === 'true';
     if (!institutionId || !campusId || !academicYearId || !courseId || !sectionName) {
@@ -1378,7 +1366,7 @@
       academicYearId,
       courseId,
       sectionName,
-      details:{code,name:name||(!code?displayName:''),displayName,capacity:seats.value?Number(seats.value):undefined},
+      details,
       sortOrder,
       isActive
     });
@@ -1497,15 +1485,8 @@
       renderCourseOptions();
       return;
     }
-    const params = new URLSearchParams({
-      token: window.GGShell.getSessionToken(),
-      type: 'courses',
-      institutionId,
-      page: '1',
-      pageSize: '100',
-      isActive: 'true'
-    });
-    const out = await window.GGShell.getJson(window.GGShell.api('/masters/catalog?' + params.toString()));
+    const out=await window.GGShell.activeCourses(institutionId);
+    if(institutionId!==selectedInstitutionId())return;
     if (!out.ok) {
       courseOptions = [];
       renderCourseOptions();
@@ -1555,9 +1536,10 @@
   async function loadCampusCourseStructure(campusId) {
     const institutionId = selectedInstitutionId();
     const academicYearId = selectedAcademicYearId();
-    if (!campusId || !institutionId || !academicYearId) return;
     structureReady=false;
     coursesChanged=false;
+    applyCourseStructure([],[]);
+    if (!campusId || !institutionId || !academicYearId) return;
     setModalStatus('Loading course structure...');
     const params = new URLSearchParams({
       token: window.GGShell.getSessionToken(),
@@ -1566,13 +1548,14 @@
       academicYearId
     });
     const out = await window.GGShell.getJson(window.GGShell.api('/institution/campuses/course-structure?' + params.toString()));
-    if(academicYearId!==selectedAcademicYearId()||campusId!==activeModalCampusId)return;
-    structureReady=!!out.ok;
-    if (!out.ok) {
-      setModalStatus(out.error || 'Failed to load course structure', true);
+    if(academicYearId!==selectedAcademicYearId()||campusId!==activeModalCampusId||institutionId!==selectedInstitutionId())return;
+    structureReady=!!out?.ok;
+    if (!structureReady) {
+      courseSectionsInput.textContent='Course setup unavailable. Reopen this campus to retry.';
+      setModalStatus(out?.error || 'Failed to load course structure', true);
       return;
     }
-    applyCourseStructure(out.enabledCourseIds, out.courseSections);
+    applyCourseStructure(out.enabledCourseIds, out.courseSections,out.review);
     setModalStatus('');
   }
 
@@ -1958,9 +1941,13 @@
   }
   if (academicYearInput) {
     academicYearInput.addEventListener('change', async () => {
+      if(coursesChanged){
+        academicYearInput.value=draftYear;
+        return setModalStatus('Save your course changes or close this form before switching years.',true);
+      }
       academicYearInput.classList.remove('input-invalid');
       if (activeModalCampusId) {
-        await loadCampusCourseStructure(activeModalCampusId);
+        return loadCampusCourseStructure(activeModalCampusId);
       } else {
         applyCourseStructure([], []);
       }

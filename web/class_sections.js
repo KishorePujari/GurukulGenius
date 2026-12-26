@@ -46,7 +46,7 @@
               '<label>Campus<select id="sectionEditorCampusInput"></select></label>' +
               '<label>Academic Year<select id="sectionEditorAcademicYearInput"></select></label>' +
               '<label>Course<select id="sectionEditorCourseInput"></select></label>' +
-              '<label>Section Name<input id="sectionEditorNameInput" placeholder="A / B / Red / Blue" /></label>' +
+              window.GGShell.sectionFields('sectionEditorNameInput') +
               '<label>Sort Order<input id="sectionEditorSortInput" type="number" min="1" max="9999" value="100" /></label>' +
               '<label>Active<select id="sectionEditorActiveInput"><option value="true">true</option><option value="false">false</option></select></label>' +
             '</div>' +
@@ -305,8 +305,7 @@
     }
     academicYears = out.academicYears||out.rows||[];
     academicYearSelect.innerHTML = academicYears.map((row) => `<option value="${escapeHtml(row.academicYearId)}">${escapeHtml(row.displayName || row.yearCode || '')}</option>`).join('');
-    const current = academicYears.find((x) => x.isCurrent) || academicYears[0];
-    if (current) academicYearSelect.value = String(current.academicYearId || '');
+    window.GGShell.selectAcademicYear(academicYearSelect,academicYears,institutionId);
   }
 
   async function loadCourses() {
@@ -318,7 +317,8 @@
       courseSelect.innerHTML = '<option value="">All Courses</option>';
       return;
     }
-    const out = await window.GGShell.getJson(window.GGShell.api(`/masters/catalog?${buildQuery({ token: tk, type: 'courses', institutionId, page: 1, pageSize: 100, isActive: true })}`));
+    const out = await window.GGShell.activeCourses(institutionId);
+    if(institutionId!==selectedInstitutionId())return;
     if (!out || out.ok === false) {
       setStatus((out && out.error) || 'Failed to load courses', true);
       return;
@@ -388,6 +388,7 @@
           `<div class="responsive-card-head"><h4>${escapeHtml(courseLabel || '-')}</h4><span class="pill">${row.isActive ? 'Active' : 'Inactive'}</span></div>` +
           '<div class="responsive-card-meta">' +
             `<span>Section: ${escapeHtml(row.sectionName || '-')}</span>` +
+            `<span>${window.GGShell.sectionAvailability(row)}</span>` +
             `<span>Class Teacher: ${escapeHtml(classTeacher)}</span>` +
             `<span>Coordinator: ${escapeHtml(coordinator)}</span>` +
           '</div>' +
@@ -418,7 +419,7 @@
         : '<button type="button" class="pill readonly-dither" disabled aria-disabled="true">Policy</button>';
       tr.innerHTML =
         `<td>${escapeHtml(courseLabel || '-')}</td>` +
-        `<td>${escapeHtml(row.sectionName || '-')}</td>` +
+        `<td>${escapeHtml(row.sectionName || '-')}<div class="context-meta">${window.GGShell.sectionAvailability(row)}</div></td>` +
         `<td>${escapeHtml(row.classTeacherName || '-')}</td>` +
         `<td>${escapeHtml(row.classCoordinatorName || '-')}</td>` +
         `<td>${row.isActive ? 'true' : 'false'}</td>` +
@@ -679,14 +680,14 @@
     const localYears = yearOut?.ok ? yearOut.academicYears||yearOut.rows||[] : [];
     sectionEditorAcademicYearInput.innerHTML = localYears.map((row) => `<option value="${escapeHtml(row.academicYearId)}">${escapeHtml(row.displayName || row.yearCode || '')}</option>`).join('');
 
-    const coursesOut = await window.GGShell.getJson(window.GGShell.api(`/masters/catalog?${buildQuery({ token: tk, type: 'courses', institutionId: targetInstitutionId, page: 1, pageSize: 100, isActive: true })}`));
+    const coursesOut = await window.GGShell.activeCourses(targetInstitutionId);
     const localCourses = coursesOut && coursesOut.ok !== false && Array.isArray(coursesOut.rows) ? coursesOut.rows : [];
     sectionEditorCourseInput.innerHTML = localCourses.map((row) => `<option value="${escapeHtml(row.id)}">${escapeHtml(`${row.code} • ${row.name}`)}</option>`).join('');
 
     if (!sectionEditorCampusInput.value && localCampuses.length) sectionEditorCampusInput.value = String(localCampuses[0].campusId || '');
-    const currentYear = localYears.find((x) => x.isCurrent) || localYears[0];
-    if (currentYear) sectionEditorAcademicYearInput.value = String(currentYear.academicYearId || '');
-    if (!sectionEditorCourseInput.value && localCourses.length) sectionEditorCourseInput.value = String(localCourses[0].id || '');
+    window.GGShell.selectAcademicYear(sectionEditorAcademicYearInput,localYears,targetInstitutionId);
+    sectionEditorCourseInput.add(new Option('Choose course',''),0);
+    sectionEditorCourseInput.value='';
   }
 
   async function openSectionModal(sectionId) {
@@ -697,11 +698,12 @@
     await syncSectionEditorDependentLookups(selectedInstitutionId());
     sectionEditorInstitutionInput.innerHTML = institutions.map((row) => `<option value="${escapeHtml(row.institutionId)}">${escapeHtml(`${row.code} • ${row.name}`)}</option>`).join('');
     sectionEditorInstitutionInput.value = selectedInstitutionId();
-    sectionEditorInstitutionInput.disabled=institutionSelect.disabled;
-    sectionEditorCampusInput.disabled=campusSelect.disabled;
+    sectionEditorInstitutionInput.disabled=editing||institutionSelect.disabled;
+    sectionEditorCampusInput.disabled=editing||campusSelect.disabled;
+    sectionEditorAcademicYearInput.disabled=sectionEditorCourseInput.disabled=editing;
 
     sectionEditorIdInput.value = '';
-    sectionEditorNameInput.value = '';
+    window.GGShell.fillSection(sectionEditorNameInput,null);
     sectionEditorSortInput.value = '100';
     sectionEditorActiveInput.value = 'true';
 
@@ -712,7 +714,7 @@
       sectionEditorCampusInput.value = String(row.campusId || '');
       sectionEditorAcademicYearInput.value = String(row.academicYearId || '');
       sectionEditorCourseInput.value = String(row.courseId || '');
-      sectionEditorNameInput.value = String(row.sectionName || '');
+      window.GGShell.fillSection(sectionEditorNameInput,row);
       sectionEditorSortInput.value = String(row.sortOrder || 100);
       sectionEditorActiveInput.value = row.isActive ? 'true' : 'false';
     } else {
@@ -736,8 +738,9 @@
     const campusId = String(sectionEditorCampusInput.value || '').trim();
     const academicYearId = String(sectionEditorAcademicYearInput.value || '').trim();
     const courseId = String(sectionEditorCourseInput.value || '').trim();
-    const sectionName = String(sectionEditorNameInput.value || '').trim();
-    const sectionId = String(sectionEditorIdInput.value || '').trim();
+    const sectionId = sectionEditorIdInput.value.trim();
+    const {sectionName,details,error}=window.GGShell.readSection(sectionEditorNameInput,sectionId);
+    if(error)return setSectionModalStatus(error,true);
     const sortOrder = Number(sectionEditorSortInput.value || 100);
     const isActive = String(sectionEditorActiveInput.value || 'true') === 'true';
 
@@ -759,6 +762,7 @@
       academicYearId,
       courseId,
       sectionName,
+      details,
       sortOrder,
       isActive
     });

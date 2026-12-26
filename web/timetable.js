@@ -20,6 +20,8 @@
     '<button class="pill primary">'+button+'</button></div></form>';
   const editor=dates?
     '<h3>Weekly working days</h3><div class="line" id="workdays"></div>'+
+    '<details><summary>Alternate Saturdays</summary><label>First working Saturday<input id="firstSaturday" type="date"></label>'+
+    '<button id="alternate" class="pill">Add every second Saturday</button><p>Uses the Saturday timetable. Existing holidays and overrides take priority.</p></details>'+
     '<p id="yearImpact" role="status"></p><p>Holidays and vacations close classes and attendance. Events do not change the school day. Use Working for make-up classes.</p>'+
     form('events','Calendar entry',select('Type','kind')+input('Title','title','text','maxlength="80"')+range+
       '<label hidden>Timetable to follow<select name="pattern"></select></label>','Add dates')+
@@ -48,7 +50,11 @@
       </article>
       <div id="ttContent" hidden>
         ${manage?`<article class="dash-card">
-          ${builder?`<details id="generator">
+          ${builder?`<details><summary>Campus working hours</summary>
+            <p>All classes, breaks and assemblies must fit. Leave both blank to use the period times.</p>
+            <div class="fields"><label>Open<input id="campusOpen" type="time"></label>
+            <label>Close<input id="campusClose" type="time"></label></div>
+          </details><details id="generator">
             <summary>Generate weekly timetable</summary>
             <p>Existing lessons stay in place and count toward weekly targets. Add breaks and assemblies first.</p>
             <form id="generateForm">
@@ -64,15 +70,17 @@
               <div class="line"><input type="number" id="allCount" min="0" max="140" value="3" aria-label="Periods per subject">
                 <button type="button" id="setAll" class="pill">Apply to all subjects</button></div>
               <div id="targetList"></div>
-              <button class="pill primary">Preview timetable</button>
+              <label>Generation mode<select id="regenerate"><option value="">Fill gaps and keep existing lessons</option></select></label>
+              <p id="readiness" role="status"></p>
+              <div class="line"><button class="pill primary">Preview timetable</button>
+              <button class="pill" id="keepSettings">Use settings without generating</button></div>
             </form>
             <div id="proposal" aria-live="polite"></div>
           </details>`:''}
           ${builder||cover?`<details id="hoursPanel">
             <summary>Teacher availability</summary>
-            <p>For part-time or visiting teachers, add each time they can teach at this campus.
-            Once listed, they can only teach during those hours this academic year. Removing all
-            their hours restores unrestricted scheduling. Leave and unavailable hours still apply.</p>
+            ${builder?'<button class="pill" id="profileHours">Edit selected teacher’s recurring hours</button>':''}
+            <p>Select a teacher below. Recurring hours follow their staff profile. Add dates here only to restrict this year further. Leave still applies.</p>
             ${form('teachingHours','Weekly teaching hours',select('Teacher','teacher')+range+timeFields+
               '<fieldset><legend>Teaching days</legend><div class="line">'+names.map((name,i)=>
                 '<label class="tick"><input type="checkbox" name="day" value="'+i+'">'+name+'</label>').join('')+'</div></fieldset>',
@@ -89,6 +97,7 @@
             <form method="dialog" class="line"><button class="pill" value="cancel" autofocus>Cancel</button>
             <button class="pill" value="discard">Discard edits</button></form>
           </dialog>
+          <details><summary>Compare with published week</summary><div id="weekChanges"></div></details>
           <div id="draftEntries"></div>
         </article>
         <article class="dash-card"><details><summary>Publication history</summary><div id="versions"></div></details></article>
@@ -113,11 +122,6 @@
       </div>
     </section>`});
   const el=id=>document.getElementById(id);
-  if(targetSchool){
-    const params=new URLSearchParams({institutionId:targetSchool});
-    if(targetCampus)params.set('campusId',targetCampus);
-    for(const link of el('scheduleLinks').querySelectorAll('a'))link.search=params.toString();
-  }
   const school=el('ttSchool'),campus=el('ttCampus'),year=el('ttYear'),status=el('ttStatus');
   const node=(tag,text,cls)=>{
     const n=document.createElement(tag);
@@ -355,7 +359,6 @@
     const form=el('generateForm'),review=el('proposal'),times=el('bellTimes'),list=el('targetList');
     const clear=()=>review.replaceChildren();
     clear();
-    form.oninput=clear;
     el('roomPool').value=settings?.rooms.join(', ')??[...new Set(plan.slots.filter(x=>x.kind==='Lesson').map(x=>x.room))].join(', ');
     el('dayLimit').value=settings?.daily??6;
     el('weekLimit').value=settings?.weekly??25;
@@ -382,42 +385,100 @@
     el('addWindow').onclick=()=>addWindow(times.lastChild.querySelector('[name=end]').value,'');
     list.replaceChildren();
     const targets=[];
-    const saved=new Map(settings?.targets.map(t=>[t.section+t.subject,t.count]));
+    const saved=new Map(settings?.targets.map(t=>[t.section+t.subject,t]));
+    const skipped=new Set(settings?.skipped?.map(t=>t.section+t.subject));
+    const bellEditors=new Map();
+    const mode=el('regenerate');
+    mode.length=1;
     for(const section of refs.sections){
+      mode.add(new Option('Regenerate unlocked lessons: '+section.name,section.id));
       const group=node('details'),fields=node('div',undefined,'fields');
       group.append(node('summary',section.name),fields);
+      const shift=node('div',undefined,'fields');
+      shift.innerHTML='<label>Shift start (optional)<input type="time"></label><label>Shift end<input type="time"></label>';
+      const [start,end]=shift.querySelectorAll('input');
+      const savedShift=settings?.targets.find(t=>t.section===section.id)?.shift;
+      start.value=savedShift?.start||'';end.value=savedShift?.end||'';
+      const override=node('label','Custom bell times (optional)'),bells=node('input');
+      bells.placeholder='08:30-09:00, 09:05-09:35';
+      bells.value=(settings?.custom?.[section.id]||[]).map(p=>p.start+'-'+p.end).join(', ');
+      override.append(bells);
+      shift.append(override);
+      bellEditors.set(section.id,bells);
+      group.insertBefore(shift,fields);
       for(const subject of refs.subjects.filter(x=>x.course===section.course)){
         const label=node('label',subject.name),field=node('input');
         field.type='number';field.min=0;field.max=140;field.required=true;
-        field.value=saved.get(section.id+subject.id)??(settings?0:3);
+        const initial=saved.get(section.id+subject.id)??subject.target??{};
+        field.value=skipped.has(section.id+subject.id)?0:initial.count??(settings?0:3);
+        const limits=shell.periodTarget(initial);
         field.oninvalid=()=>{group.open=true;};
-        label.append(field);fields.append(label);
-        targets.push({section:section.id,subject:subject.id,field});
+        const cell=node('div');
+        label.append(field);cell.append(label,limits.box);fields.append(cell);
+        targets.push({section:section.id,subject:subject.id,field,read(){
+          if((start.value||end.value)&&(!start.value||start.value>=end.value))throw Error('Check the shift times for '+section.name);
+          return {section:section.id,subject:subject.id,...limits.read(Number(field.value)),
+            shift:start.value?{start:start.value,end:end.value}:undefined};
+        }});
       }
       if(fields.children.length)list.append(group);
     }
     if(!targets.length)list.append(node('p','Map subjects to active courses before generating.'));
+    const assigned=new Set(refs.assignments.map(x=>x.section+x.subject));
+    const ready=()=>{
+      const active=targets.filter(t=>Number(t.field.value));
+      el('readiness').textContent=refs.sections.length+' sections | '+refs.teachers.length+' teachers | '+
+        active.reduce((n,t)=>n+Number(t.field.value),0)+' weekly periods | '+
+        active.filter(t=>!assigned.has(t.section+t.subject)).length+' targets without an assignment';
+    };
+    form.oninput=form.onchange=()=>{clear();ready();};
+    ready();
     el('setAll').onclick=()=>{
       const value=el('allCount');
       if(!value.value||!value.reportValidity())return;
       clear();
       targets.forEach(t=>t.field.value=value.value);
+      ready();
     };
     form.onsubmit=e=>{
       e.preventDefault();
       clear();
+      let requirements;
+      try{requirements=targets.filter(t=>Number(t.field.value)).map(t=>t.read());}
+      catch(error){return message(error.message,true);}
+      const custom={};
+      for(const [id,field] of bellEditors)if(field.value.trim()){
+        const periods=field.value.split(',').map(pair=>pair.trim().split(/\s*-\s*/));
+        if(periods.some(p=>p.length!==2||p.some(x=>!/^([01]\d|2[0-3]):[0-5]\d$/.test(x))))
+          return message('Check bell times for '+label('sections',id)+'. Use 08:30-09:00, 09:05-09:35.',true);
+        custom[id]=periods.map(([start,end])=>({start,end}));
+      }
       const settings={
+        custom,skipped:targets.filter(t=>!Number(t.field.value)).map(({section,subject})=>({section,subject})),
         rooms:el('roomPool').value.split(',').map(r=>r.trim()).filter(Boolean),
         daily:Number(el('dayLimit').value),weekly:Number(el('weekLimit').value),
         periods:[...times.children].map(row=>({start:row.querySelector('[name=start]').value,end:row.querySelector('[name=end]').value})),
-        targets:targets.map(({section,subject,field})=>({section,subject,count:Number(field.value)})).filter(t=>t.count)
+        targets:requirements
       };
       if(!settings.targets.length)return message('Set at least one weekly target.',true);
+      if(e.submitter===el('keepSettings')){
+        appliedSettings=settings;
+        changed();
+        return message('Settings applied locally. Save the draft to keep them.');
+      }
       run(async()=>{
-        const out=await api('generate',{...context(),version:data.version,plan,settings});
+        const selected=mode.value;
+        const included=selected?requirements.filter(t=>t.section===selected):requirements;
+        if(!included.length)throw Error('Set at least one target for the selected section.');
+        const covered=new Set(plan.cover.map(c=>c.slot));
+        const slots=selected?plan.slots.filter(l=>l.kind!=='Lesson'||l.section!==selected||l.locked||covered.has(l.id)):plan.slots;
+        const out=await api('generate',{...context(),version:data.version,plan:{...plan,slots},settings:{...settings,targets:included}});
         message('');
         const missing=out.unplaced.reduce((n,t)=>n+t.remaining,0);
+        const total=included.reduce((n,t)=>n+t.count,0);
+        review.append(node('p',(total-missing)+' of '+total+' required periods covered | '+settings.rooms.length+' rooms | '+out.issues.length+' conflicts'));
         review.append(node('h3',out.additions.length+' proposed | '+missing+' unplaced'));
+        if(selected)review.append(node('p',(plan.slots.length-slots.length)+' unlocked lessons will be replaced. Locked lessons and dated cover stay in place.'));
         for(const t of out.unplaced)review.append(node('p',label('sections',t.section)+' / '+label('subjects',t.subject)+
           ': '+t.remaining+' unplaced. '+t.reason+'.','status error'));
         for(const issue of out.issues)review.append(node('p',issue,'status error'));
@@ -430,7 +491,7 @@
         const apply=node('button',missing?'Apply partial draft':'Apply to draft','pill primary');
         apply.onclick=()=>{
           appliedSettings=settings;
-          plan.slots.push(...out.additions);
+          plan.slots=[...slots,...out.additions];
           changed();
           el('conflicts').textContent=out.issues.join(' ');
           message('Applied locally. Save the draft to keep these lessons and settings.');
@@ -467,6 +528,14 @@
     el('savePlan').disabled=!dirty;
     el('discardPlan').hidden=!dirty;
     const box=el('draftEntries');
+    const comparison=el('weekChanges');
+    comparison.replaceChildren();
+    const old=new Map((data.publishedSlots||[]).map(s=>[s.id,s]));
+    for(const s of plan.slots){
+      if(!old.delete(s.id))comparison.append(node('p','Added: '+describe(s)));
+    }
+    for(const s of old.values())comparison.append(node('p','Removed: '+describe(s)));
+    if(!comparison.childElementCount)comparison.textContent='No weekly periods added or removed.';
     box.replaceChildren();
     function entry(text,group,item) {
       const row=node('div',undefined,'line entry');
@@ -478,6 +547,12 @@
         changed();
       };
       row.append(node('span',text),remove);
+      if(builder&&group==='slots'&&item.kind==='Lesson'){
+        const lock=node('button',item.locked?'Unlock':'Lock','pill');
+        lock.onclick=()=>{item.locked=!item.locked;changed();};
+        row.insertBefore(lock,remove);
+        remove.disabled=!!item.locked;
+      }
       if(group==='events'){
         const edit=node('button','Edit','pill');
         edit.onclick=()=>editEvent(item);
@@ -516,6 +591,18 @@
     }
     if (dates) {
       el('workdays').replaceChildren();
+      el('alternate').onclick=()=>{
+        const first=el('firstSaturday').value;
+        if(!first||weekday(first)!==6||first<term.start||first>term.end)return message('Select a Saturday in this academic year.',true);
+        if(plan.days.includes(6))return message('Uncheck Saturday in weekly working days first.',true);
+        const entries=[];
+        for(let d=first;d<=term.end&&entries.length<=500;d=shift(d,14)){
+          if(!plan.events.some(e=>e.kind!=='Event'&&e.from<=d&&d<=e.to))
+            entries.push({id:crypto.randomUUID(),kind:'Working',title:'Working Saturday',from:d,to:d});
+        }
+        if(entries.length+plan.events.length>500)return message('Too many calendar entries.',true);
+        plan.events.push(...entries);changed();message(entries.length+' working Saturdays added.');
+      };
       [1,2,3,4,5,6,0].forEach(n=>{
         const day=node('label',names[n],'tick'),check=node('input');
         check.type='checkbox';
@@ -535,6 +622,22 @@
       editEvent(null);
       f.from.onchange=()=>{if(f.to.value<f.from.value) f.to.value=f.from.value;};
     } else if (builder) {
+      const open=el('campusOpen'),close=el('campusClose');
+      open.value=plan.campusHours?.start||'';
+      close.value=plan.campusHours?.end||'';
+      open.onchange=close.onchange=()=>{
+        if(open.value||close.value)plan.campusHours={start:open.value,end:close.value};
+        else delete plan.campusHours;
+        changed();
+      };
+      el('profileHours').onclick=()=>{
+        const teacher=el('teachingHours').elements.teacher.value;
+        if(!teacher)return message('Select an active teacher.',true);
+        window.GGTeacherHours(school.value,campus.value,teacher,()=>{
+          el('proposal').replaceChildren();
+          message('Teacher hours saved. Preview the timetable again before publishing.');
+        });
+      };
       renderGenerator();
       const f=el('slots').elements;
       f.kind.replaceChildren(...['Lesson','Break','Assembly'].map(t=>new Option(t,t)));
@@ -606,6 +709,8 @@
     clearTimeout(expiryTimer);
     snapshot=null;
     term=years.find(y=>y.id===year.value);
+    if(manage)for(const link of el('scheduleLinks').querySelectorAll('a'))
+      link.search=new URLSearchParams({institutionId:school.value,campusId:campus.value,academicYearId:year.value});
     if (!term || !campus.value) throw new Error('No active academic year or accessible campus.');
     const start=first();
     if (calendar) {
@@ -650,7 +755,8 @@
       campus.value='';
       throw Error('The selected campus is unavailable.');
     }
-    options(year,years,years.find(y=>y.current)?.id);
+    const requested=target.get('academicYearId');
+    options(year,years,years.find(y=>y.id===requested)?.id||years.find(y=>y.current)?.id);
     resetAnchor();
     await read();
   }

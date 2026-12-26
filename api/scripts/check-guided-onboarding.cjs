@@ -45,7 +45,8 @@ const {chromium}=require('playwright-core');
         if(file.endsWith('/institution/campuses'))return ok({canManage:!campusOnly,
           primaryCampus:{id:'main',name:'Main',city:'Another city',addressLine1:'Main Road',country:'India'},
           campuses:[{campusId:'north',name:'North',code:'NORTH',isActive:true,boardIds:[]}]});
-        if(file.endsWith('/campuses/course-structure'))return ok({enabledCourseIds:['grade'],courseSections:[]});
+        if(file.endsWith('/campuses/course-structure'))return ok({enabledCourseIds:['grade'],courseSections:[],
+          review:[{courseId:'grade',subjects:4,occupied:12,capacity:35}]});
         if(file.endsWith('/institution/campus-setup'))return ok({manage:false,live:true,people:[],
           campuses:[{id:'north',name:'North',year:'year',stage:'LIVE',total:1,completed:0,
             items:[{key:'staffing',page:'class_sections',label:'Assign section staff',level:'Recommended',
@@ -201,6 +202,7 @@ const {chromium}=require('playwright-core');
       assert.match(await page.getAttribute('#campusExternalMap','href'),/mlat=12.97&mlon=77.59/);
       await page.click('#campusWizardStep3Btn');
       await page.check('#campusBoards input');
+      assert.match(await page.innerText('.course-setup-name'),/4 active subject.*23 of 35 available/);
       await page.click('[data-course-action="manage-sections"]');
       await page.click('.campus-section-edit-btn');
       assert.equal(await page.inputValue('#sectionTitle'),'Sunflower');
@@ -282,6 +284,15 @@ const {chromium}=require('playwright-core');
         assert.equal(await page.locator('.dash-nav a[href*="'+key+'.html"]').count(),0,key);
       await page.click('#openSectionCreateBtn');
       await page.waitForFunction(()=>document.querySelector('#sectionEditorCampusInput')?.value==='north');
+      assert.equal(await page.inputValue('#sectionEditorAcademicYearInput'),'year');
+      await page.selectOption('#sectionEditorCourseInput','grade');
+      await page.fill('#sectionCode','D');
+      await page.fill('#sectionTitle','Lily');
+      await page.fill('#sectionSeats','25');
+      await page.click('#saveSectionEditorBtn');
+      await page.waitForSelector('#saveSectionEditorBtn',{state:'hidden'});
+      assert.equal(sections.at(-1).details.capacity,25);
+      assert.equal(sections.at(-1).sectionName,'Lily');
       await page.goto('https://localhost/academic_years_master.html');
       await page.waitForFunction(()=>document.querySelector('#academicYearInstitutionSelect')?.value==='one');
       assert.equal(await page.locator('.academic-year-edit:enabled').count(),0);

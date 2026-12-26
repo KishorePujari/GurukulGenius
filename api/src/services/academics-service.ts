@@ -1,4 +1,6 @@
 import { db } from '../db.js';
+import type {Target} from './teaching-policy.js';
+import { displayName } from './display-name.js';
 import {auditProfile,sectionSeats,setSectionDetails} from '../repositories/institution-profile.js';
 import { hasAnyPermission, resolveTenantAccessFromToken, type TenantAccessProfile } from './tenant-access-service.js';
 
@@ -454,6 +456,8 @@ export async function listClassSections(input: {
     const idx = params.length;
     whereParts.push(
       `(LOWER(cs.section_name) LIKE $${idx}
+        OR LOWER(cs.section_code) LIKE $${idx}
+        OR LOWER(cs.section_title) LIKE $${idx}
         OR LOWER(COALESCE(ic.course_code, '')) LIKE $${idx}
         OR LOWER(COALESCE(ic.course_name, '')) LIKE $${idx})`
     );
@@ -589,7 +593,8 @@ export async function upsertClassSection(input: {
   const scoped = resolveInstitutionScope(resolved.access, input.institutionId);
   if (!scoped.ok) return scoped;
   const institutionId = scoped.institutionId;
-  const details=input.details;
+  const details=input.details && {...input.details,
+    name:displayName(input.details.name), displayName:displayName(input.details.displayName)};
   const sectionName = normalizeSectionName(details?(details.displayName||details.name||details.code):input.sectionName);
   if (!sectionName) return { ok: false, error: 'sectionName is required' };
 
@@ -630,6 +635,8 @@ export async function upsertClassSection(input: {
           [campusId,courseId,offeringId,sectionName,sortOrder,isActive,actorId,!details]);
     const id=saved.rows[0]?.id;
     if(!id)throw new Error(sectionId?'scope':'duplicate');
+    if(!isActive && (await sectionSeats(client,institutionId,campusId,[id])).get(id)?.occupied)
+      throw new Error('occupied');
     if(details && !await setSectionDetails(client,institutionId,campusId,id,details))throw new Error('capacity');
     await auditProfile(client,resolved.access,institutionId,'CAMPUS_SECTION_SAVED');
     await client.query('COMMIT');
@@ -638,6 +645,7 @@ export async function upsertClassSection(input: {
     await client.query('ROLLBACK');
     const message=e instanceof Error?e.message:'';
     return {ok:false,error:message==='capacity'?'Capacity cannot be below enrolled and reserved seats.':
+      message==='occupied'?'Move enrolled students and resolve reservations before deactivating this section.':
       message==='duplicate'||(e as {code?:string}).code==='23505'?'Use a distinct section code, name and display name.':
       'Unable to save this section. Check the campus, academic year and course.'};
   }finally{client.release();}
@@ -1123,6 +1131,7 @@ export async function getCourseSubjectMappings(input: {
        s.subject_name,
        s.sort_order,
        m.is_active AS mapped_active,
+       m.timetable_target,
        m.sort_order AS mapped_sort_order
      FROM institution_subjects s
      LEFT JOIN institution_course_subject_map m
@@ -1130,7 +1139,7 @@ export async function getCourseSubjectMappings(input: {
       AND m.course_id = $2::uuid
       AND m.institution_id = $1::uuid
      WHERE s.institution_id = $1::uuid
-     ORDER BY LOWER(s.subject_name) ASC`,
+     ORDER BY m.is_active DESC NULLS LAST, m.sort_order, LOWER(s.subject_name), s.id`,
     [institutionId, courseId]
   );
 
@@ -1141,6 +1150,7 @@ export async function getCourseSubjectMappings(input: {
       subjectName: String(row.subject_name || ''),
       sortOrder: Number(row.sort_order || 100),
       mapped,
+      target:row.timetable_target,
       mappedSortOrder: mapped ? Number(row.mapped_sort_order || 100) : null
     };
   });
@@ -1155,6 +1165,7 @@ export async function getCourseSubjectMappings(input: {
 }
 
 export async function upsertCourseSubjectMappings(input: {
+  targets?:Record<string,Target|null>;
   token: string;
   institutionId?: string;
   courseId: string;
@@ -1201,6 +1212,9 @@ export async function upsertCourseSubjectMappings(input: {
   const client = await db.connect();
   try {
     await client.query('BEGIN');
+    // Serialize replacements, including the first mapping for a course.
+    await client.query('SELECT id FROM institution_courses WHERE institution_id=$1 AND id=$2 FOR UPDATE',
+      [institutionId,courseId]);
     await client.query(
       `UPDATE institution_course_subject_map
        SET is_active = FALSE,
@@ -1215,18 +1229,20 @@ export async function upsertCourseSubjectMappings(input: {
       const subjectId = subjectIds[index];
       await client.query(
         `INSERT INTO institution_course_subject_map
-          (institution_id, course_id, institution_subject_id, sort_order, is_active, created_by, updated_by, created_at, updated_at)
+          (institution_id, course_id, institution_subject_id, sort_order, is_active, created_by, updated_by, created_at, updated_at,timetable_target)
          VALUES
-          ($1::uuid, $2::uuid, $3::uuid, $4, TRUE, $5::uuid, $5::uuid, NOW(), NOW())
+          ($1::uuid, $2::uuid, $3::uuid, $4, TRUE, $5::uuid, $5::uuid, NOW(), NOW(),$6)
          ON CONFLICT (course_id, institution_subject_id)
          DO UPDATE SET
+           timetable_target=CASE WHEN $7::boolean THEN EXCLUDED.timetable_target ELSE institution_course_subject_map.timetable_target END,
            sort_order = EXCLUDED.sort_order,
            is_active = TRUE,
            updated_by = EXCLUDED.updated_by,
            updated_at = NOW()`,
-        [institutionId, courseId, subjectId, (index + 1) * 10, actorId]
+        [institutionId, courseId, subjectId, (index + 1) * 10, actorId,input.targets?.[subjectId],input.targets?.[subjectId]!==undefined]
       );
     }
+    await auditProfile(client,resolved.access,institutionId,'COURSE_SUBJECTS_SAVED');
     await client.query('COMMIT');
     return { ok: true, courseId };
   } catch (error) {

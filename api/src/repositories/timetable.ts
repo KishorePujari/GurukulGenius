@@ -3,6 +3,7 @@ import { SetupConflict } from './onboarding.js';
 import type { Client } from './people-import.js';
 import type { TenantAccessProfile } from '../services/tenant-access-service.js';
 import type { Schedule,Absence } from '../services/schedule-rules.js';
+import type {Policy,Policies} from '../services/teaching-policy.js';
 
 export type Scope={institutionId:string;campusId:string;yearId:string};
 const keys=(s:Scope)=>[s.institutionId,s.campusId,s.yearId];
@@ -84,17 +85,44 @@ export async function load(c:Client,s:Scope,lock=false,optional=false) {
   return row;
 }
 
+type StaffScope=Pick<Scope,'institutionId'|'campusId'>;
+export async function teachersAt(c:Client,s:StaffScope,teacher?:string){
+  return (await c.query(`SELECT st.id,st.full_name AS name,e.employment_type='VISITING' AS visiting,
+    p.policy,coalesce(p.version,0) AS version FROM staff st JOIN staff_employment e ON e.staff_id=st.id
+    LEFT JOIN teacher_availability p ON p.institution_id=st.institution_id AND p.campus_id=$2 AND p.staff_id=st.id
+    WHERE st.institution_id=$1 AND st.is_active AND NOT st.soft_deleted AND e.staff_category='TEACHING'
+    AND ($3::uuid IS NULL OR st.id=$3)
+    AND e.employment_status IN ('ACTIVE','ON_LEAVE') AND (st.primary_campus_id=$2 OR EXISTS (
+      SELECT FROM staff_campus_assignments m WHERE m.staff_id=st.id AND m.campus_id=$2 AND m.is_active)) ORDER BY name`,
+    [s.institutionId,s.campusId,teacher])).rows as {id:string;name:string;visiting:boolean;policy:Policy|null;version:number}[];
+}
+
+export async function policies(c:Client,s:StaffScope):Promise<Policies>{
+  const staff=await teachersAt(c,s);
+  return new Map(staff.filter(t=>t.policy||t.visiting).map(t=>[t.id,{windows:[],...t.policy,visiting:t.visiting}]));
+}
+
+export async function saveHours(c:Client,s:StaffScope,actor:TenantAccessProfile,teacher:string,version:number,policy:Policy){
+  await c.query('SELECT id FROM institutions WHERE id=$1 FOR UPDATE',[s.institutionId]);
+  const [staff]=await teachersAt(c,s,teacher);
+  if(!staff||staff.version!==version)throw new SetupConflict('Teacher unavailable or hours changed. Reopen the teacher.');
+  if(staff.visiting&&!policy.windows.length)throw new SetupConflict('Add teaching hours for this visiting teacher.');
+  await c.query(`INSERT INTO teacher_availability(institution_id,campus_id,staff_id,policy,version,updated_by)
+    VALUES($1,$2,$3,$4,1,$5) ON CONFLICT(institution_id,campus_id,staff_id) DO UPDATE
+    SET policy=$4,version=teacher_availability.version+1,updated_by=$5,updated_at=now()`,
+    [s.institutionId,s.campusId,teacher,policy,actor.profileId]);
+  await c.query(`INSERT INTO audit_logs(tenant_institution_id,actor_account_id,actor_profile_id,event_code,event_status,module_code,payload_json,created_at)
+    VALUES($1,$2,$3,'TEACHER_HOURS_UPDATED','SUCCESS','ACADEMICS',$4,now())`,
+    [s.institutionId,actor.accountId,actor.profileId,JSON.stringify({campusId:s.campusId,teacher,version:version+1})]);
+}
+
 export async function references(c:Client,s:Scope,asOf?:string) {
   const sections=(await c.query(`SELECT cs.id,k.course_name||' / '||cs.section_name AS name,k.id AS course
     FROM campus_course_offerings o JOIN campus_course_sections cs ON cs.campus_course_offering_id=o.id AND cs.campus_id=o.campus_id AND cs.is_active
     JOIN institution_courses k ON k.id=o.course_id AND k.institution_id=o.institution_id AND k.is_active
     WHERE o.institution_id=$1 AND o.campus_id=$2 AND o.academic_year_id=$3 AND o.is_active AND o.is_enabled ORDER BY name`,keys(s))).rows;
-  const teachers=(await c.query(`SELECT st.id,st.full_name AS name FROM staff st JOIN staff_employment e ON e.staff_id=st.id
-    WHERE st.institution_id=$1 AND st.is_active AND NOT st.soft_deleted AND e.staff_category='TEACHING'
-    AND e.employment_status IN ('ACTIVE','ON_LEAVE') AND (st.primary_campus_id=$2 OR EXISTS (
-      SELECT FROM staff_campus_assignments m WHERE m.staff_id=st.id AND m.campus_id=$2 AND m.is_active)) ORDER BY name`,
-    [s.institutionId,s.campusId])).rows;
-  const subjects=(await c.query(`SELECT sub.id,sub.subject_name AS name,m.course_id AS course
+  const teachers=(await teachersAt(c,s)).map(({id,name})=>({id,name}));
+  const subjects=(await c.query(`SELECT sub.id,sub.subject_name AS name,m.course_id AS course,m.timetable_target AS target
     FROM institution_subjects sub LEFT JOIN institution_course_subject_map m ON m.institution_subject_id=sub.id AND m.institution_id=sub.institution_id AND m.is_active
     WHERE sub.institution_id=$1 AND sub.is_active ORDER BY name`,[s.institutionId])).rows;
   const assignments=(await c.query(`SELECT a.campus_course_section_id AS section,a.staff_id AS teacher,a.institution_subject_id AS subject
@@ -121,7 +149,8 @@ export async function availability(c:Client,s:Scope,includeOthers=true) {
     JOIN institution_academic_years own ON own.id=$3 AND own.institution_id=a.institution_id
     WHERE a.institution_id=$1 AND (a.campus_id<>$2 OR a.academic_year_id<>$3) AND a.published IS NOT NULL
       AND y.is_active AND y.start_date<=own.end_date AND y.end_date>=own.start_date`,keys(s))).rows:[];
-  return {leave,others:others as {published:Schedule;start:string;end:string}[]};
+  return {leave,others:others as {published:Schedule;start:string;end:string}[],
+    ...includeOthers?{rules:await policies(c,s)}:{}};
 }
 
 export async function history(s:Scope,client:Client=db) {
