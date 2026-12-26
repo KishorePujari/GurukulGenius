@@ -88,6 +88,9 @@ Can:
 - students.behavior.manage
 - students.promote
 - students.transfer
+- students.transfer.approve (Super Admin only, never the requester's account).
+  Both transfer operations also require students.promote. Requests are limited
+  to Campus Admin and Super Admin for the active institution.
 - students.tc.generate
 - students.import
 - students.field_policy.software.manage

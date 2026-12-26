@@ -1268,6 +1268,11 @@ async function roleMatrix(pilotId:string){
     for(const key of protectedPaths.filter(k=>k.startsWith('POST /v1/enrollment/'))){
       const op=key.split('/').pop()!;
       if(op==='wards')continue;
+      if(op==='transfer'){
+        const allowed=has('students.promote')&&['SUPER_ADMIN','CAMPUS_ADMIN'].includes(role)&&has('students.transfer');
+        await assertAction('enrollment/transfer',{...s,mode:'lifecycle',operation:'list'},allowed);
+        continue;
+      }
       const lookup=['schools','options','list'].includes(op);
       const life=['history','move','exit','issue','roster','previewYear','commitYear','yearHistory'].includes(op)||op.startsWith('document');
       if(op==='history')resetFixtureBuckets();

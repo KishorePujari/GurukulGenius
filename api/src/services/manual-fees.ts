@@ -109,6 +109,7 @@ export async function feeAction(c:Client,a:Actor,s:school.Scope,action:Action,bo
     const invoice=z.object({invoice:uuid}).parse(body).invoice;
     const item=(await repo.invoices(c,s,student,'',1,invoice))[0];
     if (!item) deny();
+    if(item.transferred&&!['receipts','reconcile'].includes(action)) throw new SetupConflict('Balance transferred to another campus.');
     if(item.special&&!['receipts','reconcile','cancel','gatewayRefund','refundReview'].includes(action)) throw new SetupConflict('Use Special Collections for this invoice.');
     if(item.cancelled&&!['receipts','reconcile'].includes(action)) throw new SetupConflict('This invoice was cancelled.');
     if(item.refunding&&!['receipts','refundReview','reconcile'].includes(action)) throw new SetupConflict('Resolve the open refund first.');

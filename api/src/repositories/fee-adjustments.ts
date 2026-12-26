@@ -6,12 +6,12 @@ import {record,audit} from './fees.js';
 
 const keys=(s:Scope)=>[s.institutionId,s.campusId];
 export async function credit(c:Client,s:Scope,student:string){
-  return Number((await c.query(`SELECT coalesce(sum(amount),0) AS balance FROM fee_credits
+  return Number((await c.query(`SELECT coalesce(sum(amount),0) AS balance FROM student_credit_statement
     WHERE institution_id=$1 AND campus_id=$2 AND student_id=$3`,[...keys(s),student])).rows[0].balance);
 }
 export async function statement(c:Client,s:Scope,student:string,page:number,internal:boolean){
   const rows=(await c.query(`SELECT id,kind,amount,method,reference,created_at AS date,invoice_id AS invoice,
-    CASE WHEN $5 THEN note END AS note FROM fee_credits WHERE institution_id=$1 AND campus_id=$2 AND student_id=$3
+    CASE WHEN $5 THEN note END AS note FROM student_credit_statement WHERE institution_id=$1 AND campus_id=$2 AND student_id=$3
     ORDER BY created_at DESC,id LIMIT 26 OFFSET $4`,[...keys(s),student,(page-1)*25,internal])).rows;
   return {balance:await credit(c,s,student),rows:rows.slice(0,25),more:rows.length>25};
 }

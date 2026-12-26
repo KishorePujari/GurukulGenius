@@ -18,6 +18,7 @@ enrollmentRouter.post('/:action',createSimpleRateLimiter({bucketKey:'enrollment'
     if (e instanceof AccessDenied) return fail(403,e.message);
     if (e instanceof SetupConflict||e instanceof ImportError) return fail(409,e.message);
     const code=(e as {code?:string}).code;
+    if(code==='P6100')return fail(409,'The financial year is closed. Contact the accounts team.');
     if (code==='23505') return fail(409,'Record already exists. Check academic year and admission number.');
     if (code==='GG001') return fail(409,'Check institution license and student capacity.');
     console.error('enrollment_failed',{code});

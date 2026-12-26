@@ -30,7 +30,7 @@ export async function students(c:Client,s:Scope,query:string,id?:string) {
 }
 export async function plans(c:Client,s:Scope) {
   return (await c.query(`SELECT id,name,components,total,due::text,schedule FROM fee_plans
-    WHERE institution_id=$1 AND campus_id=$2 AND year_id=$3 AND parent_id IS NULL AND NOT special
+    WHERE institution_id=$1 AND campus_id=$2 AND year_id=$3 AND parent_id IS NULL AND NOT special AND transfer_id IS NULL
     AND NOT EXISTS(SELECT FROM store_kits WHERE institution_id=$1 AND campus_id=$2 AND year_id=$3 AND plan_id=fee_plans.id)
     ORDER BY name`,keys(s))).rows;
 }
@@ -44,7 +44,7 @@ export async function issue(c:Client,s:Scope,actor:string,plan:string,student:st
   const row=await c.query(`INSERT INTO fee_invoices(institution_id,campus_id,year_id,created_by,plan_id,student_id,next_fee_check)
     SELECT institution_id,campus_id,year_id,$4,id,$6,
       CASE WHEN remind_days IS NOT NULL OR late_rule IS NOT NULL THEN due-coalesce(remind_days,0) END FROM fee_plans
-    WHERE institution_id=$1 AND campus_id=$2 AND year_id=$3 AND special=$7
+    WHERE institution_id=$1 AND campus_id=$2 AND year_id=$3 AND special=$7 AND transfer_id IS NULL
       AND NOT EXISTS(SELECT FROM store_kits WHERE institution_id=$1 AND campus_id=$2 AND year_id=$3 AND plan_id=$5)
       AND (parent_id=$5 OR
       (id=$5 AND parent_id IS NULL AND schedule='Once')) ORDER BY due RETURNING id`,
@@ -54,7 +54,7 @@ export async function issue(c:Client,s:Scope,actor:string,plan:string,student:st
 }
 export async function invoices(c:Client,s:Scope,student:string|undefined,q:string,page:number,id?:string) {
   return (await c.query(`SELECT i.id,st.full_name AS name,st.admission_number AS admission,p.name AS plan,
-      i.student_id AS student,b.cancelled,b.refunding,p.special,p.due::text,p.total+b.late AS total,p.components,b.paid,b.balance,b.refunded,b.discount,b.pending,b.late,
+      i.student_id AS student,b.cancelled,b.transferred,b.refunding,p.special,p.due::text,p.total+b.late AS total,p.components,b.paid,b.balance,b.refunded,b.discount,b.pending,b.late,
       (SELECT t.amount FROM fee_payment_intents t WHERE t.institution_id=$1 AND t.campus_id=$2 AND t.invoice_id=i.id
         AND t.status='Pending') AS "checkoutAmount",
       EXISTS(SELECT FROM fee_payment_intents t WHERE t.institution_id=$1 AND t.campus_id=$2 AND t.invoice_id=i.id

@@ -14,7 +14,7 @@ export async function bulk(c:Client,s:Scope,plan:string,sections:string[],profil
     FROM enrolled e JOIN fee_plans p ON true
     LEFT JOIN fee_invoices i ON i.institution_id=$1 AND i.campus_id=$2 AND i.year_id=$3
       AND i.plan_id=p.id AND i.student_id=e.student_id
-    WHERE p.institution_id=$1 AND p.campus_id=$2 AND p.year_id=$3 AND NOT p.special
+    WHERE p.institution_id=$1 AND p.campus_id=$2 AND p.year_id=$3 AND NOT p.special AND p.transfer_id IS NULL
       AND NOT EXISTS(SELECT FROM store_kits WHERE institution_id=$1 AND campus_id=$2 AND year_id=$3 AND plan_id=p.id)
       AND (p.parent_id=$4 OR (p.id=$4 AND p.parent_id IS NULL AND p.schedule='Once'))
   )`;

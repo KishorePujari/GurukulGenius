@@ -235,7 +235,8 @@
       const p=document.createElement('p');
       p.className='history';p.textContent=text;fields.append(p);
     };
-    const editable=!r.checkout&&!r.pending&&!r.refunding&&!r.cancelled;
+    const editable=!r.checkout&&!r.pending&&!r.refunding&&!r.cancelled&&!r.transferred;
+    if(r.transferred) line('Outstanding balance transferred to the new campus.');
     if(r.cancelled) line('Cancelled. Any net payment was transferred to student credit.');
     if(editable&&access.cancel) control('Cancel invoice',()=>modal('Cancel invoice',
       '<p>'+who(r)+'</p><p>Remove '+money(r.balance)+' from dues and move '+money(r.paid)+
@@ -555,7 +556,7 @@
       const pay=due&&!r.refunding&&r.enrolled&&Number(r.balance)>=100&&data.access.pay&&(r.mode||data.mode)&&r.checkout!=='Review';
       return `<section class="record" data-row="${i}"><div class="identity"><strong>${who(r)}</strong>
         <small>Due ${esc(r.due)} / Net paid ${money(r.paid)} of ${money(Number(r.total)-Number(r.discount||0))}${r.pending?' / Concession pending':''}</small></div>
-        <strong>${r.cancelled?'Cancelled':r.refunding?'Refund pending':due?(r.overdue?'Overdue ':'Due ')+money(r.balance):'Settled'}</strong>
+        <strong>${r.transferred?'Transferred':r.cancelled?'Cancelled':r.refunding?'Refund pending':due?(r.overdue?'Overdue ':'Due ')+money(r.balance):'Settled'}</strong>
         <div class="line">${r.checkout?'<span class="badge">Online: '+esc(r.checkout)+'</span>':''}
           ${due&&!r.checkout&&(data.access.pay||data.access.reconcile)&&!(r.mode||data.mode)?'<small>Online payment unavailable. Contact the fee office.</small>':''}
           ${button('details','Invoice & receipts')}

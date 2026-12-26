@@ -16,12 +16,13 @@ import type {Client,Row} from '../repositories/people-import.js';
 import {processRows} from './people-import.js';
 import {admissionChannels,inviteAdmittedParent} from './invitations.js';
 import {AccessDenied} from './timetable.js';
+import {transfer,transferRights} from './student-transfers.js';
 import {resolveTenantAccessFromToken,resolveFeatureFlag,type TenantAccessProfile as Actor} from './tenant-access-service.js';
 
 const uuid=z.string().uuid(),name=z.string().trim().min(1).max(80).regex(/\p{L}/u);
 const base=z.object({mode:z.enum(['admissions','lifecycle'])});
 const scope=base.extend({institutionId:uuid,campusId:uuid});
-export const actions=z.enum(['portal','publish','merit','proofs','offer','wards','schools','options','list','capacity','enquire','apply','details','schedule','score','exempt','reject','reserve','verify','approve','cancel','history','move','exit','issue',...crmActions,...yearActions,...documentActions]);
+export const actions=z.enum(['portal','publish','merit','proofs','offer','wards','schools','options','list','capacity','enquire','apply','details','schedule','score','exempt','reject','reserve','verify','approve','cancel','history','move','transfer','exit','issue',...crmActions,...yearActions,...documentActions]);
 const stages=z.enum(['Enquiry','Applied','Scheduled','Qualified','Unsuccessful','Waiting','Reserved','Verified','Admitted','Rejected','Cancelled']);
 export const assessment=z.object({kind:z.enum(['Written','Interview','Practical']),at:z.string().datetime(),
   venue:name,maximum:z.number().int().min(1).max(1000),pass:z.number().int().min(1)})
@@ -44,6 +45,12 @@ export function rights(a:Actor,mode:Scope['mode'],action:Action) {
   if (a.disabledFeatures.has('STUDENT_MANAGEMENT')||(!life&&a.disabledFeatures.has('ADMISSIONS'))||a.roleCode==='STUDENT') deny();
   const manage=!parent(a)&&has('admissions.manage'),approve=!parent(a)&&has('admissions.approve');
   const promote=has('students.promote'),issue=has('certificates.manage');
+  const transfers=transferRights(a);
+  const transferAccess=promote&&(transfers.requestTransfer||transfers.reviewTransfer);
+  if(action==='transfer'){
+    if(!life||!transferAccess)deny();
+    return {promote,issue,...transfers};
+  }
   if (life?(parent(a)||!(promote||issue)):!(manage||approve||has('admissions.view'))) deny();
   if (!['schools','options','list'].includes(action)) {
     if (life!==['history','move','exit','issue',...yearActions,...documentActions].includes(action)) deny();
@@ -52,7 +59,8 @@ export function rights(a:Actor,mode:Scope['mode'],action:Action) {
       action==='merit'?!(manage||approve):
       action==='details'?!(manage||approve||parent(a)):!(manage||(parent(a)&&['enquire','apply'].includes(action)))) deny();
   }
-  return life?{promote,issue}:{manage,approve,parent:parent(a)};
+  return life?{promote,issue,requestTransfer:promote&&transfers.requestTransfer,
+    reviewTransfer:promote&&transfers.reviewTransfer}:{manage,approve,parent:parent(a)};
 }
 export function transition(status:string,action:Action,full:boolean) {
   if (['cancel','reject'].includes(action)&&stages.safeParse(status).success&&!['Cancelled','Rejected','Admitted'].includes(status))
@@ -113,6 +121,7 @@ export async function execute(c:Client,a:Actor,s:Scope,action:Action,body:unknow
         await automatic(c,s,a,id,'exit',snapshot);
       } else {
         const input=move.parse(body);
+        if(input.destination!==s.campusId)fail('Request a campus transfer for approval.');
         const dest={...s,campusId:input.destination};
         const t=find(await repo.sections(c,dest),input.section);
         movement(input.kind,old,t);
@@ -120,7 +129,6 @@ export async function execute(c:Client,a:Actor,s:Scope,action:Action,body:unknow
         await repo.place(c,s,id,a,input.kind==='Transferred',dest.campusId,t,input.roll);
         const next={course:t.course,label:t.label,term:t.term,section:t.id};
         await repo.event(c,s,id,a,input.kind,{snapshot,reason:input.reason,next});
-        if (dest.campusId!==s.campusId) await repo.event(c,dest,id,a,'Received',{next});
         await automatic(c,dest,a,id,'placement');
       }
     }
@@ -302,14 +310,6 @@ export async function enrollment(token:string,raw:string,body:unknown) {
     }
   };
   await ensure(s.campusId);
-  if (action==='move') {
-    const {destination}=move.parse(body);
-    if (destination!==s.campusId) {
-      await ensure(destination);
-      const other=await resolveTenantAccessFromToken({token,targetInstitutionId:target,targetCampusId:destination});
-      if (!other.ok) deny();
-      rights(other.access,mode,action);
-    }
-  }
+  if(action==='transfer')return transaction(c=>transfer(c,a,s,body,token));
   return transaction(c=>execute(c,a,s,action,body));
 }

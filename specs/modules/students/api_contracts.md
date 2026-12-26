@@ -124,7 +124,12 @@ Permission: company roles and allowed institution admins.
 - POST /v1/students/promote
 
 ### Transfer / TC
-- POST /v1/students/transfer
+- POST /v1/enrollment/transfer (Bearer token, mode lifecycle, institutionId,
+  source campusId, operation). Operations: list (page), request (student id,
+  revision, destination, reason), cancel (request id), reject (id, reason),
+  preview (id), approve (id, section or class offering in section, roll,
+  dues and available credit in paise from preview). Approval is synchronous;
+  reload after conflict. Cross-campus /enrollment/move is not allowed.
 - POST /v1/students/generate-tc
 
 ### Import

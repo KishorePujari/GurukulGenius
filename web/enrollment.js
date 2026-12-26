@@ -570,7 +570,58 @@
       };
     }
   }
+  const rupees=value=>new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR'}).format(Number(value)/100);
+  let transferPage=1,requests=[];
+  async function transferSubmit(values,message){
+    await api('transfer',values);
+    dialog.close();
+    await load();
+    status.textContent=message;
+  }
+  async function transfers(op,r){
+    if(op==='transferNew'){
+      const {destinations}=await api('transfer',{operation:'list'});
+      if(!destinations.length)throw Error('There is no other active campus in this institution.');
+      return modal('Transfer request: '+r.name,
+        '<p>The student stays here until a different account approves the request.</p>'+
+        select('destination','Receiving campus',[{id:'',name:'Choose campus'},...destinations])+reason,
+        'Submit request',v=>transferSubmit({...v,operation:'request',id:r.id,revision:r.revision},'Transfer sent for approval.'));
+    }
+    if(['transfers','transferNext','transferPrev'].includes(op)){
+      const page=op==='transfers'?1:transferPage+(op==='transferNext'?1:-1);
+      const out=await api('transfer',{operation:'list',page});
+      transferPage=page;
+      requests=out.requests;
+      const html=requests.map((x,i)=>{
+        const pending=x.state==='Pending';
+        const actions=!pending?'':x.mine?btn('transferCancel:'+i,'Withdraw'):
+          data.access.reviewTransfer?btn('transferReject:'+i,'Reject')+btn('transferReview:'+i,'Review',true):'';
+        return '<section class="history"><strong>'+esc(x.snapshot.name)+' / '+esc(x.snapshot.admission)+'</strong>'+
+          '<p>'+esc(x.snapshot.campus)+' to '+esc(x.destination)+' &middot; '+esc(x.state)+'</p>'+
+          '<small>'+esc(sectionName(x.snapshot))+' &middot; '+new Date(x.requested).toLocaleDateString('en-IN')+'</small>'+
+          '<p>'+esc(x.reason)+'</p>'+(x.note?'<p>'+esc(x.note)+'</p>':'')+
+          (x.placement?'<p>'+esc(sectionName(x.placement))+' / Roll '+esc(x.placement.roll)+
+            '<br>Due '+rupees(x.dues)+' / Credit '+rupees(x.credit)+'</p>':'')+
+          '<div class="line">'+actions+'</div></section>';
+      }).join('');
+      return modal('Transfers from '+campus.selectedOptions[0].textContent,(html||'<p>No transfer requests.</p>')+
+        (page>1?btn('transferPrev','Previous'):'')+(out.more?btn('transferNext','Next'):''));
+    }
+    const [command,index]=op.split(':'),x=requests[Number(index)];
+    const description=x.snapshot.name+' to '+x.destination;
+    if(command==='transferCancel')return modal('Withdraw transfer?',esc(description),'Withdraw request',
+      ()=>transferSubmit({operation:'cancel',id:x.id},'Request withdrawn.'));
+    if(command==='transferReject')return modal('Reject transfer: '+description,reason,'Reject request',
+      v=>transferSubmit({...v,operation:'reject',id:x.id},'Request rejected.'));
+    const {sections:targets,dues,available}=await api('transfer',{operation:'preview',id:x.id});
+    modal('Approve transfer: '+description,'<p>'+esc(x.reason)+'</p>'+
+      select('section','Receiving class and section',sections(targets))+roll+
+      '<p>Outstanding fees: <strong>'+rupees(dues)+'</strong><br>Unused credit: <strong>'+rupees(available)+'</strong></p>'+
+      '<p>Approval moves the student and both balances immediately. Previous receipts stay at the original campus.</p>',
+      'Approve and transfer',v=>transferSubmit({...v,id:x.id,operation:'approve',dues,available},'Student and balances transferred.'));
+  }
   async function lifecycle(op,r) {
+    if(op.startsWith('transfer'))return transfers(op,r);
     if(op==='documents')return documentTools();
     if(op==='transition')return transitionStart();
     if(op==='batches')return batchHistory();
@@ -603,22 +654,14 @@
     } else {
       modal('Move student: '+r.name,`<p>This changes the current enrolment immediately.</p><div class="fields">
         ${select('kind','Movement',choices(['Promoted','Detained','Transferred']))}
-        ${select('destination','Destination campus',campuses)}
         ${select('section','New class and section',sections(data.sections))}${roll}${reason}</div>`,
-        'Confirm move',v=>send(op,{...key,...v}));
-      const f=form.elements;
-      f.destination.value=campus.value;
-      f.destination.parentElement.hidden=campuses.length===1;
-      f.destination.onchange=()=>run(async()=>{
-        f.section.replaceChildren();
-        const out=await api('list',{campusId:f.destination.value});
-        f.section.innerHTML=opts(sections(out.sections));
-      });
+        'Confirm move',v=>send(op,{...key,...v,destination:campus.value}));
     }
   }
   function actions(r) {
     const a=data.access,stage=r.status;
     if (life) return btn('history','History')+
+      (a.requestTransfer&&stage==='Active'?btn('transferNew','Request transfer'):'')+
       (a.promote&&stage==='Active'?btn('move','Move')+btn('exit','Exit'):'')+
       (a.issue&&stage!=='Inactive'?btn('issue','Issue document'):'');
     const details=a.manage||a.approve||a.parent?btn('details','View form'):'';
@@ -642,6 +685,7 @@
     if(life&&a.promote)tools.innerHTML=btn('batches','Transition history')+
       (data.sections.length?btn('transition','Academic year transition',true):'');
     if(life&&a.issue)tools.insertAdjacentHTML('beforeend',btn('documents','Documents'));
+    if(life&&(a.requestTransfer||a.reviewTransfer))tools.insertAdjacentHTML('beforeend',btn('transfers','Campus transfers'));
     if (!life&&data.sections.length) tools.innerHTML=(a.manage?btn('crm','Admissions CRM')+btn('portal','Public applications')+btn('capacity','Seat limits'):'')+
       (a.manage||a.approve?btn('merit','Merit list'):'')+
       (a.manage||a.parent?btn('enquire','New enquiry',true):'');

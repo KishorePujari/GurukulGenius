@@ -328,6 +328,85 @@ try{
     assert.equal((await db.query('SELECT FROM student_registration_answers WHERE institution_id=$1 AND campus_id=$2 AND student_id=$3',
       [s.institutionId,s.campusId,result.studentId])).rowCount,1);
     console.log('Authenticated browser Add Student and board-specific validation passed.');
+    const destination=randomUUID(),student=result.studentId,mode='lifecycle';
+    const cipher=async(campus:string)=>(await db.query('SELECT answers_cipher FROM student_registration_answers WHERE institution_id=$1 AND campus_id=$2 AND student_id=$3',
+      [s.institutionId,campus,student])).rows[0]?.answers_cipher;
+    const original=await cipher(s.campusId);
+    await db.query("INSERT INTO campuses(id,institution_id,name,code) VALUES($1,$2,'West','WEST')",[destination,s.institutionId]);
+    await db.query('INSERT INTO campus_course_offerings(institution_id,campus_id,academic_year_id,course_id) VALUES($1,$2,$3,$4)',
+      [s.institutionId,destination,section.year,section.courseId]);
+    const pupil=(await post('enrollment/list',{...s,mode})).items.find((x:{id:string})=>x.id===student);
+    assert(pupil);
+    const reviewer=token,campusAccount=randomUUID(),profile=randomUUID();
+    await db.query("INSERT INTO auth_accounts(id,mobile,password_hash,password_state,force_password_change,is_mobile_verified) VALUES($1,'9100090188',crypt($2,gen_salt('bf')),'USER_SET',false,true)",[campusAccount,password]);
+    await db.query("INSERT INTO auth_profiles(id,account_id,institution_id,campus_id,display_name,profile_type,is_default) VALUES($1,$2,$3,$4,'Campus','SYSTEM',true)",
+      [profile,campusAccount,s.institutionId,s.campusId]);
+    await db.query("INSERT INTO auth_profile_roles(profile_id,role_id,is_primary,is_active) SELECT $1,id,true,true FROM roles WHERE role_code='CAMPUS_ADMIN'",[profile]);
+    const maker=(await post('auth/login',{mobile:'9100090188',password})).token;
+    const transferAction=(operation:string,extra:object={},status=200)=>post('enrollment/transfer',{...s,mode,operation,...extra},status);
+    const start={id:student,revision:pupil.revision,destination,reason:'Family relocation'};
+    await post('enrollment/move',{...s,mode,...start,kind:'Transferred',section:section.id,roll:'WEST1'},409);
+    const own=await transferAction('request',start);
+    await transferAction('preview',own,403);
+    await transferAction('cancel',own);
+    token=maker;
+    await transferAction('request',{...start,destination:randomUUID()},403);
+    const rejected=await transferAction('request',start);
+    await transferAction('request',start,409);
+    await transferAction('preview',rejected,403);
+    token=reviewer;
+    await transferAction('reject',{...rejected,reason:'Please verify the destination'});
+    token=maker;
+    const pending=await transferAction('request',start);
+    token=reviewer;
+    const fees=(op:string,extra:object)=>post('fees/'+op,{...s,yearId:section.year,...extra});
+    const billPlan=await fees('plan',{name:'Transfer test',due:'2027-02-01',components:[{name:'Books',amount:5000}]});
+    const bill=await fees('issue',{plan:billPlan.id,student});
+    await fees('collect',{invoice:bill.id,balance:5000,amount:1200,method:'Cash',reference:'TRANSFER-PART'});
+    await fees('advance',{student,amount:700,method:'Cash',reference:'TRANSFER-ADV',note:'Credit balance'});
+    const preview=await transferAction('preview',pending);
+    assert.equal(preview.dues,3800);
+    assert.equal(preview.available,700);
+    const approve={...pending,section:preview.sections[0].id,roll:'WEST1',dues:3800,available:700};
+    await transferAction('approve',{...approve,dues:0},409);
+    const occupied=randomUUID();
+    await db.query(`INSERT INTO students(id,institution_id,campus_id,student_unique_id,first_name,full_name)
+      VALUES($1,$2,$3,'WEST-EXISTING','West','West Example')`,[occupied,s.institutionId,destination]);
+    await db.query(`INSERT INTO student_academic_details(student_id,institution_id,campus_id,academic_year_id,course_id,campus_course_offering_id,roll_number)
+      VALUES($1,$2,$3,$4,$5,$6,'TAKEN')`,[occupied,s.institutionId,destination,section.year,section.courseId,approve.section]);
+    await transferAction('approve',{...approve,roll:'TAKEN'},409);
+    assert.equal((await fees('credit',{student})).balance,700);
+    assert.equal((await db.query('SELECT FROM fee_invoices WHERE institution_id=$1 AND campus_id=$2 AND student_id=$3',
+      [s.institutionId,destination,student])).rowCount,0);
+    assert.equal((await transferAction('preview',pending)).dues,3800);
+    await page.setViewportSize({width:390,height:820});
+    await page.goto(origin+'/student_lifecycle.html');
+    await page.click('[data-op="transfers"]');
+    await page.click('[data-op^="transferReview:"]');
+    await page.fill('#regForm input[name="roll"]','WEST1');
+    const moved=page.waitForResponse(r=>r.url().endsWith('/enrollment/transfer'));
+    await page.click('#regCommit');
+    assert.equal((await (await moved).json()).state,'Approved');
+    assert.deepEqual(await cipher(destination),original);
+    assert.equal(await cipher(s.campusId),undefined);
+    await transferAction('approve',approve,409);
+    assert.equal((await fees('credit',{student,campusId:destination})).balance,700);
+    const balances=(await db.query('SELECT campus_id,balance,paid FROM fee_balances WHERE institution_id=$1 AND student_id=$2',[s.institutionId,student])).rows;
+    assert.equal(balances.length,2);
+    assert.equal(Number(balances.find(b=>b.campus_id===destination).balance),3800);
+    assert.equal(Number(balances.find(b=>b.campus_id===s.campusId).paid),1200);
+    assert.equal(Number(balances.find(b=>b.campus_id===s.campusId).balance),0);
+    assert.equal((await db.query('SELECT sum(amount)::text AS net FROM student_transfer_credits WHERE institution_id=$1 AND transfer_id=$2',
+      [s.institutionId,pending.id])).rows[0].net,'0');
+    await post('fees/cancel',{...s,yearId:section.year,invoice:bill.id,balance:0,paid:1200,note:'Old campus'},409);
+    assert(!(await fees('list',{campusId:destination})).plans?.some((p:{name:string})=>p.name.startsWith('Transfer ')));
+    const received=await post('enrollment/history',{...s,campusId:destination,mode,id:student});
+    assert(received.history.some((x:{kind:string})=>x.kind==='Received'));
+    assert.equal((await db.query('SELECT FROM student_registration_answers WHERE institution_id=$1 AND campus_id=$2 AND student_id=$3',
+      [s.institutionId,destination,student])).rowCount,1);
+    token=maker;
+    await post('enrollment/history',{...s,mode,id:student},403);
+    console.log('Campus transfer, independent review, academic record, partial payment and credit passed.');
   }finally{await browser.close();}
 }finally{
   globalThis.fetch=network;

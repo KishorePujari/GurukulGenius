@@ -136,8 +136,8 @@ export async function admitted(c:Client,s:Scope,number:string) {
 export async function student(c:Client,s:Scope,id:string) {
   return (await c.query(`SELECT st.full_name AS name,st.admission_number AS admission,st.is_active AS active,
     st.updated_at::text AS revision,d.id AS enrollment,d.academic_year_id AS year,y.start_date::text AS start,
-    d.campus_course_section_id AS section,d.campus_course_offering_id AS offering,k.course_name AS course,cs.section_name AS label,y.display_name AS term,
-    d.roll_number AS roll,y.end_date::text AS expiry,
+    d.campus_course_section_id AS section,d.campus_course_offering_id AS offering,k.id AS "courseId",k.course_name AS course,cs.section_name AS label,y.display_name AS term,
+    d.roll_number AS roll,d.board_id AS "boardId",y.end_date::text AS expiry,
     i.name AS school,cp.name AS campus FROM students st JOIN institutions i ON i.id=st.institution_id
     JOIN campuses cp ON cp.id=st.campus_id AND cp.institution_id=i.id
     LEFT JOIN student_academic_details d ON d.institution_id=i.id AND d.campus_id=cp.id AND d.student_id=st.id AND d.is_current AND d.is_active
@@ -177,8 +177,9 @@ export async function place(c:Client,s:Scope,id:string,actor:TenantAccessProfile
   }
   if (t) {
     const conflict=await c.query(`SELECT FROM student_academic_details WHERE institution_id=$1 AND campus_id=$2
-      AND campus_course_section_id=$3 AND upper(roll_number)=upper($4) AND is_active AND is_current`,
-      [s.institutionId,dest,t.id,roll]);
+      AND (campus_course_section_id=$3 OR ($5 AND campus_course_section_id IS NULL AND course_id=$6 AND academic_year_id=$7))
+      AND upper(roll_number)=upper($4) AND is_active AND is_current`,
+      [s.institutionId,dest,t.id,roll,!!t.classOnly,t.courseId,t.year]);
     if (conflict.rowCount) throw new SetupConflict('That roll number is in use.');
   }
   if (!sameYear) await c.query(`UPDATE student_academic_details SET is_current=false,updated_at=now(),updated_by=$4
@@ -187,7 +188,7 @@ export async function place(c:Client,s:Scope,id:string,actor:TenantAccessProfile
     if (sameYear) await c.query(`UPDATE student_academic_details SET campus_id=$5,course_id=$6,campus_course_offering_id=$7,
       campus_course_section_id=$8,roll_number=$9,updated_by=$4,updated_at=now()
       WHERE institution_id=$1 AND campus_id=$2 AND student_id=$3 AND is_active AND is_current`,
-      [...args,dest,t.courseId,t.offering,t.id,roll]);
+      [...args,dest,t.courseId,t.offering,t.classOnly?null:t.id,roll]);
     else await c.query(`INSERT INTO student_academic_details(institution_id,campus_id,student_id,academic_year_id,course_id,
       campus_course_offering_id,campus_course_section_id,roll_number,created_by,updated_by)
       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$9)`,[s.institutionId,dest,id,t.year,t.courseId,t.offering,t.id,roll,actor.accountId]);

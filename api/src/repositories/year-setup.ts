@@ -48,7 +48,7 @@ export async function snapshot(c:Client,s:Selection){
   const plans:Array<{id:string;name:string;parent_id:string|null;due:string;remind_days:number|null;conflict:boolean}>=s.fees?(await c.query(`SELECT p.id,p.parent_id,p.name,p.schedule,p.components,p.total,p.remind_days,p.late_rule,
     (p.due+make_interval(years=>extract(year from t.start_date)::int-extract(year from y.start_date)::int))::date::text AS due,
     EXISTS(SELECT FROM fee_plans f WHERE f.institution_id=$1 AND f.campus_id=$2 AND f.year_id=$4 AND lower(f.name)=lower(p.name)) AS conflict
-    FROM fee_plans p JOIN institution_academic_years y ON y.id=p.year_id AND y.institution_id=$1
+    FROM fee_plans p JOIN institution_academic_years y ON y.id=p.year_id AND y.institution_id=$1 AND p.transfer_id IS NULL
     JOIN institution_academic_years t ON t.id=$4 AND t.institution_id=$1
     WHERE p.institution_id=$1 AND p.campus_id=$2 AND p.year_id=$3 AND NOT p.special
     AND NOT EXISTS(SELECT FROM store_kits k WHERE k.institution_id=$1 AND k.campus_id=$2 AND k.year_id=$3

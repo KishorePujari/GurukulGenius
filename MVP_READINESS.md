@@ -4,6 +4,35 @@
 school acceptance, deployment, billing change or mobile release. No new modules
 until MVP-08 unless the pilot owner records a launch blocker here.
 
+## MVP-12F: Cross-campus student transfers
+
+Migration 213. Online only, within one institution. People > Student Lifecycle:
+select the **source** campus, then Request transfer on an active student.
+Choose the receiving campus and give a reason. Campus transfers lists pending
+and completed requests for the selected source. The requester can withdraw;
+a different Super Admin can reject with a reason or review and approve.
+
+- Requires students.promote plus students.transfer (Campus Admin or Super
+  Admin) or students.transfer.approve (Super Admin). Review checks both campuses.
+  Dues require fees.plan.manage and credit requires fees.credit.manage.
+- Effective immediately on approval. Same academic year, course and compatible
+  board only. Choose a class or section with room and a unique roll number.
+  Recheck placement, fees and credit at commit. Clear pending payments, refunds,
+  concessions, open special collections, library obligations and transport first.
+- Student ID, admission number, encrypted answers and current placement follow
+  the student. Prior years, attendance, marks and original receipts stay at
+  their recording campus. Both campuses receive a placement history event.
+  Each outstanding amount becomes a non-reusable bill in the receiving year,
+  retaining its due date. Previously accrued charges are included; recurring
+  charges and future late rules are not copied. Unused credit moves separately.
+- Verified with isolated PostgreSQL and 390 px browser approval: duplicate,
+  self-review, cancellation, rejection, stale balance, occupied roll rollback,
+  partial payment, credit, ciphertext preservation and replay. Release matrix:
+  17,010 endpoint-role decisions, 8,677 campus denial cases, no missing decisions.
+- Pilot check: verify destination family access and issue campus-specific
+  invitations where needed. This does not grant new login scopes, transfer
+  between institutions, or issue a leaving certificate. School sign-off pending.
+
 ## MVP-12E: Super Admin and Campus Admin
 
 Migration 212 updates the Campus Admin baseline. Refresh the API and sign in
@@ -20,7 +49,7 @@ again to reload effective permissions. Platform Settings stays company-only.
 - People > Students / Staff: separate students.manage and hr.manage grants
   for registration and imports. A single available campus is preselected.
   A Campus Admin cannot move a student between campuses by editing a profile.
-  Cross-campus transfer requests are not a new workflow in this release.
+  Use the MVP-12F approval flow for cross-campus changes.
 - Verified on isolated PostgreSQL: 16,989 protected endpoint-role decisions
   (809 routes x 21 roles), 8,656 campus denial cases, no missing decisions.
   Includes adding and revoking a second campus, and campus processing of

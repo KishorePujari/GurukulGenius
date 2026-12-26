@@ -52,6 +52,14 @@
 
 ## Workflow 5: Transfer / TC
 
+For an internal campus change use Student Lifecycle > Request transfer. One
+pending request per student; the source requester can withdraw. A different
+Super Admin reviews the destination placement, balances and credit and approves
+or rejects. Approval records source and destination history atomically. It does
+not close enrollment or generate a leaving certificate.
+
+For a school exit:
+
 1. authorized user opens transfer/TC workflow
 2. selects transfer type
 3. captures reason and effective date
