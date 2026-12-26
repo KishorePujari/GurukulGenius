@@ -98,6 +98,21 @@ function fixture(){
   const settings={rooms:['Lab'],periods:[{start:'09:00',end:'09:45'}],daily:1,weekly:2,targets:[{section,subject,count:5}]};
   return {refs,settings,section,subject,teacher};
 }
+test('extended academic years support generation and conflict checks through the final day',()=>{
+  const extended={start:'2025-06-01',end:'2027-05-31'};
+  const {refs,settings}=fixture();
+  const plan=emptySchedule();
+  assert.deepEqual(publicationIssues(plan,extended,[],[]),[]);
+  assert.equal(generate(plan,extended,refs,{leave:[],others:[]},settings).additions.length,4);
+  const slot=lesson();
+  plan.slots.push(slot);
+  const leave=[{teacher:slot.teacher,from:extended.end,to:extended.end,start:slot.start,end:slot.end}];
+  assert.match(publicationIssues(plan,extended,leave,[])[0],/2027-05-31.*unavailable/);
+  checkPlan(plan,{start:'2023-06-01',end:'2025-05-31'});
+  const excessive={start:'2023-06-01',end:'2025-06-01'};
+  assert.throws(()=>publicationIssues(plan,excessive,[],[]),/731 days/);
+  assert.throws(()=>generate(plan,excessive,refs,{leave:[],others:[]},settings),/731 days/);
+});
 test('generator balances existing and new lessons, counts limits and avoids duplicates',()=>{
   const {refs,settings}=fixture();
   const plan=emptySchedule();

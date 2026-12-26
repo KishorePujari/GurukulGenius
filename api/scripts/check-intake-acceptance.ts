@@ -503,6 +503,27 @@ try{
     await post(hours,{...update,campusId:destination},403);
     await post(hours,{...employee,institutionId:actor.tenantId},403);
     token=reviewer;
+    const retained={id:randomUUID(),teacher,days:[1],start:'09:00',end:'11:00',from:'2026-04-01',to:'2027-03-31'};
+    const originalDraft={days:[1],slots:[],events:[],cover:[],unavailable:[],teachingHours:[retained]};
+    await db.query(`INSERT INTO academic_schedules(institution_id,campus_id,academic_year_id,version,draft,updated_by,published_version,published)
+      VALUES($1,$2,$3,1,$4,$5,1,$4)`,[s.institutionId,s.campusId,section.year,originalDraft,login.activeProfile.profileId]);
+    const timetableScope={...s,manage:true,yearId:section.year};
+    assert.deepEqual((await post(hours,employee)).restrictions[0].windows,[retained]);
+    await post('timetable/save',{...timetableScope,version:1,plan:{...originalDraft,teachingHours:[]}},409);
+    await post('timetable/save',{...timetableScope,version:1,plan:{...originalDraft,teachingHours:undefined}});
+    const revised={days:[3],start:'09:00',end:'10:00',from:retained.from,to:retained.to};
+    const changeYear=(version:number)=>({...employee,change:{version:1,policy,
+      restrictions:[{yearId:section.year,version,windows:[revised]}]}});
+    await post(hours,changeYear(1),409);
+    assert.equal((await post(hours,employee)).teacher.version,1);
+    const changedHours=await post(hours,changeYear(2));
+    assert.deepEqual(changedHours.restrictions[0].windows[0].days,[3]);
+    const readBack=await post('timetable/read',{...timetableScope,start:retained.from});
+    assert.deepEqual(readBack.teacherLimits[teacher].windows,policy.windows);
+    assert.equal(readBack.version,3);
+    assert.equal(readBack.publishedVersion,1);
+    assert.deepEqual(readBack.plan.teachingHours,changedHours.restrictions[0].windows);
+    await post('timetable/publish',{...timetableScope,version:3,plan:readBack.plan});
     console.log('Subject defaults, visiting teacher hours, stale writes and campus isolation passed.');
     assert.equal((await post(setupPath,{...staged,action:'READ'})).campuses[0].canLaunch,true);
     await post(setupPath,{...staged,action:'LAUNCH',revision:1});

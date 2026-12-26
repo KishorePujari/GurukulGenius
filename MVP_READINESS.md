@@ -4,6 +4,29 @@
 school acceptance, deployment, billing change or mobile release. No new modules
 until MVP-08 unless the pilot owner records a launch blocker here.
 
+## MVP-15A: Employee-owned teacher availability
+
+Migration 220 applied locally. The employee_teaching_windows view exposes
+existing active-year draft restrictions by employee and campus without
+copying data, changing recurring hours or rewriting publication history.
+Deploy the API and web assets together.
+
+1. Staff Management > View Details > Teaching hours is the only editor.
+   Choose the assigned campus. Recurring windows, limits and travel time
+   belong to that employee and campus, independent of the academic year.
+   Staff screen access and timetable.manage are required for the UI.
+2. If older draft restrictions exist, review them under the named year in
+   that employee's editor. Editing these changes the draft only. Removing
+   every restriction for a year leaves the recurring policy in effect.
+3. Manage Timetable > Teacher workload shows hours without editing them.
+   Save or discard local changes before following View employee hours.
+   Substitutions still handles temporary absences and cover. Refresh existing
+   timetable tabs, preview and publish separately after changing hours.
+
+Verified locally: isolated database acceptance (retention, stale update
+rollback, campus isolation and publication), TypeScript and browser checks
+at 390 and 1366 px. Pilot sign-off remains pending.
+
 ## MVP-15: Employee management, teaching assignments and workload
 
 Migration 219 applied locally. It adds a view over existing staff assignments;
@@ -255,14 +278,12 @@ again to reload effective permissions. Platform Settings stays company-only.
 
 Open Academic Structure on an Institution Management or Campus Management row.
 Courses & mappings and Subjects use the institution catalog. Sections & staff
-and Timetable & teacher availability also carry the selected campus. Existing
+and Timetable & workload also carry the selected campus. Existing
 school Settings routes, attendance policies and year setup remain available.
 
-- Staff Settings supports Visiting and Part Time. In Manage Timetable or
-  Substitutions, expand Teacher availability, select dates, weekdays and hours,
-  then save the draft and review before publishing.
-- Hours apply to this campus and year only. No entries means unrestricted by
-  hours. Once configured, only the listed intervals are available. Leave and
+- Staff Settings supports Visiting and Part Time. See MVP-15A above for
+  the current employee-level editor.
+- Existing year restrictions still narrow recurring hours. Leave and
   unavailable time still block scheduling. A weekly period must fit on every
   working occurrence; use dated cover for a one-day visit.
 - Uses the existing audited timetable drafts and revisions. Migration runner

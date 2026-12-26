@@ -77,7 +77,14 @@ export function outsideHours(plan:Schedule,date:string,rules?:Policies):Absence[
   for(const [teacher,windows] of byTeacher)exclude(teacher,windows);
   return blocked;
 }
+function checkYearRange(year:Year) {
+  // Bound daily scans while allowing an extended academic year spanning a leap day.
+  const days=(Date.parse(year.end)-Date.parse(year.start))/86400000+1;
+  if(!Number.isInteger(days)||days<1||days>731)
+    throw new SetupConflict('Timetables support up to 731 days. Review the start and end dates in Academic Year Management.');
+}
 export function checkPlan(plan:Schedule,year:Year) {
+  checkYearRange(year);
   if(plan.slots.some(slot=>!within(slot,plan.campusHours)))
     throw new SetupConflict('Move periods and breaks inside campus working hours.');
   if(plan.events.some(e=>e.pattern!==undefined&&e.kind!=='Working'))
@@ -120,7 +127,7 @@ export function publicationIssues(plan:Schedule,year:Year,leave:Absence[],others
   const issues:string[]=[];
   const week=new Map<string,number>();
   const localThisWeek=new Set<string>();
-  if (Date.parse(year.end)-Date.parse(year.start)>550*86400000) throw new SetupConflict('Check the academic year length.');
+  checkYearRange(year);
   for (let date=year.start;date<=year.end && issues.length<12;date=plusDays(date,1)) {
     const occupied=new Map<string,Lesson[]>();
     if(weekday(date)===1){week.clear();localThisWeek.clear();}

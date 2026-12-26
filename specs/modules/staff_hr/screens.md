@@ -337,6 +337,13 @@ Staff details and successful teacher creation offer the shared teaching-hours
 editor to authorized timetable managers. Changes are independent of HR profile
 saves. See [academic timetable](../academics/timetable.md) for scope and rules.
 
+### Employee availability (MVP-15A)
+
+Teaching hours is the sole availability editor. Workload links open the
+employee's campus-specific hours in Staff Management. Show retained year
+restrictions separately from recurring windows; never promote them to
+permanent hours. Keep temporary absences and cover in Substitutions.
+
 ### Employee workload (MVP-15)
 
 Table and gallery share View Details. Mask mobile numbers in list and detail

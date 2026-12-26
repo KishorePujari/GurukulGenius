@@ -36,7 +36,6 @@ const overlap=(a:{start:string;end:string},b:{start:string;end:string})=>a.start
 export function generate(plan:Schedule,year:Year,refs:Refs,availability:Availability,settings:Settings){
   checkPlan(plan,year);
   validateTargets(settings,refs);
-  if(Date.parse(year.end)-Date.parse(year.start)>550*86400000)throw new SetupConflict('Check the academic year length.');
   const patterns=new Set(plan.days);
   for(const e of plan.events)if(e.kind==='Working'){
     for(let d=e.from;d<=e.to;d=plusDays(d,1))patterns.add(patternDay(plan,d));

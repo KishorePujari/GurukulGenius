@@ -15,17 +15,19 @@ const path=require('node:path');
         const file=new URL(route.request().url()).pathname.slice(1);
         if(/^[a-z_.-]+\.(js|html|css)$/.test(file))return route.fulfill({path:path.resolve(__dirname,'../../web',file)});
         if(file.endsWith('/bootstrap'))return route.fulfill({json:{ok:true,profiles:[profile],activeProfile:profile,
-          snapshot:{...profile,effectivePermissions:['timetable.manage'],effectiveFeatureFlags:[]}}});
+          snapshot:{...profile,effectivePermissions:['timetable.manage','hr.view'],effectiveFeatureFlags:[]}}});
 
+        if(file.startsWith('v1/hr-staff/'))return route.fulfill({json:{ok:true,isEnabled:true,
+          institutions:[{id:'school',name:'Test'}],campuses:[{id:'main',name:'Campus',institutionId:'school'}],rows:[]}});
         if(!file.startsWith('v1/timetable/'))return route.abort();
         const action=file.split('/').pop(),body=route.request().postDataJSON();
         calls.push({action,body});
-        if(action==='teacherHours')return route.fulfill({json:{ok:true,teacher:{name:'Teacher',version:0,visiting:true}}});
+        if(action==='teacherHours')return route.fulfill({json:{ok:true,teacher:{name:'Teacher',version:0,visiting:true},restrictions:[{yearId:'year',name:'Test',version:1,start:'2027-04-01',end:'2028-03-31',windows:[{from:'2027-04-01',to:'2028-03-31',days:[1],start:'08:00',end:'12:00'}]}]}});
         const saved=calls.filter(call=>call.action==='save').at(-1)?.body;
         const lesson={id:'1',kind:'Lesson',teacher:'t',section:'s',subject:'m',start:'09:00',end:'09:45',day:1,period:1,room:'Lab'};
         return route.fulfill({json:{ok:true,schools:[{id:'school',name:'Test'}],campuses:[{id:'main',name:'Campus'}],
           years:[{id:'year',name:'Test',start:'2027-04-01',end:'2028-03-31',current:true}],
-          plan:saved?.plan??{days:[1,2],slots:[],cover:[],events:[],unavailable:[]},settings:saved?.settings,version:saved?1:0,
+          plan:saved?.plan??{days:[1,2],slots:[],teachingHours:[{teacher:'t',days:[1],start:'08:00',end:'12:00'}],cover:[],events:[],unavailable:[]},settings:saved?.settings,version:saved?1:0,
           history:[],issues:[],publishedVersion:null,refs:{sections:[{id:'s',course:'c',name:'Class A'}],subjects:[{id:'m',course:'c',name:'Math'}],
           teachers:[{id:'t',name:'Teacher'},{id:'sub',name:'Replacement'}],assignments:[{teacher:'t',section:'s',subject:'m'}]},
           teacherLimits:{sub:{needsHours:true}},publishedSlots:[lesson],additions:[lesson],loads:[{teacher:'t',weekly:1,peak:1}],
@@ -38,21 +40,22 @@ const path=require('node:path');
         await page.click('#workload > summary');
         assert(await page.isHidden('#workEdit'));
         await page.selectOption('#workTeacher','sub');
-        assert.match(await page.innerText('#workRows'),/Set visiting hours/);
+        assert.match(await page.innerText('#workRows'),/Visiting hours missing/);
         await page.selectOption('#workTeacher','t');
         assert.match(await page.innerText('#workRows'),/Published: 1.*Math 0/s);
-        await page.click('#hoursPanel > summary');
-        await page.click('#profileHours');
+        assert.equal(await page.locator('#hoursPanel,#teachingHours,#profileHours').count(),0);
+        assert.match(await page.innerText('#workRows'),/Year restriction: Monday 08:00 - 12:00/);
+        await page.click('#workRows a');
+        await page.waitForSelector('.hours-editor [data-add="08:00"]');
+        assert.equal(calls.find(x=>x.action==='teacherHours').body.teacher,'t');
+        assert.equal(await page.locator('.year-limits fieldset').count(),1);
         await page.click('[data-add="08:00"]');
-        await page.check('.hours-editor fieldset label:nth-child(2) input[type=checkbox]');
+        await page.check('.hours-editor .windows fieldset label:nth-child(2) input[type=checkbox]');
         await page.click('.hours-editor .primary');
         await page.waitForSelector('.hours-editor',{state:'detached'});
         assert.deepEqual(calls.find(c=>c.body.change).body.change.policy.windows,[{start:'08:00',end:'12:00',days:[1]}]);
-        await page.check('#teachingHours [name=day][value="1"]');
-        await page.fill('#teachingHours [name=start]','08:00');
-        await page.fill('#teachingHours [name=end]','12:00');
-        await page.click('#teachingHours button');
-        assert.match(await page.textContent('#hoursList'),/Monday/);
+        assert.deepEqual(calls.find(c=>c.body.change).body.change.restrictions,[]);
+        await page.goto('https://localhost/manage_timetable.html?institutionId=school&campusId=main');
         await page.click('#generator > summary');
         await page.locator('#targetList > details > summary').first().click();
         await page.fill('#targetList input[placeholder*="08:30"]','09:00-09:45, 09:45-10:30');
@@ -80,8 +83,8 @@ const path=require('node:path');
         assert.deepEqual(calls.find(x=>x.action==='save').body.plan.teachingHours[0].days,[1]);
         assert(await page.isDisabled('#ttSchool')&&await page.isDisabled('#ttCampus'));
         await page.goto('https://localhost/teacher_substitutions.html');
-        await page.waitForSelector('#hoursList .entry',{state:'attached'});
-        assert.match(await page.textContent('#hoursList'),/08:00 - 12:00/);
+        await page.waitForSelector('#recommend button');
+        assert.equal(await page.locator('#teachingHours,#hoursPanel').count(),0);
         await page.click('#recommend button');
         await page.waitForSelector('#coverPreview button');
         assert.match(await page.textContent('#coverPreview'),/Same subject/);

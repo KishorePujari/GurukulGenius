@@ -1,5 +1,18 @@
 # Academic calendar and timetable
 
+## MVP-15A: Employee availability
+
+Only Staff Management edits availability. Manager reads include recurring
+windows in teacherLimits. Generate, recommend, save and publish retain the
+stored draft's teachingHours when omitted and reject mismatched arrays.
+Migration 220 exposes legacy active-year draft windows by employee, without
+merging them into recurring policy. The teacherHours response includes
+restrictions grouped by yearId and draft version. Optional change.restrictions
+contains only changed groups with yearId, version and windows (days, start,
+end, from, to). Empty windows remove that year's additional restriction.
+The API supplies employee and window IDs, checks both versions and saves
+the policy and affected drafts atomically. Published snapshots stay intact.
+
 ## MVP-15: Assignment and workload review
 
 Classes & Sections, Campus Management and Manage Timetable use one editor.
@@ -26,7 +39,7 @@ and timetable.manage. Send institutionId, campusId, teacher and manage=true.
 Omit change to read; change={version,policy} replaces one record under the
 institution lock. Version zero creates. Reopen on conflict. Writes are audited.
 Only active teaching employees at their primary or assigned campus qualify.
-Staff Management and the weekly editor use the same component. No year
+Staff Management owns the editor; the weekly editor reads its data. No year
 identifier is required. Times are local HH:mm. Windows are a union; intersect
 with year-specific hours, campus limits, leave and dated restrictions. Visiting
 staff with neither recurring nor dated windows are unavailable. Never copy
@@ -45,7 +58,7 @@ calendar. Published revisions stay unchanged until an explicit publish.
 
 ## MVP-12D: Teaching hours
 
-Manage Timetable and Substitutions share optional plan.teachingHours in
+Manage Timetable and Substitutions consume read-only plan.teachingHours in
 academic_schedules and published revisions. Each entry has a UUID id, campus
 teacher UUID, inclusive from/to ISO dates, actual weekdays (0 Sunday to 6
 Saturday) and local start/end HH:mm. No rules for a teacher means unrestricted

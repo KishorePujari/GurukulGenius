@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import {isDeepStrictEqual} from 'node:util';
+import {randomUUID} from 'node:crypto';
 import {policySchema} from './teaching-policy.js';
 import {generate,generatorSchema,validateTargets} from './timetable-generator.js';
 import { db } from '../db.js';
@@ -21,7 +23,7 @@ export function allowed(actor:Pick<TenantAccessProfile,'permissions'|'disabledFe
 
 export function validateRefs(plan:Schedule,refs:Awaited<ReturnType<typeof repo.references>>) {
   const teachers=new Set(refs.teachers.map(t=>t.id));
-  for (const item of [...plan.unavailable,...plan.cover,...plan.teachingHours??[]]) {
+  for (const item of [...plan.unavailable,...plan.cover]) {
     if (!teachers.has(item.teacher)) throw new SetupConflict('Select an active teacher at this campus.');
   }
   for (const lesson of plan.slots) {
@@ -51,12 +53,17 @@ async function alertCover(client:Parameters<typeof repo.load>[0],s:repo.Scope,te
     {role,code,sender:'Timetable',deepLink:'timetable.html',priority:'HIGH'});
 }
 
+function preserveHours(plan:Schedule,draft?:Schedule){
+  if(plan.teachingHours&&!isDeepStrictEqual(plan.teachingHours,draft?.teachingHours??[]))
+    throw new SetupConflict('Edit teaching hours in Staff Management. Refresh the timetable before continuing.');
+  if(draft?.teachingHours)plan.teachingHours=draft.teachingHours;
+}
+
 export async function savePlan(client:Parameters<typeof repo.load>[0],actor:TenantAccessProfile,input:Write,publish:boolean) {
   const row=await repo.load(client,input,true);
   if (row.version!==input.version) throw new SetupConflict('Someone else changed this schedule. Refresh before editing.');
   const plan=input.plan;
-  if(row.draft?.teachingHours?.length && !plan.teachingHours)
-    throw new SetupConflict('Refresh before saving to preserve teacher hours.');
+  preserveHours(plan,row.draft);
   checkPlan(plan,row);
   const refs=await repo.references(client,input);
   validateRefs(plan,refs);
@@ -78,7 +85,8 @@ export async function readPlan(s:repo.Scope,actor:TenantAccessProfile,manage:boo
   const plan:Schedule=(manage?row.draft:row.published)??emptySchedule();
   if (manage) return {plan,version:row.version,publishedVersion:row.publishedVersion,refs,settings:row.settings,
     teacherLimits:Object.fromEntries(Array.from(rules??new Map(),([id,p])=>[id,{
-      daily:p.daily,weekly:p.weekly,needsHours:p.visiting&&!p.windows.length
+      daily:p.daily,weekly:p.weekly,windows:p.windows,
+      needsHours:p.visiting&&!p.windows.length&&!plan.teachingHours?.some(w=>w.teacher===id)
     }])),
     publishedSlots:row.published?.slots??[],issues:publicationIssues(plan,row,leave,others,rules),history:await repo.history(s,client)};
   const family=['STUDENT','PARENT'].includes(actor.roleCode);
@@ -147,15 +155,23 @@ export async function timetable(token:string,action:string,body:unknown) {
   if (!campusId) return opts;
   if(action==='teacherHours'){
     const input=z.object({institutionId:uuid,campusId:uuid,manage:z.literal(true),teacher:uuid,
-      change:z.object({version:z.number().int().nonnegative(),policy:policySchema}).strict().optional()}).strict().parse(body);
+      change:z.object({version:z.number().int().nonnegative(),policy:policySchema,
+        restrictions:z.array(z.object({yearId:uuid,version:z.number().int().positive(),
+          windows:scheduleSchema.shape.teachingHours.unwrap().element.omit({teacher:true,id:true}).array().max(500)
+        }).strict()).max(20).optional()
+      }).strict().optional()}).strict().parse(body);
     if(['PARENT','STUDENT'].includes(actor.roleCode)||!opts.campuses.some((c:{id:string})=>c.id===campusId)||
       !(await resolveFeatureFlag({featureCode:'TIMETABLE',institutionId:target,campusId})).isEnabled)
       throw new AccessDenied('Campus unavailable.');
     return transaction(async client=>{
       if(input.change)await repo.saveHours(client,input,actor,input.teacher,input.change.version,input.change.policy);
+      for(const change of input.change?.restrictions??[]){
+        await repo.updateEmployeeWindows(client,{...input,yearId:change.yearId},actor,input.teacher,change.version,
+          change.windows.map(w=>({...w,id:randomUUID(),teacher:input.teacher})));
+      }
       const [teacher]=await repo.teachersAt(client,input,input.teacher);
       if(!teacher)throw new AccessDenied('Choose a teaching employee assigned to this campus.');
-      return {teacher};
+      return {teacher,restrictions:await repo.employeeWindows(client,input,input.teacher)};
     });
   }
   const s=scope.parse(body);
@@ -170,6 +186,7 @@ export async function timetable(token:string,action:string,body:unknown) {
     const input=write.extend({manage:z.literal(true),from:z.string().date(),to:z.string().date()}).parse(body);
     const row=await repo.load(db,s);
     if(row.version!==input.version)throw new SetupConflict('Schedule changed. Refresh before recommending cover.');
+    preserveHours(input.plan,row.draft);
     checkPlan(input.plan,row);
     const refs=await repo.references(db,s);
     validateRefs(input.plan,refs);
@@ -179,6 +196,7 @@ export async function timetable(token:string,action:string,body:unknown) {
     const input=write.extend({manage:z.literal(true),settings:generatorSchema}).parse(body);
     const row=await repo.load(db,s);
     if(row.version!==input.version)throw new SetupConflict('Schedule changed. Refresh before generating.');
+    preserveHours(input.plan,row.draft);
     const refs=await repo.references(db,s);
     validateRefs(input.plan,refs);
     return generate(input.plan,row,refs,await repo.availability(db,s),input.settings);

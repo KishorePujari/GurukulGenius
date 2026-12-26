@@ -4367,7 +4367,7 @@
       links.className='responsive-card-actions';
       for(const [key,label,local] of [
         ['courses_master','Courses & mappings',false],['subjects_master','Subjects',false],
-        ['class_sections','Sections & staff',true],['manage_timetable','Timetable & teacher availability',true]
+        ['class_sections','Sections & staff',true],['manage_timetable','Timetable & workload',true]
       ]){
         if(!isItemAllowedByPermission({key}))continue;
         const params=new URLSearchParams({institutionId});

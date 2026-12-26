@@ -86,16 +86,6 @@
             </form>
             <div id="proposal" aria-live="polite"></div>
           </details>`:''}
-          ${builder||cover?`<details id="hoursPanel">
-            <summary>Teacher availability</summary>
-            ${builder?'<button class="pill" id="profileHours">Edit selected teacher’s recurring hours</button>':''}
-            <p>Select a teacher below. Recurring hours follow their staff profile. Add dates here only to restrict this year further. Leave still applies.</p>
-            ${form('teachingHours','Weekly teaching hours',select('Teacher','teacher')+range+timeFields+
-              '<fieldset><legend>Teaching days</legend><div class="line">'+names.map((name,i)=>
-                '<label class="tick"><input type="checkbox" name="day" value="'+i+'">'+name+'</label>').join('')+'</div></fieldset>',
-              'Add hours')}
-            <div id="hoursList"></div>
-          </details>`:''}
           ${editor}
           <div class="status error" id="conflicts"></div>
           <div class="line"><span id="draftState"></span><button class="pill" id="savePlan">Save draft</button>
@@ -562,7 +552,7 @@
       const limit=data.teacherLimits?.[t.id],peak=Math.max(...t.days),flags=[];
       const daily=Math.min(settings?.daily??Infinity,limit?.daily??Infinity);
       const weekly=Math.min(settings?.weekly??Infinity,limit?.weekly??Infinity);
-      if(limit?.needsHours)flags.push('Set visiting hours');
+      if(limit?.needsHours)flags.push('Visiting hours missing in Staff Management');
       if(peak>daily)flags.push('Above daily limit of '+daily);
       if(t.weekly>weekly)flags.push('Above weekly limit of '+weekly);
       if(!t.duties.length)flags.push('No subject assignments');
@@ -570,10 +560,18 @@
       const card=node('article',undefined,'entry');
       card.append(node('strong',t.name),node('p','Draft: '+t.weekly+' | Published: '+t.published+' | Busiest day: '+peak));
       const actions=node('div',undefined,'admin-actions');
-      const hours=node('button','Teaching hours','pill');
-      hours.type='button';hours.disabled=dirty;
-      hours.onclick=()=>window.GGTeacherHours(school.value,campus.value,t.id,()=>run(read));
-      actions.append(hours);
+      const windows=limit?.windows??[];
+      const restrictions=(plan.teachingHours??[]).filter(w=>w.teacher===t.id);
+      const describeHours=w=>w.days.map(i=>names[i]).join(', ')+' '+w.start+' - '+w.end+
+        (w.from?' from '+w.from:'')+(w.to?' through '+w.to:'');
+      if(!windows.length&&!restrictions.length&&!limit?.needsHours)card.append(node('p','Campus working hours'));
+      for(const w of windows)card.append(node('p','Employee hours: '+describeHours(w)));
+      for(const w of restrictions)card.append(node('p','Year restriction: '+describeHours(w)));
+      if(!dirty&&shell.canOpen('staff_settings')){
+        actions.append(link('View employee hours','./staff_settings.html?'+new URLSearchParams({
+          institutionId:school.value,campusId:campus.value,hoursFor:t.id
+        })));
+      }
       for(const section of new Set(t.duties.map(a=>a.section))){
         const duties=t.duties.filter(a=>a.section===section).map(a=>{
           const key=a.section+a.subject,n=counts.get(key)||0,goal=targets.get(key);
@@ -624,12 +622,7 @@
         edit.onclick=()=>editEvent(item);
         row.insertBefore(edit,remove);
       }
-      (group==='teachingHours'?el('hoursList'):box).append(row);
-    }
-    if(builder||cover){
-      el('hoursList').replaceChildren();
-      for(const h of plan.teachingHours||[])entry(
-        label('teachers',h.teacher)+' | '+h.days.map(i=>names[i]).join(', ')+' | '+h.start+' - '+h.end+' | '+h.from+' to '+h.to,'teachingHours',h);
+      box.append(row);
     }
     if (dates) {
       el('yearImpact').textContent=impact();
@@ -648,12 +641,6 @@
     for (const input of document.querySelectorAll('.schedule input[type=date]')) {
       input.min=term.start;input.max=term.end;
       input.value=today<term.start||today>term.end?term.start:today;
-    }
-    if(builder||cover){
-      const f=el('teachingHours').elements;
-      fill(f.teacher,refs.teachers);
-      f.from.value=term.start;
-      f.to.value=term.end;
     }
     if (dates) {
       el('workdays').replaceChildren();
@@ -695,14 +682,6 @@
         if(open.value||close.value)plan.campusHours={start:open.value,end:close.value};
         else delete plan.campusHours;
         changed();
-      };
-      el('profileHours').onclick=()=>{
-        const teacher=el('teachingHours').elements.teacher.value;
-        if(!teacher)return message('Select an active teacher.',true);
-        window.GGTeacherHours(school.value,campus.value,teacher,()=>{
-          el('proposal').replaceChildren();
-          message('Teacher hours saved. Preview the timetable again before publishing.');
-        });
       };
       renderGenerator();
       const f=el('slots').elements;
@@ -827,22 +806,13 @@
     await read();
   }
   if (manage) {
-    for (const id of ['events','slots','cover','unavailable','teachingHours']) {
+    for (const id of ['events','slots','cover','unavailable']) {
       const form=el(id);
       if (!form) continue;
       form.onsubmit=event=>{
         event.preventDefault();
         const item=Object.fromEntries(new FormData(form));
         if (id!=='cover') item.id=form.dataset.edit||crypto.randomUUID();
-        if(id==='teachingHours'){
-          item.days=new FormData(form).getAll('day').map(Number);
-          delete item.day;
-          if(!item.days.length)return message('Choose at least one teaching day.',true);
-          if(item.from>item.to||item.start>=item.end)return message('Check the dates and start and end times.',true);
-          plan.teachingHours??=[];
-          if(plan.teachingHours.some(h=>h.teacher===item.teacher&&h.start===item.start&&h.end===item.end&&
-            h.from===item.from&&h.to===item.to&&String(h.days)===String(item.days)))return message('These hours already exist.',true);
-        }
         if(id==='events'){
           if(item.from>item.to)return message('End date must be on or after the start date.',true);
           if(item.kind!=='Event'&&plan.events.some(e=>e.id!==item.id&&e.kind!=='Event'&&item.from<=e.to&&item.to>=e.from))

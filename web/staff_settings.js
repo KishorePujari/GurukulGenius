@@ -2074,10 +2074,14 @@
       }
       const selectedOk = await ensureCapabilityEnabled('STAFF_MANAGEMENT', selectedInstitutionId());
       if (!selectedOk) return;
-      if(urlParams.has('setupSite')&&[...campusFilter.options].some(o=>o.value===urlParams.get('campusId')))
+      if((urlParams.has('setupSite')||urlParams.has('hoursFor'))&&[...campusFilter.options].some(o=>o.value===urlParams.get('campusId')))
         campusFilter.value=urlParams.get('campusId');
       await loadValidationRules();
       await loadRows();
+      if(urlParams.get('hoursFor')&&deepInstitutionId===selectedInstitutionId()&&
+          urlParams.get('campusId')&&window.GGShell.canOpen('manage_timetable')){
+        await window.GGTeacherHours(deepInstitutionId,urlParams.get('campusId'),urlParams.get('hoursFor'));
+      }
     } catch (err) {
       setStatus(String(err && err.message ? err.message : err || 'Failed to load page'), true);
     }

@@ -102,6 +102,26 @@ export async function policies(c:Client,s:StaffScope):Promise<Policies>{
   return new Map(staff.filter(t=>t.policy||t.visiting).map(t=>[t.id,{windows:[],...t.policy,visiting:t.visiting}]));
 }
 
+export async function employeeWindows(c:Client,s:StaffScope,teacher:string){
+  return (await c.query(`SELECT academic_year_id AS "yearId",year_name AS name,version,
+    start_date::text AS start,end_date::text AS end,windows FROM employee_teaching_windows
+    WHERE institution_id=$1 AND campus_id=$2 AND staff_id=$3 ORDER BY start_date DESC`,
+    [s.institutionId,s.campusId,teacher])).rows;
+}
+
+export async function updateEmployeeWindows(c:Client,s:Scope,actor:TenantAccessProfile,teacher:string,
+  version:number,windows:NonNullable<Schedule['teachingHours']>){
+  const row=await load(c,s,true);
+  const prior:NonNullable<Schedule['teachingHours']>=row.draft?.teachingHours??[];
+  if(row.version!==version||!prior.some(w=>w.teacher===teacher))
+    throw new SetupConflict('Schedule changed. Reopen the teacher before saving.');
+  if(windows.some(w=>w.from<row.start||w.to>row.end||w.from>w.to||w.start>=w.end))
+    throw new SetupConflict('Check the times and dates within the selected academic year.');
+  const teachingHours=[...prior.filter(w=>w.teacher!==teacher),...windows];
+  if(teachingHours.length>500)throw new SetupConflict('Too many teaching windows for this year.');
+  await persist(c,s,actor,{...row.draft,teachingHours},false,version+1);
+}
+
 export async function saveHours(c:Client,s:StaffScope,actor:TenantAccessProfile,teacher:string,version:number,policy:Policy){
   await c.query('SELECT id FROM institutions WHERE id=$1 FOR UPDATE',[s.institutionId]);
   const [staff]=await teachersAt(c,s,teacher);
