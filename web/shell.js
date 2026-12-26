@@ -95,7 +95,6 @@
         { key: 'capability_features', href: './capability_features.html', label: 'Capability Features', roleClass: 'company-admin-only', icon: '<path d="M4 5h16v3H4zm0 5h16v9H4zm3 2v2h3v-2zm5 0v2h5v-2zm-5 4v2h10v-2z"/>' },
         { key: 'capability_dependencies', href: './capability_dependencies.html', label: 'Capability Dependencies', roleClass: 'company-admin-only', icon: '<path d="M7 7h4v4H7zm6 0h4v4h-4zM7 13h4v4H7zm10-7h1a2 2 0 0 1 2 2v1h-2V8h-1zm1 7h2v1a2 2 0 0 1-2 2h-1v-2h1zM6 17v1H5a2 2 0 0 1-2-2v-1h2v1zm0-11V4h1a2 2 0 0 1 2 2v1H7V6zM12 9h1v2h-1zm0 4h1v2h-1z"/>' },
         { key: 'institution_management', href: './institution_management.html', label: 'Institution Mgmt', roleClass: 'company-admin-only', icon: '<path d="M4 4h16v16H4zm3 3v2h10V7zm0 4v2h10v-2zm0 4v2h6v-2z"/>' },
-        { key: 'campus_management', href: './campus_management.html', label: 'Campus Mgmt', roleClass: 'company-admin-only', icon: '<path d="M3 19h18v2H3zm2-2V8l4-3 4 3v9H5zm10 0v-6l3-2 3 2v6z"/>' },
         { key: 'class_assignment_roles_software', href: './class_assignment_roles_software.html', label: 'Class Roles (Software)', roleClass: 'company-admin-only', icon: '<path d="M4 4h16v4H4zm0 6h10v10H4zm12 0h4v10h-4z"/>' },
         { key: 'rbac_matrix', href: './rbac_matrix.html', label: 'Role Access (Software)', roleClass: 'company-admin-only', icon: '<path d="M12 2 4 6v6c0 5.2 3.4 9.9 8 11 4.6-1.1 8-5.8 8-11V6zm-1 6h2v6h-2zm0 7h2v2h-2z"/>' },
         {
@@ -248,7 +247,7 @@
   function platformTree(items) {
     return items.flatMap(item => [item.key, ...platformTree(item.children || [])]);
   }
-  const platformKeys = new Set(['onboarding','readiness',...platformTree(NAV_ITEMS.find(group => group.group === 'Platform Settings').items)]);
+  const platformKeys = new Set(['onboarding','readiness','campus_management',...platformTree(NAV_ITEMS.find(group => group.group === 'Platform Settings').items)]);
   function platformPage() {
     return platformKeys.has(state.activeNavKey) || platformKeys.has(location.pathname.split('/').pop().replace(/\.html$/, ''));
   }

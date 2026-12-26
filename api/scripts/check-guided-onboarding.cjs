@@ -8,23 +8,30 @@ const {chromium}=require('playwright-core');
     for(const width of [390,1366]){
       const page=await browser.newPage({viewport:{width,height:820}});
       page.setDefaultTimeout(4500);
-      const errors=[],created=[],profiles=[];
+      const errors=[],created=[],profiles=[],campuses=[],sections=[];
       let draft;
       page.on('pageerror',e=>{errors.push(e.message);console.error(e);});
       const profile={profileId:'company',tenantId:'hq',roleCode:'COMPANY_CEO'};
       await page.addInitScript(p=>localStorage.gg_auth=JSON.stringify({token:'test',activeProfile:p}),profile);
       await page.route('**/*',r=>{
         const file=new URL(r.request().url()).pathname.slice(1);
-        if(['shell.js','config.js','styles.css','onboarding.js','onboarding.css','onboarding.html','institution_redirect.js','institution_management.html','institution_management.js','readiness.js'].includes(file))
+        if(['shell.js','config.js','styles.css','onboarding.js','onboarding.css','onboarding.html','institution_redirect.js','institution_management.html','institution_management.js','readiness.js','campus_management.js','campus_management.html'].includes(file))
           return r.fulfill({path:path.resolve(__dirname,'../../web',file)});
         const ok=data=>r.fulfill({json:{ok:true,...data}});
         if(file.endsWith('/institution/institutions'))return ok({canManage:true,canOnboard:true,types:[{code:'PRIMARY',name:'Primary'}],
-          institutions:[{institutionId:'one',name:'First School',code:'FIRST',institutionType:'PRIMARY',enabledBoardIds:['older'],importActivation:'MANUAL',otpLoginEnabled:false,isActive:true}]});
+          institutions:[{institutionId:'one',name:'First School',code:'FIRST',institutionType:'PRIMARY',enabledBoardIds:['older'],enabledBoardNames:['State'],importActivation:'MANUAL',otpLoginEnabled:false,isActive:true}]});
         if(file.endsWith('/institution/institutions/upsert')){
           profiles.push(r.request().postDataJSON());
           return ok({institutionId:'one'});
         }
-        if(file.endsWith('/masters/catalog'))return ok({rows:[]});
+        if(file.endsWith('/masters/catalog'))return ok({rows:new URL(r.request().url()).searchParams.get('type')==='courses'?[{id:'grade',name:'Grade 2'}]:[]});
+        if(file.endsWith('/institution/academic-years'))return ok({academicYears:[{academicYearId:'year',displayName:'Current',isCurrent:true}]});
+        if(file.endsWith('/institution/campuses'))return ok({canManage:true,campuses:[{campusId:'north',name:'North',code:'NORTH',isActive:true,boardIds:[]}]});
+        if(file.endsWith('/campuses/course-structure'))return ok({enabledCourseIds:['grade'],courseSections:[]});
+        if(file.endsWith('/academics/sections'))return ok({canManage:true,rows:[{sectionId:'s',courseId:'grade',academicYearId:'year',
+          sectionCode:'C',sectionTitle:'Sunflower',sectionName:'2C',capacity:35,occupied:12,isActive:true}]});
+        if(file.endsWith('/sections/upsert')){sections.push(r.request().postDataJSON());return ok({});}
+        if(file.endsWith('/campuses/upsert')){campuses.push(r.request().postDataJSON());return ok({});}
         if(file.endsWith('/bootstrap'))return ok({activeProfile:profile,profiles:[profile],
           snapshot:{...profile,effectivePermissions:['institution.manage','campus.manage','users.manage','onboarding.manage']}});
         if(file.endsWith('/templates'))return ok({templates:[{code:'PRIMARY',name:'Primary',classes:['Class 1','Class 2']}],boards:[{id:'board',name:'State board'}],daily:true});
@@ -126,6 +133,26 @@ const {chromium}=require('playwright-core');
       await page.waitForSelector('#institutionModal',{state:'hidden'});
       assert.equal(profiles[1].code,'NEW1');
       assert.deepEqual(profiles[1].enabledBoardIds,[]);
+      page.setDefaultTimeout(5000);
+      await page.locator('a[href*="campus_management.html?"]:visible').first().click();
+      await page.locator('.campus-edit:visible').first().click();
+      assert(await page.isDisabled('#campusInstitutionSelect'));
+      assert.equal(await page.inputValue('#campusInstitutionSelect'),'one');
+      await page.click('#campusWizardStep3Btn');
+      await page.check('#campusBoards input');
+      await page.click('[data-course-action="manage-sections"]');
+      await page.click('.campus-section-edit-btn');
+      assert.equal(await page.inputValue('#sectionTitle'),'Sunflower');
+      assert.equal(await page.inputValue('#sectionSeats'),'35');
+      await page.fill('#sectionSeats','37');
+      await page.click('#saveCampusSectionEditorBtn');
+      await page.waitForSelector('.campus-section-edit-btn');
+      await page.click('#closeCampusSectionsModalBtn');
+      await page.click('#saveCampusBtn');
+      await page.waitForSelector('#campusModal',{state:'hidden'});
+      assert.equal(sections[0].details.capacity,37);
+      assert.deepEqual(campuses[0].boardIds,['older']);
+      assert(!('courseSections' in campuses[0])&&!('enabledCourseIds' in campuses[0]));
       assert.deepEqual(errors,[]);
       await page.close();
       console.log(width,'guided draft, resume, campus review and quick setup passed');

@@ -4,6 +4,26 @@
 school acceptance, deployment, billing change or mobile release. No new modules
 until MVP-08 unless the pilot owner records a launch blocker here.
 
+## MVP-12B: Campus Management consolidation
+
+Platform Settings > Institution Management > Campuses opens the existing editor
+with the institution locked. No separate Campus Mgmt menu. Company-only, online
+access and campus/academic permission checks still apply.
+
+- Campus profiles, contact/map, print settings, board inheritance and explicit
+  campus boards can be managed before configuring an academic year.
+- Select a year and enable courses. Save course changes before using Manage
+  Sections & Staff. Sections remain optional. Edit code, name, display name
+  and seat limit in place; occupied seats include current enrollments and
+  reserved/verified admissions. A blank limit removes the section cap.
+- Profile saves no longer resubmit section names or unchanged course lists.
+- Migration runner current through 211; reuses existing board, section and
+  admissions tables. No new schema or data backfill required.
+- Verified: typecheck, five page routes, browser navigation and edits at 390
+  and 1366 px with mock responses, rollback database checks for scope and board
+  inheritance, isolated authenticated section save and admissions regression.
+- Pending: pilot school acceptance and live gateway checks remain deferred.
+
 ## MVP-12A: Institution Management consolidation
 
 Migration 211 backfills known institution types from onboarding jobs only where missing.

@@ -1,4 +1,4 @@
-import {createInstitution,saveBoards,auditProfile,saveSections} from '../repositories/institution-profile.js';
+import {createInstitution,saveBoards,auditProfile,saveSections,saveCampusBoards} from '../repositories/institution-profile.js';
 import {starters,canOnboard} from './onboarding.js';
 import {channels} from './invitations.js';
 import { db } from '../db.js';
@@ -89,6 +89,7 @@ type ResolvedAcademicYear =
   | { ok: false; error: string };
 
 async function resolveAcademicYearForInstitution(input: {
+  allowMissing?:boolean;
   institutionId: string;
   academicYearId?: string;
 }): Promise<ResolvedAcademicYear> {
@@ -122,7 +123,9 @@ async function resolveAcademicYearForInstitution(input: {
      LIMIT 1`,
     [input.institutionId]
   );
-  if (!current.rowCount) return { ok: false, error: 'No academic year configured for institution' };
+  if (!current.rowCount) return input.allowMissing
+    ? {ok:true,academicYearId:'',yearCode:'',displayName:''}
+    : { ok: false, error: 'No academic year configured for institution' };
   const item = current.rows[0] as any;
   return {
     ok: true,
@@ -813,6 +816,7 @@ export async function listCampuses(input: {
     selectedAcademicYearId: string;
     selectedAcademicYearLabel: string;
     campuses: Array<{
+      boardIds:string[]|null;
       campusId: string;
       code: string;
       name: string;
@@ -860,6 +864,7 @@ export async function listCampuses(input: {
     : auth.access.tenantId;
   if (!institutionId) return { ok: false, error: 'institutionId is required' };
   const resolvedAcademicYear = await resolveAcademicYearForInstitution({
+    allowMissing:true,
     institutionId,
     academicYearId: input.academicYearId
   });
@@ -883,11 +888,13 @@ export async function listCampuses(input: {
   const total = Number((countResult.rows[0] as any)?.total || 0);
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
 
-  const academicYearParam = params.push(resolvedAcademicYearId);
+  const academicYearParam = params.push(resolvedAcademicYearId || null);
   params.push(pageSize, offset);
   const rows = await db.query(
     `SELECT
        c.id::text AS campus_id,
+       CASE WHEN c.boards_configured THEN ARRAY(SELECT b.board_id FROM campus_enabled_boards b
+         WHERE b.institution_id=c.institution_id AND b.campus_id=c.id) END AS board_ids,
        c.code,
        c.name,
        COALESCE(c.campus_print_label, '') AS campus_print_label,
@@ -951,6 +958,7 @@ export async function listCampuses(input: {
     selectedAcademicYearId: resolvedAcademicYearId,
     selectedAcademicYearLabel: resolvedAcademicYearLabel,
     campuses: rows.rows.map((row: any) => ({
+      boardIds:row.board_ids,
       campusId: String(row.campus_id),
       code: String(row.code || ''),
       name: String(row.name || ''),
@@ -1011,6 +1019,7 @@ export async function upsertCampus(input: {
   longitude?: number;
   isActive?: boolean;
   enabledCourseIds?: string[];
+  boardIds?:string[]|null;
   courseSections?: Array<{
     courseId: string;
     sectionNames: string[];
@@ -1030,6 +1039,7 @@ export async function upsertCampus(input: {
     : auth.access.tenantId;
   if (!institutionId) return { ok: false, error: 'institutionId is required' };
   const resolvedAcademicYear = await resolveAcademicYearForInstitution({
+    allowMissing:!input.enabledCourseIds?.length&&!input.courseSections?.length,
     institutionId,
     academicYearId: input.academicYearId
   });
@@ -1170,7 +1180,9 @@ export async function upsertCampus(input: {
         return { ok: false, error: 'Campus not found' };
       }
       const campusId = String((updateResult.rows[0] as any).campus_id);
-      if(input.enabledCourseIds){
+      if(input.boardIds!==undefined)await saveCampusBoards(client,institutionId,campusId,input.boardIds);
+      await auditProfile(client,auth.access,institutionId,'CAMPUS_UPDATED');
+      if(input.enabledCourseIds && resolvedAcademicYearId){
         const offeringMap = await syncEnabledCourses(client, campusId);
         if(input.courseSections)await saveSections(client,institutionId,campusId,resolvedAcademicYearId,actorAccountId,
         courseSections.filter(x=>offeringMap.has(x.courseId)));
@@ -1215,9 +1227,13 @@ export async function upsertCampus(input: {
       ]
     );
     const campusId = String((insertResult.rows[0] as any).campus_id);
-    const offeringMap = await syncEnabledCourses(client, campusId);
-    if(input.courseSections)await saveSections(client,institutionId,campusId,resolvedAcademicYearId,actorAccountId,
+    if(input.boardIds!==undefined)await saveCampusBoards(client,institutionId,campusId,input.boardIds);
+    await auditProfile(client,auth.access,institutionId,'CAMPUS_CREATED');
+    if(resolvedAcademicYearId && enabledCourseIds.length){
+      const offeringMap = await syncEnabledCourses(client, campusId);
+      if(input.courseSections)await saveSections(client,institutionId,campusId,resolvedAcademicYearId,actorAccountId,
         courseSections.filter(x=>offeringMap.has(x.courseId)));
+    }
     await client.query('COMMIT');
     return { ok: true, campusId };
   } catch (error) {

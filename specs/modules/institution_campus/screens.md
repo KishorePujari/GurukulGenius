@@ -1,5 +1,10 @@
 # Institution & Campus Screens
 
+Platform Settings > Institution Management > Campuses is the company-only,
+online entry point. The selected institution is locked. Campus profiles and
+boards do not require an academic year. Use Edit > Academics to enable courses,
+then Manage Sections & Staff for optional sections, seat limits and assignments.
+
 ## Institution List Screen
 
 Displays all institutions.

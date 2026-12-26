@@ -1,6 +1,45 @@
+import {capacity} from './enrollment.js';
 import type {db} from '../db.js';
 import type {Profile} from '../services/institution-profile.js';
 type Client=Pick<typeof db,'query'>;
+
+export async function sectionSeats(c:Client,institution:string,campus:string,ids:string[]){
+  const {rows}=await c.query(`SELECT s.id,l.seats,coalesce(d.n,0)+coalesce(a.n,0) AS used
+    FROM campus_course_sections s JOIN campus_course_offerings o ON o.id=s.campus_course_offering_id
+    LEFT JOIN admission_limits l ON l.institution_id=$1 AND l.campus_id=$2 AND l.section_id=s.id
+    LEFT JOIN (SELECT campus_course_section_id AS id,count(*)::int n FROM student_academic_details
+      WHERE institution_id=$1 AND campus_id=$2 AND is_current AND is_active AND campus_course_section_id=ANY($3::uuid[]) GROUP BY 1) d ON d.id=s.id
+    LEFT JOIN (SELECT section_id AS id,count(*)::int n FROM admission_requests
+      WHERE institution_id=$1 AND campus_id=$2 AND status IN ('Reserved','Verified') AND section_id=ANY($3::uuid[]) GROUP BY 1) a ON a.id=s.id
+    WHERE o.institution_id=$1 AND o.campus_id=$2 AND s.campus_id=$2 AND s.id=ANY($3::uuid[])`,[institution,campus,ids]);
+  return new Map<string,{capacity:number|null;occupied:number}>(rows.map((r:{id:string;seats:number|null;used:number})=>
+    [r.id,{capacity:r.seats,occupied:Number(r.used)}]));
+}
+
+export async function setSectionDetails(c:Client,institution:string,campus:string,id:string,
+  details:{code?:string;name?:string;capacity?:number}){
+  const seats=(await sectionSeats(c,institution,campus,[id])).get(id);
+  if(!seats || (details.capacity!=null && details.capacity<seats.occupied))return false;
+  await c.query(`UPDATE campus_course_sections s SET section_code=$4,section_title=$5
+    FROM campus_course_offerings o WHERE o.institution_id=$1 AND o.campus_id=$2 AND s.id=$3
+    AND s.campus_id=$2 AND s.campus_course_offering_id=o.id`,[institution,campus,id,details.code||null,details.name||null]);
+  if(details.capacity!=null)await capacity(c,{institutionId:institution,campusId:campus},id,details.capacity);
+  else await c.query('DELETE FROM admission_limits WHERE institution_id=$1 AND campus_id=$2 AND section_id=$3',[institution,campus,id]);
+  return true;
+}
+
+// null inherits institution boards; [] explicitly selects none.
+export async function saveCampusBoards(c:Client,institution:string,campus:string,boards:string[]|null){
+  const site=await c.query('UPDATE campuses SET boards_configured=$3 WHERE institution_id=$1 AND id=$2',
+    [institution,campus,boards!==null]);
+  if(!site.rowCount)throw new Error('Campus unavailable.');
+  await c.query('DELETE FROM campus_enabled_boards WHERE institution_id=$1 AND campus_id=$2',[institution,campus]);
+  if(!boards?.length)return;
+  const selected=await c.query(`INSERT INTO campus_enabled_boards(institution_id,campus_id,board_id)
+    SELECT $1,$2,board_id FROM institution_enabled_boards
+    WHERE institution_id=$1 AND is_enabled AND board_id=ANY($3::uuid[])`,[institution,campus,boards]);
+  if(selected.rowCount!==boards.length)throw new Error('Select only boards enabled for this institution.');
+}
 
 // A section may already own attendance, seat limits or enrollment records.
 // Reconcile the enabled offerings without replacing those section IDs.

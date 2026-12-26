@@ -87,9 +87,8 @@ Manage campuses under an institution.
 Access:
 - COMPANY_CEO
 - COMPANY_ASSOCIATE
-- CHAIRMAN_FOUNDER
-- SUPER_ADMIN
-- CAMPUS_ADMIN (view assigned campuses)
+
+Open Campuses on the institution row. Platform Settings is company-only and online.
 
 Columns:
 - campus name

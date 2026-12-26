@@ -1,3 +1,4 @@
+import {section as sectionDetails} from '../services/onboarding.js';
 import { Router } from 'express';
 import {yearSetup} from '../services/year-setup.js';
 import {AccessDenied} from '../services/timetable.js';
@@ -109,6 +110,7 @@ const sectionUpsertSchema = z.object({
   academicYearId: z.string().uuid(),
   courseId: z.string().uuid(),
   sectionName: z.string().min(1).max(80),
+  details: sectionDetails.refine(s=>!!(s.code||s.name),'Enter a section code or name').optional(),
   sortOrder: z.coerce.number().int().min(1).max(9999).optional(),
   isActive: z.boolean().optional()
 });

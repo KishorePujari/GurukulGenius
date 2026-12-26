@@ -22,7 +22,7 @@ export type Starter = typeof starters[number];
 const mobile = z.string().trim().regex(/^\d{10,15}$/);
 const label = z.string().trim().min(2).max(120);
 const text=z.string().trim().max(80);
-const section=z.object({code:text.max(20).optional(),name:text.optional(),displayName:text.optional(),
+export const section=z.object({code:text.max(20).optional(),name:text.optional(),displayName:text.optional(),
   capacity:z.number().int().min(1).max(10000).optional()}).strict();
 const course=z.object({name:text.min(1),sections:z.array(section).max(50).optional()}).strict();
 const choices={

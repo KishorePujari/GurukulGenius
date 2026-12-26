@@ -8,7 +8,7 @@ import { db } from '../src/db.js';
 import { provision, rotate, claim, SetupConflict, saveDraft, openDraft } from '../src/repositories/onboarding.js';
 import { starters, schoolSchema } from '../src/services/onboarding.js';
 import {registrationBoards} from '../src/repositories/registration-answers.js';
-import {saveSections} from '../src/repositories/institution-profile.js';
+import {saveSections,saveCampusBoards,setSectionDetails,sectionSeats} from '../src/repositories/institution-profile.js';
 
 const client = await db.connect();
 try {
@@ -84,6 +84,17 @@ try {
       assert.equal((await client.query(`SELECT FROM campus_course_sections s JOIN admission_limits l ON l.section_id=s.id
         WHERE l.institution_id=$1 AND l.campus_id=$2 AND s.id=$3 AND s.is_active AND s.section_code='C'
           AND s.section_title='Sunflower' AND l.seats=35`,[id,saved.campus,saved.id])).rowCount,1);
+      await saveCampusBoards(client,id,saved.campus,null);
+      assert.equal((await registrationBoards(client,id,saved.campus)).rowCount,1);
+      await saveCampusBoards(client,id,saved.campus,[boardId]);
+      assert.equal((await registrationBoards(client,id,saved.campus)).rowCount,1);
+      await saveCampusBoards(client,id,saved.campus,[]);
+      assert.equal((await registrationBoards(client,id,saved.campus)).rowCount,0);
+      const other=sites.find(s=>s.id!==saved.campus).id;
+      assert.equal(await setSectionDetails(client,id,other,saved.id,{capacity:1}),false);
+      assert.equal(await setSectionDetails(client,randomUUID(),saved.campus,saved.id,{capacity:1}),false);
+      assert.equal(await setSectionDetails(client,id,saved.campus,saved.id,{code:'D',name:'Rose',capacity:36}),true);
+      assert.deepEqual((await sectionSeats(client,id,saved.campus,[saved.id])).get(saved.id),{capacity:36,occupied:0});
     }
     const replacement = randomBytes(32).toString('hex');
     await rotate(client,actor,requestId,replacement);

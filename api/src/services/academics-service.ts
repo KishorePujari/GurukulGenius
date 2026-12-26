@@ -1,4 +1,5 @@
 import { db } from '../db.js';
+import {auditProfile,sectionSeats,setSectionDetails} from '../repositories/institution-profile.js';
 import { hasAnyPermission, resolveTenantAccessFromToken, type TenantAccessProfile } from './tenant-access-service.js';
 
 const VIEW_ANY = ['academics.view', 'academics.manage'];
@@ -323,7 +324,7 @@ async function resolveSectionScope(input: {
   };
 }
 
-async function resolveCampusOfferingId(input: {
+async function resolveCampusOfferingId(client: Pick<typeof db, "query">,input: {
   institutionId: string;
   campusId: string;
   academicYearId: string;
@@ -335,7 +336,7 @@ async function resolveCampusOfferingId(input: {
   const academicYearId = cleanText(input.academicYearId);
   const courseId = cleanText(input.courseId);
 
-  const existing = await db.query(
+  const existing = await client.query(
     `SELECT id::text
      FROM campus_course_offerings
      WHERE institution_id = $1::uuid
@@ -347,7 +348,7 @@ async function resolveCampusOfferingId(input: {
   );
   if (existing.rowCount) return String((existing.rows[0] as { id?: string }).id || '');
 
-  const inserted = await db.query(
+  const inserted = await client.query(
     `INSERT INTO campus_course_offerings
       (institution_id, campus_id, academic_year_id, course_id, is_enabled, is_active, seats_filled, created_by, updated_by, created_at, updated_at)
      VALUES
@@ -471,7 +472,7 @@ export async function listClassSections(input: {
   const listResult = await db.query(
     `SELECT
        cs.id::text AS section_id,
-       cs.section_name,
+       cs.section_name,cs.section_code,cs.section_title,
        cs.sort_order,
        cs.is_active,
        cco.id::text AS campus_course_offering_id,
@@ -531,6 +532,7 @@ export async function listClassSections(input: {
     params
   );
 
+  const seats=await sectionSeats(db,institutionId,campusId,listResult.rows.map((r:{section_id:string})=>r.section_id));
   return {
     ok: true,
     canManage: canManage(resolved.access),
@@ -541,6 +543,9 @@ export async function listClassSections(input: {
     rows: (listResult.rows as Array<Record<string, unknown>>).map((row) => ({
       sectionId: String(row.section_id || ''),
       sectionName: String(row.section_name || ''),
+      sectionCode:row.section_code,
+      sectionTitle:row.section_title,
+      ...seats.get(String(row.section_id)),
       sortOrder: Number(row.sort_order || 100),
       isActive: Boolean(row.is_active),
       courseId: String(row.course_id || ''),
@@ -569,6 +574,7 @@ export async function upsertClassSection(input: {
   academicYearId: string;
   courseId: string;
   sectionName: string;
+  details?:{code?:string;name?:string;displayName?:string;capacity?:number};
   sortOrder?: number;
   isActive?: boolean;
 }): Promise<SectionUpsertResult> {
@@ -579,7 +585,8 @@ export async function upsertClassSection(input: {
   const scoped = resolveInstitutionScope(resolved.access, input.institutionId);
   if (!scoped.ok) return scoped;
   const institutionId = scoped.institutionId;
-  const sectionName = normalizeSectionName(input.sectionName);
+  const details=input.details;
+  const sectionName = normalizeSectionName(details?(details.displayName||details.name||details.code):input.sectionName);
   if (!sectionName) return { ok: false, error: 'sectionName is required' };
 
   const campusId = cleanText(input.campusId);
@@ -598,51 +605,38 @@ export async function upsertClassSection(input: {
     ON y.institution_id=c.institution_id WHERE c.institution_id=$1 AND c.id=$2 AND y.id=$3`,
     [institutionId,courseId,academicYearId]);
   if(!references.rowCount)return {ok:false,error:'Not authorized for course or year'};
-  const offeringId = await resolveCampusOfferingId({
-    institutionId,
-    campusId,
-    academicYearId,
-    courseId,
-    actorAccountId: actorId
-  });
-  if (!offeringId) return { ok: false, error: 'Unable to resolve campus course offering' };
-
-  if (sectionId) {
-    const existing = await resolveSectionScope({ sectionId, institutionId,campuses:resolved.access.allowedCampusIds });
-    if (!existing.ok) return existing;
-    if (existing.row.campusId !== campusId || existing.row.academicYearId !== academicYearId || existing.row.courseId !== courseId) {
-      return { ok: false, error: 'Section cannot be moved across campus/year/course. Create a new section instead.' };
-    }
-    const updated = await db.query(
-      `UPDATE campus_course_sections
-       SET section_name = $2,
-           sort_order = $3,
-           is_active = $4,
-           updated_by = $5::uuid,
-           updated_at = NOW()
-       WHERE id = $1::uuid
-       RETURNING id::text`,
-      [sectionId, sectionName, sortOrder, isActive, actorId]
-    );
-    if (!updated.rowCount) return { ok: false, error: 'Section not found' };
-    return { ok: true, sectionId: String((updated.rows[0] as { id?: string }).id || '') };
-  }
-
-  const inserted = await db.query(
-    `INSERT INTO campus_course_sections
-      (campus_id, course_id, campus_course_offering_id, section_name, sort_order, is_active, created_by, updated_by, created_at, updated_at)
-     VALUES
-      ($1::uuid, $2::uuid, $3::uuid, $4, $5, $6, $7::uuid, $7::uuid, NOW(), NOW())
-     ON CONFLICT (campus_course_offering_id, section_name)
-     DO UPDATE SET
-       sort_order = EXCLUDED.sort_order,
-       is_active = EXCLUDED.is_active,
-       updated_by = EXCLUDED.updated_by,
-       updated_at = NOW()
-     RETURNING id::text`,
-    [campusId, courseId, offeringId, sectionName, sortOrder, isActive, actorId]
-  );
-  return { ok: true, sectionId: String((inserted.rows[0] as { id?: string }).id || '') };
+  if(!resolved.access.allowedCampusIds.includes(campusId))return {ok:false,error:'Campus unavailable'};
+  const client=await db.connect();
+  try{
+    await client.query('BEGIN');
+    // Serialize capacity changes with admissions for this institution.
+    const site=await client.query(`SELECT FROM institutions i JOIN campuses c ON c.institution_id=i.id
+      WHERE i.id=$1 AND c.id=$2 FOR UPDATE OF i`,[institutionId,campusId]);
+    if(!site.rowCount)throw new Error('scope');
+    const offeringId=await resolveCampusOfferingId(client,{institutionId,campusId,academicYearId,courseId,actorAccountId:actorId});
+    const saved=sectionId
+      ? await client.query(`UPDATE campus_course_sections SET section_name=$2,sort_order=$3,is_active=$4,
+          updated_by=$5,updated_at=now() WHERE id=$1 AND campus_course_offering_id=$6 AND campus_id=$7 RETURNING id`,
+          [sectionId,sectionName,sortOrder,isActive,actorId,offeringId,campusId])
+      : await client.query(`INSERT INTO campus_course_sections
+          (campus_id,course_id,campus_course_offering_id,section_name,sort_order,is_active,created_by,updated_by)
+          VALUES($1,$2,$3,$4,$5,$6,$7,$7)
+          ON CONFLICT(campus_course_offering_id,section_name) DO UPDATE SET
+            sort_order=$5,is_active=$6,updated_by=$7,updated_at=now() WHERE $8::boolean RETURNING id`,
+          [campusId,courseId,offeringId,sectionName,sortOrder,isActive,actorId,!details]);
+    const id=saved.rows[0]?.id;
+    if(!id)throw new Error(sectionId?'scope':'duplicate');
+    if(details && !await setSectionDetails(client,institutionId,campusId,id,details))throw new Error('capacity');
+    await auditProfile(client,resolved.access,institutionId,'CAMPUS_SECTION_SAVED');
+    await client.query('COMMIT');
+    return {ok:true,sectionId:id};
+  }catch(e){
+    await client.query('ROLLBACK');
+    const message=e instanceof Error?e.message:'';
+    return {ok:false,error:message==='capacity'?'Capacity cannot be below enrolled and reserved seats.':
+      message==='duplicate'||(e as {code?:string}).code==='23505'?'Use a distinct section code, name and display name.':
+      'Unable to save this section. Check the campus, academic year and course.'};
+  }finally{client.release();}
 }
 
 export async function listTeacherCandidates(input: {

@@ -77,6 +77,11 @@ try{
     return {t,section,plan:await create(c,{...s,yearId:t.year},login.activeProfile.profileId,'Tuition','2027-01-01',[{name:'Tuition',amount:500000}])};
   });
   const staff=(op:string,data:object,status=200)=>post('enrollment/'+op,{...s,mode:'admissions',...data},status);
+  const sectionEdit={...s,token,sectionId:section.id,academicYearId:section.year,courseId:section.courseId,
+    sectionName:section.label,details:{code:'A',name:'Sunflower',displayName:section.label,capacity:35}};
+  assert.equal((await post('academics/sections/upsert',sectionEdit)).sectionId,section.id);
+  assert.equal((await transaction(c=>sections(c,s))).find(r=>r.id===section.id)?.seats,35);
+  await post('academics/sections/upsert',{...sectionEdit,details:{code:'A'}});
   const batch={...s,kind:'students',boardId,method:'MANUAL'};
   const history=await post('people-import/history',batch);
   assert.equal(history.settings.method,'MANUAL');

@@ -207,6 +207,7 @@ const campusUpsertSchema = z.object({
   longitude: z.coerce.number().min(-180).max(180).optional(),
   isActive: z.boolean().optional(),
   enabledCourseIds: z.array(z.string().uuid()).max(400).optional(),
+  boardIds: z.array(z.string().uuid()).max(50).nullable().optional(),
   courseSections: z.array(
     z.object({
       courseId: z.string().uuid(),

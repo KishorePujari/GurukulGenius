@@ -220,8 +220,11 @@
   });
 
   function launchButton(row){
-    return canOnboard?'<button class="pill inst-ready" type="button" data-id="'+escapeHtml(row.institutionId)+'">'+
-      (['DRAFT','ONBOARDING'].includes(row.launchState)?'Continue setup':'Readiness')+'</button>':'';
+    const url='./campus_management.html?'+new URLSearchParams({institutionId:row.institutionId,schoolCode:row.code});
+    const campuses=window.GGShell.canOpen('campus_management')
+      ? '<a class="pill" href="'+escapeHtml(url)+'">Campuses</a>' : '';
+    return campuses+(canOnboard?'<button class="pill inst-ready" type="button" data-id="'+escapeHtml(row.institutionId)+'">'+
+      (['DRAFT','ONBOARDING'].includes(row.launchState)?'Continue setup':'Readiness')+'</button>':'');
   }
   function setupSummary(row) {
     const checks = row.setupChecks;
