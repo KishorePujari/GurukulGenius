@@ -8,8 +8,9 @@ View all institutions visible to the current user.
 Access:
 - COMPANY_CEO
 - COMPANY_ASSOCIATE
-- CHAIRMAN_FOUNDER (filtered to own institution if enabled)
-- SUPER_ADMIN (filtered to own institution)
+
+Platform Settings is online only. Authorized company users open Continue setup
+or Readiness on the institution row to review launch checks and pilot approvals.
 
 Columns:
 - institution name
@@ -42,7 +43,9 @@ Create or manage institution profile.
 Access:
 - COMPANY_CEO
 - COMPANY_ASSOCIATE
-- SUPER_ADMIN (edit own institution only, if allowed)
+
+Add Institution also hosts Quick / guided setup & drafts. Both creation paths
+reuse the profile controls. Existing institutions use Edit, not a new setup job.
 
 Fields:
 - institution name
@@ -59,7 +62,7 @@ Fields:
 - supported boards
 - default language
 - active status
-- Default institution login password for all users.
+- OTP login and private account activation after import (no shared password).
 
 Configuration fields:
 - logo

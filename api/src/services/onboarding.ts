@@ -1,3 +1,4 @@
+import {profileFields,institutionType,activationMethod} from './institution-profile.js';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { mkdir, unlink, writeFile } from 'node:fs/promises';
 import { z } from 'zod';
@@ -34,8 +35,10 @@ const campus = z.object({
   ...choices,
   campusName:label,address:label.max(200),city:label.max(80),state:label.max(80),pin:z.string().regex(/^[1-9]\d{5}$/)
 }).strict();
+import {channels} from './invitations.js';
 const schoolFields = campus.extend({
-  requestId:z.string().uuid(), name:label, shortName:label.max(40), template:z.enum(['SCHOOL','PRIMARY','PRESCHOOL','JUNIOR','COLLEGE','UNIVERSITY','TRAINING','BLANK']),
+  importActivation:activationMethod.optional(),profile:profileFields.optional(),
+  requestId:z.string().uuid(), name:label, shortName:label.max(60), template:institutionType,
   campuses:z.array(campus).max(49).optional(),
   adminName:label, mobile, boardId:z.string().uuid().optional(), campusName:label.default('Main Campus'),
   startDate:z.string().date().optional(), endDate:z.string().date().optional(), daily:z.boolean().default(false),
@@ -70,10 +73,10 @@ const partialCampus=z.object({...choices,campusName:z.string().max(120),address:
   city:z.string().max(80),state:z.string().max(80),pin:z.string().max(6)}).strict().partial();
 export const draftSchema=partialCampus.extend({
   requestId:z.string().uuid(),revision:z.number().int().nonnegative(),step:z.number().int().min(0).max(3),
-  name:z.string().max(120).optional(),shortName:z.string().max(40).optional(),
+  name:z.string().max(120).optional(),shortName:z.string().max(60).optional(),
   campuses:z.array(partialCampus).max(49).optional(),adminName:z.string().max(120).optional(),
   mobile:z.string().max(15).optional(),startDate:z.string().max(10).optional(),endDate:z.string().max(10).optional(),
-  ...schoolFields.pick({template:true,boardId:true,daily:true,logo:true}).partial().shape
+  ...schoolFields.pick({profile:true,template:true,boardId:true,daily:true,logo:true,importActivation:true}).partial().shape
 }).strict();
 export type SetupDraft=z.infer<typeof draftSchema>;
 export type School = z.infer<typeof schoolSchema>;
@@ -93,6 +96,7 @@ export function canSetDaily(actor: TenantAccessProfile) {
 }
 const digest = (s:string) => createHash('sha256').update(s).digest('hex');
 export async function onboard(actor:TenantAccessProfile, input:School) {
+  if(input.importActivation==='SMS'&&!channels().includes('SMS'))throw new SetupConflict('SMS invitations are not configured.');
   const starter = starters.find(s=>s.code===input.template);
   const academic=[input,...input.campuses||[]].some(c=>c.classes?.length||c.boardIds?.length)||input.boardId;
   if (!starter || !canOnboard(actor) || (academic && !actor.permissions.includes('academics.manage')) ||
@@ -101,7 +105,7 @@ export async function onboard(actor:TenantAccessProfile, input:School) {
   }
   const invitation = randomBytes(32).toString('hex');
   const prefix = input.shortName.toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,16) || 'INST';
-  const code = prefix+'-'+randomBytes(5).toString('hex').toUpperCase();
+  const code = input.profile?.code || prefix+'-'+randomBytes(5).toString('hex').toUpperCase();
   let logo: string | null = null;
   try {
     if (input.logo) {

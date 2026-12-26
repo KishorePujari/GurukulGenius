@@ -155,7 +155,7 @@ async function resolveHomeworkNotificationAudience(input: {
         AND s.is_active = TRUE
         AND s.soft_deleted = FALSE
        JOIN auth_accounts aa
-         ON aa.mobile = s.student_mobile
+         ON (aa.mobile = s.student_mobile OR s.import_mobile_lookup=contact_index(aa.mobile))
         AND aa.is_active = TRUE
        JOIN auth_profiles ap
          ON ap.account_id = aa.id

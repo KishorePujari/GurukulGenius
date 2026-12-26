@@ -66,9 +66,9 @@
 
 1. user uploads import file
 2. system validates columns + tenant scope + policy constraints
-3. duplicate/invalid rows flagged
-4. user confirms valid rows
-5. records created
+3. duplicate/invalid rows flagged; identical saved records skipped
+4. user reviews differences and explicitly approves individual changes
+5. valid new records created and approved changes applied atomically
 6. import job log stored
 
 ---

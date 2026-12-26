@@ -15,13 +15,19 @@ const path=require('node:path');
       const errors=[];
       page.on('pageerror',e=>errors.push(e.message));
       await page.addInitScript(()=>{
-        window.GGShell={mountPage:opts=>document.body.insertAdjacentHTML('afterbegin',opts.contentHtml),
-          api:p=>'/v1'+p,platformFetch:window.fetch.bind(window),getSessionToken:()=>'mock',boot:async()=>{}};
+        const profile={profileId:'company',tenantId:'hq',roleCode:'COMPANY_CEO'};
+        localStorage.gg_auth=JSON.stringify({token:'mock',activeProfile:profile});
       });
       await page.route('**/*',r=>{
         const file=new URL(r.request().url()).pathname.slice(1);
-        if (/^(readiness.html|readiness.js|onboarding.css|styles.css)$/.test(file))
+        if (/^(readiness.html|readiness.js|onboarding.css|styles.css|shell.js|config.js|institution_redirect.js|institution_management.html|institution_management.js|onboarding.js)$/.test(file))
           return r.fulfill({path:path.resolve(__dirname,'../../web',file)});
+        const ok=data=>r.fulfill({json:{ok:true,...data}});
+        const profile={profileId:'company',tenantId:'hq',roleCode:'COMPANY_CEO'};
+        if(file.endsWith('/bootstrap'))return ok({activeProfile:profile,profiles:[profile],
+          snapshot:{...profile,effectivePermissions:['institution.manage','campus.manage','users.manage','onboarding.manage']}});
+        if(file.endsWith('/institution/institutions'))return ok({canManage:true,canOnboard:true,institutions:[{institutionId:school.id,name:school.name,code:school.code}]});
+        if(file.endsWith('/masters/catalog'))return ok({rows:[]});
         if(file==='v1/onboarding/schools')return r.fulfill({json:{ok:true,rows:[school]}});
         if(file==='v1/onboarding/schools/pilot/readiness'){
           assert.equal(r.request().headers().authorization,'Bearer mock');
@@ -36,7 +42,10 @@ const path=require('node:path');
         }
         return r.fulfill({body:''});
       });
-      await page.goto('https://gateway.example/readiness.html');
+      await page.goto('https://gateway.example/readiness.html?institutionId=pilot');
+      await page.waitForSelector('#tests input');
+      await page.click('#closeChecks');
+      await page.locator('.inst-ready:visible').first().click();
       await page.locator('#tests input').fill('QA-123');
       await page.locator('#tests button').click();
       await page.getByText('Revoke',{exact:true}).click();

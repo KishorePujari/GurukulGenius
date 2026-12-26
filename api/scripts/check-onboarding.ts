@@ -8,6 +8,7 @@ import { db } from '../src/db.js';
 import { provision, rotate, claim, SetupConflict, saveDraft, openDraft } from '../src/repositories/onboarding.js';
 import { starters, schoolSchema } from '../src/services/onboarding.js';
 import {registrationBoards} from '../src/repositories/registration-answers.js';
+import {saveSections} from '../src/repositories/institution-profile.js';
 
 const client = await db.connect();
 try {
@@ -30,6 +31,7 @@ try {
   for (const existing of [false,true]) {
     const requestId = randomUUID();
     const school = schoolSchema.parse({requestId,name:'Test '+requestId,shortName:'Test',address:'Main Road',
+      profile:{primaryColor:'#112233'},
       city:'Test',state:'Test',pin:'500001',adminName:'Test Admin',mobile,template:'PRIMARY',classes:Array.from({length:5},(_,i)=>({name:'Class '+(i+1),sections:[{code:'A'}]})),
       startDate:'2026-04-01',endDate:'2027-03-31',daily:true,
       boardIds:[boardId]});
@@ -53,6 +55,7 @@ try {
     assert.equal(initial.replayed,false);
     await assert.rejects(openDraft(actor,requestId,client),SetupConflict);
     const id = initial.job.institutionId;
+    assert.equal((await client.query('SELECT primary_color FROM institutions WHERE id=$1',[id])).rows[0].primary_color,'#112233');
     const inspect = async () => evaluate(await facts(client,id,true),true);
     assert.equal((await inspect()).state,'ONBOARDING');
     assert.equal((await create()).replayed,true);
@@ -65,7 +68,8 @@ try {
     if(existing){
       const sites=(await client.query('SELECT id,name FROM campuses WHERE institution_id=$1',[id])).rows;
       for(const site of sites)assert.equal((await registrationBoards(client,id,site.id)).rowCount,site.name==='North'?0:1);
-      const north=await client.query(`SELECT k.course_name,s.section_name,s.section_code,s.section_title,l.seats
+      const north=await client.query(`SELECT k.course_name,s.section_name,s.section_code,s.section_title,l.seats,
+        s.id,cp.id AS campus,o.course_id,o.academic_year_id
         FROM campus_course_offerings o JOIN campuses cp ON cp.id=o.campus_id AND cp.institution_id=$1
         JOIN institution_courses k ON k.id=o.course_id AND k.institution_id=$1
         LEFT JOIN campus_course_sections s ON s.campus_course_offering_id=o.id
@@ -74,6 +78,12 @@ try {
       assert.equal(north.rowCount,3);
       assert(north.rows.some(r=>r.course_name==='Nursery'&&!r.section_name));
       assert(north.rows.some(r=>r.section_name==='2C - 2nd Sunflower'&&r.section_title==='Sunflower'&&r.section_code==='C'&&r.seats===35));
+      const saved=north.rows.find(r=>r.section_code==='C');
+      const groups=[{courseId:saved.course_id,sectionNames:north.rows.filter(x=>x.id).map(x=>x.section_name)}];
+      await saveSections(client,id,saved.campus,saved.academic_year_id,actor.accountId,groups);
+      assert.equal((await client.query(`SELECT FROM campus_course_sections s JOIN admission_limits l ON l.section_id=s.id
+        WHERE l.institution_id=$1 AND l.campus_id=$2 AND s.id=$3 AND s.is_active AND s.section_code='C'
+          AND s.section_title='Sunflower' AND l.seats=35`,[id,saved.campus,saved.id])).rowCount,1);
     }
     const replacement = randomBytes(32).toString('hex');
     await rotate(client,actor,requestId,replacement);

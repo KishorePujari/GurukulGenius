@@ -65,7 +65,7 @@ export async function sosRecipients(school:string,campus:string,student:string|n
         SELECT FROM auth_accounts a WHERE a.id=$4 AND a.is_active AND NOT a.is_locked AND
           CASE $5::text WHEN 'PARENT' THEN EXISTS(SELECT FROM student_parents sp WHERE sp.student_id=s.id
             AND (sp.mobile_number=a.mobile OR sp.mobile_lookup=contact_index(a.mobile)))
-          WHEN 'STUDENT' THEN s.student_mobile=a.mobile
+          WHEN 'STUDENT' THEN (s.student_mobile=a.mobile OR s.import_mobile_lookup=contact_index(a.mobile))
           WHEN 'TEACHER' THEN EXISTS (
             SELECT FROM student_academic_details d JOIN staff st ON st.institution_id=d.institution_id AND st.is_active AND NOT st.soft_deleted
             JOIN staff_contacts sc ON sc.staff_id=st.id AND (sc.mobile_primary=a.mobile OR sc.mobile_lookup=contact_index(a.mobile))

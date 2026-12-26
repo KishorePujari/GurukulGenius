@@ -1,6 +1,12 @@
 # Institution Onboarding Screens
 
-## Screen 1: onboarding_dashboard.html
+## Current entry point: institution_management.html
+
+Company users with setup access use Add Institution > Quick / guided setup & drafts.
+Readiness is part of the selected institution, not a separate menu. Legacy
+onboarding.html and readiness.html links redirect to Institution Management.
+
+## Original dashboard proposal
 
 Purpose:
 Entry point for onboarding operations.

@@ -1362,6 +1362,8 @@
 
   async function loadInstitutions() {
     const params = new URLSearchParams({ token: window.GGShell.getSessionToken(), page: '1', pageSize: '100', isActive: 'true' });
+    const target=new URLSearchParams(location.search);
+    if(target.get('schoolCode'))params.set('search',target.get('schoolCode'));
     const out = await window.GGShell.getJson(window.GGShell.api('/institution/institutions?' + params.toString()));
     if (!out.ok) {
       setStatus(out.error || 'Failed to load institutions', true);
@@ -1371,6 +1373,10 @@
     }
     institutions = Array.isArray(out.institutions) ? out.institutions : [];
     renderInstitutionOptions();
+    if(target.get('institutionId')){
+      institutionSelect.value=target.get('institutionId');
+      if(!institutionSelect.value){setStatus('Requested institution unavailable. Select an institution.',true);return false;}
+    }
     return institutions.length > 0;
   }
 

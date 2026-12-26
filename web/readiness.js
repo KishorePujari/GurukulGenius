@@ -1,21 +1,11 @@
-(async function () {
+window.attachReadiness = function (host,afterChange) {
   'use strict';
   const shell = window.GGShell;
-  shell.mountPage({title:'Institution Readiness',activeNav:'readiness',contentHtml:`
-    <div class="launch setup">
+  host.innerHTML=`<div class="launch setup">
       <article class="dash-card">
-        <h3>Institutions</h3>
-        <form id="findSchool">
-          <label>Name or code<input id="searchSchool" type="search" maxlength="120"></label>
-          <div class="row"><button class="pill">Search</button><a href="./onboarding.html">Onboard new</a></div>
-        </form>
-        <div id="schools"></div>
-        <div class="row"><button class="pill" id="backPage">Prev</button><span id="pageNo"></span><button class="pill" id="morePage">Next</button></div>
-        <p role="status" id="listMessage"></p>
-      </article>
-      <article class="dash-card">
-        <p role="status" id="launchMessage">Loading institutions...</p>
-        <section hidden id="review">
+        <div class="row"><h3>Institution readiness</h3><button class="pill" id="closeChecks">Close</button></div>
+        <p role="status" id="launchMessage"></p>
+        <section hidden id="launchReview">
           <div class="row"><h3 id="schoolTitle" tabindex="-1"></h3><button class="pill" id="reloadChecks">Refresh</button></div>
           <aside>
             <div class="row"><strong id="lifeState"></strong><span id="score"></span></div>
@@ -43,10 +33,10 @@
           <button class="pill" id="approve" value="confirm">Confirm</button>
         </form>
       </dialog>
-    </div>`});
+    </div>`;
   const el = id=>document.getElementById(id);
   const message = el('launchMessage'), dialog = el('verifyLaunch');
-  let current, page = 1, query = '', sequence = 0, listSequence = 0;
+  let current,sequence=0;
   const actions = {
     START:['Start onboarding','Begin setup. School access remains limited to setup administrators.'],
     REVIEW:['Confirm feature review','Confirm that you reviewed the enabled modules and institution overrides. This does not enable any features.'],
@@ -75,13 +65,9 @@
     node.onclick = fn;
     return node;
   }
-  function markSelected() {
-    for (const node of el('schools').children) node.setAttribute('aria-current',String(node.dataset.id===current?.id));
-  }
   function render(school) {
-    current = school;
-    markSelected();
-    el('review').hidden = false;
+    current=school;
+    el('launchReview').hidden = false;
     el('schoolTitle').textContent = school.name+' ('+school.code+')';
     el('lifeState').textContent = school.state;
     el('score').textContent = school.score+'% complete';
@@ -122,7 +108,8 @@
       if (pages[check.key] && (!check.done || ['institution_config','server_routing'].includes(check.key))) {
         const link = document.createElement('a');
         const invite = check.key==='users' && school.job && !school.activated;
-        link.href = invite?'./onboarding.html?job='+school.job:'./'+pages[check.key]+'.html?institutionId='+school.id+'&schoolCode='+encodeURIComponent(school.code);
+        link.href = invite?'./institution_management.html?job='+school.job:'./'+pages[check.key]+'.html?institutionId='+school.id+'&schoolCode='+encodeURIComponent(school.code);
+        if(pages[check.key]==='institution_management')link.href+='&edit=1';
         link.textContent = invite?'Manage invitation':check.key==='institution_config'?'Review features':check.done?'Manage':'Complete setup';
         line.append(link);
       }
@@ -171,7 +158,7 @@
     }));
   }
   setInterval(async()=>{
-    if(document.hidden || el('review').hidden || !current?.pilot || current.state!=='LIVE' || dialog.open) return;
+    if(document.hidden || el('launchReview').hidden || !current?.pilot || current.state!=='LIVE' || dialog.open) return;
     const ticket=sequence;
     try {
       const {school}=await api('/'+encodeURIComponent(current.id)+'/readiness');
@@ -184,15 +171,16 @@
   },60000);
   async function load(id,change) {
     const ticket = ++sequence;
-    el('review').hidden = true;
+    el('launchReview').hidden = true;
     message.textContent = change?'Saving change...':'Checking readiness...';
     try {
       const result = await api('/'+encodeURIComponent(id)+'/readiness',change);
       if (ticket!==sequence) return;
       render(result.school);
+      if(change)afterChange();
       message.textContent = change?'Saved.':'';
       const url = new URL(location.href);
-      url.searchParams.set('institutionId',id);
+      url.search='';url.searchParams.set('institutionId',id);url.searchParams.set('readiness','1');
       try { history.replaceState(null,'',url); } catch { /* local preview */ }
     } catch (error) {
       if (ticket!==sequence) return;
@@ -200,45 +188,16 @@
       message.append(button('Refresh',()=>load(id)));
     }
   }
-  async function list(target,selected) {
-    const ticket = ++listSequence;
-    el('listMessage').textContent = 'Loading...';
-    try {
-      const result = await api('?'+new URLSearchParams({page:target,search:query}));
-      if (ticket!==listSequence) return;
-      page = target;
-      el('schools').replaceChildren();
-      for (const item of result.rows) {
-        const entry = button(item.name+' ('+item.code+')',()=>load(item.id));
-        entry.dataset.id = item.id;
-        el('schools').append(entry);
-      }
-      el('pageNo').textContent = 'Page '+page;
-      el('backPage').disabled = page===1;
-      el('morePage').disabled = !result.more;
-      el('listMessage').textContent = result.rows.length?'':'No institutions found.';
-      const id = selected || result.rows[0]?.id;
-      if (id) await load(id);
-      else {
-        sequence++;
-        el('review').hidden = true;
-        message.textContent = 'Search for an institution to review.';
-      }
-    } catch (error) {
-      el('listMessage').textContent = error.message;
-      message.textContent = '';
-    }
-  }
-  el('findSchool').onsubmit = event=>{
-    event.preventDefault();
-    query = el('searchSchool').value.trim();
-    list(1);
+  el('reloadChecks').onclick=()=>load(current.id);
+  el('closeChecks').onclick=()=>{
+    sequence++;current=null;host.hidden=true;el('launchReview').hidden=true;
+    const url=new URL(location.href);url.search='';
+    try{history.replaceState(null,'',url);}catch{}
+    document.getElementById('institutionSearchInput')?.focus();
   };
-  el('backPage').onclick = ()=>list(page-1);
-  el('morePage').onclick = ()=>list(page+1);
-  el('reloadChecks').onclick = ()=>load(current.id);
-  try {
-    await shell.boot();
-    await list(1,new URLSearchParams(location.search).get('institutionId'));
-  } catch (error) { message.textContent = error.message; }
-})();
+  return id=>{
+    host.hidden=false;
+    host.scrollIntoView({block:'start'});
+    return load(id);
+  };
+};

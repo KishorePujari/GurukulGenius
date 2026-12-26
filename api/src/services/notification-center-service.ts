@@ -159,7 +159,7 @@ const recipientContact = `LEFT JOIN LATERAL (
     UNION ALL
     SELECT s.student_email FROM students s WHERE s.institution_id=p.institution_id AND s.is_active AND NOT s.soft_deleted
       AND (p.campus_id IS NULL OR s.campus_id=p.campus_id)
-      AND p.profile_type='STUDENT' AND s.student_mobile=aa.mobile
+      AND p.profile_type='STUDENT' AND (s.student_mobile=aa.mobile OR s.import_mobile_lookup=contact_index(aa.mobile))
   ) contacts
 ) contact ON TRUE`;
 

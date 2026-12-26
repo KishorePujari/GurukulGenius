@@ -4,9 +4,61 @@
 school acceptance, deployment, billing change or mobile release. No new modules
 until MVP-08 unless the pilot owner records a launch blocker here.
 
+## MVP-12A: Institution Management consolidation
+
+Migration 211 backfills known institution types from onboarding jobs only where missing.
+Platform Settings > Institution Management is the single company-only, online entry point.
+
+- Add Institution: use the existing profile tabs or Quick / guided setup & drafts for
+  one-click creation, multi-campus configuration, draft resume and invitations.
+- Edit: maintain Identity, Branding, Academics, OTP and import activation settings.
+- Continue setup / Readiness: review the selected institution's checks, blockers,
+  pilot approvals and monitoring in place. Legacy links redirect here.
+- Verified locally: TypeScript, five page routes, PostgreSQL onboarding and section
+  preservation (rollback), mocked browser flows at 390 and 1366 px for Add/Edit,
+  draft resume, quick setup, readiness approval and revocation.
+- Pending: school acceptance and live gateway verification remain deferred.
+
+## MVP-11: repeat imports and reconciliation
+
+Migration 210. Students or Staff Management > Import Excel > Preview.
+Match by admission number or employee code in the selected institution and
+campus. Use the current template. Filter New, Modified, Conflict or Unchanged.
+Confirmation imports valid new records plus only individually approved rows.
+Filters do not alter selections. Conflicts can be downloaded for correction.
+
+- [x] Identical student and employee uploads skip unchanged rows without invitations.
+- [x] Mixed files import valid new rows by default. Review first/last name,
+  student roll or employee employment type before opting into each update.
+- [x] Mobile, guardian, placement, board, role, category and registration answer
+  differences require individual review. Missing rows are never deactivated.
+- [x] Recheck preview, reject stale or invalid approvals, record update counts
+  and changed field names without saving the workbook in history.
+- [x] Isolated database acceptance and mocked browser checks at 390 and 1366 px.
+- [ ] School operator reconciliation with the actual roster before launch.
+
+From api: `npm run test:intake:acceptance`, `node scripts/check-reimport.cjs`,
+`node --import tsx --test tests/people-import.test.ts` and `npm run typecheck`.
+
+## MVP-10: Excel imports and account activation
+
+Migration 209. Platform Settings > Institution Management > Edit > Account activation after Excel import.
+Existing schools default to records only. Authorized managers can choose a delivery
+method on each import. Use Students or Staff Management > Import Excel and select
+the campus and, where applicable, the board before downloading a fresh template.
+
+- [x] Mixed sectioned and sectionless classes, published form fields, invalid
+  row preview, method changes rejected on confirmation and safe retry.
+- [x] Sibling grouping, parent and student activation, encrypted student phone,
+  one-time link replay rejection, existing account verified for a staff profile.
+- [x] Guided and quick setup browser regression at 390 and 1366 px.
+- [ ] Pilot roster reconciliation and live SMS delivery with a configured provider.
+
+Run `npm run test:intake:acceptance` and `node scripts/check-guided-onboarding.cjs` from api.
+
 ## MVP-09: explicit campus setup
 
-Migrations 207 and 208. Platform Settings > Onboard Institution. Company roles only,
+Migrations 207 and 208. Platform Settings > Institution Management > Add Institution > Quick / guided setup & drafts. Company roles only,
 online. Select the institution type for suggestions, not a starter package.
 Open Boards, classes and sections separately for each campus. Nothing is
 checked by default. Quick setup can omit all academics and dates.
@@ -87,7 +139,7 @@ From api run `npm run test:registration` with a migrated development database an
 
 ## MVP-05: guided school onboarding
 
-Platform Settings > Onboard Institution is company-only and online-only.
+Platform Settings > Institution Management > Add Institution is company-only and online-only.
 Quick setup remains the default. Guided setup covers school/year, campuses,
 first administrator and final review. Save draft explicitly before leaving.
 Resume from My saved setups with the same company profile and campus.

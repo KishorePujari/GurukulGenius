@@ -37,7 +37,7 @@ export async function profiles(c:Client,j:Job){
     (p.campus_id IS NULL OR p.campus_id=$2 OR EXISTS(SELECT FROM auth_profile_campuses pc
       WHERE pc.profile_id=p.id AND pc.campus_id=$2 AND pc.is_active))
     AND (($4='Student' AND EXISTS(SELECT FROM students st WHERE st.institution_id=$1 AND st.campus_id=$2 AND st.id=$3
-      AND st.is_active AND NOT st.soft_deleted AND (st.student_mobile=a.mobile OR EXISTS(
+      AND st.is_active AND NOT st.soft_deleted AND ((st.student_mobile=a.mobile OR st.import_mobile_lookup=contact_index(a.mobile)) OR EXISTS(
         SELECT FROM student_parents sp WHERE sp.student_id=st.id AND (sp.mobile_number=a.mobile OR sp.mobile_lookup=contact_index(a.mobile))))))
       OR ($4='Staff' AND EXISTS(SELECT FROM staff st JOIN staff_contacts sc ON sc.staff_id=st.id
         WHERE st.institution_id=$1 AND st.id=$3 AND (sc.mobile_primary=a.mobile OR sc.mobile_lookup=contact_index(a.mobile))

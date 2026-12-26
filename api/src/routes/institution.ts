@@ -1,3 +1,4 @@
+import {profileFields,institutionType,activationMethod} from '../services/institution-profile.js';
 import { Router } from 'express';
 import { initialSetupSchema } from '../services/institution-setup.js';
 import { z } from 'zod';
@@ -54,30 +55,16 @@ institutionRouter.get('/institutions', async (req, res) => {
   return res.json(out);
 });
 
-const institutionUpsertSchema = z.object({
+const institutionUpsertSchema = profileFields.extend({
   initialSetup: initialSetupSchema.optional(),
   token: z.string().min(10),
   institutionId: z.string().uuid().optional(),
+  institutionType: institutionType.optional(),
+  importActivation: activationMethod.optional(),
   code: z.string().min(2).max(40),
   name: z.string().min(2).max(120),
-  title: z.string().max(120).optional(),
-  shortTitle: z.string().max(60).optional(),
-  legalName: z.string().max(200).optional(),
-  tagline: z.string().max(200).optional(),
-  logoUrl: z.string().max(500).optional(),
-  faviconUrl: z.string().max(500).optional(),
-  primaryColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
-  secondaryColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
-  accentColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
-  themeJson: z.record(z.any()).optional(),
-  pdfWatermarkText: z.string().max(200).optional(),
-  defaultLanguage: z.string().max(10).optional(),
-  timezone: z.string().min(2).max(120).optional(),
-  currencyCode: z.string().max(10).optional(),
-  otpLoginEnabled: z.boolean().optional(),
-  isActive: z.boolean().optional(),
   enabledBoardIds: z.array(z.string().uuid()).max(200).optional()
-});
+}).strip();
 
 institutionRouter.post('/institutions/upsert', async (req, res) => {
   const parsed = institutionUpsertSchema.safeParse(req.body);

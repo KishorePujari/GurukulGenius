@@ -38,7 +38,7 @@ export async function recipients(c:Client,s:Scope,exam:Cycle) {
     WHERE p.is_active AND p.institution_id=$1 AND p.campus_id=$2 AND EXISTS (
       SELECT FROM students st WHERE st.institution_id=p.institution_id AND st.campus_id=p.campus_id
         AND st.id=ANY($3::uuid[]) AND st.is_active AND NOT st.soft_deleted AND (
-        (r.role_code='STUDENT' AND st.student_mobile=a.mobile) OR (r.role_code='PARENT' AND EXISTS (
+        (r.role_code='STUDENT' AND (st.student_mobile=a.mobile OR st.import_mobile_lookup=contact_index(a.mobile))) OR (r.role_code='PARENT' AND EXISTS (
           SELECT FROM student_parents sp WHERE sp.student_id=st.id AND
           (sp.mobile_number=a.mobile OR sp.mobile_lookup=contact_index(a.mobile))))))`,
     [s.institutionId,s.campusId,exam.students.map(x=>x.id)])).rows.map((r:{id:string})=>r.id) as string[];

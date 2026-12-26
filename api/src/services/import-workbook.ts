@@ -11,10 +11,25 @@ export const limit = 500;
 export const categories = ['TEACHING','NON_TEACHING'];
 export const employment = ['PERMANENT','CONTRACT','PART_TIME','VISITING','INTERN'];
 
-export async function template(kind:Kind) {
+export type Layout={columns:string[];lists:Record<number,string[]>;title:string};
+export async function template(kind:Kind,layout?:Layout) {
   const book = new ExcelJS.Workbook();
   const sheet = book.addWorksheet(kind,{views:[{state:'frozen',ySplit:1}]});
-  sheet.columns = headers[kind].map(header=>({header,width:23,style:{numFmt:'@'}}));
+  sheet.columns = (layout?.columns??headers[kind]).map(header=>({header,width:Math.max(23,header.length+3),style:{numFmt:'@'}}));
+  if(layout){
+    book.title=layout.title;
+    const options=book.addWorksheet('Choices',{state:'veryHidden'});
+    options.getCell('A1').value=layout.title;
+    for(const [index,values] of Object.entries(layout.lists)){
+      if(!values.length)continue;
+      const col=Number(index)+1;
+      const letter=options.getColumn(col).letter;
+      const range='Options_'+col;
+      values.forEach((value,i)=>options.getCell(i+2,col).value=value);
+      book.definedNames.add('Choices!$'+letter+'$2:$'+letter+'$'+(values.length+1),range);
+      for(let i=2;i<=limit+1;i++)sheet.getCell(i,col).dataValidation={type:'list',formulae:[range],allowBlank:true,showErrorMessage:true};
+    }
+  }
   sheet.getRow(1).height = 26;
   sheet.getRow(1).eachCell(cell=>{
     cell.font = {bold:true,color:{argb:'FFFFFFFF'}};
@@ -57,7 +72,7 @@ function boundedWorkbook(input:Buffer) {
   return Buffer.from(zipSync(files,{level:0}));
 }
 
-export async function readWorkbook(kind:Kind,base64:string) {
+export async function readWorkbook(kind:Kind,base64:string,layout?:Layout) {
   const book = new ExcelJS.Workbook();
   try {
     const bytes = boundedWorkbook(Buffer.from(base64,'base64'));
@@ -67,18 +82,22 @@ export async function readWorkbook(kind:Kind,base64:string) {
     throw new ImportError('Cannot read workbook. Use the downloaded .xlsx template.');
   }
   const sheet = book.worksheets[0];
-  if (!sheet || book.worksheets.length!==1 || sheet.state!=='visible') throw new ImportError('Use one visible worksheet.');
-  if (sheet.rowCount>limit+1 || sheet.columnCount>headers[kind].length) throw new ImportError('Use the template columns and at most 500 rows.');
+  const columns=layout?.columns??headers[kind];
+  const choices=book.worksheets[1];
+  if (!sheet || sheet.state!=='visible'||book.worksheets.length!==(layout?2:1)||
+    (layout&&(choices?.name!=='Choices'||choices.state==='visible'||choices.getCell('A1').value!==layout.title)))
+    throw new ImportError('Download the current template for this campus and board.');
+  if (sheet.rowCount>limit+1 || sheet.columnCount>columns.length) throw new ImportError('Use the template columns and at most 500 rows.');
   const rows:{line:number;values:string[]}[] = [];
   sheet.eachRow((row,line)=>{
-    const values = headers[kind].map((_,i)=>{
+    const values = columns.map((_,i)=>{
       const value = row.getCell(i+1).value;
       if (value==null) return '';
       if (typeof value!=='string' && typeof value!=='number') throw new ImportError('Row '+line+': use text or numbers only, not formulas or links.');
       return String(value).trim();
     });
     if (line===1) {
-      if (headers[kind].some((label,i)=>values[i]!==label)) throw new ImportError('Headers do not match the template.');
+      if (columns.some((label,i)=>values[i]!==label)) throw new ImportError('Headers do not match the template.');
     } else if (values.some(Boolean)) {
       if (row.hidden) throw new ImportError('Unhide or remove row '+line+'.');
       rows.push({line,values});

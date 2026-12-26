@@ -8,16 +8,23 @@ const {chromium}=require('playwright-core');
     for(const width of [390,1366]){
       const page=await browser.newPage({viewport:{width,height:820}});
       page.setDefaultTimeout(4500);
-      const errors=[],created=[];
+      const errors=[],created=[],profiles=[];
       let draft;
       page.on('pageerror',e=>{errors.push(e.message);console.error(e);});
       const profile={profileId:'company',tenantId:'hq',roleCode:'COMPANY_CEO'};
       await page.addInitScript(p=>localStorage.gg_auth=JSON.stringify({token:'test',activeProfile:p}),profile);
       await page.route('**/*',r=>{
         const file=new URL(r.request().url()).pathname.slice(1);
-        if(['shell.js','config.js','styles.css','onboarding.js','onboarding.css','onboarding.html'].includes(file))
+        if(['shell.js','config.js','styles.css','onboarding.js','onboarding.css','onboarding.html','institution_redirect.js','institution_management.html','institution_management.js','readiness.js'].includes(file))
           return r.fulfill({path:path.resolve(__dirname,'../../web',file)});
         const ok=data=>r.fulfill({json:{ok:true,...data}});
+        if(file.endsWith('/institution/institutions'))return ok({canManage:true,canOnboard:true,types:[{code:'PRIMARY',name:'Primary'}],
+          institutions:[{institutionId:'one',name:'First School',code:'FIRST',institutionType:'PRIMARY',enabledBoardIds:['older'],importActivation:'MANUAL',otpLoginEnabled:false,isActive:true}]});
+        if(file.endsWith('/institution/institutions/upsert')){
+          profiles.push(r.request().postDataJSON());
+          return ok({institutionId:'one'});
+        }
+        if(file.endsWith('/masters/catalog'))return ok({rows:[]});
         if(file.endsWith('/bootstrap'))return ok({activeProfile:profile,profiles:[profile],
           snapshot:{...profile,effectivePermissions:['institution.manage','campus.manage','users.manage','onboarding.manage']}});
         if(file.endsWith('/templates'))return ok({templates:[{code:'PRIMARY',name:'Primary',classes:['Class 1','Class 2']}],boards:[{id:'board',name:'State board'}],daily:true});
@@ -46,6 +53,10 @@ const {chromium}=require('playwright-core');
       assert.equal(await page.inputValue('[name=template]'),'');
       assert.equal(await page.inputValue('[name=startDate]'),'');
       await page.selectOption('[name=template]','PRIMARY');
+      await page.fill('#instLegalNameInput','Example Trust');
+      await page.selectOption('[name=importActivation]','MANUAL');
+      await page.click('#setupBranding >> xpath=../summary');
+      await page.fill('#instFaviconUrlInput','https://example.org/favicon.png');
       await fill({startDate:'2026-07-01',endDate:'2027-06-30'});
       await fill(school);
       await page.click('#createSchool');
@@ -73,11 +84,14 @@ const {chromium}=require('playwright-core');
       await page.click('#createSchool');
       await fill(admin);
       await page.click('#createSchool');
-      await page.waitForSelector('#review');
+      await page.waitForSelector('#setupReview');
       assert.equal(created.length,0);
       await page.click('#createSchool');
       await page.waitForSelector('#invitePanel');
       assert.equal(created[0].revision,1);
+      assert.equal(created[0].profile.legalName,'Example Trust');
+      assert.equal(created[0].profile.faviconUrl,'https://example.org/favicon.png');
+      assert.equal(created[0].importActivation,'MANUAL');
       assert.deepEqual(created[0].boardIds,['board']);
       assert.deepEqual(created[0].classes,[{name:'Class 2',sections:[{code:'C',name:'Sunflower',displayName:'2C - 2nd Sunflower',capacity:35}]}]);
       assert.deepEqual(created[0].campuses,[{campusName:'North',...address,boardIds:[],classes:[{name:'Class 1',sections:[]}]}]);
@@ -91,6 +105,27 @@ const {chromium}=require('playwright-core');
       assert.deepEqual(created[1].classes,[]);
       assert.deepEqual(created[1].boardIds,[]);
       assert(!created[1].startDate);
+      await page.click('#dismissInvite');
+      await page.click('#closeInstitutionModalBtn');
+      await page.locator('.inst-edit:visible').first().click();
+      assert.equal(await page.inputValue('#instActivation'),'MANUAL');
+      assert.equal(await page.inputValue('#instOtp'),'false');
+      assert.equal(await page.inputValue('#instType'),'PRIMARY');
+      await page.click('#institutionWizardStep2Btn');
+      await page.selectOption('#instThemePresetInput','OCEAN_BLUE');
+      await page.click('#institutionWizardStep3Btn');
+      await page.click('#saveInstitutionBtn');
+      await page.waitForSelector('#institutionModal',{state:'hidden'});
+      assert.equal(profiles[0].primaryColor,'#0077B6');
+      assert.deepEqual(profiles[0].enabledBoardIds,['older']);
+      await page.click('#openInstitutionCreateBtn');
+      await page.fill('#instCodeInput','NEW1');
+      await page.fill('#instNameInput','New school');
+      await page.click('#institutionWizardStep3Btn');
+      await page.click('#saveInstitutionBtn');
+      await page.waitForSelector('#institutionModal',{state:'hidden'});
+      assert.equal(profiles[1].code,'NEW1');
+      assert.deepEqual(profiles[1].enabledBoardIds,[]);
       assert.deepEqual(errors,[]);
       await page.close();
       console.log(width,'guided draft, resume, campus review and quick setup passed');

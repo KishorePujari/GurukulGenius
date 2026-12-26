@@ -1,3 +1,16 @@
+.institution-management-page #institutionModal [hidden] {display:none!important}
+.inst-mode {display:flex;gap:.5rem;flex-wrap:wrap;margin-bottom:.8rem}
+.inst-mode [aria-pressed=true] {color:white;background:#1356ba}
+.institution-management-page #setupHost .inst-wizard-step {min-height:0}
+#setupHost .split {grid-template-columns:minmax(0,1fr)}
+#setupHost .admin-form-grid {grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr))}
+#readinessHost {scroll-margin-top:6rem}
+.launch progress {width:100%;accent-color:var(--brand);height:1rem;margin-bottom:1rem}
+.launch a {color:inherit;text-decoration:underline}
+.launch .entry strong {min-width:5rem}
+.launch .entry span {flex:1 1 11rem}
+.launch dialog {width:min(26rem,90%);padding:1.5rem;color:var(--text);background:var(--bg-b);border:1px solid var(--line);border-radius:1rem}
+.launch dialog::backdrop {background:rgba(10,24,48,.5)}
 .setup [hidden] { display:none }
 .setup { min-width:0; overflow-wrap:anywhere }
 .setup fieldset { min-width:0; border:0; margin:0; padding:0 }

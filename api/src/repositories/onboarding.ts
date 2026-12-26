@@ -1,3 +1,4 @@
+import {createInstitution,saveBoards} from './institution-profile.js';
 import { env } from '../config.js';
 import { db } from '../db.js';
 import { createInitialSetup } from './institution-setup.js';
@@ -93,12 +94,8 @@ export async function provision(client: Client, actor: Owner, school: School, st
       SELECT 1 FROM auth_profiles p JOIN institutions i ON i.id=p.institution_id
       WHERE p.account_id=a.id AND upper(i.code)=$2))`,[school.mobile,env.DEMO_INSTITUTION_CODE]);
   if (blocked.rowCount) throw new SetupConflict('Choose an active, non-demo administrator account or a new mobile number.');
-  const created = await client.query(`INSERT INTO institutions
-    (code,name,title,short_title,logo_url,timezone,currency_code,default_language,otp_login_enabled,is_active,launch_state,core_defaults)
-    VALUES ($1,$2,$2,$3,$4,'Asia/Kolkata','INR','en',false,true,'ONBOARDING',true) RETURNING id`,
-    [code,school.name,school.shortName,logo]);
-  const id = created.rows[0].id;
-  await client.query('UPDATE institutions SET institution_type=$2 WHERE id=$1',[id,starter.code]);
+  const id=await createInstitution(client,actor,{...school.profile,code,name:school.name,shortTitle:school.shortName,
+    logoUrl:logo||school.profile?.logoUrl,institutionType:starter.code,importActivation:school.importActivation},'ONBOARDING');
   const sites=[school,...school.campuses||[]];
   const {campusId,academicYearId} = school.startDate&&school.endDate?await createInitialSetup(client,id,actor,{
     campusCode:'MAIN',campusName:school.campusName,yearCode:school.startDate.slice(0,4)+'-'+school.endDate.slice(0,4),
@@ -119,9 +116,7 @@ export async function provision(client: Client, actor: Owner, school: School, st
     .map(board=>({campus:campusIds[i],board})));
   const boards=[...new Set(boardMap.map(b=>b.board))];
   if(boards.length){
-    const saved=await client.query(`INSERT INTO institution_enabled_boards(institution_id,board_id,is_enabled,created_by,updated_by)
-      SELECT $1,id,true,$3,$3 FROM product_boards WHERE id=ANY($2::uuid[]) AND is_active`,[id,boards,actor.accountId]);
-    if(saved.rowCount!==boards.length)throw new SetupConflict('Board unavailable. Refresh the form.');
+    await saveBoards(client,id,boards,actor.accountId);
     await client.query('UPDATE campuses SET boards_configured=true WHERE institution_id=$1',[id]);
     await client.query(`INSERT INTO campus_enabled_boards(institution_id,campus_id,board_id)
       SELECT $1,campus,board FROM jsonb_to_recordset($2) AS b(campus uuid,board uuid)`,[id,JSON.stringify(boardMap)]);

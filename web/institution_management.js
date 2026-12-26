@@ -18,6 +18,7 @@
         '<div class="table-wrap"><table class="entity-table"><thead><tr><th>Tenant ID</th><th>Institution Name</th><th>Title</th><th>Short Title</th><th>Timezone</th><th>Currency</th><th>Active</th><th>Actions</th></tr></thead><tbody id="institutionsTableBody"></tbody></table></div>' +
         '<p id="institutionsStatus" class="msg"></p>' +
       '</article>' +
+      '<div id="readinessHost" hidden></div>' +
       window.GGShell.templates.adminModal({
         id: 'institutionModal',
         titleId: 'institutionModalTitle',
@@ -25,6 +26,8 @@
         bodyHtml:
           '<input id="instInstitutionIdInput" type="hidden" />' +
           '<div class="inst-modal-content">' +
+          '<div class="inst-mode" id="setupModes" hidden><button type="button" class="pill" id="basicProfile">Institution profile</button><button type="button" class="pill" id="fullSetup">Quick / guided setup & drafts</button></div>' +
+          '<div id="setupHost" hidden></div>' +
           '<div class="wizard-steps wizard-steps-tabs">' +
             '<button id="institutionWizardStep1Btn" type="button" class="pill wizard-step-btn wizard-step-tab active" aria-selected="true">' +
               '<span class="wizard-step-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 11.5 12 5l8 6.5V20a1 1 0 0 1-1 1h-4.8v-5.3a2.2 2.2 0 0 0-4.4 0V21H5a1 1 0 0 1-1-1z"/></svg></span>' +
@@ -43,9 +46,12 @@
             '<div class="form-section-title">Identity and Localization</div>' +
             '<div class="admin-form-grid">' +
               '<label>Tenant ID (immutable after create)<input id="instCodeInput" placeholder="e.g. T_123" /></label>' +
-              '<label>Institution Name<input id="instNameInput" placeholder="Gurukul Genius Demo School" /></label>' +
+              '<label>Institution Name<input id="instNameInput" name="name" minlength="2" maxlength="120" required placeholder="Gurukul Genius Demo School" /></label>' +
               '<label>Display Title<input id="instTitleInput" placeholder="e.g. Gurukul Campus A" /></label>' +
-              '<label>Short Title<input id="instShortTitleInput" placeholder="e.g. GCA" /></label>' +
+              '<label>Short Title<input id="instShortTitleInput" name="shortName" maxlength="60" placeholder="e.g. GCA" /></label>' +
+              '<label>Institution type<select id="instType" name="template"><option value="">Choose type</option></select></label>' +
+              '<label>Account activation after Excel import<select id="instActivation" name="importActivation"><option value="NONE">Import records only</option><option value="MANUAL">Prepare private activation links</option></select></label>' +
+              '<label>OTP login<select id="instOtp"><option value="true">Enabled</option><option value="false">Disabled</option></select></label>' +
               '<label>Legal Name<input id="instLegalNameInput" placeholder="Legal entity name" /></label>' +
               '<label>Tagline<input id="instTaglineInput" placeholder="Learning for the future" /></label>' +
               '<label>Currency<select id="instCurrencyCodeInput"><option value="INR">INR - Indian Rupee (Rs)</option><option value="USD">USD - US Dollar ($)</option><option value="EUR">EUR - Euro (EUR)</option><option value="GBP">GBP - British Pound (GBP)</option><option value="AED">AED - UAE Dirham</option></select></label>' +
@@ -80,6 +86,7 @@
           '</section>' +
           '<section id="institutionWizardStep3" class="form-section inst-wizard-step hidden">' +
             '<div class="form-section-title">Academic Setup</div>' +
+            '<div id="academicLinks" class="inst-mode" hidden></div>' +
             '<div class="admin-form-grid">' +
               '<label class="access-full">Enabled Boards' +
                 '<div id="instEnabledBoardsInput" class="board-checklist" role="group" aria-label="Enabled Boards"></div>' +
@@ -193,16 +200,29 @@
   let totalPages = 1;
   let rows = [];
   let boardOptions = [];
+  let unlistedBoardIds = [];
   let institutionsViewMode = 'table';
   let preferredResponsiveMode = '';
   let canManage = false;
-  let canSetup = false;
+  let canSetup = false,canOnboard=false,boardsLoaded=false,setup,reviewSchool;
+  const byId=id=>document.getElementById(id);
+  const typeInput=byId('instType'),activationInput=byId('instActivation'),otpInput=byId('instOtp');
+  const setupHost=byId('setupHost'),modes=byId('setupModes'),tabs=modal.querySelector('.wizard-steps');
+  const profilePanes=[step1Pane,step2Pane];
+  const original=profilePanes.map(pane=>{
+    const marker=document.createComment('Profile panel');
+    pane.before(marker);return marker;
+  });
   const setupToggle = document.getElementById('createInitialSetup');
   const setupFields = document.getElementById('initialFields');
   setupToggle.addEventListener('change', () => {
     setupFields.classList.toggle('hidden', !setupToggle.checked);
   });
 
+  function launchButton(row){
+    return canOnboard?'<button class="pill inst-ready" type="button" data-id="'+escapeHtml(row.institutionId)+'">'+
+      (['DRAFT','ONBOARDING'].includes(row.launchState)?'Continue setup':'Readiness')+'</button>':'';
+  }
   function setupSummary(row) {
     const checks = row.setupChecks;
     if (!checks) return '';
@@ -342,7 +362,7 @@
       return `
         <label class="board-check-item">
           <input type="checkbox" data-board-id="${item.id}" />
-          <span>${label}</span>
+          <span>${escapeHtml(label)}</span>
         </label>
       `;
     }).join('');
@@ -399,7 +419,7 @@
             `<span>Timezone: ${escapeHtml(row.timezone || '-')}</span>` +
             `<span>Currency: ${escapeHtml(row.currencyCode || 'INR')}</span>` +
           '</div>' +
-          `<div class="responsive-card-actions">${actionHtml}</div>` +
+          `<div class="responsive-card-actions">${actionHtml}${launchButton(row)}</div>` +
         '</article>'
       );
     }).join('');
@@ -414,6 +434,23 @@
   function openModal(row) {
     if (window.GGShell.denyIfReadOnly(!canManage, (msg) => setPageStatus(msg, true), readOnlyReason)) return;
     const isEdit = Boolean(row && row.institutionId);
+    const links=byId('academicLinks');
+    links.replaceChildren();
+    if(isEdit){
+      for(const [key,text] of [['campus_management','Campuses and sections'],['academic_years_master','Academic years']]){
+        if(!window.GGShell.canOpen(key))continue;
+        const link=document.createElement('a');
+        link.className='pill';link.textContent=text;
+        link.href='./'+key+'.html?'+new URLSearchParams({institutionId:row.institutionId,schoolCode:row.code});
+        links.append(link);
+      }
+    }
+    links.hidden=!links.childElementCount;
+    modes.hidden=isEdit||!canOnboard;
+    basicMode();
+    typeInput.value=row?.institutionType||'';
+    activationInput.value=row?.importActivation||'NONE';
+    otpInput.value=String(row?.otpLoginEnabled??false);
     document.getElementById('initialSetup').classList.toggle('hidden', isEdit || !canSetup);
     setupToggle.checked = false;
     setupFields.classList.add('hidden');
@@ -442,6 +479,7 @@
     currencyCodeInput.value = isEdit ? String(row.currencyCode || 'INR') : 'INR';
     activeInput.value = isEdit ? String(Boolean(row.isActive)) : 'true';
     const selectedBoards = new Set(isEdit && Array.isArray(row.enabledBoardIds) ? row.enabledBoardIds.map((x) => String(x || '')) : []);
+    unlistedBoardIds = [...selectedBoards].filter(id => id && !boardOptions.some(board => board.id === id));
     Array.from(enabledBoardsInput.querySelectorAll('input[type="checkbox"][data-board-id]')).forEach((cb) => {
       cb.checked = selectedBoards.has(String(cb.getAttribute('data-board-id') || ''));
     });
@@ -465,6 +503,14 @@
   }
 
   function closeModal() {
+    if(setupHost.querySelector('fieldset')?.disabled||byId('fullSetup').disabled)return;
+    setup?.clear();
+    if(setup){
+      byId('setupIdentity').append(step1Pane);
+      byId('setupBranding').append(step2Pane);
+      setup.reset();
+    }
+    basicMode();
     modal.classList.add('hidden');
     clearModalErrors();
     setModalStatus('', false);
@@ -571,7 +617,7 @@
     return true;
   }
 
-  function validateStep1() {
+  function validateStep1(automatic=false) {
     clearValidationUI();
     const code = String(codeInput.value || '').trim();
     const name = String(nameInput.value || '').trim();
@@ -581,12 +627,12 @@
     const tagline = String(taglineInput.value || '').trim();
     const watermark = String(pdfWatermarkInput.value || '').trim();
 
-    if (!code || !name) {
+    if ((!code&&!automatic) || !name) {
       if (!code) markInvalid(codeInput);
       if (!name) markInvalid(nameInput);
       return { ok: false, message: 'Tenant ID and Institution Name are required.' };
     }
-    if (!TENANT_CODE_PATTERN.test(code)) {
+    if (code&&!TENANT_CODE_PATTERN.test(code)) {
       markInvalid(codeInput);
       return { ok: false, message: 'Tenant ID must be 2-40 chars: letters, numbers, underscore or hyphen.' };
     }
@@ -691,7 +737,7 @@
         <td>${escapeHtml(row.timezone)}</td>
         <td>${escapeHtml(row.currencyCode || 'INR')}</td>
         <td>${row.isActive ? 'true' : 'false'}</td>
-        <td>${actionBtn}</td>
+        <td>${actionBtn}${launchButton(row)}</td>
       `;
       tableBody.appendChild(tr);
     });
@@ -714,6 +760,7 @@
       setPageStatus(out.error || 'Failed to load board options', true);
       return;
     }
+    boardsLoaded=true;
     boardOptions = (Array.isArray(out.rows) ? out.rows : [])
       .map((row) => ({
         id: String(row.id || ''),
@@ -754,6 +801,12 @@
 
     canManage = Boolean(out.canManage);
     canSetup = Boolean(out.canCreateInitialSetup);
+    canOnboard=!!out.canOnboard&&window.GGShell.canOpen('onboarding');
+    if(typeInput.options.length===1)for(const t of out.types||[])typeInput.add(new Option(t.name,t.code));
+    if(activationInput.options.length===2){
+      const sms=new Option('Send activation links by SMS','SMS');
+      sms.disabled=!out.sms;activationInput.add(sms);
+    }
     if (!canManage) {
       window.location.href = NO_ACCESS_REDIRECT;
       return;
@@ -816,6 +869,93 @@
     }
   }
 
+  function readProfile(){
+    const themeJson = JSON.parse(String(themeJsonInput.value || '{}').trim() || '{}');
+    if (themePresetInput && String(themePresetInput.value || '').trim().toUpperCase() !== 'CUSTOM') {
+      themeJson._themePreset = String(themePresetInput.value || '').trim().toUpperCase();
+    } else {
+      delete themeJson._themePreset;
+    }
+
+    return {
+      code: String(codeInput.value || '').trim().toUpperCase()||undefined,
+      title: String(titleInput.value || '').trim(),
+      legalName: String(legalNameInput.value || '').trim() || undefined,
+      tagline: String(taglineInput.value || '').trim() || undefined,
+      logoUrl: String(logoUrlInput.value || '').trim() || undefined,
+      faviconUrl: String(faviconUrlInput.value || '').trim() || undefined,
+      primaryColor: String(primaryColorInput.value || '').trim().toUpperCase() || undefined,
+      secondaryColor: String(secondaryColorInput.value || '').trim().toUpperCase() || undefined,
+      accentColor: String(accentColorInput.value || '').trim().toUpperCase() || undefined,
+      themeJson,
+      pdfWatermarkText: String(pdfWatermarkInput.value || '').trim() || undefined,
+      defaultLanguage: String(defaultLanguageInput.value || '').trim() || undefined,
+      timezone: String(timezoneInput.value || '').trim(),
+      currencyCode: String(currencyCodeInput.value || '').trim() || undefined,
+      isActive: activeInput.value === 'true',
+      otpLoginEnabled: otpInput.value==='true'
+    };
+
+  }
+
+  function basicMode(){
+    setupHost.hidden=true;
+    tabs.hidden=false;
+    profilePanes.forEach((pane,i)=>original[i].after(pane));
+    shortTitleInput.required=typeInput.required=false;
+    codeInput.placeholder='e.g. T_123';
+    wizardPrevBtn.hidden=wizardNextBtn.hidden=false;
+    byId('basicProfile').setAttribute('aria-pressed','true');
+    byId('fullSetup').setAttribute('aria-pressed','false');
+    setWizardStep(1);
+  }
+  function restoreProfile(values){
+    const inputs={code:codeInput,title:titleInput,legalName:legalNameInput,tagline:taglineInput,logoUrl:logoUrlInput,
+      faviconUrl:faviconUrlInput,primaryColor:primaryColorInput,secondaryColor:secondaryColorInput,accentColor:accentColorInput,
+      defaultLanguage:defaultLanguageInput,timezone:timezoneInput,currencyCode:currencyCodeInput,pdfWatermarkText:pdfWatermarkInput};
+    for(const [key,el] of Object.entries(inputs))if(values[key]!=null)el.value=values[key];
+    otpInput.value=String(values.otpLoginEnabled??false);
+    activeInput.value=String(values.isActive??true);
+    themeJsonInput.value=JSON.stringify(values.themeJson||{},null,2);
+    for(const [input,picker] of [[primaryColorInput,primaryColorPicker],[secondaryColorInput,secondaryColorPicker],[accentColorInput,accentColorPicker]])picker.value=input.value;
+    inferPresetFromColors();
+    setLogoPreview(logoUrlInput.value);
+  }
+  async function fullMode(){
+    if(!canOnboard||institutionIdInput.value||!setupHost.hidden)return;
+    if(setupToggle.checked||selectedEnabledBoardIds().length){
+      return setModalStatus('Clear the profile-only campus or board selections first. Guided setup configures them per campus.',true);
+    }
+    if(!validateStep2().ok)return setModalStatus('Check Branding before continuing.',true);
+    const saved={...readProfile(),name:nameInput.value,shortName:shortTitleInput.value,
+      type:typeInput.value,activation:activationInput.value};
+    function mount(){
+      byId('setupIdentity').append(step1Pane);
+      byId('setupBranding').append(step2Pane);
+      for(const pane of profilePanes)pane.classList.remove('hidden');
+    }
+    setupHost.hidden=false;tabs.hidden=true;step3Pane.classList.add('hidden');
+    saveBtn.classList.add('hidden');wizardPrevBtn.hidden=wizardNextBtn.hidden=true;
+    shortTitleInput.required=typeInput.required=true;
+    codeInput.placeholder='Leave blank to generate';
+    byId('basicProfile').setAttribute('aria-pressed','false');
+    byId('fullSetup').setAttribute('aria-pressed','true');
+    modes.querySelectorAll('button').forEach(b=>b.disabled=true);
+    try{
+      if(!setup)setup=await window.attachInstitutionSetup(setupHost,{
+        mount,read:readProfile,restore:restoreProfile,saved:loadInstitutions,
+        validate:()=>validateStep1(true).ok&&validateStep2().ok
+      });
+      else mount();
+      restoreProfile(saved);
+      nameInput.value=saved.name;shortTitleInput.value=saved.shortName;
+      typeInput.value=saved.type;activationInput.value=saved.activation;
+      setup.open();
+    }catch(err){basicMode();setModalStatus(err.message,true);}
+    finally{modes.querySelectorAll('button').forEach(b=>b.disabled=false);}
+  }
+  byId('basicProfile').onclick=()=>{if(!setupHost.querySelector('fieldset')?.disabled)basicMode();};
+  byId('fullSetup').onclick=fullMode;
   async function saveInstitution() {
     if (window.GGShell.denyIfReadOnly(!canManage, (msg) => setModalStatus(msg, true), readOnlyReason)) return;
     clearValidationUI();
@@ -830,34 +970,12 @@
       setWizardStep(2);
       return setModalStatus(step2Validation.message, true);
     }
-    const themeJson = JSON.parse(String(themeJsonInput.value || '{}').trim() || '{}');
-    if (themePresetInput && String(themePresetInput.value || '').trim().toUpperCase() !== 'CUSTOM') {
-      themeJson._themePreset = String(themePresetInput.value || '').trim().toUpperCase();
-    } else {
-      delete themeJson._themePreset;
-    }
-
     const payload = {
-      token: window.GGShell.getSessionToken(),
-      institutionId: String(institutionIdInput.value || '').trim() || undefined,
-      code: String(codeInput.value || '').trim().toUpperCase(),
-      name: String(nameInput.value || '').trim(),
-      title: String(titleInput.value || '').trim(),
-      shortTitle: String(shortTitleInput.value || '').trim() || undefined,
-      legalName: String(legalNameInput.value || '').trim() || undefined,
-      tagline: String(taglineInput.value || '').trim() || undefined,
-      logoUrl: String(logoUrlInput.value || '').trim() || undefined,
-      faviconUrl: String(faviconUrlInput.value || '').trim() || undefined,
-      primaryColor: String(primaryColorInput.value || '').trim().toUpperCase() || undefined,
-      secondaryColor: String(secondaryColorInput.value || '').trim().toUpperCase() || undefined,
-      accentColor: String(accentColorInput.value || '').trim().toUpperCase() || undefined,
-      themeJson,
-      pdfWatermarkText: String(pdfWatermarkInput.value || '').trim() || undefined,
-      defaultLanguage: String(defaultLanguageInput.value || '').trim() || undefined,
-      timezone: String(timezoneInput.value || '').trim(),
-      currencyCode: String(currencyCodeInput.value || '').trim() || undefined,
-      isActive: activeInput.value === 'true',
-      enabledBoardIds: selectedEnabledBoardIds()
+      ...readProfile(),token:window.GGShell.getSessionToken(),
+      institutionId:institutionIdInput.value||undefined,name:nameInput.value.trim(),
+      shortTitle:shortTitleInput.value.trim()||undefined,institutionType:typeInput.value||undefined,
+      importActivation:activationInput.selectedOptions[0]?.disabled?undefined:activationInput.value,
+      enabledBoardIds:boardsLoaded?[...unlistedBoardIds,...selectedEnabledBoardIds()]:undefined
     };
 
     if (!payload.institutionId && canSetup && setupToggle.checked) {
@@ -963,6 +1081,10 @@
     await loadInstitutions();
   });
 
+  document.addEventListener('click',event=>{
+    const button=event.target.closest('.inst-ready');
+    if(button&&canOnboard)reviewSchool(button.dataset.id);
+  });
   addBtn.addEventListener('click', () => openModal(null));
   closeModalBtn.addEventListener('click', closeModal);
   step1Btn.addEventListener('click', () => setWizardStep(1));
@@ -1052,8 +1174,17 @@
     await window.GGShell.boot();
     decorateCreateButton();
     moveWizardNavToFooter();
+    const params=new URLSearchParams(location.search);
+    if(params.get('schoolCode'))searchInput.value=params.get('schoolCode');
     await loadBoardOptions();
     await loadInstitutions();
     applyResponsiveViewMode();
+    if(canOnboard){
+      reviewSchool=window.attachReadiness(byId('readinessHost'),loadInstitutions);
+      if(params.has('setup')||params.has('job')){openModal(null);await fullMode();}
+      else if(params.has('readiness')&&params.get('institutionId'))await reviewSchool(params.get('institutionId'));
+    }
+    const edit=rows.find(row=>row.institutionId===params.get('institutionId'));
+    if(edit&&params.has('edit'))openModal(edit);
   })();
 })();

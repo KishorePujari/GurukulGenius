@@ -86,8 +86,8 @@
         { key:'registration_templates',href:'./registration_templates.html',label:'Student Registration Templates',roleClass:'company-admin-only',icon:'<path d="M4 3h16v18H4zm2 2v14h12V5zm2 2h8v2H8zm0 4h8v2H8zm0 4h5v2H8z" fill-rule="evenodd"/>' },
         { key: 'company_config', href: './company_config.html', label: 'Software Capabilities', roleClass: 'company-admin-only', id: 'navCompanyConfigBtn', icon: '<path d="M12 2a3 3 0 0 1 3 3v1.2a6.8 6.8 0 0 1 1.4.6l.9-.9a2 2 0 1 1 2.8 2.8l-.9.9a6.8 6.8 0 0 1 .6 1.4H21a2 2 0 1 1 0 4h-1.2a6.8 6.8 0 0 1-.6 1.4l.9.9a2 2 0 1 1-2.8 2.8l-.9-.9a6.8 6.8 0 0 1-1.4.6V21a3 3 0 0 1-6 0v-1.2a6.8 6.8 0 0 1-1.4-.6l-.9.9a2 2 0 1 1-2.8-2.8l.9-.9a6.8 6.8 0 0 1-.6-1.4H3a2 2 0 1 1 0-4h1.2a6.8 6.8 0 0 1 .6-1.4l-.9-.9a2 2 0 1 1 2.8-2.8l.9.9a6.8 6.8 0 0 1 1.4-.6V5a3 3 0 0 1 3-3zm0 7a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"/>' },
         { key: 'institution_config', href: './institution_config.html', label: 'Institution Overrides', roleClass: 'company-admin-only', id: 'navInstitutionConfigBtn', icon: '<path d="M4 4h16v16H4zm3 3v10h10V7zm2 2h6v2H9zm0 4h4v2H9z"/>' },
-        { key: 'readiness', href: './readiness.html', label: 'Institution Readiness', roleClass: 'company-admin-only', icon: '<path d="M4 2h16v20H4V2zm2 2v16h12V4H6zm1 8 2-2 2 2 4-5 2 2-6 7z" fill-rule="evenodd"/>' },
-        { key: 'onboarding', href: './onboarding.html', label: 'Onboard Institution', roleClass: 'company-admin-only', icon: '<path d="M3 21V6l8-4 8 4v6h-2V7l-6-3-6 3v12h6v2zm12-5h3v-3h2v3h3v2h-3v3h-2v-3h-3z"/>' },
+
+
         { key: 'licenses', href: './licenses.html', label: 'Subscriptions', roleClass: 'company-admin-only', icon: '<path d="M2 4h20v16H2zm2 2v3h16V6zm0 6v6h16v-6zm2 2h5v2H6z" fill-rule="evenodd"/>' },
         { key: 'platform_health', href: './platform_health.html', label: 'Platform Health', roleClass: 'company-admin-only', icon: '<path d="M2 11h5l3-8 4 14 2-6h6v2h-5l-3 9-4-13-2 4H2z"/>' },
         { key: 'server_routing', href: './server_routing.html', label: 'Server Routing', roleClass: 'company-admin-only', icon: '<path d="M3 3h18v7H3zm0 11h18v7H3zM5 5v3h3V5zm0 11v3h3v-3z" fill-rule="evenodd"/>' },
@@ -248,7 +248,7 @@
   function platformTree(items) {
     return items.flatMap(item => [item.key, ...platformTree(item.children || [])]);
   }
-  const platformKeys = new Set(platformTree(NAV_ITEMS.find(group => group.group === 'Platform Settings').items));
+  const platformKeys = new Set(['onboarding','readiness',...platformTree(NAV_ITEMS.find(group => group.group === 'Platform Settings').items)]);
   function platformPage() {
     return platformKeys.has(state.activeNavKey) || platformKeys.has(location.pathname.split('/').pop().replace(/\.html$/, ''));
   }

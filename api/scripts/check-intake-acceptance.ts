@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import ExcelJS from 'exceljs';
 import {randomUUID} from 'node:crypto';
 import {once} from 'node:events';
 import {chromium} from 'playwright-core';
@@ -53,7 +54,7 @@ try{
     await c.query("INSERT INTO product_boards(id,board_code,board_name) VALUES ($1,'QA1','QA One'),($2,'QA2','QA Two')",[boardId,other]);
     const school=schoolSchema.parse({requestId:randomUUID(),name:'Sample School',shortName:'Sample',address:'Main Road',
       city:'Test',state:'Karnataka',pin:'560001',adminName:'Test Admin',mobile,template:'PRIMARY',classes:[{name:'Nursery',sections:[]},{name:'Class 2',sections:[{code:'A'}]}],
-      startDate:'2026-04-01',endDate:'2027-03-31',daily:true,boardId});
+      startDate:'2026-04-01',endDate:'2027-03-31',daily:true,boardId,importActivation:'MANUAL'});
     const {job}=await provision(c,actor,school,starters[1],'QATEST',null,digest);
     const id=job.institutionId;
     await c.query('UPDATE institutions SET core_defaults=false WHERE id=$1',[id]);
@@ -76,8 +77,97 @@ try{
     return {t,section,plan:await create(c,{...s,yearId:t.year},login.activeProfile.profileId,'Tuition','2027-01-01',[{name:'Tuition',amount:500000}])};
   });
   const staff=(op:string,data:object,status=200)=>post('enrollment/'+op,{...s,mode:'admissions',...data},status);
+  const batch={...s,kind:'students',boardId,method:'MANUAL'};
+  const history=await post('people-import/history',batch);
+  assert.equal(history.settings.method,'MANUAL');
+  assert.equal(history.settings.students,false);
+  await db.query("UPDATE feature_flags SET is_enabled=true WHERE feature_code='STUDENT_INVITATIONS' AND scope_type='PRODUCT'");
+  const workbook=new ExcelJS.Workbook();
+  await workbook.xlsx.load(Buffer.from((await post('people-import/template',batch)).file,'base64'));
+  const sheet=workbook.worksheets[0];
+  const names=sheet.getRow(1).values as string[];
+  assert(names.includes('Favourite activity *'));
+  assert(names.includes('Student mobile'));
+  for(const n of [2,3]){
+    const record=sheet.getRow(n);
+    record.values=['B'+n,'Child','Test',n===2?t.course:section.course,n===2?'':section.label,'B'+n,'Parent','9100000181','',''];
+    names.forEach((label,k)=>{
+      if(/date of birth/i.test(label))record.getCell(k).value='2018-04-01';
+      if(/middle name/i.test(label))record.getCell(k).value='Middle';
+      if(/gender/i.test(label))record.getCell(k).value='OTHER';
+      if(label==='Favourite activity *'&&n===2)record.getCell(k).value='Music';
+    });
+  }
+  const encode=async()=>Buffer.from(await workbook.xlsx.writeBuffer()).toString('base64');
+  assert.equal((await post('people-import/preview',{...batch,file:await encode()})).invalid,1);
+  sheet.getRow(3).getCell(names.indexOf('Favourite activity *')).value='Music';
+  sheet.getRow(2).getCell(names.indexOf('Student mobile')).value='9100000182';
+  const upload={...batch,file:await encode()};
+  const check=await post('people-import/preview',upload);
+  assert.equal(check.invalid,0,JSON.stringify(check.preview));
+  assert.equal(check.invites,2);
+  const commit={...upload,jobId:check.jobId};
+  await post('people-import/confirm',{...commit,method:'NONE'},400);
+  const savedBatch=await post('people-import/confirm',commit);
+  assert.equal(savedBatch.links.length,2);
+  const studentLink=savedBatch.links.find((l:{role:string})=>l.role==='STUDENT');
+  await post('invitations/activate',{invitation:studentLink.token,mobile:'9100000182',existing:false,password:randomUUID()});
+  assert.equal((await db.query(`SELECT FROM students st JOIN auth_accounts a ON st.import_mobile_lookup=contact_index(a.mobile)
+    WHERE st.institution_id=$1 AND st.campus_id=$2 AND st.admission_number='B2' AND st.student_mobile IS NULL
+    AND st.import_mobile_cipher IS NOT NULL AND a.mobile='9100000182'`,[s.institutionId,s.campusId])).rowCount,1);
+  assert(!(await post('people-import/confirm',commit)).links);
+  const activate={invitation:savedBatch.links.find((l:{role:string})=>l.role==='PARENT').token,mobile:'9100000181',existing:false,password:randomUUID()};
+  await post('invitations/activate',activate);
+  await post('invitations/activate',activate,409);
+  const employee={...s,kind:'staff',method:'MANUAL'};
+  const book=new ExcelJS.Workbook();
+  await book.xlsx.load(Buffer.from((await post('people-import/template',employee)).file,'base64'));
+  book.worksheets[0].getRow(2).values=['EMP1','Parent','Test',activate.mobile,'TEACHING','PERMANENT','TEACHER'];
+  const staffFile={...employee,file:Buffer.from(await book.xlsx.writeBuffer()).toString('base64')};
+  const staffCheck=await post('people-import/preview',staffFile);
+  const teacher=await post('people-import/confirm',{...staffFile,jobId:staffCheck.jobId});
+  const reuse={...activate,invitation:teacher.links[0].token,existing:true};
+  await post('invitations/activate',{...reuse,password:randomUUID()},409);
+  await post('invitations/activate',reuse);
+  for(const [data,n] of [[upload,2],[staffFile,1]] as const){
+    const repeat=await post('people-import/preview',data);
+    assert.equal(repeat.totals.Unchanged,n,JSON.stringify(repeat.preview));
+    assert.equal(repeat.invites,0);
+    assert.equal(repeat.jobId,null);
+  }
+  sheet.getRow(2).getCell(2).value='Corrected';
+  sheet.getRow(3).getCell(8).value='9100000199';
+  const changedFile={...upload,file:await encode()};
+  const diff=await post('people-import/preview',changedFile);
+  assert.deepEqual(diff.totals,{New:0,Modified:1,Unchanged:0,Conflict:1});
+  assert.equal(diff.invites,0);
+  await post('people-import/confirm',{...changedFile,jobId:diff.jobId,approved:[3]},400);
+  const studentEdit=await post('people-import/confirm',{...changedFile,jobId:diff.jobId,approved:[2]});
+  assert.equal(studentEdit.updated,1);
+  assert.equal(studentEdit.invited,0);
+  assert.equal((await post('people-import/preview',changedFile)).totals.Unchanged,1);
+  const employees=book.worksheets[0];
+  employees.getCell('F2').value='CONTRACT';
+  employees.getRow(3).values=['EMP2','New','Teacher','9100000183','TEACHING','PERMANENT','TEACHER'];
+  employees.getRow(4).values=['EMP3','Other','Teacher','bad','TEACHING','PERMANENT','TEACHER'];
+  const mixed={...employee,file:Buffer.from(await book.xlsx.writeBuffer()).toString('base64')};
+  const initial=await post('people-import/preview',mixed);
+  assert.deepEqual(initial.totals,{New:1,Modified:1,Unchanged:0,Conflict:1});
+  const onlyNew=await post('people-import/confirm',{...mixed,jobId:initial.jobId});
+  assert.equal(onlyNew.updated,0);
+  assert.equal(onlyNew.invited,1);
+  const next=await post('people-import/preview',mixed);
+  assert.deepEqual(next.totals,{New:0,Modified:1,Unchanged:1,Conflict:1});
+  const stale=await post('people-import/preview',mixed);
+  const applied=await post('people-import/confirm',{...mixed,jobId:next.jobId,approved:[2]});
+  assert.equal(applied.updated,1);
+  assert.equal(applied.invited,0);
+  await post('people-import/confirm',{...mixed,jobId:stale.jobId,approved:[2]},400);
+  assert.equal((await post('people-import/preview',mixed)).totals.Unchanged,2);
+  console.log('Repeat uploads, selective changes, protected contacts, new-only default and stale previews passed.');
+  console.log('Mixed class import, sibling grouping, invitation replay and existing account activation passed.');
   const config={section:t.id,plan,amount:25000,open:true,boardId};
-  await staff('capacity',{section:t.id,seats:1});
+  await staff('capacity',{section:t.id,seats:2});
   await staff('publish',{...config,section:section.offering,amount:0},409);
   await staff('publish',{...config,boardId:randomUUID()},409);
   await staff('publish',config,409);
@@ -159,7 +249,7 @@ try{
     await guest('accept');
     await action('approve',{roll:'QA1',plan:'Configured',registration:{revision,answers:{}}});
     assert((await guest('status')).invoiced);
-    assert.equal((await staff('list',{})).sections.find((r:{id:string})=>r.id===t.id).used,1);
+    assert.equal((await staff('list',{})).sections.find((r:{id:string})=>r.id===t.id).used,2);
     const invoices=await db.query(`SELECT d.board_id,st.middle_name,d.campus_course_offering_id,d.campus_course_section_id FROM fee_invoices i
       JOIN students st ON st.id=i.student_id AND st.institution_id=i.institution_id AND st.campus_id=i.campus_id
       JOIN student_academic_details d

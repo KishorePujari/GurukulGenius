@@ -32,7 +32,7 @@ export async function familyWards(id:string,actor:TenantAccessProfile,client:Cli
     JOIN campuses c ON c.institution_id=st.institution_id AND c.id=st.campus_id AND c.is_active
     WHERE st.institution_id=$1 AND st.is_active AND NOT st.soft_deleted AND a.is_active AND NOT a.is_locked
       AND ($4::uuid IS NULL OR st.campus_id=$4) AND (
-      ($3='STUDENT' AND st.student_mobile=a.mobile) OR ($3='PARENT' AND EXISTS (
+      ($3='STUDENT' AND (st.student_mobile=a.mobile OR st.import_mobile_lookup=contact_index(a.mobile))) OR ($3='PARENT' AND EXISTS (
         SELECT FROM student_parents p WHERE p.student_id=st.id AND
           (p.mobile_number=a.mobile OR p.mobile_lookup=contact_index(a.mobile)))))
     ORDER BY st.full_name,st.id`,[id,actor.accountId,actor.roleCode,actor.campusId])).rows;
@@ -49,7 +49,7 @@ export async function options(id:string,actor:TenantAccessProfile,student?:strin
         SELECT FROM students st JOIN auth_accounts a ON a.id=$7 AND a.is_active AND NOT a.is_locked
         WHERE st.institution_id=i.id AND st.campus_id=c.id AND st.is_active AND NOT st.soft_deleted
         AND ($8::uuid IS NULL OR st.id=$8) AND (
-          ($9='STUDENT' AND st.student_mobile=a.mobile) OR ($9='PARENT' AND EXISTS(
+          ($9='STUDENT' AND (st.student_mobile=a.mobile OR st.import_mobile_lookup=contact_index(a.mobile))) OR ($9='PARENT' AND EXISTS(
             SELECT FROM student_parents p WHERE p.student_id=st.id AND
               (p.mobile_number=a.mobile OR p.mobile_lookup=contact_index(a.mobile)))))))
     ) ORDER BY c.name`,[id,family,actor.allowedCampusIds,restricted,actor.campusId,actor.profileId,actor.accountId,student,actor.roleCode,actor.tenantId])).rows;
@@ -178,7 +178,7 @@ export async function personal(c:Client,s:Scope,actor:TenantAccessProfile,studen
     JOIN students st ON st.id=d.student_id AND st.institution_id=d.institution_id AND st.is_active AND NOT st.soft_deleted
     JOIN auth_accounts a ON a.id=$4
     WHERE d.institution_id=$1 AND d.campus_id=$2 AND d.academic_year_id=$3 AND d.is_active AND d.is_current
-    AND ($5::uuid IS NULL OR st.id=$5) AND (($6='STUDENT' AND st.student_mobile=a.mobile) OR
+    AND ($5::uuid IS NULL OR st.id=$5) AND (($6='STUDENT' AND (st.student_mobile=a.mobile OR st.import_mobile_lookup=contact_index(a.mobile))) OR
       ($6='PARENT' AND EXISTS(SELECT FROM student_parents p WHERE p.student_id=st.id AND
       (p.mobile_number=a.mobile OR p.mobile_lookup=contact_index(a.mobile)))))`,
     [...keys(s),actor.accountId,student,actor.roleCode])).rows;

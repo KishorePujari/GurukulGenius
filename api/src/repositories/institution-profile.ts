@@ -1,0 +1,62 @@
+import type {db} from '../db.js';
+import type {Profile} from '../services/institution-profile.js';
+type Client=Pick<typeof db,'query'>;
+
+// A section may already own attendance, seat limits or enrollment records.
+// Reconcile the enabled offerings without replacing those section IDs.
+export async function saveSections(c:Client,institution:string,campus:string,year:string,actor:string|null,
+  groups:{courseId:string;sectionNames:string[]}[]){
+  const sections=groups.flatMap(g=>g.sectionNames.map((name,i)=>({course:g.courseId,name,position:(i+1)*10})));
+  await c.query(`WITH offerings AS (
+      SELECT id,course_id FROM campus_course_offerings
+      WHERE institution_id=$1 AND campus_id=$2 AND academic_year_id=$3 AND is_enabled AND is_active
+    ), requested AS (
+      SELECT o.id,o.course_id,x.name,min(x.position) AS position FROM offerings o
+      JOIN jsonb_to_recordset($5) x(course uuid,name text,position int) ON x.course=o.course_id
+      GROUP BY o.id,o.course_id,x.name
+    ), retired AS (
+      UPDATE campus_course_sections s SET is_active=false,updated_at=now(),updated_by=$4
+      FROM offerings o WHERE s.campus_course_offering_id=o.id AND s.campus_id=$2 AND s.is_active
+      AND NOT EXISTS (SELECT FROM requested r WHERE r.id=o.id AND r.name=s.section_name)
+    )
+    INSERT INTO campus_course_sections AS current_section
+      (campus_id,course_id,campus_course_offering_id,section_name,sort_order,is_active,created_by,updated_by)
+    SELECT $2,course_id,id,name,position,true,$4,$4 FROM requested
+    ON CONFLICT(campus_course_offering_id,section_name) DO UPDATE
+      SET sort_order=excluded.sort_order,is_active=true,updated_by=$4,updated_at=now()
+      WHERE NOT current_section.is_active OR current_section.sort_order IS DISTINCT FROM excluded.sort_order`,
+    [institution,campus,year,actor,JSON.stringify(sections)]);
+}
+
+export async function createInstitution(c:Client,actor:{accountId:string;profileId:string},
+  p:Profile & {code:string;name:string;shortTitle?:string;institutionType?:string;importActivation?:string},
+  state:'DRAFT'|'ONBOARDING'){
+  const {rows:[{id}]}=await c.query(`INSERT INTO institutions
+    (code,name,title,short_title,legal_name,tagline,logo_url,favicon_url,primary_color,secondary_color,accent_color,
+    theme_json,pdf_watermark_text,default_language,timezone,currency_code,otp_login_enabled,is_active,
+    launch_state,core_defaults,institution_type,import_activation)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,$13,$14,$15,$16,$17,$18,$19,true,$20,$21)
+    RETURNING id`,[p.code,p.name,p.title||p.name,p.shortTitle||null,p.legalName||null,p.tagline||null,
+    p.logoUrl||null,p.faviconUrl||null,p.primaryColor||'#2B9348',p.secondaryColor||'#55A630',p.accentColor||'#1A2C17',
+    JSON.stringify(p.themeJson||{}),p.pdfWatermarkText||null,p.defaultLanguage||'en',p.timezone||'Asia/Kolkata',
+    p.currencyCode||'INR',p.otpLoginEnabled??(state==='DRAFT'),p.isActive??true,state,p.institutionType||null,p.importActivation||'NONE']);
+  await auditProfile(c,actor,id,'INSTITUTION_CREATED');
+  return String(id);
+}
+
+export async function auditProfile(c:Client,actor:{accountId:string;profileId:string},id:string,event:string){
+  await c.query(`INSERT INTO audit_logs(tenant_institution_id,actor_account_id,actor_profile_id,event_code,event_status,module_code,payload_json,created_at)
+    VALUES($1,$2,$3,$4,'SUCCESS','INSTITUTION_MANAGEMENT','{}',now())`,[id,actor.accountId,actor.profileId,event]);
+}
+
+export async function saveBoards(c:Client,id:string,boards:string[],actor:string){
+  const selected=[...new Set(boards)];
+  const saved=await c.query(`INSERT INTO institution_enabled_boards(institution_id,board_id,is_enabled,created_by,updated_by)
+    SELECT $1,b.id,true,$3,$3 FROM product_boards b WHERE b.id=ANY($2::uuid[]) AND
+      (b.is_active OR EXISTS(SELECT FROM institution_enabled_boards m WHERE m.institution_id=$1 AND m.board_id=b.id AND m.is_enabled))
+    ON CONFLICT(institution_id,board_id) DO UPDATE SET is_enabled=true,updated_by=$3,updated_at=now()`,
+    [id,selected,actor]);
+  if(saved.rowCount!==selected.length)throw new Error('Board unavailable. Refresh the form.');
+  await c.query(`UPDATE institution_enabled_boards SET is_enabled=false,updated_by=$3,updated_at=now()
+    WHERE institution_id=$1 AND is_enabled AND NOT (board_id=ANY($2::uuid[]))`,[id,selected,actor]);
+}

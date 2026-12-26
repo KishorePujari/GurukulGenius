@@ -4,8 +4,14 @@
 
 Staff Management > Import Excel uses the shared /v1/people-import endpoints documented in
 ../students/api_contracts.md. Use kind "staff". Requires hr.manage and STAFF_MANAGEMENT.
-Imports create staff, contact, employment and campus records, not payroll or login grants.
+Imports create staff, contact, employment and campus records, not payroll. Staff role
+is restricted to supported invitation roles. Teaching defaults to TEACHER. Other
+employees need an explicit eligible role to receive an invitation. No login grant
+is made by the spreadsheet: activation requires a valid private invitation.
 Use Add Staff when school policy requires additional fields or documents.
+Re-import by employee code in the same primary campus. Confirm approved
+line numbers as documented for students. Only first and last name and
+employment type can change; role, category or mobile changes are conflicts.
 
 Base:
 `/v1/hr-staff`

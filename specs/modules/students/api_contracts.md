@@ -7,8 +7,22 @@ with Bearer authentication, kind "students", institutionId and campusId (except 
 Requires students.manage and STUDENT_MANAGEMENT. Staff uses kind "staff" and its own gates.
 Preview accepts base64 file. Confirmation resubmits the file and jobId within 15 minutes.
 Valid previews save a fingerprint, not workbook contents. History lists the last five completed imports.
-Use the current academic year, class name and section. Include at least one parent with a mobile.
-Imports do not create authentication accounts. Setup: see api/README.md.
+Use the current year and class. Leave Section empty only if none are active.
+Include at least one parent with a mobile. History returns settings.boards and methods.
+Pass boardId and method (NONE, MANUAL or SMS) for template, preview and confirmation.
+Do not remove the hidden Choices sheet. Published application and admission questions
+use the selected board. Required unsupported fields still require individual registration.
+Invitation management is separately authorized. Confirmation issues invitations, not
+passwords. Existing accounts must authenticate at activation; siblings share a parent invite.
+Direct student invitations additionally require STUDENT_INVITATIONS and invitations.student.
+
+Migration 210: preview returns totals and row status New, Unchanged, Modified
+or Conflict. A job can include conflicts. Only New and approved Modified rows
+are written. Confirm accepts optional approved (unique Excel line numbers,
+default []). Changes include field, before and after. Student edits support
+first/last name and roll within the same enrollment. Protected differences
+are conflicts. Existing records do not trigger invitations. A changed snapshot
+requires a fresh preview. Replaying a completed job returns counts, not links.
 
 Base path:
 `/v1/students`

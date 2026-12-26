@@ -1,9 +1,9 @@
-(async function () {
+window.attachInstitutionSetup=async function(host,profile){
   'use strict';
   const shell = window.GGShell;
-  shell.mountPage({title:'Onboard Institution',activeNav:'onboarding',contentHtml:`
+  host.innerHTML=`
     <article class="dash-card setup">
-      <h3>Onboard Institution</h3>
+
       <p id="setupStatus" role="status">Loading setup options...</p>
       <section id="invitePanel" hidden>
         <h3 id="schoolCreated" tabindex="-1"></h3>
@@ -37,10 +37,8 @@
           <div class="split">
           <div>
             <div class="fields" id="identityFields">
-              <label>Institution name<input name="name" minlength="2" maxlength="120" required></label>
-              <label>Short name<input name="shortName" minlength="2" maxlength="40" required></label>
-              <label>Institution type<select name="template" required><option value="">Choose type</option></select></label>
-              <label class="wide">Logo (optional, PNG or JPEG up to 3 MB)<input id="schoolLogo" type="file" accept="image/jpeg,image/png"></label>
+              <div id="setupIdentity" class="wide"></div>
+              <details class="wide"><summary>Branding and theme</summary><div id="setupBranding"></div></details>
             </div>
             <div id="campusFields">
             <h4 id="primaryLabel">Campus address</h4>
@@ -56,6 +54,7 @@
             <button type="button" class="pill" id="addCampus" hidden>Add campus</button>
             </div>
             <div id="adminFields">
+
             <h4>First Super Admin</h4>
             <div class="fields">
               <label>Full name<input name="adminName" minlength="2" maxlength="120" required></label>
@@ -71,7 +70,7 @@
                 <label>Ends<input type="date" name="endDate"></label>
               </div>
             </details>
-            <div id="review" hidden></div>
+            <div id="setupReview" hidden></div>
           </div>
           <aside>
             <img id="schoolMark" width="64" height="64" alt="Institution logo" hidden>
@@ -95,12 +94,12 @@
       </form>
     </article>
     <article class="dash-card setup">
-      <div class="row"><h3>Onboarding history</h3><a class="pill" href="./readiness.html">Institution readiness</a></div>
-      <a href="./onboarding.html">Show all invitations</a><div id="schoolHistory"></div>
+      <div class="row"><h3>Administrator invitations</h3><button class="pill" id="allInvites">Show all</button></div><div id="schoolHistory"></div>
       <div class="row"><button class="pill" id="previousJobs">Prev</button>
         <span id="jobsPage"></span><button class="pill" id="nextJobs">Next</button></div>
       <div role="status" id="historyStatus"></div>
-    </article>`});
+    </article>`;
+  profile.mount();
   const el = id => document.getElementById(id);
   const form = el('newSchool'), fields = form.elements, status = el('setupStatus');
   let options, requestId, link, page = 1;
@@ -241,7 +240,7 @@
     el('campusFields').hidden=guided&&step!==1;
     el('addCampus').hidden=!guided;
     el('adminFields').hidden=guided&&step!==2;
-    el('review').hidden=!guided||step!==3;
+    el('setupReview').hidden=!guided||step!==3;
     el('back').hidden=!guided||step===0;
     el('createSchool').textContent=guided&&step<3?'Continue':'Onboard institution';
     el('formStatus').textContent='';
@@ -260,6 +259,9 @@
   }
   function collect(){
     const data=Object.fromEntries(new FormData(form));
+    data.profile=profile.read();
+    delete data.otpLoginEnabled;
+    delete data.isActive;
     if(!data.template)delete data.template;
     if(!data.startDate)delete data.startDate;
     if(!data.endDate)delete data.endDate;
@@ -311,6 +313,7 @@
     try{
       const {draft}=await api('drafts/'+id);
       defaults();
+      profile.restore(draft.profile||{});
       requestId=id;revision=draft.revision;step=draft.step;guided=true;
       for(const field of form.querySelectorAll('[name]')){
         if(field.name==='daily')field.checked=!!draft.daily;
@@ -328,7 +331,9 @@
     finally{group.disabled=false;showStep();}
   }
   el('saveDraft').onclick=async()=>{
-    const data=collect(),group=form.querySelector('fieldset');
+    let data;
+    try{data=collect();}catch{el('formStatus').textContent='Check the theme JSON before saving.';return;}
+    const group=form.querySelector('fieldset');
     group.disabled=true;
     try{
       data.logo=await selectedLogo();
@@ -362,7 +367,7 @@
     el('previewCampus').textContent = [count>1?count+' campuses':fields.campusName.value,
       fields.startDate.value&&fields.endDate.value?fields.startDate.value+' to '+fields.endDate.value:''].filter(Boolean).join(' | ');
     if(guided&&step===3){
-      const review=el('review');
+      const review=el('setupReview');
       review.replaceChildren();
       const line=(tag,text)=>{const node=document.createElement(tag);node.textContent=text;review.append(node);};
       line('h4',fields.namedItem('name').value+' ('+fields.shortName.value+')');
@@ -387,6 +392,7 @@
   }
   function defaults() {
     form.reset();
+    profile.restore({});
     el('discardOptions').hidden=true;
     guided=false;step=revision=0;dirty=false;storedLogo=undefined;branches.replaceChildren();
     optionsFor(main);
@@ -394,19 +400,7 @@
     el('schoolMark').hidden = true;
     showStep();
   }
-  const selectedLogo=()=>el('schoolLogo').files.length?logo(el('schoolLogo').files[0]):storedLogo;
-  async function logo(file) {
-    if (!file) return;
-    if (!['image/png','image/jpeg'].includes(file.type) || file.size>3*1024*1024) throw new Error('Select a JPEG or PNG up to 3 MB.');
-    const bitmap = await createImageBitmap(file);
-    const canvas = document.createElement('canvas');
-    const scale = Math.min(1,160/Math.max(bitmap.width,bitmap.height));
-    canvas.width = Math.max(1,Math.round(bitmap.width*scale));
-    canvas.height = Math.max(1,Math.round(bitmap.height*scale));
-    canvas.getContext('2d').drawImage(bitmap,0,0,canvas.width,canvas.height);
-    bitmap.close();
-    return canvas.toDataURL();
-  }
+  const selectedLogo=async()=>profile.read().logoUrl?undefined:storedLogo;
   function showInvite(name, token) {
     const url = new URL('./activate_admin.html', location.href);
     url.hash = token;
@@ -450,7 +444,7 @@
         label.textContent = [job.name,job.code,new Date(job.created).toLocaleDateString(),job.invitation].join(' | ');
         const linkToSchool = document.createElement('a');
         linkToSchool.className = 'pill';
-        linkToSchool.href = './readiness.html?institutionId='+encodeURIComponent(job.institutionId);
+        linkToSchool.href = './institution_management.html?readiness=1&institutionId='+encodeURIComponent(job.institutionId);
         linkToSchool.textContent = 'Check readiness';
         row.append(label,linkToSchool);
         if (job.invitation!=='Activated') {
@@ -483,16 +477,13 @@
   form.oninput = changed;
   form.noValidate=true;
   form.addEventListener('invalid',e=>{ if (e.target.closest('details')) e.target.closest('details').open = true; },true);
-  el('schoolLogo').onchange = async () => {
-    el('schoolMark').hidden = true;
-    el('formStatus').textContent = '';
-    try {
-      const src = await logo(el('schoolLogo').files[0]);
-      if (src) { el('schoolMark').src = src; el('schoolMark').hidden = false; }
-    } catch (err) { el('formStatus').textContent = err.message; }
-  };
   form.onsubmit = async event => {
     event.preventDefault();
+    if((!guided||step===0||step===3)&&!profile.validate()){
+      if(guided){step=0;showStep();}
+      el('formStatus').textContent='Check identity and branding fields.';
+      return;
+    }
     const groups=[['identityFields','yearFields'],['campusFields'],['adminFields']];
     for(let i=0;i<groups.length;i++){
       if(guided&&step<3&&i!==step)continue;
@@ -542,6 +533,7 @@
       data.logo = await selectedLogo();
       const result = await api('jobs/create',data);
       defaults();
+      profile.saved();
       el('formStatus').textContent = '';
       el('dismissInvite').click();
       status.textContent = result.replayed ? 'Already created. Check history to replace the invitation if needed.' : 'Institution created.';
@@ -554,14 +546,23 @@
     finally { group.disabled = false; }
   };
   try {
-    await shell.boot();
+
     options = await api('templates');
-    options.templates.forEach(t=>fields.template.add(new Option(t.name,t.code)));
+
     defaults();
     status.textContent = '';
     form.hidden = false;
     await listDrafts();
     await history(1);
-    if (selectedJob) el('schoolHistory').scrollIntoView();
-  } catch (err) { status.textContent = err.message; }
-})();
+    el('allInvites').onclick=()=>{selectedJob=null;history(1);};
+    return {
+      reset:defaults,
+      open:()=>{
+        for(const target of [main,...branches.querySelectorAll('.branch-choices')])optionsFor(target,selections(target));
+        showStep();
+        if(selectedJob)el('schoolHistory').scrollIntoView();
+      },
+      clear:()=>el('dismissInvite').click()
+    };
+  } catch (err) { status.textContent = err.message;throw err; }
+};

@@ -43,7 +43,8 @@ async function review(browser,file){
   });
   try{
     await page.goto('https://localhost/'+file+(file.startsWith('activate_')?'#'+'a'.repeat(64):''),{waitUntil:'load'});
-    const destination=({'employee_salary.html':'staff_settings.html','timetable_exams.html':'timetable.html'})[file]||file;
+    const destination=({'employee_salary.html':'staff_settings.html','timetable_exams.html':'timetable.html',
+      'onboarding.html':'institution_management.html','readiness.html':'institution_management.html'})[file]||file;
     if(destination!==file)await page.waitForURL('**/'+destination+'*');
     await page.waitForFunction(()=>document.body.dataset.theme && !document.querySelector('#pageAccessStatus')?.textContent.trim());
     await page.waitForTimeout(200);

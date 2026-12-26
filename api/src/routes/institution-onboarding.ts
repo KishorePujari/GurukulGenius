@@ -53,7 +53,8 @@ onboardingRouter.use(async (req,res) => {
     }
     if (req.method==='GET' && req.path==='/templates') {
       const academic=actor.permissions.includes('academics.manage');
-      return res.json({ok:true,templates:starters,academic,boards:academic?await boards():[],daily:academic&&canSetDaily(actor)});
+      const {channels}=await import('../services/invitations.js');
+      return res.json({ok:true,templates:starters,academic,boards:academic?await boards():[],daily:academic&&canSetDaily(actor),sms:channels().includes('SMS')});
     }
     if (req.method==='GET' && req.path==='/jobs') {
       const rows = await history(z.coerce.number().int().min(1).max(100000).parse(req.query.page ?? 1),z.string().uuid().optional().parse(req.query.job));

@@ -156,6 +156,8 @@
 
     if (institutionSelect) institutionSelect.closest('label')?.classList.remove('hidden');
     const params = new URLSearchParams({ token: window.GGShell.getSessionToken(), page: '1', pageSize: '100', isActive: 'true' });
+    const target=new URLSearchParams(location.search);
+    if(target.get('schoolCode'))params.set('search',target.get('schoolCode'));
     const out = await window.GGShell.getJson(window.GGShell.api('/institution/institutions?' + params.toString()));
     if (!out.ok) {
       setStatus(out.error || 'Failed to load institutions', true);
@@ -165,6 +167,10 @@
     }
     institutions = Array.isArray(out.institutions) ? out.institutions : [];
     applyInstitutionOptions();
+    if(target.get('institutionId')){
+      institutionSelect.value=target.get('institutionId');
+      if(!institutionSelect.value){setStatus('Requested institution unavailable. Select an institution.',true);return false;}
+    }
     return institutions.length > 0;
   }
 

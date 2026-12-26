@@ -1019,7 +1019,7 @@ export async function requestPasswordResetWithRecovery(input: {
            AND UPPER(COALESCE(s.admission_number, '')) = UPPER($2)
            AND s.date_of_birth = $3::date
            AND (
-             COALESCE(s.student_mobile, '') = $4
+             s.student_mobile = $4 OR s.import_mobile_lookup=contact_index($4)
              OR (sp.mobile_number = $4 OR sp.mobile_lookup = contact_index($4))
            )
          LIMIT 1`,

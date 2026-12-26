@@ -10,7 +10,7 @@ const scope='institution_id=$1 AND campus_id=$2';
 const key=()=>env.STUDENT_PII_SECRET;
 export async function identities(institution:string,account:string,c:Client=db){
   return (await c.query(`SELECT st.id AS student,st.full_name AS name,st.campus_id AS campus,cp.name AS campus_name,
-    NOT st.is_active AS graduate FROM students st JOIN auth_accounts a ON a.id=$2 AND a.mobile=st.student_mobile
+    NOT st.is_active AS graduate FROM students st JOIN auth_accounts a ON a.id=$2 AND (a.mobile=st.student_mobile OR st.import_mobile_lookup=contact_index(a.mobile))
     JOIN campuses cp ON cp.institution_id=$1 AND cp.id=st.campus_id AND cp.is_active
     WHERE st.institution_id=$1 AND NOT st.soft_deleted AND (st.is_active OR
       (SELECT kind FROM student_events WHERE institution_id=$1 AND campus_id=st.campus_id AND student_id=st.id

@@ -1,3 +1,6 @@
+import {createInstitution,saveBoards,auditProfile,saveSections} from '../repositories/institution-profile.js';
+import {starters,canOnboard} from './onboarding.js';
+import {channels} from './invitations.js';
 import { db } from '../db.js';
 import { canCreateInitialSetup, type InitialSetup } from './institution-setup.js';
 import { createInitialSetup, readSetupChecks, type SetupChecks } from '../repositories/institution-setup.js';
@@ -393,6 +396,9 @@ export async function listInstitutions(input: {
     ok: true;
     canManage: boolean;
     canCreateInitialSetup: boolean;
+    canOnboard:boolean;
+    types:{name:string;code:string}[];
+    sms:boolean;
     institutions: Array<{
       setupChecks?: SetupChecks;
       institutionId: string;
@@ -469,7 +475,7 @@ export async function listInstitutions(input: {
   const rows = await db.query(
     `SELECT
        i.id::text AS institution_id,
-       i.code,
+       i.code,i.institution_type,i.import_activation,i.launch_state,
        i.name,
        COALESCE(i.title, '') AS title,
        COALESCE(i.short_title, '') AS short_title,
@@ -511,11 +517,14 @@ export async function listInstitutions(input: {
   return {
     ok: true,
     canCreateInitialSetup: canSetup,
+    canOnboard:canOnboard(auth.access),
+    types:starters.map(({code,name})=>({code,name})),sms:channels().includes('SMS'),
     canManage:
       auth.access.isCompanyRole &&
       hasAnyPermission(auth.access.permissions, ['institution.manage', 'access_control.manage']),
     institutions: rows.rows.map((row: any) => ({
       setupChecks: checks?.get(row.institution_id),
+      institutionType:row.institution_type,importActivation:row.import_activation,launchState:row.launch_state,
       institutionId: String(row.institution_id),
       code: String(row.code || ''),
       name: String(row.name || ''),
@@ -547,6 +556,8 @@ export async function listInstitutions(input: {
 
 export async function upsertInstitution(input: {
   initialSetup?: InitialSetup;
+  institutionType?:string;
+  importActivation?:string;
   token: string;
   institutionId?: string;
   code: string;
@@ -608,31 +619,7 @@ export async function upsertInstitution(input: {
     return { ok: false, error: 'Only company roles can create institutions' };
   }
 
-  async function syncEnabledBoards(client: { query: typeof db.query }, institutionId: string): Promise<void> {
-    await client.query(
-      `UPDATE institution_enabled_boards
-       SET is_enabled = FALSE,
-           updated_by = $2::uuid,
-           updated_at = NOW()
-       WHERE institution_id = $1::uuid`,
-      [institutionId, access.accountId || null]
-    );
-
-    if (!enabledBoardIds.length) return;
-
-    await client.query(
-      `INSERT INTO institution_enabled_boards
-        (institution_id, board_id, is_enabled, created_by, updated_by, created_at, updated_at)
-       SELECT $1::uuid, pb.id, TRUE, $3::uuid, $3::uuid, NOW(), NOW()
-       FROM product_boards pb
-       WHERE pb.id = ANY($2::uuid[])
-       ON CONFLICT (institution_id, board_id) DO UPDATE
-         SET is_enabled = TRUE,
-             updated_by = EXCLUDED.updated_by,
-             updated_at = NOW()`,
-      [institutionId, enabledBoardIds, access.accountId || null]
-    );
-  }
+  if(input.importActivation==='SMS'&&!channels().includes('SMS'))return {ok:false,error:'SMS invitations unavailable.'};
 
   if (input.institutionId) {
     if (!access.isCompanyRole && input.institutionId !== access.tenantId) {
@@ -659,7 +646,9 @@ export async function upsertInstitution(input: {
              default_language = $15,
              timezone = $16,
              currency_code = $17,
-             otp_login_enabled = $18,
+             otp_login_enabled = coalesce($18,otp_login_enabled),
+             institution_type = coalesce($20,institution_type),
+             import_activation = coalesce($21,import_activation),
              is_active = $19,
              updated_at = NOW()
          WHERE id = $1::uuid
@@ -682,8 +671,8 @@ export async function upsertInstitution(input: {
           defaultLanguage,
           timezone,
           currencyCode,
-          otpLoginEnabled,
-          isActive
+          input.otpLoginEnabled,
+          isActive,input.institutionType,input.importActivation
         ]
       );
       if (!updateResult.rowCount) {
@@ -691,7 +680,8 @@ export async function upsertInstitution(input: {
         return { ok: false, error: 'Institution not found' };
       }
       const institutionId = String((updateResult.rows[0] as any).institution_id);
-      await syncEnabledBoards(client, institutionId);
+      if(input.enabledBoardIds)await saveBoards(client,institutionId,enabledBoardIds,access.accountId);
+      await auditProfile(client,access,institutionId,'INSTITUTION_UPDATED');
       await client.query('COMMIT');
       return { ok: true, institutionId };
     } catch (error) {
@@ -705,34 +695,10 @@ export async function upsertInstitution(input: {
   const client = await db.connect();
   try {
     await client.query('BEGIN');
-    const insertResult = await client.query(
-      `INSERT INTO institutions
-        (code, name, title, short_title, legal_name, tagline, logo_url, favicon_url, primary_color, secondary_color, accent_color, theme_json, pdf_watermark_text, default_language, timezone, currency_code, otp_login_enabled, is_active, created_at, updated_at, launch_state,core_defaults)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb, $13, $14, $15, $16, $17, $18, NOW(), NOW(), 'DRAFT',true)
-       RETURNING id::text AS institution_id`,
-      [
-        code,
-        name,
-        title,
-        shortTitle || null,
-        legalName || null,
-        tagline || null,
-        logoUrl || null,
-        faviconUrl || null,
-        primaryColor,
-        secondaryColor,
-        accentColor,
-        JSON.stringify(themeJson),
-        pdfWatermarkText || null,
-        defaultLanguage,
-        timezone,
-        currencyCode,
-        otpLoginEnabled,
-        isActive
-      ]
-    );
-    const institutionId = String((insertResult.rows[0] as any).institution_id);
-    await syncEnabledBoards(client, institutionId);
+    const institutionId=await createInstitution(client,access,{code,name,title,shortTitle,legalName,tagline,logoUrl,
+      faviconUrl,primaryColor,secondaryColor,accentColor,themeJson,pdfWatermarkText,defaultLanguage,timezone,
+      currencyCode,otpLoginEnabled,isActive,institutionType:input.institutionType,importActivation:input.importActivation},'DRAFT');
+    await saveBoards(client,institutionId,enabledBoardIds,access.accountId);
     if (input.initialSetup) await createInitialSetup(client, institutionId, access, input.initialSetup);
     await client.query('COMMIT');
     return { ok: true, institutionId };
@@ -1093,7 +1059,7 @@ export async function upsertCampus(input: {
       const courseId = cleanText((row as any)?.courseId);
       const rawNames = Array.isArray((row as any)?.sectionNames) ? (row as any).sectionNames : [];
       const sectionNames = Array.from(
-        new Set(
+        new Set<string>(
           rawNames
             .map((name: unknown) => cleanText(name))
             .filter(Boolean)
@@ -1125,9 +1091,9 @@ export async function upsertCampus(input: {
            is_active = TRUE,
            updated_by = $2::uuid,
            updated_at = NOW()
-       WHERE campus_id = $1::uuid
+       WHERE campus_id = $1::uuid AND institution_id=$4
          AND academic_year_id = $3::uuid`,
-      [campusId, actorAccountId, resolvedAcademicYearId]
+      [campusId, actorAccountId, resolvedAcademicYearId,institutionId]
     );
     if (!enabledCourseIds.length) return new Map<string, string>();
     const upsert = await client.query(
@@ -1148,44 +1114,6 @@ export async function upsertCampus(input: {
     return new Map<string, string>(
       upsert.rows.map((row: any) => [String(row.course_id || ''), String(row.offering_id || '')]).filter((pair: string[]) => pair[0] && pair[1])
     );
-  }
-
-  async function syncCourseSections(
-    client: { query: typeof db.query },
-    campusId: string,
-    offeringMap: Map<string, string>
-  ): Promise<void> {
-    await client.query(
-      `DELETE FROM campus_course_sections
-       WHERE campus_id = $1::uuid
-         AND campus_course_offering_id IN (
-           SELECT id
-           FROM campus_course_offerings
-           WHERE campus_id = $1::uuid
-             AND academic_year_id = $2::uuid
-         )`,
-      [campusId, resolvedAcademicYearId]
-    );
-    if (!courseSections.length) return;
-
-    for (const row of courseSections) {
-      const offeringId = offeringMap.get(row.courseId);
-      if (!offeringId) continue;
-      for (let index = 0; index < row.sectionNames.length; index += 1) {
-        const sectionName = row.sectionNames[index];
-        await client.query(
-          `INSERT INTO campus_course_sections
-            (campus_id, course_id, campus_course_offering_id, section_name, sort_order, is_active, created_by, updated_by, created_at, updated_at)
-           VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5, TRUE, $6::uuid, $6::uuid, NOW(), NOW())
-           ON CONFLICT (campus_course_offering_id, section_name) DO UPDATE
-             SET sort_order = EXCLUDED.sort_order,
-                 is_active = TRUE,
-                 updated_by = EXCLUDED.updated_by,
-                 updated_at = NOW()`,
-          [campusId, row.courseId, offeringId, sectionName, (index + 1) * 10, actorAccountId]
-        );
-      }
-    }
   }
 
   if (input.campusId) {
@@ -1242,8 +1170,11 @@ export async function upsertCampus(input: {
         return { ok: false, error: 'Campus not found' };
       }
       const campusId = String((updateResult.rows[0] as any).campus_id);
-      const offeringMap = await syncEnabledCourses(client, campusId);
-      await syncCourseSections(client, campusId, offeringMap);
+      if(input.enabledCourseIds){
+        const offeringMap = await syncEnabledCourses(client, campusId);
+        if(input.courseSections)await saveSections(client,institutionId,campusId,resolvedAcademicYearId,actorAccountId,
+        courseSections.filter(x=>offeringMap.has(x.courseId)));
+      }
       await client.query('COMMIT');
       return { ok: true, campusId };
     } catch (error) {
@@ -1285,7 +1216,8 @@ export async function upsertCampus(input: {
     );
     const campusId = String((insertResult.rows[0] as any).campus_id);
     const offeringMap = await syncEnabledCourses(client, campusId);
-    await syncCourseSections(client, campusId, offeringMap);
+    if(input.courseSections)await saveSections(client,institutionId,campusId,resolvedAcademicYearId,actorAccountId,
+        courseSections.filter(x=>offeringMap.has(x.courseId)));
     await client.query('COMMIT');
     return { ok: true, campusId };
   } catch (error) {

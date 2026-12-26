@@ -48,6 +48,12 @@ const roster = `WITH contacts AS (
     AND j.role_code=c.role_code AND j.mobile_lookup=c.lookup
 )`;
 
+export async function importContacts(client:Client,s:Scope,students:boolean,items:{phone:string;role:string}[]){
+  return (await client.query(roster+` SELECT c.*,i.phone FROM candidates c
+    JOIN jsonb_to_recordset($4) AS i(phone text,role text) ON c.lookup=contact_index(i.phone) AND c.role_code=i.role`,
+    [s.institutionId,s.campusId,students,JSON.stringify(items)])).rows;
+}
+
 export async function admittedParent(client:Client,s:Scope,studentId:string) {
   // Use the same representative as the invitations list, even for siblings.
   return (await client.query(roster+` SELECT * FROM candidates c WHERE c.role_code='PARENT'

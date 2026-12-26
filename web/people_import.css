@@ -17,6 +17,9 @@
 .people-import td, .people-import th {padding:.6rem;border-bottom:1px solid var(--line);min-width:5rem;white-space:normal}
 .people-import th {position:sticky;top:0;background:var(--bg-b)}
 .people-import .batch-error {border-inline-start:4px solid #cc6325}
+.people-import .batch-approve {display:flex;align-items:center;gap:.5rem;min-height:44px;cursor:pointer}
+.people-import .batch-approve input[type=checkbox] {width:20px;height:20px;min-height:0;flex:none}
+.people-import td:last-child {min-width:12rem;overflow-wrap:anywhere}
 .people-import [role=status] {font-weight:600}
 .people-import details {margin-top:1rem}
 .people-import summary {cursor:pointer}

@@ -67,7 +67,7 @@ export async function expand(server:string,c:Client=db,school?:string){
         SELECT FROM student_academic_details ad JOIN students st ON st.id=ad.student_id AND st.institution_id=ad.institution_id
         WHERE ad.institution_id=q.institution_id AND ad.campus_id=q.campus_id AND ad.campus_course_section_id=q.section_id
         AND ad.is_current AND ad.is_active AND st.is_active AND NOT st.soft_deleted AND
-        ((r.role_code='STUDENT' AND st.student_mobile=a.mobile) OR
+        ((r.role_code='STUDENT' AND (st.student_mobile=a.mobile OR st.import_mobile_lookup=contact_index(a.mobile))) OR
           (r.role_code='PARENT' AND EXISTS(SELECT FROM student_parents sp WHERE sp.student_id=st.id
             AND (sp.mobile_number=a.mobile OR sp.mobile_lookup=contact_index(a.mobile))))))))
     ORDER BY 1,2,3

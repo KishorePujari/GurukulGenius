@@ -29,7 +29,7 @@ export async function admissionChannels(client:Client,s:Scope,a:TenantAccessProf
   return channels().filter(m=>m!=='EMAIL');
 }
 
-async function createInvite(client:Client,s:Scope,actor:TenantAccessProfile,contact:any,method:string) {
+export async function createInvite(client:Client,s:Scope,actor:TenantAccessProfile,contact:any,method:string) {
   const token=randomBytes(32).toString('hex');
   await issue(client,s,actor,contact,hash(token),method,method==='MANUAL'?null:
     JSON.stringify({token,id:contact.source_id,email:contact.email}));

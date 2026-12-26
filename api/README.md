@@ -17,8 +17,8 @@ restore tests, see the [Phase 39 recovery runbook](../docs/phase-39-recovery.md)
 
 ## Staff and student Excel imports
 
-Install locked dependencies with npm ci. Apply sql/migrations/086_people_import.sql after
-083-085 on the shared database **before** starting this API or regional workers. Existing
+Install locked dependencies with npm ci. Apply migrations through at least 211 with
+`npx tsx scripts/migrate.ts` **before** starting this API or regional workers. Existing
 roster and contact queries also need the new columns and contact_index function. The runtime
 role needs SELECT on contact_lookup_key; restrict it to the API role and back up the table.
 Set STUDENT_PII_SECRET to a stable, privately generated secret of at least 32 characters
@@ -28,8 +28,16 @@ preserve the effective key or migrate existing encrypted values before changing 
 Do not log request bodies, SQL bind parameters or workbook contents.
 
 Use Import Excel on Students or Staff Management, choose a campus and download the .xlsx
-template. Limits: one sheet, 500 rows, 1 MiB, no formulas. Correct all errors before confirming.
-Confirmation is create-only and atomic. In development run node --import tsx scripts/check-people-import.ts
+template. Select a board if prompted. Limits: one visible sheet plus generated Choices,
+500 rows, 1 MiB, no formulas. Conflict rows are excluded. Reconcile them separately.
+Set INVITE_WEB_ROOT to the public HTTPS directory containing activate_user.html.
+MANUAL links are returned only once, never saved in import history. Verify recipients
+privately. SMS requires INVITE_CHANNELS=SMS, a configured invitation provider and
+the notifications worker. Do not log responses or share links in spreadsheets.
+Run npm run test:intake:acceptance for isolated activation and workbook integration tests.
+Confirmation atomically creates valid new rows and applies explicitly approved changes.
+Identical rows are skipped. Run node scripts/check-reimport.cjs for browser checks.
+In development run node --import tsx scripts/check-people-import.ts
 against a database with a profile for a synthetic rollback-only check.
 
 Fresh backend scaffold (reference-aligned with previous project structure).
