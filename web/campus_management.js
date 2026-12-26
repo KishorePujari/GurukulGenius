@@ -43,31 +43,35 @@
             '<section id="campusWizardStep1" class="form-section campus-wizard-step">' +
               '<div class="form-section-title">Campus Identity</div>' +
               '<div class="admin-form-grid">' +
-                '<label>Campus Code<input id="campusCodeInput" placeholder="CAMPUS_01" /></label>' +
-                '<label>Campus Name<input id="campusNameInput" placeholder="Main Campus" /></label>' +
+                '<label>Campus name *<input id="campusNameInput" required maxlength="120" placeholder="Main Campus" /></label>' +
+                '<label><span id="codeCaption">Campus code</span><input id="campusCodeInput" maxlength="40" placeholder="Generated when saved" /></label>' +
+                '<label>Status<select id="campusActiveInput"><option value="true">Active</option><option value="false">Inactive</option></select></label>' +
+                '<label id="stageCampusLabel"><input type="checkbox" id="stageCampus"> Limit sign-in to setup administrators until campus launch</label>' +
+              '</div>' +
+              '<details id="campusAdvanced"><summary>Advanced settings</summary><div class="admin-form-grid">' +
                 '<label>Campus Print Label<input id="campusPrintLabelInput" placeholder="Main Campus" /></label>' +
                 '<label>Receipt Prefix<input id="campusReceiptPrefixInput" placeholder="RCPT_MAIN" /></label>' +
                 '<label>Certificate Prefix<input id="campusCertificatePrefixInput" placeholder="CERT_MAIN" /></label>' +
-                '<label>Active<select id="campusActiveInput"><option value="true">true</option><option value="false">false</option></select></label>' +
-                '<label id="stageCampusLabel"><input type="checkbox" id="stageCampus"> Limit sign-in to setup administrators until campus launch</label>' +
-              '</div>' +
+              '</div></details>' +
             '</section>' +
 
             '<section id="campusWizardStep2" class="form-section campus-wizard-step hidden">' +
               '<div class="form-section-title">Address, Contact and Location</div>' +
+              '<button id="copyMain" class="pill" type="button" hidden></button>' +
+              '<p id="copyResult" role="status"></p>' +
               '<div class="admin-form-grid">' +
+                '<label>Country<select id="campusCountryInput"></select></label>' +
+                '<label><span id="postalCaption">Postal code</span><input id="campusPostalCodeInput" autocomplete="postal-code" maxlength="20" placeholder="560001" /></label>' +
+                '<div id="pinResults" class="access-full" role="status"></div>' +
                 '<label>Address Line 1<input id="campusAddressLine1Input" placeholder="Street / Building" /></label>' +
                 '<label>Address Line 2<input id="campusAddressLine2Input" placeholder="Area / Landmark" /></label>' +
                 '<label>City<input id="campusCityInput" placeholder="Bengaluru" /></label>' +
+                '<label>District<input id="campusDistrictInput" maxlength="100" /></label>' +
                 '<label>State<select id="campusStateInput"></select></label>' +
-                '<label>Postal Code<input id="campusPostalCodeInput" placeholder="560001" /></label>' +
-                '<label>Country<select id="campusCountryInput"></select></label>' +
                 '<label>Contact Phone<input id="campusContactPhoneInput" placeholder="+919999999999" /></label>' +
                 '<label>Contact Email<input id="campusContactEmailInput" placeholder="campus@example.com" /></label>' +
                 '<label class="access-full">Website URL<input id="campusWebsiteUrlInput" placeholder="https://campus.example.com" /></label>' +
-                '<label>Latitude<input id="campusLatitudeInput" type="number" step="0.0000001" placeholder="12.9715987" /></label>' +
-                '<label>Longitude<input id="campusLongitudeInput" type="number" step="0.0000001" placeholder="77.5945660" /></label>' +
-                '<div class="access-full">Map (optional)' +
+                '<div class="access-full"><span id="mapCaption">Campus location</span>' +
                   '<div class="campus-map-toolbar">' +
                     '<button id="campusCenterFromCoordsBtn" type="button" class="pill">Show map</button>' +
                     '<a id="campusExternalMap" class="pill" target="_blank" rel="noopener noreferrer" href="https://www.openstreetmap.org/">Open OpenStreetMap</a>' +
@@ -75,6 +79,10 @@
                   '</div>' +
                   '<div id="campusMapWrap" class="campus-map-wrap" hidden></div>' +
                   '<div id="campusMapHint" class="context-meta" role="status"></div>' +
+                  '<details id="manualLocation"><summary>View or enter coordinates</summary><div class="admin-form-grid">' +
+                    '<label>Latitude<input id="campusLatitudeInput" type="number" step="0.0000001" /></label>' +
+                    '<label>Longitude<input id="campusLongitudeInput" type="number" step="0.0000001" /></label>' +
+                  '</div></details>' +
                 '</div>' +
               '</div>' +
             '</section>' +
@@ -82,7 +90,7 @@
             '<section id="campusWizardStep3" class="form-section campus-wizard-step hidden">' +
               '<div class="form-section-title">Course Enablement</div>' +
               '<div class="admin-form-grid">' +
-                '<label class="access-full">Academic Year<select id="campusAcademicYearInput"></select></label>' +
+                '<label class="access-full"><span id="yearCaption">Academic year</span><select id="campusAcademicYearInput"></select></label>' +
                 '<div class="access-full"><label>Boards<select id="boardMode"><option value="inherit">Use institution boards</option><option value="choose">Choose campus boards</option></select></label>' +
                   '<div id="campusBoards" class="board-checklist" role="group" aria-label="Campus boards"></div></div>' +
                 '<div class="access-full">Courses and sections' +
@@ -239,6 +247,20 @@
   const longitudeInput = document.getElementById('campusLongitudeInput');
   const activeInput = document.getElementById('campusActiveInput');
   const academicYearInput = document.getElementById('campusAcademicYearInput');
+  const districtInput=document.getElementById('campusDistrictInput');
+  const copyMain=document.getElementById('copyMain');
+  const copyResult=document.getElementById('copyResult');
+  const pinResults=document.getElementById('pinResults');
+  let primary,lookupVersion=0,pinTimer,stateVersion=0;
+  for(const [id,hint] of [
+    ['codeCaption','Leave blank for an automatic code, or enter a unique code for this institution.'],
+    ['postalCaption','For India, enter six digits to see suggested locations. Confirm the city and district before saving.'],
+    ['mapCaption','Choose a point on the map. Use current location only when you are at the campus.'],
+    ['yearCaption','Courses and sections apply to the selected academic year. Other years are unchanged.']
+  ]){
+    const caption=document.getElementById(id);
+    caption.append(window.GGShell.helpButton(caption.textContent,hint));
+  }
   const boardMode=document.getElementById('boardMode');
   const campusBoards=document.getElementById('campusBoards');
   let boardsChanged=false, coursesChanged=false, structureReady=false;
@@ -489,6 +511,7 @@
   }
 
   function markInvalid(el) {
+    if(el?.closest('details'))el.closest('details').open=true;
     if (el) el.classList.add('input-invalid');
   }
 
@@ -529,12 +552,11 @@
     const name = String(nameInput.value || '').trim();
     const receiptPrefix = String(receiptPrefixInput.value || '').trim();
     const certificatePrefix = String(certificatePrefixInput.value || '').trim();
-    if (!code || !name) {
-      if (!code) markInvalid(codeInput);
-      if (!name) markInvalid(nameInput);
-      return { ok: false, message: 'Campus code and name are required.' };
+    if (name.length<2) {
+      markInvalid(nameInput);
+      return { ok: false, message: 'Enter a campus name with at least two characters.' };
     }
-    if (!CODE_PATTERN.test(code)) {
+    if ((code||activeModalCampusId)&&!CODE_PATTERN.test(code)) {
       markInvalid(codeInput);
       return { ok: false, message: 'Campus code must be 2-40 chars: letters, numbers, underscore or hyphen.' };
     }
@@ -550,6 +572,10 @@
   }
 
   function validateStep2() {
+    if(selectedCountryCode()==='IN'&&postalCodeInput.value.trim()&&!/^[1-9]\d{5}$/.test(postalCodeInput.value.trim())){
+      markInvalid(postalCodeInput);
+      return {ok:false,message:'Enter a six-digit PIN code.'};
+    }
     const email = String(contactEmailInput.value || '').trim();
     const website = String(websiteUrlInput.value || '').trim();
     if (!isValidEmail(email)) {
@@ -596,14 +622,21 @@
     academicYearInput.innerHTML = academicYearOptions
       .map((item) => `<option value="${item.academicYearId}">${escapeHtml(item.displayName)}</option>`)
       .join('');
-    const current = academicYearOptions.find((x) => x.isCurrent) || academicYearOptions[0];
-    if (current) academicYearInput.value = current.academicYearId;
+    const params=new URLSearchParams(location.search);
+    const requested=params.get('institutionId')===selectedInstitutionId()?params.get('academicYearId'):null;
+    const now=new Date();
+    const today=new Date(now.getTime()-now.getTimezoneOffset()*60000).toISOString().slice(0,10);
+    const matching=academicYearOptions.filter(y=>y.startDate&&y.endDate&&y.startDate.slice(0,10)<=today&&today<=y.endDate.slice(0,10));
+    const current=academicYearOptions.find(y=>y.academicYearId===requested)||academicYearOptions.find(y=>y.isCurrent)||
+      (matching.length===1?matching[0]:academicYearOptions.length===1?academicYearOptions[0]:null);
+    if(current)academicYearInput.value=current.academicYearId;
+    else {academicYearInput.add(new Option('Choose academic year',''),0);academicYearInput.value='';}
   }
 
   function renderCourseOptions() {
     if (!courseSectionsInput) return;
     if(!selectedAcademicYearId()){
-      courseSectionsInput.textContent='Set up an academic year before adding courses and sections.';
+      courseSectionsInput.textContent=academicYearOptions.length?'Choose an academic year to see courses and sections.':'Set up an academic year before adding courses and sections.';
       return;
     }
     if (!courseOptions.length) {
@@ -972,6 +1005,14 @@
     if (window.GGShell.denyIfReadOnly(!canManage, (msg) => setStatus(msg, true), readOnlyReason)) return;
     const isEdit = Boolean(row && row.campusId);
     activeModalCampusId = isEdit ? String(row.campusId || '') : '';
+    clearSuggestions();
+    copyResult.textContent='';
+    document.getElementById('campusAdvanced').open=false;
+    document.getElementById('manualLocation').open=false;
+    copyMain.hidden=!primary||primary.id===activeModalCampusId;
+    if(!copyMain.hidden)copyMain.textContent='Fill blank address and contacts from '+primary.name;
+    districtInput.value=row?.district||'';
+    renderAcademicYearOptions();
     modalTitle.textContent = isEdit ? 'Edit Campus' : 'Add Campus';
     campusIdInput.value = isEdit ? String(row.campusId) : '';
     document.getElementById('stageCampusLabel').hidden=isEdit;
@@ -1021,6 +1062,7 @@
   }
 
   function closeModal() {
+    clearSuggestions();
     resetMap();
     modal.classList.add('hidden');
     clearModalErrors();
@@ -1505,7 +1547,8 @@
       setStatus(out.error || 'Failed to load academic years', true);
       return;
     }
-    academicYearOptions = Array.isArray(out.academicYears) ? out.academicYears : [];
+    if(institutionId!==selectedInstitutionId())return;
+    academicYearOptions = (out.academicYears||[]).filter(y=>y.isActive!==false);
     renderAcademicYearOptions();
   }
 
@@ -1557,7 +1600,54 @@
     renderCountryOptions();
   }
 
+  function clearSuggestions(){
+    lookupVersion++;
+    clearTimeout(pinTimer);
+    pinResults.replaceChildren();
+  }
+  function fillPlace(place){
+    if(!cityInput.value.trim())cityInput.value=place.city||'';
+    if(!districtInput.value.trim())districtInput.value=place.district||'';
+    if(!stateInput.value&&place.state){
+      const state=stateOptions.find(s=>s.name.toLowerCase()===place.state.toLowerCase());
+      if(state)stateInput.value=state.name;
+    }
+  }
+  postalCodeInput.addEventListener('input',()=>{
+    clearSuggestions();
+    const pin=postalCodeInput.value.trim(),institutionId=selectedInstitutionId(),version=lookupVersion;
+    if(!canManage||selectedCountryCode()!=='IN'||!/^[1-9]\d{5}$/.test(pin))return;
+    pinTimer=setTimeout(async()=>{
+      const out=await window.GGShell.postJson(window.GGShell.api('/institution/campuses/postal'),
+        {token:window.GGShell.getSessionToken(),institutionId,pin});
+      if(version!==lookupVersion||institutionId!==selectedInstitutionId())return;
+      pinResults.textContent=out.places?.length?'Fill blank fields: ':'No suggestion available. Enter the location manually.';
+      for(const place of out.places||[]){
+        const button=document.createElement('button');
+        button.type='button';button.className='pill';
+        button.textContent=[...new Set([place.city,place.district,place.state])].join(', ');
+        button.onclick=()=>{fillPlace(place);clearSuggestions();pinResults.textContent='Review the city, district and state before saving.';};
+        pinResults.append(button);
+      }
+    },300);
+  });
+  copyMain.onclick=()=>{
+    if(!canManage||!primary||primary.id===activeModalCampusId)return;
+    const country=primary.country?.toLowerCase();
+    if(country&&![selectedCountryName().toLowerCase(),selectedCountryCode().toLowerCase()].includes(country)){
+      copyResult.textContent='Select '+primary.country+' before copying the address.';
+      return;
+    }
+    clearSuggestions();
+    fillPlace(primary);
+    for(const [key,input] of Object.entries({addressLine1:addressLine1Input,addressLine2:addressLine2Input,
+      postalCode:postalCodeInput,contactPhone:contactPhoneInput,contactEmail:contactEmailInput,websiteUrl:websiteUrlInput})){
+      if(!input.value.trim()&&primary[key])input.value=primary[key];
+    }
+    copyResult.textContent='Review the address and contacts. Existing values and map coordinates were kept.';
+  };
   async function loadStateOptions(countryCode, selectedStateName) {
+    const ticket=++stateVersion;
     const code = String(countryCode || '').trim().toUpperCase();
     if (!code) {
       stateOptions = [];
@@ -1573,6 +1663,7 @@
       isActive: 'true'
     });
     const out = await window.GGShell.getJson(window.GGShell.api('/masters/catalog?' + params.toString()));
+    if(ticket!==stateVersion)return;
     if (!out.ok) {
       stateOptions = [];
       renderStateOptions();
@@ -1593,6 +1684,8 @@
   }
 
   async function loadCampuses() {
+    clearSuggestions();
+    primary=null;
     const setupHost=document.getElementById('campusSetup');
     setupHost.replaceChildren();
     const institutionId = selectedInstitutionId();
@@ -1618,6 +1711,7 @@
     if (search) params.set('search', search);
 
     const out = await window.GGShell.getJson(window.GGShell.api('/institution/campuses?' + params.toString()));
+    if(institutionId!==selectedInstitutionId())return;
     if (!out.ok) {
       setStatus(out.error || 'Failed to load campuses', true);
       rows = [];
@@ -1627,6 +1721,7 @@
     }
 
     canManage = Boolean(out.canManage);
+    primary=canManage?out.primaryCampus:null;
     if(institutionId===selectedInstitutionId())window.mountCampusSetup?.(setupHost,institutionId);
     const school=institutions.find(i=>i.institutionId===institutionId);
     if(school&&Array.isArray(out.boardOptions)){
@@ -1670,7 +1765,7 @@
       institutionId: selectedInstitutionId(),
       academicYearId: selectedAcademicYearId() || undefined,
       campusId: String(campusIdInput.value || '').trim() || undefined,
-      code: String(codeInput.value || '').trim().toUpperCase(),
+      code: String(codeInput.value || '').trim().toUpperCase()||undefined,
       name: String(nameInput.value || '').trim(),
       campusPrintLabel: String(campusPrintLabelInput.value || '').trim() || undefined,
       receiptPrefix: String(receiptPrefixInput.value || '').trim().toUpperCase() || undefined,
@@ -1678,6 +1773,7 @@
       addressLine1: String(addressLine1Input.value || '').trim() || undefined,
       addressLine2: String(addressLine2Input.value || '').trim() || undefined,
       city: String(cityInput.value || '').trim() || undefined,
+      district:districtInput.value.trim(),
       state: String(stateInput.value || '').trim() || undefined,
       postalCode: String(postalCodeInput.value || '').trim() || undefined,
       country: selectedCountryName() || undefined,
@@ -1873,6 +1969,7 @@
   }
   if (countryInput) {
     countryInput.addEventListener('change', async () => {
+      clearSuggestions();
       countryInput.classList.remove('input-invalid');
       await loadStateOptions(selectedCountryCode(), '');
     });

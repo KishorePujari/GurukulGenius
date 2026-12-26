@@ -37,10 +37,14 @@ const {chromium}=require('playwright-core');
         }
         if(file.endsWith('/academics/course-attendance-policy-mappings'))return ok({policyRows:[]});
         if(file.endsWith('/academics/section-assignment-roles/institution'))return ok({roles:[],canManage:true});
-        if(file.endsWith('/masters/catalog'))return ok({rows:new URL(r.request().url()).searchParams.get('type')==='courses'?[{id:'grade',name:'Grade 2'}]:[]});
+        if(file.endsWith('/masters/catalog'))return ok({rows:({countries:[{code:'IN',name:'India'}],
+          states:[{code:'KA',name:'Karnataka'}],courses:[{id:'grade',name:'Grade 2'}]})[new URL(r.request().url()).searchParams.get('type')]||[]});
+        if(file.endsWith('/campuses/postal'))return ok({places:[{city:'Bengaluru',district:'Bengaluru Urban',state:'Karnataka'}]});
         if(file.endsWith('/institution/academic-years'))return ok({canManage:!campusOnly,academicYears:[{academicYearId:'year',yearCode:'2026-27',
           displayName:'Current',isCurrent:true,isActive:true,startDate:'2026-04-01',endDate:'2027-03-31'}]});
-        if(file.endsWith('/institution/campuses'))return ok({canManage:!campusOnly,campuses:[{campusId:'north',name:'North',code:'NORTH',isActive:true,boardIds:[]}]});
+        if(file.endsWith('/institution/campuses'))return ok({canManage:!campusOnly,
+          primaryCampus:{id:'main',name:'Main',city:'Another city',addressLine1:'Main Road',country:'India'},
+          campuses:[{campusId:'north',name:'North',code:'NORTH',isActive:true,boardIds:[]}]});
         if(file.endsWith('/campuses/course-structure'))return ok({enabledCourseIds:['grade'],courseSections:[]});
         if(file.endsWith('/institution/campus-setup'))return ok({manage:false,live:true,people:[],
           campuses:[{id:'north',name:'North',year:'year',stage:'LIVE',total:1,completed:0,
@@ -185,6 +189,12 @@ const {chromium}=require('playwright-core');
       await page.click('#campusWizardStep2Btn');
       await page.waitForFunction(()=>document.querySelector('#campusMapHint').textContent.includes('unavailable'));
       assert(tiles>0);
+      await page.fill('#campusPostalCodeInput','560001');
+      await page.click('#pinResults button');
+      await page.click('#copyMain');
+      assert.equal(await page.inputValue('#campusCityInput'),'Bengaluru');
+      assert.equal(await page.inputValue('#campusAddressLine1Input'),'Main Road');
+      await page.click('#manualLocation summary');
       await page.fill('#campusLatitudeInput','12.97');
       await page.fill('#campusLongitudeInput','77.59');
       assert(await page.isHidden('#campusMapWrap'));
@@ -204,6 +214,8 @@ const {chromium}=require('playwright-core');
       assert.equal(sections[0].details.capacity,37);
       assert.equal(campuses[0].latitude,12.97);
       assert.equal(campuses[0].longitude,77.59);
+      assert.equal(campuses[0].district,'Bengaluru Urban');
+      assert.equal(campuses[0].state,'Karnataka');
       assert.deepEqual(campuses[0].boardIds,['older']);
       assert(!('courseSections' in campuses[0])&&!('enabledCourseIds' in campuses[0]));
       await page.locator('summary:visible').filter({hasText:'Academic Structure'}).first().click();

@@ -3507,14 +3507,7 @@
   function toTitleCaseWords(input) {
     const text = String(input || '').trim().replace(/\s+/g, ' ');
     if (!text) return '';
-    return text
-      .split(' ')
-      .map((word) => {
-        if (!word) return word;
-        if (/^[A-Z]{2,4}$/.test(word)) return word;
-        return word.charAt(0).toUpperCase() + word.slice(1).toLowerCase();
-      })
-      .join(' ');
+    return text.replace(/(^|[\s.'’\-])(\p{Ll})/gu,(_,prefix,letter)=>prefix+letter.toUpperCase());
   }
 
   function shouldAutoTitleCaseField(node) {
@@ -3532,7 +3525,7 @@
       String(input.getAttribute('placeholder') || ''),
       String(input.getAttribute('aria-label') || '')
     ].join(' ').toLowerCase();
-    const includeHints = ['name', 'city', 'state', 'country', 'title', 'tagline', 'branch', 'address', 'street', 'legal', 'institution', 'campus', 'department', 'designation'];
+    const includeHints = ['name', 'city', 'district', 'state', 'country', 'title', 'tagline', 'branch', 'address', 'street', 'legal', 'institution', 'campus', 'department', 'designation'];
     const excludeHints = ['email', 'password', 'ifsc', 'pan', 'aadhaar', 'mobile', 'phone', 'code', 'token', 'otp', 'regex', 'json', 'url', 'lat', 'long', 'account'];
     if (excludeHints.some((token) => hint.includes(token))) return false;
     if (input.hasAttribute('data-title-case')) return true;
@@ -3568,7 +3561,7 @@
     }
 
     const isEmailField = type === 'email' || hint.includes('email');
-    const isPhoneField = hint.includes('mobile') || hint.includes('phone') || hint.includes('contact');
+    const isPhoneField = hint.includes('mobile') || hint.includes('phone') || (hint.includes('contact')&&!hint.includes('name'));
     const isPanField = hint.includes('pan');
     const isAadhaarField = hint.includes('aadhaar');
     const isIfscField = hint.includes('ifsc');
@@ -4166,6 +4159,7 @@
   window.addEventListener('resize',()=>activeHelp?.());
   window.GGShell = {
     helpButton,
+    displayName:toTitleCaseWords,
     platformFetch,
     async recoverDashboard(){
       if(!networkUnavailable || !state.sessionToken || document.hidden || !navigator.onLine)return false;

@@ -1,3 +1,4 @@
+import {displayName} from './display-name.js';
 import { db } from '../db.js';
 import {catalogue,campusState,type Template} from '../repositories/registration-catalogue.js';
 import {fieldsFor,templateFor,admissionRequired} from './registration-catalogue.js';
@@ -559,9 +560,9 @@ export async function upsertStudent(input: {
   const consent = payload.consent || {};
   const actorAccountId = cleanText(auth.access.accountId) || null;
 
-  const firstName = cleanText(identity.firstName);
-  const middleName = cleanText(identity.middleName) || null;
-  const lastName = cleanText(identity.lastName) || null;
+  const firstName = displayName(identity.firstName);
+  const middleName = displayName(identity.middleName) || null;
+  const lastName = displayName(identity.lastName) || null;
   const computedFullName = fullName(firstName, middleName, lastName);
   if (!firstName) return { ok: false, error: 'First name is required' };
 
@@ -942,9 +943,9 @@ export async function upsertStudent(input: {
     for (const parent of parentList) {
       const parentType = cleanText(parent.parentType).toUpperCase();
       if (parentType !== 'FATHER' && parentType !== 'MOTHER') continue;
-      const pFirst = cleanText(parent.firstName);
-      const pMiddle = cleanText(parent.middleName) || null;
-      const pLast = cleanText(parent.lastName) || null;
+      const pFirst = displayName(parent.firstName);
+      const pMiddle = displayName(parent.middleName) || null;
+      const pLast = displayName(parent.lastName) || null;
       const pFull = fullName(pFirst, pMiddle, pLast);
       if (!Object.entries(parent).some(([key,value])=>key!=='parentType' && cleanText(value))) continue;
       const pAadhaar = cleanDigits(parent.aadhaarNumber);

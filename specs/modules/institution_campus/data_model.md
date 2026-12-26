@@ -24,6 +24,7 @@ Fields:
 - name
 - code
 - address
+- district (optional, 100 characters, migration 216)
 - campus_admin_id
 - created_at
 

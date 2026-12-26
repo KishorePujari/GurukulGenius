@@ -528,6 +528,20 @@ try{
     await choose(destination);
     assert.deepEqual(await wards(),['B2']);
     console.log('Return transfer and explicit administrative deactivation passed.');
+    const campusWrite='institution/campuses/upsert';
+    const newCampus={institutionId:s.institutionId,name:'east McDonald campus',district:'Bengaluru Urban'};
+    await post(campusWrite,{...newCampus,token},403);
+    token=reviewer;
+    const added=await post(campusWrite,{...newCampus,token});
+    const loadSite=async()=> (await (await fetch(campusApi+'campuses?institutionId='+s.institutionId,{headers})).json())
+      .campuses.find((c:any)=>c.campusId===added.campusId);
+    const east=await loadSite();
+    assert.match(east.code,/^C-[A-F0-9]{8}$/);
+    assert.equal(east.name,'East McDonald Campus');
+    assert.equal(east.district,newCampus.district);
+    await post(campusWrite,{token,institutionId:s.institutionId,campusId:east.campusId,code:east.code,name:'east'});
+    assert.equal((await loadSite()).district,newCampus.district);
+    console.log('Campus code generation, district preservation and name normalization passed.');
   }finally{await browser.close();}
 }finally{
   globalThis.fetch=network;

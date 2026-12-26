@@ -4,6 +4,30 @@
 school acceptance, deployment, billing change or mobile release. No new modules
 until MVP-08 unless the pilot owner records a launch blocker here.
 
+## MVP-12J: Campus Management simplification
+
+Migration 216 applied locally (optional district). Restart the API and refresh
+Campus Management. Company and Super Admin managers use the same Add/Edit
+wizard. Campus Admin retains read-only access to assigned campuses.
+
+- Leave the code blank on Add to generate it. Print labels and document
+  prefixes are under Advanced settings. The embedded location picker,
+  manual coordinates, staging, boards, sections and Campus setup remain.
+- Enter an Indian PIN and choose a suggestion to fill blank location fields.
+  Confirm the proposed city and district: the local directory uses a postal
+  head office or district as a city suggestion, not an authoritative address.
+  No external lookup or automatic GPS selection. For missing PINs enter manually.
+- The institution has no independent contact record. When an active onboarding
+  campus or MAIN campus exists, its named copy button fills empty address and
+  contact fields for other campuses; coordinates are never copied.
+- The year picker prefers a valid guided year, then the active current year,
+  a unique date match or sole active year. Choose manually when ambiguous.
+- Name entry and student/staff Excel import capitalize lowercase word starts
+  while retaining remaining case, initials and scripts. No historical rewrite.
+- Verified TypeScript, seven unit checks, isolated intake and campus persistence,
+  five page routes, and guided Chrome tests at 390 and 1366 px including
+  blocked map fallback, copy and PIN selection. School sign-off still pending.
+
 ## MVP-12I: Unified onboarding and contextual help
 
 Platform Settings > Institution Management > Add Institution. Company-only,

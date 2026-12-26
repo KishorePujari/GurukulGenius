@@ -2,6 +2,8 @@ import {createInstitution,saveBoards,auditProfile,saveSections,saveCampusBoards,
 import type {TenantAccessProfile} from './tenant-access-service.js';
 import {starters,canOnboard} from './onboarding.js';
 import {consumeDraft} from '../repositories/onboarding.js';
+import {primaryCampus} from '../repositories/institution-profile.js';
+import {displayName} from './display-name.js';
 import {channels} from './invitations.js';
 import { db } from '../db.js';
 import { canCreateInitialSetup, type InitialSetup } from './institution-setup.js';
@@ -75,7 +77,7 @@ function canUseCampusProfile(access: { isCompanyRole: boolean; roleCode: string;
   return hasRole(access, ['CHAIRMAN_FOUNDER', 'SUPER_ADMIN']);
 }
 
-function campusAccess(access:TenantAccessProfile,write=false){
+export function campusAccess(access:TenantAccessProfile,write=false){
   if(access.disabledFeatures.has('CAMPUS_MANAGEMENT'))return false;
   if(access.isCompanyRole)return hasAnyPermission(access.permissions,
     write?['campus.manage','access_control.manage']:['campus.manage','campus.read','access_control.manage']);
@@ -537,7 +539,7 @@ export async function upsertInstitution(input: {
   }
 
   const code = cleanCode(input.code);
-  const name = cleanText(input.name);
+  const name = displayName(input.name);
   const title = cleanText(input.title) || name;
   const shortTitle = cleanText(input.shortTitle);
   const legalName = cleanText(input.legalName);
@@ -756,6 +758,7 @@ export async function listCampuses(input: {
     institutionId: string;
     selectedAcademicYearId: string;
     selectedAcademicYearLabel: string;
+    primaryCampus?:Record<string,unknown>;
     boardOptions?:{id:string;name:string}[];
     campuses: Array<{
       boardIds:string[]|null;
@@ -768,6 +771,7 @@ export async function listCampuses(input: {
       addressLine1: string;
       addressLine2: string;
       city: string;
+      district: string;
       state: string;
       postalCode: string;
       country: string;
@@ -852,6 +856,7 @@ export async function listCampuses(input: {
        COALESCE(c.address_line1, '') AS address_line1,
        COALESCE(c.address_line2, '') AS address_line2,
        COALESCE(c.city, '') AS city,
+       COALESCE(c.district, '') AS district,
        COALESCE(c.state, '') AS state,
        COALESCE(c.postal_code, '') AS postal_code,
        COALESCE(c.country, '') AS country,
@@ -903,6 +908,7 @@ export async function listCampuses(input: {
   return {
     ok: true,
     canManage: campusAccess(auth.access,true),
+    primaryCampus:campusAccess(auth.access,true)?await primaryCampus(db,institutionId):undefined,
     boardOptions: auth.access.roleCode==='SUPER_ADMIN'&&campusAccess(auth.access)
       ? await campusBoardOptions(db,institutionId) : undefined,
     institutionId,
@@ -919,6 +925,7 @@ export async function listCampuses(input: {
       addressLine1: String(row.address_line1 || ''),
       addressLine2: String(row.address_line2 || ''),
       city: String(row.city || ''),
+      district:String(row.district||''),
       state: String(row.state || ''),
       postalCode: String(row.postal_code || ''),
       country: String(row.country || ''),
@@ -948,12 +955,13 @@ export async function listCampuses(input: {
 }
 
 export async function upsertCampus(input: {
+  district?:string;
   staged?: boolean;
   token: string;
   institutionId?: string;
   academicYearId?: string;
   campusId?: string;
-  code: string;
+  code?: string;
   name: string;
   campusPrintLabel?: string;
   receiptPrefix?: string;
@@ -998,8 +1006,8 @@ export async function upsertCampus(input: {
   if (!resolvedAcademicYear.ok) return resolvedAcademicYear;
   const resolvedAcademicYearId = resolvedAcademicYear.academicYearId;
 
-  const code = cleanCode(input.code);
-  const name = cleanText(input.name);
+  const code = cleanCode(input.code)||(!input.campusId?'C-'+randomUUID().slice(0,8).toUpperCase():'');
+  const name = displayName(input.name);
   const campusPrintLabel = cleanText(input.campusPrintLabel);
   const receiptPrefix = cleanCode(input.receiptPrefix || '').slice(0, 20);
   const certificatePrefix = cleanCode(input.certificatePrefix || '').slice(0, 20);
@@ -1100,6 +1108,7 @@ export async function upsertCampus(input: {
              website_url = $15,
              latitude = $16,
              longitude = $17,
+             district = CASE WHEN $20::text IS NULL THEN district ELSE nullif($20,'') END,
              is_active = $18,
              updated_at = NOW()
          WHERE id = $1::uuid
@@ -1124,7 +1133,7 @@ export async function upsertCampus(input: {
           latitude,
           longitude,
           isActive,
-          institutionId
+          institutionId,input.district?.trim()
         ]
       );
       if (!updateResult.rowCount) {
@@ -1154,8 +1163,8 @@ export async function upsertCampus(input: {
     await client.query('BEGIN');
     const insertResult = await client.query(
       `INSERT INTO campuses
-        (institution_id, code, name, campus_print_label, receipt_prefix, certificate_prefix, address_line1, address_line2, city, state, postal_code, country, contact_phone, contact_email, website_url, latitude, longitude, is_active, created_at, updated_at)
-       VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, NOW(), NOW())
+        (institution_id, code, name, campus_print_label, receipt_prefix, certificate_prefix, address_line1, address_line2, city, state, postal_code, country, contact_phone, contact_email, website_url, latitude, longitude, is_active, district, created_at, updated_at)
+       VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, NOW(), NOW())
        RETURNING id::text AS campus_id`,
       [
         institutionId,
@@ -1175,7 +1184,7 @@ export async function upsertCampus(input: {
         websiteUrl || null,
         latitude,
         longitude,
-        isActive
+        isActive,input.district?.trim()||null
       ]
     );
     const campusId = String((insertResult.rows[0] as any).campus_id);

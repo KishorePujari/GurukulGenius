@@ -23,7 +23,8 @@ export async function intakePolicy(c:Client,s:reg.Scope,board?:string|null){
   return policy;
 }
 
-const uuid=z.string().uuid(),name=z.string().trim().min(1).max(80).regex(/\p{L}/u);
+import {displayName} from './display-name.js';
+const uuid=z.string().uuid(),name=z.string().trim().min(1).max(80).regex(/\p{L}/u).transform(displayName);
 export const application=z.object({
   dob:z.string().date().refine(v=>v>='1900-01-01'&&Date.parse(v)<Date.now(),'Enter a valid birth date.'),
   gender:z.enum(['MALE','FEMALE','OTHER','PREFER_NOT_TO_SAY']),

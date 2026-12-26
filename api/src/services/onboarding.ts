@@ -1,4 +1,5 @@
 import {profileFields,institutionType,activationMethod} from './institution-profile.js';
+import {displayName} from './display-name.js';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { mkdir, unlink, writeFile } from 'node:fs/promises';
 import { z } from 'zod';
@@ -33,16 +34,16 @@ const normalize=(s:string)=>s.normalize('NFC').replace(/\s+/g,' ').toLowerCase()
 const unique=(items:string[])=>new Set(items.map(normalize)).size===items.length;
 const campus = z.object({
   ...choices,
-  campusName:label,address:label.max(200),city:label.max(80),state:label.max(80),pin:z.string().regex(/^[1-9]\d{5}$/)
+  campusName:label.transform(displayName),address:label.max(200),city:label.max(80),state:label.max(80),pin:z.string().regex(/^[1-9]\d{5}$/)
 }).strict();
 import {channels} from './invitations.js';
 const schoolFields = campus.extend({
   campusCode:z.string().trim().toUpperCase().regex(/^[A-Z0-9][A-Z0-9_-]{1,39}$/).optional(),
   yearCode:z.string().trim().max(20).regex(/^\S+$/).optional(),
   importActivation:activationMethod.optional(),profile:profileFields.optional(),
-  requestId:z.string().uuid(), name:label, shortName:label.max(60), template:institutionType,
+  requestId:z.string().uuid(), name:label.transform(displayName), shortName:label.max(60), template:institutionType,
   campuses:z.array(campus).max(49).optional(),
-  adminName:label, mobile, boardId:z.string().uuid().optional(), campusName:label.default('Main Campus'),
+  adminName:label.transform(displayName), mobile, boardId:z.string().uuid().optional(), campusName:label.default('Main Campus').transform(displayName),
   startDate:z.string().date().optional(), endDate:z.string().date().optional(), daily:z.boolean().default(false),
   logo:z.string().max(180000).regex(/^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/]+=*$/).optional()
 }).strict();

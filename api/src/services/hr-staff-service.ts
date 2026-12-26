@@ -1,3 +1,4 @@
+import {displayName} from './display-name.js';
 import {campuses as staffCampuses} from '../repositories/people-import.js';
 import {approvalCounts} from '../repositories/daily-work.js';
 import {changeLeave} from '../repositories/employee-leave.js';
@@ -785,9 +786,9 @@ export async function upsertStaffProfile(input: {
   const staffId = cleanText(input.staffId);
   const mobileNumber = cleanText(input.mobileNumber);
   if(staffScope(resolved.access)&&!input.campusId)return {ok:false,error:'Not authorized for institution-wide staff'};
-  const firstName = cleanText(input.firstName);
-  const middleName = cleanText(input.middleName);
-  const lastName = cleanText(input.lastName);
+  const firstName = displayName(input.firstName);
+  const middleName = displayName(input.middleName);
+  const lastName = displayName(input.lastName);
   const fullName = [firstName, middleName, lastName].filter(Boolean).join(' ');
   const keepContact = Boolean(staffId && /^\*{6}\d{4}$/.test(mobileNumber));
   if (!keepContact && !/^\d{10}$/.test(mobileNumber)) return { ok: false, error: 'Valid 10-digit mobileNumber is required' };

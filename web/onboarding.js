@@ -238,6 +238,7 @@ window.attachInstitutionSetup=async function(host,profile){
       const input=label.querySelector('input');
       input.removeAttribute('name');
       input.dataset.field=key;
+      if(key==='campusName'||key==='city')input.setAttribute('data-title-case','');
       input.value=data[key]||'';
       box.querySelector('.fields').append(label);
     }

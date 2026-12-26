@@ -257,6 +257,9 @@ async function roleMatrix(pilotId:string){
     const targetYear='?institutionId='+s.institutionId+'&academicYearId='+yearId;
     await decision('GET',inst+'institutions',schoolAdmin||company&&has('institution.read'));
     const siteList=await decision('GET',inst+'campuses'+targetYear,campusRead);
+    const postal=await decision('POST',inst+'campuses/postal',campusAdmin,{institutionId:s.institutionId,pin:'560001'});
+    if(campusAdmin)assert.equal(postal.places[0].city,'Bengaluru');
+    else assert(!siteList.primaryCampus);
     if(role==='CAMPUS_ADMIN'){
       assert.equal(siteList.canManage,false);
       assert.deepEqual(siteList.campuses.map((c:{campusId:string})=>c.campusId),[s.campusId]);

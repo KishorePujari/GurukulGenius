@@ -18,6 +18,13 @@ replaces it, with omitted capacity clearing the limit.
 - `POST /institutions/logo/upload`
 
 ## Campus APIs
+- POST /campuses/postal: campus managers only. Send institutionId and a
+  six-digit Indian pin. Returns places [{city,district,state}] or an empty
+  list. Local directory only, advisory values. Rebuild from india-pincode
+  2.5.9 with api/scripts/build-pin-index.mjs and the npm archive.
+- Campus upsert accepts district (omit to preserve, empty to clear) and
+  generates a code on create if omitted. GET /campuses includes primaryCampus
+  contact defaults only for managers of that institution.
 - `GET /campuses` (filters: institutionId/search/page/pageSize/isActive)
 - `POST /campuses/upsert`
 - `PATCH /campuses/status`

@@ -72,6 +72,7 @@ function boundedWorkbook(input:Buffer) {
   return Buffer.from(zipSync(files,{level:0}));
 }
 
+import {displayName} from './display-name.js';
 export async function readWorkbook(kind:Kind,base64:string,layout?:Layout) {
   const book = new ExcelJS.Workbook();
   try {
@@ -100,6 +101,7 @@ export async function readWorkbook(kind:Kind,base64:string,layout?:Layout) {
       if (columns.some((label,i)=>values[i]!==label)) throw new ImportError('Headers do not match the template.');
     } else if (values.some(Boolean)) {
       if (row.hidden) throw new ImportError('Unhide or remove row '+line+'.');
+      for(const col of kind==='students'?[1,2,6,8]:[1,2])values[col]=displayName(values[col]);
       rows.push({line,values});
     }
   });

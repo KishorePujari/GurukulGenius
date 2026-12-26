@@ -6,6 +6,7 @@ import { sendBadRequest, sendZodValidationError } from '../utils/http-errors.js'
 import { statusFromAccessError } from './_status.js';
 import {
   getCampusCourseStructure,
+  campusAccess,
   listCampuses,
   listInstitutionAcademicYears,
   listInstitutions,
@@ -211,12 +212,13 @@ institutionRouter.post('/academic-years/set-current', async (req, res) => {
 });
 
 const campusUpsertSchema = z.object({
+  district:z.string().trim().max(100).optional(),
   staged:z.boolean().optional(),
   token: z.string().min(10),
   institutionId: z.string().uuid().optional(),
   academicYearId: z.string().uuid().optional(),
   campusId: z.string().uuid().optional(),
-  code: z.string().min(2).max(40),
+  code: z.string().trim().min(2).max(40).optional(),
   name: z.string().min(2).max(120),
   campusPrintLabel: z.string().max(120).optional(),
   receiptPrefix: z.string().max(20).optional(),
@@ -241,6 +243,18 @@ const campusUpsertSchema = z.object({
       sectionNames: z.array(z.string().min(1).max(80)).max(50)
     })
   ).max(400).optional()
+});
+
+institutionRouter.post('/campuses/postal',async(req,res,next)=>{
+  const parsed=z.object({token:z.string().optional(),institutionId:z.string().uuid(),pin:z.string().regex(/^[1-9]\d{5}$/)}).strict().safeParse(req.body);
+  if(!parsed.success)return sendZodValidationError(res,parsed.error,'body');
+  try{
+    const {institutionId,pin,token}=parsed.data;
+    const auth=await resolveTenantAccessFromToken({token:resolveToken(req)||token||'',targetInstitutionId:institutionId});
+    if(!auth.ok||!campusAccess(auth.access,true))return res.status(403).json({ok:false,error:'Campus management required.'});
+    const {pins}=await import('../repositories/pin-index.js');
+    return res.json({ok:true,places:(pins[pin]||[]).map(([city,district,state])=>({city,district,state}))});
+  }catch(e){next(e);}
 });
 
 institutionRouter.post('/campuses/upsert', async (req, res) => {

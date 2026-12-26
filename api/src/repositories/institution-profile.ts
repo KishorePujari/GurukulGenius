@@ -3,6 +3,15 @@ import type {db} from '../db.js';
 import type {Profile} from '../services/institution-profile.js';
 type Client=Pick<typeof db,'query'>;
 
+export async function primaryCampus(c:Client,id:string){
+  return (await c.query(`SELECT cp.id,cp.name,cp.address_line1 AS "addressLine1",cp.address_line2 AS "addressLine2",
+    cp.country,cp.state,cp.city,cp.district,cp.postal_code AS "postalCode",cp.contact_phone AS "contactPhone",
+    cp.contact_email AS "contactEmail",cp.website_url AS "websiteUrl"
+    FROM campuses cp LEFT JOIN onboarding_jobs j ON j.institution_id=cp.institution_id AND j.campus_id=cp.id
+    WHERE cp.institution_id=$1 AND cp.is_active AND (j.id IS NOT NULL OR cp.code='MAIN')
+    ORDER BY (j.id IS NOT NULL) DESC LIMIT 1`,[id])).rows[0];
+}
+
 export async function campusBoardOptions(c:Client,institutionId:string){
   const {rows}=await c.query(`SELECT b.id,b.board_name AS name FROM institution_enabled_boards i
     JOIN product_boards b ON b.id=i.board_id
