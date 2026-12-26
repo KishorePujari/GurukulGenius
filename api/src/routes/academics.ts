@@ -405,15 +405,19 @@ const sectionAssignmentComposerUpsertSchema = z.object({
   token: z.string().min(10),
   institutionId: z.string().uuid().optional(),
   sectionId: z.string().uuid(),
+  partial:z.boolean().optional(),
   assignments: z
     .array(
       z.object({
         softwareRoleId: z.string().uuid(),
         institutionSubjectId: z.string().uuid().optional(),
-        staffId: z.string().uuid().optional()
+        staffId: z.string().uuid().optional(),
+        expectedId:z.string().uuid().nullable().optional(),
+        validFrom:z.string().date().optional(),validTo:z.string().date().optional(),
+        remarks:z.string().trim().max(1000).optional()
       })
     )
-    .default([]),
+    .max(500),
   validFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   validTo: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   remarks: z.string().max(1000).optional()

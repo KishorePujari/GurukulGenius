@@ -1,3 +1,6 @@
+import {readAssignments,writeAssignments,type Slot} from '../repositories/section-staff.js';
+import {teachersAt} from '../repositories/timetable.js';
+import {transaction,SetupConflict} from '../repositories/onboarding.js';
 import { db } from '../db.js';
 import type {Target} from './teaching-policy.js';
 import { displayName } from './display-name.js';
@@ -235,12 +238,6 @@ function normalizePageSize(value: unknown): number {
   return Math.max(5, Math.min(100, Math.trunc(n)));
 }
 
-function normalizeDate(value: unknown): string | null {
-  const text = cleanText(value);
-  if (!text) return null;
-  return /^\d{4}-\d{2}-\d{2}$/.test(text) ? text : null;
-}
-
 function normalizeSortOrder(value: unknown): number {
   const n = Number(value || 100);
   if (!Number.isFinite(n)) return 100;
@@ -369,38 +366,6 @@ async function resolveCampusOfferingId(client: Pick<typeof db, "query">,input: {
     [institutionId, campusId, academicYearId, courseId, input.actorAccountId]
   );
   return String((inserted.rows[0] as { id?: string }).id || '');
-}
-
-async function assertTeachingStaffInCampus(input: {
-  staffId: string;
-  institutionId: string;
-  campusId: string;
-}): Promise<{ ok: true } | { ok: false; error: string }> {
-  const result = await db.query(
-    `SELECT s.id::text
-     FROM staff s
-     JOIN staff_employment se
-       ON se.staff_id = s.id
-     WHERE s.id = $1::uuid
-       AND s.institution_id = $2::uuid
-       AND se.staff_category = 'TEACHING'
-       AND s.is_active = TRUE
-       AND s.soft_deleted = FALSE
-       AND (
-         s.primary_campus_id = $3::uuid
-         OR EXISTS (
-           SELECT 1
-           FROM staff_campus_assignments sca
-           WHERE sca.staff_id = s.id
-             AND sca.campus_id = $3::uuid
-             AND sca.is_active = TRUE
-         )
-       )
-     LIMIT 1`,
-    [input.staffId, input.institutionId, input.campusId]
-  );
-  if (!result.rowCount) return { ok: false, error: 'Selected staff must be active TEACHING staff in the same campus' };
-  return { ok: true };
 }
 
 export async function academicsServiceHealth(): Promise<{ ok: boolean; module: string }> {
@@ -910,93 +875,28 @@ export async function upsertSectionAssignments(input: {
   const sectionScope = await resolveSectionScope({ sectionId, institutionId,campuses:resolved.access.allowedCampusIds });
   if (!sectionScope.ok) return sectionScope;
   const campusId = sectionScope.row.campusId;
-  const actorId = cleanText(resolved.access.accountId);
-
-  const classTeacherStaffId = normalizeOptionalUuid(input.classTeacherStaffId);
-  const classCoordinatorStaffId = normalizeOptionalUuid(input.classCoordinatorStaffId);
-  if (classTeacherStaffId && classCoordinatorStaffId && classTeacherStaffId === classCoordinatorStaffId) {
-    return { ok: false, error: 'Class Teacher and Coordinator must be different staff members' };
+  const roles=await fetchEffectiveSectionAssignmentRoles({institutionId,onlyEnabled:true});
+  const assignments:Slot[]=[];
+  for(const [code,staffId] of [['PRIMARY_CLASS_TEACHER',input.classTeacherStaffId],['CLASS_COORDINATOR',input.classCoordinatorStaffId]]){
+    const role=roles.find(r=>r.roleCode===code);
+    if(!role&&staffId)return {ok:false,error:'This assignment role is disabled.'};
+    if(role)assignments.push({softwareRoleId:role.softwareRoleId,staffId});
   }
+  return saveRoleChanges(input,resolved.access,{institutionId,campusId,sectionId},roles,assignments,false);
+}
 
-  const validFrom = normalizeDate(input.validFrom);
-  const validTo = normalizeDate(input.validTo);
-  if ((input.validFrom && !validFrom) || (input.validTo && !validTo)) {
-    return { ok: false, error: 'Invalid date format. Use YYYY-MM-DD' };
-  }
-  if (validFrom && validTo && validFrom > validTo) return { ok: false, error: 'validFrom cannot be after validTo' };
-  const remarks = cleanText(input.remarks).slice(0, 1000);
-
-  const client = await db.connect();
-  try {
-    await client.query('BEGIN');
-
-    await client.query(
-      `UPDATE staff_teaching_assignments
-       SET is_active = FALSE,
-           updated_by = $2::uuid,
-           updated_at = NOW()
-       WHERE campus_course_section_id = $1::uuid
-         AND is_active = TRUE
-         AND is_class_teacher = TRUE`,
-      [sectionId, actorId]
-    );
-
-    if (classTeacherStaffId) {
-      const candidate = await assertTeachingStaffInCampus({
-        staffId: classTeacherStaffId,
-        institutionId,
-        campusId
-      });
-      if (!candidate.ok) {
-        await client.query('ROLLBACK');
-        return candidate;
-      }
-      await client.query(
-        `INSERT INTO staff_teaching_assignments
-          (staff_id, campus_course_section_id, is_class_teacher, is_coordinator, valid_from, valid_to, remarks, is_active, created_by, updated_by, created_at, updated_at)
-         VALUES
-          ($1::uuid, $2::uuid, TRUE, FALSE, $3::date, $4::date, $5, TRUE, $6::uuid, $6::uuid, NOW(), NOW())`,
-        [classTeacherStaffId, sectionId, validFrom, validTo, remarks || null, actorId]
-      );
-    }
-
-    await client.query(
-      `UPDATE staff_teaching_assignments
-       SET is_active = FALSE,
-           updated_by = $2::uuid,
-           updated_at = NOW()
-       WHERE campus_course_section_id = $1::uuid
-         AND is_active = TRUE
-         AND is_coordinator = TRUE`,
-      [sectionId, actorId]
-    );
-
-    if (classCoordinatorStaffId) {
-      const candidate = await assertTeachingStaffInCampus({
-        staffId: classCoordinatorStaffId,
-        institutionId,
-        campusId
-      });
-      if (!candidate.ok) {
-        await client.query('ROLLBACK');
-        return candidate;
-      }
-      await client.query(
-        `INSERT INTO staff_teaching_assignments
-          (staff_id, campus_course_section_id, is_class_teacher, is_coordinator, valid_from, valid_to, remarks, is_active, created_by, updated_by, created_at, updated_at)
-         VALUES
-          ($1::uuid, $2::uuid, FALSE, TRUE, $3::date, $4::date, $5, TRUE, $6::uuid, $6::uuid, NOW(), NOW())`,
-        [classCoordinatorStaffId, sectionId, validFrom, validTo, remarks || null, actorId]
-      );
-    }
-
-    await client.query('COMMIT');
-    return { ok: true, sectionId };
-  } catch (error) {
-    await client.query('ROLLBACK');
-    return { ok: false, error: error instanceof Error ? error.message : 'Failed to update section assignments' };
-  } finally {
-    client.release();
+async function saveRoleChanges(input:{validFrom?:string;validTo?:string;remarks?:string},actor:TenantAccessProfile,
+  scope:{institutionId:string;campusId:string;sectionId:string},roles:Awaited<ReturnType<typeof fetchEffectiveSectionAssignmentRoles>>,
+  assignments:Slot[],replace:boolean){
+  const changes=assignments.map(row=>({...row,validFrom:row.validFrom??input.validFrom,
+    validTo:row.validTo??input.validTo,remarks:row.remarks??input.remarks}));
+  if(changes.some(r=>r.validFrom&&r.validTo&&r.validFrom>r.validTo))
+    return {ok:false as const,error:'End date cannot be before the start date.'};
+  try{
+    await transaction(c=>writeAssignments(c,scope,actor,roles,changes,replace));
+    return {ok:true as const,sectionId:scope.sectionId};
+  }catch(error){
+    return {ok:false as const,error:error instanceof SetupConflict?error.message:'Unable to save staff assignments. Review the section and dates.'};
   }
 }
 
@@ -1046,53 +946,6 @@ async function fetchEffectiveSectionAssignmentRoles(input: {
     sortOrder: Number(row.sort_order || 100),
     isEnabled: Boolean(row.is_enabled),
     isActive: Boolean(row.software_row_active) && Boolean(row.institution_row_active)
-  }));
-}
-
-async function fetchTeacherCandidatesForCampus(input: {
-  institutionId: string;
-  campusId: string;
-}): Promise<
-  Array<{
-    staffId: string;
-    staffCode: string;
-    fullName: string;
-    mobileNumber: string;
-  }>
-> {
-  const result = await db.query(
-    `SELECT
-       s.id::text AS staff_id,
-       COALESCE(NULLIF(s.employee_code, ''), s.staff_unique_id) AS staff_code,
-       CONCAT_WS(' ', s.first_name, NULLIF(s.middle_name, ''), NULLIF(s.last_name, '')) AS full_name,
-       COALESCE(sc.mobile_primary, '') AS mobile_number
-     FROM staff s
-     JOIN staff_employment se
-       ON se.staff_id = s.id
-     LEFT JOIN staff_contacts sc
-       ON sc.staff_id = s.id
-     WHERE s.institution_id = $1::uuid
-       AND se.staff_category = 'TEACHING'
-       AND s.is_active = TRUE
-       AND s.soft_deleted = FALSE
-       AND (
-         s.primary_campus_id = $2::uuid
-         OR EXISTS (
-           SELECT 1
-           FROM staff_campus_assignments sca
-           WHERE sca.staff_id = s.id
-             AND sca.campus_id = $2::uuid
-             AND sca.is_active = TRUE
-         )
-       )
-     ORDER BY LOWER(CONCAT_WS(' ', s.first_name, NULLIF(s.middle_name, ''), NULLIF(s.last_name, ''))) ASC, COALESCE(NULLIF(s.employee_code, ''), s.staff_unique_id) ASC`,
-    [input.institutionId, input.campusId]
-  );
-  return (result.rows as Array<Record<string, unknown>>).map((row) => ({
-    staffId: String(row.staff_id || ''),
-    staffCode: String(row.staff_code || ''),
-    fullName: String(row.full_name || ''),
-    mobileNumber: String(row.mobile_number || '')
   }));
 }
 
@@ -1815,29 +1668,8 @@ export async function getSectionAssignmentComposer(input: {
        ORDER BY COALESCE(m.sort_order, s.sort_order) ASC, LOWER(s.subject_name) ASC`,
       [institutionId, String(sectionRow.course_id || '')]
     ),
-    fetchTeacherCandidatesForCampus({
-      institutionId,
-      campusId: String(sectionRow.campus_id || '')
-    }),
-    db.query(
-      `SELECT
-         a.id::text AS assignment_id,
-         a.software_role_id::text AS software_role_id,
-         sr.role_code,
-         a.institution_subject_id::text AS institution_subject_id,
-         a.staff_id::text AS staff_id,
-         a.valid_from,
-         a.valid_to,
-         a.remarks
-       FROM class_section_staff_assignments a
-       JOIN software_class_assignment_roles sr
-         ON sr.id = a.software_role_id
-       WHERE a.institution_id = $1::uuid
-         AND a.campus_course_section_id = $2::uuid
-         AND a.is_active = TRUE
-       ORDER BY sr.sort_order ASC, LOWER(sr.display_name) ASC, a.updated_at DESC`,
-      [institutionId, sectionId]
-    )
+    teachersAt(db,{institutionId,campusId:scope.row.campusId}),
+    readAssignments(db,institutionId,sectionId)
   ]);
 
   return {
@@ -1866,7 +1698,7 @@ export async function getSectionAssignmentComposer(input: {
       subjectName: String(row.subject_name || ''),
       sortOrder: Number(row.sort_order || 100)
     })),
-    teacherCandidates,
+    teacherCandidates:teacherCandidates.map(t=>({staffId:t.id,staffCode:t.code,fullName:t.name,mobileNumber:''})),
     assignments: (assignmentsResult.rows as Array<Record<string, unknown>>).map((row) => ({
       assignmentId: String(row.assignment_id || ''),
       softwareRoleId: String(row.software_role_id || ''),
@@ -1884,11 +1716,8 @@ export async function upsertSectionRoleAssignments(input: {
   token: string;
   institutionId?: string;
   sectionId: string;
-  assignments: Array<{
-    softwareRoleId: string;
-    institutionSubjectId?: string;
-    staffId?: string;
-  }>;
+  assignments: Slot[];
+  partial?:boolean;
   validFrom?: string;
   validTo?: string;
   remarks?: string;
@@ -1909,128 +1738,22 @@ export async function upsertSectionRoleAssignments(input: {
   const [effectiveRoles, mappedSubjects] = await Promise.all([
     fetchEffectiveSectionAssignmentRoles({ institutionId, onlyEnabled: true }),
     db.query(
-      `SELECT institution_subject_id::text AS institution_subject_id
-       FROM institution_course_subject_map
-       WHERE institution_id = $1::uuid
-         AND course_id = $2::uuid
-         AND is_active = TRUE`,
+      `SELECT m.institution_subject_id::text AS institution_subject_id
+       FROM institution_course_subject_map m JOIN institution_subjects s
+         ON s.institution_id=m.institution_id AND s.id=m.institution_subject_id AND s.is_active
+       WHERE m.institution_id = $1::uuid AND m.course_id = $2::uuid AND m.is_active`,
       [institutionId, sectionScope.row.courseId]
     )
   ]);
   const roleById = new Map(effectiveRoles.map((row) => [row.softwareRoleId, row]));
   const mappedSubjectSet = new Set((mappedSubjects.rows as Array<Record<string, unknown>>).map((row) => String(row.institution_subject_id || '')));
 
-  const rawAssignments = Array.isArray(input.assignments) ? input.assignments : [];
-  const normalizedAssignments = rawAssignments
-    .map((row) => ({
-      softwareRoleId: cleanText(row.softwareRoleId),
-      institutionSubjectId: cleanText(row.institutionSubjectId) || null,
-      staffId: cleanText(row.staffId) || null
-    }))
-    .filter((row) => row.softwareRoleId);
-
-  const slotSet = new Set<string>();
-  for (const row of normalizedAssignments) {
-    const role = roleById.get(row.softwareRoleId);
-    if (!role) return { ok: false, error: 'One or more assignment roles are invalid or disabled' };
-    if (role.roleType === 'SUBJECT') {
-      if (!row.institutionSubjectId) return { ok: false, error: `Subject is required for ${role.displayName}` };
-      if (!mappedSubjectSet.has(row.institutionSubjectId)) {
-        return { ok: false, error: `Subject mapping is missing for role ${role.displayName}` };
-      }
-    } else {
-      row.institutionSubjectId = null;
-    }
-    if (!row.staffId) continue;
-    const slot = `${row.softwareRoleId}:${row.institutionSubjectId || '-'}`;
-    if (slotSet.has(slot)) return { ok: false, error: 'Duplicate role assignment slot detected' };
-    slotSet.add(slot);
-    const candidate = await assertTeachingStaffInCampus({
-      staffId: row.staffId,
-      institutionId,
-      campusId
-    });
-    if (!candidate.ok) return candidate;
+  for(const row of input.assignments){
+    const role=roleById.get(row.softwareRoleId);
+    if(!role)return {ok:false,error:'This role is disabled or unavailable.'};
+    if(role.roleType==='SUBJECT'?!mappedSubjectSet.has(row.institutionSubjectId||''):!!row.institutionSubjectId)
+      return {ok:false,error:'Select a valid subject for this role and course.'};
+    if(input.partial&&row.expectedId===undefined)return {ok:false,error:'Reload assignments before saving.'};
   }
-
-  const actorId = cleanText(resolved.access.accountId) || null;
-  const validFrom = normalizeDate(input.validFrom);
-  const validTo = normalizeDate(input.validTo);
-  if ((input.validFrom && !validFrom) || (input.validTo && !validTo)) {
-    return { ok: false, error: 'Invalid date format. Use YYYY-MM-DD' };
-  }
-  if (validFrom && validTo && validFrom > validTo) return { ok: false, error: 'validFrom cannot be after validTo' };
-  const remarks = cleanText(input.remarks).slice(0, 1000) || null;
-
-  const client = await db.connect();
-  try {
-    await client.query('BEGIN');
-
-    await client.query(
-      `UPDATE class_section_staff_assignments
-       SET is_active = FALSE,
-           updated_by = $2::uuid,
-           updated_at = NOW()
-       WHERE institution_id = $1::uuid
-         AND campus_course_section_id = $3::uuid
-         AND is_active = TRUE`,
-      [institutionId, actorId, sectionId]
-    );
-
-    for (const row of normalizedAssignments) {
-      if (!row.staffId) continue;
-      await client.query(
-        `INSERT INTO class_section_staff_assignments
-          (institution_id, campus_course_section_id, software_role_id, institution_subject_id, staff_id, valid_from, valid_to, remarks, is_active, created_by, updated_by, created_at, updated_at)
-         VALUES
-          ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid, $6::date, $7::date, $8, TRUE, $9::uuid, $9::uuid, NOW(), NOW())`,
-        [
-          institutionId,
-          sectionId,
-          row.softwareRoleId,
-          row.institutionSubjectId,
-          row.staffId,
-          validFrom,
-          validTo,
-          remarks,
-          actorId
-        ]
-      );
-    }
-
-    await client.query(
-      `UPDATE staff_teaching_assignments
-       SET is_active = FALSE,
-           updated_by = $2::uuid,
-           updated_at = NOW()
-       WHERE campus_course_section_id = $1::uuid
-         AND is_active = TRUE`,
-      [sectionId, actorId]
-    );
-
-    for (const row of normalizedAssignments) {
-      if (!row.staffId) continue;
-      const role = roleById.get(row.softwareRoleId);
-      if (!role) continue;
-      const isClassTeacher = role.roleCode === 'PRIMARY_CLASS_TEACHER';
-      const isCoordinator = role.roleCode === 'CLASS_COORDINATOR';
-      const subjectId = role.roleCode === 'SUBJECT_TEACHER' ? row.institutionSubjectId : null;
-      if (!isClassTeacher && !isCoordinator && !subjectId) continue;
-      await client.query(
-        `INSERT INTO staff_teaching_assignments
-          (staff_id, institution_subject_id, campus_course_section_id, is_class_teacher, is_coordinator, valid_from, valid_to, remarks, is_active, created_by, updated_by, created_at, updated_at)
-         VALUES
-          ($1::uuid, $2::uuid, $3::uuid, $4, $5, $6::date, $7::date, $8, TRUE, $9::uuid, $9::uuid, NOW(), NOW())`,
-        [row.staffId, subjectId, sectionId, isClassTeacher, isCoordinator, validFrom, validTo, remarks, actorId]
-      );
-    }
-
-    await client.query('COMMIT');
-    return { ok: true, sectionId };
-  } catch (error) {
-    await client.query('ROLLBACK');
-    return { ok: false, error: error instanceof Error ? error.message : 'Failed to update section assignments' };
-  } finally {
-    client.release();
-  }
+  return saveRoleChanges(input,resolved.access,{institutionId,campusId,sectionId},effectiveRoles,input.assignments,!input.partial);
 }

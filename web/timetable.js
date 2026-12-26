@@ -50,7 +50,16 @@
       </article>
       <div id="ttContent" hidden>
         ${manage?`<article class="dash-card">
-          ${builder?`<details><summary>Campus working hours</summary>
+          ${builder?`<details id="workload"><summary>Teacher workload</summary>
+            <p>Weekly lessons at this campus. Check the busiest day against teaching limits before publishing.</p>
+            <label>Teacher<select id="workTeacher"></select></label>
+            <div id="workAssign" hidden>
+              <label>Class and section<select id="workSection"></select></label>
+              <button type="button" class="pill" id="workEdit">Assign staff</button>
+            </div>
+            <label class="tick"><input type="checkbox" id="workExceptions">Needs attention only</label>
+            <div id="workRows"></div>
+          </details><details><summary>Campus working hours</summary>
             <p>All classes, breaks and assemblies must fit. Leave both blank to use the period times.</p>
             <div class="fields"><label>Open<input id="campusOpen" type="time"></label>
             <label>Close<input id="campusClose" type="time"></label></div>
@@ -523,7 +532,64 @@
     el('conflicts').textContent='';
     renderEntries();
   }
+  function renderWorkload(){
+    const picker=el('workTeacher'),filter=el('workExceptions'),box=el('workRows');
+    const selected=picker.value||(picker.options.length?'':target.get('teacherId'));
+    fill(picker,[{id:'',name:'All teachers'},...refs.teachers],selected);
+    if(selected)el('workload').open=true;
+    picker.onchange=filter.onchange=renderWorkload;
+    const sectionPicker=el('workSection');
+    el('workAssign').hidden=!refs.sections.length||!shell.canUse('academics.manage','ACADEMICS_MANAGEMENT');
+    fill(sectionPicker,refs.sections,sectionPicker.value);
+    el('workEdit').disabled=dirty;
+    el('workEdit').onclick=()=>shell.assignSectionStaff(school.value,sectionPicker.value,()=>run(read));
+    box.replaceChildren();
+    const settings=appliedSettings??data.settings;
+    const targets=new Map(settings?.targets?.map(t=>[t.section+t.subject,t.count]));
+    const rows=new Map(refs.teachers.map(t=>[t.id,{...t,days:Array(7).fill(0),published:0,duties:[],weekly:0}]));
+    const counts=new Map();
+    for(const s of plan.slots){
+      if(s.kind!=='Lesson')continue;
+      const row=rows.get(s.teacher);
+      if(row){row.days[s.day]++;row.weekly++;}
+      const k=s.section+s.subject;
+      counts.set(k,(counts.get(k)||0)+1);
+    }
+    for(const s of data.publishedSlots??[])if(s.kind==='Lesson'&&rows.has(s.teacher))rows.get(s.teacher).published++;
+    for(const a of refs.assignments)rows.get(a.teacher)?.duties.push(a);
+    for(const t of rows.values()){
+      if(picker.value&&picker.value!==t.id)continue;
+      const limit=data.teacherLimits?.[t.id],peak=Math.max(...t.days),flags=[];
+      const daily=Math.min(settings?.daily??Infinity,limit?.daily??Infinity);
+      const weekly=Math.min(settings?.weekly??Infinity,limit?.weekly??Infinity);
+      if(limit?.needsHours)flags.push('Set visiting hours');
+      if(peak>daily)flags.push('Above daily limit of '+daily);
+      if(t.weekly>weekly)flags.push('Above weekly limit of '+weekly);
+      if(!t.duties.length)flags.push('No subject assignments');
+      if(!t.weekly)flags.push('No draft lessons');
+      const card=node('article',undefined,'entry');
+      card.append(node('strong',t.name),node('p','Draft: '+t.weekly+' | Published: '+t.published+' | Busiest day: '+peak));
+      const actions=node('div',undefined,'admin-actions');
+      const hours=node('button','Teaching hours','pill');
+      hours.type='button';hours.disabled=dirty;
+      hours.onclick=()=>window.GGTeacherHours(school.value,campus.value,t.id,()=>run(read));
+      actions.append(hours);
+      for(const section of new Set(t.duties.map(a=>a.section))){
+        const duties=t.duties.filter(a=>a.section===section).map(a=>{
+          const key=a.section+a.subject,n=counts.get(key)||0,goal=targets.get(key);
+          if(n<(goal??0)&&!flags.includes('Below subject target'))flags.push('Below subject target');
+          return label('subjects',a.subject)+' '+n+(goal==null?'':'/'+goal);
+        });
+        card.append(node('p',label('sections',section)+' (class totals): '+duties.join(', ')));
+      }
+      if(filter.checked&&!flags.length)continue;
+      if(flags.length)card.append(node('p',flags.join(' / '),'status error'));
+      card.append(actions);box.append(card);
+    }
+    if(!box.childElementCount)box.append(node('p',rows.size?'No teachers need attention.':'No active teachers at this campus.'));
+  }
   function renderEntries() {
+    if(builder)renderWorkload();
     el('draftState').textContent=dirty?'Unsaved changes':data.version===data.publishedVersion?'Published':'Draft';
     el('savePlan').disabled=!dirty;
     el('discardPlan').hidden=!dirty;

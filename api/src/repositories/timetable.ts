@@ -87,14 +87,14 @@ export async function load(c:Client,s:Scope,lock=false,optional=false) {
 
 type StaffScope=Pick<Scope,'institutionId'|'campusId'>;
 export async function teachersAt(c:Client,s:StaffScope,teacher?:string){
-  return (await c.query(`SELECT st.id,st.full_name AS name,e.employment_type='VISITING' AS visiting,
+  return (await c.query(`SELECT st.id,st.full_name AS name,coalesce(nullif(st.employee_code,''),st.staff_unique_id) AS code,e.employment_type='VISITING' AS visiting,
     p.policy,coalesce(p.version,0) AS version FROM staff st JOIN staff_employment e ON e.staff_id=st.id
     LEFT JOIN teacher_availability p ON p.institution_id=st.institution_id AND p.campus_id=$2 AND p.staff_id=st.id
     WHERE st.institution_id=$1 AND st.is_active AND NOT st.soft_deleted AND e.staff_category='TEACHING'
     AND ($3::uuid IS NULL OR st.id=$3)
     AND e.employment_status IN ('ACTIVE','ON_LEAVE') AND (st.primary_campus_id=$2 OR EXISTS (
       SELECT FROM staff_campus_assignments m WHERE m.staff_id=st.id AND m.campus_id=$2 AND m.is_active)) ORDER BY name`,
-    [s.institutionId,s.campusId,teacher])).rows as {id:string;name:string;visiting:boolean;policy:Policy|null;version:number}[];
+    [s.institutionId,s.campusId,teacher])).rows as {id:string;name:string;code:string;visiting:boolean;policy:Policy|null;version:number}[];
 }
 
 export async function policies(c:Client,s:StaffScope):Promise<Policies>{

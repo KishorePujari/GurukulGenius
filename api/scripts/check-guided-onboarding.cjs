@@ -15,6 +15,7 @@ const {chromium}=require('playwright-core');
       let institutionRequests=0;
       let tiles=0;
       await page.addInitScript(p=>localStorage.gg_auth=JSON.stringify({token:'test',activeProfile:p}),profile);
+      let staffChanges;
       await page.route('**/*',r=>{
         const file=new URL(r.request().url()).pathname.slice(1);
         if(file.startsWith('leaflet@1.9.4/dist/'))return r.fulfill({path:path.resolve(__dirname,'../node_modules/leaflet/dist',file.endsWith('.png')?'images':'',path.basename(file))});
@@ -29,6 +30,14 @@ const {chromium}=require('playwright-core');
         if(['campus_setup.js','masters_catalog.js','courses_master.html','subjects_master.html','class_assignment_roles_institution.html','class_assignment_roles.js','year_setup.js','academic_years_master.js','academic_years_master.html','shell.js','config.js','styles.css','onboarding.js','onboarding.css','onboarding.html','institution_redirect.js','institution_management.html','institution_management.js','readiness.js','campus_management.js','campus_management.html'].includes(file))
           return r.fulfill({path:path.resolve(__dirname,'../../web',file)});
         const ok=data=>r.fulfill({json:{ok:true,...data}});
+        if(file.endsWith('/section-assignments/composer'))return ok({canManage:true,section:{sectionId:'s',sectionName:'A'},
+          roles:[{softwareRoleId:'head',displayName:'Class teacher'},{softwareRoleId:'subject',roleType:'SUBJECT',displayName:'Teacher'}],
+          subjects:[{subjectId:'math',subjectName:'Math'}],teacherCandidates:[{staffId:'t',fullName:'Teacher'}],
+          assignments:[{assignmentId:'existing',softwareRoleId:'head',staffId:'t',validFrom:'2026-04-01'}]});
+        if(file.endsWith('/section-assignments/composer/upsert')){
+          staffChanges=r.request().postDataJSON();
+          return ok({});
+        }
         if(file.endsWith('/institution/institutions'))return ok({canManage:true,canOnboard:true,canCreateInitialSetup:true,types:[{code:'PRIMARY',name:'Primary'}],
           institutions:[{institutionId:'one',name:'First School',code:'FIRST',institutionType:'PRIMARY',enabledBoardIds:['older'],enabledBoardNames:['State'],importActivation:'MANUAL',otpLoginEnabled:false,isActive:true}]});
         if(file.endsWith('/institution/institutions/upsert')){
@@ -282,6 +291,12 @@ const {chromium}=require('playwright-core');
         assert(await page.locator('.dash-nav a[href*="'+key+'.html"]').count()>0,key);
       for(const key of ['class_assignment_roles_institution','institution_management','rbac_matrix_institution'])
         assert.equal(await page.locator('.dash-nav a[href*="'+key+'.html"]').count(),0,key);
+      await page.locator('.section-assign-btn:visible').first().click();
+      await page.locator('.assignment-slot select').nth(1).selectOption('t');
+      await page.click('.staff-assignment-dialog button:first-child');
+      await page.waitForSelector('.staff-assignment-dialog',{state:'detached'});
+      assert(staffChanges.partial);
+      assert.deepEqual(staffChanges.assignments,[{softwareRoleId:'subject',staffId:'t',expectedId:null,institutionSubjectId:'math'}]);
       await page.click('#openSectionCreateBtn');
       await page.waitForFunction(()=>document.querySelector('#sectionEditorCampusInput')?.value==='north');
       assert.equal(await page.inputValue('#sectionEditorAcademicYearInput'),'year');

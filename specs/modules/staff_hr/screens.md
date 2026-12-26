@@ -336,3 +336,10 @@ Functions:
 Staff details and successful teacher creation offer the shared teaching-hours
 editor to authorized timetable managers. Changes are independent of HR profile
 saves. See [academic timetable](../academics/timetable.md) for scope and rules.
+
+### Employee workload (MVP-15)
+
+Table and gallery share View Details. Mask mobile numbers in list and detail
+views. For active teaching staff with a campus, timetable managers can open
+Review workload in the existing timetable screen, scoped by institution,
+campus and teacher. Academic assignment edits require separate permission.

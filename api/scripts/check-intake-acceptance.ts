@@ -479,6 +479,24 @@ try{
     assert.equal((await post(hours,update)).teacher.version,1);
     await post(hours,update,409);
     assert.deepEqual((await post(hours,employee)).teacher.policy,policy);
+    const composer='academics/section-assignments/composer';
+    const staffing={institutionId:s.institutionId,sectionId:section.id};
+    const readStaff=async()=> (await fetch(origin+'/v1/'+composer+'?'+new URLSearchParams(staffing),{headers})).json();
+    const roster=await readStaff();
+    const role=roster.roles.find((r:any)=>r.roleCode==='SUBJECT_TEACHER');
+    assert(roster.teacherCandidates.some((t:any)=>t.staffId===teacher&&!t.mobileNumber));
+    const assignment={softwareRoleId:role.softwareRoleId,institutionSubjectId:subject.rows[0].id,
+      staffId:teacher,expectedId:null,validFrom:'2026-01-01',remarks:'Test'};
+    const changes={...staffing,token,partial:true,assignments:[assignment]};
+    await post(composer+'/upsert',changes);
+    await post(composer+'/upsert',changes,400);
+    const firstAssignment=(await readStaff()).assignments.find((r:any)=>r.staffId===teacher);
+    assert.equal(firstAssignment.validFrom,assignment.validFrom);
+    await post('academics/section-assignments/upsert',{...staffing,token,classTeacherStaffId:teacher});
+    assert((await readStaff()).assignments.some((r:any)=>r.assignmentId===firstAssignment.assignmentId));
+    await post(composer+'/upsert',{...changes,assignments:[{...assignment,staffId:undefined,expectedId:firstAssignment.assignmentId}]});
+    assert(!(await readStaff()).assignments.some((r:any)=>r.assignmentId===firstAssignment.assignmentId));
+    await post('academics/section-assignments/upsert',{...staffing,token});
     token=maker;
     assert.equal((await post(hours,employee)).teacher.version,1);
     await post(hours,{...employee,campusId:destination},403);

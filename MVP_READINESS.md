@@ -4,6 +4,32 @@
 school acceptance, deployment, billing change or mobile release. No new modules
 until MVP-08 unless the pilot owner records a launch blocker here.
 
+## MVP-15: Employee management, teaching assignments and workload
+
+Migration 219 applied locally. It adds a view over existing staff assignments;
+it does not rewrite employees, issue accounts or publish timetables. Deploy
+the API and web assets together after migration.
+
+1. Staff Management > View Details (table or gallery). Check the employee's
+   campus and teaching status. For active teachers, use Teaching hours and
+   Review workload with timetable management access.
+2. Classes & Sections or Campus Management > Sections > Assign Staff.
+   Choose the class teacher, coordinator and subject teachers. Each role
+   has its own dates and notes. Reopen if a colleague changed the same
+   assignment. Multiple legacy entries in one slot require separate review.
+3. Manage Timetable > Teacher workload. Check the campus and year, filter
+   by teacher or Needs attention only, and compare draft and published weekly
+   periods. Subject counts are class totals, not individual teacher totals.
+   Save or discard timetable edits before changing assignments or hours.
+   Preview again and publish separately. Review is campus-specific; it is
+   not a combined payroll, leave or cross-campus workload report.
+
+Verified locally: migration rerun, isolated intake acceptance, TypeScript,
+16 timetable tests, browser assignment and workload checks at 390 and 1366 px,
+and the four affected pages in the page audit. Pending school acceptance:
+compare a shared teacher and a visiting teacher against the actual campus
+rotas, confirm role access and sign off before publishing.
+
 ## MVP-14: Teacher availability and timetable generation
 
 Local migrations 217 (teacher availability) and 218 (subject period defaults)

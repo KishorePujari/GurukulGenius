@@ -1,5 +1,23 @@
 # Academic calendar and timetable
 
+## MVP-15: Assignment and workload review
+
+Classes & Sections, Campus Management and Manage Timetable use one editor.
+GET /v1/academics/section-assignments/composer reads the institution and
+campus-scoped section. Migration 219 includes legacy HR duties without
+duplicating mirrored roles. POST the same path with /upsert, partial=true
+and only changed assignments. Supply expectedId (null for an empty slot),
+softwareRoleId, institutionSubjectId for subject roles, staffId (omit to
+clear), optional validFrom, validTo and remarks. Writes require academics.manage,
+lock the section, validate active campus teachers and audit changes. The old
+two-role endpoint remains available without replacing other roles.
+
+Manager timetable reads return teacherLimits (daily, weekly, needsHours).
+The review counts weekly Lesson slots, excluding breaks, assemblies and
+dated cover. It uses configured period targets and the stricter of campus
+and personal limits. The full calendar and travel checks still run separately
+when generating and validating a timetable. Assignment edits never publish.
+
 ## MVP-14: Staff-owned recurring hours
 
 Migration 217 keys teacher_availability by institution, campus and staff.

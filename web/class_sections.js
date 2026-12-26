@@ -56,26 +56,6 @@
         closeBtnId: 'closeSectionEditorBtn'
       }) +
       window.GGShell.templates.adminModal({
-        id: 'sectionAssignModal',
-        titleId: 'sectionAssignTitle',
-        title: 'Assign Class Staff',
-        bodyHtml:
-          '<input id="sectionAssignIdInput" type="hidden" />' +
-          '<div class="form-section"><div class="form-section-title">Assignment Context</div>' +
-            '<p id="sectionAssignSummary" class="context-meta"></p>' +
-            '<div class="admin-form-grid">' +
-              '<label>Class Teacher<select id="sectionClassTeacherInput"></select></label>' +
-              '<label>Class Coordinator<select id="sectionClassCoordinatorInput"></select></label>' +
-              '<label>Valid From<input id="sectionAssignValidFromInput" type="date" /></label>' +
-              '<label>Valid To<input id="sectionAssignValidToInput" type="date" /></label>' +
-              '<label class="access-full">Remarks<input id="sectionAssignRemarksInput" placeholder="Optional notes" /></label>' +
-            '</div>' +
-          '</div>' +
-          '<p id="sectionAssignStatus" class="msg"></p>',
-        saveBtnId: 'saveSectionAssignBtn',
-        closeBtnId: 'closeSectionAssignBtn'
-      }) +
-      window.GGShell.templates.adminModal({
         id: 'sectionPolicyModal',
         titleId: 'sectionPolicyTitle',
         title: 'Section Attendance Policy',
@@ -144,17 +124,6 @@
   const sectionEditorSortInput = document.getElementById('sectionEditorSortInput');
   const sectionEditorActiveInput = document.getElementById('sectionEditorActiveInput');
 
-  const assignModal = document.getElementById('sectionAssignModal');
-  const assignModalStatus = document.getElementById('sectionAssignStatus');
-  const assignModalSaveBtn = document.getElementById('saveSectionAssignBtn');
-  const assignModalCloseBtn = document.getElementById('closeSectionAssignBtn');
-  const sectionAssignIdInput = document.getElementById('sectionAssignIdInput');
-  const sectionAssignSummary = document.getElementById('sectionAssignSummary');
-  const sectionClassTeacherInput = document.getElementById('sectionClassTeacherInput');
-  const sectionClassCoordinatorInput = document.getElementById('sectionClassCoordinatorInput');
-  const sectionAssignValidFromInput = document.getElementById('sectionAssignValidFromInput');
-  const sectionAssignValidToInput = document.getElementById('sectionAssignValidToInput');
-  const sectionAssignRemarksInput = document.getElementById('sectionAssignRemarksInput');
   const policyModal = document.getElementById('sectionPolicyModal');
   const policyModalStatus = document.getElementById('sectionPolicyStatus');
   const policyModalSaveBtn = document.getElementById('saveSectionPolicyBtn');
@@ -174,7 +143,6 @@
   let academicYears = [];
   let courses = [];
   let rows = [];
-  let teacherRows = [];
   let policyRows = [];
   let canManage = false;
   let viewMode = 'table';
@@ -204,11 +172,6 @@
     sectionModalStatus.style.color = isError ? 'var(--message-error,#b42318)' : '';
   }
 
-  function setAssignModalStatus(text, isError) {
-    if (!assignModalStatus) return;
-    assignModalStatus.textContent = String(text || '');
-    assignModalStatus.style.color = isError ? 'var(--message-error,#b42318)' : '';
-  }
 
   function setPolicyModalStatus(text, isError) {
     if (!policyModalStatus) return;
@@ -476,70 +439,7 @@
     setStatus('Loaded.');
   }
 
-  async function loadTeacherRows(force) {
-    if (!force && teacherRows.length) return;
-    const tk = token();
-    const institutionId = selectedInstitutionId();
-    const campusId = selectedCampusId();
-    if (!tk || !institutionId || !campusId) return;
-    const query = buildQuery({ token: tk, institutionId, campusId, page: 1, pageSize: 100 });
-    const out = await window.GGShell.getJson(window.GGShell.api(`/academics/teacher-candidates?${query}`));
-    if (!out || out.ok === false) {
-      teacherRows = [];
-      return;
-    }
-    teacherRows = Array.isArray(out.rows) ? out.rows : [];
-  }
-
-  function renderTeacherSelect(selectEl, selectedValue) {
-    if (!selectEl) return;
-    const options = ['<option value="">Not assigned</option>'];
-    teacherRows.forEach((row) => {
-      const label = `${row.staffCode || ''} • ${row.fullName || ''}${row.mobileNumber ? ` (${row.mobileNumber})` : ''}`.trim();
-      options.push(`<option value="${escapeHtml(row.staffId)}">${escapeHtml(label)}</option>`);
-    });
-    selectEl.innerHTML = options.join('');
-    if (selectedValue) selectEl.value = String(selectedValue);
-  }
-
-  async function openAssignModal(sectionId) {
-    const row = findRowBySectionId(sectionId);
-    if (!row) return;
-
-    await loadTeacherRows(false);
-    renderTeacherSelect(sectionClassTeacherInput);
-    renderTeacherSelect(sectionClassCoordinatorInput);
-
-    sectionAssignIdInput.value = String(row.sectionId || '');
-    sectionAssignSummary.textContent = `${row.courseCode || ''} ${row.courseName || ''} • Section ${row.sectionName || ''} • ${row.academicYearName || ''}`.trim();
-    sectionAssignValidFromInput.value = '';
-    sectionAssignValidToInput.value = '';
-    sectionAssignRemarksInput.value = '';
-    setAssignModalStatus('Loading existing assignment...');
-
-    const tk = token();
-    const institutionId = selectedInstitutionId();
-    const out = await window.GGShell.getJson(window.GGShell.api(`/academics/section-assignments?${buildQuery({ token: tk, institutionId, sectionId: row.sectionId })}`));
-    if (!out || out.ok === false) {
-      setAssignModalStatus((out && out.error) || 'Failed to load assignment', true);
-      assignModal.classList.remove('hidden');
-      return;
-    }
-
-    renderTeacherSelect(sectionClassTeacherInput, out.classTeacher && out.classTeacher.staffId ? out.classTeacher.staffId : '');
-    renderTeacherSelect(sectionClassCoordinatorInput, out.classCoordinator && out.classCoordinator.staffId ? out.classCoordinator.staffId : '');
-    sectionAssignValidFromInput.value = out.classTeacher && out.classTeacher.validFrom ? out.classTeacher.validFrom : '';
-    sectionAssignValidToInput.value = out.classTeacher && out.classTeacher.validTo ? out.classTeacher.validTo : '';
-    sectionAssignRemarksInput.value = out.classTeacher && out.classTeacher.remarks ? out.classTeacher.remarks : '';
-    setAssignModalStatus('Loaded.');
-    assignModal.classList.remove('hidden');
-  }
-
-  function closeAssignModal() {
-    assignModal.classList.add('hidden');
-    sectionAssignIdInput.value = '';
-    setAssignModalStatus('', false);
-  }
+  const openAssignModal=sectionId=>window.GGShell.assignSectionStaff(selectedInstitutionId(),sectionId,loadRows);
 
   function closePolicyModal() {
     policyModal.classList.add('hidden');
@@ -625,47 +525,6 @@
 
     setPolicyModalStatus('Saved successfully.');
     await openPolicyModal(sectionId);
-  }
-
-  async function saveAssignments() {
-    const tk = token();
-    const institutionId = selectedInstitutionId();
-    const sectionId = String(sectionAssignIdInput.value || '').trim();
-    if (!sectionId) {
-      setAssignModalStatus('Section context is missing', true);
-      return;
-    }
-    if (!canManage) {
-      setAssignModalStatus('You do not have permission to modify assignments', true);
-      return;
-    }
-
-    const classTeacherStaffId = String(sectionClassTeacherInput.value || '').trim();
-    const classCoordinatorStaffId = String(sectionClassCoordinatorInput.value || '').trim();
-    if (classTeacherStaffId && classCoordinatorStaffId && classTeacherStaffId === classCoordinatorStaffId) {
-      setAssignModalStatus('Class Teacher and Coordinator must be different.', true);
-      return;
-    }
-
-    setAssignModalStatus('Saving assignment...');
-    const out = await window.GGShell.postJson(window.GGShell.api('/academics/section-assignments/upsert'), {
-      token: tk,
-      institutionId,
-      sectionId,
-      classTeacherStaffId: classTeacherStaffId || undefined,
-      classCoordinatorStaffId: classCoordinatorStaffId || undefined,
-      validFrom: String(sectionAssignValidFromInput.value || '').trim() || undefined,
-      validTo: String(sectionAssignValidToInput.value || '').trim() || undefined,
-      remarks: String(sectionAssignRemarksInput.value || '').trim() || undefined
-    });
-    if (!out || out.ok === false) {
-      setAssignModalStatus((out && out.error) || 'Failed to save assignment', true);
-      return;
-    }
-
-    setAssignModalStatus('Saved successfully.');
-    await loadRows();
-    closeAssignModal();
   }
 
   async function syncSectionEditorDependentLookups(targetInstitutionId) {
@@ -906,12 +765,6 @@
 
     sectionEditorInstitutionInput.addEventListener('change', async () => {
       await syncSectionEditorDependentLookups(String(sectionEditorInstitutionInput.value || '').trim());
-    });
-
-    assignModalSaveBtn.addEventListener('click', saveAssignments);
-    assignModalCloseBtn.addEventListener('click', closeAssignModal);
-    assignModal.addEventListener('click', (event) => {
-      if (event.target === assignModal) closeAssignModal();
     });
 
     policyModalSaveBtn.addEventListener('click', saveSectionPolicyMapping);

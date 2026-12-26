@@ -40,6 +40,7 @@
           '<div class="admin-actions">' +
             '<button id="staffDetailSensitiveBtn" type="button" class="pill">Sensitive</button>' +
             '<button id="staffHours" type="button" class="pill" hidden>Teaching hours</button>' +
+            '<a id="staffWorkload" class="pill" hidden>Review workload</a>' +
             '<button id="staffDetailEditBtn" type="button" class="pill">Edit Staff</button>' +
             '<button id="staffDetailCloseBtn" type="button" class="pill">Close</button>' +
           '</div>' +
@@ -523,6 +524,7 @@
     });
   }
 
+  const maskedMobile=value=>value?'**** '+String(value).replace(/\D/g,'').slice(-4):'-';
   function escapeHtml(v) {
     return String(v || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   }
@@ -962,6 +964,11 @@
     const hours=document.getElementById('staffHours');
     hours.hidden=row.staffType!=='TEACHING'||!window.GGShell.canOpen('manage_timetable');
     hours.onclick=()=>window.GGTeacherHours(selectedInstitutionId(),row.campusId,row.id);
+    const workload=document.getElementById('staffWorkload');
+    workload.hidden=hours.hidden||!row.isActive||!row.campusId;
+    workload.href='./manage_timetable.html?'+new URLSearchParams({
+      institutionId:selectedInstitutionId(),campusId:row.campusId,teacherId:row.id
+    });
     detailBody.innerHTML =
       '<div class="staff-detail-head">' +
         `<img class="staff-detail-avatar" ${window.GGShell.fileAttributes(mediaUrl(row.profilePhotoUrl),selectedInstitutionId(),true)} alt="${escapeHtml(row.fullName || 'Staff')}" />` +
@@ -972,7 +979,7 @@
       '</div>' +
       '<div class="staff-detail-grid">' +
         `<div><span>Staff Code</span><strong>${escapeHtml(row.staffCode || '-')}</strong></div>` +
-        `<div><span>Mobile</span><strong>${escapeHtml(row.mobileNumber || '-')}</strong></div>` +
+        `<div><span>Mobile</span><strong>${maskedMobile(row.mobileNumber)}</strong></div>` +
         `<div><span>Campus</span><strong>${escapeHtml(row.campusName || '-')}</strong></div>` +
         `<div><span>Type</span><strong>${escapeHtml(row.staffType || '-')}</strong></div>` +
         `<div><span>Role</span><strong>${escapeHtml(row.roleName || row.roleCode || '-')}</strong></div>` +
@@ -1350,16 +1357,17 @@
         '<tr>' +
         `<td>${escapeHtml(row.staffCode)}</td>` +
         `<td>${escapeHtml(row.fullName)}</td>` +
-        `<td>${escapeHtml(row.mobileNumber)}</td>` +
+        `<td>${maskedMobile(row.mobileNumber)}</td>` +
         `<td>${escapeHtml(row.staffType)}</td>` +
         `<td>${escapeHtml(row.campusName || '-')}</td>` +
         `<td>${escapeHtml(row.departmentName || '-')}</td>` +
         `<td>${escapeHtml(row.designationName || '-')}</td>` +
-        `<td>${row.isActive ? 'true' : 'false'}</td>` +
-        `<td>${actionButtons}</td>` +
+        `<td>${row.isActive ? 'Active' : 'Inactive'}</td>` +
+        `<td><button type="button" class="pill" data-action="view" data-id="${escapeHtml(row.id)}">View Details</button> ${actionButtons}</td>` +
         '</tr>'
       );
     }).join('');
+    tableBody.querySelectorAll('button[data-action="view"]').forEach(btn=>btn.onclick=()=>openDetailModal(btn.dataset.id));
     tableBody.querySelectorAll('button[data-action="edit"]').forEach((btn) => btn.addEventListener('click', () => openEdit(String(btn.getAttribute('data-id') || '').trim())));
     tableBody.querySelectorAll('button[data-action="status"]').forEach((btn) => {
       window.GGShell.applyReadOnlyState(btn, !canManage, readOnlyReason);

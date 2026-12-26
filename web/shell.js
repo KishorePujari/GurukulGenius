@@ -4197,6 +4197,89 @@
     fileAttributes,setPhoto,
     selectTopTab,
     canOpen:key=>isItemAllowedByPermission({key}),
+    async assignSectionStaff(institutionId,sectionId,refresh){
+      const shell=this,token=shell.getSessionToken();
+      const dialog=document.createElement('dialog');
+      dialog.className='staff-assignment-dialog dash-card';
+      dialog.setAttribute('aria-label','Teaching assignments');
+      dialog.innerHTML=`<form><h2>Assign staff</h2><p class="context-meta"></p>
+        <div class="assignment-list"></div><p role="status" class="msg">Loading assignments...</p>
+        <div class="admin-actions"><button class="pill" disabled>Save assignments</button>
+        <button type="button" class="pill">Close</button></div></form>`;
+      document.body.append(dialog);
+      const form=dialog.firstChild,list=form.querySelector('.assignment-list'),status=form.querySelector('.msg');
+      const [save,close]=form.querySelectorAll('button');
+      close.onclick=()=>dialog.close();
+      dialog.onclose=()=>dialog.remove();
+      dialog.showModal();
+      const path='/academics/section-assignments/composer';
+      const params=new URLSearchParams({token,institutionId,sectionId});
+      const out=await shell.getJson(shell.api(path+'?'+params)).catch(()=>null);
+      if(!dialog.open)return;
+      if(!out?.ok||!out.canManage||out.section?.sectionId!==sectionId){
+        status.textContent=out?.error||'Assignments unavailable. Check your access and try again.';
+        return;
+      }
+      const s=out.section;
+      form.querySelector('.context-meta').textContent=[s.campusName,s.academicYearName,s.courseName,s.sectionName].join(' / ');
+      const changes=[],seen=new Set();
+      for(const role of out.roles){
+        const subjects=role.roleType==='SUBJECT'?out.subjects:[null];
+        for(const subject of subjects){
+          const softwareRoleId=role.softwareRoleId,institutionSubjectId=subject?.subjectId;
+          const existing=out.assignments.filter(a=>a.softwareRoleId===softwareRoleId&&(a.institutionSubjectId||undefined)===institutionSubjectId);
+          const row=document.createElement('div');
+          row.className='assignment-slot';
+          const title=[role.displayName,subject?.subjectName].filter(Boolean).join(' / ');
+          list.append(row);
+          if(existing.length>1){
+            row.textContent=title+': multiple existing assignments. Kept unchanged.';
+            continue;
+          }
+          const [before]=existing;
+          if(before)seen.add(before.assignmentId);
+          row.innerHTML=`<label><strong></strong><select></select></label>
+            <details><summary>Dates and notes</summary><div class="admin-form-grid">
+            <label>Valid from<input type="date"></label><label>Valid through<input type="date"></label>
+            <label class="access-full">Remarks<input maxlength="1000"></label></div></details>`;
+          row.querySelector('strong').textContent=title;
+          const select=row.querySelector('select');
+          select.add(new Option('Not assigned',''));
+          for(const t of out.teacherCandidates)select.add(new Option([t.fullName,t.staffCode].filter(Boolean).join(' / '),t.staffId));
+          if(before&&!out.teacherCandidates.some(t=>t.staffId===before.staffId))
+            select.add(new Option('Unavailable teacher (replace or clear)',before.staffId));
+          select.value=before?.staffId||'';
+          const [from,to,note]=row.querySelectorAll('input');
+          from.value=before?.validFrom||'';
+          to.value=before?.validTo||'';
+          note.value=before?.remarks||'';
+          from.onchange=()=>{to.min=from.value;};
+          const read=()=>({softwareRoleId,institutionSubjectId,staffId:select.value||undefined,
+            expectedId:before?.assignmentId??null,validFrom:from.value||undefined,validTo:to.value||undefined,
+            remarks:note.value.trim()||undefined});
+          const baseline=JSON.stringify(read());
+          changes.push(()=>JSON.stringify(read())===baseline?[]:[read()]);
+        }
+      }
+      status.textContent=out.assignments.some(a=>!seen.has(a.assignmentId))?'Assignments outside the current role list are preserved.':
+        !out.subjects.length?'Map subjects in Courses to assign subject teachers.':'Only changed assignments will be saved.';
+      save.disabled=!changes.length;
+      form.onsubmit=async event=>{
+        event.preventDefault();
+        const assignments=changes.flatMap(read=>read());
+        if(!assignments.length)return dialog.close();
+        if(assignments.some(a=>!a.staffId&&!a.expectedId)){
+          status.textContent='Choose a teacher before adding dates or notes.';return;
+        }
+        form.inert=true;
+        status.textContent='Saving assignments...';
+        const result=await shell.postJson(shell.api(path+'/upsert'),{token,institutionId,sectionId,partial:true,assignments}).catch(()=>null);
+        form.inert=false;
+        if(!result?.ok){status.textContent=result?.error||'Unable to save. Try again.';return;}
+        dialog.close();
+        await refresh();
+      };
+    },
     periodTarget(initial={}){
       const box=document.createElement('details');
       box.innerHTML=`<summary>Period requirements</summary><div class="fields admin-form-grid">

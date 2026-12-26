@@ -77,6 +77,9 @@ export async function readPlan(s:repo.Scope,actor:TenantAccessProfile,manage:boo
   const {leave,others,rules}=await repo.availability(client,s,manage);
   const plan:Schedule=(manage?row.draft:row.published)??emptySchedule();
   if (manage) return {plan,version:row.version,publishedVersion:row.publishedVersion,refs,settings:row.settings,
+    teacherLimits:Object.fromEntries(Array.from(rules??new Map(),([id,p])=>[id,{
+      daily:p.daily,weekly:p.weekly,needsHours:p.visiting&&!p.windows.length
+    }])),
     publishedSlots:row.published?.slots??[],issues:publicationIssues(plan,row,leave,others,rules),history:await repo.history(s,client)};
   const family=['STUDENT','PARENT'].includes(actor.roleCode);
   const personal=await repo.personal(client,s,actor,student);

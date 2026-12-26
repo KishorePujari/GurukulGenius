@@ -148,27 +148,6 @@
           '<p id="campusSectionEditorStatus" class="msg"></p>',
         saveBtnId: 'saveCampusSectionEditorBtn',
         closeBtnId: 'closeCampusSectionEditorBtn'
-      }) +
-      window.GGShell.templates.adminModal({
-        id: 'campusSectionAssignModal',
-        titleId: 'campusSectionAssignTitle',
-        title: 'Assign Class Staff',
-        bodyHtml:
-          '<input id="campusSectionAssignIdInput" type="hidden" />' +
-          '<div class="form-section"><div class="form-section-title">Assignment Context</div>' +
-            '<p id="campusSectionAssignSummary" class="context-meta"></p>' +
-            '<div class="admin-form-grid">' +
-              '<label class="access-full">Section Staff Assignment' +
-                '<div id="campusSectionAssignmentRows" class="section-assignment-rows"></div>' +
-              '</label>' +
-              '<label>Valid From<input id="campusSectionAssignValidFromInput" type="date" /></label>' +
-              '<label>Valid To<input id="campusSectionAssignValidToInput" type="date" /></label>' +
-              '<label class="access-full">Remarks<input id="campusSectionAssignRemarksInput" placeholder="Optional notes" /></label>' +
-            '</div>' +
-          '</div>' +
-          '<p id="campusSectionAssignStatus" class="msg"></p>',
-        saveBtnId: 'saveCampusSectionAssignBtn',
-        closeBtnId: 'closeCampusSectionAssignBtn'
       })
   });
 
@@ -301,16 +280,6 @@
   const sectionEditorActiveInput = document.getElementById('campusSectionEditorActiveInput');
   const sectionEditorStatusEl = document.getElementById('campusSectionEditorStatus');
 
-  const sectionAssignModal = document.getElementById('campusSectionAssignModal');
-  const sectionAssignCloseBtn = document.getElementById('closeCampusSectionAssignBtn');
-  const sectionAssignSaveBtn = document.getElementById('saveCampusSectionAssignBtn');
-  const sectionAssignIdInput = document.getElementById('campusSectionAssignIdInput');
-  const sectionAssignSummary = document.getElementById('campusSectionAssignSummary');
-  const sectionAssignmentRows = document.getElementById('campusSectionAssignmentRows');
-  const sectionAssignValidFromInput = document.getElementById('campusSectionAssignValidFromInput');
-  const sectionAssignValidToInput = document.getElementById('campusSectionAssignValidToInput');
-  const sectionAssignRemarksInput = document.getElementById('campusSectionAssignRemarksInput');
-  const sectionAssignStatusEl = document.getElementById('campusSectionAssignStatus');
 
   let page = 1;
   let pageSize = 10;
@@ -332,8 +301,6 @@
   let courseSectionDraft = {};
   let activeModalCampusId = '';
   let sectionRows = [];
-  let teacherRows = [];
-  let assignmentComposer = null;
 
   const readOnlyReason = 'View-only access. You can view campuses but cannot add or modify.';
   const CODE_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{1,39}$/;
@@ -372,11 +339,6 @@
     sectionEditorStatusEl.style.color = isError ? 'var(--message-error,#b42318)' : '';
   }
 
-  function setSectionAssignStatus(text, isError) {
-    if (!sectionAssignStatusEl) return;
-    sectionAssignStatusEl.textContent = String(text || '');
-    sectionAssignStatusEl.style.color = isError ? 'var(--message-error,#b42318)' : '';
-  }
 
   function token() {
     return String(window.GGShell.getSessionToken() || '').trim();
@@ -1122,7 +1084,7 @@
     }
     sectionRows.forEach((row) => {
       const courseLabel = row.courseCode ? `${row.courseCode} • ${row.courseName}` : row.courseName;
-      const actions = canManage
+      const actions = canManage && window.GGShell.canUse('academics.manage','ACADEMICS_MANAGEMENT')
         ? `<button type="button" class="pill table-action campus-section-edit-btn" data-section-id="${escapeHtml(row.sectionId)}">Edit</button>
            <button type="button" class="pill table-action campus-section-assign-btn" data-section-id="${escapeHtml(row.sectionId)}">Assign Staff</button>`
         : `<button type="button" class="pill table-action readonly-dither" disabled aria-disabled="true">Edit</button>
@@ -1194,133 +1156,6 @@
     }
   }
 
-  async function loadTeacherRows(force) {
-    if (!force && teacherRows.length) return;
-    const tk = token();
-    const institutionId = selectedInstitutionId();
-    const campusId = selectedSectionsCampusId();
-    if (!tk || !institutionId || !campusId) return;
-    const out = await window.GGShell.getJson(window.GGShell.api('/academics/teacher-candidates?' + buildQuery({
-      token: tk,
-      institutionId,
-      campusId,
-      page: 1,
-      pageSize: 100
-    })));
-    if (!out || out.ok === false) {
-      teacherRows = [];
-      return;
-    }
-    teacherRows = Array.isArray(out.rows) ? out.rows : [];
-  }
-
-  function renderTeacherSelect(selectEl, selectedValue) {
-    if (!selectEl) return;
-    const options = ['<option value="">Not assigned</option>'];
-    teacherRows.forEach((row) => {
-      const label = `${row.staffCode || ''} • ${row.fullName || ''}${row.mobileNumber ? ` (${row.mobileNumber})` : ''}`.trim();
-      options.push(`<option value="${escapeHtml(row.staffId)}">${escapeHtml(label)}</option>`);
-    });
-    selectEl.innerHTML = options.join('');
-    if (selectedValue) selectEl.value = String(selectedValue);
-  }
-
-  function renderDynamicTeacherSelect(selectedValue) {
-    const options = ['<option value="">Not assigned</option>'];
-    teacherRows.forEach((row) => {
-      const label = `${row.staffCode || ''} • ${row.fullName || ''}${row.mobileNumber ? ` (${row.mobileNumber})` : ''}`.trim();
-      options.push(`<option value="${escapeHtml(row.staffId)}">${escapeHtml(label)}</option>`);
-    });
-    return `<select class="section-assignment-staff-select">${options.join('')}</select>`.replace(
-      '<select class="section-assignment-staff-select">',
-      `<select class="section-assignment-staff-select" data-selected="${escapeHtml(selectedValue || '')}">`
-    );
-  }
-
-  function setSelectValueFromDataSelected(rootEl) {
-    if (!rootEl) return;
-    Array.from(rootEl.querySelectorAll('select.section-assignment-staff-select[data-selected]')).forEach((select) => {
-      const selected = String(select.getAttribute('data-selected') || '').trim();
-      if (selected) select.value = selected;
-      select.removeAttribute('data-selected');
-    });
-  }
-
-  function assignmentKey(softwareRoleId, subjectId) {
-    return `${String(softwareRoleId || '').trim()}::${String(subjectId || '').trim() || '-'}`;
-  }
-
-  function renderSectionAssignmentRows() {
-    if (!sectionAssignmentRows) return;
-    if (!assignmentComposer || !Array.isArray(assignmentComposer.roles)) {
-      sectionAssignmentRows.innerHTML = '<div class="board-empty">No assignment policy configured.</div>';
-      return;
-    }
-
-    const assignedByKey = new Map();
-    (assignmentComposer.assignments || []).forEach((row) => {
-      assignedByKey.set(assignmentKey(row.softwareRoleId, row.institutionSubjectId), row);
-    });
-    const subjects = Array.isArray(assignmentComposer.subjects) ? assignmentComposer.subjects : [];
-    const rowsHtml = [];
-
-    assignmentComposer.roles.forEach((role) => {
-      if (role.roleType === 'SUBJECT') {
-        if (!subjects.length) {
-          rowsHtml.push(
-            `<div class="section-assignment-row muted">
-              <div class="section-assignment-label">${escapeHtml(role.displayName)} • No subjects mapped to this course</div>
-              <div></div>
-            </div>`
-          );
-          return;
-        }
-        subjects.forEach((subject) => {
-          const assigned = assignedByKey.get(assignmentKey(role.softwareRoleId, subject.subjectId));
-          rowsHtml.push(
-            `<div class="section-assignment-row">
-              <div class="section-assignment-label">${escapeHtml(role.displayName)} • ${escapeHtml(subject.subjectName)}</div>
-              <div class="section-assignment-input" data-software-role-id="${escapeHtml(role.softwareRoleId)}" data-subject-id="${escapeHtml(subject.subjectId)}">
-                ${renderDynamicTeacherSelect(assigned && assigned.staffId ? assigned.staffId : '')}
-              </div>
-            </div>`
-          );
-        });
-        return;
-      }
-      const assigned = assignedByKey.get(assignmentKey(role.softwareRoleId, null));
-      rowsHtml.push(
-        `<div class="section-assignment-row">
-          <div class="section-assignment-label">${escapeHtml(role.displayName)}</div>
-          <div class="section-assignment-input" data-software-role-id="${escapeHtml(role.softwareRoleId)}" data-subject-id="">
-            ${renderDynamicTeacherSelect(assigned && assigned.staffId ? assigned.staffId : '')}
-          </div>
-        </div>`
-      );
-    });
-
-    sectionAssignmentRows.innerHTML = rowsHtml.join('') || '<div class="board-empty">No assignment roles enabled for this institution.</div>';
-    setSelectValueFromDataSelected(sectionAssignmentRows);
-  }
-
-  function collectSectionAssignmentsPayload() {
-    if (!sectionAssignmentRows) return [];
-    const payload = [];
-    Array.from(sectionAssignmentRows.querySelectorAll('.section-assignment-input[data-software-role-id]')).forEach((node) => {
-      const softwareRoleId = String(node.getAttribute('data-software-role-id') || '').trim();
-      const institutionSubjectId = String(node.getAttribute('data-subject-id') || '').trim();
-      const select = node.querySelector('select.section-assignment-staff-select');
-      const staffId = String(select && select.value ? select.value : '').trim();
-      if (!softwareRoleId) return;
-      payload.push({
-        softwareRoleId,
-        institutionSubjectId: institutionSubjectId || undefined,
-        staffId: staffId || undefined
-      });
-    });
-    return payload;
-  }
-
   async function openSectionEditor(sectionId) {
     if (window.GGShell.denyIfReadOnly(!canManage, (msg) => setSectionsStatus(msg, true), readOnlyReason)) return;
     const row = sectionId ? findSectionRow(sectionId) : null;
@@ -1375,69 +1210,7 @@
     await loadSections();
   }
 
-  async function openSectionAssign(sectionId) {
-    if (window.GGShell.denyIfReadOnly(!canManage, (msg) => setSectionsStatus(msg, true), readOnlyReason)) return;
-    const row = findSectionRow(sectionId);
-    if (!row) return;
-    sectionAssignIdInput.value = String(row.sectionId || '');
-    sectionAssignSummary.textContent = `${row.courseCode || ''} ${row.courseName || ''} • Section ${row.sectionName || ''} • ${row.academicYearName || ''}`.trim();
-    sectionAssignValidFromInput.value = '';
-    sectionAssignValidToInput.value = '';
-    sectionAssignRemarksInput.value = '';
-    if (sectionAssignmentRows) sectionAssignmentRows.innerHTML = '<div class="board-empty">Loading assignment policy...</div>';
-    setSectionAssignStatus('Loading assignment policy...');
-    const out = await window.GGShell.getJson(window.GGShell.api('/academics/section-assignments/composer?' + buildQuery({
-      token: token(),
-      institutionId: selectedInstitutionId(),
-      sectionId: row.sectionId
-    })));
-    if (!out || out.ok === false) {
-      setSectionAssignStatus((out && out.error) || 'Failed to load assignment', true);
-      sectionAssignModal.classList.remove('hidden');
-      return;
-    }
-    teacherRows = Array.isArray(out.teacherCandidates) ? out.teacherCandidates : [];
-    assignmentComposer = {
-      roles: Array.isArray(out.roles) ? out.roles : [],
-      subjects: Array.isArray(out.subjects) ? out.subjects : [],
-      assignments: Array.isArray(out.assignments) ? out.assignments : []
-    };
-    renderSectionAssignmentRows();
-    const anyAssignment = (assignmentComposer.assignments || [])[0] || null;
-    sectionAssignValidFromInput.value = anyAssignment && anyAssignment.validFrom ? anyAssignment.validFrom : '';
-    sectionAssignValidToInput.value = anyAssignment && anyAssignment.validTo ? anyAssignment.validTo : '';
-    sectionAssignRemarksInput.value = anyAssignment && anyAssignment.remarks ? anyAssignment.remarks : '';
-    setSectionAssignStatus('Loaded.');
-    sectionAssignModal.classList.remove('hidden');
-  }
-
-  function closeSectionAssign() {
-    sectionAssignModal.classList.add('hidden');
-    sectionAssignIdInput.value = '';
-    assignmentComposer = null;
-    if (sectionAssignmentRows) sectionAssignmentRows.innerHTML = '';
-    setSectionAssignStatus('');
-  }
-
-  async function saveSectionAssign() {
-    if (!canManage) return setSectionAssignStatus(readOnlyReason, true);
-    const sectionId = String(sectionAssignIdInput.value || '').trim();
-    if (!sectionId) return setSectionAssignStatus('Section context is missing', true);
-    const assignments = collectSectionAssignmentsPayload();
-    setSectionAssignStatus('Saving assignment...');
-    const out = await window.GGShell.postJson(window.GGShell.api('/academics/section-assignments/composer/upsert'), {
-      token: token(),
-      institutionId: selectedInstitutionId(),
-      sectionId,
-      assignments,
-      validFrom: String(sectionAssignValidFromInput.value || '').trim() || undefined,
-      validTo: String(sectionAssignValidToInput.value || '').trim() || undefined,
-      remarks: String(sectionAssignRemarksInput.value || '').trim() || undefined
-    });
-    if (!out || out.ok === false) return setSectionAssignStatus((out && out.error) || 'Failed to save assignment', true);
-    closeSectionAssign();
-    await loadSections();
-  }
+  const openSectionAssign=sectionId=>window.GGShell.assignSectionStaff(selectedInstitutionId(),sectionId,loadSections);
 
   function renderTable(total) {
     tableBody.innerHTML = '';
@@ -2012,14 +1785,6 @@
   if (sectionEditorModal) {
     sectionEditorModal.addEventListener('click', (event) => {
       if (event.target === sectionEditorModal) closeSectionEditor();
-    });
-  }
-
-  if (sectionAssignSaveBtn) sectionAssignSaveBtn.addEventListener('click', () => { void saveSectionAssign(); });
-  if (sectionAssignCloseBtn) sectionAssignCloseBtn.addEventListener('click', closeSectionAssign);
-  if (sectionAssignModal) {
-    sectionAssignModal.addEventListener('click', (event) => {
-      if (event.target === sectionAssignModal) closeSectionAssign();
     });
   }
 
