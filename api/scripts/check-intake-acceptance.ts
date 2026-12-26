@@ -149,7 +149,8 @@ try{
   const savedBatch=await post('people-import/confirm',commit);
   assert.equal(savedBatch.links.length,2);
   const studentLink=savedBatch.links.find((l:{role:string})=>l.role==='STUDENT');
-  await post('invitations/activate',{invitation:studentLink.token,mobile:'9100000182',existing:false,password:randomUUID()});
+  const studentCredentials={mobile:'9100000182',password:randomUUID()};
+  await post('invitations/activate',{invitation:studentLink.token,...studentCredentials,existing:false});
   assert.equal((await db.query(`SELECT FROM students st JOIN auth_accounts a ON st.import_mobile_lookup=contact_index(a.mobile)
     WHERE st.institution_id=$1 AND st.campus_id=$2 AND st.admission_number='B2' AND st.student_mobile IS NULL
     AND st.import_mobile_cipher IS NOT NULL AND a.mobile='9100000182'`,[s.institutionId,s.campusId])).rowCount,1);
@@ -407,6 +408,84 @@ try{
     token=maker;
     await post('enrollment/history',{...s,mode,id:student},403);
     console.log('Campus transfer, independent review, academic record, partial payment and credit passed.');
+    await db.query("UPDATE institutions SET launch_state='LIVE' WHERE id=$1",[s.institutionId]);
+    const parentCredentials={mobile:activate.mobile,password:activate.password};
+    const childBefore=await post('auth/login',studentCredentials);
+    const parentBefore=await post('auth/login',parentCredentials);
+    const wards=async()=> (await post('enrollment/wards',{institutionId:s.institutionId})).wards
+      .map((w:{admissionNumber:string})=>w.admissionNumber).sort();
+    token=childBefore.token;
+    assert.deepEqual(await wards(),['B2']);
+    await db.query('INSERT INTO campus_course_offerings(institution_id,campus_id,academic_year_id,course_id) VALUES($1,$2,$3,$4)',
+      [s.institutionId,destination,t.year,t.courseId]);
+    const familyMove=async(admission:string,roll:string)=>{
+      token=maker;
+      const child=(await post('enrollment/list',{...s,mode})).items.find((x:{admission:string})=>x.admission===admission);
+      assert(child);
+      const request=await transferAction('request',{id:child.id,revision:child.revision,destination,reason:'Family relocation'});
+      token=reviewer;
+      const view=await transferAction('preview',request);
+      await transferAction('approve',{id:request.id,section:view.sections[0].id,roll,dues:view.dues,available:view.available});
+    };
+    await familyMove('B2','WEST2');
+    token=childBefore.token;
+    const staleSession=await fetch(origin+'/v1/enrollment/wards',{method:'POST',headers:{Authorization:'Bearer '+token,
+      'Content-Type':'application/json'},body:JSON.stringify({institutionId:s.institutionId})});
+    assert([401,403].includes(staleSession.status));
+    const childAfter=await post('auth/login',studentCredentials);
+    assert.equal(childAfter.activeProfile.campusId,destination);
+    token=childAfter.token;
+    assert.deepEqual(await wards(),['B2']);
+    const family=await post('auth/login',parentCredentials);
+    token=family.token;
+    const choose=async(campus:string)=>{
+      const options=family.profiles.filter((p:{campusId:string;roleCode:string})=>p.campusId===campus&&p.roleCode==='PARENT');
+      assert.equal(options.length,1);
+      await post('auth/profile/select',{token,profileId:options[0].profileId});
+    };
+    await choose(s.campusId);
+    assert.deepEqual(await wards(),['B3']);
+    await choose(destination);
+    assert.deepEqual(await wards(),['B2']);
+    await familyMove('B3','WEST3');
+    const merged=await post('auth/login',parentCredentials);
+    assert.equal(merged.profiles.length,parentBefore.profiles.length);
+    assert(merged.profiles.some((p:{campusId:string;roleCode:string})=>p.roleCode==='TEACHER'&&p.campusId===s.campusId));
+    token=merged.token;
+    await choose(destination);
+    assert.deepEqual(await wards(),['B2','B3']);
+    console.log('Original family credentials, stale session, split siblings, destination reuse and separate teacher profile passed.');
+    const sendBack=async(roll:string)=>{
+      token=reviewer;
+      const child=(await post('enrollment/list',{...s,campusId:destination,mode})).items.find((x:{admission:string})=>x.admission==='B3');
+      const request=await transferAction('request',{campusId:destination,id:child.id,revision:child.revision,
+        destination:s.campusId,reason:'Return to original campus'});
+      token=secondReviewer;
+      const view=await transferAction('preview',{campusId:destination,id:request.id});
+      await transferAction('approve',{campusId:destination,id:request.id,section:view.sections[0].id,roll,
+        dues:view.dues,available:view.available});
+    };
+    const second=randomUUID(),secondProfile=randomUUID();
+    await db.query("INSERT INTO auth_accounts(id,mobile,password_hash,password_state,force_password_change,is_mobile_verified) VALUES($1,'9100090189',crypt($2,gen_salt('bf')),'USER_SET',false,true)",[second,password]);
+    await db.query("INSERT INTO auth_profiles(id,account_id,institution_id,campus_id,display_name,profile_type,is_default) VALUES($1,$2,$3,$4,'Reviewer','SYSTEM',true)",
+      [secondProfile,second,s.institutionId,destination]);
+    await db.query("INSERT INTO auth_profile_roles(profile_id,role_id,is_primary,is_active) SELECT $1,id,true,true FROM roles WHERE role_code='SUPER_ADMIN'",[secondProfile]);
+    const secondReviewer=(await post('auth/login',{mobile:'9100090189',password})).token;
+    await sendBack('BACK3');
+    token=(await post('auth/login',parentCredentials)).token;
+    await choose(s.campusId);
+    assert.deepEqual(await wards(),['B3']);
+    await familyMove('B3','WEST3');
+    const retired=await db.query('UPDATE auth_profiles SET is_active=false WHERE institution_id=$1 AND campus_id=$2 AND retired_by_transfer IS NOT NULL RETURNING id',
+      [s.institutionId,s.campusId]);
+    assert.equal(retired.rowCount,1);
+    await sendBack('BACK3');
+    const finalLogin=await post('auth/login',parentCredentials);
+    assert(!finalLogin.profiles.some((p:{campusId:string;roleCode:string})=>p.roleCode==='PARENT'&&p.campusId===s.campusId));
+    token=finalLogin.token;
+    await choose(destination);
+    assert.deepEqual(await wards(),['B2']);
+    console.log('Return transfer and explicit administrative deactivation passed.');
   }finally{await browser.close();}
 }finally{
   globalThis.fetch=network;

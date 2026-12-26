@@ -4,6 +4,25 @@
 school acceptance, deployment, billing change or mobile release. No new modules
 until MVP-08 unless the pilot owner records a launch blocker here.
 
+## MVP-12G: Family access after a campus transfer
+
+Migration 214 applied locally. Approval updates existing active parent and
+student logins in the same transaction as placement and balances. No new
+account, password, invitation or SMS is needed. The migration also checks
+the latest approved move for students still enrolled at its destination.
+
+- A family profile follows the last child. For siblings at different campuses,
+  select the campus in the profile switcher. Only the family role is added;
+  teacher and other school profiles stay separate. Existing destination
+  profiles are reused. Moved or retired profiles require a fresh sign-in.
+- The source role and current student contact must match. No automatic
+  activation for new contacts, locked accounts, admin-disabled profiles or
+  revoked campus mappings. Institution-wide profiles retain their scope.
+- Verified in isolated PostgreSQL via test:intake:acceptance: encrypted contact
+  lookup, same-password login, stale session denial, sibling separation and
+  reunion, teacher isolation, return transfer and admin deactivation.
+  Physical-device profile switching and pilot sign-off remain open.
+
 ## MVP-12F: Cross-campus student transfers
 
 Migration 213. Online only, within one institution. People > Student Lifecycle:
@@ -29,9 +48,8 @@ a different Super Admin can reject with a reason or review and approve.
   self-review, cancellation, rejection, stale balance, occupied roll rollback,
   partial payment, credit, ciphertext preservation and replay. Release matrix:
   17,010 endpoint-role decisions, 8,677 campus denial cases, no missing decisions.
-- Pilot check: verify destination family access and issue campus-specific
-  invitations where needed. This does not grant new login scopes, transfer
-  between institutions, or issue a leaving certificate. School sign-off pending.
+- Family access follows MVP-12G. Transfers between institutions and leaving
+  certificates are separate workflows. School sign-off pending.
 
 ## MVP-12E: Super Admin and Campus Admin
 

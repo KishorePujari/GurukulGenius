@@ -617,7 +617,8 @@
     modal('Approve transfer: '+description,'<p>'+esc(x.reason)+'</p>'+
       select('section','Receiving class and section',sections(targets))+roll+
       '<p>Outstanding fees: <strong>'+rupees(dues)+'</strong><br>Unused credit: <strong>'+rupees(available)+'</strong></p>'+
-      '<p>Approval moves the student and both balances immediately. Previous receipts stay at the original campus.</p>',
+      '<p>Approval moves the student and both balances immediately. Previous receipts stay at the original campus.</p>'+
+      '<p>Linked parents and students keep their login. They may need to sign in again or switch campuses. Disabled access stays disabled.</p>',
       'Approve and transfer',v=>transferSubmit({...v,id:x.id,operation:'approve',dues,available},'Student and balances transferred.'));
   }
   async function lifecycle(op,r) {

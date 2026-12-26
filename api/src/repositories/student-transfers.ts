@@ -31,6 +31,7 @@ export async function decide(c:Client,s:Scope,id:string,profile:string,state:str
   await c.query(`UPDATE student_campus_transfers SET decided_by=$4,state=$5,decision_note=$6,
     placement=$7,dues=$8,credit=$9,decided_at=now() WHERE institution_id=$1 AND campus_id=$2 AND id=$3 AND state='Pending'`,
     [...keys(s),id,profile,state,note,placement,dues,available]);
+  if(state==='Approved')await c.query('SELECT sync_transfer_family($1,$2)',[s.institutionId,id]);
 }
 export async function balances(c:Client,s:Scope,student:string,yearId:string){
   const bills=(await c.query(`SELECT i.id,b.balance,p.due::text,p.special,b.pending,b.refunding,

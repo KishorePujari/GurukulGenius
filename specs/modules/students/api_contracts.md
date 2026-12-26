@@ -130,6 +130,9 @@ Permission: company roles and allowed institution admins.
   preview (id), approve (id, section or class offering in section, roll,
   dues and available credit in paise from preview). Approval is synchronous;
   reload after conflict. Cross-campus /enrollment/move is not allowed.
+  Approval derives family access on the server; no account IDs or contact
+  details are accepted for this step. Sign in or refresh the profile list and
+  select the receiving campus using the normal authentication endpoints.
 - POST /v1/students/generate-tc
 
 ### Import

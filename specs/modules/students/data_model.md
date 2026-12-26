@@ -113,3 +113,10 @@ Order of precedence:
 3. board overrides
 
 Null override means "inherit previous layer".
+
+## Campus transfer access (MVP-12G)
+
+Migration 214 uses auth_profiles.retired_by_transfer to distinguish transfer
+retirement from administrative deactivation. sync_transfer_family runs for
+approved moves only, scoped by institution and transfer ID. Family access
+changes are audited without contact details.

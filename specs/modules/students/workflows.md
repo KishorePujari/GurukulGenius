@@ -58,6 +58,12 @@ Super Admin reviews the destination placement, balances and credit and approves
 or rejects. Approval records source and destination history atomically. It does
 not close enrollment or generate a leaving certificate.
 
+Approval also reconciles existing family profiles in the same transaction.
+Match active source parent/student roles to current student contacts within
+the institution. Retain the source campus for siblings, reuse or create a
+family-only destination profile, and invalidate moved or retired sessions.
+Never copy employee grants, change passwords or re-enable admin revocations.
+
 For a school exit:
 
 1. authorized user opens transfer/TC workflow
