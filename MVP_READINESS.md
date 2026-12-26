@@ -6,7 +6,7 @@ until MVP-08 unless the pilot owner records a launch blocker here.
 
 ## MVP-09: explicit campus setup
 
-Migration 207. Platform Settings > Onboard Institution. Company roles only,
+Migrations 207 and 208. Platform Settings > Onboard Institution. Company roles only,
 online. Select the institution type for suggestions, not a starter package.
 Open Boards, classes and sections separately for each campus. Nothing is
 checked by default. Quick setup can omit all academics and dates.
@@ -14,8 +14,12 @@ checked by default. Quick setup can omit all academics and dates.
 - [x] Mobile and desktop guided draft/resume, two campuses and quick setup.
 - [x] Class-only offerings, custom section labels, codes, names and optional
   admission limits. No automatically created Section A or subjects.
-- [ ] Pilot operator review. Applications via the existing public portal still
-  require a section; sectionless offerings support direct student registration.
+- [x] Admissions > Public applications: choose a current class if it has no
+  active sections, otherwise choose a section. Set optional limits under Seat limits.
+- [x] Mixed-campus acceptance test: class-only application, simulated payment,
+  offer acceptance, enrollment with no section, occupied seat and fee invoice.
+  Adding a section closes the old link to new applicants but preserves tracking.
+- [ ] Pilot operator review and live payment verification remain deferred.
 
 Run the MVP-05 checks below and `npm run test:intake:acceptance`.
 
@@ -23,7 +27,7 @@ Run the MVP-05 checks below and `npm run test:intake:acceptance`.
 
 Migrations 205 and 206. Super Admin publishes the form in Settings. Use Students > Add
 Student for direct entry. For public intake enable Admissions, open the portal
-for a current section and share its application link. Publishing a form alone
+for a current class or section and share its application link. Publishing a form alone
 does not open admissions. Schools without a publication retain legacy intake.
 
 - [x] Local rollback test: enquiry, resume, rejection of stale/hidden answers,

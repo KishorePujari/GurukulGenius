@@ -90,7 +90,7 @@ export async function handle(c:Client,j:crm.Job,resolve=resolveProfileAccess){
   const expiry=j.status==='Verified'&&!j.accepted?j.expires?.getTime():undefined;
   const automatic=await crm.policy(c,j);
   if(automatic&&(j.status==='Waiting'||expiry&&expiry<=now)){
-    const t=(await reg.sections(c,j)).find(x=>x.current&&x.id===j.section);
+    const t=(await reg.sections(c,j,true,j.offering)).find(x=>x.current&&x.id===j.section);
     if(t&&expiry&&expiry<=now){
       await reg.review(c,j,j.id,'Cancelled',{reason:'Offer expired'});
       await crm.log(c,j,j.id,'Expired offer released');

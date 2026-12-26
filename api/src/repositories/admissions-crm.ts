@@ -30,7 +30,7 @@ export async function settings(c:Client,s:Scope,id:string,join?:boolean,automate
   }
 }
 export async function dashboard(c:Client,s:Scope,advisor:string,filter:string,page:number,finance:boolean){
-  const base=`WITH cases AS (SELECT r.id,r.section_id,r.version,r.applicant,r.masked,r.status,r.source,r.advisor,r.callback,r.escalated,
+  const base=`WITH cases AS (SELECT r.id,coalesce(r.section_id,r.offering_id) AS section_id,r.version,r.applicant,r.masked,r.status,r.source,r.advisor,r.callback,r.escalated,
     x.expires,x.accepted,x.paid_at,x.amount, r.created_at, ${open} AS active,
     CASE WHEN r.status='Enquiry' THEN 'Incomplete'
       WHEN r.status='Applied' AND x.amount>0 AND x.paid_at IS NULL THEN 'Payment'
@@ -72,7 +72,8 @@ export async function follow(c:Client,s:Scope,id:string,advisor:string|null,call
     version=version+1 WHERE institution_id=$1 AND campus_id=$2 AND id=$3`,[...keys(s),id,advisor,callback]);
 }
 export async function claim(c:Client,s?:Scope){
-  return (await c.query(`SELECT r.institution_id AS "institutionId",r.campus_id AS "campusId",r.id,r.section_id AS section,
+  return (await c.query(`SELECT r.institution_id AS "institutionId",r.campus_id AS "campusId",r.id,coalesce(r.section_id,r.offering_id) AS section,
+    r.offering_id AS offering,
     r.status,r.advisor,r.callback,r.reminded,r.escalated,x.expires,x.accepted,now() AS clock
     FROM admission_requests r JOIN institutions i ON i.id=r.institution_id AND i.is_active AND i.code<>$1
       AND i.launch_state NOT IN ('SUSPENDED','ARCHIVED')
@@ -82,11 +83,11 @@ export async function claim(c:Client,s?:Scope){
     ORDER BY r.crm_check,r.id LIMIT 1 FOR UPDATE OF i,r SKIP LOCKED`,
     [env.DEMO_INSTITUTION_CODE,s?.institutionId,s?.campusId])).rows[0] as Job|undefined;
 }
-export type Job=Scope & {id:string;section:string;status:string;advisor:string|null;callback:Date|null;
+export type Job=Scope & {id:string;section:string;offering?:string;status:string;advisor:string|null;callback:Date|null;
   reminded:boolean;escalated:boolean;expires:Date|null;accepted:Date|null;clock:Date};
 export async function front(c:Client,s:Scope,section:string){
   return (await c.query(`SELECT id FROM admission_requests WHERE institution_id=$1 AND campus_id=$2
-    AND section_id=$3 AND status='Waiting' ORDER BY waiting_since,created_at,id LIMIT 1`,[...keys(s),section])).rows[0]?.id;
+    AND coalesce(section_id,offering_id)=$3 AND status='Waiting' ORDER BY waiting_since,created_at,id LIMIT 1`,[...keys(s),section])).rows[0]?.id;
 }
 export async function advance(c:Client,j:Job,next:Date|null,advisor=j.advisor,reminded=j.reminded,escalated=j.escalated){
   await c.query(`UPDATE admission_requests SET crm_check=$4,version=version+CASE WHEN advisor IS DISTINCT FROM $5 THEN 1 ELSE 0 END,
@@ -95,6 +96,6 @@ export async function advance(c:Client,j:Job,next:Date|null,advisor=j.advisor,re
 }
 export async function wake(c:Client,s:Scope,section:string){
   await c.query(`UPDATE admission_requests SET crm_check=now() WHERE institution_id=$1 AND campus_id=$2 AND id=(
-    SELECT id FROM admission_requests WHERE institution_id=$1 AND campus_id=$2 AND section_id=$3 AND status='Waiting'
+    SELECT id FROM admission_requests WHERE institution_id=$1 AND campus_id=$2 AND coalesce(section_id,offering_id)=$3 AND status='Waiting'
     ORDER BY waiting_since,created_at,id LIMIT 1)`,[...keys(s),section]);
 }

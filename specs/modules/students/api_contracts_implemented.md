@@ -25,6 +25,13 @@ The intake retains the board, amount and enrollment plan across portal edits.
 New public submissions require an active board if the portal specifies one.
 Review and approval use the intake board, not the current portal board.
 
+Migration 208: in admissions mode, enrollment/list returns eligible targets
+in `sections`. Pass the returned `id` in the existing `section` parameter for
+portal, publish, capacity, merit and enquiry actions. For `classOnly: true`,
+this is the campus/year offering ID and the label is empty. The server resolves
+the type within the authorized campus. Public callers still use the portal ID.
+Portals and requests store either section_id or offering_id, never both.
+
 ## MVP-07: school designer
 
 GET /v1/students/field-policy/designer returns the active school's draft, published

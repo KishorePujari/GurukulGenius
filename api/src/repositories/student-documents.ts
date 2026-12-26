@@ -40,7 +40,8 @@ export async function read(c:Client,s:Scope,reference:string){
         WHERE d.institution_id=$1 AND d.campus_id=$2 AND d.student_id=e.student_id AND d.is_active AND d.is_current
         AND st.is_active AND st.campus_id=$2 AND st.full_name=e.details->>'name'
         AND st.admission_number=e.details->>'admission'
-        AND d.campus_course_section_id::text=e.details->>'section'
+        AND (d.campus_course_section_id::text=e.details->>'section' OR
+          (d.campus_course_section_id IS NULL AND d.campus_course_offering_id::text=e.details->>'offering'))
         AND d.id::text=e.details->>'enrollment' AND d.roll_number IS NOT DISTINCT FROM (e.details->>'roll')
         AND (now() AT TIME ZONE 'Asia/Kolkata')::date BETWEEN y.start_date AND y.end_date)
         THEN 'Outside valid placement' ELSE 'Valid' END AS state,

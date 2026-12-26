@@ -63,7 +63,7 @@ export async function configure(c:Client,s:reg.Scope,a:TenantAccessProfile,t:reg
     if(plan&&finance&&!options.some(p=>p.id===plan))fail('Invalid fee plan.');
     if(amount){if(amount<100)fail('Minimum fee is INR 1.');await route(c,s);}
   }
-  const result=await repo.publish(c,s,t.id,open,amount,plan,board);
+  const result=await repo.publish(c,s,t.id,open,amount,plan,board,t.classOnly);
   await reg.audit(c,s,a,op,result.id);
   return result;
 }
@@ -76,15 +76,16 @@ export async function guest(c:Client,op:string,body:unknown){
   await reg.lock(c,s);
   const p=await repo.portal(c,s,s.portal);
   if(!p)fail();
-  if(['info','save','apply'].includes(op)){
+  const newIntake=['info','save','apply'].includes(op);
+  if(newIntake){
     const {rows}=await registrationBoards(c,s.institutionId,s.campusId);
     const available=p.board_id?rows.some((b:{id:string})=>b.id===p.board_id):rows.length<=1;
     if(!available)
       fail('The school needs to confirm the education board before accepting applications.');
   }
-  const t=(await reg.sections(c,s)).find(t=>t.id===p.section_id);
+  const t=(await reg.sections(c,s,true,newIntake?undefined:p.offering_id)).find(t=>t.id===(p.section_id??p.offering_id));
   if(!t)return fail();
-  const header={school:p.school,campus:p.campus,section:[t.term,t.course,t.label].join(' / ')};
+  const header={school:p.school,campus:p.campus,section:[t.term,t.course,t.label].filter(Boolean).join(' / ')};
   if(op==='info'){
     if(!p.enabled||!t.current)fail('Applications closed.');
     const policy=await intakePolicy(c,s,p.board_id);
@@ -99,7 +100,7 @@ export async function guest(c:Client,op:string,body:unknown){
     if((amount||p.plan)&&!await feesEnabled(c,s))fail();
     if(amount)await route(c,s);
     const person=contact.parse(body);
-    const id=await reg.enquire(c,s,t.id,null,person);
+    const id=await reg.enquire(c,s,t.id,null,person,'Online',t.classOnly);
     if(op==='apply'){
       const policy=await intakePolicy(c,s,p.board_id),form=application.parse(body);
       await reg.review(c,s,id,'Applied',{form:{...form,registration:applicationAnswers(policy,body,person,form),...proofPlan(policy,form.previous)}});

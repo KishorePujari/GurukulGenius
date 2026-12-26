@@ -73,7 +73,7 @@ export function movement(kind:string,old:{year:string;start:string;course:string
   }
 }
 const full=(t:repo.Section)=>t.seats!==null&&t.used>=t.seats;
-const find=(rows:repo.Section[],id:string)=>rows.find(x=>x.id===id)??fail('Choose an active section in this campus.');
+const find=(rows:repo.Section[],id:string)=>rows.find(x=>x.id===id)??fail('Choose an active class or section in this campus.');
 
 export async function execute(c:Client,a:Actor,s:Scope,action:Action,body:unknown) {
   const access=rights(a,s.mode,action);
@@ -83,7 +83,7 @@ export async function execute(c:Client,a:Actor,s:Scope,action:Action,body:unknow
     const {search,page}=z.object({search:z.string().trim().max(80).default(''),page:z.number().int().min(1).max(100000).default(1)}).parse(body);
     const stage=life?undefined:z.object({stage:stages.optional()}).parse(body).stage;
     const items=await repo.list(c,s,life,parent(a)?a.accountId:null,search,page,stage);
-    const sections=(await repo.sections(c,s)).filter(x=>life||x.current);
+    const sections=(await repo.sections(c,s,!life)).filter(x=>life||x.current);
     const inviteChannels=access.approve?await admissionChannels(c,s,a):[];
     return {items:items.slice(0,25),more:items.length>25,access,inviteChannels,sections:parent(a)?sections.map(({id,course,label,term})=>({id,course,label,term})):sections};
   }
@@ -128,7 +128,7 @@ export async function execute(c:Client,a:Actor,s:Scope,action:Action,body:unknow
     return {history:await repo.history(c,s,id)};
   }
   if(crmActions.some(op=>op===action))return crmAction(c,s,a,action,body);
-  const sections=(await repo.sections(c,s)).filter(t=>t.current);
+  const sections=(await repo.sections(c,s,true)).filter(t=>t.current);
   if(['portal','publish','merit'].includes(action)){
     const section=find(sections,z.object({section:uuid}).parse(body).section);
     return configure(c,s,a,section,action,body);
@@ -138,7 +138,7 @@ export async function execute(c:Client,a:Actor,s:Scope,action:Action,body:unknow
     if (action==='capacity') {
       const seats=z.object({seats:z.number().int().min(1).max(10000)}).parse(body).seats;
       if (seats<t.used) fail('Capacity is below enrolled and reserved seats.');
-      await repo.capacity(c,s,t.id,seats);
+      await repo.capacity(c,s,t.id,seats,t.classOnly);
       await wake(c,s,t.id);
       await repo.audit(c,s,a,action,t.id);
       return {};
@@ -146,7 +146,7 @@ export async function execute(c:Client,a:Actor,s:Scope,action:Action,body:unknow
     if (env.STUDENT_PII_SECRET.trim().length<32) fail('Configure STUDENT_PII_SECRET before accepting applications.');
     const data=contact.parse(body);
     const source=z.object({source:z.enum(['Walk-in','Telephone','Referral','Website']).default('Walk-in')}).parse(body).source;
-    const id=await repo.enquire(c,s,t.id,a,data,source);
+    const id=await repo.enquire(c,s,t.id,a,data,source,t.classOnly);
     await repo.audit(c,s,a,action,id);
     return {id};
   }
@@ -161,7 +161,9 @@ export async function execute(c:Client,a:Actor,s:Scope,action:Action,body:unknow
     return {form:req.form,parent:req.data.parent,relation:req.data.relation,revision:settings.publishedRevision,
       fields:questions(settings,'Application'),admission:parent(a)?[]:questions(settings,'Admission')};
   }
-  const t=['cancel','reject'].includes(action)?undefined:find(sections,req.section);
+  const targets=req.offering&&!sections.some(x=>x.id===req.section)
+    ?(await repo.sections(c,s,true,req.offering)).filter(x=>x.current):sections;
+  const t=['cancel','reject'].includes(action)?undefined:find(targets,req.section);
   if(action==='proofs'){
     await repo.audit(c,s,a,action,id);
     return {files:await portal.files(c,s,id,true)};
@@ -246,11 +248,12 @@ export async function execute(c:Client,a:Actor,s:Scope,action:Action,body:unknow
     const contacts=d.relation==='Father'?[d.parent,d.mobile,'','']:['','',d.parent,d.mobile];
     const rows:Row[]=[{line:1,values:[admission,d.first,d.last,t.course.trim(),t.label.trim(),input.roll,...contacts]}];
     const ctx={...s,accountId:a.accountId,profileId:a.profileId,kind:'students' as const};
-    const admissionContext={rules:settings.rules,answers:{...previous?.answers,...additional?.answers,
+    const admissionContext={classOnly:t.classOnly?t:undefined,rules:settings.rules,answers:{...previous?.answers,...additional?.answers,
       'identity.dateOfBirth':req.form?.dob,'identity.gender':req.form?.gender,
       'academic.previousSchoolName':req.form?.previous,'academic.boardId':settings.boardId||''}};
     const preview=await processRows(c,ctx,rows,undefined,admissionContext);
-    if (!preview.jobId||rows[0].section!==t.id) fail(preview.preview?.[0].errors.join(' ')||'Check section assignment.');
+    if (!preview.jobId||rows[0].offering!==t.offering||rows[0].section!==(t.classOnly?undefined:t.id))
+      fail(preview.preview?.[0].errors.join(' ')||'Check class or section assignment.');
     await processRows(c,ctx,rows,preview.jobId,admissionContext);
     student=await repo.admitted(c,s,admission);
     if(req.form)await repo.completeProfile(c,s,student,req.form,settings.boardId);
@@ -262,7 +265,7 @@ export async function execute(c:Client,a:Actor,s:Scope,action:Action,body:unknow
       await repo.audit(c,s,a,'invoice',invoice);
     }
     if (delivery!=='NONE') invitation=await inviteAdmittedParent(c,s,a,student,delivery);
-    await repo.event(c,s,student,a,status,{application:id,plan,section:t.id,term:t.term,course:t.course,label:t.label});
+    await repo.event(c,s,student,a,status,{application:id,plan,section:t.classOnly?null:t.id,offering:t.offering,term:t.term,course:t.course,label:t.label});
     await automatic(c,s,a,student,'admission');
   }
   await repo.update(c,s,id,status,documents,student,plan);

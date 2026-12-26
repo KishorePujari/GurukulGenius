@@ -65,14 +65,17 @@ Never generate a replacement for an existing STUDENT_PII_SECRET.
 
 ## Phase 69: Public intake
 
-Admissions managers publish a current section (portal ID, institution and campus).
+Admissions managers publish a current section or, when none are active, a
+campus class offering for the current year. Class-only enrollment leaves the
+section empty. Adding sections later prevents new class-only submissions
+without changing existing applicants' placement or tracking links.
 Fee configuration additionally requires fees.plan.manage. Intake snapshots fees
 and the campus plan on submission. Closing intake stops new submissions only.
 POST /v1/public-admissions/{info,apply,status,upload,pay,accept} via the gateway.
 Use a random 256-bit private fragment for follow-up; only store its digest.
 Optional JPEG copies are encrypted; managers review them alongside originals.
 Use Admissions payment routing and verified live capture before assessments.
-Rank passing exam results by percentage per section, sharing ties; exemptions
+Rank passing exam results by percentage per intake target, sharing ties; exemptions
 are unranked. Approvers issue time-limited letters after verification. Acceptance
 allows final approval with automatic enrollment and configured fee invoices.
 Check isolation, duplicate applications, unpaid/expired offers, acceptance,

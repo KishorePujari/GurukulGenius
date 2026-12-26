@@ -63,12 +63,12 @@ export function validate(kind:Kind,rows:Row[],ctx:Extract<Awaited<ReturnType<typ
       if (matches.length!==1) error(line,'Class and section must match one current-year offering');
       else {
         const {section,offering,course,year} = matches[0];
-        Object.assign(row,{section,offering,course,year});
-        const key = section+':'+v[5].toUpperCase();
+        Object.assign(row,{section:section??undefined,offering,course,year});
+        const key = (section??offering)+':'+v[5].toUpperCase();
         if (!code.test(v[5])) error(line,'Invalid or missing roll number');
         else {
-          unique('Section roll',key);
-          if (rolls.has(key)) error(line,'Roll number already assigned in this section');
+          unique(section?'Section roll':'Class roll',key);
+          if (rolls.has(key)) error(line,'Roll number already assigned in this '+(section?'section':'class'));
         }
       }
       if (!v[6] && !v[8]) error(line,'At least one parent is required');
@@ -83,20 +83,20 @@ export function validate(kind:Kind,rows:Row[],ctx:Extract<Awaited<ReturnType<typ
     errors:errors.get(line)||[]}));
 }
 
-type AdmissionContext={rules:{fieldKey:string;required:boolean;visible:boolean;editable:boolean}[];answers:Record<string,string>};
+type AdmissionContext={classOnly?:{offering:string};rules:{fieldKey:string;required:boolean;visible:boolean;editable:boolean}[];answers:Record<string,string>};
 export async function processRows(client:Client,s:Scope,rows:Row[],jobId?:string,admission?:AdmissionContext) {
   const secret = env.STUDENT_PII_SECRET;
   if (secret.trim().length<32) throw new ImportError('Configure STUDENT_PII_SECRET (32+ characters) on the API before importing.');
   const job = jobId && await findJob(client,s,jobId);
   if (jobId && !job) throw new ImportError('Preview expired or belongs to another context. Preview again.');
   if (job?.completed_at) return {completed:true,count:job.row_count,jobId};
-  const ctx = await context(client,s,rows,!!jobId);
+  const ctx = await context(client,s,rows,!!jobId,admission?.classOnly?.offering);
   if (!ctx) throw new ImportError('School or campus unavailable.');
   if (ctx.restricted) throw new ImportError('Your HR rules require additional fields. Use Add Staff for these records.');
   // Only single-student admission has a resolved board and verified answers outside workbook columns.
   if(admission&&s.kind==='students'&&rows.length===1){
     const configured=new Set(ctx.policies.map(p=>p.field_key));
-    ctx.policies=admission.rules.filter(f=>configured.has(f.fieldKey)).map(f=>({
+    ctx.policies=admission.rules.filter(f=>configured.has(f.fieldKey)&&!(admission.classOnly&&f.fieldKey==='academic.sectionId')).map(f=>({
       field_key:f.fieldKey,allowed:f.visible&&f.editable,
       required:f.required&&!admission.answers[f.fieldKey]
     }));

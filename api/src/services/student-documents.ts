@@ -21,9 +21,10 @@ export async function generate(c:Client,s:Scope,a:Actor,id:string,kind:Kind,conf
   if(!old||options.section&&old.section!==options.section)fail('Student placement changed. Reload the roster.');
   if(kind==='Transfer'&&old.active||!old.active&&(!options.exit||!['Transfer','Study'].includes(kind)))
     fail('Check student exit status for this document.');
-  if(kind==='ID Card'&&(!old.enrollment||!old.section||!old.expiry))fail('An active academic placement is required.');
+  if(kind==='ID Card'&&(!old.enrollment||!(old.section||old.offering)||!old.expiry))fail('An active academic placement is required.');
   const snapshot=old.active?{school:old.school,campus:old.campus,name:old.name,admission:old.admission,
     course:old.course,label:old.label,term:old.term,section:old.section,roll:old.roll,
+    ...(!old.section&&old.offering?{offering:old.offering}:{}),
     ...(kind==='ID Card'?{expiry:old.expiry,enrollment:old.enrollment}:{})}:options.exit;
   const details={...snapshot,signer:config.signer};
   const existing=await repo.matching(c,s,id,kind,details);

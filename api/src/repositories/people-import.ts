@@ -14,7 +14,7 @@ export async function campuses(institution:string,allowed:string[],campusProfile
     AND c.is_active AND i.is_active AND i.launch_state NOT IN ('SUSPENDED','ARCHIVED') ORDER BY c.name`,[institution,allowed,campusProfile??null])).rows;
 }
 
-export async function context(client:Client,s:Scope,rows:Row[],lock:boolean) {
+export async function context(client:Client,s:Scope,rows:Row[],lock:boolean,classOffering?:string) {
   const ids = [s.institutionId,s.campusId];
   const valid = await client.query(`SELECT i.name AS school,c.name FROM campuses c
     JOIN institutions i ON i.id=c.institution_id WHERE i.id=$1 AND c.id=$2 AND c.is_active AND i.is_active
@@ -49,16 +49,27 @@ export async function context(client:Client,s:Scope,rows:Row[],lock:boolean) {
     WHERE EXISTS(SELECT FROM staff st JOIN staff_contacts sc ON sc.staff_id=st.id
       WHERE st.institution_id=$1 AND (sc.mobile_primary=m OR sc.mobile_lookup=contact_index(m)))`,
     [ids[0],rows.map(r=>r.values[3])])).rows.map((r:{m:string})=>r.m) : [];
-  const sections = staff ? [] : (await client.query(`SELECT y.id AS year,k.course_name AS name,k.id AS course,
+  const sections = staff ? [] : classOffering ? (await client.query(`SELECT y.id AS year,k.course_name AS name,k.id AS course,
+      o.id AS offering,NULL::uuid AS section,'' AS label
+    FROM campus_course_offerings o JOIN institution_courses k ON k.id=o.course_id AND k.institution_id=$1 AND k.is_active
+    JOIN institution_academic_years y ON y.id=o.academic_year_id AND y.institution_id=$1 AND y.is_current AND y.is_active
+    WHERE o.institution_id=$1 AND o.campus_id=$2 AND o.is_active AND o.is_enabled AND o.id=$3
+    FOR SHARE OF o,k,y`,[...ids,classOffering])).rows :
+    (await client.query(`SELECT y.id AS year,k.course_name AS name,k.id AS course,
       o.id AS offering,c.id AS section,c.section_name AS label
     FROM campus_course_offerings o JOIN institution_courses k ON k.id=o.course_id AND k.institution_id=$1 AND k.is_active
     JOIN institution_academic_years y ON y.id=o.academic_year_id AND y.institution_id=$1 AND y.is_current AND y.is_active
     JOIN campus_course_sections c ON c.campus_course_offering_id=o.id AND c.campus_id=$2 AND c.course_id=k.id AND c.is_active
     WHERE o.institution_id=$1 AND o.campus_id=$2 AND o.is_active AND o.is_enabled`+(lock?' FOR SHARE':''),ids)).rows;
-  const rolls = staff ? [] : (await client.query(`SELECT campus_course_section_id AS section,upper(roll_number) AS roll
+  const rolls = staff ? [] : classOffering ? (await client.query(`SELECT o.id AS section,upper(d.roll_number) AS roll
+    FROM student_academic_details d JOIN campus_course_offerings o ON o.institution_id=$1 AND o.campus_id=$2 AND o.id=$3
+      AND o.academic_year_id=d.academic_year_id AND o.course_id=d.course_id
+    WHERE d.institution_id=$1 AND d.campus_id=$2 AND d.is_active AND d.is_current AND upper(d.roll_number)=upper($4)`,
+    [...ids,classOffering,rows[0].values[5]])).rows :
+    (await client.query(`SELECT campus_course_section_id AS section,upper(roll_number) AS roll
     FROM student_academic_details WHERE institution_id=$1 AND campus_id=$2 AND is_active AND is_current
     AND upper(roll_number)=ANY($3)`,[...ids,rows.map(r=>r.values[5].toUpperCase())])).rows;
-  return {restricted:false as const,policies:policies as Array<{field_key:string;required:boolean;allowed:boolean}>,school:valid.rows[0].school,campus:valid.rows[0].name,sections:sections as Array<{name:string;label:string;section:string;offering:string;course:string;year:string}>,phones,
+  return {restricted:false as const,policies:policies as Array<{field_key:string;required:boolean;allowed:boolean}>,school:valid.rows[0].school,campus:valid.rows[0].name,sections:sections as Array<{name:string;label:string;section:string|null;offering:string;course:string;year:string}>,phones,
     codes:taken.rows.flatMap((r:{code:string;uid?:string})=>[r.code,r.uid]),rolls:rolls.map((r:{section:string;roll:string})=>r.section+':'+r.roll)};
 }
 

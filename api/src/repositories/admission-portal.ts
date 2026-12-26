@@ -8,11 +8,12 @@ const keys=(s:Scope)=>[s.institutionId,s.campusId];
 export async function portal(c:Client,s:Scope,id:string,bySection=false){
   return (await c.query(`SELECT p.*,i.name AS school,cp.name AS campus FROM admission_portals p
     JOIN institutions i ON i.id=p.institution_id JOIN campuses cp ON cp.id=p.campus_id AND cp.institution_id=i.id
-    WHERE p.institution_id=$1 AND p.campus_id=$2 AND p.${bySection?'section_id':'id'}=$3`,[...keys(s),id])).rows[0];
+    WHERE p.institution_id=$1 AND p.campus_id=$2 AND ${bySection?'coalesce(p.section_id,p.offering_id)':'p.id'}=$3`,[...keys(s),id])).rows[0];
 }
-export async function publish(c:Client,s:Scope,section:string,enabled:boolean,amount:number,plan:string|null,board:string|null=null){
-  return (await c.query(`INSERT INTO admission_portals(institution_id,campus_id,section_id,enabled,amount,plan,board_id)
-    VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(institution_id,campus_id,section_id)
+export async function publish(c:Client,s:Scope,section:string,enabled:boolean,amount:number,plan:string|null,board:string|null=null,classOnly=false){
+  const target=classOnly?'offering_id':'section_id';
+  return (await c.query(`INSERT INTO admission_portals(institution_id,campus_id,${target},enabled,amount,plan,board_id)
+    VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(institution_id,campus_id,${target})
     DO UPDATE SET enabled=$4,amount=$5,plan=$6,board_id=$7 RETURNING id`,[...keys(s),section,enabled,amount,plan,board])).rows[0];
 }
 export async function attach(c:Client,s:Scope,id:string,portal:string,digest:string){
@@ -29,7 +30,7 @@ export async function intake(c:Client,s:Scope,id:string,digest?:string){
 export async function merit(c:Client,s:Scope,section:string,page:number){
   return (await c.query(`WITH results AS (
     SELECT applicant,status,(assessment->>'marks')::numeric/(assessment->>'maximum')::numeric AS score,created_at,id
-    FROM admission_requests WHERE institution_id=$1 AND campus_id=$2 AND section_id=$3
+    FROM admission_requests WHERE institution_id=$1 AND campus_id=$2 AND coalesce(section_id,offering_id)=$3
     AND status IN ('Qualified','Waiting','Reserved','Verified','Admitted') AND assessment ? 'marks')
     SELECT applicant,status,rank() OVER(ORDER BY score DESC) AS position,round(100*score,2) AS percent
     FROM results ORDER BY score DESC,created_at,id LIMIT 51 OFFSET $4`,[...keys(s),section,(page-1)*50])).rows;

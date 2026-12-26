@@ -52,7 +52,7 @@ try{
       [actor.profileId,actor.accountId,actor.tenantId]);
     await c.query("INSERT INTO product_boards(id,board_code,board_name) VALUES ($1,'QA1','QA One'),($2,'QA2','QA Two')",[boardId,other]);
     const school=schoolSchema.parse({requestId:randomUUID(),name:'Sample School',shortName:'Sample',address:'Main Road',
-      city:'Test',state:'Karnataka',pin:'560001',adminName:'Test Admin',mobile,template:'PRIMARY',classes:Array.from({length:5},(_,i)=>({name:'Class '+(i+1),sections:[{code:'A'}]})),
+      city:'Test',state:'Karnataka',pin:'560001',adminName:'Test Admin',mobile,template:'PRIMARY',classes:[{name:'Nursery',sections:[]},{name:'Class 2',sections:[{code:'A'}]}],
       startDate:'2026-04-01',endDate:'2027-03-31',daily:true,boardId});
     const {job}=await provision(c,actor,school,starters[1],'QATEST',null,digest);
     const id=job.institutionId;
@@ -68,12 +68,17 @@ try{
   assert(token);
   const {revision}=await post('students/field-policy/designer',{institutionId:s.institutionId,revision:0,action:'publish',
     fields:[{fieldKey:'custom.hobby',inputType:'text',stage:'Application',mode:'required',label:'Favourite activity'}]});
-  const {t,plan}=await transaction(async c=>{
-    const t=(await sections(c,s)).find(row=>row.current)!;
-    return {t,plan:await create(c,{...s,yearId:t.year},login.activeProfile.profileId,'Tuition','2027-01-01',[{name:'Tuition',amount:500000}])};
+  const {t,section,plan}=await transaction(async c=>{
+    const targets=(await sections(c,s,true)).filter(row=>row.current);
+    assert.equal(targets.length,2);
+    const t=targets.find(row=>row.classOnly)!;
+    const section=targets.find(row=>!row.classOnly)!;
+    return {t,section,plan:await create(c,{...s,yearId:t.year},login.activeProfile.profileId,'Tuition','2027-01-01',[{name:'Tuition',amount:500000}])};
   });
   const staff=(op:string,data:object,status=200)=>post('enrollment/'+op,{...s,mode:'admissions',...data},status);
   const config={section:t.id,plan,amount:25000,open:true,boardId};
+  await staff('capacity',{section:t.id,seats:1});
+  await staff('publish',{...config,section:section.offering,amount:0},409);
   await staff('publish',{...config,boardId:randomUUID()},409);
   await staff('publish',config,409);
   process.env.FEE_RAZORPAY_SCHOOLS=JSON.stringify({[s.institutionId]:{key:'rzp_live_fixture',allowLive:true,secret:randomUUID(),webhook:randomUUID()}});
@@ -109,6 +114,7 @@ try{
   assert.equal(amount,25000);
   const changed=await guest('info');
   assert.equal(changed.boardId,other);
+  assert.equal(changed.section,[t.term,t.course].join(' / '));
   assert(!changed.fields.some((f:{fieldKey:string;required:boolean})=>f.fieldKey==='identity.middleName'&&f.required));
   const action=async(op:string,data:object={},status=200)=>{
     const {version}=(await db.query('SELECT version FROM admission_requests WHERE institution_id=$1 AND campus_id=$2 AND id=$3',[s.institutionId,s.campusId,id])).rows[0];
@@ -153,13 +159,19 @@ try{
     await guest('accept');
     await action('approve',{roll:'QA1',plan:'Configured',registration:{revision,answers:{}}});
     assert((await guest('status')).invoiced);
-    const invoices=await db.query(`SELECT d.board_id,st.middle_name FROM fee_invoices i
+    assert.equal((await staff('list',{})).sections.find((r:{id:string})=>r.id===t.id).used,1);
+    const invoices=await db.query(`SELECT d.board_id,st.middle_name,d.campus_course_offering_id,d.campus_course_section_id FROM fee_invoices i
       JOIN students st ON st.id=i.student_id AND st.institution_id=i.institution_id AND st.campus_id=i.campus_id
       JOIN student_academic_details d
       ON d.student_id=i.student_id AND d.institution_id=i.institution_id AND d.campus_id=i.campus_id
       WHERE i.institution_id=$1 AND i.campus_id=$2 AND i.plan_id=$3`,[s.institutionId,s.campusId,plan]);
-    assert.deepEqual(invoices.rows,[{board_id:boardId,middle_name:'Middle'}]);
+    assert.deepEqual(invoices.rows,[{board_id:boardId,middle_name:'Middle',campus_course_offering_id:t.id,campus_course_section_id:null}]);
     console.log('Browser proof, review, enrollment, board persistence and invoice passed.');
+    await db.query(`INSERT INTO campus_course_sections(campus_id,course_id,campus_course_offering_id,section_name,section_code,section_title,sort_order,is_active)
+      SELECT campus_id,course_id,id,'Lilly','L','Lilly',1,true FROM campus_course_offerings
+      WHERE institution_id=$1 AND campus_id=$2 AND id=$3`,[s.institutionId,s.campusId,t.id]);
+    await guest('info',{},409);
+    assert((await guest('status')).invoiced);
     await page.evaluate(auth=>localStorage.gg_auth=JSON.stringify(auth),login);
     const ready=page.waitForResponse(r=>r.url().includes('/students/list?'));
     await page.goto(origin+'/students.html');
@@ -173,8 +185,8 @@ try{
     await page.selectOption('#stuBoardInput',boardId);
     assert((await loaded).ok());
     await page.locator('#stuMiddleNameInput[required]').waitFor({state:'attached'});
-    await page.selectOption('#stuCourseInput',t.courseId);
-    await page.selectOption('#stuSectionInput',t.id);
+    await page.selectOption('#stuCourseInput',section.courseId);
+    await page.selectOption('#stuSectionInput',section.id);
     await page.click('#studentStep8Btn');
     await page.getByLabel('Favourite activity').fill('Reading');
     await page.click('#saveStudentBtn');

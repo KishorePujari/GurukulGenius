@@ -215,10 +215,10 @@
   async function admission(op,r) {
     if(op==='crm')return crm();
     const available=sections(data.sections);
-    const section=select('section','Section',available);
+    const section=select('section','Class or section',available);
     const submit=v=>send(op,{...v,id:r.id,version:r.version});
     if(op==='merit'||op==='portal'){
-      return modal(op==='merit'?'Section merit list':'Public applications',section,'Continue',async({section})=>{
+      return modal(op==='merit'?'Merit list':'Public applications',section,'Continue',async({section})=>{
         const title=available.find(t=>t.id===section).name;
         if(op==='merit'){
           async function show(page){
@@ -323,7 +323,7 @@
         ${input('mobile','Parent mobile','required type="tel" pattern="[0-9]{10}" maxlength="10" inputmode="numeric"')}</div>`,
         'Submit enquiry',v=>send(op,v));
     } else if (op==='capacity') {
-      modal('Section capacity','<p>Reserved and verified applications hold a seat. Without a limit, reservations are unrestricted.</p><div class="fields">'+section+
+      modal('Seat limits','<p>Reserved and verified applications hold a seat. Without a limit, reservations are unrestricted.</p><div class="fields">'+section+
         input('seats','Total seats','type="number" min="1" max="10000" required')+'</div><p id="seatInfo"></p>',
         'Set capacity',v=>send(op,{...v,seats:Number(v.seats)}));
       const f=form.elements;
@@ -335,7 +335,7 @@
       f.section.onchange();
     } else {
       const labels={reserve:'Check and reserve seat',cancel:'Cancel application',verify:'Verify documents',approve:'Approve admission'};
-      const extra={reserve:'A full section places this applicant on the waiting list.',cancel:'This releases any reserved seat.',
+      const extra={reserve:'If no seats remain, the applicant joins the waiting list.',cancel:'This releases any reserved seat.',
         approve:'<p>Verified: '+esc(r.documents)+'</p><div class="fields">'+roll+
           (r.intake?.plan?'<input type="hidden" name="plan" value="Configured"></div><p>Enrolls and issues the configured fee plan invoices.</p>':
           input('plan','Fee plan reference','required maxlength="80"')+'</div><p>No invoice will be generated.</p>')+
@@ -656,7 +656,7 @@
         <small>${esc([r.admission,r.source,r.masked,t&&sectionName(t),r.plan].filter(Boolean).join(' | '))}</small>
         ${life?'':'<small>'+esc([examInfo(r.assessment),r.reason,...Object.entries(r.checks||{}).map(([k,v])=>k+': '+v)].filter(Boolean).join(' | '))+'</small>'}</div>
         <span class="badge">${esc(r.status)}</span><div class="line">${actions(r)}</div></section>`;
-    }).join('')||(!life&&!data.sections.length?'Set up current academic year sections first.':'No matching records.');
+    }).join('')||(!life&&!data.sections.length?'Set up classes for the current academic year first.':'No matching records.');
   }
   document.querySelector('.registry').onclick=event=>{
     const b=event.target.closest('[data-op]');
