@@ -1,6 +1,18 @@
 .institution-management-page #institutionModal [hidden] {display:none!important}
 .inst-mode {display:flex;gap:.5rem;flex-wrap:wrap;margin-bottom:.8rem}
-.inst-mode [aria-pressed=true] {color:white;background:#1356ba}
+#newSchool progress {width:100%;accent-color:var(--brand)}
+#newSchool .setup-actions {display:flex;flex-wrap:wrap;align-items:center;gap:.6rem;margin-block:1rem}
+#newSchool .setup-actions .create {width:auto;flex:1 1 10rem}
+#newSchool .step-error {color:var(--text);font-weight:650;border-inline-start:3px solid currentColor;padding-inline-start:.5rem}
+#newSchool #stepTitle {margin:0;border:0}
+#newSchool #setupBranding .form-section-title,#newSchool #setupIdentity .form-section-title {display:none}
+#newSchool #draftList summary {font-weight:650}
+#newSchool #autoStatus {font-size:.9rem}
+#newSchool #campusFields.academic-view .fields,#newSchool #campusFields.academic-view section>.row {display:none}
+#newSchool #campusFields:not(.academic-view) .campus-options {display:none}
+#newSchool #campusFields.academic-view #primaryName {display:none}
+#newSchool #setupReview {line-height:1.5}
+#newSchool .inst-wizard-step {display:block}
 .institution-management-page #setupHost .inst-wizard-step {min-height:0}
 #setupHost .split {grid-template-columns:minmax(0,1fr)}
 #setupHost .admin-form-grid {grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr))}

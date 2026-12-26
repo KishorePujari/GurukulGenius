@@ -37,6 +37,8 @@ const campus = z.object({
 }).strict();
 import {channels} from './invitations.js';
 const schoolFields = campus.extend({
+  campusCode:z.string().trim().toUpperCase().regex(/^[A-Z0-9][A-Z0-9_-]{1,39}$/).optional(),
+  yearCode:z.string().trim().max(20).regex(/^\S+$/).optional(),
   importActivation:activationMethod.optional(),profile:profileFields.optional(),
   requestId:z.string().uuid(), name:label, shortName:label.max(60), template:institutionType,
   campuses:z.array(campus).max(49).optional(),
@@ -49,7 +51,7 @@ export const schoolSchema = schoolFields.extend({revision:z.number().int().posit
     const error=(message:string)=>ctx.addIssue({code:'custom',message,path:['setup']});
     const sites=[s,...s.campuses||[]];
     const offered=sites.some(c=>c.classes?.length);
-    if((offered||s.startDate||s.endDate)&&(!s.startDate||!s.endDate||s.startDate>=s.endDate||s.startDate.startsWith('0000')))
+    if((offered||s.yearCode||s.startDate||s.endDate)&&(!s.startDate||!s.endDate||s.startDate>=s.endDate||s.startDate.startsWith('0000')))
       error('Provide an academic year with a start date before the end date.');
     if(s.daily&&!offered)error('Choose classes before enabling daily attendance.');
     for(const site of sites){
@@ -72,6 +74,8 @@ export const schoolSchema = schoolFields.extend({revision:z.number().int().posit
 const partialCampus=z.object({...choices,campusName:z.string().max(120),address:z.string().max(200),
   city:z.string().max(80),state:z.string().max(80),pin:z.string().max(6)}).strict().partial();
 export const draftSchema=partialCampus.extend({
+  screen:z.enum(['details','branding','campuses','academics','admin','review']).optional(),
+  campusCode:z.string().max(40).optional(),yearCode:z.string().max(20).optional(),
   requestId:z.string().uuid(),revision:z.number().int().nonnegative(),step:z.number().int().min(0).max(3),
   name:z.string().max(120).optional(),shortName:z.string().max(60).optional(),
   campuses:z.array(partialCampus).max(49).optional(),adminName:z.string().max(120).optional(),

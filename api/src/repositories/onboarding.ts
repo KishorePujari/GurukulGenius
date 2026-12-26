@@ -37,6 +37,11 @@ export async function boards() {
 const ownerWhere='institution_id=$1 AND account_id=$2 AND profile_id=$3 AND campus_id IS NOT DISTINCT FROM $4::uuid';
 const owner=(a:Owner)=>[a.tenantId,a.accountId,a.profileId,a.campusId];
 const stale=()=>new SetupConflict('Setup has changed or is no longer available. Reopen the latest draft.');
+export async function consumeDraft(c:Client,a:Owner,id:string,revision:number){
+  const removed=await c.query(`DELETE FROM onboarding_drafts WHERE ${ownerWhere} AND id=$5 AND revision=$6`,
+    [...owner(a),id,revision]);
+  if(!removed.rowCount)throw stale();
+}
 function draftKey(){
   const key=env.STUDENT_PII_SECRET.trim();
   if(key.length<32)throw new SetupConflict('Draft storage is unavailable. Contact your administrator.');
@@ -85,9 +90,7 @@ export async function provision(client: Client, actor: Owner, school: School, st
   const existing = (await client.query(summary+' WHERE j.id=$1 AND j.initiated_by=$2',[school.requestId,actor.accountId])).rows[0];
   if (existing) return {job:existing,replayed:true};
   if(school.revision){
-    const consumed=await client.query(`DELETE FROM onboarding_drafts WHERE ${ownerWhere} AND id=$5 AND revision=$6`,
-      [...owner(actor),school.requestId,school.revision]);
-    if(!consumed.rowCount)throw stale();
+    await consumeDraft(client,actor,school.requestId,school.revision);
   }else if((await client.query('SELECT FROM onboarding_drafts WHERE id=$1',[school.requestId])).rowCount)throw stale();
   const blocked = await client.query(`SELECT 1 FROM auth_accounts a
     WHERE a.mobile=$1 AND (NOT a.is_active OR a.is_locked OR EXISTS (
@@ -98,10 +101,10 @@ export async function provision(client: Client, actor: Owner, school: School, st
     logoUrl:logo||school.profile?.logoUrl,institutionType:starter.code,importActivation:school.importActivation},'ONBOARDING');
   const sites=[school,...school.campuses||[]];
   const {campusId,academicYearId} = school.startDate&&school.endDate?await createInitialSetup(client,id,actor,{
-    campusCode:'MAIN',campusName:school.campusName,yearCode:school.startDate.slice(0,4)+'-'+school.endDate.slice(0,4),
+    campusCode:school.campusCode||'MAIN',campusName:school.campusName,yearCode:school.yearCode||school.startDate.slice(0,4)+'-'+school.endDate.slice(0,4),
     startDate:school.startDate,endDate:school.endDate
-  }):{campusId:(await client.query("INSERT INTO campuses(institution_id,code,name,is_active) VALUES ($1,'MAIN',$2,true) RETURNING id",
-    [id,school.campusName])).rows[0].id,academicYearId:null};
+  }):{campusId:(await client.query("INSERT INTO campuses(institution_id,code,name,is_active) VALUES ($1,$3,$2,true) RETURNING id",
+    [id,school.campusName,school.campusCode||'MAIN'])).rows[0].id,academicYearId:null};
   await client.query(`UPDATE campuses SET address_line1=$3, city=$4, state=$5, postal_code=$6, country='India'
     WHERE institution_id=$1 AND id=$2`,[id,campusId,school.address,school.city,school.state,school.pin]);
   const campusIds=[campusId];

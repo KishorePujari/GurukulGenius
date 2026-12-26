@@ -1,3 +1,16 @@
+body button.gg-help {
+  display:inline-grid; place-items:center; vertical-align:middle; margin-inline-start:.3rem;
+  inline-size:1.85rem; block-size:1.85rem; min-height:0; padding:0; border:0;
+  color:var(--text); background:transparent; box-shadow:none; cursor:help;
+  font:bold 1rem Georgia,serif; position:relative;
+}
+button.gg-help::after {content:"";position:absolute;inset:.32rem;border:1px solid currentColor;border-radius:50%}
+button.gg-help:focus-visible {outline:2px solid currentColor;outline-offset:1px}
+.gg-help-tip {
+  position:fixed; z-index:2147483646; width:min(19rem,calc(100vw - 2rem)); box-sizing:border-box;
+  background:var(--bg-b); color:var(--text); padding:.8rem 1rem; border-radius:.8rem;
+  border:1px solid var(--line); box-shadow:0 6px 24px #0003; line-height:1.5; pointer-events:none;
+}
 #savedClasses {
   position: fixed;
   inset: 0;
@@ -6853,6 +6866,8 @@ select:focus {
   min-height: 360px;
 }
 
+.campus-management-page #campusMapWrap[hidden],
+.campus-management-page #campusCenterFromCoordsBtn[hidden] {display:none!important}
 .campus-management-page .campus-map-toolbar {
   display: flex;
   gap: 8px;
@@ -6860,6 +6875,7 @@ select:focus {
   margin-bottom: 8px;
 }
 
+.campus-management-page .campus-map-wrap iframe {width:100%;height:100%;border:0;display:block}
 .campus-management-page .campus-map-wrap {
   width: 100%;
   height: 260px;

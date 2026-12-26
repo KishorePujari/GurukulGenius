@@ -67,14 +67,15 @@
                 '<label class="access-full">Website URL<input id="campusWebsiteUrlInput" placeholder="https://campus.example.com" /></label>' +
                 '<label>Latitude<input id="campusLatitudeInput" type="number" step="0.0000001" placeholder="12.9715987" /></label>' +
                 '<label>Longitude<input id="campusLongitudeInput" type="number" step="0.0000001" placeholder="77.5945660" /></label>' +
-                '<label class="access-full">Map' +
+                '<div class="access-full">Map (optional)' +
                   '<div class="campus-map-toolbar">' +
-                    '<button id="campusCenterFromCoordsBtn" type="button" class="pill">Center from Coordinates</button>' +
+                    '<button id="campusCenterFromCoordsBtn" type="button" class="pill">Show map</button>' +
+                    '<a id="campusExternalMap" class="pill" target="_blank" rel="noopener noreferrer" href="https://www.openstreetmap.org/">Open OpenStreetMap</a>' +
                     '<button id="campusUseCurrentLocationBtn" type="button" class="pill">Use Current Location</button>' +
                   '</div>' +
-                  '<div id="campusMapWrap" class="campus-map-wrap"></div>' +
-                  '<div class="context-meta">Click on map to set latitude/longitude.</div>' +
-                '</label>' +
+                  '<div id="campusMapWrap" class="campus-map-wrap" hidden></div>' +
+                  '<div id="campusMapHint" class="context-meta" role="status"></div>' +
+                '</div>' +
               '</div>' +
             '</section>' +
 
@@ -449,11 +450,12 @@
     window.GGShell.applyReadOnlyState(wizardPrevBtn, wizardStep === 1, 'Already at first step');
     window.GGShell.applyReadOnlyState(wizardNextBtn, wizardStep === 3, 'Already at last step');
     saveBtn.classList.toggle('hidden', wizardStep !== 3);
-    if (wizardStep === 2) {
-      setTimeout(() => {
-        ensureCampusMap().then(() => centerCampusMapFromInputs());
-      }, 0);
+    if(wizardStep===2){
+      updateMapLink();
+      if(campusMap)campusMap.invalidateSize();
+      else if(!mapFrame)void showMap();
     }
+    else resetMap();
     if (wizardStep !== 2) setModalStatus('', false);
   }
 
@@ -513,7 +515,7 @@
   function parseCoords() {
     const latRaw = String(latitudeInput.value || '').trim();
     const lngRaw = String(longitudeInput.value || '').trim();
-    if (!latRaw && !lngRaw) return null;
+    if (!latRaw || !lngRaw) return null;
     const lat = Number(latRaw);
     const lng = Number(lngRaw);
     if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
@@ -673,9 +675,8 @@
       stateInput.innerHTML = '<option value="">No states configured</option>';
       return;
     }
-    stateInput.innerHTML = stateOptions
-      .map((row) => `<option value="${row.name}">${row.code ? row.code + ' • ' : ''}${row.name}</option>`)
-      .join('');
+    stateInput.replaceChildren(new Option('Select state',''));
+    for(const row of stateOptions)stateInput.add(new Option(row.code?row.code+' • '+row.name:row.name,row.name));
   }
 
   function selectedEnabledCourseIds() {
@@ -807,6 +808,7 @@
     longitudeInput.value = String(Number(lng).toFixed(7));
     latitudeInput.classList.remove('input-invalid');
     longitudeInput.classList.remove('input-invalid');
+    updateMapLink();
   }
 
   function loadLeafletAssets() {
@@ -831,59 +833,114 @@
       }
 
       const existingScript = document.querySelector('script[data-campus-leaflet="1"]');
-      if (existingScript) {
-        const wait = () => {
-          if (window.L && window.L.map) return resolve(true);
-          setTimeout(wait, 80);
-        };
-        wait();
-        return;
-      }
+      if(existingScript)return resolve(false);
 
       const script = document.createElement('script');
       script.src = window.GGAsset?.(jsSrc)||jsSrc;
       script.async = true;
       script.setAttribute('data-campus-leaflet', '1');
       script.onload = () => resolve(Boolean(window.L && window.L.map));
-      script.onerror = () => resolve(false);
+      script.onerror = () => {script.remove();resolve(false);};
       document.body.appendChild(script);
     });
   }
 
-  async function ensureCampusMap() {
-    if (!campusMapWrap) return;
-    const ok = await loadLeafletAssets();
-    if (!ok || !window.L) {
-      campusMapWrap.innerHTML = '<div class="map-fallback">Map is unavailable. Enter latitude/longitude manually.</div>';
+  const externalMap=document.getElementById('campusExternalMap');
+  const mapHint=document.getElementById('campusMapHint');
+  let mapFrame,frameTimer;
+  // DEV_ONLY
+  const mapOrigin=new URL(window.GG_CONFIG.API_ROOT,location.href).origin;
+  function sendCenter(){
+    mapFrame?.contentWindow?.postMessage({type:'center',...parseCoords()},mapOrigin);
+  }
+  window.addEventListener('message',event=>{
+    if(!mapFrame||event.source!==mapFrame.contentWindow||event.origin!==mapOrigin)return;
+    const {type,latitude,longitude}=event.data||{};
+    if(type==='ready'){
+      clearTimeout(frameTimer);
+      sendCenter();
+      centerFromCoordsBtn.disabled=false;
+      mapHint.textContent='Select a point on the map to set the coordinates.';
+    }else if(type==='unavailable')resetMap(true);
+    else if(type==='selected'&&Number.isFinite(latitude)&&Number.isFinite(longitude)&&
+      Math.abs(latitude)<=90&&Math.abs(longitude)<=180)setLatLngInputs(latitude,longitude);
+  });
+  // END_DEV_ONLY
+  let mapVersion=0;
+  function updateMapLink(){
+    const point=parseCoords();
+    externalMap.href='https://www.openstreetmap.org/'+(point?
+      '?mlat='+point.latitude+'&mlon='+point.longitude+'#map=16/'+point.latitude+'/'+point.longitude:'');
+    externalMap.textContent=point?'View location on OpenStreetMap':'Open OpenStreetMap';
+  }
+  function resetMap(unavailable=false){
+    mapVersion++;
+    clearTimeout(frameTimer);
+    mapFrame?.remove();
+    mapFrame=null;
+    campusMap?.remove();
+    campusMap=campusMapMarker=null;
+    campusMapWrap.hidden=true;
+    centerFromCoordsBtn.hidden=false;
+    centerFromCoordsBtn.disabled=false;
+    centerFromCoordsBtn.textContent=unavailable?'Retry map':'Center from coordinates';
+    mapHint.textContent=(unavailable?'Map unavailable. ':'')+'Enter coordinates or use your current location while on campus.';
+    updateMapLink();
+  }
+  async function showMap(){
+    const point=parseCoords();
+    if((campusMap||mapFrame)&&!point&&(latitudeInput.value||longitudeInput.value)){
+      mapHint.textContent='Enter both a valid latitude and longitude.';
       return;
     }
-
-    if (!campusMap) {
-      campusMap = window.L.map(campusMapWrap).setView([12.971599, 77.594566], 11);
-      window.L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        maxZoom: 19,
-        attribution: '&copy; OpenStreetMap contributors'
-      }).addTo(campusMap);
-
-      campusMap.on('click', (event) => {
-        const lat = Number(event.latlng.lat || 0);
-        const lng = Number(event.latlng.lng || 0);
-        setLatLngInputs(lat, lng);
-        setMapMarker(lat, lng, false);
-      });
+    if(campusMap){
+      if(point)setMapMarker(point.latitude,point.longitude,true);
+      else mapHint.textContent='Select a point on the map or enter coordinates.';
+      return;
     }
-
-    setTimeout(() => campusMap && campusMap.invalidateSize(), 30);
-  }
-
-  function centerCampusMapFromInputs() {
-    const point = parseCoords();
-    if (!point || !campusMap) return;
-    campusMap.setView([point.latitude, point.longitude], 16);
-    setMapMarker(point.latitude, point.longitude, false);
+    const version=mapVersion;
+    centerFromCoordsBtn.disabled=true;
+    centerFromCoordsBtn.textContent='Center from coordinates';
+    mapHint.textContent='Loading map…';
+    // DEV_ONLY
+    if(location.protocol==='file:'&&!window.GG_CONFIG.nativeApp){
+      if(mapFrame){sendCenter();centerFromCoordsBtn.disabled=false;mapHint.textContent='Select a point on the map.';return;}
+      if(!/^https?:$/.test(new URL(mapOrigin).protocol))return resetMap(true);
+      mapFrame=document.createElement('iframe');
+      mapFrame.title='Choose campus location';
+      mapFrame.src=mapOrigin+'/campus-map/';
+      campusMapWrap.hidden=false;
+      campusMapWrap.replaceChildren(mapFrame);
+      frameTimer=setTimeout(()=>resetMap(true),8000);
+      return;
+    }
+    // END_DEV_ONLY
+    try{
+      const loaded=await Promise.race([loadLeafletAssets(),new Promise(resolve=>setTimeout(()=>resolve(false),8000))]);
+      if(version!==mapVersion)return;
+      if(!loaded)return resetMap(true);
+      campusMapWrap.hidden=false;
+      const map=campusMap=window.L.map(campusMapWrap).setView(point?[point.latitude,point.longitude]:[22,79],point?16:4);
+      const tiles=window.L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{
+        maxZoom:19,referrerPolicy:'origin',
+        attribution:'&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>'
+      });
+      tiles.once('tileerror',()=>{if(version===mapVersion)resetMap(true);});
+      tiles.addTo(map);
+      if(point)setMapMarker(point.latitude,point.longitude,false);
+      map.on('click',event=>{
+        const {lat,lng}=event.latlng.wrap();
+        setLatLngInputs(lat,lng);
+        setMapMarker(lat,lng,false);
+      });
+      centerFromCoordsBtn.disabled=false;
+      centerFromCoordsBtn.textContent='Center from coordinates';
+      mapHint.textContent='Select a point on the map to set the coordinates.';
+    }catch{if(version===mapVersion)resetMap(true);}
   }
 
   function useCurrentLocation() {
+    const version=mapVersion;
     if (!navigator.geolocation) {
       setModalStatus('Geolocation is not supported by your browser.', true);
       return;
@@ -891,9 +948,13 @@
     setModalStatus('Fetching current location...');
     navigator.geolocation.getCurrentPosition(
       (position) => {
+        if(version!==mapVersion)return;
         const lat = Number(position.coords.latitude || 0);
         const lng = Number(position.coords.longitude || 0);
         setLatLngInputs(lat, lng);
+        // DEV_ONLY
+        if(mapFrame)sendCenter();
+        // END_DEV_ONLY
         if (campusMap) {
           campusMap.setView([lat, lng], 16);
           setMapMarker(lat, lng, false);
@@ -901,7 +962,7 @@
         setModalStatus('');
       },
       () => {
-        setModalStatus('Unable to fetch current location.', true);
+        if(version===mapVersion)setModalStatus('Unable to fetch current location.', true);
       },
       { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
     );
@@ -960,6 +1021,7 @@
   }
 
   function closeModal() {
+    resetMap();
     modal.classList.add('hidden');
     clearModalErrors();
     setModalStatus('', false);
@@ -1527,8 +1589,6 @@
     if (selectedStateName) {
       const matched = stateOptions.find((x) => String(x.name || '').toLowerCase() === String(selectedStateName).toLowerCase());
       stateInput.value = matched ? matched.name : '';
-    } else if (stateOptions.length) {
-      stateInput.value = stateOptions[0].name;
     }
   }
 
@@ -1766,10 +1826,8 @@
     setWizardStep(3);
   });
 
-  centerFromCoordsBtn.addEventListener('click', () => {
-    centerCampusMapFromInputs();
-    setModalStatus('', false);
-  });
+  centerFromCoordsBtn.addEventListener('click',showMap);
+  for(const field of [latitudeInput,longitudeInput])field.addEventListener('input',updateMapLink);
 
   useCurrentLocationBtn.addEventListener('click', useCurrentLocation);
 

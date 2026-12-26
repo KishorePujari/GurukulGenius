@@ -17,32 +17,35 @@ window.attachInstitutionSetup=async function(host,profile){
       </section>
       <form id="newSchool" hidden>
         <fieldset>
-          <div class="row">
-            <button type="button" class="pill" id="quick">Quick setup</button>
-            <button type="button" class="pill" id="guided">Guided setup</button>
-            <button type="button" class="pill" id="newSetup">Start new</button>
-          </div>
           <div class="row" id="discardOptions" hidden>
             <span>Discard unsaved changes? Previously saved drafts will stay available.</span>
             <button type="button" class="pill" id="keepEditing">Keep editing</button>
             <button type="button" class="pill" id="discardChanges">Discard changes</button>
           </div>
-          <section hidden id="draftList">
-            <h4>My saved setups</h4>
+          <details hidden id="draftList">
+            <summary>Resume setup</summary>
+            <button class="pill" type="button" id="newSetup">Start new</button>
             <div id="draftRows"></div>
             <div class="row"><button type="button" class="pill" id="prevDraft">Previous</button>
               <button type="button" class="pill" id="nextDraft">Next</button></div>
-          </section>
-          <h3 hidden id="stepTitle" tabindex="-1"></h3>
+          </details>
+          <progress id="setupProgress" max="6" aria-label="Setup progress"></progress>
+          <h3 id="stepTitle" tabindex="-1"></h3>
           <div class="split">
           <div>
             <div class="fields" id="identityFields">
               <div id="setupIdentity" class="wide"></div>
-              <details class="wide"><summary>Branding and theme</summary><div id="setupBranding"></div></details>
+              <details id="earlyBoards" class="wide" hidden><summary>Boards (optional)</summary>
+                <p>These boards apply to the institution. If you continue, they become the first campus’s selections.</p>
+              </details>
             </div>
+            <div id="setupBranding"></div>
+            <div id="yearSlot"></div>
             <div id="campusFields">
             <h4 id="primaryLabel">Campus address</h4>
-            <div id="primaryName"></div>
+            <div id="primaryName">
+              <label>Campus code (optional)<input name="campusCode" maxlength="40" pattern="[A-Za-z0-9][A-Za-z0-9_\\-]{1,39}" placeholder="MAIN"></label>
+            </div>
             <div class="fields">
               <label>Street address<input name="address" minlength="2" maxlength="200" required></label>
               <label>City<input name="city" minlength="2" maxlength="80" required></label>
@@ -62,10 +65,11 @@ window.attachInstitutionSetup=async function(host,profile){
             </div>
             </div>
             <details id="yearFields" open>
-              <summary>Campus and academic year</summary>
+              <summary>Academic year</summary>
               <div class="fields">
                 <label id="campusNameLabel" class="wide">Campus name<input name="campusName" minlength="2" maxlength="120" required></label>
                 <p class="wide">Academic year dates are needed only when adding classes or programmes.</p>
+                <label>Year code (optional)<input name="yearCode" maxlength="20" pattern="\\S+"></label>
                 <label>Starts<input type="date" name="startDate"></label>
                 <label>Ends<input type="date" name="endDate"></label>
               </div>
@@ -80,31 +84,47 @@ window.attachInstitutionSetup=async function(host,profile){
             <p id="previewClasses"></p>
             <p id="previewSubjects"></p>
             <label class="check"><input name="daily" type="checkbox">Daily attendance</label>
-            <h4>Administrator invitation</h4>
-            <p>After creation, copy the activation link and send it privately. No SMS will be sent.</p>
-            <div class="row">
+            <p id="inviteHint" hidden>After creation, share the private activation link with the administrator. No SMS will be sent.</p>
+            <div class="setup-actions">
               <button type="button" class="pill" id="back" hidden>Back</button>
-              <button type="button" class="pill" id="saveDraft">Save draft</button>
+              <button type="button" class="pill" id="createMinimum">Create now</button>
+              <button type="button" class="pill" id="later" hidden>Assign administrator later</button>
+              <button class="pill create" id="createSchool">Continue</button>
             </div>
-            <button class="pill create" id="createSchool">Onboard institution</button>
+            <small id="autoStatus" role="status"></small>
+            <button type="button" class="pill" id="saveDraft" hidden>Retry save</button>
             <div role="status" id="formStatus"></div>
           </aside>
           </div>
         </fieldset>
       </form>
     </article>
-    <article class="dash-card setup">
-      <div class="row"><h3>Administrator invitations</h3><button class="pill" id="allInvites">Show all</button></div><div id="schoolHistory"></div>
+    <details id="inviteHistory" class="dash-card setup">
+      <summary>Administrator invitations</summary><div class="row"><button class="pill" id="allInvites">Show all</button></div><div id="schoolHistory"></div>
       <div class="row"><button class="pill" id="previousJobs">Prev</button>
         <span id="jobsPage"></span><button class="pill" id="nextJobs">Next</button></div>
       <div role="status" id="historyStatus"></div>
-    </article>`;
+    </details>`;
   profile.mount();
   const el = id => document.getElementById(id);
   const form = el('newSchool'), fields = form.elements, status = el('setupStatus');
   let options, requestId, link, page = 1;
-  let guided=false,step=0,revision=0,dirty=false,draftPage=1,storedLogo;
-  const steps=['School and academic year','Campuses','First administrator','Review and create'];
+  let step=0,revision=0,dirty=false,draftPage=1,storedLogo;
+  const steps=['Institution details','Branding (optional)','Campuses','Academic structure (optional)','Administrator','Review & create'];
+  const screens=['details','branding','campuses','academics','admin','review'];
+  const legacy=[0,0,1,1,2,3];
+  const hints=[
+    'Enter a name to create the institution now, or continue to set up campuses and invite a Super Admin.',
+    'Keep the default theme or choose a logo and colours. You can change these later.',
+    'A campus is a physical branch. Add only the locations this institution operates.',
+    'Choose boards and classes separately for each campus. Dates are needed for classes, not for boards alone.',
+    'The first Super Admin can manage all campuses. The activation link expires after 48 hours.',
+    'Check the campuses and administrator before creating the institution.'
+  ];
+  el('yearSlot').append(el('yearFields'));
+  el('primaryName').prepend(el('campusNameLabel'));
+  let timer,saving,changes=0,submitting=false;
+  const auto=el('autoStatus');
   const branches=el('branches');
   const keys=['campusName','address','city','state','pin'];
   const main=el('mainChoices');
@@ -120,6 +140,7 @@ window.attachInstitutionSetup=async function(host,profile){
     b.type='button';b.onclick=action;
   }
   function optionsFor(host,data={}){
+    if(host===main)el('earlyBoards').querySelector('.boards')?.remove();
     host.replaceChildren();
     if(options.academic===false)return;
     const panel=node('details',host,'','campus-options');
@@ -149,7 +170,11 @@ window.attachInstitutionSetup=async function(host,profile){
       for(const [key,title] of [['code','Section code'],['name','Section name'],['displayName','Display name'],['capacity','Capacity']]){
         const input=node('input',node('label',line,title));
         input.dataset.key=key;input.value=data[key]??'';
-        if(key==='capacity'){input.type='number';input.min='1';input.max='10000';}
+        if(key==='capacity'){
+          const caption=document.createElement('span');
+          caption.append(title,shell.helpButton('section capacity','The maximum number of students in this section. Leave blank if no limit is set.'));
+          input.parentElement.firstChild.replaceWith(caption);
+          input.type='number';input.min='1';input.max='10000';}
         else input.maxLength=key==='code'?20:80;
       }
       button(line,'Remove section',()=>{line.remove();changed();});
@@ -186,7 +211,8 @@ window.attachInstitutionSetup=async function(host,profile){
     node('p',panel,'Sections are optional. Enter a code or name, or both. Example: C, Sunflower, 2C - 2nd Sunflower.');
   }
   function selections(host){
-    const boardIds=[...host.querySelectorAll('.boards input:checked')].map(i=>i.value);
+    const boardHost=host===main&&el('earlyBoards').querySelector('.boards')?el('earlyBoards'):host;
+    const boardIds=[...boardHost.querySelectorAll('.boards input:checked')].map(i=>i.value);
     const classes=[...host.querySelectorAll('.class-settings:not([hidden])')].map(box=>({
       name:box.dataset.course,
       sections:[...box.querySelectorAll('.section-fields')].map(row=>Object.fromEntries(
@@ -196,6 +222,7 @@ window.attachInstitutionSetup=async function(host,profile){
   }
   fields.template.onchange=()=>{
     for(const host of [main,...branches.querySelectorAll('.branch-choices')])optionsFor(host,selections(host));
+    placeBoards();
     changed();
   };
   const readCampus=node=>Object.fromEntries(keys.map(k=>[k,node.querySelector('[name="'+k+'"]').value.trim()]));
@@ -214,7 +241,7 @@ window.attachInstitutionSetup=async function(host,profile){
       input.value=data[key]||'';
       box.querySelector('.fields').append(label);
     }
-    const [copy,remove]=box.querySelectorAll('button');
+    const [copy,remove]=box.querySelectorAll('.row button');
     copy.onclick=()=>{
       for(const k of keys.slice(1))box.querySelector('[data-field="'+k+'"]').value=fields[k].value;
       changed();
@@ -226,34 +253,47 @@ window.attachInstitutionSetup=async function(host,profile){
   }
   el('addCampus').onclick=()=>{const box=addCampus();changed();box.querySelector('input').focus();};
   function showStep(){
-    el('quick').setAttribute('aria-pressed',String(!guided));
-    el('guided').setAttribute('aria-pressed',String(guided));
-    el('quick').disabled=!!branches.childElementCount;
-    el('stepTitle').hidden=!guided;
-    el('stepTitle').textContent='Step '+(step+1)+' of 4: '+steps[step];
-    el('identityFields').hidden=el('yearFields').hidden=guided&&step!==0;
-    el('yearFields').open=true;
-    el('yearFields').querySelector('summary').textContent=guided?'Academic year':'Campus and academic year';
-    if(guided)el('primaryName').append(el('campusNameLabel'));
-    else el('yearFields').querySelector('.fields').prepend(el('campusNameLabel'));
-    el('primaryLabel').textContent=guided?'Main campus':'Campus address';
-    el('campusFields').hidden=guided&&step!==1;
-    el('addCampus').hidden=!guided;
-    el('adminFields').hidden=guided&&step!==2;
-    el('setupReview').hidden=!guided||step!==3;
-    el('back').hidden=!guided||step===0;
-    el('createSchool').textContent=guided&&step<3?'Continue':'Onboard institution';
+    placeBoards();
+    const title=el('stepTitle');
+    title.replaceChildren('Step '+(step+1)+' of 6: '+steps[step],shell.helpButton(steps[step],hints[step]));
+    el('setupProgress').value=step+1;
+    el('identityFields').hidden=step!==0;
+    el('setupBranding').hidden=step!==1;
+    el('yearSlot').hidden=step!==3;
+    el('campusFields').hidden=step!==2&&step!==3;
+    el('campusFields').classList.toggle('academic-view',step===3);
+    el('addCampus').hidden=step!==2;
+    el('adminFields').hidden=step!==4;
+    el('setupReview').hidden=step!==5;
+    el('back').hidden=step===0;
+    el('createSchool').textContent=step===5?'Create institution':'Continue';
     el('formStatus').textContent='';
     preview();
-    if(guided)el('stepTitle').focus();
+    if(!form.hidden)title.focus();
   }
-  el('quick').onclick=()=>{guided=false;step=0;showStep();};
-  el('guided').onclick=()=>{guided=true;step=0;showStep();};
-  el('back').onclick=()=>{step--;showStep();};
+  function placeBoards(){
+    const early=el('earlyBoards');
+    const grid=main.querySelector('.boards')||early.querySelector('.boards');
+    early.hidden=!grid||step!==0;
+    if(!grid)return;
+    if(step===0)early.append(grid);
+    else main.querySelector('h5').after(grid);
+  }
+  function move(to){
+    step=to;showStep();
+    if(dirty||revision)queueSave();
+  }
+  el('back').onclick=()=>move(step-1);
+  function queueSave(){
+    dirty=true;changes++;
+    clearTimeout(timer);
+    auto.textContent='Changes pending';
+    timer=setTimeout(()=>void saveDraft(),900);
+  }
   function changed(){
-    dirty=true;
+    if(submitting)return;
+    queueSave();
     el('discardOptions').hidden=true;
-    if(!revision)requestId=null;
     el('formStatus').textContent='';
     preview();
   }
@@ -262,6 +302,8 @@ window.attachInstitutionSetup=async function(host,profile){
     data.profile=profile.read();
     delete data.otpLoginEnabled;
     delete data.isActive;
+    if(!data.campusCode)delete data.campusCode;
+    if(!data.yearCode)delete data.yearCode;
     if(!data.template)delete data.template;
     if(!data.startDate)delete data.startDate;
     if(!data.endDate)delete data.endDate;
@@ -291,7 +333,9 @@ window.attachInstitutionSetup=async function(host,profile){
     }catch(err){status.textContent=err.message;}
   }
   function switchSetup(action){
+    if(saving)return saving.then(()=>switchSetup(action));
     if(!dirty)return action();
+    clearTimeout(timer);
     el('discardOptions').hidden=false;
     el('keepEditing').focus();
     el('discardChanges').onclick=()=>{
@@ -299,7 +343,7 @@ window.attachInstitutionSetup=async function(host,profile){
       action();
     };
   }
-  el('keepEditing').onclick=()=>{el('discardOptions').hidden=true;el('saveDraft').focus();};
+  el('keepEditing').onclick=()=>{el('discardOptions').hidden=true;el('stepTitle').focus();queueSave();};
   el('newSetup').onclick=()=>switchSetup(()=>{defaults();status.textContent='';});
   el('prevDraft').onclick=()=>listDrafts(draftPage-1);
   el('nextDraft').onclick=()=>listDrafts(draftPage+1);
@@ -314,14 +358,16 @@ window.attachInstitutionSetup=async function(host,profile){
       const {draft}=await api('drafts/'+id);
       defaults();
       profile.restore(draft.profile||{});
-      requestId=id;revision=draft.revision;step=draft.step;guided=true;
+      requestId=id;revision=draft.revision;
+      step=screens.includes(draft.screen)?screens.indexOf(draft.screen):[0,2,4,5][draft.step]||0;
+      el('draftList').open=false;
       for(const field of form.querySelectorAll('[name]')){
         if(field.name==='daily')field.checked=!!draft.daily;
         else if(draft[field.name]!=null)field.value=draft[field.name];
       }
       const initial={...draft,boardIds:draft.boardIds||(draft.boardId?[draft.boardId]:[])};
       optionsFor(main,initial);
-      const unavailable=!fields.template.value||[initial,...draft.campuses||[]].some(c=>c.boardIds?.some(id=>!options.boards.some(b=>b.id===id)));
+      const unavailable=(draft.template&&!fields.template.value)||[initial,...draft.campuses||[]].some(c=>c.boardIds?.some(id=>!options.boards.some(b=>b.id===id)));
       if(unavailable)step=0;
       for(const campus of draft.campuses||[])addCampus(campus);
       storedLogo=draft.logo;
@@ -330,22 +376,31 @@ window.attachInstitutionSetup=async function(host,profile){
     }catch(err){status.textContent=err.message;}
     finally{group.disabled=false;showStep();}
   }
-  el('saveDraft').onclick=async()=>{
-    let data;
-    try{data=collect();}catch{el('formStatus').textContent='Check the theme JSON before saving.';return;}
-    const group=form.querySelector('fieldset');
-    group.disabled=true;
-    try{
-      data.logo=await selectedLogo();
-      const result=await api('drafts',{...data,revision,step});
-      revision=result.revision;dirty=false;
-      el('discardOptions').hidden=true;
-      el('formStatus').textContent='Draft saved. Resume it from My saved setups.';
-      status.textContent='';
-      await listDrafts();
-    }catch(err){el('formStatus').textContent=err.message;}
-    finally{group.disabled=false;}
-  };
+  async function saveDraft(){
+    clearTimeout(timer);
+    if(saving)return saving.then(ok=>ok&&dirty?saveDraft():ok);
+    if(!dirty)return true;
+    const version=changes;
+    saving=(async()=>{
+      try{
+        auto.textContent='Saving…';
+        const data=collect();
+        data.logo=await selectedLogo();
+        const result=await api('drafts',{...data,revision,step:legacy[step],screen:screens[step]});
+        revision=result.revision;
+        dirty=changes!==version;
+        if(!dirty)auto.textContent='Saved';
+        el('saveDraft').hidden=true;
+        return true;
+      }catch(err){
+        auto.textContent='Not saved. '+(err instanceof SyntaxError?'Check advanced theme settings.':err.message);
+        el('saveDraft').hidden=false;
+        return false;
+      }
+    })();
+    try{return await saving;}finally{saving=null;}
+  }
+  el('saveDraft').onclick=()=>void saveDraft();
   async function api(path, data) {
     const response = await window.GGShell.platformFetch(shell.api('/onboarding/'+path), {
       method:data ? 'POST' : 'GET',
@@ -361,12 +416,22 @@ window.attachInstitutionSetup=async function(host,profile){
     el('previewName').textContent = fields.namedItem('name').value || template?.name || 'Your institution';
     const sites=[{...readCampus(form),...selections(main)},...campuses()];
     const count=branches.childElementCount+1;
-    el('quick').disabled=count>1;
+    el('primaryLabel').textContent=step===3?fields.campusName.value:'Main campus';
+    el('createMinimum').hidden=step>1||count>1||keys.some(k=>fields[k].value.trim())||
+      ['campusCode','yearCode','startDate','endDate','adminName','mobile'].some(k=>fields[k].value.trim())||
+      !!sites[0].classes.length;
+    el('later').hidden=step!==3||!profile.canSetup()||count>1||sites[0].classes.length>0||
+      keys.slice(1).some(k=>fields[k].value.trim())||!!fields.adminName.value||!!fields.mobile.value;
+    el('later').textContent='Create campus & year without invitation';
+    el('createMinimum').title='Create just the institution. Add campuses and an administrator later.';
+    el('inviteHint').hidden=step<4&&el('createMinimum').hidden;
+    el('inviteHint').textContent=step<4?'Create now saves just the institution. Continue to add campuses and an administrator.':
+      'After creation, share the private activation link with the administrator. No SMS will be sent.';
     el('addCampus').disabled=count>=50;
-    [...branches.children].forEach((node,i)=>node.querySelector('h4').textContent='Campus '+(i+2));
+    [...branches.children].forEach((node,i)=>node.querySelector('h4').textContent=step===3?sites[i+1].campusName:'Campus '+(i+2));
     el('previewCampus').textContent = [count>1?count+' campuses':fields.campusName.value,
       fields.startDate.value&&fields.endDate.value?fields.startDate.value+' to '+fields.endDate.value:''].filter(Boolean).join(' | ');
-    if(guided&&step===3){
+    if(step===5){
       const review=el('setupReview');
       review.replaceChildren();
       const line=(tag,text)=>{const node=document.createElement(tag);node.textContent=text;review.append(node);};
@@ -388,13 +453,21 @@ window.attachInstitutionSetup=async function(host,profile){
     el('previewClasses').textContent=classes.length?classes.length+' class offerings, '+classes.flatMap(c=>c.sections).length+' sections':'No classes selected';
     el('previewSubjects').textContent=sites.map(c=>c.classes.map(g=>g.name).join(', ')).filter(Boolean).join(' / ');
     if(!classes.length)fields.daily.checked=false;
-    fields.daily.parentElement.hidden = fields.daily.disabled = !options.daily || !classes.length;
+    fields.daily.parentElement.hidden =step!==3||!options.daily||!classes.length;
+    fields.daily.disabled=!options.daily||!classes.length;
   }
   function defaults() {
+    el('earlyBoards').querySelector('.boards')?.remove();
+    el('earlyBoards').open=false;
     form.reset();
+    form.querySelectorAll('.step-error').forEach(n=>n.remove());
+    form.querySelectorAll('[aria-invalid]').forEach(n=>n.removeAttribute('aria-invalid'));
     profile.restore({});
     el('discardOptions').hidden=true;
-    guided=false;step=revision=0;dirty=false;storedLogo=undefined;branches.replaceChildren();
+    clearTimeout(timer);auto.textContent='';el('saveDraft').hidden=true;
+    el('draftList').open=false;
+    el('instOtp').value='false';
+    step=revision=0;dirty=false;storedLogo=undefined;branches.replaceChildren();
     optionsFor(main);
     requestId = null;
     el('schoolMark').hidden = true;
@@ -474,63 +547,97 @@ window.attachInstitutionSetup=async function(host,profile){
   }
   el('previousJobs').onclick = () => history(page-1);
   el('nextJobs').onclick = () => history(page+1);
-  form.oninput = changed;
+  form.oninput=e=>{
+    if(e.target.type!=='file')changed();
+    form.querySelectorAll('.step-error').forEach(n=>n.remove());
+    e.target.removeAttribute('aria-invalid');
+  };
   form.noValidate=true;
-  form.addEventListener('invalid',e=>{ if (e.target.closest('details')) e.target.closest('details').open = true; },true);
-  form.onsubmit = async event => {
-    event.preventDefault();
-    if((!guided||step===0||step===3)&&!profile.validate()){
-      if(guided){step=0;showStep();}
-      el('formStatus').textContent='Check identity and branding fields.';
-      return;
-    }
-    const groups=[['identityFields','yearFields'],['campusFields'],['adminFields']];
-    for(let i=0;i<groups.length;i++){
-      if(guided&&step<3&&i!==step)continue;
-      for(const id of groups[i]){
-        for(const input of el(id).querySelectorAll('input,select')){
-          if(input.type==='text')input.value=input.value.trim();
-          if(!input.checkValidity() || (input.required && input.value.length<input.minLength)){
-            if(guided){step=i;showStep();}
-            if(input.closest('details'))input.closest('details').open=true;
-            input.focus();input.reportValidity();
-            el('formStatus').textContent='Check the highlighted field before continuing.';
-            return;
-          }
+  function problem(index,input,message){
+    step=index;showStep();
+    for(let p=input.parentElement;p&&p!==form;p=p.parentElement)if(p.tagName==='DETAILS')p.open=true;
+    input.setAttribute('aria-invalid','true');
+    const hint=document.createElement('small');
+    hint.className='step-error';hint.textContent=message;hint.setAttribute('role','alert');
+    input.after(hint);
+    input.focus();
+    return false;
+  }
+  function validate(minimum){
+    form.querySelectorAll('.step-error').forEach(n=>n.remove());
+    form.querySelectorAll('[aria-invalid]').forEach(n=>n.removeAttribute('aria-invalid'));
+    const later=minimum&&step===3;
+    const all=step===5||minimum;
+    for(const i of [0,1,2,3,4]){
+      if((!all&&i!==step)||(minimum&&i>(later?3:1)))continue;
+      if(i<2){
+        const result=profile.validate(i);
+        if(!result.ok)return problem(i,form.querySelector('.input-invalid')||fields.namedItem('name'),result.message);
+        if(!minimum&&i===0&&fields.shortName.value.trim().length<2)
+          return problem(i,fields.shortName,'Enter a short name with at least two characters.');
+      }
+      const selector=['#identityFields','#setupBranding','#campusFields','#yearFields','#adminFields'][i];
+      const inputs=[...el(selector.slice(1)).querySelectorAll('input,select')];
+      if(i===3)inputs.push(...form.querySelectorAll('.section-fields input'));
+      for(const input of inputs){
+        if(input.disabled||input.type==='hidden'||(i===2&&input.closest('.campus-options')))continue;
+        if(input.type==='text')input.value=input.value.trim();
+        if(minimum&&[fields.shortName,fields.template].includes(input))continue;
+        if(i===2&&profile.canSetup()&&!keys.slice(1).some(k=>fields[k].value.trim())&&!branches.childElementCount&&
+          !fields.adminName.value&&!fields.mobile.value&&keys.slice(1).includes(input.name)&&step!==5)continue;
+        if(!input.checkValidity()||(input.required&&input.value.length<input.minLength))
+          return problem(i,input,input.validationMessage||'Enter at least '+input.minLength+' characters.');
+      }
+      if(i===2){
+        const names=new Set();
+        for(const input of [fields.campusName,...branches.querySelectorAll('[data-field=campusName]')]){
+          const name=input.value.trim().toLowerCase().replace(/\s+/g,' ');
+          if(names.has(name))return problem(i,input,'Give each campus a different name.');
+          names.add(name);
         }
       }
-      if(i===1){
+      if(i===3){
         for(const row of form.querySelectorAll('.class-settings:not([hidden]) .section-fields')){
           const code=row.querySelector('[data-key=code]'),name=row.querySelector('[data-key=name]');
-          if(!code.value.trim()&&!name.value.trim()){
-            if(guided){step=1;showStep();}
-            row.closest('details').open=true;
-            code.focus();
-            el('formStatus').textContent='Enter a section code or name, or remove the section.';
-            return;
-          }
+          if(!code.value.trim()&&!name.value.trim())return problem(3,code,'Enter a section code or name, or remove the section.');
         }
-        const names=[readCampus(form),...campuses()].map(c=>c.campusName.toLowerCase().replace(/\s+/g,' '));
-        if(new Set(names).size!==names.length){
-          if(guided){step=1;showStep();}
-          el('formStatus').textContent='Give each campus a different name.';return;
-        }
+        const dates=fields.startDate.value&&fields.endDate.value&&fields.startDate.value<fields.endDate.value;
+        if(!dates&&(later||[selections(main),...campuses()].some(s=>s.classes.length)||fields.startDate.value||fields.endDate.value||fields.yearCode.value))
+          return problem(3,fields.startDate.value?fields.endDate:fields.startDate,'Enter a start date and a later end date.');
       }
     }
-    const sites=[selections(main),...campuses()];
-    if((sites.some(s=>s.classes.length)||fields.startDate.value||fields.endDate.value)&&
-       (!fields.startDate.value||!fields.endDate.value||fields.startDate.value>=fields.endDate.value)){
-      if(guided){step=0;showStep();}
-      el('yearFields').open=true;fields.endDate.focus();
-      el('formStatus').textContent='Enter academic year dates with the end after the start.';return;
-    }
-    if(guided&&step<3){step++;showStep();return;}
-    const data=collect();
-    const group = form.querySelector('fieldset');
-    group.disabled = true;
-    el('formStatus').textContent = 'Creating institution...';
-    try {
-      data.logo = await selectedLogo();
+    return true;
+  }
+  el('createMinimum').onclick=()=>submit(true);
+  el('later').onclick=()=>submit(true);
+  form.onsubmit=e=>{e.preventDefault();void submit(false);};
+  async function submit(minimum){
+    if(submitting||!validate(minimum))return;
+    if(!minimum&&step<5){move(step+1);return;}
+    submitting=true;
+    const group=form.querySelector('fieldset');
+    form.inert=true;
+    try{
+      if(!await saveDraft())return;
+      const data=collect();
+      group.disabled=true;
+      el('formStatus').textContent='Creating institution...';
+      if(minimum){
+        const payload={...data.profile,token:shell.getSessionToken(),name:data.name,
+          code:data.profile.code||'INST-'+data.requestId.slice(0,12).toUpperCase(),
+          shortTitle:data.shortName||undefined,institutionType:data.template,
+          importActivation:data.importActivation,enabledBoardIds:data.boardIds,
+          draft:revision?{id:data.requestId,revision}:undefined};
+        if(step===3)payload.initialSetup={campusName:data.campusName,campusCode:data.campusCode||'MAIN',
+          startDate:data.startDate,endDate:data.endDate,yearCode:data.yearCode||data.startDate.slice(0,4)+'-'+data.endDate.slice(0,4)};
+        const out=await shell.postJson(shell.api('/institution/institutions/upsert'),payload);
+        if(!out.ok)throw Error(out.error||'Could not create institution.');
+        group.disabled=false;
+        await profile.created();
+        await profile.saved();
+        return;
+      }
+      data.logo=await selectedLogo();
       const result = await api('jobs/create',data);
       defaults();
       profile.saved();
@@ -543,7 +650,7 @@ window.attachInstitutionSetup=async function(host,profile){
       await listDrafts();
       await history(1);
     } catch (err) { el('formStatus').textContent = err.message; }
-    finally { group.disabled = false; }
+    finally { group.disabled=false;form.inert=false;submitting=false; }
   };
   try {
 
@@ -552,14 +659,25 @@ window.attachInstitutionSetup=async function(host,profile){
     defaults();
     status.textContent = '';
     form.hidden = false;
-    await listDrafts();
     await history(1);
     el('allInvites').onclick=()=>{selectedJob=null;history(1);};
     return {
       reset:defaults,
+      leave:async()=>{
+        if(submitting)return false;
+        form.inert=true;
+        try{
+          if(await saveDraft())return true;
+          el('discardOptions').hidden=false;
+          el('discardChanges').onclick=()=>{dirty=false;profile.created();};
+          return false;
+        }finally{form.inert=false;}
+      },
       open:()=>{
         for(const target of [main,...branches.querySelectorAll('.branch-choices')])optionsFor(target,selections(target));
         showStep();
+        void listDrafts();
+        if(selectedJob)el('inviteHistory').open=true;
         if(selectedJob)el('schoolHistory').scrollIntoView();
       },
       clear:()=>el('dismissInvite').click()

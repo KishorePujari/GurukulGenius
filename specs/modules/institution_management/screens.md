@@ -44,8 +44,10 @@ Access:
 - COMPANY_CEO
 - COMPANY_ASSOCIATE
 
-Add Institution also hosts Quick / guided setup & drafts. Both creation paths
-reuse the profile controls. Existing institutions use Edit, not a new setup job.
+Add Institution reuses the profile controls. Create now saves minimum details;
+Continue adds branding, campuses, academics, an administrator and review.
+Resume setup lists the current operator's saved drafts. Existing institutions
+use Edit, not a new setup job.
 
 Fields:
 - institution name

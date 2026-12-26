@@ -81,6 +81,7 @@ institutionRouter.get('/institutions', async (req, res) => {
 });
 
 const institutionUpsertSchema = profileFields.extend({
+  draft:z.object({id:z.string().uuid(),revision:z.number().int().positive()}).strict().optional(),
   initialSetup: initialSetupSchema.optional(),
   token: z.string().min(10),
   institutionId: z.string().uuid().optional(),

@@ -1,6 +1,7 @@
 import {createInstitution,saveBoards,auditProfile,saveSections,saveCampusBoards,campusBoardOptions} from '../repositories/institution-profile.js';
 import type {TenantAccessProfile} from './tenant-access-service.js';
 import {starters,canOnboard} from './onboarding.js';
+import {consumeDraft} from '../repositories/onboarding.js';
 import {channels} from './invitations.js';
 import { db } from '../db.js';
 import { canCreateInitialSetup, type InitialSetup } from './institution-setup.js';
@@ -495,6 +496,7 @@ export async function listInstitutions(input: {
 }
 
 export async function upsertInstitution(input: {
+  draft?:{id:string;revision:number};
   initialSetup?: InitialSetup;
   institutionType?:string;
   importActivation?:string;
@@ -529,6 +531,7 @@ export async function upsertInstitution(input: {
   if (!auth.ok) return auth;
   if (!canUseInstitutionProfile(auth.access)) return { ok: false, error: 'Not allowed to manage institution profile' };
   const access = auth.access;
+  if(input.draft&&(input.institutionId||!canOnboard(access)))return {ok:false,error:'Not allowed to use this setup.'};
   if (input.initialSetup && (input.institutionId || !canCreateInitialSetup(access))) {
     return { ok: false, error: 'Not allowed to provision a campus and year for this institution' };
   }
@@ -635,6 +638,7 @@ export async function upsertInstitution(input: {
   const client = await db.connect();
   try {
     await client.query('BEGIN');
+    if(input.draft)await consumeDraft(client,access,input.draft.id,input.draft.revision);
     const institutionId=await createInstitution(client,access,{code,name,title,shortTitle,legalName,tagline,logoUrl,
       faviconUrl,primaryColor,secondaryColor,accentColor,themeJson,pdfWatermarkText,defaultLanguage,timezone,
       currencyCode,otpLoginEnabled,isActive,institutionType:input.institutionType,importActivation:input.importActivation},'DRAFT');

@@ -82,6 +82,21 @@ app.use(
   })
 );
 app.use(cors({ origin: env.CORS_ORIGIN, maxAge:600 }));
+// Local file previews need a real browser origin for map requests. No app
+// credentials, APIs or tile proxy are exposed by this standalone document.
+if(env.NODE_ENV==='development'&&!process.env.DEPLOY_ENV){
+  const leaflet=path.resolve(process.cwd(),'node_modules/leaflet/dist');
+  app.get('/campus-map/',(_req,res)=>{
+    res.removeHeader('X-Frame-Options');
+    res.setHeader('Referrer-Policy','origin');
+    res.setHeader('Content-Security-Policy',"default-src 'none'; frame-ancestors file:; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://tile.openstreetmap.org");
+    res.type('html').send(`<!doctype html><html lang="en"><title>Campus location</title>
+      <link rel="stylesheet" href="leaflet.css"><style>body{margin:0}#map{height:100vh}</style>
+      <div id="map"></div><script src="leaflet.js"></script><script src="picker.js"></script></html>`);
+  });
+  app.get('/campus-map/picker.js',(_req,res)=>res.sendFile(path.resolve(process.cwd(),'../web/campus-map-dev.js')));
+  app.use('/campus-map',express.static(leaflet,{index:false,redirect:false}));
+}
 if(process.env.GG_EDGE==='true' && mode==='gateway'){
   // Serve only the packaged web tree. API and private file paths always use the gateway.
   const web=express.static(path.resolve(process.cwd(),'../web'),{

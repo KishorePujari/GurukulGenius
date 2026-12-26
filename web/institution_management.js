@@ -15,7 +15,7 @@
         '</div>' +
         '<div class="admin-filters"><input id="institutionSearchInput" placeholder="Search tenant/name/title/timezone" /><select id="institutionPageSizeInput" aria-label="Institutions per page"><option value="10" selected>10</option><option value="20">20</option><option value="50">50</option></select><button id="loadInstitutionsBtn" type="button" class="pill">Load</button><button id="institutionPrevBtn" type="button" class="pill">Prev</button><button id="institutionNextBtn" type="button" class="pill">Next</button></div>' +
         '<p id="institutionsPageMeta" class="msg"></p>' +
-        '<div class="table-wrap"><table class="entity-table"><thead><tr><th>Tenant ID</th><th>Institution Name</th><th>Title</th><th>Short Title</th><th>Timezone</th><th>Currency</th><th>Active</th><th>Actions</th></tr></thead><tbody id="institutionsTableBody"></tbody></table></div>' +
+        '<div class="table-wrap"><table class="entity-table"><thead><tr><th>Institution code</th><th>Institution Name</th><th>Title</th><th>Short Title</th><th>Timezone</th><th>Currency</th><th>Active</th><th>Actions</th></tr></thead><tbody id="institutionsTableBody"></tbody></table></div>' +
         '<p id="institutionsStatus" class="msg"></p>' +
       '</article>' +
       '<div id="readinessHost" hidden></div>' +
@@ -26,7 +26,6 @@
         bodyHtml:
           '<input id="instInstitutionIdInput" type="hidden" />' +
           '<div class="inst-modal-content">' +
-          '<div class="inst-mode" id="setupModes" hidden><button type="button" class="pill" id="basicProfile">Institution profile</button><button type="button" class="pill" id="fullSetup">Quick / guided setup & drafts</button></div>' +
           '<div id="setupHost" hidden></div>' +
           '<div class="wizard-steps wizard-steps-tabs">' +
             '<button id="institutionWizardStep1Btn" type="button" class="pill wizard-step-btn wizard-step-tab active" aria-selected="true">' +
@@ -45,7 +44,7 @@
           '<section id="institutionWizardStep1" class="form-section inst-wizard-step">' +
             '<div class="form-section-title">Identity and Localization</div>' +
             '<div class="admin-form-grid">' +
-              '<label>Tenant ID (immutable after create)<input id="instCodeInput" placeholder="e.g. T_123" /></label>' +
+              '<label>Institution code<input id="instCodeInput" placeholder="e.g. T_123" /></label>' +
               '<label>Institution Name<input id="instNameInput" name="name" minlength="2" maxlength="120" required placeholder="Gurukul Genius Demo School" /></label>' +
               '<label>Display Title<input id="instTitleInput" placeholder="e.g. Gurukul Campus A" /></label>' +
               '<label>Short Title<input id="instShortTitleInput" name="shortName" maxlength="60" placeholder="e.g. GCA" /></label>' +
@@ -207,7 +206,25 @@
   let canSetup = false,canOnboard=false,boardsLoaded=false,setup,reviewSchool;
   const byId=id=>document.getElementById(id);
   const typeInput=byId('instType'),activationInput=byId('instActivation'),otpInput=byId('instOtp');
-  const setupHost=byId('setupHost'),modes=byId('setupModes'),tabs=modal.querySelector('.wizard-steps');
+  const setupHost=byId('setupHost'),tabs=modal.querySelector('.wizard-steps');
+  let opening=false;
+  function advanced(pane,ids,title){
+    const details=document.createElement('details'),grid=document.createElement('div');
+    const summary=document.createElement('summary');
+    summary.textContent=title;grid.className='admin-form-grid';
+    details.append(summary,grid);pane.append(details);
+    for(const id of ids)grid.append(byId(id).closest('label'));
+    return details;
+  }
+  const extra=advanced(step1Pane,['instTitleInput','instActivation','instOtp','instLegalNameInput','instTaglineInput',
+    'instCurrencyCodeInput','instDefaultLanguageInput','instTimezoneInput','instActiveInput','instPdfWatermarkInput'],'Advanced settings');
+  const themeExtras=advanced(step2Pane,['instThemeJsonInput'],'Advanced theme settings');
+  themeExtras.append(step2Pane.querySelector(':scope > .context-meta'));
+  const codeCaption=document.createElement('span');
+  codeInput.parentElement.firstChild.replaceWith(codeCaption);
+  codeCaption.append('Institution code',window.GGShell.helpButton('institution code',
+    'A unique identifier that cannot be changed after creation. Leave it blank to generate one.'));
+  codeInput.maxLength=40;
   const profilePanes=[step1Pane,step2Pane];
   const original=profilePanes.map(pane=>{
     const marker=document.createComment('Profile panel');
@@ -443,7 +460,7 @@
     const links=byId('academicLinks');
     links.innerHTML=isEdit?academicActions(row):'';
     links.hidden=!links.childElementCount;
-    modes.hidden=isEdit||!canOnboard;
+    extra.open=themeExtras.open=false;
     basicMode();
     typeInput.value=row?.institutionType||'';
     activationInput.value=row?.importActivation||'NONE';
@@ -456,7 +473,7 @@
     institutionIdInput.value = isEdit ? String(row.institutionId) : '';
     codeInput.value = isEdit ? String(row.code || '') : '';
     codeInput.disabled = isEdit;
-    codeInput.title = isEdit ? 'Tenant ID is immutable after create' : '';
+    codeInput.title = isEdit ? 'Institution code is immutable after create' : '';
     nameInput.value = isEdit ? String(row.name || '') : '';
     titleInput.value = isEdit ? String(row.title || row.name || '') : '';
     shortTitleInput.value = isEdit ? String(row.shortTitle || '') : '';
@@ -497,10 +514,12 @@
     setModalStatus('', false);
     setWizardStep(1);
     modal.classList.remove('hidden');
+    if(!isEdit&&canOnboard)return fullMode();
   }
 
-  function closeModal() {
-    if(setupHost.querySelector('fieldset')?.disabled||byId('fullSetup').disabled)return;
+  async function closeModal(created=false) {
+    if(opening||setupHost.querySelector('fieldset')?.disabled)return;
+    if(!setupHost.hidden&&setup&&created!==true&&!await setup.leave())return;
     setup?.clear();
     if(setup){
       byId('setupIdentity').append(step1Pane);
@@ -579,6 +598,7 @@
 
   function markInvalid(el) {
     if (!el) return;
+    if(el.closest('details'))el.closest('details').open=true;
     el.classList.add('input-invalid');
   }
 
@@ -625,13 +645,13 @@
     const watermark = String(pdfWatermarkInput.value || '').trim();
 
     if ((!code&&!automatic) || !name) {
-      if (!code) markInvalid(codeInput);
+      if (!code&&!automatic) markInvalid(codeInput);
       if (!name) markInvalid(nameInput);
-      return { ok: false, message: 'Tenant ID and Institution Name are required.' };
+      return { ok: false, message: 'Enter the institution name.' };
     }
     if (code&&!TENANT_CODE_PATTERN.test(code)) {
       markInvalid(codeInput);
-      return { ok: false, message: 'Tenant ID must be 2-40 chars: letters, numbers, underscore or hyphen.' };
+      return { ok: false, message: 'Institution code must be 2-40 chars: letters, numbers, underscore or hyphen.' };
     }
     if (name.length < 2 || name.length > 120) {
       markInvalid(nameInput);
@@ -856,6 +876,7 @@
         return;
       }
       logoUrlInput.value = logoPath;
+      logoUrlInput.dispatchEvent(new Event('input',{bubbles:true}));
       setLogoPreview(logoPath);
       setModalStatus('Logo uploaded. Save institution to persist this logo URL.', false);
     } catch (err) {
@@ -900,10 +921,8 @@
     tabs.hidden=false;
     profilePanes.forEach((pane,i)=>original[i].after(pane));
     shortTitleInput.required=typeInput.required=false;
-    codeInput.placeholder='e.g. T_123';
+    codeInput.placeholder='Leave blank to generate';
     wizardPrevBtn.hidden=wizardNextBtn.hidden=false;
-    byId('basicProfile').setAttribute('aria-pressed','true');
-    byId('fullSetup').setAttribute('aria-pressed','false');
     setWizardStep(1);
   }
   function restoreProfile(values){
@@ -920,12 +939,7 @@
   }
   async function fullMode(){
     if(!canOnboard||institutionIdInput.value||!setupHost.hidden)return;
-    if(setupToggle.checked||selectedEnabledBoardIds().length){
-      return setModalStatus('Clear the profile-only campus or board selections first. Guided setup configures them per campus.',true);
-    }
-    if(!validateStep2().ok)return setModalStatus('Check Branding before continuing.',true);
-    const saved={...readProfile(),name:nameInput.value,shortName:shortTitleInput.value,
-      type:typeInput.value,activation:activationInput.value};
+    opening=true;
     function mount(){
       byId('setupIdentity').append(step1Pane);
       byId('setupBranding').append(step2Pane);
@@ -935,28 +949,23 @@
     saveBtn.classList.add('hidden');wizardPrevBtn.hidden=wizardNextBtn.hidden=true;
     shortTitleInput.required=typeInput.required=true;
     codeInput.placeholder='Leave blank to generate';
-    byId('basicProfile').setAttribute('aria-pressed','false');
-    byId('fullSetup').setAttribute('aria-pressed','true');
-    modes.querySelectorAll('button').forEach(b=>b.disabled=true);
     try{
       if(!setup)setup=await window.attachInstitutionSetup(setupHost,{
         mount,read:readProfile,restore:restoreProfile,saved:loadInstitutions,
-        validate:()=>validateStep1(true).ok&&validateStep2().ok
+        validate:i=>i===0?validateStep1(true):validateStep2(),
+        canSetup:()=>canSetup,
+        created:()=>closeModal(true)
       });
       else mount();
-      restoreProfile(saved);
-      nameInput.value=saved.name;shortTitleInput.value=saved.shortName;
-      typeInput.value=saved.type;activationInput.value=saved.activation;
       setup.open();
     }catch(err){basicMode();setModalStatus(err.message,true);}
-    finally{modes.querySelectorAll('button').forEach(b=>b.disabled=false);}
+    finally{opening=false;}
   }
-  byId('basicProfile').onclick=()=>{if(!setupHost.querySelector('fieldset')?.disabled)basicMode();};
-  byId('fullSetup').onclick=fullMode;
   async function saveInstitution() {
     if (window.GGShell.denyIfReadOnly(!canManage, (msg) => setModalStatus(msg, true), readOnlyReason)) return;
     clearValidationUI();
     clearModalErrors();
+    if(!institutionIdInput.value&&!codeInput.value.trim())codeInput.value='INST-'+crypto.randomUUID().slice(0,12).toUpperCase();
     const step1Validation = validateStep1();
     if (!step1Validation.ok) {
       setWizardStep(1);
@@ -1178,7 +1187,7 @@
     applyResponsiveViewMode();
     if(canOnboard){
       reviewSchool=window.attachReadiness(byId('readinessHost'),loadInstitutions);
-      if(params.has('setup')||params.has('job')){openModal(null);await fullMode();}
+      if(params.has('setup')||params.has('job'))await openModal(null);
       else if(params.has('readiness')&&params.get('institutionId'))await reviewSchool(params.get('institutionId'));
     }
     const edit=rows.find(row=>row.institutionId===params.get('institutionId'));

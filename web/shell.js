@@ -4127,7 +4127,45 @@
     }
   }
 
+  let activeHelp,helpIndex=0;
+  function helpButton(title,description){
+    const b=document.createElement('button');
+    b.type='button';b.className='gg-help';b.textContent='i';
+    b.setAttribute('aria-label','About '+title);
+    const tip=document.createElement('div');
+    tip.id='gg-help-'+(++helpIndex);
+    tip.className='gg-help-tip';tip.setAttribute('role','tooltip');
+    tip.textContent=description;
+    function hide(){
+      tip.remove();b.removeAttribute('aria-describedby');
+      if(activeHelp===hide)activeHelp=null;
+    }
+    function show(){
+      if(activeHelp===hide)return;
+      activeHelp?.();activeHelp=hide;
+      (b.closest('dialog[open]')||document.body).append(tip);
+      b.setAttribute('aria-describedby',tip.id);
+      const rect=b.getBoundingClientRect();
+      tip.style.left=Math.max(8,Math.min(rect.left,innerWidth-tip.offsetWidth-12))+'px';
+      tip.style.top=Math.max(8,rect.bottom+tip.offsetHeight+8>innerHeight?
+        rect.top-tip.offsetHeight-4:rect.bottom+4)+'px';
+    }
+    let tapped=false;
+    b.onpointerdown=e=>{tapped=e.pointerType!=='mouse'&&activeHelp===hide;};
+    b.onpointerenter=e=>{if(e.pointerType==='mouse')show();};
+    b.onpointerleave=e=>{if(e.pointerType==='mouse'&&b!==document.activeElement)hide();};
+    b.onfocus=show;b.onblur=hide;
+    b.onclick=e=>{e.preventDefault();e.stopPropagation();if(e.detail&&tapped)hide();else show();};
+    return b;
+  }
+  document.addEventListener('pointerdown',e=>{if(!e.target.closest('.gg-help'))activeHelp?.();},true);
+  document.addEventListener('keydown',e=>{
+    if(e.key==='Escape'&&activeHelp){activeHelp();e.preventDefault();e.stopPropagation();}
+  },true);
+  window.addEventListener('scroll',()=>activeHelp?.(),true);
+  window.addEventListener('resize',()=>activeHelp?.());
   window.GGShell = {
+    helpButton,
     platformFetch,
     async recoverDashboard(){
       if(!networkUnavailable || !state.sessionToken || document.hidden || !navigator.onLine)return false;

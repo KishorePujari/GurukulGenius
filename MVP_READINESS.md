@@ -4,6 +4,29 @@
 school acceptance, deployment, billing change or mobile release. No new modules
 until MVP-08 unless the pilot owner records a launch blocker here.
 
+## MVP-12I: Unified onboarding and contextual help
+
+Platform Settings > Institution Management > Add Institution. Company-only,
+online. Existing permissions distinguish profile management from provisioning.
+Edit retains the existing tabs and board settings.
+
+- Create now saves the institution without inviting an administrator. Leave
+  the code blank to generate it. Continue for Details, Branding, Campuses,
+  Academic structure, Administrator and Review.
+- No default boards, classes or sections. Institution type changes suggestions.
+  For one campus with no address, classes or administrator entered, specify
+  the campus name and year dates to create both without an invitation.
+- Encrypted autosave reuses draft ownership and revision checks. Wait for
+  Saved before refreshing. Resume setup appears for saved drafts including
+  the older four-step format. Upload the logo before leaving. Draft removal
+  is transactional with creation.
+- Shared help: append GGShell.helpButton(title, description) to a caption
+  or heading. Use plain text. Hover, focus or tap to read; Escape or tap
+  outside to dismiss. Uses shared theme variables.
+- Migration runner current through 215. No schema change needed.
+  TypeScript, three unit tests, PostgreSQL rollback checks and browser
+  flows at 390 and 1366 px passed. Pilot operator sign-off is still pending.
+
 ## MVP-12H: Guided institution and campus setup
 
 Migration 215 applied locally. Restart the API and notifications worker together.
@@ -178,7 +201,7 @@ screen also links to the same editor. Academic permissions remain separate.
 Migration 211 backfills known institution types from onboarding jobs only where missing.
 Platform Settings > Institution Management is the single company-only, online entry point.
 
-- Add Institution: use the existing profile tabs or Quick / guided setup & drafts for
+- Add Institution: use Create now or Continue for
   one-click creation, multi-campus configuration, draft resume and invitations.
 - Edit: maintain Identity, Branding, Academics, OTP and import activation settings.
 - Continue setup / Readiness: review the selected institution's checks, blockers,
@@ -227,10 +250,10 @@ Run `npm run test:intake:acceptance` and `node scripts/check-guided-onboarding.c
 
 ## MVP-09: explicit campus setup
 
-Migrations 207 and 208. Platform Settings > Institution Management > Add Institution > Quick / guided setup & drafts. Company roles only,
+Migrations 207 and 208. Platform Settings > Institution Management > Add Institution. Company roles only,
 online. Select the institution type for suggestions, not a starter package.
 Open Boards, classes and sections separately for each campus. Nothing is
-checked by default. Quick setup can omit all academics and dates.
+checked by default. Creation can omit all academics and dates.
 
 - [x] Mobile and desktop guided draft/resume, two campuses and quick setup.
 - [x] Class-only offerings, custom section labels, codes, names and optional
@@ -309,9 +332,8 @@ From api run `npm run test:registration` with a migrated development database an
 ## MVP-05: guided school onboarding
 
 Platform Settings > Institution Management > Add Institution is company-only and online-only.
-Quick setup remains the default. Guided setup covers school/year, campuses,
-first administrator and final review. Save draft explicitly before leaving.
-Resume from My saved setups with the same company profile and campus.
+MVP-12I replaces mode selection with automatic saving in one form.
+Use Resume setup with the same company profile and campus.
 
 - [x] Quick and guided setup at 390 and 1366 pixels, using mocked API responses.
 - [x] Local PostgreSQL: account, profile, campus and institution isolation, stale
