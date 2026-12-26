@@ -104,8 +104,9 @@ try {
   await client.query('ROLLBACK TO security_checks');
   const requestId = randomUUID();
   const school = schoolSchema.parse({requestId,name:requestId,shortName:'Test',address:'Test',city:'Test',
-    state:'Test',pin:'500001',adminName:'Admin',mobile:'9995552221',template:'PRIMARY',startDate:'2026-04-01',endDate:'2027-03-31'});
+    state:'Test',pin:'500001',adminName:'Admin',mobile:'9995552221',template:'PRIMARY',classes:Array.from({length:5},(_,i)=>({name:'Class '+(i+1),sections:[{code:'A'}]})),startDate:'2026-04-01',endDate:'2027-03-31'});
   const {job} = await provision(client,actor,school,starters[1],requestId.slice(0,8),null,randomUUID());
+  await client.query("INSERT INTO institution_subjects(institution_id,subject_name) VALUES($1,'English')",[job.institutionId]);
   const campusId = (await client.query('SELECT campus_id FROM onboarding_jobs WHERE id=$1',[requestId])).rows[0].campus_id;
   const defaults=await client.query(`SELECT school_plan_allows($1,'HOMEWORK') AS homework,
     school_plan_allows($1,'FEES_MANAGEMENT') AS fees`,[job.institutionId]);

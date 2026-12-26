@@ -6,36 +6,67 @@ import { claim, provision, rotate, SetupConflict, transaction } from '../reposit
 import type { TenantAccessProfile } from './tenant-access-service.js';
 
 const grades = (count: number) => Array.from({length:count},(_,i)=>'Class '+(i+1));
-const core = ['English','Mathematics','Science','Social Studies'];
+const early=['Playgroup','Nursery','LKG','UKG'];
 export const starters = [
-  {code:'SCHOOL',name:'School',classes:grades(12),subjects:core},
-  {code:'PRIMARY',name:'Primary school',classes:grades(5),subjects:['English','Mathematics','Environmental Studies']},
-  {code:'PRESCHOOL',name:'Preschool',classes:['Nursery','LKG','UKG'],subjects:['Language','Numeracy','Creative Arts']},
-  {code:'BLANK',name:'Blank institution',classes:[],subjects:[]}
+  {code:'SCHOOL',name:'School',classes:[...early,...grades(12)]},
+  {code:'PRIMARY',name:'Primary school',classes:[...early,...grades(5)]},
+  {code:'PRESCHOOL',name:'Preschool',classes:early},
+  {code:'JUNIOR',name:'Junior college',classes:['Class 11','Class 12','PUC 1','PUC 2']},
+  {code:'COLLEGE',name:'College',classes:['B.Sc','B.Com','B.A.','B.Tech','MBA']},
+  {code:'UNIVERSITY',name:'University',classes:['B.Sc','B.Com','B.A.','B.Tech','MBA','PhD']},
+  {code:'TRAINING',name:'Training institute',classes:[]},
+  {code:'BLANK',name:'Other institution',classes:[]}
 ];
 export type Starter = typeof starters[number];
 const mobile = z.string().trim().regex(/^\d{10,15}$/);
 const label = z.string().trim().min(2).max(120);
+const text=z.string().trim().max(80);
+const section=z.object({code:text.max(20).optional(),name:text.optional(),displayName:text.optional(),
+  capacity:z.number().int().min(1).max(10000).optional()}).strict();
+const course=z.object({name:text.min(1),sections:z.array(section).max(50).optional()}).strict();
+const choices={
+  boardIds:z.array(z.string().uuid()).max(50).optional(),
+  classes:z.array(course).max(100).optional()
+};
+const normalize=(s:string)=>s.normalize('NFC').replace(/\s+/g,' ').toLowerCase();
+const unique=(items:string[])=>new Set(items.map(normalize)).size===items.length;
 const campus = z.object({
+  ...choices,
   campusName:label,address:label.max(200),city:label.max(80),state:label.max(80),pin:z.string().regex(/^[1-9]\d{5}$/)
 }).strict();
 const schoolFields = campus.extend({
-  requestId:z.string().uuid(), name:label, shortName:label.max(40), template:z.enum(['SCHOOL','PRIMARY','PRESCHOOL','BLANK']),
+  requestId:z.string().uuid(), name:label, shortName:label.max(40), template:z.enum(['SCHOOL','PRIMARY','PRESCHOOL','JUNIOR','COLLEGE','UNIVERSITY','TRAINING','BLANK']),
   campuses:z.array(campus).max(49).optional(),
   adminName:label, mobile, boardId:z.string().uuid().optional(), campusName:label.default('Main Campus'),
-  startDate:z.string().date(), endDate:z.string().date(), daily:z.boolean().default(false),
+  startDate:z.string().date().optional(), endDate:z.string().date().optional(), daily:z.boolean().default(false),
   logo:z.string().max(180000).regex(/^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/]+=*$/).optional()
 }).strict();
 export const schoolSchema = schoolFields.extend({revision:z.number().int().positive().optional()})
-  .refine(s=>s.startDate<s.endDate && s.startDate.slice(0,4)!=='0000',
-    {path:['endDate'],message:'End date must be after start date.'})
+  .superRefine((s,ctx)=>{
+    const error=(message:string)=>ctx.addIssue({code:'custom',message,path:['setup']});
+    const sites=[s,...s.campuses||[]];
+    const offered=sites.some(c=>c.classes?.length);
+    if((offered||s.startDate||s.endDate)&&(!s.startDate||!s.endDate||s.startDate>=s.endDate||s.startDate.startsWith('0000')))
+      error('Provide an academic year with a start date before the end date.');
+    if(s.daily&&!offered)error('Choose classes before enabling daily attendance.');
+    for(const site of sites){
+      if(!unique(site.boardIds||[])||!unique((site.classes||[]).map(c=>c.name)))error('Duplicate board or class in '+site.campusName);
+      for(const group of site.classes||[]){
+        const rows=group.sections||[];
+        if(rows.some(r=>!r.code&&!r.name))error('Enter a section code or name for '+group.name);
+        for(const values of [rows.map(r=>r.code||''),rows.map(r=>r.name||''),rows.map(r=>r.displayName||r.name||r.code||'')]){
+          if(!unique(values.filter(Boolean)))error('Use distinct section codes, names and display names in '+group.name);
+        }
+      }
+    }
+  })
   .refine(s=>{
     const names=[s,...s.campuses||[]].map(c=>c.campusName.replace(/\s+/g,' ').toLowerCase());
     return new Set(names).size===names.length;
   },{path:['campuses'],message:'Give each campus a different name.'});
 
 // Drafts can contain incomplete fields. Provisioning always uses the stricter schema above.
-const partialCampus=z.object({campusName:z.string().max(120),address:z.string().max(200),
+const partialCampus=z.object({...choices,campusName:z.string().max(120),address:z.string().max(200),
   city:z.string().max(80),state:z.string().max(80),pin:z.string().max(6)}).strict().partial();
 export const draftSchema=partialCampus.extend({
   requestId:z.string().uuid(),revision:z.number().int().nonnegative(),step:z.number().int().min(0).max(3),
@@ -63,8 +94,9 @@ export function canSetDaily(actor: TenantAccessProfile) {
 const digest = (s:string) => createHash('sha256').update(s).digest('hex');
 export async function onboard(actor:TenantAccessProfile, input:School) {
   const starter = starters.find(s=>s.code===input.template);
-  if (!starter || !canOnboard(actor) || (starter.classes.length && !actor.permissions.includes('academics.manage')) ||
-      (input.daily && (!canSetDaily(actor) || !starter.classes.length))) {
+  const academic=[input,...input.campuses||[]].some(c=>c.classes?.length||c.boardIds?.length)||input.boardId;
+  if (!starter || !canOnboard(actor) || (academic && !actor.permissions.includes('academics.manage')) ||
+      (input.daily && !canSetDaily(actor))) {
     throw new SetupConflict('This setup is not available for your account.');
   }
   const invitation = randomBytes(32).toString('hex');

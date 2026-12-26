@@ -18,7 +18,7 @@ import {defaultBoard,registrationBoards} from '../repositories/registration-answ
 import {applicationAnswers,questions,documents,proofPlan} from './registration-answers.js';
 
 export async function intakePolicy(c:Client,s:reg.Scope,board?:string|null){
-  const policy=await resolveRegistration(c,s.institutionId,s.campusId,board||await defaultBoard(c,s.institutionId));
+  const policy=await resolveRegistration(c,s.institutionId,s.campusId,board||await defaultBoard(c,s.institutionId,s.campusId));
   if(!policy.ok)throw new SetupConflict('Campus unavailable.');
   return policy;
 }
@@ -49,7 +49,7 @@ export async function configure(c:Client,s:reg.Scope,a:TenantAccessProfile,t:reg
   const current=await repo.portal(c,s,t.id,true);
   const finance=a.permissions.includes('fees.plan.manage')&&!a.disabledFeatures.has('FEES_MANAGEMENT')&&await feesEnabled(c,s);
   const options:{id:string;name:string;total:string}[]=finance?await plans(c,{...s,yearId:t.year}):[];
-  const boards=(await registrationBoards(c,s.institutionId)).rows.map((b:{id:string;board_name:string})=>({id:b.id,name:b.board_name}));
+  const boards=(await registrationBoards(c,s.institutionId,s.campusId)).rows.map((b:{id:string;board_name:string})=>({id:b.id,name:b.board_name}));
   if(op==='portal')return {current,finance,boards,plans:options.map(({id,name,total})=>({id,name,total}))};
   const {amount,plan,open,boardId}=z.object({amount:z.number().int().min(0).max(10000000),plan:uuid.nullable(),
     open:z.boolean(),boardId:uuid.nullish()}).parse(body);
@@ -77,7 +77,7 @@ export async function guest(c:Client,op:string,body:unknown){
   const p=await repo.portal(c,s,s.portal);
   if(!p)fail();
   if(['info','save','apply'].includes(op)){
-    const {rows}=await registrationBoards(c,s.institutionId);
+    const {rows}=await registrationBoards(c,s.institutionId,s.campusId);
     const available=p.board_id?rows.some((b:{id:string})=>b.id===p.board_id):rows.length<=1;
     if(!available)
       fail('The school needs to confirm the education board before accepting applications.');

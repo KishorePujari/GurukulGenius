@@ -19,6 +19,16 @@
 .setup #branches h4 { margin-top:0;border-top:none;padding:0 }
 .setup #branches .row { margin:1rem 0 0 }
 .setup #addCampus { margin:1rem 0 }
+.setup .campus-options { margin-top:1rem; padding:.8rem; border:1px solid var(--line); border-radius:.85rem }
+.setup .campus-options summary { font-weight:650; min-height:44px; cursor:pointer }
+.setup .choice-grid,.setup .section-fields { display:grid; gap:.6rem; grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr)); margin:.7rem 0 }
+.setup .choice-grid .check { min-height:44px; padding:.55rem; border:1px solid var(--line); border-radius:.65rem; flex-wrap:nowrap }
+.setup .choice-grid .check:has(:checked) { border-color:var(--brand); background:color-mix(in srgb,var(--brand) 9%,transparent) }
+.setup .choice-grid input { flex:none; accent-color:var(--brand) }
+.setup .campus-options .row input { flex:1 1 12rem }
+.setup .class-settings { padding:.8rem 0; border-top:1px solid var(--line) }
+.setup .class-settings strong { margin-right:.75rem }
+.setup .section-fields { grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); align-items:end; padding:.75rem; background:var(--surface); border-radius:.75rem }
 .setup #draftList { max-height:16rem;overflow:auto;margin-bottom:1rem }
 .setup #review p { line-height:1.5 }
 .setup #draftRows .entry { margin-bottom:.45rem;padding-top:.45rem }

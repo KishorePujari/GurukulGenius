@@ -18,7 +18,7 @@ export async function snapshot(c:Client,s:Selection){
     LEFT JOIN campus_course_offerings t ON t.institution_id=$1 AND t.campus_id=$2 AND t.course_id=k.id AND t.academic_year_id=$4
     WHERE o.institution_id=$1 AND o.campus_id=$2 AND o.academic_year_id=$3 AND o.is_active AND o.is_enabled
     ORDER BY k.course_name,o.id FOR SHARE OF o,k`,args)).rows;
-  const sections:Array<{id:string;offering:string;section_name:string}>=(await c.query(`SELECT x.id,x.campus_course_offering_id AS offering,x.section_name,x.sort_order,l.seats
+  const sections:Array<{id:string;offering:string;section_name:string}>=(await c.query(`SELECT x.id,x.campus_course_offering_id AS offering,x.section_name,x.section_code,x.section_title,x.sort_order,l.seats
     FROM campus_course_sections x JOIN campus_course_offerings o ON o.id=x.campus_course_offering_id
       AND o.institution_id=$1 AND o.campus_id=$2 AND o.course_id=x.course_id
     LEFT JOIN admission_limits l ON l.institution_id=$1 AND l.campus_id=$2 AND l.section_id=x.id
@@ -67,9 +67,9 @@ export async function copy(c:Client,a:Actor,s:Selection,d:Data){
     SELECT id,$1,$2,$3,course_id,seats_planned,0,true,true,$4,$4 FROM jsonb_to_recordset($5) AS r(id uuid,course_id uuid,seats_planned int)`,
     [institution,campus,target,a.accountId,JSON.stringify(rows.filter(x=>!x.existing))]);
   const mapped=d.sections.map(x=>({...x,id:sections.get(x.id),offering:offerings.get(x.offering)}));
-  await c.query(`INSERT INTO campus_course_sections(id,campus_id,course_id,campus_course_offering_id,section_name,sort_order,is_active,created_by,updated_by)
-    SELECT r.id,$2,o.course_id,o.id,r.section_name,r.sort_order,true,$4,$4
-    FROM jsonb_to_recordset($5) AS r(id uuid,offering uuid,section_name text,sort_order int)
+  await c.query(`INSERT INTO campus_course_sections(id,campus_id,course_id,campus_course_offering_id,section_name,section_code,section_title,sort_order,is_active,created_by,updated_by)
+    SELECT r.id,$2,o.course_id,o.id,r.section_name,r.section_code,r.section_title,r.sort_order,true,$4,$4
+    FROM jsonb_to_recordset($5) AS r(id uuid,offering uuid,section_name text,section_code text,section_title text,sort_order int)
     JOIN campus_course_offerings o ON o.institution_id=$1 AND o.campus_id=$2 AND o.academic_year_id=$3 AND o.id=r.offering`,
     [institution,campus,target,a.accountId,JSON.stringify(mapped)]);
   await c.query(`INSERT INTO admission_limits(institution_id,campus_id,section_id,seats)

@@ -3,14 +3,17 @@ import type {Client} from './people-import.js';
 import type {Scope} from './enrollment.js';
 import {SetupConflict} from './onboarding.js';
 
-export async function registrationBoards(c:Client,id:string){
+export async function registrationBoards(c:Client,id:string,campus?:string|null){
   return c.query(`SELECT b.id,b.board_name FROM product_boards b
     JOIN institution_enabled_boards e ON e.board_id=b.id
     WHERE e.institution_id=$1 AND e.is_enabled AND b.is_active
-    ORDER BY b.sort_order,b.board_name`,[id]);
+      AND ($2::uuid IS NULL OR EXISTS (SELECT FROM campuses cp
+        WHERE cp.institution_id=$1 AND cp.id=$2 AND cp.is_active AND (NOT cp.boards_configured OR EXISTS (
+          SELECT FROM campus_enabled_boards m WHERE m.institution_id=$1 AND m.campus_id=cp.id AND m.board_id=b.id))))
+    ORDER BY b.sort_order,b.board_name`,[id,campus??null]);
 }
-export async function defaultBoard(c:Client,id:string){
-  const {rows}=await registrationBoards(c,id);
+export async function defaultBoard(c:Client,id:string,campus?:string|null){
+  const {rows}=await registrationBoards(c,id,campus);
   return rows.length===1?rows[0].id as string:'';
 }
 

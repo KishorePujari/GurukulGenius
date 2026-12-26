@@ -52,8 +52,8 @@ onboardingRouter.use(async (req,res) => {
       return res.json({ok:true,school:await readiness(actor,id,change)});
     }
     if (req.method==='GET' && req.path==='/templates') {
-      const templates = starters.filter(t=>!t.classes.length || actor.permissions.includes('academics.manage'));
-      return res.json({ok:true,templates,boards:await boards(),daily:canSetDaily(actor)});
+      const academic=actor.permissions.includes('academics.manage');
+      return res.json({ok:true,templates:starters,academic,boards:academic?await boards():[],daily:academic&&canSetDaily(actor)});
     }
     if (req.method==='GET' && req.path==='/jobs') {
       const rows = await history(z.coerce.number().int().min(1).max(100000).parse(req.query.page ?? 1),z.string().uuid().optional().parse(req.query.job));

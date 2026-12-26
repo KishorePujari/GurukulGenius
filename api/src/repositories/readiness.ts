@@ -33,7 +33,6 @@ export async function facts(client:Client, id:string, lock=false) {
         JOIN years y ON y.id=o.academic_year_id
         JOIN campuses c ON c.id=o.campus_id AND c.institution_id=i.id AND c.is_active
         JOIN institution_courses k ON k.id=o.course_id AND k.institution_id=i.id AND k.is_active
-        JOIN campus_course_sections s ON s.campus_course_offering_id=o.id AND s.campus_id=c.id AND s.is_active
         WHERE o.institution_id=i.id AND o.is_active AND o.is_enabled) AS classes,
       EXISTS(SELECT FROM students st JOIN student_parents p ON p.student_id=st.id
         JOIN student_academic_details d ON d.student_id=st.id AND d.institution_id=i.id AND d.is_current AND d.is_active

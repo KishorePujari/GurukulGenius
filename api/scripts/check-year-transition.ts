@@ -19,7 +19,7 @@ try{
   const actor=(await c.query('SELECT account_id AS "accountId",id AS "profileId" FROM auth_profiles LIMIT 1')).rows[0];
   const requestId=randomUUID();
   const school=schoolSchema.parse({requestId,name:requestId,shortName:'Test',address:'Test',city:'Test',
-    state:'Test',pin:'500001',adminName:'Admin',mobile:'9995552221',template:'PRIMARY',startDate:'2026-04-01',endDate:'2027-03-31'});
+    state:'Test',pin:'500001',adminName:'Admin',mobile:'9995552221',template:'PRIMARY',classes:Array.from({length:5},(_,i)=>({name:'Class '+(i+1),sections:[{code:'A'}]})),startDate:'2026-04-01',endDate:'2027-03-31'});
   const {job}=await provision(c,actor,school,starters[1],requestId.slice(0,8),null,randomUUID());
   const campusId=(await c.query('SELECT campus_id FROM onboarding_jobs WHERE id=$1',[requestId])).rows[0].campus_id;
   const scope={institutionId:job.institutionId,campusId,mode:'lifecycle' as const};

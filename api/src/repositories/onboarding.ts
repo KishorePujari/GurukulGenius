@@ -98,16 +98,13 @@ export async function provision(client: Client, actor: Owner, school: School, st
     VALUES ($1,$2,$2,$3,$4,'Asia/Kolkata','INR','en',false,true,'ONBOARDING',true) RETURNING id`,
     [code,school.name,school.shortName,logo]);
   const id = created.rows[0].id;
-  if (school.boardId) {
-    const board = await client.query(`INSERT INTO institution_enabled_boards
-      (institution_id,board_id,is_enabled,created_by,updated_by,created_at,updated_at)
-      SELECT $1,id,true,$3,$3,now(),now() FROM product_boards WHERE id=$2 AND is_active`,[id,school.boardId,actor.accountId]);
-    if (!board.rowCount) throw new SetupConflict('Board unavailable. Refresh the form.');
-  }
-  const {campusId,academicYearId} = await createInitialSetup(client,id,actor,{
+  await client.query('UPDATE institutions SET institution_type=$2 WHERE id=$1',[id,starter.code]);
+  const sites=[school,...school.campuses||[]];
+  const {campusId,academicYearId} = school.startDate&&school.endDate?await createInitialSetup(client,id,actor,{
     campusCode:'MAIN',campusName:school.campusName,yearCode:school.startDate.slice(0,4)+'-'+school.endDate.slice(0,4),
     startDate:school.startDate,endDate:school.endDate
-  });
+  }):{campusId:(await client.query("INSERT INTO campuses(institution_id,code,name,is_active) VALUES ($1,'MAIN',$2,true) RETURNING id",
+    [id,school.campusName])).rows[0].id,academicYearId:null};
   await client.query(`UPDATE campuses SET address_line1=$3, city=$4, state=$5, postal_code=$6, country='India'
     WHERE institution_id=$1 AND id=$2`,[id,campusId,school.address,school.city,school.state,school.pin]);
   const campusIds=[campusId];
@@ -118,21 +115,48 @@ export async function provision(client: Client, actor: Owner, school: School, st
       [id,'CAMPUS'+(campusIds.length+1),branch.campusName,branch.address,branch.city,branch.state,branch.pin]);
     campusIds.push(added.rows[0].id);
   }
-  if (starter.classes.length) {
+  const boardMap=sites.flatMap((site,i)=>(site.boardIds??(i===0&&school.boardId?[school.boardId]:[]))
+    .map(board=>({campus:campusIds[i],board})));
+  const boards=[...new Set(boardMap.map(b=>b.board))];
+  if(boards.length){
+    const saved=await client.query(`INSERT INTO institution_enabled_boards(institution_id,board_id,is_enabled,created_by,updated_by)
+      SELECT $1,id,true,$3,$3 FROM product_boards WHERE id=ANY($2::uuid[]) AND is_active`,[id,boards,actor.accountId]);
+    if(saved.rowCount!==boards.length)throw new SetupConflict('Board unavailable. Refresh the form.');
+    await client.query('UPDATE campuses SET boards_configured=true WHERE institution_id=$1',[id]);
+    await client.query(`INSERT INTO campus_enabled_boards(institution_id,campus_id,board_id)
+      SELECT $1,campus,board FROM jsonb_to_recordset($2) AS b(campus uuid,board uuid)`,[id,JSON.stringify(boardMap)]);
+  }
+  const courses=new Map<string,string>();
+  const entries=sites.flatMap((site,i)=>(site.classes||[]).map(group=>{
+    const key=group.name.normalize('NFC').replace(/\s+/g,' ').toLowerCase();
+    if(!courses.has(key))courses.set(key,group.name);
+    return {campus:campusIds[i],course:courses.get(key),sections:group.sections||[]};
+  }));
+  if(entries.length){
     const policy = school.daily ? (await client.query(`INSERT INTO attendance_policies
       (institution_id,policy_code,policy_name,attendance_mode,created_by,updated_by)
       VALUES ($1,'DAILY','Daily attendance','DAILY',$2,$2) RETURNING id`,[id,actor.accountId])).rows[0].id : null;
-    await client.query(`WITH courses AS (
+    await client.query(`WITH requested AS (
+      SELECT * FROM jsonb_to_recordset($2) AS r(campus uuid,course text,sections jsonb)
+    ), courses AS (
       INSERT INTO institution_courses(institution_id,course_code,course_name,sort_order,attendance_policy_id)
-      SELECT $1,'C'||n,label,n,$5 FROM unnest($4::text[]) WITH ORDINALITY AS s(label,n) RETURNING id
+      SELECT $1,'C'||n,label,n,$5 FROM unnest($4::text[]) WITH ORDINALITY AS s(label,n) RETURNING id,course_name
     ), offerings AS (
       INSERT INTO campus_course_offerings(institution_id,campus_id,course_id,academic_year_id,is_enabled,is_active,seats_filled)
-      SELECT $1,branch.id,courses.id,$3,true,true,0 FROM courses CROSS JOIN unnest($2::uuid[]) branch(id)
+      SELECT $1,r.campus,k.id,$3,true,true,0 FROM requested r JOIN courses k ON k.course_name=r.course
       RETURNING id,course_id,campus_id
-    ) INSERT INTO campus_course_sections(campus_id,course_id,campus_course_offering_id,section_name,sort_order,is_active)
-      SELECT campus_id,course_id,id,'A',1,true FROM offerings`,[id,campusIds,academicYearId,starter.classes,policy]);
-    await client.query(`INSERT INTO institution_subjects(institution_id,subject_name,sort_order)
-      SELECT $1,label,n FROM unnest($2::text[]) WITH ORDINALITY AS s(label,n)`,[id,starter.subjects]);
+    ), labels AS (
+      SELECT o.*,n,nullif(item->>'code','') AS code,nullif(item->>'name','') AS title,
+        coalesce(nullif(item->>'displayName',''),nullif(item->>'name',''),item->>'code') AS label,
+        (item->>'capacity')::int AS seats
+      FROM offerings o JOIN courses k ON o.course_id=k.id JOIN requested r ON r.campus=o.campus_id AND r.course=k.course_name
+      CROSS JOIN LATERAL jsonb_array_elements(r.sections) WITH ORDINALITY AS s(item,n)
+    ), created AS (
+      INSERT INTO campus_course_sections(campus_id,course_id,campus_course_offering_id,section_name,section_code,section_title,sort_order,is_active)
+      SELECT campus_id,course_id,id,label,code,title,n,true FROM labels RETURNING id,campus_id,campus_course_offering_id,section_name
+    ) INSERT INTO admission_limits(institution_id,campus_id,section_id,seats)
+      SELECT $1,c.campus_id,c.id,l.seats FROM created c JOIN labels l ON l.id=c.campus_course_offering_id
+      AND l.label=c.section_name WHERE l.seats IS NOT NULL`,[id,JSON.stringify(entries),academicYearId,[...courses.values()],policy]);
   }
   const key = [school.name,school.address,school.pin].map(s=>s.replace(/\s+/g,' ').toLowerCase()).join('|');
   await client.query(`INSERT INTO onboarding_jobs

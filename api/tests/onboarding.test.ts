@@ -21,6 +21,13 @@ test('onboarding cannot target existing tenants or override server-selected role
     address:'Main Road',city:'Test',state:'Test',pin:'500001',adminName:'Principal',mobile:'9000000000',
     startDate:'2026-04-01',endDate:'2027-03-31'};
   assert.equal(schoolSchema.parse(data).campusName,'Main Campus');
+  const setup=(sections:object[])=>schoolSchema.safeParse({...data,classes:[{name:'Class 2',sections}]}).success;
+  assert(setup([]));
+  assert(setup([{code:'C',name:'Sunflower',displayName:'2C - 2nd Sunflower',capacity:35},{name:'ಲಿಲ್ಲಿ'}]));
+  for(const invalid of [[{displayName:'Only'}],[{code:'A',capacity:0}],[{code:'C'},{code:'c'}],
+    [{name:'Rose'},{name:' Rose '}],[{code:'B',displayName:'Lilly'},{name:'lilly'}]])assert(!setup(invalid));
+  assert(!schoolSchema.safeParse({...data,classes:[{name:'Math'},{name:'Math'}]}).success);
+  assert(!schoolSchema.safeParse({...data,classes:[{name:'Math'}],startDate:undefined,endDate:undefined}).success);
   const branch={campusName:'North',address:'North Road',city:'Test',state:'Test',pin:'500002'};
   assert.equal(schoolSchema.safeParse({...data,campuses:[branch]}).success,true);
   for(const campus of [{campusName:'MAIN  Campus'},{pin:''},{institutionId:randomUUID()}])

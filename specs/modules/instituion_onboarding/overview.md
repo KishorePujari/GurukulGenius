@@ -1,5 +1,20 @@
 # Institution Onboarding Module Overview
 
+## MVP-09: explicit choices (supersedes starter defaults)
+
+Institution type supplies suggestions only. Both company-only creation paths
+start with no boards, classes, sections, subjects, attendance or dates selected.
+POST jobs/create and drafts use template for the institution type and boardIds
+and classes on the primary site and each campuses entry. Each class contains
+name and optional sections [{code, name, displayName, capacity}]. Dates are
+required for classes. Use academics.manage for academic selections.
+
+Migration 207 stores the type, campus board mappings and optional section code
+and title. section_name is the display label, falling back to name then code.
+Capacity is the admissions limit, not a second copy of the seat count.
+With no campus board configuration, existing institution board rules apply.
+No section rows are generated for a class without sections.
+
 The Institution Onboarding module provides fast, repeatable, and controlled provisioning of a new client/institute in Gurukul Genius.
 
 Its goal is to enable:

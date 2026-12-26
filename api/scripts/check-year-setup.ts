@@ -75,8 +75,10 @@ try{
   const actor=(await c.query('SELECT account_id AS "accountId",id AS "profileId" FROM auth_profiles LIMIT 1')).rows[0];
   const requestId=randomUUID();
   const school=schoolSchema.parse({requestId,name:requestId,shortName:'Test',address:'Test',city:'Test',
-    state:'Test',pin:'500001',adminName:'Admin',mobile:'9995552221',template:'PRIMARY',startDate:'2026-04-01',endDate:'2027-03-31'});
+    state:'Test',pin:'500001',adminName:'Admin',mobile:'9995552221',template:'PRIMARY',classes:Array.from({length:5},(_,i)=>({name:'Class '+(i+1),sections:[{code:'A'}]})),startDate:'2026-04-01',endDate:'2027-03-31'});
   const {job}=await provision(c,actor,school,starters[1],requestId.slice(0,8),null,randomUUID());
+  // This rollback fixture also exercises learning support, finance and public admissions.
+  await c.query('UPDATE institutions SET core_defaults=false WHERE id=$1',[job.institutionId]);
   const campusId=(await c.query('SELECT campus_id FROM onboarding_jobs WHERE id=$1',[requestId])).rows[0].campus_id;
   const scope={institutionId:job.institutionId,campusId,mode:'lifecycle' as const};
   const a:TenantAccessProfile={...actor,tenantId:scope.institutionId,campusId,roleCode:'PRINCIPAL',disabledFeatures:new Set(),
@@ -84,6 +86,7 @@ try{
   const run=(action:Parameters<typeof execute>[3],body:object):Promise<any>=>execute(c,a,scope,action,body);
   const original=(await run('list',{})).sections;
   const from=original[0];
+  await c.query("UPDATE campus_course_sections SET section_title='Sunflower' WHERE id=$1 AND campus_id=$2",[from.id,campusId]);
   const year=(await c.query(`INSERT INTO institution_academic_years(institution_id,year_code,display_name,start_date,end_date)
     VALUES($1,'2027','Next','2027-04-01','2028-03-31') RETURNING id`,[scope.institutionId])).rows[0].id;
 
@@ -116,6 +119,8 @@ try{
   assert.equal(copied.length,original.length);
   assert.ok(copied.every((x:any)=>!x.used&&!x.current));
   const section=copied.find((x:any)=>x.courseId===from.courseId&&x.label===from.label);
+  assert.deepEqual((await c.query('SELECT section_code,section_title FROM campus_course_sections WHERE campus_id=$1 AND id=$2',
+    [campusId,section.id])).rows,[{section_code:'A',section_title:'Sunflower'}]);
   for(const table of ['staff_teaching_assignments','class_section_staff_assignments']){
     assert.equal((await c.query(`SELECT FROM ${table} WHERE campus_course_section_id=$1 AND staff_id=$2
       AND institution_subject_id=$3 AND valid_from='2027-04-01' AND valid_to='2028-03-31'`,[section.id,staff,subject])).rowCount,1);

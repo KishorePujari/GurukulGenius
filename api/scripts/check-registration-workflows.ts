@@ -21,7 +21,7 @@ try{
   const requestId=randomUUID();
   const school=schoolSchema.parse({requestId,name:'Test '+requestId,shortName:'Test',address:'Main Road',
     city:'Test',state:'Karnataka',pin:'560001',adminName:'Test Admin',mobile:'9'+randomInt(100000000,999999999),
-    template:'PRIMARY',startDate:'2026-04-01',endDate:'2027-03-31',daily:true,
+    template:'PRIMARY',classes:Array.from({length:5},(_,i)=>({name:'Class '+(i+1),sections:[{code:'A'}]})),startDate:'2026-04-01',endDate:'2027-03-31',daily:true,
     boardId:(await c.query('SELECT id FROM product_boards WHERE is_active LIMIT 1')).rows[0]?.id});
   const {job}=await provision(c,actor,school,starters[1],'T'+requestId.slice(0,8),null,digest());
   const s={institutionId:job.institutionId,campusId:(await c.query('SELECT id FROM campuses WHERE institution_id=$1',[job.institutionId])).rows[0].id};

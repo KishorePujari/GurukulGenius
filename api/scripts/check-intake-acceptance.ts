@@ -52,12 +52,13 @@ try{
       [actor.profileId,actor.accountId,actor.tenantId]);
     await c.query("INSERT INTO product_boards(id,board_code,board_name) VALUES ($1,'QA1','QA One'),($2,'QA2','QA Two')",[boardId,other]);
     const school=schoolSchema.parse({requestId:randomUUID(),name:'Sample School',shortName:'Sample',address:'Main Road',
-      city:'Test',state:'Karnataka',pin:'560001',adminName:'Test Admin',mobile,template:'PRIMARY',
+      city:'Test',state:'Karnataka',pin:'560001',adminName:'Test Admin',mobile,template:'PRIMARY',classes:Array.from({length:5},(_,i)=>({name:'Class '+(i+1),sections:[{code:'A'}]})),
       startDate:'2026-04-01',endDate:'2027-03-31',daily:true,boardId});
     const {job}=await provision(c,actor,school,starters[1],'QATEST',null,digest);
     const id=job.institutionId;
     await c.query('UPDATE institutions SET core_defaults=false WHERE id=$1',[id]);
     await c.query('INSERT INTO institution_enabled_boards(institution_id,board_id,is_enabled) VALUES($1,$2,true)',[id,other]);
+    await c.query('INSERT INTO campus_enabled_boards(institution_id,campus_id,board_id) SELECT $1,id,$2 FROM campuses WHERE institution_id=$1',[id,other]);
     await c.query("INSERT INTO student_field_policy_board(institution_id,board_id,field_key,required_override) VALUES($1,$2,'identity.middleName',true)",[id,boardId]);
     await claim(c,digest,mobile,password,false,'DEMO');
     return {institutionId:id,campusId:(await c.query('SELECT id FROM campuses WHERE institution_id=$1',[id])).rows[0].id};

@@ -585,7 +585,8 @@
   function renderSectionOptions() {
     const campusId = cleanText(stuCampusInput.value);
     const courseId = cleanText(stuCourseInput.value);
-    const filtered = lookups.sections.filter((x) => (!campusId || x.campusId === campusId) && (!courseId || x.courseId === courseId));
+    const year=stuAcademicYearInput.value;
+    const filtered = lookups.sections.filter((x) => (!year||!x.year||year===x.year)&&(!campusId || x.campusId === campusId) && (!courseId || x.courseId === courseId));
     stuSectionInput.innerHTML = `<option value="">Select Section</option>${filtered.map((x) => `<option value="${escapeHtml(x.id)}">${escapeHtml(x.name)}</option>`).join('')}`;
   }
 
@@ -1076,8 +1077,8 @@
     stuInstitutionInput.value=institutionSelect.value;
     stuCampusInput.value=campusFilter.value||(lookups.campuses.length===1?lookups.campuses[0].id:'');
     stuAcademicYearInput.value=academicYearFilter.value||lookups.academicYears.find(x=>x.isCurrent)?.id||(lookups.academicYears.length===1?lookups.academicYears[0].id:'');
-    if(lookups.boards.length===1)stuBoardInput.value=lookups.boards[0].id;
-    renderSectionOptions();
+    campusBoards();
+    campusClasses();
     schoolForm();
   }
 
@@ -1100,6 +1101,8 @@
     stuDobInput.value = row.dateOfBirth || '';
     stuCampusInput.value = row.campusId || '';
     stuAcademicYearInput.value = row.academicYearId || '';
+    campusBoards();
+    campusClasses();
     stuCourseInput.value = row.courseId || '';
     renderSectionOptions();
     stuSectionInput.value = row.sectionId || '';
@@ -1319,7 +1322,22 @@
     page = 1;
     await loadRows();
   });
-  stuCampusInput.addEventListener('change', renderSectionOptions);
+  function campusBoards(){
+    const ids=lookups.campuses.find(c=>c.id===stuCampusInput.value)?.boardIds;
+    const boards=lookups.boards.filter(b=>!ids||ids.includes(b.id));
+    stuBoardInput.replaceChildren(new Option('Select Board',''),...boards.map(b=>new Option(b.name,b.id)));
+    if(boards.length===1)stuBoardInput.value=boards[0].id;
+  }
+  function campusClasses(){
+    const previous=stuCourseInput.value,campus=stuCampusInput.value,year=stuAcademicYearInput.value;
+    const courses=lookups.courses.filter(c=>!c.offerings||c.offerings.some(o=>(!campus||campus===o.campus)&&(!year||year===o.year)));
+    stuCourseInput.replaceChildren(new Option('Select Course',''),...courses.map(c=>new Option(c.name,c.id)));
+    if(courses.some(c=>c.id===previous))stuCourseInput.value=previous;
+    renderSectionOptions();
+  }
+  stuCampusInput.addEventListener('change',campusBoards);
+  stuCampusInput.addEventListener('change',campusClasses);
+  stuAcademicYearInput.addEventListener('change',campusClasses);
   for(const control of [stuInstitutionInput,stuCampusInput,stuBoardInput])control.addEventListener('change',schoolForm);
   stuCourseInput.addEventListener('change', renderSectionOptions);
   addBtn.addEventListener('click', openCreate);

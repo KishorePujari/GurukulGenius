@@ -26,7 +26,7 @@ export function evaluate(row:Record<string,any>, manage:boolean,pilot?:ReturnTyp
     check('campus_management','Active campus',row.campus),
     check('year','Current academic year',row.year),
     check('users','Active administrator',row.admin && (!row.job || row.activated)),
-    check('courses_master','Current-year class with a section',row.classes),
+    check('courses_master','Current-year class or programme',row.classes),
     check('subjects_master','Active subject',row.subjects),
     check('teacher','Active teacher login',row.teacher,false),
     check('students','Enrolled student with a parent record',row.students,false),

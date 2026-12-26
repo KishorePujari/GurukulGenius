@@ -7,6 +7,7 @@ import { fetchProfiles } from '../src/services/auth-service.js';
 import { db } from '../src/db.js';
 import { provision, rotate, claim, SetupConflict, saveDraft, openDraft } from '../src/repositories/onboarding.js';
 import { starters, schoolSchema } from '../src/services/onboarding.js';
+import {registrationBoards} from '../src/repositories/registration-answers.js';
 
 const client = await db.connect();
 try {
@@ -19,15 +20,23 @@ try {
   const actor = (await client.query('SELECT account_id AS "accountId", id AS "profileId", institution_id AS "tenantId",campus_id AS "campusId" FROM auth_profiles LIMIT 1')).rows[0];
   const mobile = '9'+randomInt(100000000,999999999);
   const password = randomUUID();
+  const empty=schoolSchema.parse({requestId:randomUUID(),template:'COLLEGE',name:'Empty '+randomUUID(),shortName:'Empty',
+    campusName:'City',address:'Test Road',city:'Test',state:'Test',pin:'500001',adminName:'Test Admin',mobile});
+  const blank=await provision(client,actor,empty,starters.find(t=>t.code==='COLLEGE')!,'E'+empty.requestId.slice(0,8),null,randomUUID());
+  for(const table of ['institution_academic_years','institution_courses','institution_enabled_boards','institution_subjects','attendance_policies']){
+    assert.equal((await client.query('SELECT FROM '+table+' WHERE institution_id=$1',[blank.job.institutionId])).rowCount,0);
+  }
+  const boardId=(await client.query("INSERT INTO product_boards(board_code,board_name) VALUES($1,$1) RETURNING id",['QA'+randomUUID().slice(0,8)])).rows[0].id;
   for (const existing of [false,true]) {
     const requestId = randomUUID();
     const school = schoolSchema.parse({requestId,name:'Test '+requestId,shortName:'Test',address:'Main Road',
-      city:'Test',state:'Test',pin:'500001',adminName:'Test Admin',mobile,template:'PRIMARY',
+      city:'Test',state:'Test',pin:'500001',adminName:'Test Admin',mobile,template:'PRIMARY',classes:Array.from({length:5},(_,i)=>({name:'Class '+(i+1),sections:[{code:'A'}]})),
       startDate:'2026-04-01',endDate:'2027-03-31',daily:true,
-      boardId:(await client.query('SELECT id FROM product_boards WHERE is_active LIMIT 1')).rows[0]?.id});
+      boardIds:[boardId]});
     const digest = randomBytes(32).toString('hex');
     if(existing){
-      school.campuses=[{campusName:'North',address:'North Road',city:'Test',state:'Test',pin:'500002'}];
+      school.campuses=[{campusName:'North',address:'North Road',city:'Test',state:'Test',pin:'500002',
+        classes:[{name:'Nursery'},{name:'Class 2',sections:[{code:'C',name:'Sunflower',displayName:'2C - 2nd Sunflower',capacity:35},{name:'ಲಿಲ್ಲಿ'}]}]}];
       const draft={...school,revision:0,step:2};
       assert.equal(await saveDraft(client,actor,draft),1);
       for(const key of ['profileId','tenantId','accountId','campusId']){
@@ -50,7 +59,22 @@ try {
     const counts = await client.query(`SELECT count(*)::int AS sections FROM onboarding_jobs j
       JOIN campus_course_offerings o ON o.institution_id=j.institution_id
       JOIN campus_course_sections s ON s.campus_course_offering_id=o.id WHERE j.id=$1`,[requestId]);
-    assert.equal(counts.rows[0].sections,existing?10:5);
+    assert.equal(counts.rows[0].sections,existing?7:5);
+    assert.equal((await client.query('SELECT FROM institution_subjects WHERE institution_id=$1',[id])).rowCount,0);
+    await client.query("INSERT INTO institution_subjects(institution_id,subject_name) VALUES ($1,'Test subject')",[id]);
+    if(existing){
+      const sites=(await client.query('SELECT id,name FROM campuses WHERE institution_id=$1',[id])).rows;
+      for(const site of sites)assert.equal((await registrationBoards(client,id,site.id)).rowCount,site.name==='North'?0:1);
+      const north=await client.query(`SELECT k.course_name,s.section_name,s.section_code,s.section_title,l.seats
+        FROM campus_course_offerings o JOIN campuses cp ON cp.id=o.campus_id AND cp.institution_id=$1
+        JOIN institution_courses k ON k.id=o.course_id AND k.institution_id=$1
+        LEFT JOIN campus_course_sections s ON s.campus_course_offering_id=o.id
+        LEFT JOIN admission_limits l ON l.section_id=s.id AND l.institution_id=$1 AND l.campus_id=cp.id
+        WHERE o.institution_id=$1 AND cp.name='North'`,[id]);
+      assert.equal(north.rowCount,3);
+      assert(north.rows.some(r=>r.course_name==='Nursery'&&!r.section_name));
+      assert(north.rows.some(r=>r.section_name==='2C - 2nd Sunflower'&&r.section_title==='Sunflower'&&r.section_code==='C'&&r.seats===35));
+    }
     const replacement = randomBytes(32).toString('hex');
     await rotate(client,actor,requestId,replacement);
     const accept = (hash:string) => claim(client,hash,mobile,password,existing,'DEMO');

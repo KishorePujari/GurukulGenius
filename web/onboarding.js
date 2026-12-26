@@ -39,8 +39,7 @@
             <div class="fields" id="identityFields">
               <label>Institution name<input name="name" minlength="2" maxlength="120" required></label>
               <label>Short name<input name="shortName" minlength="2" maxlength="40" required></label>
-              <label>Starter template<select name="template" required></select></label>
-              <label>Board (optional)<select name="boardId"><option value="">Set up later</option></select></label>
+              <label>Institution type<select name="template" required><option value="">Choose type</option></select></label>
               <label class="wide">Logo (optional, PNG or JPEG up to 3 MB)<input id="schoolLogo" type="file" accept="image/jpeg,image/png"></label>
             </div>
             <div id="campusFields">
@@ -52,6 +51,7 @@
               <label>State<input name="state" minlength="2" maxlength="80" required></label>
               <label>PIN code<input name="pin" inputmode="numeric" pattern="[1-9][0-9]{5}" required></label>
             </div>
+            <div id="mainChoices"></div>
             <div id="branches"></div>
             <button type="button" class="pill" id="addCampus" hidden>Add campus</button>
             </div>
@@ -62,12 +62,13 @@
               <label>Mobile number<input name="mobile" inputmode="tel" pattern="[0-9]{10,15}" maxlength="15" placeholder="10 to 15 digits" required></label>
             </div>
             </div>
-            <details id="yearFields">
+            <details id="yearFields" open>
               <summary>Campus and academic year</summary>
               <div class="fields">
-                <label id="campusNameLabel" class="wide">Campus name<input name="campusName" value="Main Campus" minlength="2" maxlength="120" required></label>
-                <label>Starts<input type="date" name="startDate" required></label>
-                <label>Ends<input type="date" name="endDate" required></label>
+                <label id="campusNameLabel" class="wide">Campus name<input name="campusName" minlength="2" maxlength="120" required></label>
+                <p class="wide">Academic year dates are needed only when adding classes or programmes.</p>
+                <label>Starts<input type="date" name="startDate"></label>
+                <label>Ends<input type="date" name="endDate"></label>
               </div>
             </details>
             <div id="review" hidden></div>
@@ -79,7 +80,7 @@
             <h4>Included in setup</h4>
             <p id="previewClasses"></p>
             <p id="previewSubjects"></p>
-            <label class="check"><input name="daily" type="checkbox" checked>Daily attendance</label>
+            <label class="check"><input name="daily" type="checkbox">Daily attendance</label>
             <h4>Administrator invitation</h4>
             <p>After creation, copy the activation link and send it privately. No SMS will be sent.</p>
             <div class="row">
@@ -107,9 +108,100 @@
   const steps=['School and academic year','Campuses','First administrator','Review and create'];
   const branches=el('branches');
   const keys=['campusName','address','city','state','pin'];
+  const main=el('mainChoices');
+  function node(tag,parent,text,cls){
+    const item=document.createElement(tag);
+    if(text)item.textContent=text;
+    if(cls)item.className=cls;
+    parent.append(item);
+    return item;
+  }
+  function button(parent,text,action){
+    const b=node('button',parent,text,'pill');
+    b.type='button';b.onclick=action;
+  }
+  function optionsFor(host,data={}){
+    host.replaceChildren();
+    if(options.academic===false)return;
+    const panel=node('details',host,'','campus-options');
+    node('summary',panel,'Boards, classes and sections (optional)');
+    panel.open=!!(data.classes?.length||data.boardIds?.length);
+    const check=(parent,name,value,selected)=>{
+      const label=node('label',parent,'','check');
+      const input=node('input',label);
+      input.type='checkbox';input.value=value;input.checked=!!selected;
+      node('span',label,name);
+      return input;
+    };
+    if(options.boards.length){
+      node('h5',panel,'Boards');
+      const boards=node('div',panel,'','choice-grid boards');
+      for(const b of options.boards)check(boards,b.name,b.id,data.boardIds?.includes(b.id));
+    }
+    node('h5',panel,'Classes or programmes');
+    const grid=node('div',panel,'','choice-grid classes');
+    const row=node('div',panel,'','row');
+    const custom=node('input',row);
+    custom.placeholder='Custom class or programme';custom.maxLength=80;
+    custom.setAttribute('aria-label',custom.placeholder);
+    const selected=node('div',panel,'','selected-classes');
+    function addSection(container,data={}){
+      const line=node('div',container,'','section-fields');
+      for(const [key,title] of [['code','Section code'],['name','Section name'],['displayName','Display name'],['capacity','Capacity']]){
+        const input=node('input',node('label',line,title));
+        input.dataset.key=key;input.value=data[key]??'';
+        if(key==='capacity'){input.type='number';input.min='1';input.max='10000';}
+        else input.maxLength=key==='code'?20:80;
+      }
+      button(line,'Remove section',()=>{line.remove();changed();});
+      return line;
+    }
+    function addClass(name,group){
+      const input=check(grid,name,name,group);
+      const box=node('div',selected,'','class-settings');
+      box.dataset.course=name;
+      node('strong',box,name);
+      const lines=node('div',box);
+      button(box,'Add section',()=>{addSection(lines).querySelector('input').focus();changed();});
+      for(const section of group?.sections||[])addSection(lines,section);
+      box.hidden=!input.checked;
+      input.onchange=()=>{
+        box.hidden=!input.checked;
+        box.querySelectorAll('input').forEach(i=>i.disabled=box.hidden);
+        changed();
+      };
+    }
+    const names=options.templates.find(t=>t.code===fields.template.value)?.classes||[];
+    for(const name of new Set([...names,...(data.classes||[]).map(c=>c.name)]))
+      addClass(name,data.classes?.find(c=>c.name===name));
+    const add=()=>{
+      const name=custom.value.trim();
+      if(!name)return custom.focus();
+      const prior=[...grid.querySelectorAll('input')].find(i=>i.value.toLowerCase()===name.toLowerCase());
+      if(prior){if(!prior.checked)prior.click();prior.focus();}
+      else addClass(name,{});
+      custom.value='';changed();
+    };
+    button(row,'Add class',add);
+    custom.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();add();}};
+    node('p',panel,'Sections are optional. Enter a code or name, or both. Example: C, Sunflower, 2C - 2nd Sunflower.');
+  }
+  function selections(host){
+    const boardIds=[...host.querySelectorAll('.boards input:checked')].map(i=>i.value);
+    const classes=[...host.querySelectorAll('.class-settings:not([hidden])')].map(box=>({
+      name:box.dataset.course,
+      sections:[...box.querySelectorAll('.section-fields')].map(row=>Object.fromEntries(
+        [...row.querySelectorAll('input')].filter(i=>i.value.trim()).map(i=>[i.dataset.key,i.type==='number'?Number(i.value):i.value.trim()])))
+    }));
+    return {boardIds,classes};
+  }
+  fields.template.onchange=()=>{
+    for(const host of [main,...branches.querySelectorAll('.branch-choices')])optionsFor(host,selections(host));
+    changed();
+  };
   const readCampus=node=>Object.fromEntries(keys.map(k=>[k,node.querySelector('[name="'+k+'"]').value.trim()]));
   function campuses(){
-    return [...branches.children].map(node=>Object.fromEntries(keys.map(k=>[k,node.querySelector('[data-field="'+k+'"]').value.trim()])));
+    return [...branches.children].map(node=>({...Object.fromEntries(keys.map(k=>[k,node.querySelector('[data-field="'+k+'"]').value.trim()])),...selections(node)}));
   }
   function addCampus(data={}){
     const box=document.createElement('section');
@@ -129,6 +221,7 @@
       changed();
     };
     remove.onclick=()=>{box.remove();changed();el('addCampus').focus();};
+    optionsFor(node('div',box,'','branch-choices'),data);
     branches.append(box);
     return box;
   }
@@ -140,7 +233,7 @@
     el('stepTitle').hidden=!guided;
     el('stepTitle').textContent='Step '+(step+1)+' of 4: '+steps[step];
     el('identityFields').hidden=el('yearFields').hidden=guided&&step!==0;
-    el('yearFields').open=guided;
+    el('yearFields').open=true;
     el('yearFields').querySelector('summary').textContent=guided?'Academic year':'Campus and academic year';
     if(guided)el('primaryName').append(el('campusNameLabel'));
     else el('yearFields').querySelector('.fields').prepend(el('campusNameLabel'));
@@ -167,8 +260,11 @@
   }
   function collect(){
     const data=Object.fromEntries(new FormData(form));
-    if(!data.boardId)delete data.boardId;
-    data.daily=options.daily && !!options.templates.find(t=>t.code===data.template)?.classes.length && fields.daily.checked;
+    if(!data.template)delete data.template;
+    if(!data.startDate)delete data.startDate;
+    if(!data.endDate)delete data.endDate;
+    Object.assign(data,selections(main));
+    data.daily=!!options.daily&&!fields.daily.disabled&&fields.daily.checked;
     data.campuses=campuses();
     data.requestId=requestId ||= crypto.randomUUID();
     if(revision)data.revision=revision;
@@ -220,8 +316,10 @@
         if(field.name==='daily')field.checked=!!draft.daily;
         else if(draft[field.name]!=null)field.value=draft[field.name];
       }
-      const unavailable=!fields.template.value || (draft.boardId&&!fields.boardId.value);
-      if(unavailable){step=0;fields.template.value ||= options.templates[0].code;}
+      const initial={...draft,boardIds:draft.boardIds||(draft.boardId?[draft.boardId]:[])};
+      optionsFor(main,initial);
+      const unavailable=!fields.template.value||[initial,...draft.campuses||[]].some(c=>c.boardIds?.some(id=>!options.boards.some(b=>b.id===id)));
+      if(unavailable)step=0;
       for(const campus of draft.campuses||[])addCampus(campus);
       storedLogo=draft.logo;
       if(storedLogo){el('schoolMark').src=storedLogo;el('schoolMark').hidden=false;}
@@ -255,39 +353,43 @@
   }
   function preview() {
     const template = options.templates.find(t=>t.code===fields.template.value);
-    el('previewName').textContent = fields.namedItem('name').value || template.name;
+    el('previewName').textContent = fields.namedItem('name').value || template?.name || 'Your institution';
+    const sites=[{...readCampus(form),...selections(main)},...campuses()];
     const count=branches.childElementCount+1;
     el('quick').disabled=count>1;
     el('addCampus').disabled=count>=50;
     [...branches.children].forEach((node,i)=>node.querySelector('h4').textContent='Campus '+(i+2));
-    el('previewCampus').textContent = (count>1?count+' campuses':fields.campusName.value)+' | '+fields.startDate.value+' to '+fields.endDate.value;
+    el('previewCampus').textContent = [count>1?count+' campuses':fields.campusName.value,
+      fields.startDate.value&&fields.endDate.value?fields.startDate.value+' to '+fields.endDate.value:''].filter(Boolean).join(' | ');
     if(guided&&step===3){
       const review=el('review');
       review.replaceChildren();
       const line=(tag,text)=>{const node=document.createElement(tag);node.textContent=text;review.append(node);};
       line('h4',fields.namedItem('name').value+' ('+fields.shortName.value+')');
-      line('p',template.name+' · '+(fields.boardId.value?fields.boardId.selectedOptions[0].text:'Board not set'));
-      for(const c of [readCampus(form),...campuses()]){
+      line('p',template?.name);
+      for(const c of sites){
         line('h4',c.campusName);line('p',[c.address,c.city,c.state,c.pin].join(', '));
+        line('p',options.boards.filter(b=>c.boardIds.includes(b.id)).map(b=>b.name).join(', ')||'No boards selected');
+        for(const group of c.classes){
+          line('strong',group.name);
+          line('p',group.sections.map(r=>[r.code,r.name,r.displayName,r.capacity&&r.capacity+' seats'].filter(Boolean).join(' / ')).join('; ')||'No sections');
+        }
       }
       line('h4','First Super Admin');
       line('p',fields.adminName.value+' · Mobile ending '+fields.mobile.value.slice(-4));
-      line('p','The same academic year and starter template will apply to every campus. The administrator will have access to all campuses.');
+      line('p','The administrator will have access to all campuses.');
     }
-    const classes = template.classes;
-    el('previewClasses').textContent = classes.length
-      ? classes[0]+' to '+classes.at(-1)+' with section A in each class.' : 'Campus and academic year only.';
-    el('previewSubjects').textContent = template.subjects.join(', ');
+    const classes=sites.flatMap(c=>c.classes);
+    el('previewClasses').textContent=classes.length?classes.length+' class offerings, '+classes.flatMap(c=>c.sections).length+' sections':'No classes selected';
+    el('previewSubjects').textContent=sites.map(c=>c.classes.map(g=>g.name).join(', ')).filter(Boolean).join(' / ');
+    if(!classes.length)fields.daily.checked=false;
     fields.daily.parentElement.hidden = fields.daily.disabled = !options.daily || !classes.length;
   }
   function defaults() {
     form.reset();
     el('discardOptions').hidden=true;
     guided=false;step=revision=0;dirty=false;storedLogo=undefined;branches.replaceChildren();
-    const now = new Date();
-    const year = now.getFullYear() - (now.getMonth()<3 ? 1 : 0);
-    fields.startDate.value = year+'-04-01';
-    fields.endDate.value = (year+1)+'-03-31';
+    optionsFor(main);
     requestId = null;
     el('schoolMark').hidden = true;
     showStep();
@@ -407,6 +509,16 @@
         }
       }
       if(i===1){
+        for(const row of form.querySelectorAll('.class-settings:not([hidden]) .section-fields')){
+          const code=row.querySelector('[data-key=code]'),name=row.querySelector('[data-key=name]');
+          if(!code.value.trim()&&!name.value.trim()){
+            if(guided){step=1;showStep();}
+            row.closest('details').open=true;
+            code.focus();
+            el('formStatus').textContent='Enter a section code or name, or remove the section.';
+            return;
+          }
+        }
         const names=[readCampus(form),...campuses()].map(c=>c.campusName.toLowerCase().replace(/\s+/g,' '));
         if(new Set(names).size!==names.length){
           if(guided){step=1;showStep();}
@@ -414,10 +526,12 @@
         }
       }
     }
-    if(fields.startDate.value>=fields.endDate.value){
+    const sites=[selections(main),...campuses()];
+    if((sites.some(s=>s.classes.length)||fields.startDate.value||fields.endDate.value)&&
+       (!fields.startDate.value||!fields.endDate.value||fields.startDate.value>=fields.endDate.value)){
       if(guided){step=0;showStep();}
       el('yearFields').open=true;fields.endDate.focus();
-      el('formStatus').textContent='End date must be after start date.';return;
+      el('formStatus').textContent='Enter academic year dates with the end after the start.';return;
     }
     if(guided&&step<3){step++;showStep();return;}
     const data=collect();
@@ -443,7 +557,6 @@
     await shell.boot();
     options = await api('templates');
     options.templates.forEach(t=>fields.template.add(new Option(t.name,t.code)));
-    options.boards.forEach(b=>fields.boardId.add(new Option(b.name,b.id)));
     defaults();
     status.textContent = '';
     form.hidden = false;

@@ -4,6 +4,21 @@
 school acceptance, deployment, billing change or mobile release. No new modules
 until MVP-08 unless the pilot owner records a launch blocker here.
 
+## MVP-09: explicit campus setup
+
+Migration 207. Platform Settings > Onboard Institution. Company roles only,
+online. Select the institution type for suggestions, not a starter package.
+Open Boards, classes and sections separately for each campus. Nothing is
+checked by default. Quick setup can omit all academics and dates.
+
+- [x] Mobile and desktop guided draft/resume, two campuses and quick setup.
+- [x] Class-only offerings, custom section labels, codes, names and optional
+  admission limits. No automatically created Section A or subjects.
+- [ ] Pilot operator review. Applications via the existing public portal still
+  require a section; sectionless offerings support direct student registration.
+
+Run the MVP-05 checks below and `npm run test:intake:acceptance`.
+
 ## MVP-08: published registration forms
 
 Migrations 205 and 206. Super Admin publishes the form in Settings. Use Students > Add

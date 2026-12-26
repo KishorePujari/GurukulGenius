@@ -3,7 +3,7 @@ import {catalogue,campusState,type Template} from '../repositories/registration-
 import {fieldsFor,templateFor,admissionRequired} from './registration-catalogue.js';
 import {designFor} from '../repositories/registration-design.js';
 import {designerAccess,type Design} from './registration-design.js';
-import {storeRegistration,defaultBoard,registrationBoards,type Submission} from '../repositories/registration-answers.js';
+import {storeRegistration,registrationBoards,type Submission} from '../repositories/registration-answers.js';
 import {validateRegistration,value} from './registration-answers.js';
 import {linkedStudentIdsForProfile} from '../repositories/timetable.js';
 import type {TenantAccessProfile} from './tenant-access-service.js';
@@ -247,7 +247,9 @@ export async function listStudentLookups(input: {
       ? db.query(`SELECT id::text AS id, name FROM institutions WHERE is_active = TRUE ORDER BY name ASC`)
       : db.query(`SELECT id::text AS id, name FROM institutions WHERE id = $1::uuid AND is_active = TRUE`, [institutionId]),
     db.query(
-      `SELECT id::text AS id, name
+      `SELECT id::text AS id, name,CASE WHEN boards_configured THEN ARRAY(
+         SELECT m.board_id FROM campus_enabled_boards m WHERE m.institution_id=$1 AND m.campus_id=campuses.id
+       ) END AS boards
        FROM campuses
        WHERE institution_id = $1::uuid
          AND id=ANY($2::uuid[])
@@ -257,12 +259,11 @@ export async function listStudentLookups(input: {
     ),
     registrationBoards(db,institutionId),
     db.query(
-      `SELECT id::text AS id, course_name
-       FROM institution_courses
-       WHERE institution_id = $1::uuid
-         AND is_active = TRUE
-       ORDER BY sort_order ASC, course_name ASC`,
-      [institutionId]
+      `SELECT k.id::text, k.course_name,jsonb_agg(jsonb_build_object('campus',o.campus_id,'year',o.academic_year_id)) AS offerings
+       FROM institution_courses k JOIN campus_course_offerings o ON o.course_id=k.id AND o.institution_id=k.institution_id
+       WHERE k.institution_id=$1 AND k.is_active AND o.is_enabled AND o.is_active AND o.campus_id=ANY($2::uuid[])
+       GROUP BY k.id ORDER BY k.sort_order,k.course_name`,
+      [institutionId,auth.access.allowedCampusIds]
     ),
     db.query(
       `SELECT id::text AS id, year_code, display_name, is_current
@@ -276,6 +277,7 @@ export async function listStudentLookups(input: {
       `SELECT
          cs.id::text AS id,
          cs.section_name,
+         cco.academic_year_id,
          cco.course_id::text AS course_id,
          cco.campus_id::text AS campus_id
        FROM campus_course_sections cs
@@ -300,7 +302,8 @@ export async function listStudentLookups(input: {
       id: String(x.id || ''),
       name: String(x.name || '')
     })),
-    campuses: (campusRows.rows as Array<{ id?: string; name?: string }>).map((x) => ({
+    campuses: (campusRows.rows as Array<{ id?: string; name?: string;boards?:string[] }>).map((x) => ({
+      boardIds:x.boards,
       id: String(x.id || ''),
       name: String(x.name || '')
     })),
@@ -308,7 +311,8 @@ export async function listStudentLookups(input: {
       id: String(x.id || ''),
       name: String(x.board_name || '')
     })),
-    courses: (courseRows.rows as Array<{ id?: string; course_name?: string }>).map((x) => ({
+    courses: (courseRows.rows as Array<{ id?: string; course_name?: string;offerings:unknown }>).map((x) => ({
+      offerings:x.offerings,
       id: String(x.id || ''),
       name: String(x.course_name || '')
     })),
@@ -318,7 +322,8 @@ export async function listStudentLookups(input: {
       displayName: String(x.display_name || x.year_code || ''),
       isCurrent: Boolean(x.is_current)
     })),
-    sections: (sectionRows.rows as Array<{ id?: string; section_name?: string; course_id?: string; campus_id?: string }>).map((x) => ({
+    sections: (sectionRows.rows as Array<{ id?: string; section_name?: string; course_id?: string; campus_id?: string;academic_year_id:string }>).map((x) => ({
+      year:x.academic_year_id,
       id: String(x.id || ''),
       name: String(x.section_name || ''),
       courseId: String(x.course_id || ''),
@@ -572,10 +577,10 @@ export async function upsertStudent(input: {
 
     let resolvedStudentId = studentId;
     let entry:Submission|undefined;
+    const {rows:boards}=await registrationBoards(client,institutionId,destination);
+    if(academic.boardId&&!boards.some((b:{id:string})=>b.id===academic.boardId))throw Error('Choose a board enabled for this campus.');
     if(!studentId){
-      const {rows:boards}=await registrationBoards(client,institutionId);
       const board=cleanText(academic.boardId)||(boards.length===1?boards[0].id:'');
-      if(board&&!boards.some((b:{id:string})=>b.id===board))throw Error('Choose a board enabled for this school.');
       const policy=await resolveRegistration(client,institutionId,destination,board);
       if(!policy.ok)throw Error(policy.error);
       if(policy.publishedRevision){
@@ -854,12 +859,13 @@ export async function upsertStudent(input: {
       const valid=await client.query(`SELECT 1 FROM institution_academic_years y
         WHERE y.id=$1 AND y.institution_id=$2
           AND ($4::uuid IS NULL OR EXISTS (SELECT FROM institution_courses c WHERE c.id=$4 AND c.institution_id=$2))
-          AND (($5::uuid IS NULL AND $6::uuid IS NULL) OR EXISTS (
+          AND (($4::uuid IS NULL AND $5::uuid IS NULL AND $6::uuid IS NULL) OR EXISTS (
             SELECT FROM campus_course_offerings o JOIN institution_courses c ON c.id=o.course_id AND c.institution_id=$2
-            WHERE o.campus_id=$3 AND o.academic_year_id=y.id AND ($4 IS NULL OR o.course_id=$4)
+            WHERE o.institution_id=$2 AND o.campus_id=$3 AND o.academic_year_id=y.id AND o.is_active AND o.is_enabled
+              AND c.is_active AND ($4 IS NULL OR o.course_id=$4)
               AND ($5 IS NULL OR o.id=$5) AND ($6 IS NULL OR EXISTS (
                 SELECT FROM campus_course_sections cs WHERE cs.id=$6 AND cs.campus_course_offering_id=o.id
-                  AND cs.campus_id=$3 AND cs.course_id=o.course_id))))`,[year,institutionId,destination,...placement]);
+                  AND cs.campus_id=$3 AND cs.is_active AND cs.course_id=o.course_id))))`,[year,institutionId,destination,...placement]);
       if(!valid.rowCount)throw Error('Not authorized for this academic selection');
       if(current.rowCount&&!current.rows[0].academic_year_id)
         await client.query(`UPDATE student_academic_details SET academic_year_id=$3
@@ -1775,7 +1781,9 @@ export async function getStudentFieldPolicyEffective(input: {
   try {
     const campusId=input.campusId || (institutionId===auth.access.tenantId && auth.access.campusId)
       || (auth.access.allowedCampusIds.length===1?auth.access.allowedCampusIds[0]:null);
-    return await resolveRegistration(db,institutionId,campusId,boardId||await defaultBoard(db,institutionId),preview);
+    const boards=(await registrationBoards(db,institutionId,campusId)).rows;
+    if(boardId&&!boards.some((b:{id:string})=>b.id===boardId))return {ok:false,error:'Board unavailable for this campus.'};
+    return await resolveRegistration(db,institutionId,campusId,boardId||(boards.length===1?boards[0].id:''),preview);
   }catch{
     return {ok:false,error:'Unable to resolve registration settings.'};
   }
