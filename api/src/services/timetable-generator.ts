@@ -2,7 +2,7 @@ import {randomUUID} from 'node:crypto';
 import {z} from 'zod';
 import {SetupConflict} from '../repositories/onboarding.js';
 import type {references,availability} from '../repositories/timetable.js';
-import {checkPlan,effective,plusDays,publicationIssues,patternDay,working,type Schedule,type Year,type Lesson} from './schedule-rules.js';
+import {checkPlan,effective,plusDays,publicationIssues,patternDay,working,outsideHours,type Schedule,type Year,type Lesson} from './schedule-rules.js';
 
 const time=z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 const key=(s:{section:string;subject:string})=>s.section+':'+s.subject;
@@ -59,6 +59,7 @@ export function generate(plan:Schedule,year:Year,refs:Refs,availability:Availabi
     };
     for(const w of today)w.active=true;
     for(const x of absences)if(x.from<=date&&date<=x.to)block(x);
+    for(const x of outsideHours(plan,date))block(x);
     for(const o of availability.others)if(o.start<=date&&date<=o.end)
       for(const x of effective(o.published,date))if(x.kind==='Lesson')block(x);
     for(const x of effective(plan,date))if(x.kind==='Lesson'&&x.substitute)block(x);

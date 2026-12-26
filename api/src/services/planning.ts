@@ -4,7 +4,7 @@ import {SetupConflict} from '../repositories/onboarding.js';
 import {lock} from '../repositories/enrollment.js';
 import {AccessDenied} from './timetable.js';
 import {resolveTenantAccessFromToken,resolveFeatureFlag,type TenantAccessProfile as Actor} from './tenant-access-service.js';
-import {absent,effective,working,type Schedule,type Lesson} from './schedule-rules.js';
+import {absent,effective,working,outsideHours,type Schedule,type Lesson} from './schedule-rules.js';
 import type {Client} from '../repositories/people-import.js';
 import * as school from '../repositories/timetable.js';
 import * as repo from '../repositories/planning.js';
@@ -127,7 +127,7 @@ export async function execute(c:Client,s:school.Scope,a:Actor,action:z.infer<typ
     const slot=effective(schedule,p.day).find(v=>v.kind==='Lesson'&&v.section===section&&v.period===p.period);
     check(slot?.kind==='Lesson'&&slot.subject===subject&&slot.teacher===p.teacher,
       'Check subject, teacher, period and substitutions in the published timetable.');
-    check(!absent(schedule.unavailable,slot,p.day),'Teacher unavailable for this period.');
+    check(!absent([...schedule.unavailable,...outsideHours(schedule,p.day)],slot,p.day),'Teacher unavailable for this period.');
   }
   let id:string|undefined;
   if(action==='unit'){

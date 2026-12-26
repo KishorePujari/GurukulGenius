@@ -1,7 +1,11 @@
 # Institution & Campus Screens
 
-Platform Settings > Institution Management > Campuses is the company-only,
-online entry point. The selected institution is locked. Campus profiles and
+Settings > My Campuses gives Campus Admin read-only access to assigned active
+campuses with campus.read. Academics > Classes & Sections is the separate
+entry for section and staffing changes. Settings > Campus Management is
+available online to authorized Super Admin and
+company roles. Super Admin is locked to the active institution. Company users
+can also enter through Institution Management > Campuses. Campus profiles and
 boards do not require an academic year. Use Edit > Academics to enable courses,
 then Manage Sections & Staff for optional sections, seat limits and assignments.
 

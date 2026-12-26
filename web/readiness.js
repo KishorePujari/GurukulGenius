@@ -47,7 +47,7 @@ window.attachReadiness = function (host,afterChange) {
   };
   const pages = {institution_management:'institution_management',branding:'institution_management',
     campus_management:'campus_management',year:'academic_years_master',users:'users',teacher:'users',
-    students:'students',courses_master:'class_sections',subjects_master:'subjects_master',
+    students:'students',courses_master:'courses_master',subjects_master:'subjects_master',
     institution_config:'institution_config',server_routing:'server_routing'};
   async function api(path,body) {
     const response = await window.GGShell.platformFetch(shell.api('/onboarding/schools'+path),{

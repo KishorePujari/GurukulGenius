@@ -12,10 +12,15 @@ const {chromium}=require('playwright-core');
       let draft;
       page.on('pageerror',e=>{errors.push(e.message);console.error(e);});
       const profile={profileId:'company',tenantId:'hq',roleCode:'COMPANY_CEO'};
+      let institutionRequests=0;
       await page.addInitScript(p=>localStorage.gg_auth=JSON.stringify({token:'test',activeProfile:p}),profile);
       await page.route('**/*',r=>{
         const file=new URL(r.request().url()).pathname.slice(1);
-        if(['year_setup.js','academic_years_master.js','academic_years_master.html','shell.js','config.js','styles.css','onboarding.js','onboarding.css','onboarding.html','institution_redirect.js','institution_management.html','institution_management.js','readiness.js','campus_management.js','campus_management.html'].includes(file))
+        if(file.endsWith('/institution/institutions'))institutionRequests++;
+        if(['class_sections.js','class_sections.html'].includes(file))
+          return r.fulfill({path:path.resolve(__dirname,'../../web',file)});
+        const campusOnly=profile.roleCode==='CAMPUS_ADMIN';
+        if(['masters_catalog.js','courses_master.html','subjects_master.html','class_assignment_roles_institution.html','class_assignment_roles.js','year_setup.js','academic_years_master.js','academic_years_master.html','shell.js','config.js','styles.css','onboarding.js','onboarding.css','onboarding.html','institution_redirect.js','institution_management.html','institution_management.js','readiness.js','campus_management.js','campus_management.html'].includes(file))
           return r.fulfill({path:path.resolve(__dirname,'../../web',file)});
         const ok=data=>r.fulfill({json:{ok:true,...data}});
         if(file.endsWith('/institution/institutions'))return ok({canManage:true,canOnboard:true,types:[{code:'PRIMARY',name:'Primary'}],
@@ -24,17 +29,20 @@ const {chromium}=require('playwright-core');
           profiles.push(r.request().postDataJSON());
           return ok({institutionId:'one'});
         }
+        if(file.endsWith('/academics/course-attendance-policy-mappings'))return ok({policyRows:[]});
+        if(file.endsWith('/academics/section-assignment-roles/institution'))return ok({roles:[],canManage:true});
         if(file.endsWith('/masters/catalog'))return ok({rows:new URL(r.request().url()).searchParams.get('type')==='courses'?[{id:'grade',name:'Grade 2'}]:[]});
-        if(file.endsWith('/institution/academic-years'))return ok({canManage:true,academicYears:[{academicYearId:'year',yearCode:'2026-27',
+        if(file.endsWith('/institution/academic-years'))return ok({canManage:!campusOnly,academicYears:[{academicYearId:'year',yearCode:'2026-27',
           displayName:'Current',isCurrent:true,isActive:true,startDate:'2026-04-01',endDate:'2027-03-31'}]});
-        if(file.endsWith('/institution/campuses'))return ok({canManage:true,campuses:[{campusId:'north',name:'North',code:'NORTH',isActive:true,boardIds:[]}]});
+        if(file.endsWith('/institution/campuses'))return ok({canManage:!campusOnly,campuses:[{campusId:'north',name:'North',code:'NORTH',isActive:true,boardIds:[]}]});
         if(file.endsWith('/campuses/course-structure'))return ok({enabledCourseIds:['grade'],courseSections:[]});
         if(file.endsWith('/academics/sections'))return ok({canManage:true,rows:[{sectionId:'s',courseId:'grade',academicYearId:'year',
           sectionCode:'C',sectionTitle:'Sunflower',sectionName:'2C',capacity:35,occupied:12,isActive:true}]});
         if(file.endsWith('/sections/upsert')){sections.push(r.request().postDataJSON());return ok({});}
         if(file.endsWith('/campuses/upsert')){campuses.push(r.request().postDataJSON());return ok({});}
         if(file.endsWith('/bootstrap'))return ok({activeProfile:profile,profiles:[profile],
-          snapshot:{...profile,effectivePermissions:['institution.manage','campus.manage','users.manage','onboarding.manage','masters.manage']}});
+          snapshot:{...profile,effectivePermissions:campusOnly?['campus.read','masters.view','students.manage','hr.manage','academics.manage','timetable.manage']:
+            ['institution.manage','campus.manage','users.manage','onboarding.manage','masters.manage','academics.manage','timetable.manage']}});
         if(file.endsWith('/templates'))return ok({templates:[{code:'PRIMARY',name:'Primary',classes:['Class 1','Class 2']}],boards:[{id:'board',name:'State board'}],daily:true});
         if(file.endsWith('/jobs'))return ok({rows:[]});
         if(file.endsWith('/drafts')){
@@ -154,6 +162,13 @@ const {chromium}=require('playwright-core');
       assert.equal(sections[0].details.capacity,37);
       assert.deepEqual(campuses[0].boardIds,['older']);
       assert(!('courseSections' in campuses[0])&&!('enabledCourseIds' in campuses[0]));
+      await page.locator('summary:visible').filter({hasText:'Academic Structure'}).first().click();
+      for(const name of ['courses_master','subjects_master','class_sections','manage_timetable']){
+        const dest=await page.locator('a[href*="'+name+'.html?"]:visible').first().getAttribute('href');
+        const scope=new URL(dest,page.url()).searchParams;
+        assert.equal(scope.get('institutionId'),'one');
+        assert.equal(scope.get('campusId'),name.endsWith('_master')?null:'north');
+      }
       await page.getByText('Back to Institution Management',{exact:true}).click();
       await page.locator('a[href*="academic_years_master.html?"]:visible').first().click();
       await page.click('.academic-year-edit');
@@ -168,6 +183,51 @@ const {chromium}=require('playwright-core');
       await page.fill('#academicYearCodeInput','2027-28');
       await page.press('#academicYearCodeInput','Tab');
       assert.equal(await page.inputValue('#academicYearStartDateInput'),'2027-06-01');
+      const before=institutionRequests;
+      Object.assign(profile,{profileId:'admin',tenantId:'one',roleCode:'SUPER_ADMIN'});
+      await page.evaluate(p=>localStorage.gg_auth=JSON.stringify({token:'test',activeProfile:p}),profile);
+      await page.goto('https://localhost/campus_management.html');
+      await page.waitForSelector('.campus-edit:visible');
+      assert.equal(institutionRequests,before);
+      assert.equal(await page.inputValue('#campusInstitutionSelect'),'one');
+      assert(await page.isHidden('#campusInstitutionSelect'));
+      assert(await page.isHidden('#campusInstitutionLink'));
+      assert(await page.evaluate(()=>GGShell.canOpen('campus_management')&&!GGShell.canOpen('institution_management')));
+      assert(await page.locator('.dash-nav a[href*="campus_management.html"]').count()>0);
+      await page.locator('.campus-edit:visible').first().click();
+      await page.waitForSelector('#campusModal');
+      assert(await page.locator('.dash-nav a[href*="academic_years_master.html"]').count()>0);
+      await page.goto('https://localhost/academic_years_master.html');
+      await page.click('.academic-year-edit');
+      assert.equal(await page.inputValue('#academicYearInstitutionSelect'),'one');
+      assert(await page.isHidden('#academicYearInstitutionSelect'));
+      assert(await page.isHidden('#yearBackLink'));
+      for(const screen of ['courses_master','subjects_master','class_assignment_roles_institution']){
+        await page.goto('https://localhost/'+screen+'.html');
+        const selector=screen.startsWith('class_')?'#rolesInstitutionSelect':'#mastersInstitutionSelect';
+        await page.waitForFunction(sel=>document.querySelector(sel)?.value==='one',selector,{timeout:4000});
+        assert(await page.isHidden(selector),screen);
+      }
+      assert.equal(institutionRequests,before);
+      Object.assign(profile,{profileId:'campus',campusId:'north',roleCode:'CAMPUS_ADMIN'});
+      await page.evaluate(p=>localStorage.gg_auth=JSON.stringify({token:'test',activeProfile:p}),profile);
+      await page.goto('https://localhost/class_sections.html');
+      await page.waitForFunction(()=>document.querySelector('#classCampusSelect')?.value==='north');
+      assert(await page.isHidden('#classInstitutionSelect'));
+      assert(await page.isHidden('#classCampusSelect'));
+      for(const key of ['class_sections','students','manage_timetable','academic_years_master','campus_management'])
+        assert(await page.locator('.dash-nav a[href*="'+key+'.html"]').count()>0,key);
+      for(const key of ['class_assignment_roles_institution','institution_management','rbac_matrix_institution'])
+        assert.equal(await page.locator('.dash-nav a[href*="'+key+'.html"]').count(),0,key);
+      await page.click('#openSectionCreateBtn');
+      await page.waitForFunction(()=>document.querySelector('#sectionEditorCampusInput')?.value==='north');
+      await page.goto('https://localhost/academic_years_master.html');
+      await page.waitForFunction(()=>document.querySelector('#academicYearInstitutionSelect')?.value==='one');
+      assert.equal(await page.locator('.academic-year-edit:enabled').count(),0);
+      await page.goto('https://localhost/campus_management.html');
+      await page.waitForFunction(()=>document.querySelector('#campusInstitutionSelect')?.value==='one');
+      assert.equal(await page.locator('.campus-edit:enabled').count(),0);
+      assert.equal(institutionRequests,before);
       assert.deepEqual(errors,[]);
       await page.close();
       console.log(width,'guided draft, resume, campus review and quick setup passed');

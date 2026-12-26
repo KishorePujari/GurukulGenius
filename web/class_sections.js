@@ -243,6 +243,15 @@
   }
 
   async function loadInstitutions() {
+    const ownSchool = ['SUPER_ADMIN','CAMPUS_ADMIN'].includes(window.GGShell.getRoleCode());
+    if (ownSchool || new URLSearchParams(location.search).has('institutionId')) {
+      if (ownSchool) {
+        institutionSelect.classList.add('hidden');
+        sectionEditorInstitutionInput.closest('label').classList.add('hidden');
+      }
+      institutions=await window.GGShell.loadInstitutionContext(institutionSelect,setStatus);
+      return;
+    }
     const tk = token();
     if (!tk) return;
     const out = await window.GGShell.getJson(window.GGShell.api(`/institution/institutions?${buildQuery({ token: tk, page: 1, pageSize: 100, isActive: true })}`));
@@ -271,7 +280,11 @@
       setStatus((out && out.error) || 'Failed to load campuses', true);
       return;
     }
-    campuses = Array.isArray(out.rows) ? out.rows : [];
+    const requested=new URLSearchParams(location.search).get('campusId');
+    campuses = (out.campuses||out.rows||[]).filter(row=>!requested||requested===row.campusId);
+    campusSelect.disabled=!!requested || campuses.length===1;
+    campusSelect.classList.toggle('hidden',campuses.length===1);
+    sectionEditorCampusInput.closest('label').classList.toggle('hidden',campuses.length===1);
     campusSelect.innerHTML = campuses.map((row) => `<option value="${escapeHtml(row.campusId)}">${escapeHtml(`${row.code} • ${row.name}`)}</option>`).join('');
     if (!campusSelect.value && campuses.length) campusSelect.value = String(campuses[0].campusId || '');
   }
@@ -290,7 +303,7 @@
       setStatus((out && out.error) || 'Failed to load academic years', true);
       return;
     }
-    academicYears = Array.isArray(out.rows) ? out.rows : [];
+    academicYears = out.academicYears||out.rows||[];
     academicYearSelect.innerHTML = academicYears.map((row) => `<option value="${escapeHtml(row.academicYearId)}">${escapeHtml(row.displayName || row.yearCode || '')}</option>`).join('');
     const current = academicYears.find((x) => x.isCurrent) || academicYears[0];
     if (current) academicYearSelect.value = String(current.academicYearId || '');
@@ -659,11 +672,11 @@
     if (!tk || !targetInstitutionId) return;
 
     const campusOut = await window.GGShell.getJson(window.GGShell.api(`/institution/campuses?${buildQuery({ token: tk, institutionId: targetInstitutionId, page: 1, pageSize: 100 })}`));
-    const localCampuses = campusOut && campusOut.ok !== false && Array.isArray(campusOut.rows) ? campusOut.rows : [];
+    const localCampuses = campusOut?.ok ? (campusOut.campuses||campusOut.rows||[]).filter(row=>!campusSelect.disabled||row.campusId===selectedCampusId()) : [];
     sectionEditorCampusInput.innerHTML = localCampuses.map((row) => `<option value="${escapeHtml(row.campusId)}">${escapeHtml(`${row.code} • ${row.name}`)}</option>`).join('');
 
     const yearOut = await window.GGShell.getJson(window.GGShell.api(`/institution/academic-years?${buildQuery({ token: tk, institutionId: targetInstitutionId })}`));
-    const localYears = yearOut && yearOut.ok !== false && Array.isArray(yearOut.rows) ? yearOut.rows : [];
+    const localYears = yearOut?.ok ? yearOut.academicYears||yearOut.rows||[] : [];
     sectionEditorAcademicYearInput.innerHTML = localYears.map((row) => `<option value="${escapeHtml(row.academicYearId)}">${escapeHtml(row.displayName || row.yearCode || '')}</option>`).join('');
 
     const coursesOut = await window.GGShell.getJson(window.GGShell.api(`/masters/catalog?${buildQuery({ token: tk, type: 'courses', institutionId: targetInstitutionId, page: 1, pageSize: 100, isActive: true })}`));
@@ -684,6 +697,8 @@
     await syncSectionEditorDependentLookups(selectedInstitutionId());
     sectionEditorInstitutionInput.innerHTML = institutions.map((row) => `<option value="${escapeHtml(row.institutionId)}">${escapeHtml(`${row.code} • ${row.name}`)}</option>`).join('');
     sectionEditorInstitutionInput.value = selectedInstitutionId();
+    sectionEditorInstitutionInput.disabled=institutionSelect.disabled;
+    sectionEditorCampusInput.disabled=campusSelect.disabled;
 
     sectionEditorIdInput.value = '';
     sectionEditorNameInput.value = '';

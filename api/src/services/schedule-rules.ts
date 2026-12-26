@@ -9,6 +9,7 @@ const range={from:z.string().date(),to:z.string().date()};
 const slot={id,day,start:time,end:time};
 export const scheduleSchema=z.object({
   days:z.array(day).min(1).max(7),
+  teachingHours:z.array(z.object({id,...range,teacher:id,days:z.array(day).min(1).max(7),start:time,end:time}).strict()).max(500).optional(),
   events:z.array(z.object({id,...range,title:label,kind:z.enum(['Holiday','Vacation','Working','Event']),pattern:day.optional()}).strict()).max(500),
   slots:z.array(z.discriminatedUnion('kind',[
     z.object({...slot,kind:z.literal('Lesson'),section:id,subject:id,teacher:id,room:label,period:z.number().int().min(1).max(20)}).strict(),
@@ -44,11 +45,34 @@ export function effective(plan:Schedule,date:string) {
 export function absent(absences:Absence[],s:Lesson,date:string) {
   return absences.some(a=>a.teacher===s.teacher && contains(a,date) && overlaps(a,s));
 }
+
+// A visiting teacher is available only inside the union of their windows.
+// Use the actual weekday, even when a make-up day follows another timetable.
+export function outsideHours(plan:Schedule,date:string):Absence[]{
+  if(!plan.teachingHours?.length)return [];
+  const byTeacher=new Map<string,NonNullable<Schedule['teachingHours']>>();
+  const day=weekday(date);
+  for(const rule of plan.teachingHours){
+    const windows=byTeacher.get(rule.teacher)??[];
+    if(contains(rule,date)&&rule.days.includes(day))windows.push(rule);
+    byTeacher.set(rule.teacher,windows);
+  }
+  const blocked:Absence[]=[];
+  for(const [teacher,windows] of byTeacher){
+    let start='00:00';
+    for(const w of windows.sort((a,b)=>a.start.localeCompare(b.start))){
+      if(start<w.start)blocked.push({teacher,from:date,to:date,start,end:w.start});
+      if(start<w.end)start=w.end;
+    }
+    blocked.push({teacher,from:date,to:date,start,end:'24:00'});
+  }
+  return blocked;
+}
 export function checkPlan(plan:Schedule,year:Year) {
   if(plan.events.some(e=>e.pattern!==undefined&&e.kind!=='Working'))
     throw new SetupConflict('Only working days can use another weekday timetable.');
   const ids=new Set<string>();
-  for (const entry of [...plan.slots,...plan.events,...plan.unavailable]) {
+  for (const entry of [...plan.slots,...plan.events,...plan.unavailable,...plan.teachingHours??[]]) {
     if (ids.has(entry.id)) throw new SetupConflict('Duplicate schedule entry.');
     ids.add(entry.id);
     if ('start' in entry && entry.start>=entry.end) throw new SetupConflict('End time must follow start time.');
@@ -83,10 +107,10 @@ export function checkPlan(plan:Schedule,year:Year) {
 }
 export function publicationIssues(plan:Schedule,year:Year,leave:Absence[],others:{published:Schedule;start:string;end:string}[]) {
   const issues:string[]=[];
-  const unavailable=[...leave,...plan.unavailable];
   if (Date.parse(year.end)-Date.parse(year.start)>550*86400000) throw new SetupConflict('Check the academic year length.');
   for (let date=year.start;date<=year.end && issues.length<12;date=plusDays(date,1)) {
     const occupied=new Map<string,Lesson[]>();
+    const unavailable=[...leave,...plan.unavailable,...outsideHours(plan,date)];
     for (const schedule of [...others.filter(o=>o.start<=date && date<=o.end).map(o=>o.published),plan]) {
       for (const slot of effective(schedule,date)) {
         if (slot.kind!=='Lesson') continue;

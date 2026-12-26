@@ -93,6 +93,8 @@ window.GGYearSetup={
     el('Open').classList.add('hidden');
     if(!institutionId)return;
     requestSetup('options',{institutionId}).then(options=>{
+      const campus=new URLSearchParams(location.search).get('campusId');
+      if(campus)options.campuses=options.campuses.filter(c=>c.id===campus);
       if(version!==generation||selectedInstitutionId()!==institutionId||!options.campuses.length)return;
       setupOptions=options;
       el('Open').classList.remove('hidden');

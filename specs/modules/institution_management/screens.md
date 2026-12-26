@@ -88,7 +88,10 @@ Access:
 - COMPANY_CEO
 - COMPANY_ASSOCIATE
 
-Open Campuses on the institution row. Platform Settings is company-only and online.
+- SUPER_ADMIN (own institution only)
+
+Open Settings > Campus Management. Company roles can also use the shortcut
+on an institution row. Platform Settings remains company-only and online.
 
 Columns:
 - campus name
@@ -143,9 +146,13 @@ Actions:
 Purpose:
 Manage academic years for the institution.
 
-Access: authorized company users online, via Institution Management > Academic
-Years. The selected institution is locked. School-facing academic year lookups
-and Class Sections setup retain their separate permissions.
+Access: online via Settings > Academic Years for Campus Admin (view only);
+Settings > Academic Year Management for Super Admin
+(own institution only; masters.view for read access or masters.manage for
+changes including Set Current). Authorized company users can also open the
+editor via Institution Management > Academic Years with the institution locked.
+School-facing academic year lookups and Class Sections setup retain their
+separate permissions.
 
 Columns:
 - academic year name

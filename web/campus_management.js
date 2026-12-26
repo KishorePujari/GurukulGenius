@@ -6,7 +6,7 @@
     activeNav: 'campus_management',
     includeContextPanel: false,
     contentHtml:
-      '<a class="pill" href="./institution_management.html">Back to Institution Management</a>' +
+      '<a id="campusInstitutionLink" class="pill hidden" href="./institution_management.html">Back to Institution Management</a>' +
       window.GGShell.templates.adminTableCard({
         heading: 'Campuses',
         addBtnId: 'openCampusCreateBtn',
@@ -245,7 +245,7 @@
     const school=institutions.find(i=>i.institutionId===selectedInstitutionId());
     campusBoards.innerHTML=(school?.enabledBoardIds||[]).map((id,i)=>
       `<label class="board-check-item"><input type="checkbox" value="${escapeHtml(id)}" ${ids?.includes(id)?'checked':''}><span>${escapeHtml(school.enabledBoardNames[i])}</span></label>`).join('') ||
-      'Enable boards in Institution Management first.';
+      'No boards enabled for this institution.';
     campusBoards.hidden=boardMode.value==='inherit';
   }
   boardMode.onchange=()=>{boardsChanged=true;campusBoards.hidden=boardMode.value==='inherit';};
@@ -418,7 +418,7 @@
             `<span>City: ${escapeHtml(row.city || '-')}</span>` +
             `<span>Contact: ${escapeHtml(row.contactPhone || row.contactEmail || '-')}</span>` +
           '</div>' +
-          `<div class="responsive-card-actions">${actionHtml}</div>` +
+          `<div class="responsive-card-actions">${actionHtml}${window.GGShell.academicStructure(selectedInstitutionId(),row.campusId)}</div>` +
         '</article>'
       );
     }).join('');
@@ -1367,7 +1367,7 @@
         <td>${escapeHtml(row.city || '-')}</td>
         <td>${escapeHtml(row.contactPhone || row.contactEmail || '-')}</td>
         <td>${row.isActive ? 'true' : 'false'}</td>
-        <td>${actionBtn}</td>
+        <td>${actionBtn}${window.GGShell.academicStructure(selectedInstitutionId(),row.campusId)}</td>
       `;
       tableBody.appendChild(tr);
     });
@@ -1561,6 +1561,11 @@
     }
 
     canManage = Boolean(out.canManage);
+    const school=institutions.find(i=>i.institutionId===institutionId);
+    if(school&&Array.isArray(out.boardOptions)){
+      school.enabledBoardIds=out.boardOptions.map(b=>b.id);
+      school.enabledBoardNames=out.boardOptions.map(b=>b.name);
+    }
     window.GGShell.applyReadOnlyState(addBtn, !canManage, readOnlyReason);
     window.GGShell.applyReadOnlyState(saveBtn, !canManage, readOnlyReason);
     window.GGShell.applyReadOnlyState(sectionsAddBtn, !canManage, readOnlyReason);
@@ -1872,10 +1877,17 @@
 
   (async () => {
     await window.GGShell.boot();
+    if(!window.GGShell.canOpen('campus_management'))return;
+    const institutionLink=document.getElementById('campusInstitutionLink');
+    if(window.GGShell.canOpen('institution_management'))institutionLink.classList.remove('hidden');
+    else institutionLink.remove();
+    institutionSelect.hidden=['SUPER_ADMIN','CAMPUS_ADMIN'].includes(window.GGShell.getRoleCode());
     decorateCreateButton();
     moveWizardNavToFooter();
-    await loadCountryOptions();
-    await loadStateOptions(selectedCountryCode(), '');
+    if(window.GGShell.getRoleCode()!=='CAMPUS_ADMIN'){
+      await loadCountryOptions();
+      await loadStateOptions(selectedCountryCode(), '');
+    }else addBtn.classList.add('hidden');
     const hasInstitutions = await loadInstitutions();
     if (hasInstitutions) {
       await loadAcademicYearOptions();

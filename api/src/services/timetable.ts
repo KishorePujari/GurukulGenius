@@ -7,7 +7,7 @@ import { sendCommunicationMessage,resolvePreference } from './notifications-serv
 import {policy,enqueue} from '../repositories/transport-alerts.js';
 import {coverChanges,recommendCover} from './teacher-cover.js';
 import { resolveTenantAccessFromToken,resolveFeatureFlag,type TenantAccessProfile } from './tenant-access-service.js';
-import { scheduleSchema,checkPlan,publicationIssues,absent,effective,emptySchedule,plusDays,working,type Schedule } from './schedule-rules.js';
+import { scheduleSchema,checkPlan,publicationIssues,absent,effective,emptySchedule,plusDays,working,outsideHours,type Schedule } from './schedule-rules.js';
 
 const uuid=z.string().uuid();
 const common=z.object({institutionId:uuid,studentId:uuid.optional(),manage:z.boolean()});
@@ -20,7 +20,7 @@ export function allowed(actor:Pick<TenantAccessProfile,'permissions'|'disabledFe
 
 export function validateRefs(plan:Schedule,refs:Awaited<ReturnType<typeof repo.references>>) {
   const teachers=new Set(refs.teachers.map(t=>t.id));
-  for (const item of [...plan.unavailable,...plan.cover]) {
+  for (const item of [...plan.unavailable,...plan.cover,...plan.teachingHours??[]]) {
     if (!teachers.has(item.teacher)) throw new SetupConflict('Select an active teacher at this campus.');
   }
   for (const lesson of plan.slots) {
@@ -54,6 +54,8 @@ export async function savePlan(client:Parameters<typeof repo.load>[0],actor:Tena
   const row=await repo.load(client,input,true);
   if (row.version!==input.version) throw new SetupConflict('Someone else changed this schedule. Refresh before editing.');
   const plan=input.plan;
+  if(row.draft?.teachingHours?.length && !plan.teachingHours)
+    throw new SetupConflict('Refresh before saving to preserve teacher hours.');
   checkPlan(plan,row);
   const refs=await repo.references(client,input);
   validateRefs(plan,refs);
@@ -83,6 +85,7 @@ export async function readPlan(s:repo.Scope,actor:TenantAccessProfile,manage:boo
   const days=Array.from({length:7},(_,n)=>{
     const date=plusDays(start,n);
     const inYear=date>=row.start && date<=row.end;
+    const away=[...leave,...plan.unavailable,...outsideHours(plan,date)];
     const slots=[];
     if (inYear) for (const slot of effective(plan,date)) {
       if (slot.kind!=='Lesson') { slots.push(slot); continue; }
@@ -90,7 +93,7 @@ export async function readPlan(s:repo.Scope,actor:TenantAccessProfile,manage:boo
       slots.push({kind:slot.kind,start:slot.start,end:slot.end,room:slot.room,period:slot.period,
         section:slot.section,teacherId:all?slot.teacher:undefined,sectionName:refs.sections.find(x=>x.id===slot.section)?.name,
         subject:refs.subjects.find(x=>x.id===slot.subject)?.name,teacher:refs.teachers.find(t=>t.id===slot.teacher)?.name,
-        substitute:slot.substitute,unavailable:absent([...leave,...plan.unavailable],slot,date)});
+        substitute:slot.substitute,unavailable:absent(away,slot,date)});
     }
     return {date,inYear,working:inYear && working(plan,date),slots};
   });

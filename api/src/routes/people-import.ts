@@ -27,8 +27,7 @@ peopleImport.post('/:action',createSimpleRateLimiter({bucketKey:'people-import',
     if (!auth.ok) return fail(403,auth.error);
     const actor = auth.access;
     if (!mayImport(actor,kind)) return fail(403,'Management access required.');
-    const campusOnly = actor.roleCodes.includes('CAMPUS_ADMIN') && !actor.isCompanyRole &&
-      !actor.roleCodes.some(r=>['SUPER_ADMIN','CHAIRMAN_FOUNDER'].includes(r));
+    const campusOnly = actor.roleCode==='CAMPUS_ADMIN';
     const options = await campuses(institutionId,actor.allowedCampusIds,campusOnly?actor.profileId:undefined);
     if (action==='options') return res.json({ok:true,campuses:options});
     if (!campusId || !options.some((c:{id:string})=>c.id===campusId)) return fail(403,'Campus unavailable.');

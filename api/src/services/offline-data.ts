@@ -12,7 +12,7 @@ import {eligible,offlineLayout} from './dashboard.js';
 import {summary} from '../repositories/dashboard.js';
 import {familyWards,options,personal,references,load,availability} from '../repositories/timetable.js';
 import {resolveTenantAccessFromToken,resolveFeatureFlag,type TenantAccessProfile} from './tenant-access-service.js';
-import {effective,plusDays,absent,emptySchedule,type Schedule} from './schedule-rules.js';
+import {effective,plusDays,absent,emptySchedule,outsideHours,type Schedule} from './schedule-rules.js';
 
 const known=z.array(z.object({id:z.string().uuid(),revision:z.string().regex(/^[a-f0-9]{64}$/)}).strict()).max(20);
 const academicVersions=z.array(z.object({id:z.union([z.string().date(),z.literal('subjects')]),
@@ -71,11 +71,11 @@ async function academicRows(token:string,a:TenantAccessProfile,student?:string):
   }
   const plan:Schedule=(await load(db,s)).published??emptySchedule();
   const {leave}=await availability(db,s,false);
-  const unavailable=[...leave,...plan.unavailable];
   const rows:OfflineRow[]=[];
   for(let n=0;n<7;n++){
     const date=plusDays(today,n);
     if(date>year.end)break;
+    const unavailable=[...leave,...plan.unavailable,...outsideHours(plan,date)];
     const lines=[];
     for(const slot of effective(plan,date)){
       if(slot.kind!=='Lesson' || !sections.has(slot.section) ||

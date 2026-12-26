@@ -1,6 +1,6 @@
 import type {references,availability} from '../repositories/timetable.js';
 import {SetupConflict} from '../repositories/onboarding.js';
-import {absent,effective,plusDays,weekday,type Lesson,type Schedule,type Year} from './schedule-rules.js';
+import {absent,effective,plusDays,weekday,outsideHours,type Lesson,type Schedule,type Year} from './schedule-rules.js';
 
 type Refs=Awaited<ReturnType<typeof references>>;
 type Availability=Awaited<ReturnType<typeof availability>>;
@@ -34,6 +34,7 @@ export function recommendCover(plan:Schedule,year:Year,refs:Refs,availability:Av
       for(const other of availability.others)if(other.start<=date&&date<=other.end)
         for(const l of effective(other.published,date))if(l.kind==='Lesson')reserve(l);
       const away=absences.filter(a=>a.from<=date&&date<=a.to);
+      away.push(...outsideHours(plan,date));
       if(year.start<=date&&date<=year.end)for(const l of effective(plan,date)){
         if(l.kind!=='Lesson')continue;
         if(date>=from&&date<=to&&absent(away,l,date))needs.push(l);

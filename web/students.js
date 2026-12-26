@@ -564,6 +564,10 @@
     } else {
       stuCampusInput.value = '';
     }
+    const singleCampus = lookups.campuses.length === 1;
+    campusFilter.classList.toggle('hidden',singleCampus);
+    stuCampusInput.closest('label').classList.toggle('hidden',singleCampus);
+    if(singleCampus) campusFilter.value = stuCampusInput.value = lookups.campuses[0].id;
 
     academicYearFilter.innerHTML = `<option value="">All Academic Years</option>${lookups.academicYears.map((x) => `<option value="${escapeHtml(x.id)}">${escapeHtml(x.displayName || x.yearCode)}</option>`).join('')}`;
     if (selectedYearFilter && lookups.academicYears.some((x) => String(x.id) === selectedYearFilter)) {
@@ -1073,6 +1077,7 @@
     if (window.GGShell.denyIfReadOnly(!canManage, (msg) => setStatus(msg, true), 'View-only access. You can view students but cannot modify.')) return;
     clearModal();
     modalTitle.textContent = 'Add Student';
+    stuCampusInput.disabled = false;
     modal.classList.remove('hidden');
     stuInstitutionInput.value=institutionSelect.value;
     stuCampusInput.value=campusFilter.value||(lookups.campuses.length===1?lookups.campuses[0].id:'');
@@ -1100,6 +1105,7 @@
     stuGenderInput.value = row.gender || '';
     stuDobInput.value = row.dateOfBirth || '';
     stuCampusInput.value = row.campusId || '';
+    stuCampusInput.disabled = window.GGShell.getRoleCode()==='CAMPUS_ADMIN';
     stuAcademicYearInput.value = row.academicYearId || '';
     campusBoards();
     campusClasses();

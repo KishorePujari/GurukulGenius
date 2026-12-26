@@ -67,6 +67,39 @@ try{
   const login=await post('auth/login',{mobile,password});
   token=login.token;
   assert(token);
+  assert.equal(login.activeProfile.roleCode,'SUPER_ADMIN');
+  const headers={Authorization:'Bearer '+token,'Content-Type':'application/json'};
+  const campusApi=origin+'/v1/institution/';
+  const listing=await fetch(campusApi+'campuses?institutionId='+s.institutionId,{headers});
+  const campusData=await listing.json();
+  assert.equal(campusData.canManage,true,campusData.error);
+  assert.equal(campusData.boardOptions.length,2);
+  assert.equal((await fetch(campusApi+'institutions',{headers})).status,403);
+  assert.equal((await fetch(campusApi+'campuses?institutionId='+actor.tenantId,{headers})).status,403);
+  for (const path of ['institution/academic-years','masters/catalog?type=courses','masters/catalog?type=subjects']) {
+    const url=origin+'/v1/'+path+(path.includes('?')?'&':'?')+'institutionId=';
+    const own=await (await fetch(url+s.institutionId,{headers})).json();
+    assert.equal(own.canManage,true,path+': '+own.error);
+    assert.equal((await fetch(url+actor.tenantId,{headers})).status,403,path);
+  }
+  const year={token,institutionId:s.institutionId,yearCode:'2027-28',displayName:'Next',startDate:'2027-04-01',endDate:'2028-03-31'};
+  const saveYear='institution/academic-years/upsert',setCurrent='institution/academic-years/set-current';
+  const {academicYearId}=await post(saveYear,year);
+  const edit={...year,academicYearId,displayName:'Next term'};
+  await post(saveYear,edit);
+  await post(setCurrent,edit);
+  const years=await (await fetch(campusApi+'academic-years?institutionId='+s.institutionId,{headers})).json();
+  assert(years.academicYears.some((y:any)=>y.academicYearId===academicYearId&&y.isCurrent&&y.displayName==='Next term'));
+  for(const endpoint of [saveYear,setCurrent])await post(endpoint,{...edit,institutionId:actor.tenantId},403);
+  await post(setCurrent,{token,institutionId:s.institutionId,academicYearId:campusData.selectedAcademicYearId});
+  await post(saveYear,{...edit,isActive:false});
+  const campusInput={token,...s,code:'MAIN',name:'Main Campus',boardIds:[boardId,other]};
+  await post('institution/campuses/upsert',{...campusInput,institutionId:actor.tenantId},403);
+  await post('institution/campuses/upsert',campusInput);
+  const structure=new URLSearchParams({...s,academicYearId:campusData.selectedAcademicYearId});
+  assert.equal((await fetch(campusApi+'campuses/course-structure?'+structure,{headers})).status,200);
+  assert.equal((await fetch(campusApi+'campuses/status',{method:'PATCH',headers,
+    body:JSON.stringify({...s,token,isActive:true})})).status,200);
   const {revision}=await post('students/field-policy/designer',{institutionId:s.institutionId,revision:0,action:'publish',
     fields:[{fieldKey:'custom.hobby',inputType:'text',stage:'Application',mode:'required',label:'Favourite activity'}]});
   const {t,section,plan}=await transaction(async c=>{

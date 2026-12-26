@@ -100,6 +100,13 @@ function canManage(access: TenantAccessProfile): boolean {
   return hasAnyPermission(access.permissions, MANAGE_ANY);
 }
 
+export function catalogAccess(access:TenantAccessProfile,type:MasterCatalogType){
+  if(isGlobalMasterType(type))return {view:canView(access),manage:canManage(access)&&access.isCompanyRole};
+  if(access.disabledFeatures.has('ACADEMICS_MANAGEMENT'))return {view:false,manage:false};
+  const manage=access.roleCode!=='CAMPUS_ADMIN'&&(canManage(access)||access.permissions.includes(type+'.manage'));
+  return {view:manage||canView(access)||hasAnyPermission(access.permissions,['academics.view','academics.manage']),manage};
+}
+
 function resolveInstitutionScope(
   access: TenantAccessProfile,
   requestedInstitutionId?: string
@@ -132,15 +139,17 @@ export async function listMasterCatalog(input: {
   search?: string;
   isActive?: boolean;
 }): Promise<ListCatalogResult> {
-  const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
+  const resolved = await resolveTenantAccessFromToken({token:cleanText(input.token),
+    targetInstitutionId:isGlobalMasterType(input.type)?undefined:input.institutionId});
   if (!resolved.ok) return errorStatus(resolved.error);
-  if (!canView(resolved.access)) return errorStatus('Not allowed to view masters');
+  const rights=catalogAccess(resolved.access,input.type);
+  if (!rights.view) return errorStatus('Not allowed to view masters');
 
   const page = Math.max(1, Number(input.page || 1));
   const pageSize = Math.max(5, Math.min(100, Number(input.pageSize || 10)));
   const offset = (page - 1) * pageSize;
   const search = cleanText(input.search).toLowerCase();
-  const canManageCatalog = canManage(resolved.access) && (!isGlobalMasterType(input.type) || resolved.access.isCompanyRole);
+  const canManageCatalog = rights.manage;
 
   if (input.type === 'roles') {
     if (!resolved.access.isCompanyRole) return errorStatus('Only company roles can access role catalog');
@@ -598,9 +607,10 @@ export async function upsertMasterCatalog(input: {
   isActive?: boolean;
   defaultRoleCodes?: string[];
 }): Promise<UpsertCatalogResult> {
-  const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token) });
+  const resolved = await resolveTenantAccessFromToken({token:cleanText(input.token),
+    targetInstitutionId:isGlobalMasterType(input.type)?undefined:input.institutionId});
   if (!resolved.ok) return errorStatus(resolved.error);
-  if (!canManage(resolved.access)) return errorStatus('Not allowed to manage masters');
+  if (!catalogAccess(resolved.access,input.type).manage) return errorStatus('Not allowed to manage masters');
   if (isGlobalMasterType(input.type) && !resolved.access.isCompanyRole)
     return errorStatus('Not allowed to manage global masters');
 

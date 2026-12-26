@@ -1,7 +1,6 @@
 (function () {
   'use strict';
 
-  const COMPANY_ROLES = new Set(['COMPANY_CEO', 'COMPANY_ASSOCIATE']);
   const NO_ACCESS_REDIRECT = './dashboard.html';
   const READ_ONLY_REASON = 'View-only access. You can view academic years but cannot modify them.';
 
@@ -9,7 +8,7 @@
     title: 'Academic Year Settings',
     activeNav: 'academic_years_master',
     contentHtml:
-      '<a class="pill" href="./institution_management.html">Back to Institution Management</a>' +
+      '<a id="yearBackLink" class="pill hidden" href="./institution_management.html">Back to Institution Management</a>' +
       window.GGShell.templates.adminTableCard({
         heading: 'Institution Academic Years',
         addBtnId: 'openAcademicYearCreateBtn',
@@ -70,7 +69,6 @@
   let rows = [];
   let generation = 0;
   let canManage = false;
-  let canForceCurrent = false;
 
   const refreshSetup=window.GGYearSetup.bind(selectedInstitutionId,setStatus);
 
@@ -123,9 +121,6 @@
     return String(institutionSelect.value || '').trim();
   }
 
-  function isCompanyRole() {
-    return COMPANY_ROLES.has(String(window.GGShell.getRoleCode() || '').trim().toUpperCase());
-  }
 
   async function loadInstitutions() {
     const schools=await window.GGShell.loadInstitutionContext(institutionSelect,setStatus);
@@ -145,7 +140,7 @@
       const disabledAttrs = canManage ? '' : 'disabled aria-disabled="true" title="' + READ_ONLY_REASON + '" class="pill table-action readonly-dither"';
       const actionHtml = canManage
         ? `<button type="button" class="pill table-action academic-year-edit" data-id="${row.academicYearId}">Edit</button>
-           <button type="button" class="pill table-action academic-year-current" data-id="${row.academicYearId}" ${(!canForceCurrent || row.isCurrent || !row.isActive) ? 'disabled' : ''}>Set Current</button>`
+           <button type="button" class="pill table-action academic-year-current" data-id="${row.academicYearId}" ${(row.isCurrent || !row.isActive) ? 'disabled' : ''}>Set Current</button>`
         : `<button type="button" ${disabledAttrs}>Edit</button>
            <button type="button" ${disabledAttrs}>Set Current</button>`;
       tr.innerHTML = `
@@ -263,7 +258,6 @@
 
   async function setCurrentAcademicYear(academicYearId) {
     if (window.GGShell.denyIfReadOnly(!canManage, (msg) => setStatus(msg, true), READ_ONLY_REASON)) return;
-    if (!canForceCurrent) return setStatus('Only company roles can set current academic year.', true);
     setStatus('Updating current academic year...');
     const out = await window.GGShell.postJson(window.GGShell.api('/institution/academic-years/set-current'), {
       token: window.GGShell.getSessionToken(),
@@ -308,7 +302,10 @@
 
   (async () => {
     await window.GGShell.boot();
-    canForceCurrent = isCompanyRole();
+    if (!window.GGShell.canOpen('academic_years_master')) return;
+    if (window.GGShell.canOpen('institution_management')) document.getElementById('yearBackLink').classList.remove('hidden');
+    if (['SUPER_ADMIN','CAMPUS_ADMIN'].includes(window.GGShell.getRoleCode())) institutionSelect.closest('label').classList.add('hidden');
+    if (window.GGShell.getRoleCode()==='CAMPUS_ADMIN') addBtn.classList.add('hidden');
     const ok = await loadInstitutions();
     if (ok) {
       await loadAcademicYears();

@@ -690,6 +690,13 @@
   async function loadInstitutions() {
     if (!cfg.requiresInstitution) return;
     if (!institutionSelect || !institutionField || !institutionLabel) return;
+    const ownSchool = ['SUPER_ADMIN','CAMPUS_ADMIN'].includes(window.GGShell.getRoleCode());
+    if (ownSchool || new URLSearchParams(location.search).has('institutionId')) {
+      institutionField.classList.toggle('hidden', ownSchool);
+      const schools=await window.GGShell.loadInstitutionContext(institutionSelect,setPageStatus);
+      if(!schools.length)throw Error('Selected institution unavailable.');
+      return;
+    }
 
     const token = window.GGShell.getSessionToken();
     const params = new URLSearchParams({ token, page: '1', pageSize: '100', isActive: 'true' });

@@ -226,7 +226,7 @@
       .map(([key,label])=>'<a class="pill" href="./'+key+'.html?'+escapeHtml(params.toString())+'">'+label+'</a>').join('');
   }
   function launchButton(row){
-    return academicActions(row)+(canOnboard?'<button class="pill inst-ready" type="button" data-id="'+escapeHtml(row.institutionId)+'">'+
+    return academicActions(row)+window.GGShell.academicStructure(row.institutionId)+(canOnboard?'<button class="pill inst-ready" type="button" data-id="'+escapeHtml(row.institutionId)+'">'+
       (['DRAFT','ONBOARDING'].includes(row.launchState)?'Continue setup':'Readiness')+'</button>':'');
   }
   function setupSummary(row) {

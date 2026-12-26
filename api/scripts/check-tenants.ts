@@ -1,6 +1,5 @@
 import {once} from 'node:events';
 import ExcelJS from 'exceljs';
-import {headers} from '../src/services/import-workbook.js';
 import {mkdir,writeFile,unlink} from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import {createHash,randomUUID} from 'node:crypto';
@@ -248,15 +247,25 @@ async function roleMatrix(pilotId:string){
     }
     const admin=allCampuses||role==='CAMPUS_ADMIN';
     const inst='/v1/institution/',schoolAdmin=company&&(has('institution.manage')||has('access_control.manage'));
-    const campusAdmin=company&&(has('campus.manage')||has('access_control.manage'));
-    const campusRead=allCampuses&&['campus.read','campus.manage','access_control.manage'].some(has);
-    const yearRead=admin&&['institution.manage','campus.manage','access_control.manage','campus.read','institution.read'].some(has);
-    const yearEdit=company&&['institution.manage','campus.manage','access_control.manage'].some(has);
+    const campusAdmin=company&&(has('campus.manage')||has('access_control.manage'))||role==='SUPER_ADMIN'&&has('campus.manage');
+    const campusRead=admin&&['campus.read','campus.manage','access_control.manage'].some(has);
+    const yearRead=admin&&['masters.view','masters.manage','institution.manage','campus.manage','access_control.manage','campus.read','institution.read'].some(has);
+    const yearEdit=role==='SUPER_ADMIN'&&has('masters.manage')||company&&['institution.manage','campus.manage','access_control.manage'].some(has);
     const currentYear={institutionId:s.institutionId,academicYearId:yearId};
     const targetYear='?institutionId='+s.institutionId+'&academicYearId='+yearId;
     await decision('GET',inst+'institutions',schoolAdmin||company&&has('institution.read'));
-    await decision('GET',inst+'campuses'+targetYear,campusRead);
-    await decision('GET',inst+'campuses/course-structure'+targetYear+'&campusId='+s.campusId,company&&campusRead);
+    const siteList=await decision('GET',inst+'campuses'+targetYear,campusRead);
+    if(role==='CAMPUS_ADMIN'){
+      assert.equal(siteList.canManage,false);
+      assert.deepEqual(siteList.campuses.map((c:{campusId:string})=>c.campusId),[s.campusId]);
+      for(const type of ['courses','subjects']){
+        const catalog=await request('/v1/masters/catalog?type='+type+'&institutionId='+s.institutionId,token);
+        assert.equal(catalog.canManage,false);
+        await request('/v1/masters/catalog/upsert',token,{type,institutionId:s.institutionId,name:'Restricted',code:'LIMIT'},403);
+      }
+    }
+    await decision('GET',inst+'campuses/course-structure'+targetYear+'&campusId='+s.campusId,
+      company&&campusRead||role==='SUPER_ADMIN'&&(has('campus.read')||has('campus.manage')));
     await decision('GET',inst+'academic-years?institutionId='+s.institutionId,yearRead);
     await decision('PATCH',inst+'institutions/status',schoolAdmin,{institutionId:s.institutionId,isActive:true});
     await decision('PATCH',inst+'campuses/status',campusAdmin,{...s,isActive:true});
@@ -755,7 +764,8 @@ async function roleMatrix(pilotId:string){
       }
       if(op==='teacher-candidates')continue;
       const softwareRole=op.endsWith('/software');
-      const allowed=editAcademic&&(!softwareRole||company);
+      const schoolDefault=op.startsWith('course-')||op.endsWith('/institution');
+      const allowed=editAcademic&&(!softwareRole||company)&&!(schoolDefault&&role==='CAMPUS_ADMIN');
       const roles=[{softwareRoleId:softwareRole?undefined:assignmentRole,roleCode:'MATRIX',displayName:'Matrix',roleType:'GENERAL'}];
       await decision('POST',classPath+op+'/upsert',allowed,{...sectionBody,roles,subjectIds:[matrixSubject]});
       if(allowed&&op==='section-attendance-policy-mappings'){
@@ -785,7 +795,7 @@ async function roleMatrix(pilotId:string){
     const staffView=attend&&!family&&role!=='VENDOR';
     const classAccess=staffView&&role!=='TEACHER'&&(admin||has('attendance.manage'));
     const policy={institutionId:s.institutionId,policyName:'Test '+role,policyCode:'TEST_'+role,attendanceMode:'DAILY'};
-    await decision('POST',attendancePath+'policies/upsert',has('attendance.manage'),policy);
+    await decision('POST',attendancePath+'policies/upsert',role!=='CAMPUS_ADMIN'&&has('attendance.manage'),policy);
     await request(attendancePath+'policies/upsert',token,{...policy,policyId:foreignPolicy,policyCode:'OTHER'},403);
     assert.equal((await db.query('SELECT policy_name FROM attendance_policies WHERE id=$1',[foreignPolicy])).rows[0].policy_name,'Other policy');
     const changes=await decision('GET',attendancePath+'corrections',attend);
@@ -1501,6 +1511,23 @@ async function roleMatrix(pilotId:string){
       }
       if(credit||family)await fee('credit',{student:sample});
       if(credit)await fee('advance',{student:sample,method:'Cash',reference:'ADV-'+role,amount:500,note:'Fixture deposit'});
+      if(role==='CAMPUS_ADMIN'&&!feePlan){
+        // The school creates the fee structure; the campus processes its own invoices.
+        const invoiceFor=async(name:string)=>{
+          const owner=(op:string,data:object)=>request('fees/'+op,boardOwner,{...s,yearId,...data});
+          const plan=await owner('plan',{name,due:'2027-01-01',components:[{name:'Books',amount:1000}]});
+          return (await owner('issue',{plan:plan.id,student:sample})).id;
+        };
+        const invoice=await invoiceFor('Campus payments'),reference='CAMPUS-PAY';
+        await fee('check',{invoice});
+        const receipt=(await fee('collect',{invoice,balance:1000,amount:200,method:'Cash',reference})).id;
+        await fee('reconcile',{invoice,reference,amount:200,receipt,note:'Cash received'});
+        await fee('refund',{invoice,reference:'CAMPUS-RETURN',amount:100,receipt,note:'Partial refund'});
+        const bill=await invoiceFor('Campus credit');
+        const available=(await fee('credit',{student:sample})).balance;
+        await fee('applyCredit',{invoice:bill,amount:100,balance:1000,credit:available,note:'Apply deposit'});
+        await fee('cancel',{invoice:bill,balance:900,paid:100,note:'Cancelled fixture'});
+      }
       if(feePlan){
         const plan=await fee('plan',{name:'Plan '+role,due:'2027-01-01',components:[{name:'Teaching',amount:2000}]});
         for(const id of [otherCampus,otherSchool])await request('fees/issue',token,{...scopedBody,student:id,plan:plan.id},403);
@@ -1894,6 +1921,9 @@ async function roleMatrix(pilotId:string){
         await plan('remove',{id:(await plan('unit',{...unit,title:'Extra '+role})).id,version:1});
         await plan('interventions');
         if(today>='2026-04-01'&&today<='2027-03-31'){
+          // Each role plans with a new teacher before publishing its own timetable.
+          await db.query('DELETE FROM academic_schedules WHERE institution_id=$1 AND campus_id=$2 AND academic_year_id=$3',
+            [s.institutionId,s.campusId,yearId]);
           const teacher=randomUUID(),period=1+4*planningPeriod++;
           await db.query(`INSERT INTO staff(id,institution_id,primary_campus_id,first_name,full_name,staff_unique_id)
             VALUES($1,$2,$3,'Planning','Planning Teacher',$4)`,[teacher,s.institutionId,s.campusId,teacher.slice(0,10)]);
@@ -2386,10 +2416,11 @@ async function roleMatrix(pilotId:string){
     for(const path of ['publish','remind'])decisions.set('POST /v1/circulars/'+path,circularWrite);
     if(has('students.manage')){
       const workbook=new ExcelJS.Workbook();
-      const sheet=workbook.addWorksheet('students');
-      sheet.addRow(headers.students);
+      const template=await request('people-import/template',token,{...s,kind:'students'});
+      await workbook.xlsx.load(Buffer.from(template.file,'base64'));
+      const sheet=workbook.worksheets[0];
       const admission='IM-'+role,contact='Guardian '+role;
-      sheet.addRow([admission,'Import','Test','Matrix class','Matrix',admission,contact,String(9201100000+profiles.length),'','']);
+      sheet.getRow(2).values=[admission,'Import','Test','Matrix class','Matrix',admission,contact,String(9201100000+profiles.length),'',''];
       const input={...s,kind:'students',file:Buffer.from(await workbook.xlsx.writeBuffer()).toString('base64')};
       const preview=await decision('POST','/v1/people-import/preview',true,input);
       assert.equal(preview.invalid,0);
@@ -2453,6 +2484,13 @@ async function roleMatrix(pilotId:string){
       assert.deepEqual(list.campuses.map((c:{campusId:string})=>c.campusId),[s.campusId]);
       await request('auth/users/upsert',token,{institutionId:s.institutionId,mobile:'9188888811',
         roleCodes:['TEACHER'],campusIds:[sibling]},403);
+      await db.query('INSERT INTO auth_profile_campuses(profile_id,campus_id,is_active) VALUES($1,$2,true),($1,$3,true)',
+        [profileId,s.campusId,sibling]);
+      const mapped=await request(inst+'campuses'+targetYear,token);
+      assert.deepEqual(mapped.campuses.map((c:{campusId:string})=>c.campusId).sort(),[s.campusId,sibling].sort());
+      await db.query('UPDATE auth_profile_campuses SET is_active=false WHERE profile_id=$1 AND campus_id=$2',[profileId,sibling]);
+      assert.equal((await resolveProfileAccess({targetCampusId:sibling},ctx)).ok,false);
+      assert.equal((await request(inst+'campuses'+targetYear,token)).total,1);
     }
     if(!company){
       assert.equal((await resolveProfileAccess({targetInstitutionId:foreign.institutionId},ctx)).ok,false,role);

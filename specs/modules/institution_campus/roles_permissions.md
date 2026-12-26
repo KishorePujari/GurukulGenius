@@ -44,8 +44,8 @@ Can:
 
 Can:
 
-- manage campus details
-- configure campus courses
+- view assigned campus details; changes require Super Admin
+- use the institution course catalogue for assigned campuses
 - manage class structure
 - assign teachers to classes
 

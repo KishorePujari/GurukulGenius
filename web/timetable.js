@@ -4,6 +4,8 @@
   const {schedule:key,title}=document.body.dataset;
   const calendar=key==='academic_calendar', dates=key==='manage_academic_calendar';
   const builder=key==='manage_timetable',cover=key==='teacher_substitutions',manage=dates||builder||cover;
+  const target=manage?new URLSearchParams(location.search):new URLSearchParams();
+  const targetSchool=target.get('institutionId'),targetCampus=target.get('campusId');
   const names=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
   const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Kolkata'}).format(new Date());
   const dateOf=iso=>new Date(iso+'T12:00:00Z');
@@ -41,7 +43,7 @@
           <label hidden>Academic year<select id="ttYear"></select></label>
         </div>
         <div class="line"><span id="ttScope"></span><button class="pill" id="ttRefresh">Refresh</button></div>
-        ${manage?'<div class="line"><a href="./manage_academic_calendar.html">Working days</a><a href="./manage_timetable.html">Weekly periods</a><a href="./teacher_substitutions.html">Substitutions</a></div>':''}
+        ${manage?'<div class="line" id="scheduleLinks"><a href="./manage_academic_calendar.html">Working days</a><a href="./manage_timetable.html">Weekly periods</a><a href="./teacher_substitutions.html">Substitutions</a></div>':''}
         <div class="status" id="ttStatus" role="status"></div>
       </article>
       <div id="ttContent" hidden>
@@ -65,6 +67,17 @@
               <button class="pill primary">Preview timetable</button>
             </form>
             <div id="proposal" aria-live="polite"></div>
+          </details>`:''}
+          ${builder||cover?`<details id="hoursPanel">
+            <summary>Teacher availability</summary>
+            <p>For part-time or visiting teachers, add each time they can teach at this campus.
+            Once listed, they can only teach during those hours this academic year. Removing all
+            their hours restores unrestricted scheduling. Leave and unavailable hours still apply.</p>
+            ${form('teachingHours','Weekly teaching hours',select('Teacher','teacher')+range+timeFields+
+              '<fieldset><legend>Teaching days</legend><div class="line">'+names.map((name,i)=>
+                '<label class="tick"><input type="checkbox" name="day" value="'+i+'">'+name+'</label>').join('')+'</div></fieldset>',
+              'Add hours')}
+            <div id="hoursList"></div>
           </details>`:''}
           ${editor}
           <div class="status error" id="conflicts"></div>
@@ -100,6 +113,11 @@
       </div>
     </section>`});
   const el=id=>document.getElementById(id);
+  if(targetSchool){
+    const params=new URLSearchParams({institutionId:targetSchool});
+    if(targetCampus)params.set('campusId',targetCampus);
+    for(const link of el('scheduleLinks').querySelectorAll('a'))link.search=params.toString();
+  }
   const school=el('ttSchool'),campus=el('ttCampus'),year=el('ttYear'),status=el('ttStatus');
   const node=(tag,text,cls)=>{
     const n=document.createElement(tag);
@@ -167,6 +185,8 @@
     finally {
       root.inert=busy=false;
       for (const control of [school,campus,year,el('ttRefresh')]) control.disabled=dirty;
+      if(targetSchool)school.disabled=true;
+      if(targetCampus)campus.disabled=true;
       if (wardPending) {
         wardPending=false;
         refreshPending=false;
@@ -463,7 +483,12 @@
         edit.onclick=()=>editEvent(item);
         row.insertBefore(edit,remove);
       }
-      box.append(row);
+      (group==='teachingHours'?el('hoursList'):box).append(row);
+    }
+    if(builder||cover){
+      el('hoursList').replaceChildren();
+      for(const h of plan.teachingHours||[])entry(
+        label('teachers',h.teacher)+' | '+h.days.map(i=>names[i]).join(', ')+' | '+h.start+' - '+h.end+' | '+h.from+' to '+h.to,'teachingHours',h);
     }
     if (dates) {
       el('yearImpact').textContent=impact();
@@ -482,6 +507,12 @@
     for (const input of document.querySelectorAll('.schedule input[type=date]')) {
       input.min=term.start;input.max=term.end;
       input.value=today<term.start||today>term.end?term.start:today;
+    }
+    if(builder||cover){
+      const f=el('teachingHours').elements;
+      fill(f.teacher,refs.teachers);
+      f.from.value=term.start;
+      f.to.value=term.end;
     }
     if (dates) {
       el('workdays').replaceChildren();
@@ -614,19 +645,32 @@
     el('ttContent').hidden=true;
     const out=await api('options',{...context()});
     years=out.years;
-    options(campus,out.campuses,shell.getActiveProfile()?.campusId);
+    options(campus,out.campuses,targetCampus||shell.getActiveProfile()?.campusId);
+    if(targetCampus&&campus.value!==targetCampus){
+      campus.value='';
+      throw Error('The selected campus is unavailable.');
+    }
     options(year,years,years.find(y=>y.current)?.id);
     resetAnchor();
     await read();
   }
   if (manage) {
-    for (const id of ['events','slots','cover','unavailable']) {
+    for (const id of ['events','slots','cover','unavailable','teachingHours']) {
       const form=el(id);
       if (!form) continue;
       form.onsubmit=event=>{
         event.preventDefault();
         const item=Object.fromEntries(new FormData(form));
         if (id!=='cover') item.id=form.dataset.edit||crypto.randomUUID();
+        if(id==='teachingHours'){
+          item.days=new FormData(form).getAll('day').map(Number);
+          delete item.day;
+          if(!item.days.length)return message('Choose at least one teaching day.',true);
+          if(item.from>item.to||item.start>=item.end)return message('Check the dates and start and end times.',true);
+          plan.teachingHours??=[];
+          if(plan.teachingHours.some(h=>h.teacher===item.teacher&&h.start===item.start&&h.end===item.end&&
+            h.from===item.from&&h.to===item.to&&String(h.days)===String(item.days)))return message('These hours already exist.',true);
+        }
         if(id==='events'){
           if(item.from>item.to)return message('End date must be on or after the start date.',true);
           if(item.kind!=='Event'&&plan.events.some(e=>e.id!==item.id&&e.kind!=='Event'&&item.from<=e.to&&item.to>=e.from))
@@ -765,7 +809,11 @@
   });
   await run(async()=>{
     const {schools}=await api('schools',{manage});
-    options(school,schools,shell.getActiveProfile()?.tenantId);
+    options(school,schools,targetSchool||shell.getActiveProfile()?.tenantId);
+    if(targetSchool&&school.value!==targetSchool){
+      school.value='';
+      throw Error('The selected institution is unavailable.');
+    }
     if (!schools.length) throw new Error('No accessible institution.');
     await getOptions();
   });

@@ -646,7 +646,7 @@ export async function upsertStudent(input: {
           payload.isActive === undefined ? true : Boolean(payload.isActive),
           actorAccountId,
           resolvedStudentId,
-          institutionId,auth.access.allowedCampusIds
+          institutionId,auth.access.roleCode==='CAMPUS_ADMIN'?[destination]:auth.access.allowedCampusIds
         ]
       );
       if (!updateRes.rowCount) throw new Error('Student not found for institution');

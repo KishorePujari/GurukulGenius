@@ -267,6 +267,10 @@ function canManage(access: TenantAccessProfile): boolean {
   return hasAnyPermission(access.permissions, MANAGE_ANY);
 }
 
+function canChangeSchoolDefaults(access: TenantAccessProfile): boolean {
+  return access.roleCode !== 'CAMPUS_ADMIN' && canManage(access);
+}
+
 function resolveInstitutionScope(
   access: TenantAccessProfile,
   requestedInstitutionId?: string
@@ -1143,7 +1147,7 @@ export async function getCourseSubjectMappings(input: {
 
   return {
     ok: true,
-    canManage: canManage(resolved.access),
+    canManage: canChangeSchoolDefaults(resolved.access),
     courseId,
     mappedSubjectIds: subjectRows.filter((row) => row.mapped).map((row) => row.subjectId),
     subjectRows
@@ -1158,7 +1162,7 @@ export async function upsertCourseSubjectMappings(input: {
 }): Promise<{ ok: true; courseId: string } | { ok: false; error: string }> {
   const resolved = await academicAccess(input);
   if (!resolved.ok) return { ok: false, error: resolved.error };
-  if (!canManage(resolved.access)) return { ok: false, error: 'Not allowed to manage course-subject mappings' };
+  if (!canChangeSchoolDefaults(resolved.access)) return { ok: false, error: 'Not allowed to manage course-subject mappings' };
 
   const scoped = resolveInstitutionScope(resolved.access, input.institutionId);
   if (!scoped.ok) return scoped;
@@ -1285,7 +1289,7 @@ export async function getCourseAttendancePolicyMappings(input: {
   const selectedPolicyId = String((courseOut.rows[0] as Record<string, unknown>).attendance_policy_id || '') || null;
   return {
     ok: true,
-    canManage: canManage(resolved.access),
+    canManage: canChangeSchoolDefaults(resolved.access),
     courseId,
     selectedPolicyId,
     policyRows: (policyOut.rows as Array<Record<string, unknown>>).map((row) => ({
@@ -1305,7 +1309,7 @@ export async function upsertCourseAttendancePolicyMapping(input: {
 }): Promise<{ ok: true; courseId: string; policyId: string | null } | { ok: false; error: string }> {
   const resolved = await academicAccess(input);
   if (!resolved.ok) return { ok: false, error: resolved.error };
-  if (!canManage(resolved.access)) return { ok: false, error: 'Not allowed to manage attendance policy mappings' };
+  if (!canChangeSchoolDefaults(resolved.access)) return { ok: false, error: 'Not allowed to manage attendance policy mappings' };
 
   const scoped = resolveInstitutionScope(resolved.access, input.institutionId);
   if (!scoped.ok) return scoped;
@@ -1668,7 +1672,7 @@ export async function listInstitutionSectionAssignmentRoles(input: {
   });
   return {
     ok: true,
-    canManage: canManage(resolved.access),
+    canManage: canChangeSchoolDefaults(resolved.access),
     roles
   };
 }
@@ -1686,7 +1690,7 @@ export async function upsertInstitutionSectionAssignmentRoles(input: {
 }): Promise<{ ok: true } | { ok: false; error: string }> {
   const resolved = await academicAccess(input);
   if (!resolved.ok) return { ok: false, error: resolved.error };
-  if (!canManage(resolved.access)) return { ok: false, error: 'Not allowed to manage assignment roles' };
+  if (!canChangeSchoolDefaults(resolved.access)) return { ok: false, error: 'Not allowed to manage assignment roles' };
   const scoped = resolveInstitutionScope(resolved.access, input.institutionId);
   if (!scoped.ok) return scoped;
 

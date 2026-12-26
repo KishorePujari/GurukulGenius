@@ -4,11 +4,58 @@
 school acceptance, deployment, billing change or mobile release. No new modules
 until MVP-08 unless the pilot owner records a launch blocker here.
 
+## MVP-12E: Super Admin and Campus Admin
+
+Migration 212 updates the Campus Admin baseline. Refresh the API and sign in
+again to reload effective permissions. Platform Settings stays company-only.
+
+- Super Admin: manage the active institution's campuses, years and academic
+  defaults with the corresponding grants. Campus Admin: Settings > My Campuses
+  and Academic Years are online, read-only views. Shared Courses, Subjects,
+  course mappings, class role definitions and attendance policy definitions
+  cannot be edited in a Campus Admin session.
+- Academics > Classes & Sections: manage sections, capacity, staffing and
+  section policy mappings with academics.manage. Manage Timetable and calendar
+  use timetable.manage. Campus operations use assigned active campuses only.
+- People > Students / Staff: separate students.manage and hr.manage grants
+  for registration and imports. A single available campus is preselected.
+  A Campus Admin cannot move a student between campuses by editing a profile.
+  Cross-campus transfer requests are not a new workflow in this release.
+- Verified on isolated PostgreSQL: 16,989 protected endpoint-role decisions
+  (809 routes x 21 roles), 8,656 campus denial cases, no missing decisions.
+  Includes adding and revoking a second campus, and campus processing of
+  school-issued invoices without fee-plan editing. This is not exhaustive
+  coverage of every record or field. Browser checks passed at 390 and 1366 px,
+  plus 16 page smoke checks and intake acceptance. Pilot sign-off remains open.
+
+## MVP-12D: Courses, subjects and academic structure
+
+Open Academic Structure on an Institution Management or Campus Management row.
+Courses & mappings and Subjects use the institution catalog. Sections & staff
+and Timetable & teacher availability also carry the selected campus. Existing
+school Settings routes, attendance policies and year setup remain available.
+
+- Staff Settings supports Visiting and Part Time. In Manage Timetable or
+  Substitutions, expand Teacher availability, select dates, weekdays and hours,
+  then save the draft and review before publishing.
+- Hours apply to this campus and year only. No entries means unrestricted by
+  hours. Once configured, only the listed intervals are available. Leave and
+  unavailable time still block scheduling. A weekly period must fit on every
+  working occurrence; use dated cover for a one-day visit.
+- Uses the existing audited timetable drafts and revisions. Migration runner
+  current through 211; no new tables or backfill required.
+- Verified: TypeScript, 12 timetable/catalog tests, nine page routes, mocked
+  Chrome checks at 390 and 1366 px for scoped links, draft hours and cover.
+- Pending: pilot school acceptance and live payment verification remain deferred.
+
 ## MVP-12C: Academic Year Management consolidation
 
-Platform Settings > Institution Management > Academic Years. The selected
-institution is locked. The standalone Masters menu item is removed; existing
-bookmarks still open the company-only, online editor.
+Settings > Academic Year Management is online only. Super Admin uses the
+signed-in institution (masters.view or masters.manage; changes require
+masters.manage). Company users can also open the same editor from Platform
+Settings > Institution Management > Academic Years with the institution locked.
+Courses, Subjects, Class Sections and institution assignment roles use the
+Super Admin's own school without requesting the company institution list.
 
 - Add/edit, status filtering, activation and Set Current retained. Suggested
   dates are editable; existing names, codes and dates load as saved.
@@ -24,9 +71,10 @@ bookmarks still open the company-only, online editor.
 
 ## MVP-12B: Campus Management consolidation
 
-Platform Settings > Institution Management > Campuses opens the existing editor
-with the institution locked. No separate Campus Mgmt menu. Company-only, online
-access and campus/academic permission checks still apply.
+Settings > Campus Management is a standalone online page for Super Admin and
+company roles. Super Admin uses only the signed-in school, with campus.read
+for viewing or campus.manage for changes. The company-only Institution Management
+screen also links to the same editor. Academic permissions remain separate.
 
 - Campus profiles, contact/map, print settings, board inheritance and explicit
   campus boards can be managed before configuring an academic year.

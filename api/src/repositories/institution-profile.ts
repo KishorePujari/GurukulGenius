@@ -3,6 +3,13 @@ import type {db} from '../db.js';
 import type {Profile} from '../services/institution-profile.js';
 type Client=Pick<typeof db,'query'>;
 
+export async function campusBoardOptions(c:Client,institutionId:string){
+  const {rows}=await c.query(`SELECT b.id,b.board_name AS name FROM institution_enabled_boards i
+    JOIN product_boards b ON b.id=i.board_id
+    WHERE i.institution_id=$1 AND i.is_enabled ORDER BY b.board_name`,[institutionId]);
+  return rows as {id:string;name:string}[];
+}
+
 export async function sectionSeats(c:Client,institution:string,campus:string,ids:string[]){
   const {rows}=await c.query(`SELECT s.id,l.seats,coalesce(d.n,0)+coalesce(a.n,0) AS used
     FROM campus_course_sections s JOIN campus_course_offerings o ON o.id=s.campus_course_offering_id

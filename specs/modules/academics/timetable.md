@@ -1,5 +1,16 @@
 # Academic calendar and timetable
 
+## MVP-12D: Teaching hours
+
+Manage Timetable and Substitutions share optional plan.teachingHours in
+academic_schedules and published revisions. Each entry has a UUID id, campus
+teacher UUID, inclusive from/to ISO dates, actual weekdays (0 Sunday to 6
+Saturday) and local start/end HH:mm. No rules for a teacher means unrestricted
+hours. Otherwise only the union of that teacher's windows is available. Leave
+and unavailability override windows. A lesson must fit entirely, including on
+make-up days. Generation checks every occurrence. Dated cover uses the actual
+date. Review conflicts before publication. No HR employment type implies hours.
+
 ## Phase 73: School calendar
 
 Use the existing scoped calendar and timetable permissions, editor, read,

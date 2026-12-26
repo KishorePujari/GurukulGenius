@@ -1,5 +1,10 @@
 # Academics Module Roles and Permissions
 
+Course and subject catalogs require the selected institution's academic feature.
+Academic view/manage permits reading; editing requires existing master management
+rights or the matching courses.manage or subjects.manage permission. Teaching
+hours use timetable.manage and the selected campus's TIMETABLE feature.
+
 ## Company Roles
 
 ### COMPANY_CEO / COMPANY_ASSOCIATE
@@ -36,7 +41,7 @@ Can:
 - manage sections
 - manage section staffing
 - manage section attendance-policy mappings
-- manage selected course mappings within campus scope
+- use shared course and subject mappings without editing institution defaults
 
 ### PRINCIPAL / VICE_PRINCIPAL
 Can:

@@ -118,6 +118,11 @@
 
   async function loadInstitutions() {
     if (isSoftware) return true;
+    if (window.GGShell.getRoleCode() === 'SUPER_ADMIN') {
+      institutionSelect.classList.add('hidden');
+      institutions = await window.GGShell.loadInstitutionContext(institutionSelect, setStatus);
+      return institutions.length > 0;
+    }
     const out = await window.GGShell.getJson(window.GGShell.api('/institution/institutions?' + new URLSearchParams({
       token: token(),
       page: '1',

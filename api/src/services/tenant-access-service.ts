@@ -602,7 +602,7 @@ export async function resolveProfileAccess(input:Omit<AccessRequest,'token'>,ctx
     institutionId: actorTenantId,
     campusId: ctx.activeProfile.campusId,
     isCompanyRole,
-    isInstitutionAdminRole: roleCodes.some(code=>code==='SUPER_ADMIN' || code==='CHAIRMAN_FOUNDER')
+    isInstitutionAdminRole: roleCode==='SUPER_ADMIN' || roleCode==='CHAIRMAN_FOUNDER'
   });
 
   const access: TenantAccessProfile = {
@@ -644,8 +644,18 @@ export async function resolveProfileAccess(input:Omit<AccessRequest,'token'>,ctx
     access.disabledFeatures = scoped.disabledFeatures;
   }
 
+  // Secondary roles and school overrides must not turn a campus session into a school administrator.
+  if (roleCode === 'CAMPUS_ADMIN') {
+    access.permissions = access.permissions.filter(code => !schoolOnlyPermissions.has(code));
+  }
   return { ok: true, access };
 }
+
+const schoolOnlyPermissions = new Set([
+  'masters.manage','campus.manage','institution.manage','notifications.policy.institution.manage',
+  'access_control.manage','rbac.manage','functionality.override','class_roles.institution.manage',
+  'courses.manage','subjects.manage','fees.plan.manage'
+]);
 
 export async function assertTenantPermission(input: {
   token: string;

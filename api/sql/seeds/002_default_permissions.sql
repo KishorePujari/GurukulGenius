@@ -62,10 +62,7 @@ WITH role_permission_map(role_code, permission_code) AS (
     ('SUPER_ADMIN', 'dashboard.view'),
 
     ('CAMPUS_ADMIN', 'institution.read'),
-    ('CAMPUS_ADMIN', 'institution.manage'),
     ('CAMPUS_ADMIN', 'campus.read'),
-    ('CAMPUS_ADMIN', 'campus.manage'),
-    ('CAMPUS_ADMIN', 'notifications.policy.institution.manage'),
     ('CAMPUS_ADMIN', 'notifications.user.manage'),
     ('CAMPUS_ADMIN', 'dashboard.view'),
 

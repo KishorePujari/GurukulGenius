@@ -282,7 +282,7 @@ function canViewSensitiveStaffFields(access: TenantAccessProfile): boolean {
 }
 
 function staffScope(access:TenantAccessProfile){
-  return access.isCompanyRole||access.roleCodes.some(r=>['SUPER_ADMIN','CHAIRMAN_FOUNDER'].includes(r))
+  return access.isCompanyRole||['SUPER_ADMIN','CHAIRMAN_FOUNDER'].includes(access.roleCode)
     ?null:access.allowedCampusIds;
 }
 
@@ -333,6 +333,11 @@ export async function resolveOwnStaffId(input: {
   // A shared phone number cannot establish ownership of either record.
   if (out.rowCount !== 1 || !input.access.allowedCampusIds.includes(out.rows[0].primary_campus_id)) return null;
   return out.rows[0].id;
+}
+
+function assignableStaffRole(access:TenantAccessProfile, code:string) {
+  return access.roleCode!=='CAMPUS_ADMIN' ||
+    !['COMPANY_CEO','COMPANY_ASSOCIATE','CHAIRMAN_FOUNDER','SUPER_ADMIN','CAMPUS_ADMIN'].includes(code);
 }
 
 async function ensureRoleExists(roleCode: string): Promise<string | null> {
@@ -482,7 +487,7 @@ export async function listStaffLookups(input: {
     roles: (rolesRes.rows as Array<{ role_code?: string; role_name?: string }>).map((row) => ({
       roleCode: String(row.role_code || ''),
       roleName: String(row.role_name || '')
-    })),
+    })).filter(role=>assignableStaffRole(resolved.access,role.roleCode)),
     countries: (countriesRes.rows as Array<{ code?: string; name?: string }>).map((row) => ({
       code: String(row.code || ''),
       name: String(row.name || '')
@@ -802,6 +807,7 @@ export async function upsertStaffProfile(input: {
   const normalizedRoleCode = await ensureRoleExists(cleanText(input.roleCode));
   const staffType = normalizeStaffType(input.staffType);
   const roleCode = normalizedRoleCode || (staffType === 'TEACHING' ? 'TEACHER' : 'USER');
+  if (!assignableStaffRole(resolved.access,roleCode)) return {ok:false,error:'Not authorized to assign this staff role'};
 
   let staffCode = cleanText(input.staffCode).toUpperCase();
   if (!staffCode) {

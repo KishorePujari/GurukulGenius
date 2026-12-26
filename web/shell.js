@@ -174,6 +174,8 @@
     {
       group: 'Settings',
       items: [
+        { key: 'campus_management', href: './campus_management.html', label: 'Campus Management', roleClass: 'admin-access-only', icon: '<path d="M3 19h18v2H3zm2-2V8l4-3 4 3v9H5zm10 0v-6l3-2 3 2v6z"/>' },
+        { key: 'academic_years_master', href: './academic_years_master.html', label: 'Academic Year Management', roleClass: 'admin-access-only', icon: '<path d="M5 4h2V2h2v2h6V2h2v2h2a2 2 0 0 1 2 2v14H3V6a2 2 0 0 1 2-2zm0 5v9h14V9z"/>' },
         {key:'registration_designer',href:'./registration_designer.html',label:'Student Registration Designer',icon:'<path d="M4 3h16v18H4zm2 2v14h12V5zm2 2h8v2H8zm0 4h8v2H8zm0 4h5v2H8z" fill-rule="evenodd"/>'},
         { key: 'students', href: './students.html', label: 'Students', icon: '<path d="M16 13c2 0 3.5-1.6 3.5-3.5S18 6 16 6s-3.5 1.6-3.5 3.5S14 13 16 13zm-8 0c2 0 3.5-1.6 3.5-3.5S10 6 8 6 4.5 7.6 4.5 9.5 6 13 8 13zm0 2c-2.8 0-5 1.7-5 3.8V21h10v-2.2C13 16.7 10.8 15 8 15zm8 0c-.9 0-1.8.2-2.5.5 1.2.8 2 2 2 3.3V21H21v-2.2c0-2.1-2.2-3.8-5-3.8z"/>' },
         { key: 'hr_settings', href: './hr_settings.html', label: 'HR Settings', icon: '<path d="M12 2a2 2 0 0 1 2 2v1.2a7.1 7.1 0 0 1 1.8.8l.9-.9a2 2 0 1 1 2.8 2.8l-.9.9a7.1 7.1 0 0 1 .8 1.8H21a2 2 0 1 1 0 4h-1.2a7.1 7.1 0 0 1-.8 1.8l.9.9a2 2 0 1 1-2.8 2.8l-.9-.9a7.1 7.1 0 0 1-1.8.8V22a2 2 0 1 1-4 0v-1.2a7.1 7.1 0 0 1-1.8-.8l-.9.9a2 2 0 1 1-2.8-2.8l.9-.9a7.1 7.1 0 0 1-.8-1.8H3a2 2 0 1 1 0-4h1.2a7.1 7.1 0 0 1 .8-1.8l-.9-.9a2 2 0 1 1 2.8-2.8l.9.9a7.1 7.1 0 0 1 1.8-.8V4a2 2 0 0 1 2-2zm0 6a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/>' },
@@ -223,6 +225,7 @@
           ]
         },
         { key: 'courses_master', href: './courses_master.html', label: 'Courses', roleClass: 'admin-access-only', icon: '<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15.5a2.5 2.5 0 0 0-2.5-2.5H6.5A2.5 2.5 0 0 0 4 18.5zm2.5-.5A.5.5 0 0 0 6 5.5V16a3.9 3.9 0 0 1 1.5-.3H18V5z"/>' },
+        { key: 'class_sections', href: './class_sections.html', label: 'Classes & Sections', roleClass: 'admin-access-only', icon: '<path d="M3 3h8v8H3zm10 0h8v8h-8zM3 13h8v8H3zm10 0h8v8h-8z"/>' },
         { key: 'subjects_master', href: './subjects_master.html', label: 'Subjects', roleClass: 'admin-access-only', icon: '<path d="M4 6h16v12H4zm2 2v8h12V8zm2 2h8v2H8z"/>' },
         { key: 'attendance_policy', href: './attendance_policy.html', label: 'Attendance Policy', roleClass: 'admin-access-only', icon: '<path d="M12 2a3 3 0 0 1 3 3v1.2a6.8 6.8 0 0 1 1.4.6l.9-.9a2 2 0 1 1 2.8 2.8l-.9.9a6.8 6.8 0 0 1 .6 1.4H21a2 2 0 1 1 0 4h-1.2a6.8 6.8 0 0 1-.6 1.4l.9.9a2 2 0 1 1-2.8 2.8l-.9-.9a6.8 6.8 0 0 1-1.4.6V21a3 3 0 1 1-6 0v-1.2a6.8 6.8 0 0 1-1.4-.6l-.9.9a2 2 0 1 1-2.8-2.8l.9-.9a6.8 6.8 0 0 1-.6-1.4H3a2 2 0 1 1 0-4h1.2a6.8 6.8 0 0 1 .6-1.4l-.9-.9a2 2 0 1 1 2.8-2.8l.9.9a6.8 6.8 0 0 1 1.4-.6V5a3 3 0 0 1 3-3zm0 7a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"/>' }
       ]
@@ -246,14 +249,15 @@
   function platformTree(items) {
     return items.flatMap(item => [item.key, ...platformTree(item.children || [])]);
   }
-  const platformKeys = new Set(['onboarding','readiness','campus_management','academic_years_master',...platformTree(NAV_ITEMS.find(group => group.group === 'Platform Settings').items)]);
+  const platformKeys = new Set(['onboarding','readiness',...platformTree(NAV_ITEMS.find(group => group.group === 'Platform Settings').items)]);
+  const onlineAdminKeys = new Set([...platformKeys,'campus_management','academic_years_master']);
   function platformPage() {
-    return platformKeys.has(state.activeNavKey) || platformKeys.has(location.pathname.split('/').pop().replace(/\.html$/, ''));
+    return onlineAdminKeys.has(state.activeNavKey) || onlineAdminKeys.has(location.pathname.split('/').pop().replace(/\.html$/, ''));
   }
 
   const MENU_GROUPS = {
     'My Space':['personal_settings','my_payslips','support','surveys','alumni'],
-    Academics:['manage_homework','exams_dashboard','manage_exams','marks_entry','exam_reports','timetable','academic_calendar','manage_academic_calendar','manage_timetable','teacher_substitutions','planning','lms','library','manage_library'],
+    Academics:['class_sections','manage_homework','exams_dashboard','manage_exams','marks_entry','exam_reports','timetable','academic_calendar','manage_academic_calendar','manage_timetable','teacher_substitutions','planning','lms','library','manage_library'],
     Communication:['notifications_communication','manage_circulars','manage_notice_board'],
     People:['students','student_lifecycle','invitations','staff_settings','staff_attendance','workflow_approvals'],
     Finance:['fees_collections','finance_payroll','giving'],
@@ -369,8 +373,8 @@
     access_debug: { anyOf: ['access.debug.view', 'users.manage', 'rbac.manage'] },
     // END_DEV_ONLY
 
-    courses_master: { anyOf: ['courses.manage', 'academics.manage', 'academics.view'] },
-    subjects_master: { anyOf: ['subjects.manage', 'academics.manage', 'academics.view'] },
+    courses_master: { anyOf: ['courses.manage', 'academics.manage', 'academics.view', 'masters.manage', 'masters.view', 'access_control.manage'] },
+    subjects_master: { anyOf: ['subjects.manage', 'academics.manage', 'academics.view', 'masters.manage', 'masters.view', 'access_control.manage'] },
     exams_dashboard: { anyOf: ['exams.view'] },
     manage_exams: { anyOf: ['exams.manage'] },
     marks_entry: { anyOf: ['exams.marks.entry'] },
@@ -412,6 +416,7 @@
     manage_exams: ['EXAMS_MANAGEMENT'],
     marks_entry: ['EXAMS_MANAGEMENT'],
     exam_reports: ['EXAMS_MANAGEMENT'],
+    campus_management: ['CAMPUS_MANAGEMENT'],
     timetable: ['TIMETABLE'], academic_calendar: ['TIMETABLE'], manage_academic_calendar: ['TIMETABLE'],
     manage_timetable: ['TIMETABLE'], teacher_substitutions: ['TIMETABLE'],
     licenses: ['LICENSE_MANAGEMENT'],
@@ -847,7 +852,13 @@
       if(item.key==='attendance_suite'&&['PARENT','STUDENT'].includes(role))return null;
       if(!item.key||seen.has(item.key)||(item.roleClass&&!gates[item.roleClass])||!isItemAllowedByPermission(item))return null;
       seen.add(item.key);
-      if(!item.children)return item;
+      if(!item.children){
+        if(role==='CAMPUS_ADMIN'){
+          const label={campus_management:'My Campuses',academic_years_master:'Academic Years'}[item.key];
+          if(label)return {...item,label};
+        }
+        return item;
+      }
       const children=item.children.map(visible).filter(Boolean);
       if(children.length===1)return {...children[0],icon:children[0].icon||item.icon};
       return children.length?{...item,children}:null;
@@ -944,8 +955,10 @@
   function isItemAllowedByPermission(item) {
     if (!item) return true;
     if (!state.permissionsLoaded) return false;
-    if (platformKeys.has(item.key) && (!COMPANY_ROLES.has(currentRoleCode()) ||
-        state.isDemo || networkUnavailable || !navigator.onLine)) return false;
+    if (onlineAdminKeys.has(item.key) && (state.isDemo || networkUnavailable || !navigator.onLine)) return false;
+    if (['campus_management','academic_years_master'].includes(item.key) && !COMPANY_ROLES.has(currentRoleCode()) && !['SUPER_ADMIN','CAMPUS_ADMIN'].includes(currentRoleCode())) return false;
+    if (currentRoleCode()==='CAMPUS_ADMIN' && ['class_assignment_roles_institution','rbac_matrix_institution','user_access_overrides'].includes(item.key)) return false;
+    if (platformKeys.has(item.key) && !COMPANY_ROLES.has(currentRoleCode())) return false;
     if (item.key==='sync_center') return !!window.GG_CONFIG?.nativeApp && !state.isDemo &&
       ['dashboard','attendance_parent','attendance_take','manage_homework','notifications_communication','students','academic_calendar','notice_board','homework_parent',
         'timetable','marks_entry','planning','transport','hostel','manage_library','school_store','facilities','support','fixed_assets','governance','accreditation'].some(canSync);
@@ -1012,7 +1025,7 @@
   }
 
   function canSync(key) {
-    if (platformKeys.has(key)) return false;
+    if (onlineAdminKeys.has(key)) return false;
     if (!isItemAllowedByPermission({key})) return false;
     const permissions=getCurrentPermissionSet();
     return key!=='notifications_communication' || permissions.has('notifications.manage') ||
@@ -2447,7 +2460,7 @@
     document.querySelectorAll('dialog[open]').forEach(dialog => dialog.close());
     const status = document.getElementById('pageAccessStatus');
     status.hidden = false;
-    status.textContent = 'Reconnect to use Platform Settings. ';
+    status.textContent = platformKeys.has(state.activeNavKey) ? 'Reconnect to use Platform Settings. ' : 'Reconnect to manage school settings. ';
     const retry = document.createElement('button');
     retry.textContent = 'Try again';
     retry.onclick = () => location.reload();
@@ -2503,7 +2516,7 @@
     const profiles=schoolProfiles(state.profiles,p);
     const lifetime=Math.min(navLifetime,Math.max(1,Number(p.offlineAccessDays)||1)*86400000);
     await sync.write(navResource,{owner,profiles,permissions:state.activePermissions,flags:state.activeFeatureFlags,
-      pins:state.pins?.filter(key=>!platformKeys.has(key)),profile:p,expires:Date.now()+lifetime},lifetime);
+      pins:state.pins?.filter(key=>!onlineAdminKeys.has(key)),profile:p,expires:Date.now()+lifetime},lifetime);
   }
 
   async function restoreNavigation(auth,version){
@@ -4051,11 +4064,11 @@
     window.addEventListener('offline',closeInbox);
     window.addEventListener('offline',()=>{
       if (platformPage()) lockPlatform();
-      else if (COMPANY_ROLES.has(currentRoleCode())||currentRoleCode()==='SUPER_ADMIN') refreshPlatformNav();
+      else if (COMPANY_ROLES.has(currentRoleCode())||['SUPER_ADMIN','CAMPUS_ADMIN'].includes(currentRoleCode())) refreshPlatformNav();
     });
     window.addEventListener('online',()=>{
       if (platformPage() && networkUnavailable) location.reload();
-      else if (COMPANY_ROLES.has(currentRoleCode())||currentRoleCode()==='SUPER_ADMIN') refreshPlatformNav();
+      else if (COMPANY_ROLES.has(currentRoleCode())||['SUPER_ADMIN','CAMPUS_ADMIN'].includes(currentRoleCode())) refreshPlatformNav();
     });
     window.addEventListener('pageshow',event=>{
       if (event.persisted && platformPage()) location.reload();
@@ -4142,8 +4155,43 @@
     fileAttributes,setPhoto,
     selectTopTab,
     canOpen:key=>isItemAllowedByPermission({key}),
+    academicStructure(institutionId,campusId){
+      const group=document.createElement('details');
+      const title=document.createElement('summary');
+      title.className='pill';
+      title.textContent='Academic Structure';
+      group.append(title);
+      const links=document.createElement('div');
+      links.className='responsive-card-actions';
+      for(const [key,label,local] of [
+        ['courses_master','Courses & mappings',false],['subjects_master','Subjects',false],
+        ['class_sections','Sections & staff',true],['manage_timetable','Timetable & teacher availability',true]
+      ]){
+        if(!isItemAllowedByPermission({key}))continue;
+        const params=new URLSearchParams({institutionId});
+        if(local&&campusId)params.set('campusId',campusId);
+        const link=document.createElement('a');
+        link.className='pill';
+        link.href='./'+key+'.html?'+params;
+        link.textContent=label;
+        links.append(link);
+      }
+      group.append(links);
+      return links.childElementCount?group.outerHTML:'';
+    },
     async loadInstitutionContext(select,showStatus){
       const id=new URLSearchParams(location.search).get('institutionId');
+      if(['SUPER_ADMIN','CAMPUS_ADMIN'].includes(currentRoleCode())){
+        const p=state.activeProfile;
+        select.replaceChildren();
+        select.disabled=true;
+        if(!p?.tenantId||(id&&id!==p.tenantId)){
+          showStatus('Institution unavailable.',true);
+          return [];
+        }
+        select.add(new Option(p.tenantName||'My institution',p.tenantId));
+        return [{institutionId:p.tenantId,name:p.tenantName,code:p.tenantCode}];
+      }
       const shell=window.GGShell;
       const params=new URLSearchParams({token:shell.getSessionToken(),page:'1',pageSize:'100'});
       if(id)params.set('institutionId',id);

@@ -1596,8 +1596,8 @@ async function resolveUserManagementAccess(input: {
   return {
     ok: true,
     access: {
-      accountId, profileId, institutionId: tenantId, roleCodes, permissions, isCompanyRole,
-      campusScope:isCompanyRole||roleCodes.some(r=>['SUPER_ADMIN','CHAIRMAN_FOUNDER'].includes(r))
+      accountId, profileId, institutionId: tenantId, roleCodes:[resolved.access.roleCode], permissions, isCompanyRole,
+      campusScope:isCompanyRole||['SUPER_ADMIN','CHAIRMAN_FOUNDER'].includes(resolved.access.roleCode)
         ? null : resolved.access.allowedCampusIds,
       canManage, canView: canManage || permissions.includes('users.view')
     }

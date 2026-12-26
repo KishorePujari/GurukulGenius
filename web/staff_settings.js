@@ -114,7 +114,7 @@
               '<div class="admin-form-grid">' +
                 '<label>Campus<select id="staffCampusInput"></select></label>' +
                 '<label>Staff Type<select id="staffTypeInput"><option value="TEACHING">Teaching</option><option value="NON_TEACHING">Non-Teaching</option></select></label>' +
-                '<label>Employment Type<select id="staffEmploymentTypeInput"><option value="">Select</option><option value="FULL_TIME">Full Time</option><option value="PART_TIME">Part Time</option><option value="CONTRACT">Contract</option></select></label>' +
+                '<label>Employment Type<select id="staffEmploymentTypeInput"><option value="">Select</option><option value="FULL_TIME">Full Time</option><option value="PART_TIME">Part Time</option><option value="VISITING">Visiting</option><option value="INTERN">Intern</option><option value="CONTRACT">Contract</option></select></label>' +
                 '<label>Department<select id="staffDepartmentInput"></select></label>' +
                 '<label>Designation<select id="staffDesignationInput"></select></label>' +
                 '<label>Role<select id="staffRoleInput"></select></label>' +
@@ -780,6 +780,7 @@
     const fallbackId = String(activeProfile.tenantId || '').trim();
     const fallbackName = String(activeProfile.tenantName || 'Institution').trim();
     const options = Array.isArray(lookups.institutions) ? lookups.institutions : [];
+    institutionSelect.classList.toggle('hidden',options.length<=1);
     if (!options.length && fallbackId) {
       institutionSelect.innerHTML = `<option value="${escapeHtml(fallbackId)}">${escapeHtml(fallbackName)}</option>`;
       return;
@@ -799,6 +800,9 @@
     const options = items.map((item) => `<option value="${escapeHtml(item.id)}">${escapeHtml(item.name)}</option>`).join('');
     campusFilter.innerHTML = `<option value="">All Campuses</option>${options}`;
     staffCampusInput.innerHTML = `<option value="">Select Campus</option>${options}`;
+    campusFilter.classList.toggle('hidden',items.length===1);
+    staffCampusInput.closest('label').classList.toggle('hidden',items.length===1);
+    if(items.length===1) campusFilter.value = staffCampusInput.value = items[0].id;
   }
 
   function renderMasterOptions() {
@@ -1452,6 +1456,7 @@
       staffSalaryOtherDeductionInput, staffSalaryGrossInput, staffSalaryNetInput, staffPhotoUrlInput, staffBankAccountNumberConfirmInput
     ].forEach((el) => { if (el) el.value = ''; });
     staffGenderInput.value = '';
+    staffCampusInput.value = campusFilter.value;
     staffTypeInput.value = 'TEACHING';
     if (staffPhotoInput) staffPhotoInput.value = '';
     if (staffPhotoPreview) staffPhotoPreview.src = './assets/brand/logo-mark-64.png';
@@ -1503,7 +1508,7 @@
     staffEsiInput.value = row.esiNumber || '';
     staffTypeInput.value = row.staffType || 'TEACHING';
     staffCampusInput.value = row.campusId || '';
-    staffEmploymentTypeInput.value = row.employmentType || '';
+    staffEmploymentTypeInput.value = row.employmentType === 'PERMANENT' ? 'FULL_TIME' : row.employmentType || '';
     staffDepartmentInput.value = row.departmentId || '';
     staffDesignationInput.value = row.designationId || '';
     staffRoleInput.value = row.roleCode || '';

@@ -42,7 +42,7 @@ Can:
 
 ### CAMPUS_ADMIN
 Can:
-- manage campus profile assigned to them
+- view assigned campus profiles and academic years without changing school defaults
 - manage campus classes/sections
 - manage campus-level operational setup
 - view institution-wide config where permitted

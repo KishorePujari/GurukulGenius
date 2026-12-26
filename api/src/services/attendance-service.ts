@@ -807,7 +807,7 @@ export async function listAttendancePolicies(input: {
 
   return {
     ok: true,
-    canManage: canManage(resolved.access),
+    canManage: resolved.access.roleCode!=='CAMPUS_ADMIN' && canManage(resolved.access),
     page: safePage,
     pageSize,
     total,
@@ -941,7 +941,7 @@ export async function upsertAttendancePolicy(input: {
 }): Promise<{ ok: true; policyId: string } | { ok: false; error: string }> {
   const resolved = await resolveTenantAccessFromToken({ token: input.token, ...requestedScope(input), attendanceScope: ['ATTENDANCE_POLICY'] });
   if (!resolved.ok) return resolved;
-  if (!canManage(resolved.access)) return { ok: false, error: 'Not allowed to manage attendance policies' };
+  if (resolved.access.roleCode==='CAMPUS_ADMIN' || !canManage(resolved.access)) return { ok: false, error: 'Not allowed to manage attendance policies' };
 
   const scoped = resolveInstitutionScope(resolved.access, input.institutionId);
   if (!scoped.ok) return scoped;
