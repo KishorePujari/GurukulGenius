@@ -23,6 +23,15 @@
         <div class="line">${btn('reload','Reload')}<div class="line" id="payTools"></div></div>
         <div id="payInfo"></div><div role="status" class="status" id="payStatus"></div>
       </article>
+      <details class="dash-card" id="payDefaults" hidden>
+        <summary>Institution salary defaults</summary>
+        <p>Applies across campuses when basic pay changes. Existing salaries stay unchanged. PF uses basic pay plus DA.</p>
+        <form id="payRules" class="fields">
+          <label>Calculation<select name="mode"><option value="MANUAL_COMPONENTS">Manual</option><option value="AUTO_FROM_BASIC">Calculate from basic pay</option></select></label>
+          ${['da','ta','hra','pf'].map(k=>`<label>${k.toUpperCase()} (%)<input required type="number" min="0" max="1000" step="0.01" name="${k}"></label>`).join('')}
+          <button class="pill">Save defaults</button>
+        </form>
+      </details>
       <article class="dash-card records" id="payList"></article>
     </section>`});
   await shell.boot();
@@ -84,11 +93,16 @@
     });
   }
   async function load(message=''){
+    $('payDefaults').hidden=true;
     list.replaceChildren();
     tools.replaceChildren();
     info.textContent='';
     if(!date.value) throw Error('Choose a valid date.');
     data=await api('load');
+    if(data.canSetDefaults){
+      $('payDefaults').hidden=false;
+      for(const k of ['mode','da','ta','hra','pf'])$('payRules').elements.namedItem(k).value=data.defaults[k];
+    }
     previous=[school.value,campus.value,date.value];
     dirty=false;
     if(!self) $('paySearch').value='';
@@ -125,7 +139,24 @@
     if(!discard()){[school.value,campus.value,date.value]=previous;return;}
     perform(field===school?options:()=>load());
   };
-  list.oninput=()=>{dirty=true;};
+  $('payRules').onsubmit=e=>{
+    e.preventDefault();
+    const defaults={version:data.defaults.version};
+    for(const [k,v] of new FormData(e.target))defaults[k]=k==='mode'?v:Number(v);
+    perform(async()=>{
+      data.defaults=(await api('defaults',{defaults})).defaults;
+      status.textContent='Salary defaults saved. Existing salaries were not changed.';
+    });
+  };
+  list.oninput=e=>{
+    dirty=true;
+    const d=data.defaults;
+    if(e.target.name!=='basic'||d?.mode!=='AUTO_FROM_BASIC')return;
+    const fields=e.target.form.elements,basic=Math.round(e.target.value*100);
+    const amount=k=>Math.round(basic*d[k]/100);
+    fields.allowances.value=((amount('da')+amount('ta')+amount('hra'))/100).toFixed(2);
+    fields.pf.value=(Math.round((basic+amount('da'))*d.pf/100)/100).toFixed(2);
+  };
   if(!self) $('paySearch').oninput=search;
   list.onsubmit=e=>{
     e.preventDefault();

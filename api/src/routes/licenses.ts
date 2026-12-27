@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { billing } from '../services/billing.js';
+import {usage} from '../repositories/storage-admin.js';
 import { contracts } from '../repositories/licenses.js';
 import { SetupConflict } from '../repositories/onboarding.js';
 import { canLicense,licenseSchema,updateLicense } from '../services/licenses.js';
@@ -13,6 +14,7 @@ licenses.post('/:action',async(req,res)=>{
   try {
     const auth = await resolveTenantAccessFromToken({token:req.get('authorization')?.match(/^Bearer (.+)$/)?.[1]||''});
     if (!auth.ok || !canLicense(auth.access)) return fail(403,'Company license permission required.');
+    if(req.params.action==='storage')return res.json({ok:true,...await usage(auth.access,req.body)});
     if (req.params.action==='list') {
       const {search,page} = z.object({search:z.string().trim().max(120),page:z.number().int().positive().max(100000)}).parse(req.body);
       const rows = await contracts(search,page);

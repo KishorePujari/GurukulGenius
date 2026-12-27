@@ -12,9 +12,9 @@ import {interventionActions} from '../src/services/interventions.js';
 // Express records :action once. Expand the validated literal enums, including their imported spreads.
 function actions(base:string){
   const fixed:Record<string,string>={
-    dashboard:'landing personal assignments assign',payroll:'schools options load mark save prepare publish cancel',
+    dashboard:'landing personal assignments assign',payroll:'schools options load mark save defaults prepare publish cancel',
     'academics/year-setup':'options preview confirm','people-import':'options template preview confirm history',
-    invitations:'activate schools options list issue revoke',licenses:'list billing rates generate checkout save',
+    invitations:'activate schools options list issue revoke',licenses:'list billing rates generate checkout save storage',
     'public-admissions':'info apply save resume status upload pay accept','public-giving':'campaign start status cancel pdf impact certificate',
     timetable:'schools options wards read calendar generate recommend save publish teacherHours'
   };

@@ -50,6 +50,16 @@ Portals and requests store either section_id or offering_id, never both.
 
 ## MVP-07: Student Registration Settings
 
+Migration 223 extends this endpoint to both registrationType values (student
+by default, or employee). An optional overrideCampusId selects a separate
+versioned campus design. GET returns access (review, propose, publish).
+Only authorized campus managers may propose for assigned campuses; read-only
+profiles see published definitions, not drafts. Publisher access still
+requires the applicable manage permission. Campus entries are sparse
+standard-field mode changes. campusId without overrideCampusId is preview
+context only. Effective submission versions cover both publications, not
+draft edits. Use the returned submission version, not the designer revision.
+
 Standard fields include canRequire. Preview with fields: [] resolves inherited
 rules without changing or applying the draft. Preview returns availableBoards
 for the authorized campus and flags boardRule on resolved rules with a board

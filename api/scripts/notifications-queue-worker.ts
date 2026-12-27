@@ -150,6 +150,17 @@ void support();
 setInterval(support,60000);
 void admissions();
 setInterval(admissions,30000);
+import {processHomework} from '../src/services/homework-jobs.js';
+let homeworkBusy=false;
+async function homework(){
+  if(stopped||homeworkBusy)return;
+  homeworkBusy=true;
+  try{await processHomework();}
+  catch(e){console.error('homework_worker_failed',{code:(e as {code?:string}).code});}
+  finally{homeworkBusy=false;}
+}
+void homework();
+setInterval(homework,30000);
 void library();
 setInterval(library,30000);
 void recovery();

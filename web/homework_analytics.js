@@ -3,7 +3,7 @@
 
   window.GGShell.mountPage({
     title: 'Homework Analytics',
-    activeNav: 'homework',
+    activeNav: 'manage_homework',
     includeContextPanel: false,
     contentHtml:
       '<article class="dash-card hwa-root">' +
@@ -175,6 +175,7 @@
       `<span class="cap-badge hwp-chip-submitted">Submissions ${Number(s.totalSubmissions || 0)}</span>` +
       `<span class="cap-badge hwp-chip-evaluated">Evaluated ${Number(s.evaluatedSubmissions || 0)}</span>` +
       `<span class="cap-badge hwp-chip-late">Late ${Number(s.lateSubmissions || 0)}</span>` +
+      `<span class="cap-badge">Pending ${Number(s.pending||0)}</span>` +
       `<span class="cap-badge">Completion ${Number(s.completionRate || 0)}%</span>` +
       `<span class="cap-badge">Evaluation ${Number(s.evaluationRate || 0)}%</span>`;
   }

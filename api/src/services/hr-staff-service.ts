@@ -1,4 +1,7 @@
 import {displayName} from './display-name.js';
+import {checkEmployee,employeePolicy} from './employee-registration.js';
+import {SetupConflict} from '../repositories/onboarding.js';
+import type {Submission} from '../repositories/registration-answers.js';
 import {campuses as staffCampuses} from '../repositories/people-import.js';
 import {approvalCounts} from '../repositories/daily-work.js';
 import {changeLeave} from '../repositories/employee-leave.js';
@@ -108,30 +111,15 @@ type StaffStatusResult =
   | { ok: false; error: string };
 
 type StaffValidationRules = {
-  requirePan: boolean;
-  requireAadhaar: boolean;
-  requireDob: boolean;
-  requireGender: boolean;
-  requireEmail: boolean;
-  requireAddress: boolean;
-  requireEmergencyContact: boolean;
-  requireBloodGroup: boolean;
-  requireBankDetails: boolean;
-  requireProfilePhoto: boolean;
   payCalcMode: 'MANUAL_COMPONENTS' | 'AUTO_FROM_BASIC';
   daPercent: number;
   taPercent: number;
   hraPercent: number;
   pfDeductionPercent: number;
-  panRegex: string;
-  aadhaarRegex: string;
-  emailRegex: string;
-  maskAadhaarInUi: boolean;
-  mandatoryDocs: { TEACHING: string[]; NON_TEACHING: string[] };
 };
 
 type StaffValidationResult =
-  | { ok: true; canManage: boolean; rules: StaffValidationRules }
+  | { ok: true; canManage: boolean; rules: StaffValidationRules;registration?:Awaited<ReturnType<typeof employeePolicy>> }
   | { ok: false; error: string };
 
 type StaffValidationSaveResult =
@@ -149,6 +137,7 @@ type StaffSensitiveResult =
         panMasked: string;
         panNumber: string | null;
         bankAccountMasked: string;
+        registration?:Submission;
         bankAccountNumber: string | null;
       };
     }
@@ -185,26 +174,11 @@ function normalizeBool(value: unknown, fallback = true): boolean {
 
 function defaultValidationRules(): StaffValidationRules {
   return {
-    requirePan: false,
-    requireAadhaar: false,
-    requireDob: false,
-    requireGender: false,
-    requireEmail: false,
-    requireAddress: false,
-    requireEmergencyContact: false,
-    requireBloodGroup: false,
-    requireBankDetails: false,
-    requireProfilePhoto: false,
     payCalcMode: 'MANUAL_COMPONENTS',
     daPercent: 0,
     taPercent: 0,
     hraPercent: 0,
     pfDeductionPercent: 0,
-    panRegex: '^[A-Z]{5}[0-9]{4}[A-Z]{1}$',
-    aadhaarRegex: '^[0-9]{12}$',
-    emailRegex: '^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$',
-    maskAadhaarInUi: true,
-    mandatoryDocs: { TEACHING: [], NON_TEACHING: [] }
   };
 }
 
@@ -221,13 +195,6 @@ function detectImageExtension(mimeType: string): string {
   return 'jpg';
 }
 
-function toDocCodes(input: unknown): string[] {
-  if (!Array.isArray(input)) return [];
-  const out = input
-    .map((value) => cleanText(value).toUpperCase())
-    .filter(Boolean);
-  return Array.from(new Set(out));
-}
 
 function staffPiiSecret(): string {
   return cleanText(env.STUDENT_PII_SECRET) || cleanText(env.JWT_ACCESS_SECRET) || 'replace-me';
@@ -549,7 +516,7 @@ export async function listStaffProfiles(input: {
     UPDATED_AT: 's.updated_at'
   };
   const sortByKey = cleanText(input.sortBy).toUpperCase() || 'NAME';
-  const sortBy = sortMap[sortByKey] || 's.full_name';
+  const sortBy = (sortByKey==='MOBILE'&&!canManage(resolved.access)?null:sortMap[sortByKey]) || 's.full_name';
 
   const where: string[] = ['s.institution_id = $1::uuid','($2::uuid[] IS NULL OR s.primary_campus_id=ANY($2))'];
   const params: unknown[] = [scoped.institutionId,staffScope(resolved.access)];
@@ -560,7 +527,7 @@ export async function listStaffProfiles(input: {
     where.push(
       `(LOWER(COALESCE(s.employee_code, s.staff_unique_id, '')) LIKE $${idx}
         OR LOWER(COALESCE(s.full_name, '')) LIKE $${idx}
-        OR LOWER(COALESCE(sc.mobile_primary, '')) LIKE $${idx}
+        ${canManage(resolved.access)?"OR LOWER(COALESCE(sc.mobile_primary, '')) LIKE $"+idx:''}
         OR LOWER(COALESCE(pd.department_name, '')) LIKE $${idx}
         OR LOWER(COALESCE(pg.designation_name, '')) LIKE $${idx})`
     );
@@ -676,7 +643,7 @@ export async function listStaffProfiles(input: {
       id: String(row.id || ''),
       staffCode: String(row.staff_code || ''),
       fullName: String(row.full_name || ''),
-      mobileNumber: String(row.mobile_number || ''),
+      mobileNumber: canManage(resolved.access)?String(row.mobile_number || ''):'',
       staffType: normalizeStaffType(row.staff_type),
       campusId: row.campus_id ? String(row.campus_id) : null,
       campusName: row.campus_name ? String(row.campus_name) : null,
@@ -689,8 +656,8 @@ export async function listStaffProfiles(input: {
       joiningDate: row.joining_date ? String(row.joining_date) : null,
       salaryGross: 0,
       isActive: Boolean(row.is_active),
-      updatedAt: row.updated_at ? String(row.updated_at) : null
-      ,
+      updatedAt: row.updated_at ? String(row.updated_at) : null,
+      ...(canManage(resolved.access)?{
       firstName: row.first_name ? String(row.first_name) : null,
       middleName: row.middle_name ? String(row.middle_name) : null,
       lastName: row.last_name ? String(row.last_name) : null,
@@ -719,11 +686,13 @@ export async function listStaffProfiles(input: {
       profilePhotoUrl: row.profile_photo_url ? String(row.profile_photo_url) : null,
       locationLatitude: row.location_latitude === null || row.location_latitude === undefined ? null : Number(row.location_latitude),
       locationLongitude: row.location_longitude === null || row.location_longitude === undefined ? null : Number(row.location_longitude)
+      }:{})
     }))
   };
 }
 
 export async function upsertStaffProfile(input: {
+  registration?:unknown;
   token: string;
   institutionId?: string;
   staffId?: string;
@@ -887,6 +856,21 @@ export async function upsertStaffProfile(input: {
   try {
     await client.query('BEGIN');
     let persistedStaffId = staffId;
+    const existing=staffId?(await client.query(`SELECT g.pan_masked AS "panNumber",g.aadhaar_masked AS "aadhaarNumber",
+      b.account_number_masked AS "bankAccountNumber",s.profile_photo_url AS "profilePhotoUrl"
+      FROM staff s LEFT JOIN staff_government_ids g ON g.staff_id=s.id LEFT JOIN staff_bank_details b ON b.staff_id=s.id
+      WHERE s.institution_id=$1 AND s.id=$2 AND NOT s.soft_deleted AND ($3::uuid[] IS NULL OR s.primary_campus_id=ANY($3))
+      FOR UPDATE OF s`,[institutionId,staffId,staffScope(resolved.access)])).rows[0]:null;
+    if(staffId&&!existing)throw new SetupConflict('Employee not found.');
+    for(const key of ['panNumber','aadhaarNumber','bankAccountNumber'] as const){
+      if(existing?.[key]===payload[key])payload[key]=null;
+    }
+    if(payload.panNumber&&!/^[A-Z]{5}\d{4}[A-Z]$/i.test(payload.panNumber))throw new SetupConflict('Check PAN.');
+    if(payload.aadhaarNumber&&!/^\d{12}$/.test(payload.aadhaarNumber))throw new SetupConflict('Check Aadhaar.');
+    if(payload.bankAccountNumber&&/^[X*]{2,}/i.test(payload.bankAccountNumber))throw new SetupConflict('Check the account number.');
+    if(payload.bankIfsc&&!/^[A-Z]{4}0[A-Z0-9]{6}$/i.test(payload.bankIfsc))throw new SetupConflict('Check IFSC.');
+    if(payload.employmentType&&!mapEmploymentType(payload.employmentType))throw new SetupConflict('Choose an employment type.');
+    const entry=await checkEmployee(client,institutionId,payload.campusId,payload,input.registration,existing);
     let persistedStaffCode = payload.staffCode;
     if (staffId) {
       const out = await client.query(
@@ -1139,10 +1123,21 @@ export async function upsertStaffProfile(input: {
       ]
     );
 
+    if(entry&&(staffId||Object.keys(entry.answers).length)){
+      if(env.STUDENT_PII_SECRET.trim().length<32)throw new SetupConflict('Employee data protection is unavailable.');
+      await client.query(`INSERT INTO employee_registration_answers(institution_id,campus_id,staff_id,revision,answers_cipher)
+        VALUES($1,$2,$3,$4,pgp_sym_encrypt($5,$6,'cipher-algo=aes256'))
+        ON CONFLICT (staff_id) DO UPDATE SET campus_id=excluded.campus_id,revision=excluded.revision,answers_cipher=excluded.answers_cipher
+        WHERE employee_registration_answers.institution_id=excluded.institution_id`,
+        [institutionId,payload.campusId,persistedStaffId,entry.revision,JSON.stringify(entry),env.STUDENT_PII_SECRET]);
+    }
+    await client.query(`INSERT INTO staff_audit_logs(staff_id,actor_account_id,actor_profile_id,event_code)
+      VALUES($1,$2,$3,$4)`,[persistedStaffId,payload.updatedBy,resolved.access.profileId,staffId?'EMPLOYEE_UPDATED':'EMPLOYEE_CREATED']);
     await client.query('COMMIT');
     return { ok: true, id: persistedStaffId, staffCode: persistedStaffCode };
   } catch (_err) {
     await client.query('ROLLBACK');
+    if(_err instanceof SetupConflict)return {ok:false,error:_err.message};
     throw _err;
   } finally {
     client.release();
@@ -1282,6 +1277,9 @@ export async function getStaffWorkflow(input: {
   const exists = await ensureStaffInInstitution({ staffId, institutionId: scoped.institutionId,access:resolved.access });
   if (!exists.ok) return exists;
 
+  if(!canManage(resolved.access)&&!await isSelfStaffForRecord({access:resolved.access,institutionId:scoped.institutionId,staffId})){
+    return {ok:true,canManage:false,qualifications:[],experiences:[],attendance:null,leaveBalances:[]};
+  }
   const [qRes, eRes, aRes, lRes] = await Promise.all([
     db.query(
       `SELECT id::text AS id, qualification_name, degree_name, institution_name, completion_year, percentage_or_cgpa,
@@ -2381,6 +2379,8 @@ export async function getStaffSensitiveDetails(input: {
     `SELECT
        s.id::text AS staff_id,
        s.full_name,
+       (SELECT pgp_sym_decrypt(a.answers_cipher,$1)::jsonb FROM employee_registration_answers a
+         WHERE a.institution_id=s.institution_id AND a.campus_id IS NOT DISTINCT FROM s.primary_campus_id AND a.staff_id=s.id) AS registration,
        COALESCE(sgi.aadhaar_masked, '') AS aadhaar_masked,
        CASE WHEN sgi.aadhaar_encrypted IS NULL THEN NULL ELSE pgp_sym_decrypt(sgi.aadhaar_encrypted, $1)::text END AS aadhaar_number,
        COALESCE(sgi.pan_masked, '') AS pan_masked,
@@ -2414,6 +2414,7 @@ export async function getStaffSensitiveDetails(input: {
       NOW()
     FROM UNNEST(ARRAY[
       'STAFF_AADHAAR',
+      'STAFF_REGISTRATION',
       'STAFF_PAN',
       'STAFF_BANK_ACCOUNT'
     ]::text[]) AS field_name`,
@@ -2430,6 +2431,7 @@ export async function getStaffSensitiveDetails(input: {
       panMasked: String(row.pan_masked || ''),
       panNumber: row.pan_number ? String(row.pan_number) : null,
       bankAccountMasked: String(row.bank_account_masked || ''),
+      registration:row.registration as Submission|undefined,
       bankAccountNumber: row.bank_account_number ? String(row.bank_account_number) : null
     }
   };
@@ -2437,10 +2439,14 @@ export async function getStaffSensitiveDetails(input: {
 
 export async function loadStaffValidationRules(input: {
   token: string;
+  campusId?:string;
+  registration?:boolean;
+  staffId?:string;
   institutionId?: string;
 }): Promise<StaffValidationResult> {
   const resolved = await resolveTenantAccessFromToken({
-    token: cleanText(input.token), targetInstitutionId: input.institutionId, hrScope: ['STAFF_MANAGEMENT', 'HR_SETTINGS']
+    targetCampusId:input.campusId,
+    token: cleanText(input.token), targetInstitutionId: input.institutionId, hrScope: ['STAFF_MANAGEMENT']
   });
   if (!resolved.ok) return { ok: false, error: resolved.error };
   if (!canView(resolved.access)) return { ok: false, error: 'Not allowed to view HR settings' };
@@ -2448,71 +2454,30 @@ export async function loadStaffValidationRules(input: {
   const scoped = scopeForInstitution(resolved.access, input.institutionId);
   if (!scoped.ok) return scoped;
   const defaults = defaultValidationRules();
-
-  const out = await db.query(
-    `SELECT
-       require_pan,
-       require_aadhaar,
-       require_dob,
-       require_gender,
-       require_email,
-       require_address,
-       require_emergency_contact,
-       require_blood_group,
-       require_bank_details,
-       require_profile_photo,
-       pay_calc_mode,
-       da_percent,
-       ta_percent,
-       hra_percent,
-       pf_deduction_percent,
-       pan_regex,
-       aadhaar_regex,
-       email_regex,
-       mask_aadhaar_in_ui,
-       mandatory_docs_json
-     FROM staff_validation_rules
-     WHERE institution_id = $1::uuid
-       AND is_active = TRUE
-     LIMIT 1`,
-    [scoped.institutionId]
-  );
-  const row = (out.rows[0] as Record<string, unknown> | undefined) || null;
-  if (!row) return { ok: true, canManage: canManage(resolved.access), rules: defaults };
-
-  const mandatoryRaw = row.mandatory_docs_json && typeof row.mandatory_docs_json === 'object'
-    ? (row.mandatory_docs_json as Record<string, unknown>)
-    : {};
-
-  return {
-    ok: true,
-    canManage: canManage(resolved.access),
-    rules: {
-      requirePan: Boolean(row.require_pan),
-      requireAadhaar: Boolean(row.require_aadhaar),
-      requireDob: Boolean(row.require_dob),
-      requireGender: Boolean(row.require_gender),
-      requireEmail: Boolean(row.require_email),
-      requireAddress: Boolean(row.require_address),
-      requireEmergencyContact: Boolean(row.require_emergency_contact),
-      requireBloodGroup: Boolean(row.require_blood_group),
-      requireBankDetails: Boolean(row.require_bank_details),
-      requireProfilePhoto: Boolean(row.require_profile_photo),
+  if(!canManage(resolved.access))return {ok:true,canManage:false,rules:defaults};
+  const row=(await db.query(`SELECT pay_calc_mode,da_percent,ta_percent,hra_percent,pf_deduction_percent
+    FROM staff_validation_rules WHERE institution_id=$1 AND is_active`,[scoped.institutionId])).rows[0];
+  const registration=input.registration&&canManage(resolved.access)?await employeePolicy(db,scoped.institutionId,input.campusId):undefined;
+  if(input.staffId&&registration){
+    const staff=(await db.query(`SELECT pgp_sym_decrypt(a.answers_cipher,$4)::jsonb AS form
+      FROM staff s LEFT JOIN employee_registration_answers a ON a.staff_id=s.id AND a.institution_id=s.institution_id
+        AND a.campus_id IS NOT DISTINCT FROM s.primary_campus_id
+      WHERE s.institution_id=$1 AND s.id=$2 AND NOT s.soft_deleted AND ($3::uuid[] IS NULL OR s.primary_campus_id=ANY($3))`,
+      [scoped.institutionId,input.staffId,staffScope(resolved.access),env.STUDENT_PII_SECRET])).rows[0];
+    if(!staff)return {ok:false,error:'Employee unavailable.'};
+    await db.query(`INSERT INTO staff_audit_logs(staff_id,actor_account_id,actor_profile_id,event_code)
+      VALUES($1,$2,$3,'REGISTRATION_REVIEW')`,[input.staffId,resolved.access.accountId,resolved.access.profileId]);
+    registration.initial=Object.fromEntries(registration.rules.filter(f=>f.visible&&(f.fieldKey.startsWith('custom.')||f.fieldKey==='employee.bloodGroup'))
+      .map(f=>[f.fieldKey,staff.form?.answers?.[f.fieldKey]||'']));
+  }
+  return {ok:true,canManage:canManage(resolved.access),registration,rules:row?{
+    ...defaults,
       payCalcMode: String(row.pay_calc_mode || defaults.payCalcMode) === 'AUTO_FROM_BASIC' ? 'AUTO_FROM_BASIC' : 'MANUAL_COMPONENTS',
       daPercent: normalizeNum(row.da_percent),
       taPercent: normalizeNum(row.ta_percent),
       hraPercent: normalizeNum(row.hra_percent),
       pfDeductionPercent: normalizeNum(row.pf_deduction_percent),
-      panRegex: cleanText(row.pan_regex) || defaults.panRegex,
-      aadhaarRegex: cleanText(row.aadhaar_regex) || defaults.aadhaarRegex,
-      emailRegex: cleanText(row.email_regex) || defaults.emailRegex,
-      maskAadhaarInUi: row.mask_aadhaar_in_ui === undefined ? defaults.maskAadhaarInUi : Boolean(row.mask_aadhaar_in_ui),
-      mandatoryDocs: {
-        TEACHING: toDocCodes(mandatoryRaw.TEACHING),
-        NON_TEACHING: toDocCodes(mandatoryRaw.NON_TEACHING)
-      }
-    }
-  };
+  }:defaults};
 }
 
 export async function saveStaffValidationRules(input: {
@@ -2547,103 +2512,10 @@ export async function saveStaffValidationRules(input: {
 
   const scoped = scopeForInstitution(resolved.access, input.institutionId);
   if (!scoped.ok) return scoped;
-  const defaults = defaultValidationRules();
-  const mandatoryRaw = input.mandatoryDocs && typeof input.mandatoryDocs === 'object' ? input.mandatoryDocs : {};
-  const mandatoryDocs = {
-    TEACHING: toDocCodes((mandatoryRaw as Record<string, unknown>).TEACHING),
-    NON_TEACHING: toDocCodes((mandatoryRaw as Record<string, unknown>).NON_TEACHING)
-  };
-
-  await db.query(
-    `INSERT INTO staff_validation_rules (
-      institution_id,
-      require_pan,
-      require_aadhaar,
-      require_dob,
-      require_gender,
-      require_email,
-      require_address,
-      require_emergency_contact,
-      require_blood_group,
-      require_bank_details,
-      require_profile_photo,
-      pay_calc_mode,
-      da_percent,
-      ta_percent,
-      hra_percent,
-      pf_deduction_percent,
-      pan_regex,
-      aadhaar_regex,
-      email_regex,
-      mask_aadhaar_in_ui,
-      mandatory_docs_json,
-      is_active,
-      updated_by,
-      created_at,
-      updated_at
-    ) VALUES (
-      $1::uuid,
-      $2, $3, $4, $5, $6, $7, $8, $9, $10, $11,
-      $12, $13, $14, $15, $16, $17, $18, $19, $20,
-      $21::jsonb,
-      TRUE,
-      NULLIF($22, '')::uuid,
-      NOW(),
-      NOW()
-    )
-    ON CONFLICT (institution_id) DO UPDATE
-    SET require_pan = EXCLUDED.require_pan,
-        require_aadhaar = EXCLUDED.require_aadhaar,
-        require_dob = EXCLUDED.require_dob,
-        require_gender = EXCLUDED.require_gender,
-        require_email = EXCLUDED.require_email,
-        require_address = EXCLUDED.require_address,
-        require_emergency_contact = EXCLUDED.require_emergency_contact,
-        require_blood_group = EXCLUDED.require_blood_group,
-        require_bank_details = EXCLUDED.require_bank_details,
-        require_profile_photo = EXCLUDED.require_profile_photo,
-        pay_calc_mode = EXCLUDED.pay_calc_mode,
-        da_percent = EXCLUDED.da_percent,
-        ta_percent = EXCLUDED.ta_percent,
-        hra_percent = EXCLUDED.hra_percent,
-        pf_deduction_percent = EXCLUDED.pf_deduction_percent,
-        pan_regex = EXCLUDED.pan_regex,
-        aadhaar_regex = EXCLUDED.aadhaar_regex,
-        email_regex = EXCLUDED.email_regex,
-        mask_aadhaar_in_ui = EXCLUDED.mask_aadhaar_in_ui,
-        mandatory_docs_json = EXCLUDED.mandatory_docs_json,
-        is_active = TRUE,
-        updated_by = EXCLUDED.updated_by,
-        updated_at = NOW()`,
-    [
-      scoped.institutionId,
-      normalizeBool(input.requirePan, defaults.requirePan),
-      normalizeBool(input.requireAadhaar, defaults.requireAadhaar),
-      normalizeBool(input.requireDob, defaults.requireDob),
-      normalizeBool(input.requireGender, defaults.requireGender),
-      normalizeBool(input.requireEmail, defaults.requireEmail),
-      normalizeBool(input.requireAddress, defaults.requireAddress),
-      normalizeBool(input.requireEmergencyContact, defaults.requireEmergencyContact),
-      normalizeBool(input.requireBloodGroup, defaults.requireBloodGroup),
-      normalizeBool(input.requireBankDetails, defaults.requireBankDetails),
-      normalizeBool(input.requireProfilePhoto, defaults.requireProfilePhoto),
-      cleanText(input.payCalcMode).toUpperCase() === 'AUTO_FROM_BASIC' ? 'AUTO_FROM_BASIC' : defaults.payCalcMode,
-      normalizeNum(input.daPercent),
-      normalizeNum(input.taPercent),
-      normalizeNum(input.hraPercent),
-      normalizeNum(input.pfDeductionPercent),
-      cleanText(input.panRegex) || defaults.panRegex,
-      cleanText(input.aadhaarRegex) || defaults.aadhaarRegex,
-      cleanText(input.emailRegex) || defaults.emailRegex,
-      normalizeBool(input.maskAadhaarInUi, defaults.maskAadhaarInUi),
-      JSON.stringify(mandatoryDocs),
-      resolved.access.accountId
-    ]
-  );
-
-  return { ok: true };
+  return {ok:false,error:'Not authorized to change legacy rules. Use Registration Settings or Salary Settings.'};
 }
 
+import {saveFile,storageMessage} from './managed-files.js';
 export async function uploadStaffPhoto(input: {
   token: string;
   institutionId?: string;
@@ -2700,11 +2572,9 @@ export async function uploadStaffPhoto(input: {
   const stem = staffId || scoped.institutionId+'-'+randomUUID();
   const fileName = `${stem}.${ext}`;
   const relativePath = path.posix.join('staff-photos', fileName);
-  const absoluteDir = path.resolve(process.cwd(), 'uploads', 'staff-photos');
-  await fs.mkdir(absoluteDir, { recursive: true });
-  const absolutePath = path.resolve(absoluteDir, fileName);
-  await fs.writeFile(absolutePath, buf);
   const photoPath = `/${path.posix.join('uploads', relativePath)}`;
+  try{await saveFile(scoped.institutionId,resolved.access.accountId,photoPath,buf);}
+  catch(e){return {ok:false,error:storageMessage(e)};}
   if (staffId) {
     await db.query(
       `UPDATE staff
@@ -2754,11 +2624,9 @@ export async function uploadOwnStaffPhoto(input: {
   const ext = detectImageExtension(mimeType);
   const fileName = `${staffId}.${ext}`;
   const relativePath = path.posix.join('staff-photos', fileName);
-  const absoluteDir = path.resolve(process.cwd(), 'uploads', 'staff-photos');
-  await fs.mkdir(absoluteDir, { recursive: true });
-  const absolutePath = path.resolve(absoluteDir, fileName);
-  await fs.writeFile(absolutePath, buf);
   const photoPath = `/${path.posix.join('uploads', relativePath)}`;
+  try{await saveFile(own.institutionId,own.access.accountId,photoPath,buf);}
+  catch(e){return {ok:false,error:storageMessage(e)};}
   await db.query(
     `UPDATE staff
      SET profile_photo_url = $1,
@@ -2803,11 +2671,9 @@ export async function uploadOwnStaffWorkflowDocument(input: {
   const ext = mimeType === 'application/pdf' ? 'pdf' : detectImageExtension(mimeType);
   const fileName = `${ownStaffId}-${Date.now()}.${ext}`;
   const relativePath = path.posix.join('staff-documents', fileName);
-  const absoluteDir = path.resolve(process.cwd(), 'uploads', 'staff-documents');
-  await fs.mkdir(absoluteDir, { recursive: true });
-  const absolutePath = path.resolve(absoluteDir, fileName);
-  await fs.writeFile(absolutePath, buf);
   const documentPath = `/${path.posix.join('uploads', relativePath)}`;
+  try{await saveFile(own.institutionId,own.access.accountId,documentPath,buf);}
+  catch(e){return {ok:false,error:storageMessage(e)};}
   return { ok: true, documentPath, documentUrl: documentPath };
 }
 

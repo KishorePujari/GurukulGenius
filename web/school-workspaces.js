@@ -64,7 +64,7 @@
     const owner=sync.identity(),epoch=localStorage.getItem('gg_read_epoch');
     const params=new URLSearchParams({token:shell.getSessionToken(),institutionId:p.tenantId});
     const out=await shell.mobileRead('homework/lookups',params,'sections',(s,result)=>
-      result.canCreate&&result.periods?.some(x=>x.sectionId===s.id&&x.campusId===s.campusId));
+      result.canCreate&&(result.teaching?.some(t=>t.sectionId===s.id)||result.periods?.some(x=>x.sectionId===s.id&&x.campusId===s.campusId)));
     if(current()&&out?.ok)await sync.saveEditorContext(out,owner,epoch);
   }
   async function prepare(profiles){
@@ -111,7 +111,7 @@
           const body=node('p',row.body);
           body.style.whiteSpace='pre-line';
           section.append(node('h4',row.title));
-          if(kind==='homework')section.append(node('small','Due '+new Date(row.date).toLocaleString()));
+          if(kind==='homework')section.append(node('small',row.undated?'No deadline':'Due '+new Date(row.date).toLocaleString()));
           section.append(body);
         }
         dialog.append(section);

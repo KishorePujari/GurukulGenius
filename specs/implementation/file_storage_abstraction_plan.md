@@ -1,5 +1,58 @@
 # File Storage Abstraction Plan (Provider-Agnostic)
 
+## Implemented scope and operations (MVP-19 through MVP-23)
+
+The following is the deployed-code contract; the design below is a roadmap.
+Migration 226 registers private objects and logical paths for staff and student
+photos, staff documents, attendance leave files, homework and notice attachments.
+Existing local files remain readable through the authorized file endpoint.
+No automatic backfill, public logo migration or GCS adapter is included.
+
+1. Default: `FILE_STORAGE_PROVIDER=LOCAL_FS`. Mount persistent storage at
+   `FILE_STORAGE_BASE_PATH` (default `uploads/.managed` under the API).
+   Supply a random secret of at least 32 characters in `FILE_STORAGE_ENCRYPTION_KEY`
+   before first use. Otherwise the student PII secret supplies the root key.
+   Back up the key separately. Changing it without re-encryption breaks reads.
+   Back up PostgreSQL, managed objects and legacy uploads together.
+2. Staging and production must provision `FILE_SCANNER` as an executable
+   accepting `--no-summary -` and binary stdin, returning zero only on a clean
+   result within 20 seconds. Install it and current signatures in the runtime
+   or use a daemon client. It is not included in the base container. Missing
+   scanner blocks new managed uploads. Never deploy the test fixture scanner.
+3. Optional cloud: choose `R2` or `S3`. Configure `FILE_STORAGE_ENDPOINT`
+   (HTTPS path-style origin), `FILE_STORAGE_REGION` (default auto),
+   `FILE_STORAGE_BUCKET`, `FILE_STORAGE_ACCESS_KEY`, `FILE_STORAGE_SECRET_KEY`
+   on the regional service. Use private buckets, provider encryption at rest,
+   restricted object read/write/delete credentials and separate environments.
+   Do not change buckets without moving data. Keep local volumes for old files.
+4. Optional browser transfer: set the endpoint on the gateway for CSP.
+   Allow only the actual web origin in bucket CORS for GET and PUT with
+   Content-Type. Enable `FILE_DIRECT_DOWNLOAD=true` at runtime for 60-second
+   authorized bearer links. Never log URLs or cache them publicly. Enable
+   `FILE_DIRECT_UPLOAD=true` at web packaging AND runtime for homework and
+   notice uploads. A signed PUT lasts 180 seconds; the scoped completion ticket
+   lasts ten minutes and is single-use. The API reads staging bytes to scan,
+   optimize and finalize. Native clients retain the authenticated API path.
+5. For a same-origin CDN, enable `GG_PUBLIC_CDN=true` on the packaged edge
+   gateway. Cache only public scripts/styles (300 seconds) and static images
+   and fonts (one day). Purge on release. Bypass HTML, /v1, /api, /uploads,
+   authenticated requests and private object endpoints. No CDN account or
+   free allowance is provisioned by these flags.
+6. Company license managers use Subscriptions > Storage. POST
+   /v1/licenses/storage with institutionId reads usage; include versioned
+   settings to update with audit. Optional `FILE_COST_PER_GB_MONTH` is INR
+   per decimal GB excluding request fees, free tiers, backups and taxes.
+   Quotas count indexed file and thumbnail bytes, not provider overhead.
+   Defaults: no quota, 80% warning, 12 MiB upload ceiling (module limits
+   still apply), video allowed, 30-day minimum object age for cleanup.
+   Keep the monitor running on the storage region. Never apply a blanket
+   expiry rule to private objects. Reconcile unindexed files separately
+   after interrupted writes; database rollback cannot undo object writes.
+7. Native homework and notice feeds transfer at most four attachment sets
+   per feed per refresh, eight files per set, 4 MiB total raw data per feed.
+   Unchanged media can survive text edits. Large files may require connectivity.
+   Check revocation, ward switching, expiry and reconnection on physical devices.
+
 ## Purpose
 
 Standardize attachment/media storage so application code remains unchanged when hosting/storage provider changes (local disk, AWS S3, GCS, etc.).

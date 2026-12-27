@@ -6,6 +6,7 @@ import {SetupConflict} from '../repositories/onboarding.js';
 import {admissionChannels,createInvite} from './invitations.js';
 import {resolveRegistration} from './students-service.js';
 import {questions,validateRegistration} from './registration-answers.js';
+import {employeePolicy,forEmployee,privateFields} from './employee-registration.js';
 import {headers,ImportError} from './import-workbook.js';
 import type {TenantAccessProfile} from './tenant-access-service.js';
 
@@ -30,6 +31,8 @@ export async function plan(c:Client,s:Scope,a:TenantAccessProfile,choice?:string
   const ctx=await context(c,s,[],false);
   if(!ctx||ctx.restricted)throw new ImportError('Check campus and staff requirements.');
   const policy=s.kind==='students'?await resolveRegistration(c,s.institutionId,s.campusId,board):undefined;
+  const employee=s.kind==='staff'?await employeePolicy(c,s.institutionId,s.campusId):undefined;
+  const employeeExtras=employee?.publishedRevision?employee.rules.filter(f=>f.visible&&!privateFields.has(f.fieldKey)&&!f.proof):[];
   if(policy&&!policy.ok)throw new ImportError('Registration unavailable.');
   const columns=[...headers[s.kind]];
   const lists:Record<number,string[]>={};
@@ -48,13 +51,19 @@ export async function plan(c:Client,s:Scope,a:TenantAccessProfile,choice?:string
   }else{
     lists[columns.length]=info.roles;
     columns.push('Staff role');
+    for(const f of employeeExtras){
+      if(f.fieldKey==='employee.gender')lists[columns.length]=['MALE','FEMALE','OTHER','PREFER_NOT_TO_SAY'];
+      if(f.choices)lists[columns.length]=f.choices;
+      if(f.inputType==='boolean')lists[columns.length]=['Yes','No'];
+      columns.push((f.label||f.fieldKey)+(f.required?' *':''));
+    }
   }
   const studentPhone=info.students&&!policy?.rules.some(f=>f.fieldKey==='identity.studentMobile'&&(!f.visible||!f.editable));
   if(studentPhone)columns.push('Student mobile');
-  const revision=policy?.publishedRevision??0;
+  const revision=policy?.publishedRevision??employee?.publishedRevision??0;
   const version=createHash('sha256').update(JSON.stringify([s.institutionId,s.campusId,board,revision,fields,columns,lists])).digest('hex');
   const layout={columns,lists,title:[info.school,info.campus,version].join(' / ')};
-  return {layout,revision,fields,extras,policy,board,method,studentPhone,actor:a,roles:info.roles};
+  return {layout,revision,fields,extras,employeeExtras,employee,policy,board,method,studentPhone,actor:a,roles:info.roles};
 }
 export type Plan=Awaited<ReturnType<typeof plan>>;
 type Recipient={phone:string;role:string;name:string;line:number};
@@ -76,6 +85,14 @@ export function prepare(p:Plan,rows:Row[],preview:{errors:string[]}[]){
       recipients.push(item);
     }
     if(!p.policy){
+      if(p.revision){
+        const answers=Object.fromEntries(p.employeeExtras.map((f,j)=>[f.fieldKey,v[7+j]||'']));
+        if(answers['employee.gender']&&!['MALE','FEMALE','OTHER','PREFER_NOT_TO_SAY'].includes(answers['employee.gender']))
+          errors.push('Choose a valid gender.');
+        const applicable=forEmployee(p.employee!.rules,v[4].toUpperCase(),v[5].toUpperCase(),v[6].toUpperCase()||(v[4].toUpperCase()==='TEACHING'?'TEACHER':'USER'));
+        try{row.registration=validateRegistration(p.revision,applicable,{revision:p.revision,answers});}
+        catch(e){errors.push(e instanceof Error?e.message:'Check employee fields.');}
+      }
       const teaching=v[4].toUpperCase()==='TEACHING';
       const role=v[6].toUpperCase()||(teaching?'TEACHER':'');
       if(role&&(!p.roles.includes(role)||teaching!==(role==='TEACHER')))errors.push('Choose a role matching the staff category.');

@@ -4,6 +4,100 @@
 school acceptance, deployment, billing change or mobile release. No new modules
 until MVP-08 unless the pilot owner records a launch blocker here.
 
+## MVP-24A: Optional deadlines and homework types
+
+- Migration 228 applied locally. Existing due dates and answer formats are preserved. No additional menu or institution setup.
+- **Homework > Add Homework**: choose Practice (no response), Classroom (completion check) or Online submission (text, file, both or either). Activity format, such as Reading or Project, remains independent. Classroom remains the default unless customized.
+- **Set a deadline** starts unchecked. Enabling it suggests tomorrow, adjusted by school working-day settings online. With no deadline, the calendar and family timetable use the publication day. No late flag or deadline reminder. Publishing notifications still apply.
+- Practice never requires a submission or evaluation and is excluded from missing-work, deadline reminder and academic risk calculations. **Modify > Close homework** stops submissions and cancels pending reminders without applying unsaved edits.
+- Verified: migration, all six type/deadline combinations, practice submission denial, clearing reminders, authorized closure, stale revision and parent closure denial, five Homework browser routes, offline Practice draft/feed tests and mobile web packaging. Physical device and school acceptance checks remain open.
+
+## MVP-24: Intelligent Homework Management
+
+- Migration 227 (`227_homework_workflows.sql`) applied locally. Use the existing notification worker (`npm run dev:all` in api for development) for scheduled publishing and reminders.
+- One root **Homework** entry. Managers land on assignments, with Published feed, Calendar and Analytics in context. Families land on the linked learner feed. No separate management menu or new page.
+- Teachers: check assignment and timetable defaults, lesson suggestions, next working day, total estimated workload, multi-section creation, selected learners and saved groups. Use as template copies instructions and options, not files or learner selections.
+- School defaults: classroom work, teacher completion, 90-minute workload warning, working-day suggestions, approval and reminders off. Authorized company, super admin and chairman roles can change settings. With approval enabled, authorized leadership reviews requests before release.
+- Test classroom completion, text/file responses, feedback, marks, resubmission, revision conflicts and correction history. Check a sibling or another campus cannot open a targeted response. Optional reminders target outstanding work before and after the deadline.
+- Mobile: saved assignments and new private text drafts support offline work. Autosave does not publish. Attachments, publishing, submission, review, group and school policy changes need a connection.
+- Automated checks: Homework browser coverage (five screens, desktop/mobile, Classic/Wow and Light/Dark), offline preview, replacement and denial checks, mobile web packaging and tenant regression fixtures.
+- Still open: physical Android/iOS cold start and draft recovery (MVP-001), real-device scheduled notifications and school acceptance. Automatic translation is deferred; existing multilingual entry remains.
+
+## MVP-19 to MVP-23: File storage and delivery
+
+- [x] 19: Migration 226 applied locally. New student and staff photos, staff
+  documents, leave evidence, homework and notice uploads use managed storage.
+  Old files remain in place. Public logos are separate.
+- [x] 20: Image optimization, photo thumbnails, file validation, scanner
+  integration and deduplication within each school.
+- [x] 21: Optional public asset CDN headers, private signed browser downloads
+  and staged homework and notice uploads. Default delivery stays on the API.
+- [x] 22: Encrypted mobile feed attachments use separate media revisions,
+  bounded transfers and removal of superseded chunks.
+- [x] 23: Subscriptions > Storage shows school usage, limits, warning level,
+  estimated cost and retention controls. Monitor removes expired staging
+  objects and old unreferenced managed objects, not school records.
+- [ ] Before rollout: configure and test the production scanner, restore
+  encrypted backups, test real provider CORS and URL expiry, confirm CDN
+  cache bypass for private routes and verify offline media on both devices.
+  Legacy files and failed-transaction orphan bytes need a separate inventory.
+
+## MVP-18: Registration and Human Resources
+
+- [x] Migrations 224 and 225 applied locally. Existing active HR requirements
+  and category document codes merge into employee publications and existing
+  drafts. Legacy columns remain for reference, not as a second editor.
+- [x] Human Resources groups Employee Management, Employee Attendance,
+  Leave Policy, Workflow Approvals, Salary Settings and Payroll Processing.
+  Only enabled and permitted destinations appear. No duplicate HR Settings.
+  Company roles, Super Admin, Admin, Campus Admin, Chairman, Principal and
+  HR Admin receive a default directory grant where absent. Explicit disabled
+  grants remain disabled. No new payroll or HR management grants.
+- [x] Employee settings support teaching/non-teaching, employment type and
+  role conditions. Document checklists record Received or Verified; they
+  do not upload files or independently verify a document. Required private
+  fields, photos or document checks require individual entry, not Excel.
+- [x] Salary Settings > Institution salary defaults: manual or calculated
+  DA, TA, HRA and PF for authorized company, Super Admin or HR Admin
+  payroll managers. Editing basic pay recalculates suggestions. Saving
+  defaults does not recalculate previously saved salaries.
+- [x] Typecheck, designer tests, isolated intake acceptance including employee
+  edits and masked PAN preservation, and five targeted browser page checks.
+- [ ] Pilot review of actual document lists, employee role assignments,
+  read-only directories and pay calculations before live payroll.
+
+## Unified Registration Settings
+
+Settings > Registration Settings (online). Migration 223 applied locally.
+The existing designer URL serves both Students and Employees. Company users
+select the institution. Only authorized registration types appear.
+
+- Company CEO, Company Associate and Super Admin: publish with the relevant
+  manage permission. Super Admin is limited to the signed-in institution.
+- Campus Admin: review school defaults and save a proposal for an assigned
+  campus with manage permission. Choose Applies to > campus. Publishers
+  open the same campus marked (draft), review and publish. Drafts are shared
+  per scope, not personal. A saved proposal is not a live change.
+- Principal and Chairman: review with the corresponding view/manage grant.
+  The editor is not needed to enter a student or employee record.
+- Applies to controls where rules are saved. Campus for guidance only previews
+  student state/board differences. Campus overrides are limited to standard
+  field modes; Reset restores inheritance. School required/hidden rules
+  cannot be relaxed by campus proposals. Student board rules continue to
+  take precedence. Custom definitions are school-wide.
+- Employee creation, edits and imports use published rules. Custom answers
+  are encrypted. Publication does not retroactively rewrite existing records.
+- [x] Local migration and fresh isolated database, repeated migration run.
+- [x] Designer at 390/1366 px, scoped drafts, publication conflicts, employee
+  answer encryption and re-import comparison, student campus resolution.
+- [x] Authenticated campus proposal, denial of foreign-campus changes and
+  self-publication, Super Admin publication and employee creation validation.
+- [ ] Pilot review of each school's actual HR rules, campus overrides and
+  employee workbooks. Verify the Add Staff workflow with real operator roles.
+
+Run npm run test:designer, npm run test:registration, npm run test:intake and
+npm run test:intake:acceptance from api.
+
 ## MVP-17: Attendance and student leave
 
 Migration 222 applied locally; repeat migration run had no pending work.
@@ -520,7 +614,7 @@ new applications. Existing tracking links remain valid.
 
 ## MVP-07: Student Registration Settings
 
-Settings > Student Registration Settings, online as Company CEO, Company
+Settings > Registration Settings > Students, online as Company CEO, Company
 Associate or the school's Super Admin with students.manage and Student
 Management enabled. Company roles select an active institution; Super Admins
 remain scoped to their own school. Unsaved edits require confirmation before
@@ -530,8 +624,8 @@ URL and migration 204 remain in use. No new schema or data conversion.
 
 - Campus fields shows relevant groups first. All fields includes other states.
   Review suggested fields uses the selected campus and board without writing.
-  Changing campus does not scope edits: publication is school-wide and board
-  rules take precedence. Preview the form for each applicable board.
+  Campus for guidance does not scope edits. Use Applies to for campus
+  overrides. Preview the form for each applicable board.
 - Choose Required, Optional or Hidden inline. Advanced retains conditions,
   limits, labels and reset. Add field, Save draft, Preview form and Publish
   remain separate. Restricted identifiers cannot be made mandatory.
@@ -548,7 +642,7 @@ Run `npm run test:designer` in api with a migrated development DB and Chrome.
 
 ## MVP-06: student registration catalogue
 
-Settings > Student Registration Settings > View state guidance (company only)
+Settings > Registration Settings > Students > View state guidance (company only)
 previews India, Karnataka,
 Andhra Pradesh and Telangana. This is a recommended baseline, not a certified
 government checklist. Migration 203 adds configuration only; no existing

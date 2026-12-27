@@ -711,6 +711,29 @@ try{
     await post(campusWrite,{token,institutionId:s.institutionId,campusId:east.campusId,code:east.code,name:'east'});
     assert.equal((await loadSite()).district,newCampus.district);
     console.log('Campus code generation, district preservation and name normalization passed.');
+    const designer='students/field-policy/designer';
+    const proposal={institutionId:s.institutionId,registrationType:'employee',overrideCampusId:s.campusId,
+      action:'draft',revision:0,fields:[{fieldKey:'employee.email',mode:'required'}]};
+    token=maker;
+    await post(designer,{...proposal,overrideCampusId:destination},403);
+    await post(designer,{...proposal,overrideCampusId:undefined},403);
+    await post(designer,{...proposal,action:'publish'},403);
+    await post(designer,proposal);
+    token=reviewer;
+    await post(designer,{...proposal,revision:1,action:'publish'});
+    const employeeForm=await (await fetch(origin+'/v1/hr-staff/validation-rules?registration=1&'+new URLSearchParams(s),{headers})).json();
+    assert(employeeForm.registration?.rules.some((f:any)=>f.fieldKey==='employee.email'&&f.required),employeeForm.error);
+    const hire={token,...s,mobileNumber:'9100090155',firstName:'New',staffType:'TEACHING',
+      registration:{revision:employeeForm.registration.publishedRevision,answers:{}}};
+    await post('hr-staff/staff/upsert',hire,400);
+    const hired=await post('hr-staff/staff/upsert',{...hire,email:'teacher@example.org',panNumber:'ABCDE1234F'});
+    assert(hired.id);
+    await post('hr-staff/staff/upsert',{...hire,staffId:hired.id},400);
+    await post('hr-staff/staff/upsert',{...hire,staffId:hired.id,email:'teacher@example.org',panNumber:'XXXXXX234F'});
+    assert.equal((await db.query('SELECT pgp_sym_decrypt(pan_encrypted,$2) AS pan FROM staff_government_ids WHERE staff_id=$1',
+      [hired.id,process.env.STUDENT_PII_SECRET])).rows[0].pan,'ABCDE1234F');
+    await post('hr-staff/validation-rules/upsert',{token,institutionId:s.institutionId,requireEmail:false},403);
+    console.log('Employee campus proposals, publisher separation and required fields passed.');
   }finally{await browser.close();}
 }finally{
   globalThis.fetch=network;

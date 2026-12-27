@@ -119,6 +119,7 @@ const upsertSchema = z.object({
   bankName: z.string().max(160).optional(),
   bankBranch: z.string().max(160).optional(),
   profilePhotoUrl: z.string().max(500).optional(),
+  registration:z.object({revision:z.number().int().positive(),answers:z.record(z.string().max(2000))}).strict().optional(),
   locationLatitude: z.coerce.number().min(-90).max(90).optional(),
   locationLongitude: z.coerce.number().min(-180).max(180).optional(),
   salaryBasic: z.coerce.number().min(0).max(999999999).optional(),
@@ -144,6 +145,9 @@ const staffLifecycleSchema = z.object({
 });
 
 const validationRulesQuerySchema = z.object({
+  staffId:z.string().uuid().optional(),
+  campusId:z.string().uuid().optional(),
+  registration:z.literal('1').optional(),
   institutionId: z.string().uuid().optional()
 });
 
@@ -808,8 +812,11 @@ hr_staffRouter.get('/validation-rules', async (req, res) => {
   });
   if (!capability.ok) return res.status(statusFromError(capability.error)).json(capability);
 
+  res.set('Cache-Control','no-store');
   const out = await loadStaffValidationRules({
     token,
+    campusId:parsed.data.campusId,registration:parsed.data.registration==='1',
+    staffId:parsed.data.staffId,
     institutionId: parsed.data.institutionId
   });
   if (!out.ok) return res.status(statusFromError(out.error)).json(out);

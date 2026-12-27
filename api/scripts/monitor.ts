@@ -1,4 +1,5 @@
 import * as store from '../src/repositories/monitoring.js';
+import {cleanupStorage} from '../src/repositories/storage-admin.js';
 import {deviceWarnings} from '../src/services/device-intelligence.js';
 import {watchRollout} from '../src/services/rollout.js';
 import {mode} from '../src/services/routing.js';
@@ -41,7 +42,11 @@ while(!stop.signal.aborted){
     if(!initial || !problems.some(p=>p.endsWith('heartbeat missing')))
       await store.reconcile(dbMs,depth,problems);
     await dispatch(endpoint);
-    if(Date.now()>=nextCleanup){await store.cleanup();nextCleanup=Date.now()+3600000;}
+    if(Date.now()>=nextCleanup){
+      nextCleanup=Date.now()+3600000;
+      await store.cleanup();
+      await cleanupStorage();
+    }
   }catch{
     console.error('monitor_store_unavailable',store.region);
     if(endpoint && Date.now()>=nextWarning){

@@ -1,5 +1,6 @@
 import {createHash} from 'node:crypto';
 import {open} from 'node:fs/promises';
+import {get} from './object-store.js';
 import {parseFile,privateFile} from './private-files.js';
 import {mediaSignature,mediaTypes} from './offline-media.js';
 import {z} from 'zod';
@@ -14,7 +15,7 @@ import {familyWards,options,personal,references,load,availability} from '../repo
 import {resolveTenantAccessFromToken,resolveFeatureFlag,type TenantAccessProfile} from './tenant-access-service.js';
 import {effective,plusDays,absent,emptySchedule,outsideHours,type Schedule} from './schedule-rules.js';
 
-const known=z.array(z.object({id:z.string().uuid(),revision:z.string().regex(/^[a-f0-9]{64}$/)}).strict()).max(20);
+const known=z.array(z.object({savedMedia:z.string().regex(/^[a-f0-9]{64}$/).optional(),id:z.string().uuid(),revision:z.string().regex(/^[a-f0-9]{64}$/)}).strict()).max(20);
 const academicVersions=z.array(z.object({id:z.union([z.string().date(),z.literal('subjects')]),
   revision:z.string().regex(/^[a-f0-9]{64}$/)}).strict()).max(8);
 const versions=(max:number)=>z.array(z.object({
@@ -94,28 +95,38 @@ async function academicRows(token:string,a:TenantAccessProfile,student?:string):
 // Keep legacy clients within their encrypted row size limit.
 async function attachmentDelta(token:string,school:string,kind:'notice'|'homework',rows:OfflineRow[],
   versions:z.infer<typeof known>,images=false,media=false,multiple=false){
-  let slots=media?1:2;
+  let slots=media?4:2;
+  let budget=media?4*1024*1024:128*1024;
   const paths=new Map<string,string[]>();
   const types=['image/png','image/jpeg',...(media?Object.values(mediaTypes):[])];
   const safe=rows.map(({filePaths,fileVersion,...row})=>{
-    if(!images||!filePaths?.length||slots<=0||(filePaths.length>1&&!(multiple&&media)))return row;
+    if(!images||!filePaths?.length||filePaths.length>8||(filePaths.length>1&&!(multiple&&media)))return row;
     if(!filePaths.every(path=>{
       const file=path&&parseFile(school,path);
       return file&&file.id===row.id&&file.kind===kind+'-attachments'&&types.includes(file.type);
     }))return row;
-    slots--;
     paths.set(row.id,filePaths);
     return {...row,imageRevision:createHash('sha256').update(JSON.stringify([filePaths,fileVersion,media])).digest('hex')};
   });
   const result=delta(safe,versions);
   for(const row of result.changed){
     const files=paths.get(row.id);
-    if(!files)continue;
-    let remaining=media?4*1024*1024:128*1024;
+    if(!files||!slots||budget<12)continue;
+    if("imageRevision" in row&&versions.some(v=>v.id===row.id&&v.savedMedia&&v.savedMedia===row.imageRevision))continue;
+    slots--;
+    let remaining=budget;
     const urls:string[]=[];
     for(const path of files)try{
       const authorized=await privateFile(token,school,path);
       if(!authorized)break;
+      if(authorized.ref){
+        if(authorized.ref.bytes>remaining)break;
+        const bytes=await get(authorized.ref);
+        if(!mediaSignature(authorized.type,bytes))break;
+        remaining-=bytes.length;
+        urls.push('data:'+authorized.type+';base64,'+bytes.toString('base64'));
+        continue;
+      }
       const file=await open(authorized.filename,'r');
       try{
         const size=(await file.stat()).size;
@@ -127,7 +138,12 @@ async function attachmentDelta(token:string,school:string,kind:'notice'|'homewor
       }finally{await file.close();}
     }catch{break;}
     // Never allow a partial bundle to be mistaken for a complete notice.
-    if(urls.length===files.length)Object.assign(row,{[media?'media':'image']:urls.length===1?urls[0]:urls});
+    if(urls.length===files.length){
+      budget=remaining;
+      Object.assign(row,{[media?'media':'image']:urls.length===1?urls[0]:urls});
+    }else if(budget===(media?4*1024*1024:128*1024)){
+      Object.assign(row,{mediaDeferred:true});
+    }
   }
   return result;
 }
@@ -225,7 +241,7 @@ export async function download(token:string,input:z.infer<typeof downloadSchema>
           scoped.access.tenantId===a.tenantId && homeworkEnabled(scoped.access)){
         const day=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Kolkata'}).format(new Date());
         const sections=(await assignedSections(db,scoped.access,day)).filter(s=>s.campusId===campus);
-        output.homework=delta(await teacherHomework(db,a.tenantId,campus,sections.map(s=>s.id)),input.homework);
+        output.homework=await attachmentDelta(token,a.tenantId,'homework',await teacherHomework(db,a.tenantId,campus,sections.map(s=>s.id)),input.homework,input.images,input.media,input.multiple);
       }
     }
   }

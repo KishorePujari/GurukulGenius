@@ -10122,3 +10122,24 @@ body[data-theme='dark'] :focus-visible { outline-color: #84c8ff; }
   .attendance-take-page .at-shell #atStatus:empty {display:none}
   .attendance-take-page .at-shell #atStatus:not([style*="message-error"]) {order:initial}
 }
+
+/* Homework: keep optional controls compact and readable in all themes. */
+#hwSchool {
+  background:var(--surface);color:var(--text);border:1px solid var(--line);
+  border-radius:18px;padding:1.25rem;width:min(92vw,42rem);max-height:85dvh;overflow:auto;
+}
+#hwSchool::backdrop { background:rgb(10 27 49 / 45%); }
+#hwSchool label, #hwProgress label, #hwOptions label {display:grid;gap:.4rem;min-width:0}
+#hwSchool [hidden], #hwOptions [hidden], #hwPolicy[hidden] {display:none!important}
+#hwModal .hw-modal-layout [hidden], #hwEndWork[hidden] {display:none!important}
+#hwModal label.hw-deadline {display:flex;align-items:center;gap:.5rem;min-height:44px;cursor:pointer}
+#hwModal #hwDeadline {width:1.2rem;height:1.2rem;min-height:0;flex:none;margin:0}
+#hwOptions select[multiple] {height:auto;min-height:8rem;padding:.35rem}
+#hwOptions select[multiple] option {padding:.55rem}
+#hwProgress details {margin-block:.6rem;padding:.8rem;overflow-wrap:anywhere}
+#hwProgress summary, #hwOptions summary {cursor:pointer;font-weight:600;line-height:1.6}
+#hwProgress input, #hwProgress textarea, #hwProgress select {width:100%;min-width:0}
+#hwSchool button, #hwProgress button {min-height:44px}
+@media(max-width:640px){
+  #hwSchool form, #hwProgress form, #hwOptions .admin-form-grid {grid-template-columns:minmax(0,1fr)}
+}

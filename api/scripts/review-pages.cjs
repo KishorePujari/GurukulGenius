@@ -31,6 +31,13 @@ async function review(browser,file){
     if(/^(assets\/brand\/)?[\w.-]+\.(html|js|css|png|svg|webmanifest)$/.test(name)&&fs.existsSync(path.join(web,name)))
       return route.fulfill({path:path.join(web,name)});
     if(!name.startsWith('v1/')||name.endsWith('/events'))return route.abort();
+    if(file==='manage_homework.html'&&name==='v1/homework/workflow')
+      return route.fulfill({json:{ok:true,students:[{id:'pupil',name:'Sample student'}],groups:[],minutes:90,date:route.request().postDataJSON().date}});
+    if(file==='manage_homework.html'&&name==='v1/homework/lookups')
+      return route.fulfill({json:{ok:true,canCreate:true,canManage:true,periods:[],institutionId:'school',
+        institutions:[{id:'school',name:'School'}],campuses:[{id:'site',name:'Campus'}],courses:[{id:'course',name:'Class 2'}],
+        academicYears:[{id:'year',name:'Current',isCurrent:true}],subjects:[{id:'math',name:'Maths'},{id:'art',name:'Art'}],
+        teaching:[{sectionId:'class',subjectId:'math'}],sections:[{id:'class',name:'Sunflower',courseId:'course',campusId:'site',academicYearId:'year'}]}});
     const layout={widgets:['inbox'],actions:['notifications_communication']};
     return route.fulfill({json:{ok:true,activeProfile:profile,profiles:[profile],requiresPasswordChange:file.startsWith('first_login'),
       snapshot:{...profile,effectivePermissions:permissions,effectiveFeatureFlags:[]},
@@ -43,7 +50,7 @@ async function review(browser,file){
   });
   try{
     await page.goto('https://localhost/'+file+(file.startsWith('activate_')?'#'+'a'.repeat(64):''),{waitUntil:'load'});
-    const destination=({'employee_salary.html':'staff_settings.html','timetable_exams.html':'timetable.html',
+    const destination=({'hr_settings.html':'registration_designer.html','employee_salary.html':'staff_settings.html','timetable_exams.html':'timetable.html',
       'onboarding.html':'institution_management.html','readiness.html':'institution_management.html'})[file]||file;
     if(destination!==file)await page.waitForURL('**/'+destination+'*');
     await page.waitForFunction(()=>document.body.dataset.theme && !document.querySelector('#pageAccessStatus')?.textContent.trim());
@@ -55,6 +62,24 @@ async function review(browser,file){
       (document.querySelector('main')?.innerText.trim().length>12?'rendered':'limited'));
     if(result.initialTheme.join('/')!=='neo/dark')errors.add('Saved theme not applied');
     if(result.status!=='rendered')errors.add('Page content missing');
+    if(file==='manage_homework.html'){
+      await page.locator('#hwOpenCreateBtn').click({timeout:4000});
+      if(await page.isChecked('#hwDeadline')||await page.isVisible('#hwModalDueAt'))errors.add('Deadline enabled by default');
+      await page.check('#hwDeadline');
+      if(!await page.isVisible('#hwModalDueAt')||!await page.inputValue('#hwModalDueAt'))errors.add('Suggested deadline missing');
+      await page.uncheck('#hwDeadline');
+      await page.selectOption('#hwKind','ONLINE');
+      if(!await page.isVisible('#hwMode'))errors.add('Online format missing');
+      await page.selectOption('#hwKind','PRACTICE');
+      if(await page.isVisible('#hwMode')||await page.inputValue('#hwModalDueAt'))errors.add('Practice control mismatch');
+      await page.selectOption('#hwKind','CLASSROOM');
+      await page.locator('#hwPeople option').first().waitFor({state:'attached',timeout:4000});
+      if(await page.inputValue('#hwModalSubject')!=='math'||await page.inputValue('#hwModalSection')!=='class')errors.add('Homework defaults');
+      await page.locator('#hwOptions summary').click();
+      await page.selectOption('#hwAudience','selected');
+      await page.selectOption('#hwPeople','pupil');
+      if(!await page.isVisible('#hwPeople'))errors.add('Homework recipients hidden');
+    }
     await page.addScriptTag({path:require.resolve('axe-core/axe.min.js')});
     for(const width of [390,1366]){
       await page.setViewportSize({width,height:width===390?844:900});

@@ -28,7 +28,10 @@ export async function fileOwner(kind:string,school:string,id:string,url:string,c
       WHERE institution_id=$1 AND id=$2 AND NOT soft_deleted`,
     'attendance-leave-docs':`SELECT campus_id,student_id,campus_course_section_id AS section_id FROM student_leave_requests
       WHERE institution_id=$1 AND student_id=$2 AND attachment_path=$3 AND is_active`,
-    'homework-attachments':`SELECT h.campus_id,h.section_id,h.course_id,h.status,h.assigned_by_profile_id FROM homework h
+    'homework-answers':`SELECT h.campus_id,h.section_id,h.course_id,h.status,h.assigned_by_profile_id,hs.student_id FROM homework h
+      JOIN homework_submissions hs ON hs.homework_id=h.id
+      WHERE h.institution_id=$1 AND h.id=$2 AND hs.submission_file_url=$3 AND h.is_active AND hs.is_active`,
+    'homework-attachments':`SELECT h.campus_id,h.section_id,h.course_id,h.status,h.assigned_by_profile_id,h.pending_approval::text FROM homework h
       JOIN homework_attachments a ON a.homework_id=h.id
       WHERE h.institution_id=$1 AND h.id=$2 AND a.file_url=$3 AND h.is_active AND a.is_active`,
     'notice-attachments':`SELECT c.campus_id FROM circulars c JOIN circular_attachments a ON a.circular_id=c.id
@@ -40,6 +43,11 @@ export async function fileOwner(kind:string,school:string,id:string,url:string,c
 export async function visibleNotice(actor:Actor,school:string,id:string) {
   const params:unknown[]=[school,id];
   return !!(await db.query(`SELECT FROM circulars c WHERE c.institution_id=$1 AND c.id=$2 AND ${noticeVisibility(actor,params)}`,params)).rowCount;
+}
+
+export async function homeworkMember(school:string,id:string,students:string[]){
+  return !!(await db.query('SELECT FROM homework_audience WHERE institution_id=$1 AND homework_id=$2 AND student_id=ANY($3::uuid[])',
+    [school,id,students])).rowCount;
 }
 
 export async function enrolled(school:string,ids:string[],course:string,section:string) {

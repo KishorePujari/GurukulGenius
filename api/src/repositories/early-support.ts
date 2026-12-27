@@ -43,8 +43,8 @@ const queries:Record<Source,string>={
       AND hs.is_active AND hs.status IN ('SUBMITTED','RESUBMITTED','EVALUATED')) THEN 100 ELSE 0 END AS points
     FROM homework h CROSS JOIN unnest($9::uuid[]) st(id)
     WHERE h.institution_id=$1 AND h.campus_id=$2 AND (h.academic_year_id=$3 OR h.academic_year_id IS NULL)
-      AND h.section_id=$4 AND h.subject_id=$5 AND h.is_active AND h.status IN ('PUBLISHED','CLOSED')
-      AND h.due_at>=($6::date::timestamp AT TIME ZONE 'Asia/Kolkata') AND h.due_at<now()
+      AND (h.recipients IS NULL OR st.id=ANY(h.recipients)) AND h.section_id=$4 AND h.subject_id=$5 AND h.is_active AND h.status IN ('PUBLISHED','CLOSED')
+      AND h.submission_mode<>'PRACTICE' AND h.due_at>=($6::date::timestamp AT TIME ZONE 'Asia/Kolkata') AND h.due_at<now()
       AND h.due_at<(($7::date+1)::timestamp AT TIME ZONE 'Asia/Kolkata')`,
   Behaviour:`SELECT student,day,min(CASE WHEN outcome='Needs support' THEN 0 ELSE 100 END) AS points
     FROM planning_observations WHERE institution_id=$1 AND campus_id=$2 AND year_id=$3 AND section=$4 AND subject=$5

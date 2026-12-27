@@ -18,6 +18,7 @@ const env={PATH:process.env.PATH,LANG:'C',NODE_ENV:'test',ROUTING_MODE:'gateway'
   RAZORPAY_KEY_ID:'rzp_test_matrix',RAZORPAY_KEY_SECRET:randomUUID(),
   WEBHOOK_SIGNATURE_SECRET:randomUUID(),
   JWT_ACCESS_SECRET:randomUUID(),JWT_REFRESH_SECRET:randomUUID(),DEMO_MODE_ENABLED:'false',
+  FILE_STORAGE_BASE_PATH:join(base,'private'),FILE_SCANNER:join(process.cwd(),'scripts/fixture-scan.sh'),
   ENDPOINT_REPORT:process.env.ENDPOINT_REPORT==='1'?'1':'0',
   REQUIRE_HANDLER_MATRIX:process.env.REQUIRE_HANDLER_MATRIX==='1'?'1':'0',RELEASE_FIXTURE:base};
 function run(tool,...args){
@@ -43,7 +44,9 @@ try{
   const mismatch=spawnSync(process.execPath,['--import','tsx','scripts/migrate.ts'],
     {env:{...env,DEPLOY_ENV:'production'},encoding:'utf8'});
   assert.match(mismatch.stderr,/Database environment mismatch/);
-  if(process.argv.includes('--intake')){
+  script('check-storage.ts');
+  if(process.argv.includes('--storage'))process.exitCode=0;
+  else if(process.argv.includes('--intake')){
     delete env.DEPLOY_ENV;
     env.GG_EDGE='true';
     env.HOME=process.env.HOME;

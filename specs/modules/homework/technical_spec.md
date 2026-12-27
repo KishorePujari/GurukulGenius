@@ -2,7 +2,7 @@
 
 ## Rules
 
-- due date validation required
+- Validate a deadline only if supplied. Never infer a submission deadline from the publication date.
 - submission must be linked to student
 - evaluation must be audit logged
 - resubmission policy enforced

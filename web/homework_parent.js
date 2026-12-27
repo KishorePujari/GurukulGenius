@@ -38,7 +38,7 @@
   }
 
   function niceDateHeading(key) {
-    if (!key) return 'No Due Date';
+    if (!key || key==='no-date') return 'No deadline';
     const today = new Date();
     const tKey = dateKey(today.toISOString());
     const tomorrow = new Date(today);
@@ -51,7 +51,7 @@
   }
 
   function dayTone(key) {
-    if (!key) return 'neutral';
+    if (!key || key==='no-date') return 'neutral';
     const today = new Date();
     const tKey = dateKey(today.toISOString());
     const tomorrow = new Date(today);
@@ -83,6 +83,8 @@
       '<article class="dash-card hwp-root">' +
         '<div class="dash-card-head table-actions-head">' +
           '<h3>Homework</h3>' +
+          (new URLSearchParams(location.search).get('from')==='manage'?'<a class="pill" href="./manage_homework.html">Back to Homework</a>':'') +
+          '<a class="pill" href="./homework_calendar.html?from=feed">Calendar</a>' +
           '<button id="hwpRefreshBtn" type="button" class="pill hwp-refresh-btn">Refresh</button>' +
         '</div>' +
         '<section id="hwpWardBand" class="dash-card hwp-ward-band hidden"></section>' +
@@ -324,6 +326,7 @@
     filtered
       .slice()
       .sort((a, b) => {
+        if(!a.dueAt&&!b.dueAt)return Date.parse(b.assignedAt||b.date)-Date.parse(a.assignedAt||a.date);
         const ad = toDate(a.dueAt);
         const bd = toDate(b.dueAt);
         return (ad ? ad.getTime() : 0) - (bd ? bd.getTime() : 0);
@@ -335,7 +338,7 @@
       });
 
     const sectionOrderWeight = (key) => {
-      if (key === 'no-date') return 4;
+      if (key === 'no-date') return 1.5;
       const today = dateKey(new Date().toISOString());
       const tomorrow = (() => {
         const t = new Date();
@@ -364,14 +367,15 @@
               `<div class="dash-card-head hwp-card-head"><h3>${escapeHtml(row.title || '-')}</h3></div>` +
               (row.saved ? `<p class="msg hwp-line" style="white-space:pre-line">${escapeHtml(row.body)}</p>` :
               `<p class="msg hwp-line"><strong>${escapeHtml(row.subjectName || '-')}</strong> • ${escapeHtml(row.courseName || '-')} • ${escapeHtml(row.sectionName || '-')}</p>`) +
-              `<p class="msg hwp-line">Due: ${escapeHtml(dueText(row.dueAt))}</p>` +
+              `<p class="msg hwp-line">${row.mode==='PRACTICE'?'Practice: no submission required':row.mode==='CLASSROOM'?'Classroom':row.mode?'Online submission':'Homework'} · ${row.dueAt?'Due: '+escapeHtml(dueText(row.dueAt)):'No deadline'}</p>` +
+              (row.mode!=='PRACTICE'&&!row.saved&&isParentLike()?'<p class="msg">'+(row.evaluatedWards?'Reviewed':row.submittedWards?'Submitted':row.status==='CLOSED'?'Closed':row.dueAt&&Date.parse(row.dueAt)<Date.now()?'Overdue':'Pending')+'</p>':'') +
               (row.saved?'':`<p class="hwp-actions"><a class="pill table-action hwp-open-btn" href="./homework_detail.html?id=${encodeURIComponent(String(row.homeworkId || ''))}&from=parent">Open Details</a></p>`) +
             '</article>'
           );
         }).join('');
         return (
           `<section class="dash-card hwp-day-section hwp-day-${escapeHtml(tone)}">` +
-            `<div class="dash-card-head hwp-day-head"><h3>${escapeHtml(niceDateHeading(key))}</h3><span class="msg hwp-day-tag">${escapeHtml(tone === 'overdue' ? 'Overdue' : tone === 'today' ? 'Today' : tone === 'tomorrow' ? 'Tomorrow' : 'Upcoming')}</span><span class="msg">${list.length} homework</span></div>` +
+            `<div class="dash-card-head hwp-day-head"><h3>${escapeHtml(niceDateHeading(key))}</h3><span class="msg">${list.length} ${list.length===1?'assignment':'assignments'}</span></div>` +
             `<div class="card-grid-view hwp-card-grid">${cards}</div>` +
           '</section>'
         );
@@ -514,7 +518,7 @@
         setStatus('Go online once to download homework.');
         return;
       }
-      state.rows=saved.record.rows.map(r=>({...r,saved:true,dueAt:r.date}));
+      state.rows=saved.record.rows.map(r=>({...r,saved:true,dueAt:r.undated?null:r.date}));
       renderFeed();
       const cards=el.feed.querySelectorAll('.hwp-card');
       for(const card of cards){

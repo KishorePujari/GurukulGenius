@@ -108,6 +108,7 @@
                 '<label>Aadhaar<input id="staffAadhaarInput" /></label>' +
                 '<label>PF Number<input id="staffPfInput" /></label>' +
                 '<label>ESI Number<input id="staffEsiInput" /></label>' +
+                '<div id="employeeExtra" class="admin-form-grid access-full"></div>' +
                 '<label>Active<select id="staffActiveInput"><option value="true">true</option><option value="false">false</option></select></label>' +
               '</div>' +
             '</section>' +
@@ -368,24 +369,13 @@
   let modalWorkflowExperiences = [];
   let lookups = { institutions: [], campuses: [], departments: [], designations: [], roles: [], countries: [], states: [] };
   let validationRules = {
-    requirePan: false,
-    requireAadhaar: false,
-    requireDob: false,
-    requireGender: false,
-    requireEmail: false,
-    requireAddress: false,
-    requireEmergencyContact: false,
-    requireBloodGroup: false,
-    requireBankDetails: false,
-    requireProfilePhoto: false,
+
     payCalcMode: 'MANUAL_COMPONENTS',
     daPercent: 0,
     taPercent: 0,
     hraPercent: 0,
     pfDeductionPercent: 0,
-    panRegex: '^[A-Z]{5}[0-9]{4}[A-Z]{1}$',
-    aadhaarRegex: '^[0-9]{12}$',
-    emailRegex: '^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$'
+
   };
   let wizardStep = 1;
   let validationBound = false;
@@ -651,23 +641,7 @@
     setLabelRequired(staffFirstNameInput, firstNameRequired);
     setLabelRequired(staffCampusInput, campusRequired);
 
-    setLabelRequired(staffDobInput, Boolean(validationRules.requireDob));
-    setLabelRequired(staffGenderInput, Boolean(validationRules.requireGender));
-    setLabelRequired(staffEmailInput, Boolean(validationRules.requireEmail));
-    setLabelRequired(staffPanInput, Boolean(validationRules.requirePan));
-    setLabelRequired(staffAadhaarInput, Boolean(validationRules.requireAadhaar));
 
-    const addressRequired = Boolean(validationRules.requireAddress);
-    setLabelRequired(staffAddressLine1Input, addressRequired);
-    setLabelRequired(staffCityInput, addressRequired);
-
-    setLabelRequired(staffEmergencyMobileInput, Boolean(validationRules.requireEmergencyContact));
-
-    const bankRequired = Boolean(validationRules.requireBankDetails);
-    setLabelRequired(staffBankAccountNameInput, bankRequired);
-    setLabelRequired(staffBankAccountNumberInput, bankRequired);
-    setLabelRequired(staffBankAccountNumberConfirmInput, bankRequired);
-    setLabelRequired(staffBankIfscInput, bankRequired);
   }
 
   function updatePager(total) {
@@ -878,24 +852,13 @@
     if (!out.ok) return;
     const rules = out.rules || {};
     validationRules = {
-      requirePan: Boolean(rules.requirePan),
-      requireAadhaar: Boolean(rules.requireAadhaar),
-      requireDob: Boolean(rules.requireDob),
-      requireGender: Boolean(rules.requireGender),
-      requireEmail: Boolean(rules.requireEmail),
-      requireAddress: Boolean(rules.requireAddress),
-      requireEmergencyContact: Boolean(rules.requireEmergencyContact),
-      requireBloodGroup: Boolean(rules.requireBloodGroup),
-      requireBankDetails: Boolean(rules.requireBankDetails),
-      requireProfilePhoto: Boolean(rules.requireProfilePhoto),
+
       payCalcMode: String(rules.payCalcMode || 'MANUAL_COMPONENTS') === 'AUTO_FROM_BASIC' ? 'AUTO_FROM_BASIC' : 'MANUAL_COMPONENTS',
       daPercent: Number(rules.daPercent || 0),
       taPercent: Number(rules.taPercent || 0),
       hraPercent: Number(rules.hraPercent || 0),
       pfDeductionPercent: Number(rules.pfDeductionPercent || 0),
-      panRegex: String(rules.panRegex || '^[A-Z]{5}[0-9]{4}[A-Z]{1}$'),
-      aadhaarRegex: String(rules.aadhaarRegex || '^[0-9]{12}$'),
-      emailRegex: String(rules.emailRegex || '^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$')
+
     };
     applyRequiredMarkers();
     applyPayInputMode();
@@ -1454,7 +1417,64 @@
     }
   }
 
+  let employeeRefresh;
+  for(const input of [staffTypeInput,staffRoleInput,staffEmploymentTypeInput])input.addEventListener("change",()=>employeeRefresh?.());
+  let employeeForm,employeeRequest=0,employeeReady=false;
+  function resetEmployeeForm(){
+    employeeRefresh=null;
+    employeeRequest++;
+    employeeReady=false;
+    employeeForm?.destroy();
+    employeeForm=null;
+  }
+  async function employeeRegistration(){
+    const previous=employeeForm?.collect().answers;
+    resetEmployeeForm();
+    const seq=employeeRequest;
+    const query=new URLSearchParams({institutionId:selectedInstitutionId(),registration:'1'});
+    if(staffIdInput.value)query.set('staffId',staffIdInput.value);
+    if(staffCampusInput.value)query.set('campusId',staffCampusInput.value);
+    setModalStatus('Loading employee fields...');
+    try{
+      const res=await fetch(window.GGShell.api('/hr-staff/validation-rules?'+query),{
+        headers:{Authorization:'Bearer '+window.GGShell.getSessionToken()},cache:'no-store'});
+      const out=await res.json();
+      if(seq!==employeeRequest)return;
+      if(!out.ok||!out.registration)throw Error();
+      const policy=out.registration;
+      function render(initial){
+        const previous=employeeForm?.collect().answers??initial;
+        employeeForm?.destroy();
+        employeeForm=null;
+        const role=staffRoleInput.value||(staffTypeInput.value==='TEACHING'?'TEACHER':'USER');
+        const groups=[staffTypeInput.value,'role:'+role,'job:'+staffEmploymentTypeInput.value];
+        const rules=policy.rules.map(f=>({...f,visible:f.visible&&(!f.audience||groups.includes(f.audience))}));
+        const photo=rules.find(f=>f.fieldKey==='employee.profilePhotoUrl');
+        validationRules.requireProfilePhoto=!!(photo?.visible&&photo.required);
+        staffPhotoInput.closest('.staff-photo-panel').hidden=photo?.visible===false;
+        staffBankAccountNumberConfirmInput.closest('label').hidden=rules.some(f=>f.fieldKey==='employee.bankAccountNumber'&&!f.visible);
+        if(policy.publishedRevision)employeeForm=window.GGRegistration(modal,document.getElementById('employeeExtra'),
+        policy.publishedRevision,rules.filter(f=>f!==photo),{
+          'employee.panNumber':staffPanInput,'employee.aadhaarNumber':staffAadhaarInput,
+          'employee.bankAccountName':staffBankAccountNameInput,'employee.bankAccountNumber':staffBankAccountNumberInput,
+          'employee.bankIfsc':staffBankIfscInput,
+          'employee.dateOfBirth':staffDobInput,'employee.gender':staffGenderInput,'employee.email':staffEmailInput,
+          'employee.employmentType':staffEmploymentTypeInput,'employee.joiningDate':staffJoiningDateInput,
+          'employee.addressLine1':staffAddressLine1Input,'employee.city':staffCityInput,
+          'employee.emergencyContactName':staffEmergencyNameInput,'employee.emergencyContactMobile':staffEmergencyMobileInput
+        },previous);
+      }
+      render(previous??policy.initial);
+      employeeRefresh=()=>render({});
+      employeeReady=true;
+      setModalStatus('');
+    }catch{
+      if(seq===employeeRequest)setModalStatus('Cannot load registration settings. Reconnect and try saving again.',true);
+    }
+  }
+  staffCampusInput.addEventListener('change',employeeRegistration);
   function clearModal() {
+    resetEmployeeForm();
     [
       staffIdInput, staffCodeInput, staffMobileInput, staffFirstNameInput, staffMiddleNameInput, staffLastNameInput,
       staffDobInput, staffEmailInput, staffPanInput, staffAadhaarInput, staffPfInput, staffEsiInput, staffCampusInput,
@@ -1494,6 +1514,7 @@
     clearModal();
     modalTitle.textContent = 'Add Staff';
     modal.classList.remove('hidden');
+    void employeeRegistration();
   }
 
   function openEdit(id) {
@@ -1557,10 +1578,12 @@
     updatePayComputed();
     staffActiveInput.value = row.isActive ? 'true' : 'false';
     modal.classList.remove('hidden');
+    void employeeRegistration();
     loadModalWorkflow(String(row.id || ''));
   }
 
   function closeModal() {
+    resetEmployeeForm();
     clearModalErrors();
     modal.classList.add('hidden');
   }
@@ -1586,35 +1609,10 @@
     const aadhaar = String(staffAadhaarInput.value || '').trim();
     if (!/^\d{10}$/.test(mobile) && !(staffIdInput.value && /^\*{6}\d{4}$/.test(mobile))) add(staffMobileInput, 'Enter valid 10-digit mobile number.');
     if (!firstName) add(staffFirstNameInput, 'First name is required.');
-    if (validationRules.requireDob && !dob) add(staffDobInput, 'Date of birth is mandatory as per HR settings.');
-    if (validationRules.requireGender && !gender) add(staffGenderInput, 'Gender is mandatory as per HR settings.');
-    if (validationRules.requireEmail && !email) add(staffEmailInput, 'Email is mandatory as per HR settings.');
-    if (validationRules.requirePan && !pan) add(staffPanInput, 'PAN is mandatory as per HR settings.');
-    if (validationRules.requireAadhaar && !aadhaar) add(staffAadhaarInput, 'Aadhaar is mandatory as per HR settings.');
     if (validationRules.requireProfilePhoto && !String(staffPhotoUrlInput.value || '').trim()) {
-      add(staffPhotoInput, 'Profile photo is mandatory as per HR settings.');
+      add(staffPhotoInput, 'Profile photo is required.');
     }
-    if (email) {
-      try {
-        if (!(new RegExp(validationRules.emailRegex)).test(email)) add(staffEmailInput, 'Email format is invalid as per HR settings.');
-      } catch (_err) {
-        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) add(staffEmailInput, 'Email format is invalid.');
-      }
-    }
-    if (pan) {
-      try {
-        if (!(new RegExp(validationRules.panRegex)).test(pan)) add(staffPanInput, 'PAN format is invalid as per HR settings.');
-      } catch (_err) {
-        if (!/^[A-Z]{5}[0-9]{4}[A-Z]{1}$/.test(pan)) add(staffPanInput, 'PAN format is invalid.');
-      }
-    }
-    if (aadhaar) {
-      try {
-        if (!(new RegExp(validationRules.aadhaarRegex)).test(aadhaar)) add(staffAadhaarInput, 'Aadhaar format is invalid as per HR settings.');
-      } catch (_err) {
-        if (!/^[0-9]{12}$/.test(aadhaar)) add(staffAadhaarInput, 'Aadhaar format is invalid.');
-      }
-    }
+    if(email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))add(staffEmailInput,'Check email.');
     return { ok: !firstInput, firstInput, firstMessage, counts, step: 1 };
   }
 
@@ -1650,13 +1648,6 @@
     const addressLine1 = String(staffAddressLine1Input.value || '').trim();
     const city = String(staffCityInput.value || '').trim();
     const emergencyMobile = String(staffEmergencyMobileInput.value || '').trim();
-    if (validationRules.requireAddress && !(addressLine1 && city)) {
-      if (!addressLine1) add(staffAddressLine1Input, 'Address line 1 is mandatory as per HR settings.');
-      if (!city) add(staffCityInput, 'City is mandatory as per HR settings.');
-    }
-    if (validationRules.requireEmergencyContact && !/^\d{10}$/.test(emergencyMobile)) {
-      add(staffEmergencyMobileInput, 'Emergency contact mobile (10-digit) is mandatory as per HR settings.');
-    }
     if (emergencyMobile && !/^\d{10}$/.test(emergencyMobile)) {
       add(staffEmergencyMobileInput, 'Emergency contact mobile must be 10 digits.');
     }
@@ -1679,12 +1670,8 @@
     const number = String(staffBankAccountNumberInput.value || '').trim();
     const confirm = String(staffBankAccountNumberConfirmInput.value || '').trim();
     const ifsc = String(staffBankIfscInput.value || '').trim().toUpperCase();
-    const bankRequired = Boolean(validationRules.requireBankDetails);
-    if (bankRequired && !name) add(staffBankAccountNameInput, 'Bank account name is mandatory as per HR settings.');
-    if (bankRequired && !number) add(staffBankAccountNumberInput, 'Bank account number is mandatory as per HR settings.');
-    if ((bankRequired || number) && !confirm) add(staffBankAccountNumberConfirmInput, 'Please confirm account number.');
+    if (number && !confirm) add(staffBankAccountNumberConfirmInput, 'Please confirm account number.');
     if (number && confirm && number !== confirm) add(staffBankAccountNumberConfirmInput, 'Account number and confirmation do not match.');
-    if (bankRequired && !ifsc) add(staffBankIfscInput, 'IFSC is mandatory as per HR settings.');
     if (ifsc && !/^[A-Z]{4}0[A-Z0-9]{6}$/.test(ifsc)) add(staffBankIfscInput, 'Bank IFSC format is invalid.');
     return { ok: !firstInput, firstInput, firstMessage, counts, step: 4 };
   }
@@ -1724,6 +1711,13 @@
 
   async function saveStaff() {
     if (window.GGShell.denyIfReadOnly(!canManage, (msg) => setModalStatus(msg, true), readOnlyReason)) return;
+    if(!employeeReady)return employeeRegistration();
+    const invalid=employeeForm?.invalid();
+    if(invalid){
+      setWizardStep(stepPanes.findIndex(p=>p.contains(invalid))+1);
+      invalid.reportValidity();
+      return;
+    }
     clearModalErrors();
     const validation = validateAllWithUi();
     if (!validation.ok) {
@@ -1739,6 +1733,7 @@
       token: window.GGShell.getSessionToken(),
       institutionId,
       staffId: String(staffIdInput.value || '').trim() || undefined,
+      registration:employeeForm?.collect(),
       staffCode: String(staffCodeInput.value || '').trim() || undefined,
       mobileNumber: String(staffMobileInput.value || '').trim(),
       firstName: String(staffFirstNameInput.value || '').trim(),
@@ -1772,7 +1767,7 @@
       bankIfsc: String(staffBankIfscInput.value || '').trim() || undefined,
       bankName: String(staffBankNameInput.value || '').trim() || undefined,
       bankBranch: String(staffBankBranchInput.value || '').trim() || undefined,
-      profilePhotoUrl: String(staffPhotoUrlInput.value || '').trim() || undefined,
+      profilePhotoUrl: staffPhotoInput.closest('.staff-photo-panel').hidden?undefined:String(staffPhotoUrlInput.value || '').trim() || undefined,
       salaryBasic: Number(staffSalaryBasicInput.value || 0),
       salaryDa: Number(staffSalaryDaInput.value || 0),
       salaryTa: Number(staffSalaryTaInput.value || 0),
@@ -1879,6 +1874,8 @@
             `<tr><th>PAN</th><td class="sensitive-unmasked" data-sensitive-value="1">${escapeHtml(staff.panNumber || '-')}</td></tr>` +
             `<tr><th>Bank A/C (Masked)</th><td>${escapeHtml(staff.bankAccountMasked || '-')}</td></tr>` +
             `<tr><th>Bank A/C</th><td class="sensitive-unmasked" data-sensitive-value="1">${escapeHtml(staff.bankAccountNumber || '-')}</td></tr>` +
+            Object.entries(staff.registration?.answers||{}).map(([k,v])=>
+              `<tr><th>${escapeHtml(staff.registration.labels[k])}</th><td class="sensitive-unmasked" data-sensitive-value="1">${escapeHtml(v)}</td></tr>`).join('') +
           '</tbody></table></div>' +
         '</section>';
     }

@@ -20,6 +20,8 @@ export async function reconcile(c:Client,s:Scope,plan:Plan,rows:Row[],preview:Pr
     }
     if(!old.mobile)item.errors.push('Mobile differs. Verify it on the individual record.');
     if(staff){
+      if(plan.employeeExtras.some(f=>(old.answers?.[f.fieldKey]||'')!==(row.registration?.answers[f.fieldKey]||'')))
+        item.errors.push('Registration answers differ. Review them in Staff Management.');
       if(old.category!==v[4].toUpperCase()||old.role!==(row.role||''))item.errors.push('Review category or role in Staff Management.');
     }else{
       if(!old.placement)item.errors.push('Class, year, board or section differs. Review placement separately.');

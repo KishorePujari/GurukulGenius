@@ -19,6 +19,10 @@ Base:
 `/v1/homework`
 
 ## Homework
+- POST /homework/workflow (authenticated, no-store): institutionId plus action. Use editor with campusId, sectionId and date for defaults, workload and audience. Use settings for institution policy. Submit and review require campusId, homeworkId, studentId and the latest attempt UUID (null for the first attempt).
+- Upsert supports revision, publishAt, sections, recipients, group and mode (PRACTICE, CLASSROOM or online TEXT, FILE, BOTH, ANY). Use a new copy to change audience or mode after release.
+- dueAt is optional and nullable. Omit or set null for no deadline. Calendar, analytics and range filters fall back to assigned_at in school time. No submission or evaluation for PRACTICE.
+- POST /homework/workflow with action close, institutionId, campusId, homeworkId and revision closes a published assignment without changing its contents. Requires management scope; teachers can close only their own.
 - GET /homework
 - POST /homework/upsert
 - GET /homework/{id}

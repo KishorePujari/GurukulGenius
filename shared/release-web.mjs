@@ -80,7 +80,10 @@ export function packageWeb(destination,mobile=false) {
   mkdirSync(destination);
   const hashes={};
   for (const name of files) {
-    const data = productionAsset(name);
+    let data = productionAsset(name);
+    if(!mobile&&name==='config.js'&&process.env.FILE_DIRECT_UPLOAD==='true'){
+      data=Buffer.concat([Buffer.from('window.GG_DIRECT_UPLOAD=true;\n'),data]);
+    }
     const target = join(destination, name);
     mkdirSync(join(target, '..'), {recursive:true});
     writeFileSync(target, data, {flag:'wx'});

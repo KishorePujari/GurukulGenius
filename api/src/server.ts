@@ -99,12 +99,17 @@ if(env.NODE_ENV==='development'&&!process.env.DEPLOY_ENV){
 }
 if(process.env.GG_EDGE==='true' && mode==='gateway'){
   // Serve only the packaged web tree. API and private file paths always use the gateway.
+  const storageOrigin=process.env.FILE_STORAGE_ENDPOINT?new URL(process.env.FILE_STORAGE_ENDPOINT).origin:'';
+  const connect=storageOrigin.startsWith('https://')?' '+storageOrigin:'';
   const web=express.static(path.resolve(process.cwd(),'../web'),{
     dotfiles:'deny',redirect:false,setHeaders(res,file){
       // Only public packaged assets. Scripts and HTML revalidate on every deployment.
+      if(process.env.GG_PUBLIC_CDN==='true'&&/\.(?:woff2?|png|jpe?g|webp|ico|css|js|svg)$/i.test(file)){
+        res.setHeader('CDN-Cache-Control',/\.(css|js)$/i.test(file)?'public, max-age=300':'public, max-age=86400');
+      }
       res.setHeader('Cache-Control',/\.(?:woff2?|png|jpe?g|webp|ico)$/i.test(file)?
         'public, max-age=86400':'no-cache');
-      res.setHeader('Content-Security-Policy',"script-src 'self'; script-src-attr 'none'; connect-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; frame-src 'none'; form-action 'self'");
+      res.setHeader('Content-Security-Policy',"script-src 'self'; script-src-attr 'none'; connect-src 'self'"+connect+"; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; frame-src 'none'; form-action 'self'");
       res.setHeader('Referrer-Policy','no-referrer');
     }
   });
@@ -132,6 +137,8 @@ app.use('/v1/sync-telemetry/workflows',express.json({limit:'800kb'}),
   createSimpleRateLimiter({bucketKey:'offline-workflows',windowMs:60000,maxHits:120}));
 app.use('/v1/sync-telemetry/school',express.json({limit:'128kb'}),
   createSimpleRateLimiter({bucketKey:'school-workspaces',windowMs:60000,maxHits:180}));
+app.use(/^\/v1\/(homework|notices)\/[a-f0-9-]{36}\/attachments$/,express.json({limit:'17mb'}));
+app.use('/v1/homework/workflow',express.json({limit:'17mb'}));
 app.use(express.json({ limit: '12mb' }));
 if(mode!=='worker')app.use(compatibilityGate);
 app.use(createGateway());

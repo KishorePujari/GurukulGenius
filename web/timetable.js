@@ -279,7 +279,7 @@
         card.append(period);
       }
       for (const task of data.homework.filter(t=>t.date===day.date)) {
-        card.append(link('Homework due: '+task.title,'./homework_detail.html?id='+encodeURIComponent(task.id)+'&from=parent'));
+        card.append(link((task.undated?'Homework posted: ':'Homework due: ')+task.title,'./homework_detail.html?id='+encodeURIComponent(task.id)+'&from=parent'));
       }
       area.append(card);
     }

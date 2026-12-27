@@ -175,10 +175,11 @@
       items: [
         { key: 'campus_management', href: './campus_management.html', label: 'Campus Management', roleClass: 'admin-access-only', icon: '<path d="M3 19h18v2H3zm2-2V8l4-3 4 3v9H5zm10 0v-6l3-2 3 2v6z"/>' },
         { key: 'academic_years_master', href: './academic_years_master.html', label: 'Academic Year Management', roleClass: 'admin-access-only', icon: '<path d="M5 4h2V2h2v2h6V2h2v2h2a2 2 0 0 1 2 2v14H3V6a2 2 0 0 1 2-2zm0 5v9h14V9z"/>' },
-        {key:'registration_designer',href:'./registration_designer.html',label:'Student Registration Settings',icon:'<path d="M4 3h16v18H4zm2 2v14h12V5zm2 2h8v2H8zm0 4h8v2H8zm0 4h5v2H8z" fill-rule="evenodd"/>'},
+        {key:'registration_designer',href:'./registration_designer.html',label:'Registration Settings',icon:'<path d="M4 3h16v18H4zm2 2v14h12V5zm2 2h8v2H8zm0 4h8v2H8zm0 4h5v2H8z" fill-rule="evenodd"/>'},
         { key: 'students', href: './students.html', label: 'Students', icon: '<path d="M16 13c2 0 3.5-1.6 3.5-3.5S18 6 16 6s-3.5 1.6-3.5 3.5S14 13 16 13zm-8 0c2 0 3.5-1.6 3.5-3.5S10 6 8 6 4.5 7.6 4.5 9.5 6 13 8 13zm0 2c-2.8 0-5 1.7-5 3.8V21h10v-2.2C13 16.7 10.8 15 8 15zm8 0c-.9 0-1.8.2-2.5.5 1.2.8 2 2 2 3.3V21H21v-2.2c0-2.1-2.2-3.8-5-3.8z"/>' },
-        { key: 'hr_settings', href: './hr_settings.html', label: 'HR Settings', icon: '<path d="M12 2a2 2 0 0 1 2 2v1.2a7.1 7.1 0 0 1 1.8.8l.9-.9a2 2 0 1 1 2.8 2.8l-.9.9a7.1 7.1 0 0 1 .8 1.8H21a2 2 0 1 1 0 4h-1.2a7.1 7.1 0 0 1-.8 1.8l.9.9a2 2 0 1 1-2.8 2.8l-.9-.9a7.1 7.1 0 0 1-1.8.8V22a2 2 0 1 1-4 0v-1.2a7.1 7.1 0 0 1-1.8-.8l-.9.9a2 2 0 1 1-2.8-2.8l.9-.9a7.1 7.1 0 0 1-.8-1.8H3a2 2 0 1 1 0-4h1.2a7.1 7.1 0 0 1 .8-1.8l-.9-.9a2 2 0 1 1 2.8-2.8l.9.9a7.1 7.1 0 0 1 1.8-.8V4a2 2 0 0 1 2-2zm0 6a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/>' },
-        { key: 'staff_settings', href: './staff_settings.html', label: 'Staff Management', icon: '<path d="M16 13c2 0 3.5-1.6 3.5-3.5S18 6 16 6s-3.5 1.6-3.5 3.5S14 13 16 13zm-8 0c2 0 3.5-1.6 3.5-3.5S10 6 8 6 4.5 7.6 4.5 9.5 6 13 8 13zm0 2c-2.8 0-5 1.7-5 3.8V21h10v-2.2C13 16.7 10.8 15 8 15zm8 0c-.9 0-1.8.2-2.5.5 1.2.8 2 2 2 3.3V21H21v-2.2c0-2.1-2.2-3.8-5-3.8z"/>' },
+            { key: 'salary_settings', href: './salary_settings.html', label: 'Salary Settings', icon: '<path d="M5 8h14v8H5zM4 6h16v2H4zm0 10h16v2H4z"/>' },
+            { key: 'payroll_processing', href: './payroll_processing.html', label: 'Payroll Processing', icon: '<path d="M5 4h14v16H5zm3 4h8v2H8zm0 4h8v2H8z"/>' },
+        { key: 'staff_settings', href: './staff_settings.html', label: 'Employee Management', icon: '<path d="M16 13c2 0 3.5-1.6 3.5-3.5S18 6 16 6s-3.5 1.6-3.5 3.5S14 13 16 13zm-8 0c2 0 3.5-1.6 3.5-3.5S10 6 8 6 4.5 7.6 4.5 9.5 6 13 8 13zm0 2c-2.8 0-5 1.7-5 3.8V21h10v-2.2C13 16.7 10.8 15 8 15zm8 0c-.9 0-1.8.2-2.5.5 1.2.8 2 2 2 3.3V21H21v-2.2c0-2.1-2.2-3.8-5-3.8z"/>' },
         { key: 'workflow_approvals', href: './workflow_approvals.html', label: 'Workflow Approvals', icon: '<path d="M12 3 3 7v5c0 5.2 3.4 9.9 9 11 5.6-1.1 9-5.8 9-11V7zm-1 5h2v5h-2zm0 6h2v2h-2z"/>' },
         { key: 'leave_policy', href: './leave_policy.html', label: 'Leave Policy', icon: '<path d="M7 2v2H5a2 2 0 0 0-2 2v13a3 3 0 0 0 3 3h12a3 3 0 0 0 3-3V6a2 2 0 0 0-2-2h-2V2h-2v2H9V2zm11 8H6v9a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1z"/>' },
         {
@@ -189,8 +190,6 @@
             { key:'finance_dashboard',href:'./finance_dashboard.html',label:'Reconciliation',icon:'<path d="M3 20h18v2H3zm2-9h3v7H5zm6-7h3v14h-3zm6 4h3v10h-3z"/>' },
             { key:'expense_books',href:'./expense_books.html',label:'Expenses & Ledgers',icon:'<path d="M3 20h18v2H3zm2-9h3v7H5zm6-7h3v14h-3zm6 4h3v10h-3z"/>' },
             { key: 'payment_accounts', href: './payment_accounts.html', label: 'Payment Accounts', icon: '<path d="M12 2 2 7v2h20V7zM4 10h3v8H4zm7 0h3v8h-3zm7 0h3v8h-3zM2 19h20v3H2z"/>' },
-            { key: 'salary_settings', href: './salary_settings.html', label: 'Salary Settings', icon: '<path d="M5 8h14v8H5zM4 6h16v2H4zm0 10h16v2H4z"/>' },
-            { key: 'payroll_processing', href: './payroll_processing.html', label: 'Payroll Processing', icon: '<path d="M5 4h14v16H5zm3 4h8v2H8zm0 4h8v2H8z"/>' }
           ]
         }
       ]
@@ -258,7 +257,8 @@
     'My Space':['personal_settings','my_payslips','support','surveys','alumni'],
     Academics:['class_sections','manage_homework','exams_dashboard','manage_exams','marks_entry','exam_reports','timetable','academic_calendar','manage_academic_calendar','manage_timetable','teacher_substitutions','planning','lms','library','manage_library'],
     Communication:['notifications_communication','manage_circulars','manage_notice_board'],
-    People:['students','student_lifecycle','invitations','staff_settings','staff_attendance','workflow_approvals'],
+    People:['students','student_lifecycle','invitations'],
+    'Human Resources':['staff_settings','staff_attendance','leave_policy','workflow_approvals','salary_settings','payroll_processing'],
     Finance:['fees_collections','finance_payroll','giving'],
     Insights:['executive','governance','accreditation','attendance_compliance','attendance_reports','circular_compliance']
   };
@@ -268,6 +268,7 @@
     Academics:'<path d="M1 8l11-5 11 5-11 5zM5 12l7 3 7-3v5l-7 4-7-4z"/>',
     Communication:'<path d="M3 4h18v13H9l-6 4z"/>',
     People:'<path d="M9 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8M1 21v-3q8-9 16 0v3zM16 5a3 3 0 0 1 0 6zM17 14q6 1 6 7h-4q0-5-2-7"/>',
+    'Human Resources':'<path d="M3 7h18v14H3zM8 3h8v3H8z"/>',
     Finance:'<path d="M2 9l10-6 10 6v1H2zM4 12h3v7H4zm7 0h2v7h-2zm6 0h3v7h-3zM2 20h20v2H2z"/>',
     Pinned:'<path d="M12 2l3 7 8 1-6 5 2 7-7-4-7 4 2-7-6-5 8-1z"/>',
     'Platform Settings': '<path d="M12 2a3 3 0 0 1 3 3v1.2a6.8 6.8 0 0 1 1.4.6l.9-.9a2 2 0 1 1 2.8 2.8l-.9.9a6.8 6.8 0 0 1 .6 1.4H21a2 2 0 1 1 0 4h-1.2a6.8 6.8 0 0 1-.6 1.4l.9.9a2 2 0 1 1-2.8 2.8l-.9-.9a6.8 6.8 0 0 1-1.4.6V21a3 3 0 0 1-6 0v-1.2a6.8 6.8 0 0 1-1.4-.6l-.9.9a2 2 0 1 1-2.8-2.8l.9-.9a6.8 6.8 0 0 1-.6-1.4H3a2 2 0 1 1 0-4h1.2a6.8 6.8 0 0 1 .6-1.4l-.9-.9a2 2 0 1 1 2.8-2.8l.9.9a6.8 6.8 0 0 1 1.4-.6V5a3 3 0 0 1 3-3zm0 7a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"/>',
@@ -277,12 +278,12 @@
     'My Space': '<path d="M12 12a5 5 0 1 0-5-5 5 5 0 0 0 5 5zm0 2c-4.3 0-8 2.1-8 4.5V21h16v-2.5c0-2.4-3.7-4.5-8-4.5z"/>'
   };
 
-  const GROUP_ORDER = ['My Space','Academics','Communication','Operations','People','Finance','Insights','Settings','Platform Settings'];
+  const GROUP_ORDER = ['My Space','Academics','Communication','Operations','People','Human Resources','Finance','Insights','Settings','Platform Settings'];
 
   const GROUP_ITEM_ORDER = {
     Operations: ['dashboard', 'homework_parent', 'circulars_feed', 'notice_board', 'attendance_parent', 'manage_homework', 'manage_circulars', 'manage_notice_board', 'invitations', 'attendance_suite', 'exams_dashboard', 'manage_exams', 'marks_entry', 'exam_reports', 'timetable', 'academic_calendar', 'manage_academic_calendar', 'manage_timetable', 'teacher_substitutions', 'staff_attendance','my_payslips','fees_collections', 'transport', 'notifications_communication'],
     Insights: ['attendance_compliance', 'circular_compliance', 'attendance_review', 'attendance_reports', 'attendance_corrections', 'access_audit'],
-    Settings: ['students', 'staff_settings', 'hr_settings', 'class_assignment_roles_institution', 'access_control', 'courses_master', 'subjects_master', 'attendance_policy', 'leave_policy', 'finance_payroll', 'workflow_approvals'],
+    Settings: ['students', 'staff_settings', 'class_assignment_roles_institution', 'access_control', 'courses_master', 'subjects_master', 'attendance_policy', 'leave_policy', 'finance_payroll', 'workflow_approvals'],
     'My Space': ['personal_settings'],
     'Platform Settings': ['company_config', 'institution_config', 'onboarding', 'readiness', 'licenses', 'server_routing', 'platform_health', 'capability_registry', 'capability_features', 'capability_dependencies', 'institution_management', 'campus_management', 'class_assignment_roles_software', 'rbac_matrix', 'access_audit', 'masters_data_platform']
   };
@@ -295,7 +296,7 @@
       // END_DEV_ONLY
     ],
     attendance_suite: ['attendance_take', 'attendance_review', 'attendance_leaves'],
-    finance_payroll: ['finance_dashboard','expense_books','payment_accounts','salary_settings', 'payroll_processing']
+    finance_payroll: ['finance_dashboard','expense_books','payment_accounts']
   };
 
 
@@ -329,13 +330,12 @@
 
     students: { anyOf: ['students.view', 'students.manage'] },
     registration_templates: { anyOf: ['students.manage'] },
-    registration_designer: { anyOf: ['students.manage'] },
+    registration_designer: { anyOf: ['students.manage','students.view','hr.manage','hr.view'] },
     admissions: { anyOf: ['admissions.view','admissions.manage','admissions.approve'] },
     library: { anyOf: ['library.view'] },
     manage_library: { anyOf: ['library.manage'] },
     student_lifecycle: { anyOf: ['students.promote','certificates.manage'] },
     staff_settings: { anyOf: ['hr.view', 'hr.manage'] },
-    hr_settings: { anyOf: ['hr.manage'] },
     workflow_approvals: { anyOf: ['hr.manage'] },
     leave_policy: { anyOf: ['hr.view', 'hr.manage'] },
 
@@ -431,13 +431,11 @@
     notifications_communication: ['COMMUNICATION_CENTER', 'NOTIFICATIONS_CENTER'],
     students: ['STUDENT_MANAGEMENT'],
     registration_templates: ['STUDENT_MANAGEMENT'],
-    registration_designer: ['STUDENT_MANAGEMENT'],
     admissions: ['STUDENT_MANAGEMENT','ADMISSIONS'],
     library: ['LIBRARY_MANAGEMENT'],
     manage_library: ['LIBRARY_MANAGEMENT'],
     student_lifecycle: ['STUDENT_MANAGEMENT'],
     staff_settings: ['STAFF_MANAGEMENT'],
-    hr_settings: ['HR_SETTINGS'],
     workflow_approvals: ['WORKFLOW_APPROVALS'],
     leave_policy: ['LEAVE_POLICY_MANAGEMENT'],
     salary_settings:['PAYROLL_MANAGEMENT'],payroll_processing:['PAYROLL_MANAGEMENT'],
@@ -573,7 +571,7 @@
 
   function fileAttributes(raw,school,image=false) {
     const value=String(raw || '');
-    const path=value.match(/\/uploads\/(?:student-photos|staff-photos|staff-documents|attendance-leave-docs|homework-attachments|notice-attachments)\/[a-z0-9_.-]+$/i)?.[0];
+    const path=value.match(/\/uploads\/(?:student-photos|staff-photos|staff-documents|attendance-leave-docs|homework-answers|homework-attachments|notice-attachments)\/[a-z0-9_.-]+$/i)?.[0];
     const quote=s=>String(s).replaceAll('&','&amp;').replaceAll('"','&quot;').replaceAll('<','&lt;');
     if (path) return (image?'':'href="#" ')+ 'data-private-file="'+quote(path)+'" data-school="'+quote(school||state.activeProfile?.tenantId||'')+'"';
     if (!/^(https?:\/\/|\.\/?|\/[^/])/i.test(value) && !(image && /^data:image\/(png|jpeg|webp|gif);base64,/i.test(value))) return '';
@@ -583,10 +581,19 @@
   async function readPrivate(element) {
     const token=state.sessionToken;
     const {privateFile:path,school:institutionId}=element.dataset;
-    const response=await fetch(api('/files/read'),{
+    const request=direct=>fetch(api('/files/read'),{
       method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
-      body:JSON.stringify({institutionId,path}),cache:'no-store',redirect:'error'
+      body:JSON.stringify({institutionId,path,thumbnail:element.tagName==='IMG',direct}),cache:'no-store',redirect:'error'
     });
+    let response=await request(!window.GG_CONFIG?.nativeApp);
+    if(response.ok&&response.headers.get('content-type')?.startsWith('application/json')){
+      const {url}=await response.json();
+      try{
+        if(!url?.startsWith('https://'))throw Error();
+        response=await fetch(url,{credentials:'omit',referrerPolicy:'no-referrer',redirect:'error',cache:'no-store'});
+        if(!response.ok)throw Error();
+      }catch{response=await request(false);}
+    }
     if (!response.ok) throw new Error('File unavailable');
     const blob=await response.blob();
     if (token!==state.sessionToken || element.dataset.privateFile!==path || element.dataset.school!==institutionId) return;
@@ -847,7 +854,12 @@
     const root=new Set(['dashboard','homework_parent','attendance_parent','leaves_root','circulars_feed','notice_board']);
     if(['DRIVER','ATTENDANT','PARENT','STUDENT'].includes(role))root.add('transport');
     if(['PARENT','STUDENT'].includes(role))root.add('fees_collections');
+    const familyHomework=['PARENT','STUDENT'].includes(role);
+    const homeworkManager=!familyHomework&&isItemAllowedByPermission({key:'manage_homework'});
+    if(homeworkManager)root.add('manage_homework');
     function visible(item){
+      if((item.key==='homework_parent'&&homeworkManager)||(item.key==='manage_homework'&&familyHomework))return null;
+      if(item.key==='manage_homework')item={...item,label:'Homework'};
       if(item.key==='attendance_suite'&&['PARENT','STUDENT'].includes(role))return null;
       if(!item.key||seen.has(item.key)||(item.roleClass&&!gates[item.roleClass])||!isItemAllowedByPermission(item))return null;
       seen.add(item.key);
@@ -964,7 +976,8 @@
     const key = item.key === 'readiness' ? 'onboarding' : String(item.key || '').trim();
     if (!key) return true;
     const role = currentRoleCode();
-    if(key==='registration_designer'&&role!=='SUPER_ADMIN'&&!COMPANY_ROLES.has(role))return false;
+    if(key==='registration_designer')return registrationTypes().length>0;
+    if (key === 'manage_homework' && ['PARENT','STUDENT'].includes(role))return false;
     if (key === 'manage_circulars' && (role === 'PARENT' || role === 'STUDENT')) return false;
     if(key==='giving'){
       const granted=getCurrentPermissionSet();
@@ -2034,6 +2047,21 @@
   }
 
   async function postJson(url, body) { return sendJson('POST', url, body); }
+  async function postAttachment(url,payload){
+    if(window.GG_CONFIG?.nativeApp||!payload.fileDataUrl||!payload.mimeType||!window.GG_DIRECT_UPLOAD)return postJson(url,payload);
+    const {fileDataUrl,...meta}=payload;
+    const raw=atob(fileDataUrl.split(',')[1]);
+    const ticket=await postJson(url,{...meta,begin:raw.length});
+    if(!ticket.ok)return ticket;
+    if(!ticket.direct)return postJson(url,payload);
+    if(!ticket.url?.startsWith('https://'))return {ok:false,error:'Upload unavailable.'};
+    try{
+      const response=await fetch(ticket.url,{method:'PUT',credentials:'omit',referrerPolicy:'no-referrer',redirect:'error',
+        headers:{'Content-Type':meta.mimeType},body:Uint8Array.from(raw,c=>c.charCodeAt(0))});
+      if(!response.ok)throw Error();
+    }catch{return {ok:false,error:'Upload interrupted. Please retry.'};}
+    return postJson(url,{...meta,ticket:ticket.ticket});
+  }
   async function putJson(url, body) { return sendJson('PUT', url, body); }
   async function patchJson(url, body) { return sendJson('PATCH', url, body); }
 
@@ -2602,7 +2630,7 @@
     const name=state.activeNavKey;
     const family=['PARENT','STUDENT'].includes(p.roleCode);
     const resource=name==='attendance_take' && p.roleCode==='TEACHER'?'teacher-roster':
-      name==='homework' && p.roleCode==='TEACHER'?'feed:homework-editor':
+      name==='manage_homework' && p.roleCode==='TEACHER'?'feed:homework-editor':
       name==='homework_parent' && (family || p.roleCode==='TEACHER')?'feed:homework':
       name==='attendance_parent' && family?'feed:attendance':
       name==='leaves_root' && family?'feed:leaves':
@@ -2648,7 +2676,7 @@
           params.get('institutionId')===auth.activeProfile.tenantId){
         stamp=baseline.syncedAt;
         expires=Math.min(expires,stamp+sync.ttl);
-        rows=baseline.parts.slice(0,20).map(([,r])=>({title:r.title,body:r.description,date:r.dueAt}));
+        rows=baseline.parts.slice(0,20).map(([,r])=>({title:r.title,body:r.description,date:r.dueAt||r.assignedAt,undated:!r.dueAt,mode:r.mode}));
       }
     }
     const card=document.createElement('section');
@@ -2670,7 +2698,7 @@
         add('h3',section.label+' · '+record.day);
         for(const s of section.students)add('p',[s.roll,s.name,s.leave?'Approved leave':''].filter(Boolean).join(' · '));
       }else for(const c of record.classes)add('p',c.label+' · '+c.students.length+' students');
-    }else if(name==='homework'){
+    }else if(name==='manage_homework'){
       add('h3','Add Homework');
       const scope={kind:'homework',institutionId:auth.activeProfile.tenantId,profileId:auth.activeProfile.profileId,
         campusId:auth.activeProfile.campusId||undefined};
@@ -2688,7 +2716,7 @@
       for(const row of rows){
         if(row.until && Date.parse(row.until)<=Date.now())continue;
         add('h3',row.title||row.id);
-        if(name==='homework_parent')add('small','Due '+new Date(row.date).toLocaleString());
+        if(name==='homework_parent')add('small',row.undated?'No deadline':'Due '+new Date(row.date).toLocaleString());
         add('p',row.body).style.whiteSpace='pre-line';
       }
     }
@@ -4206,7 +4234,17 @@
     };
   }
 
+  function registrationTypes(){
+    const role=currentRoleCode(),review=['CAMPUS_ADMIN','PRINCIPAL','CHAIRMAN_FOUNDER','CHAIRMAN'].includes(role);
+    if(!review&&role!=='SUPER_ADMIN'&&!COMPANY_ROLES.has(role))return [];
+    const permitted=(prefix,feature)=>window.GGShell.canUse(prefix+'.manage',feature)||
+      review&&window.GGShell.canUse(prefix+'.view',feature);
+    return [permitted('students','STUDENT_MANAGEMENT')&&'student',
+      permitted('hr','STAFF_MANAGEMENT')&&permitted('hr','HR_SETTINGS')&&'employee'].filter(Boolean);
+  }
+
   window.GGShell = {
+    registrationTypes,
     wizardTabs,
     helpButton,
     displayName:toTitleCaseWords,
@@ -4467,7 +4505,7 @@
     recordOutcome,
     refreshNotificationInboxSummary,
     api,
-    postJson,
+    postJson,postAttachment,
     putJson,
     patchJson,
     getJson,

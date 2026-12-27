@@ -100,7 +100,7 @@ export async function summary(c:Client,a:Actor,campus:string,widget:string,stude
       WHERE h.institution_id=$1 AND h.campus_id=$2 AND h.is_active AND h.status='PUBLISHED'
       AND h.due_at>=now() AND h.due_at<((${today}+7)::timestamp AT TIME ZONE 'Asia/Kolkata')
       AND EXISTS(SELECT FROM student_academic_details d WHERE d.institution_id=$1 AND d.campus_id=$2
-        AND d.student_id=$3 AND d.is_active AND d.is_current AND d.campus_course_section_id=h.section_id
+        AND (h.recipients IS NULL OR d.student_id=ANY(h.recipients)) AND d.student_id=$3 AND d.is_active AND d.is_current AND d.campus_course_section_id=h.section_id
         AND d.academic_year_id=h.academic_year_id)`,[...ids,student])).rows[0];
     case 'lessons':return (await c.query(`SELECT count(*)::int AS count,count(*) FILTER(WHERE l.state='Completed')::int AS completed
       FROM planning_lessons l WHERE l.institution_id=$1 AND l.campus_id=$2 AND l.day=${today} AND l.state<>'Cancelled'

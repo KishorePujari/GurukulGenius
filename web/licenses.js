@@ -30,6 +30,24 @@
         <p role="status" id="billingStatus"></p>
         <section id="bills"></section>
       </dialog>
+      <dialog id="storageDialog" aria-labelledby="storageSchool">
+        <h3 id="storageSchool"></h3>
+        <p id="storageSummary" role="status"></p>
+        <progress id="storageMeter" aria-label="Storage used" hidden></progress>
+        <ul id="storageGroups"></ul>
+        <form id="storageForm" hidden>
+          <div class="fields">
+            <label>School limit (MiB)<input name="quota" type="number" min="1" max="10000000" placeholder="No limit"></label>
+            <label>Warn at (%)<input name="warning" type="number" required min="1" max="100"></label>
+            <label>Single upload (MiB)<input name="upload" type="number" required min="1" max="12"></label>
+            <label>Keep unused copies (days)<input name="retention" type="number" required min="1" max="3650"></label>
+            <label>Video uploads<select name="video"><option value="yes">Allowed</option><option value="no">Disabled</option></select></label>
+          </div>
+          <p>Only managed files are counted. Earlier uploads and database documents are excluded. School records are never deleted by this setting.</p>
+          <button class="pill">Save storage settings</button>
+        </form>
+        <button type="button" class="pill" id="storageClose">Close</button>
+      </dialog>
       <dialog id="editContract" aria-labelledby="schoolName">
         <h3 id="schoolName"></h3>
         <form id="contractForm">
@@ -148,6 +166,51 @@
     requestBilling('rates',{version:billingData.rates?.version||0,contractVersion:billingSchool.version,
       enabled:fields.enabled.checked,student:paise('student'),setup:paise('setup'),annual:paise('annual')});
   };
+  const storage=el('storageDialog'),policy=el('storageForm');
+  let selected,version;
+  el('storageClose').onclick=()=>storage.close();
+  const mib=n=>(n/1048576).toLocaleString('en-IN',{maximumFractionDigits:2})+' MiB';
+  async function storageReport(row,settings){
+    const summary=el('storageSummary'),groups=el('storageGroups'),meter=el('storageMeter');
+    if(!settings){
+      selected=row;
+      policy.hidden=meter.hidden=true;
+      groups.replaceChildren();
+      el('storageSchool').textContent='Storage: '+row.name;
+      storage.showModal();
+    }
+    policy.inert=true;
+    summary.textContent=settings?'Saving...':'Loading...';
+    try{
+      const result=await api('storage',{institutionId:row.id,settings});
+      if(selected!==row||!storage.open)return;
+      const {used,estimate,settings:d}=result;
+      version=d.version;
+      const percent=d.quota?100*used/(1048576*d.quota):0;
+      meter.hidden=!d.quota;
+      meter.max=100;meter.value=percent;
+      const originals=result.groups.reduce((n,item)=>n+item.original,0);
+      summary.textContent=(settings?'Saved. ':'')+(percent>=d.warning?'Storage warning. ':'')+
+        mib(used)+' stored'+(d.quota?' ('+percent.toFixed(1)+'%)':'')+' from '+mib(originals)+' uploaded.'+
+        (estimate==null?'':' Estimated monthly storage: INR '+estimate.toFixed(2)+' before free allowances.');
+      groups.replaceChildren();
+      for(const item of result.groups){
+        const li=document.createElement('li');
+        li.textContent=item.kind.replaceAll('-',' ')+': '+item.files+' files, '+mib(item.original)+' before optimization';
+        groups.append(li);
+      }
+      for(const k of ['quota','warning','retention','upload'])policy.elements.namedItem(k).value=d[k]??'';
+      policy.elements.video.value=d.video?'yes':'no';
+      policy.hidden=false;
+    }catch(e){if(selected===row)summary.textContent=e.message;}
+    finally{if(selected===row)policy.inert=false;}
+  }
+  policy.onsubmit=e=>{
+    e.preventDefault();
+    const f=policy.elements;
+    storageReport(selected,{version,quota:f.quota.value?f.quota.valueAsNumber:null,warning:f.warning.valueAsNumber,
+      retention:f.retention.valueAsNumber,upload:f.upload.valueAsNumber,video:f.video.value==='yes'});
+  };
   function edit(row) {
     current=row;
     el('schoolName').textContent=row.name+' | '+row.code;
@@ -198,6 +261,10 @@
     const actions=document.createElement('div');
     actions.className='row';
     actions.append(button);
+    const usage=document.createElement('button');
+    usage.className='pill';usage.textContent='Storage';
+    usage.onclick=()=>storageReport(row);
+    actions.append(usage);
     if (row.plan) {
       const billing=document.createElement('button');
       billing.className='pill';

@@ -674,58 +674,8 @@ export async function archiveNotice(input: {
   });
 }
 
-async function persistNoticeAttachment(input: {
-  noticeId: string;
-  fileName?: string;
-  fileUrl?: string;
-  fileDataUrl?: string;
-  mimeType?: string;
-}): Promise<{
-  fileUrl: string | null;
-  fileName: string;
-  mimeType: string | null;
-  storageProvider: string | null;
-}> {
-  const directUrl = cleanText(input.fileUrl);
-  if (directUrl) {
-    return {
-      fileUrl: directUrl,
-      fileName: cleanText(input.fileName) || 'attachment',
-      mimeType: cleanText(input.mimeType) || null,
-      storageProvider: cleanText(input.mimeType) ? 'URL' : null
-    };
-  }
-
-  const parsed = parseDataUrl(String(input.fileDataUrl || ''));
-  if (!parsed) {
-    throw new Error('Provide either fileUrl or valid fileDataUrl');
-  }
-  const mimeType = cleanText(parsed.mimeType).toLowerCase();
-  if (!mimeType.startsWith('image/') && !['application/pdf','audio/mpeg','video/mp4'].includes(mimeType)) {
-    throw new Error('Use an image, PDF, MP3 or MP4 attachment');
-  }
-  const maxBytes = 12 * 1024 * 1024;
-  if (parsed.buffer.length > maxBytes) {
-    throw new Error('Attachment must be <= 12MB');
-  }
-
-  const ext = safeFileExtFromMime(mimeType);
-  const safeNoticeId = cleanText(input.noticeId).replace(/[^a-zA-Z0-9_-]/g, '') || 'notice';
-  const fileName = `${safeNoticeId}-${Date.now()}.${ext}`;
-  const relPath = `/${path.posix.join('uploads', 'notice-attachments', fileName)}`;
-  const uploadsDir = path.resolve(process.cwd(), 'uploads', 'notice-attachments');
-  await fs.mkdir(uploadsDir, { recursive: true });
-  await fs.writeFile(path.resolve(uploadsDir, fileName), parsed.buffer);
-
-  return {
-    fileUrl: relPath,
-    fileName: cleanText(input.fileName) || fileName,
-    mimeType,
-    storageProvider: 'LOCAL'
-  };
-}
-
-export async function addNoticeAttachment(input: {
+import {beginUpload,attachment,storageMessage,type Transfer} from './managed-files.js';
+export async function addNoticeAttachment(input: Transfer & {
   token: string;
   institutionId?: string;
   noticeId: string;
@@ -735,7 +685,7 @@ export async function addNoticeAttachment(input: {
   fileUrl?: string;
   fileDataUrl?: string;
   storageProvider?: string;
-}): Promise<{ ok: true; attachmentId: string } | { ok: false; error: string }> {
+}): Promise<Awaited<ReturnType<typeof beginUpload>> | { ok: true; attachmentId: string } | { ok: false; error: string }> {
   const resolved = await resolveTenantAccessFromToken({ token: cleanText(input.token), ...requestedScope(input) });
   if (!resolved.ok) return resolved;
   if (!canManage(resolved.access)) return { ok: false, error: 'Not allowed to manage notice board' };
@@ -749,24 +699,10 @@ export async function addNoticeAttachment(input: {
 
   return transaction(async client=>{
     if(!await lockNotice(client,resolved.access,scoped.institutionId,noticeId))return {ok:false as const,error:'Notice not found'};
-    let persisted: {
-      fileUrl: string | null;
-      fileName: string;
-      mimeType: string | null;
-      storageProvider: string | null;
-    };
-    try {
-      persisted = await persistNoticeAttachment({
-        noticeId,
-        fileName,
-        fileUrl: input.fileUrl,
-        fileDataUrl: input.fileDataUrl,
-        mimeType: input.mimeType
-      });
-    } catch (err) {
-      return { ok: false as const, error: String((err as Error)?.message || 'Unable to save attachment') };
-    }
-
+    const scope={school:scoped.institutionId,profile:resolved.access.profileId,kind:'notice',record:noticeId};
+    if(input.begin)return beginUpload(scope,input,client);
+    const campus=(await client.query('SELECT campus_id FROM circulars WHERE institution_id=$1 AND id=$2',[scope.school,noticeId])).rows[0].campus_id;
+    const persisted=await attachment(scope,client,resolved.access.accountId,campus,input,safeFileExtFromMime,parseDataUrl);
     const out = await client.query(
       `INSERT INTO circular_attachments (
          circular_id,
@@ -795,7 +731,7 @@ export async function addNoticeAttachment(input: {
         cleanText(input.fileType) || (String(persisted.mimeType || '').includes('pdf') ? 'PDF' : 'IMAGE'),
         persisted.mimeType || '',
         persisted.fileUrl || '',
-        cleanText(input.storageProvider) || persisted.storageProvider || '',
+        persisted.storageProvider || '',
         cleanText(resolved.access.profileId)
       ]
     );
@@ -810,5 +746,6 @@ export async function addNoticeAttachment(input: {
     },client);
 
     return { ok: true as const, attachmentId: cleanText(out.rows[0]?.id) };
-  });
+
+  }).catch(e=>({ok:false as const,error:storageMessage(e)}));
 }

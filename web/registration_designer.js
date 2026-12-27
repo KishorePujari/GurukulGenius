@@ -1,10 +1,14 @@
 (async function(){
   'use strict';
   const shell=window.GGShell;
-  shell.mountPage({title:'Student Registration Settings',activeNav:'registration_designer',contentHtml:`
+  shell.mountPage({title:'Registration Settings',activeNav:'registration_designer',contentHtml:`
     <article class="dash-card rd">
-      <header><h3>Student registration</h3><span id="rdVersion"></span></header>
-      <p>Choose what families fill in. Changes apply across the school only after you publish.</p>
+      <header><h3>Registration settings</h3><span id="rdVersion"></span></header>
+      <div class="rdFilters">
+        <label>Registration type<select id="rdKind"></select></label>
+        <label hidden>Applies to<select id="rdScope"><option value="">All campuses</option></select></label>
+      </div>
+      <p id="rdNotice"></p>
       <div class="rdFilters" id="rdCompany" hidden>
         <label>Institution<select id="rdSchool"></select></label>
         <a href="./registration_templates.html" target="_blank" rel="noopener">View state guidance</a>
@@ -12,6 +16,7 @@
       <p id="rdStatus" role="status">Loading school settings...</p>
       <fieldset id="rdTools" hidden>
         <div class="rdActions">
+          <button class="pill" id="rdProof" hidden>Add document</button>
           <button class="pill" id="rdNew">Add field</button>
           <button class="pill" id="rdDraft">Save draft</button>
           <button class="pill" id="rdPreview">Preview form</button>
@@ -29,6 +34,12 @@
               <option value="changed">School changes</option><option>Application</option><option>Admission</option>
               <option>Post-admission</option><option>Reporting</option></select></label>
           </div>
+          <div class="rdActions" id="rdViews">
+            <button class="pill" data-view="all">All fields</button>
+            <button class="pill" data-view="docs">Documents</button>
+            <button class="pill" data-view="rules">Rules</button>
+          </div>
+          <p id="rdHint"></p>
           <div id="rdRows"></div>
         </section>
         <section id="rdTest" hidden>
@@ -52,6 +63,7 @@
               <option value="boolean">Yes / No</option><option value="select">Dropdown</option></select></label>
             <label>Collection stage<select id="rdStage"><option>Application</option><option>Admission</option><option>Post-admission</option></select></label>
           </div>
+          <label hidden>Applies to<select id="rdAudience"></select></label>
           <label hidden>Choices, one per line<textarea rows="4" id="rdChoices"></textarea></label>
           <div class="rdFilters" id="rdLimits">
             <label><span id="rdLow"></span><input type="number" id="rdMin"></label>
@@ -69,13 +81,13 @@
       </dialog>
       <dialog id="rdConfirm" aria-labelledby="rdConfirmTitle">
         <h3 id="rdConfirmTitle">Publish school settings?</h3>
-        <p>These rules will replace the published configuration across all campuses of <strong id="rdTarget"></strong>. Existing student records will not change.</p>
+        <p>Publish <strong id="rdTarget"></strong>? Existing records will not change.</p>
         <div class="rdActions"><button class="pill" id="rdKeep">Keep editing</button>
           <button class="pill rdPrimary" id="rdAccept">Publish settings</button></div>
       </dialog>
       <dialog id="rdSwitch" aria-labelledby="rdSwitchTitle">
         <h3 id="rdSwitchTitle">Discard unsaved changes?</h3>
-        <p>Keep editing to save a draft before switching institutions.</p>
+        <p>Keep editing to save a draft before switching.</p>
         <div class="rdActions"><button class="pill" id="rdStay">Keep editing</button>
           <button class="pill" id="rdDiscard">Discard and switch</button></div>
       </dialog>
@@ -83,7 +95,7 @@
   const $=key=>document.getElementById('rd'+key);
   const node=(tag,text)=>{const n=document.createElement(tag);n.textContent=text;return n;};
   const status=text=>$('Status').textContent=text;
-  const groups={identity:'Student',parents:'Parents and guardians',governmentIds:'Government identifiers',
+  const groups={employee:'Employee details',identity:'Student',parents:'Parents and guardians',governmentIds:'Government identifiers',
     academic:'Academic details',contact:'Address',health:'Health',social:'Social information',
     consent:'Consent',hostel:'Hostel',transport:'Transport',documents:'Document requests',custom:'Custom fields'};
   const group=f=>groups[f.fieldKey.split('.')[0]]||'Other';
@@ -100,7 +112,11 @@
       body.campusId=$('Campus').value||undefined;
       body.boardId=$('Board').value||undefined;
     }
-    const query=school?'?institutionId='+encodeURIComponent(school):'';
+    const params=new URLSearchParams({registrationType:$('Kind').value});
+    if(school)params.set('institutionId',school);
+    if($('Scope').value)params.set('overrideCampusId',$('Scope').value);
+    if(body)Object.assign(body,{registrationType:$('Kind').value,overrideCampusId:$('Scope').value||undefined});
+    const query=body?'':'?'+params;
     const res=await shell.platformFetch(shell.api('/students/field-policy/designer'+query),{method:body?'POST':'GET',cache:'no-store',
       headers:{Authorization:'Bearer '+shell.getSessionToken(),'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});
     const out=await res.json();
@@ -108,11 +124,14 @@
     return out;
   }
   async function run(work){
-    $('Tools').disabled=$('School').disabled=true;
+    $('Kind').disabled=$('Scope').disabled=$('Tools').disabled=$('School').disabled=true;
     status('');
     try{await work();}catch(e){status(e.message);}
-    finally{$('Tools').disabled=$('School').disabled=false;}
+    finally{$('Kind').disabled=$('Scope').disabled=$('Tools').disabled=$('School').disabled=false;}
   }
+  const campusMode=()=>!!$('Scope').value;
+  const readOnly=()=>data.access==='review';
+  const allowNew=()=>!campusMode()&&!readOnly();
   const effective=f=>!f.visible?'Hidden':f.required?'Required':'Optional';
   function selectMode(f,mode){
     if(mode==='hidden'&&dependent(f.fieldKey,status))return false;
@@ -121,11 +140,24 @@
     status('Save a draft to continue later, or publish to update the school form.');
     return true;
   }
+  let view='all';
+  $('Views').onclick=e=>{
+    if(e.target.dataset.view){
+      view=e.target.dataset.view;
+      $('Search').value=$('Filter').value='';
+      list();
+    }
+  };
   function list(){
+    for(const b of $('Views').children)b.setAttribute('aria-pressed',String(view===b.dataset.view));
+    $('Hint').textContent=view==='docs'&&currentKind==='employee'?'Record receipt or verification of each document in Employee Management. Keep original documents with the school.':
+      view==='rules'?'Fields with requirements, limits or conditions. Choose Advanced to change a rule.':'';
     const filter=$('Filter').value,search=$('Search').value.toLowerCase().trim();
     $('Rows').replaceChildren();
     let last;
     for(const f of all()){
+      if(view==='docs'&&!f.proof&&f.inputType!=='document')continue;
+      if(view==='rules'&&!(f.audience||f.when||f.min!=null||f.max!=null||f.mode==='required'||baseline.get(f.fieldKey)?.required))continue;
       if(!filter&&!custom(f.fieldKey)&&!baseline.has(f.fieldKey))continue;
       if(filter==='custom'?!custom(f.fieldKey):filter==='changed'?!changes.has(f.fieldKey):filter&&filter!=='all'&&filter!==f.stage)continue;
       if(![group(f),f.label,f.fieldKey].join(' ').toLowerCase().includes(search))continue;
@@ -133,9 +165,15 @@
       const row=node('div',''),edit=node('button','Advanced');
       row.className='rdRow';edit.className='pill';edit.type='button';
       edit.setAttribute('aria-label','Advanced settings for '+f.label);
-      edit.onclick=()=>editor({...f,...changes.get(f.fieldKey)});
+      edit.hidden=readOnly();
+      if(campusMode()){
+        edit.textContent='Reset';
+        edit.setAttribute('aria-label','Use school default for '+f.label);
+        edit.disabled=!changes.has(f.fieldKey);
+        edit.onclick=()=>{changes.delete(f.fieldKey);dirty=true;list();};
+      }else edit.onclick=()=>editor({...f,...changes.get(f.fieldKey)});
       const info=node('div',''),rule=baseline.get(f.fieldKey);
-      info.append(node('strong',f.label),node('small',[f.stage,f.sensitive&&'Sensitive',f.when&&'Conditional'].filter(Boolean).join(' · ')));
+      info.append(node('strong',f.label),node('small',[f.proof?'Document':f.stage,f.audience?.replace(/.*:/,'').replaceAll('_',' '),f.sensitive&&'Sensitive',f.when&&'Conditional'].filter(Boolean).join(' · ')));
       const note=node('small','');
       info.append(note);
       const choices=node('div','');
@@ -145,7 +183,7 @@
       const inherited=rule?effective(rule).toLowerCase():'';
       let selected=f.mode&&f.mode!=='inherit'?f.mode:inherited;
       function describe(){
-        note.textContent=rule?.boardRule?'Board rules take priority. Check preview.':
+        note.textContent=f.scopeLocked?'Set by institution':rule?.locked?'Required':rule?.boardRule?'Board rules take priority. Check preview.':
           !rule&&!custom(f.fieldKey)?'Not used at this campus':
           changes.get(f.fieldKey)?.mode&&changes.get(f.fieldKey).mode!=='inherit'?'':'School default';
       }
@@ -154,14 +192,15 @@
         const mode=text.toLowerCase(),label=node('label',''),input=node('input','');
         input.type='radio';input.name='mode-'+f.fieldKey;input.value=mode;
         input.checked=mode===selected;
-        input.disabled=mode==='required'&&!custom(f.fieldKey)&&!f.canRequire;
+        input.disabled=readOnly()||rule?.locked||!!(campusMode()&&(!rule||f.scopeLocked))||
+          (mode==='required'&&!custom(f.fieldKey)&&!f.canRequire);
         input.onchange=()=>{
           if(!selectMode(f,mode)){
             for(const item of choices.querySelectorAll('input'))item.checked=item.value===selected;
             note.textContent=$('Status').textContent;
             return;
           }
-          selected=mode;describe();
+          selected=mode;edit.disabled=false;describe();
         };
         label.append(input,node('span',text));choices.append(label);
       }
@@ -181,7 +220,7 @@
     $('Board').value=out.boardId||'';
     $('Board').parentElement.hidden=boards.length<2;
     const board=boards.find(b=>b.id===out.boardId);
-    $('Context').textContent=[region.title,board?.name,!$('Campus').value&&'School defaults. Select a campus for state-specific guidance.',region.guidance,'Suggestions do not change your form.'].filter(Boolean).join(' · ');
+    $('Context').textContent=[region.title,board?.name,$('Kind').value==='student'&&!$('Campus').value&&'School defaults. Select a campus for state-specific guidance.',region.guidance,'Suggestions do not change your form.'].filter(Boolean).join(' · ');
     $('Suggestions').replaceChildren();
     for(const field of out.rules){
       if(!field.label||!field.recommendation)continue;
@@ -192,7 +231,7 @@
   }
   function limits(){
     const type=base?.inputType||$('Type').value,num=type==='number';
-    $('Choices').parentElement.hidden=type!=='select';
+    $('Choices').parentElement.hidden=type!=='select'||!!$('Edit').dataset.proof;
     $('Limits').hidden=!['number','text','phone'].includes(type);
     $('Low').textContent=num?'Minimum value':'Minimum characters';
     $('High').textContent=num?'Maximum value':'Maximum characters';
@@ -211,16 +250,25 @@
   function editor(f){
     editing=f?.fieldKey||'custom.'+crypto.randomUUID().replaceAll('-','');
     base=data.fields.find(x=>x.fieldKey===editing);
-    $('Heading').textContent=f?'Edit '+f.label:'Add custom field';
+    const employee=currentKind==='employee';
+    $('Audience').parentElement.hidden=!employee;
+    $('Audience').replaceChildren(new Option('All employees',''),new Option('Teaching','TEACHING'),new Option('Non-teaching','NON_TEACHING'),
+      ...['FULL_TIME','PART_TIME','VISITING','INTERN','CONTRACT'].map(v=>new Option(v.replace('_',' '),'job:'+v)),
+      ...(data.roles||[]).map(r=>new Option(r.name,'role:'+r.code)));
+    if(f?.audience&&!Array.from($('Audience').options).some(o=>o.value===f.audience))$('Audience').add(new Option(f.audience,f.audience));
+    $('Audience').value=f?.audience||'';
+    $('Edit').dataset.proof=f?.proof?'1':'';
+    $('Heading').textContent=f?.proof?'Document checklist item':f?'Edit '+f.label:'Add custom field';
     $('Error').textContent='';
     $('Label').value=f?.label||'';$('Label').disabled=!!base?.sensitive;
     $('Mode').options[0].disabled=!base;
     $('Mode').options[2].disabled=!!base&&!base.canRequire;
     $('Parent').parentElement.hidden=base?.inputType==='document';
     $('Mode').value=f?.mode||(base?'inherit':'optional');
-    $('Type').parentElement.hidden=$('Stage').parentElement.hidden=!!base;
+    $('Type').parentElement.hidden=$('Stage').parentElement.hidden=!!base||!!f?.proof;
+    $('Stage').parentElement.hidden=!!base||employee;
     $('Type').value=base?'text':f?.inputType||'text';
-    $('Stage').value=f?.stage||'Application';
+    $('Stage').value=f?.stage||(employee?'Admission':'Application');
     $('Choices').value=f?.choices?.join('\n')||'';
     $('Min').value=f?.min??'';$('Max').value=f?.max??'';
     $('Parent').replaceChildren(new Option('Always show when enabled',''));
@@ -240,6 +288,8 @@
   $('Edit').onsubmit=e=>{
     e.preventDefault();
     const f={fieldKey:editing,mode:$('Mode').value};
+    if($('Edit').dataset.proof)f.proof=true;
+    if(currentKind==='employee'&&$('Audience').value)f.audience=$('Audience').value;
     const label=$('Label').value.trim();
     const error=text=>$('Error').textContent=text;
     if(!label)return error('Enter a field label.');
@@ -270,11 +320,18 @@
   $('Cancel').onclick=()=>$('Editor').close();
   $('Type').onchange=limits;
   $('Parent').onchange=()=>{$('Equals').value='';parent();};
-  $('New').onclick=()=>editor();
+  $('Proof').onclick=()=>{view='docs';editor({proof:true,label:'',inputType:'select',choices:['Received','Verified'],mode:'required'});};
+  $('New').onclick=()=>{view='all';editor();};
   $('Filter').onchange=$('Search').oninput=list;
   function sample(out){
     $('Title').textContent=out.template.title+' · Form preview';
     $('Inputs').replaceChildren();$('Result').textContent='';
+    if(currentKind==='employee'){
+      const columns=out.rules.filter(f=>f.visible&&!f.proof&&!/^employee\.(bank|panNumber|aadhaarNumber|profilePhotoUrl)/.test(f.fieldKey));
+      const summary=node('details','');
+      summary.append(node('summary','Excel import columns'),node('p',['Employee code','First name','Last name','Mobile','Category','Employment type','Staff role',...columns.map(f=>f.label)].join(' · ')),node('p','Use individual registration when identity numbers, bank details, a photo or document checks are required.'));
+      $('Inputs').append(summary);
+    }
     const controls=new Map();
     for(const stage of ['Application','Admission','Post-admission','Reporting']){
       const grid=node('div','');grid.className='rdFilters';
@@ -288,7 +345,7 @@
           if(field.type==='number')field.step='any';
           for(const attr of ['min','max'])if(f[attr]!=null)field.setAttribute(attr+(field.type==='number'?'':'length'),f[attr]);
         }
-        const label=node('label',f.label+(f.required?' *':''));
+        const label=node('label',f.label+(f.required?' *':'')+(f.audience?' ('+f.audience.replace(/.*:/,'').replaceAll('_',' ')+')':''));
         label.append(field);grid.append(label);field.required=f.required;
         controls.set(f.fieldKey,{f,field,label});
       }
@@ -329,7 +386,7 @@
   });
   $('Preview').onclick=()=>{
     if($('Test').hidden)return run(preview);
-    $('Inputs').replaceChildren();$('Test').hidden=true;$('Library').hidden=$('New').hidden=false;
+    $('Inputs').replaceChildren();$('Test').hidden=true;$('Library').hidden=false;$('New').hidden=!allowNew();
     $('Preview').textContent='Preview form';
   };
   function save(publish){
@@ -337,13 +394,18 @@
       const out=await request(publish?'publish':'draft');
       data.revision=out.revision;dirty=false;
       data.draft=!publish;
+      if(campusMode()){
+        const campus=data.campuses.find(c=>c.id===$('Scope').value);
+        $('Scope').selectedOptions[0].textContent=campus.name+(publish?'':' (draft)');
+      }
       if(publish)data.publishedRevision=out.revision;
       version();status(publish?'School settings published.':'Draft saved. Published rules are unchanged.');
     });
   }
   $('Draft').onclick=()=>save(false);
   $('Publish').onclick=()=>{
-    $('Target').textContent=$('School').selectedOptions[0]?.textContent||shell.getActiveProfile()?.tenantName||'this institution';
+    $('Target').textContent=[$('Kind').selectedOptions[0].textContent,$('School').selectedOptions[0]?.textContent||
+      shell.getActiveProfile()?.tenantName||'this institution',$('Scope').selectedOptions[0].textContent.replace(/ \(draft\)$/,'')].join(' / ');
     $('Confirm').showModal();
   };
   $('Keep').onclick=()=>$('Confirm').close();
@@ -351,7 +413,15 @@
   window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue=true;}});
   await shell.boot();
   if(!shell.canOpen('registration_designer'))return;
+  const types=shell.registrationTypes();
+  for(const key of types)$('Kind').add(new Option(key==='student'?'Students':'Employees',key));
+  $('Kind').parentElement.hidden=types.length<2;
+  if(types.includes('employee')&&new URLSearchParams(location.search).get('type')==='employee')$('Kind').value='employee';
+  let currentKind=$('Kind').value,currentScope='';
   async function openSchool(id,initial){
+    currentKind=$('Kind').value;currentScope=$('Scope').value;
+    $('Notice').textContent='';
+    $('Company').querySelector('a').hidden=currentKind!=='student';
     dirty=false;
     $('Tools').hidden=true;
     $('Version').textContent='';
@@ -369,25 +439,51 @@
     if(!next.institutionId||id&&next.institutionId!==id)throw Error('Institution changed. Reload the page.');
     data=next;
     changes=new Map((data.draft??data.published).map(f=>[f.fieldKey,f]));
-    for(const item of data.campuses)$('Campus').add(new Option(item.name,item.id));
-    $('Campus').parentElement.hidden=!data.campuses.length;
+    $('Scope').replaceChildren(new Option('All campuses',''));
+    for(const item of data.campuses){
+      $('Campus').add(new Option(item.name,item.id));
+      $('Scope').add(new Option(item.name+(item.pending?' (draft)':''),item.id));
+    }
+    $('Scope').value=currentScope;
+    if(currentScope&&!campusMode())throw Error('Campus unavailable. Reload settings.');
+    $('Scope').parentElement.hidden=!data.campuses.length;
+    $('Campus').value=currentScope;
+    $('Campus').parentElement.hidden=campusMode()||!data.campuses.length||currentKind==='employee';
+    $('Draft').hidden=readOnly();
+    $('Draft').textContent=data.access==='propose'?'Save proposal':'Save draft';
+    $('Publish').hidden=readOnly()||data.access==='propose';
+    view='all';
+    $('Proof').hidden=currentKind!=='employee'||!allowNew();
+    $('New').hidden=!allowNew();
+    $('Notice').textContent=readOnly()?(data.canPropose?'Select a campus to propose changes.':'View published settings only.'):
+      data.access==='propose'?'Save your proposed changes for an administrator to review.':
+      campusMode()?'Only this campus changes. Reset a field to use the school default.':
+      'Changes apply to all campuses when published.';
+    if(currentKind==='employee')$('Notice').textContent+=' First name, mobile and campus are required.';
     $('Tools').hidden=false;
     await guidance();
   }
-  let pendingSchool;
-  $('School').onchange=()=>{
-    const id=$('School').value;
-    if(!dirty)return run(()=>openSchool(id));
-    pendingSchool=id;
+  let pending;
+  function switchContext(event){
+    const id=$('School').value,kind=$('Kind').value,scope=event.target===$('School')?'':$('Scope').value;
+    const apply=()=>{
+      $('School').value=id;$('Kind').value=kind;$('Scope').value=scope;
+      if(!scope){
+        $('Scope').replaceChildren(new Option('All campuses',''));
+        $('Scope').parentElement.hidden=true;
+      }
+      run(()=>openSchool($('Company').hidden?shell.getActiveProfile().tenantId:id));
+    };
+    if(!dirty)return apply();
+    pending=apply;
     $('School').value=data.institutionId;
+    $('Kind').value=currentKind;
+    $('Scope').value=currentScope;
     $('Switch').showModal();
-  };
+  }
+  $('School').onchange=$('Kind').onchange=$('Scope').onchange=switchContext;
   $('Stay').onclick=()=>$('Switch').close();
-  $('Discard').onclick=()=>{
-    $('Switch').close();
-    $('School').value=pendingSchool;
-    run(()=>openSchool(pendingSchool));
-  };
+  $('Discard').onclick=()=>{$('Switch').close();pending();};
   await run(async()=>{
     const initial=await request();
     if(!initial.institutions)return openSchool(null,initial);

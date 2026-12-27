@@ -4,7 +4,7 @@ import { db } from '../db.js';
 import {catalogue,campusState,type Template} from '../repositories/registration-catalogue.js';
 import {fieldsFor,templateFor,admissionRequired} from './registration-catalogue.js';
 import {designFor} from '../repositories/registration-design.js';
-import {designerAccess,type Design} from './registration-design.js';
+import {designerAccess,mergeModes,type Design} from './registration-design.js';
 import {storeRegistration,registrationBoards,type Submission} from '../repositories/registration-answers.js';
 import {validateRegistration,value} from './registration-answers.js';
 import {linkedStudentIdsForProfile} from '../repositories/timetable.js';
@@ -98,7 +98,8 @@ function parseImageDataUrl(input: string): { mimeType: string; buffer: Buffer; e
   return { mimeType, buffer, extension };
 }
 
-async function persistStudentPhotoById(studentId: string, rawPhotoUrl: string): Promise<string> {
+import {saveFile} from './managed-files.js';
+async function persistStudentPhotoById(client:import('../repositories/people-import.js').Client,school:string,campus:string,actor:string,studentId: string, rawPhotoUrl: string): Promise<string> {
   const decoded = parseImageDataUrl(rawPhotoUrl);
   if (!decoded) return cleanText(rawPhotoUrl);
 
@@ -108,28 +109,9 @@ async function persistStudentPhotoById(studentId: string, rawPhotoUrl: string): 
   const safeId = cleanText(studentId).toLowerCase();
   if (!/^[0-9a-f-]{36}$/.test(safeId)) throw new Error('Invalid student id for photo storage.');
 
-  const relativeDir = path.posix.join('student-photos');
-  const absoluteDir = path.resolve(process.cwd(), 'uploads', relativeDir);
-  await fs.mkdir(absoluteDir, { recursive: true });
-
-  const supportedExt = ['jpg', 'jpeg', 'png', 'webp'];
-  await Promise.all(
-    supportedExt
-      .filter((ext) => ext !== decoded.extension)
-      .map(async (ext) => {
-        const oldPath = path.resolve(absoluteDir, `${safeId}.${ext}`);
-        try {
-          await fs.unlink(oldPath);
-        } catch (_err) {
-          // ignore if file does not exist
-        }
-      })
-  );
-
-  const fileName = `${safeId}.${decoded.extension}`;
-  const absolutePath = path.resolve(absoluteDir, fileName);
-  await fs.writeFile(absolutePath, decoded.buffer);
-  return `/${path.posix.join('uploads', relativeDir, fileName)}`;
+  const url='/uploads/student-photos/'+safeId+'.'+decoded.extension;
+  await saveFile(school,actor,url,decoded.buffer,client,campus);
+  return url;
 }
 
 function canViewSensitiveStudentFields(access: { isCompanyRole: boolean; roleCodes: string[] }): boolean {
@@ -726,7 +708,7 @@ export async function upsertStudent(input: {
     }
 
     if (finalPhotoUrl) {
-      const storedPhotoUrl = await persistStudentPhotoById(resolvedStudentId, finalPhotoUrl);
+      const storedPhotoUrl = await persistStudentPhotoById(client,institutionId,destination,auth.access.accountId,resolvedStudentId, finalPhotoUrl);
       if (storedPhotoUrl !== finalPhotoUrl) {
         finalPhotoUrl = storedPhotoUrl;
         await client.query(
@@ -1792,7 +1774,7 @@ export async function getStudentFieldPolicyEffective(input: {
   institutionId?: string;
   campusId?: string;
   boardId?: string;
-},preview?:Design): Promise<
+},preview?:Design,campusPreview=false): Promise<
   | { ok: true; institutionId:string; campusId:string|null; boardId:string|null; template:Template; rules:StudentFieldPolicyRule[];publishedRevision:number;availableBoards?:{id:string;name:string}[] }
   | { ok: false; error: string }
 > {
@@ -1815,17 +1797,20 @@ export async function getStudentFieldPolicyEffective(input: {
       || (auth.access.allowedCampusIds.length===1?auth.access.allowedCampusIds[0]:null));
     const boards=(await registrationBoards(db,institutionId,campusId)).rows;
     if(boardId&&!boards.some((b:{id:string})=>b.id===boardId))return {ok:false,error:'Board unavailable for this campus.'};
-    const result=await resolveRegistration(db,institutionId,campusId,boardId||(boards.length===1?boards[0].id:''),preview);
+    const result=await resolveRegistration(db,institutionId,campusId,boardId||(boards.length===1?boards[0].id:''),preview,campusPreview);
     return preview && result.ok ? {...result,availableBoards:boards.map((b:{id:string;board_name:string})=>({id:b.id,name:b.board_name}))} : result;
   }catch{
     return {ok:false,error:'Unable to resolve registration settings.'};
   }
 }
 
-export async function resolveRegistration(client:Pick<typeof db,'query'>,institutionId:string,campusId:string|null,boardId='',preview?:Design){
+export async function resolveRegistration(client:Pick<typeof db,'query'>,institutionId:string,campusId:string|null,boardId='',preview?:Design,campusPreview=false){
     const campus=campusId?await campusState(institutionId,campusId,client):null;
     if(campusId&&!campus)return {ok:false as const,error:'Not authorized for campus'};
     const settings=await designFor(institutionId,client);
+    const local=campusId?await designFor(institutionId,client,'student',campusId):null;
+    const school=preview&&!campusPreview?preview:settings.published;
+    const overrides=preview&&campusPreview?preview:local?.published??[];
     const registry=await catalogue(client);
     const softwareRows=await client.query(
         `SELECT field_key, visible, required, editable, default_value_json, validation_rule_json
@@ -1869,7 +1854,7 @@ export async function resolveRegistration(client:Pick<typeof db,'query'>,institu
     const template=templateFor(registry.templates,campus?.state);
     const selected=new Map(fieldsFor(registry.fields,template.code).map(f=>[f.fieldKey,f]));
     const known=new Set(registry.fields.map(f=>f.fieldKey));
-    const changes=new Map((preview??settings.published).map(f=>[f.fieldKey,f]));
+    const changes=new Map(mergeModes(school,overrides).map(f=>[f.fieldKey,f]));
     const keys = new Set<string>([
       ...selected.keys(),
       ...changes.keys(),
@@ -1891,10 +1876,11 @@ export async function resolveRegistration(client:Pick<typeof db,'query'>,institu
 
         const change=changes.get(fieldKey);
         const mode=change?.mode==='inherit'?undefined:change?.mode;
-        const visible = board?.visibleOverride ?? (mode?mode!=='hidden':inst?.visibleOverride ?? software.visible);
+        const protectedField=software.required&&software.visible&&software.editable;
+        const visible = board?.visibleOverride ?? (protectedField|| (mode?mode!=='hidden':inst?.visibleOverride ?? software.visible));
         const editable = board?.editableOverride ?? inst?.editableOverride ?? software.editable;
         const required = field?.stage!=='Reporting'&&admissionRequired(fieldKey,
-          board?.requiredOverride ?? (mode?mode==='required':inst?.requiredOverride ?? software.required),visible,editable);
+          board?.requiredOverride ?? (protectedField|| (mode?mode==='required':inst?.requiredOverride ?? software.required)),visible,editable);
         const defaultValueJson =
           board?.defaultValueOverrideJson ??
           inst?.defaultValueOverrideJson ??
@@ -1922,5 +1908,5 @@ export async function resolveRegistration(client:Pick<typeof db,'query'>,institu
         };
       });
 
-    return { ok:true as const,institutionId,campusId,template,boardId:boardId||null,rules,publishedRevision:settings.publishedRevision };
+    return { ok:true as const,institutionId,campusId,template,boardId:boardId||null,rules,publishedRevision:Math.max(settings.stamp,local?.stamp??0) };
 }

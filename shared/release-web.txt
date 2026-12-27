@@ -64,6 +64,9 @@ boards_master.html
 calendar-worker.js
 campus_management.html
 campus_management.js
+campus_setup.js
+institution_redirect.js
+teacher_hours.js
 capability_dependencies.html
 capability_dependencies.js
 capability_features.html

@@ -223,7 +223,7 @@ export async function coverAudience(c:Client,s:Scope,teachers:string[]){
 }
 
 export async function personal(c:Client,s:Scope,actor:TenantAccessProfile,student?:string) {
-  const sections=(await c.query(`SELECT d.campus_course_section_id AS id FROM student_academic_details d
+  const sections=(await c.query(`SELECT d.campus_course_section_id AS id,d.student_id FROM student_academic_details d
     JOIN students st ON st.id=d.student_id AND st.institution_id=d.institution_id AND st.is_active AND NOT st.soft_deleted
     JOIN auth_accounts a ON a.id=$4
     WHERE d.institution_id=$1 AND d.campus_id=$2 AND d.academic_year_id=$3 AND d.is_active AND d.is_current
@@ -234,13 +234,13 @@ export async function personal(c:Client,s:Scope,actor:TenantAccessProfile,studen
   const staff=(await c.query(`SELECT st.id FROM staff st JOIN staff_contacts sc ON sc.staff_id=st.id
     JOIN auth_accounts a ON a.id=$2 AND (a.mobile=sc.mobile_primary OR sc.mobile_lookup=contact_index(a.mobile))
     WHERE st.institution_id=$1 AND st.is_active AND NOT st.soft_deleted`,[s.institutionId,actor.accountId])).rows;
-  return {sections:new Set(sections.map((r:{id:string})=>r.id)),staff:new Set(staff.map((r:{id:string})=>r.id))};
+  return {students:sections.map((r:{student_id:string})=>r.student_id),sections:new Set(sections.map((r:{id:string})=>r.id)),staff:new Set(staff.map((r:{id:string})=>r.id))};
 }
 
-export async function homework(s:Scope,sections:string[],date:string,end:string,client:Client=db) {
+export async function homework(s:Scope,sections:string[],students:string[],date:string,end:string,client:Client=db) {
   return (await client.query(`SELECT id,title,section_id AS section,subject_id AS subject,
-    (due_at AT TIME ZONE 'Asia/Kolkata')::date::text AS date FROM homework
-    WHERE institution_id=$1 AND campus_id=$2 AND academic_year_id=$3 AND section_id=ANY($4::uuid[])
-    AND status='PUBLISHED' AND is_active AND (due_at AT TIME ZONE 'Asia/Kolkata')::date BETWEEN $5 AND $6 ORDER BY due_at`,
-    [...keys(s),sections,date,end])).rows;
+    due_at IS NULL AS undated,(COALESCE(due_at,assigned_at) AT TIME ZONE 'Asia/Kolkata')::date::text AS date FROM homework h
+    WHERE EXISTS(SELECT FROM homework_audience r WHERE r.institution_id=$1 AND r.homework_id=h.id AND r.student_id=ANY($7::uuid[])) AND institution_id=$1 AND campus_id=$2 AND academic_year_id=$3 AND section_id=ANY($4::uuid[])
+    AND status='PUBLISHED' AND is_active AND (COALESCE(due_at,assigned_at) AT TIME ZONE 'Asia/Kolkata')::date BETWEEN $5 AND $6 ORDER BY COALESCE(due_at,assigned_at)`,
+    [...keys(s),sections,date,end,students])).rows;
 }

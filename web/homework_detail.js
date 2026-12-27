@@ -25,7 +25,8 @@
         '</div>' +
         '<div id="hwDetailHead" class="admin-form-grid masters-form-grid"></div>' +
         '<h3 id="hwAttachmentsHeading">Attachments</h3>' +
-        '<div class="table-wrap"><table class="entity-table"><thead><tr><th>Name</th><th>Type</th><th>Provider</th><th>Size</th><th>Added On</th><th>Open</th></tr></thead><tbody id="hwAttachmentBody"></tbody></table></div>' +
+        '<div class="table-wrap"><table class="entity-table"><thead><tr><th>Name</th><th>Type</th><th>Size</th><th>Added On</th><th>Open</th></tr></thead><tbody id="hwAttachmentBody"></tbody></table></div>' +
+        '<section id="hwProgress" aria-live="polite"></section>' +
         '<h3 id="hwSubmissionsHeading">Submissions</h3>' +
         '<div class="table-wrap"><table class="entity-table"><thead><tr><th>Student</th><th>Admission</th><th>Status</th><th>Type</th><th>Submitted At</th><th>Marks</th><th>Answer</th></tr></thead><tbody id="hwSubmissionBody"></tbody></table></div>' +
         '<h3 id="hwReadHeading">Read Tracking</h3>' +
@@ -40,14 +41,8 @@
         bodyHtml:
           '<div class="admin-form-grid masters-form-grid">' +
             '<label><span>File Name *</span><input id="hwaFileName" maxlength="240" placeholder="e.g. worksheet-1.pdf" /></label>' +
-            '<label><span>File Type</span><input id="hwaFileType" maxlength="80" placeholder="WORKSHEET / PDF / IMAGE" /></label>' +
-            '<label><span>MIME Type</span><input id="hwaMimeType" maxlength="160" placeholder="application/pdf" /></label>' +
-            '<label><span>URL (normal storage)</span><input id="hwaFileUrl" maxlength="1000" placeholder="https://... or /uploads/..." /></label>' +
-            '<label><span>Storage Key (provider-neutral)</span><input id="hwaFileKey" maxlength="1000" placeholder="bucket/path/file.ext" /></label>' +
-            '<label><span>Storage Provider</span><input id="hwaStorageProvider" maxlength="80" placeholder="S3 / GCS / LOCAL / URL" /></label>' +
-            '<label><span>Bucket Name</span><input id="hwaBucketName" maxlength="180" placeholder="optional" /></label>' +
-            '<label><span>Version Id</span><input id="hwaVersionId" maxlength="180" placeholder="optional" /></label>' +
-            '<label class="full-width"><span>Or Upload Data URL (base64)</span><textarea id="hwaDataUrl" rows="4" placeholder="data:application/pdf;base64,...."></textarea></label>' +
+            '<label><span>Choose file</span><input id="hwNewFile" type="file" accept="application/pdf,image/*,video/mp4,audio/mpeg"></label>' +
+            '<label><span>Or add a secure link</span><input id="hwaFileUrl" type="url" maxlength="1000" placeholder="https://..."></label>' +
           '</div>' +
           '<p id="hwaStatus" class="msg"></p>',
         saveBtnId: 'hwaSaveBtn',
@@ -180,7 +175,7 @@
       `<label><span>Primary Language</span><input readonly value="${escapeHtml(homework.content_language_code || 'en-IN')}" /></label>` +
       `<label><span>Secondary Language</span><input readonly value="${escapeHtml(homework.secondary_language_code || '-')}" /></label>` +
       `<label><span>Academic Year</span><input readonly value="${escapeHtml(homework.academic_year_name || '-')}" /></label>` +
-      `<label><span>Due At</span><input readonly value="${escapeHtml(fmtDate(homework.due_at))}" /></label>` +
+      `<label><span>Due At</span><input readonly value="${homework.due_at?escapeHtml(fmtDate(homework.due_at)):"No deadline"}" /></label>` +
       `<label><span>Assigned By</span><input readonly value="${escapeHtml(homework.assigned_by || '-')}" /></label>` +
       `<label><span>Assigned At</span><input readonly value="${escapeHtml(fmtDate(homework.assigned_at))}" /></label>` +
       `<label><span>Type</span><input readonly value="${escapeHtml(homework.assignment_type || '-')}" /></label>` +
@@ -200,13 +195,13 @@
     const assignedAt = escapeHtml(fmtDate(homework.assigned_at));
     const title = escapeHtml(homework.title || '-');
     const description = escapeHtml(homework.description || '-');
-    const dueTone = dueToneClass(homework.due_at);
+    const dueTone = homework.submission_mode==='PRACTICE'?'is-normal':dueToneClass(homework.due_at);
 
     el.parentSummary.innerHTML =
       '<div class="hwd-parent-hero">' +
         '<div class="hwd-parent-title-row">' +
           `<h2>${title}</h2>` +
-          `<span class="pill hwd-parent-due ${dueTone}">Due: ${dueAt}</span>` +
+          `<span class="pill hwd-parent-due ${dueTone}">${homework.due_at?'Due: '+dueAt:'No deadline'}</span>` +
         '</div>' +
         `<p class="hwd-parent-subline"><strong>${subject}</strong> • ${course} • Section ${section}</p>` +
         '<div class="hwd-parent-meta-grid">' +
@@ -252,7 +247,6 @@
           `<h4>${fileName}</h4>` +
           `<p><strong>Type:</strong> ${fileType}</p>` +
           `<p><strong>Size:</strong> ${size}</p>` +
-          `<p><strong>Provider:</strong> ${provider}</p>` +
           `<p><strong>Added:</strong> ${addedOn}</p>` +
           `<div class="hwd-parent-attachment-actions">${openCta}</div>` +
         '</article>'
@@ -264,7 +258,7 @@
     if (!(el.attachmentBody instanceof HTMLElement)) return;
     const list = Array.isArray(rows) ? rows : [];
     if (!list.length) {
-      el.attachmentBody.innerHTML = '<tr><td colspan="6">No attachments.</td></tr>';
+      el.attachmentBody.innerHTML = '<tr><td colspan="5">No attachments.</td></tr>';
       return;
     }
     el.attachmentBody.innerHTML = list.map((x) => {
@@ -275,7 +269,6 @@
         '<tr>' +
           `<td>${escapeHtml(x.file_name || '-')}</td>` +
           `<td>${escapeHtml(x.file_type || '-')}</td>` +
-          `<td>${escapeHtml(x.storage_provider || '-')}</td>` +
           `<td>${escapeHtml(fmtSize(x.file_size_bytes))}</td>` +
           `<td>${escapeHtml(fmtDate(x.created_at))}</td>` +
           `<td>${open}</td>` +
@@ -340,13 +333,95 @@
     )).join('');
   }
 
+  function readUpload(file){
+    if(file.size>11*1024*1024)throw Error('Choose a file under 11 MB.');
+    return new Promise((resolve,reject)=>{
+      const reader=new FileReader();
+      reader.onload=()=>resolve(reader.result);
+      reader.onerror=()=>reject(Error('Unable to open this file.'));
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function renderWork(out){
+    const host=document.getElementById('hwProgress'),h=out.homework,manager=out.canEvaluate;
+    const family=out.scopedToWards;
+    host.replaceChildren();
+    if(!out.tracking||(!manager&&!family))return;
+    const esc=escapeHtml,student=window.GGShell.getActiveWard?.()?.studentId;
+    const rows=out.tracking.roster.filter(r=>!family||!student||student===r.id);
+    const classroom=h.submission_mode==='CLASSROOM';
+    const enabled=['PUBLISHED','CLOSED'].includes(h.status);
+    const canMark=[out.viewerType,'FAMILY'].includes(out.completion);
+    const history=out.tracking.changes.map(r=>`<article><h4>${esc(r.title)}</h4><small>Changed ${esc(fmtDate(r.changed_at))} | ${r.due?'Due '+esc(fmtDate(r.due)):'No deadline'}</small><p>${esc(r.description||'')}</p></article>`).join('');
+    if(history)host.innerHTML='<details><summary>Correction history</summary>'+history+'</details>';
+    const practice=h.submission_mode==='PRACTICE';
+    const instruction=practice?'Practice: no submission required.':classroom?'Classroom: complete the work for checking in class.':'Online submission';
+    host.insertAdjacentHTML('beforeend','<p class="msg">'+instruction+(h.status==='CLOSED'?' Closed.':'')+'</p>');
+    if(!enabled||practice)return;
+    if(!rows.length){
+      host.insertAdjacentHTML('beforeend','<p class="msg">'+(family?'Select the assigned child to view their work.':'No students assigned.')+'</p>');
+      return;
+    }
+    const attempts=new Map();
+    for(const item of out.submissions||[]){
+      if(!attempts.has(item.student_id))attempts.set(item.student_id,[]);
+      attempts.get(item.student_id).push(item);
+    }
+    const pending=rows.filter(r=>!attempts.has(r.id)||attempts.get(r.id)[0].status==='REJECTED').length;
+    host.insertAdjacentHTML('beforeend','<h3>'+(family?'Your work':'Review work: '+pending+' pending of '+rows.length)+'</h3>');
+    for(const r of rows){
+      const list=attempts.get(r.id)||[],last=list[0];
+      const label=last?.outcome|| (last?'Submitted':'Pending');
+      const card=document.createElement('details');
+      card.className='dash-card';
+      card.open=family||rows.length===1;
+      const canSubmit=family&&h.status==='PUBLISHED'&&(!last||h.allow_resubmission)&&(!classroom||canMark);
+      const canReview=manager&&(last||classroom);
+      const review=canReview?`<label>Review<select name="outcome">${['Completed','Reviewed','Incomplete',...(h.allow_resubmission?['Resubmit']:[])].map(x=>'<option'+(last?.outcome===x?' selected':'')+'>'+x+'</option>').join('')}</select></label>
+        ${h.max_marks==null?'':'<label>Marks out of '+esc(h.max_marks)+'<input name="marks" type="number" min="0" step="0.01" max="'+esc(h.max_marks)+'" value="'+esc(last?.marks_obtained??'')+'"></label>'}
+        <label class="full-width">Feedback<textarea maxlength="2000" name="feedback">${esc(last?.feedback_text||'')}</textarea></label>`:'';
+      const form=canSubmit&&!classroom?
+        (h.submission_mode!=='FILE'?'<label class="full-width">Your answer<textarea name="answer" maxlength="6000" rows="4"></textarea></label>':'')+
+        (h.submission_mode!=='TEXT'?'<label>Photo or PDF<input type="file" name="upload" accept="image/jpeg,image/png,application/pdf"></label>':''):'';
+      card.innerHTML=`<summary>${esc(r.name)}: ${esc(label)}</summary>
+        ${list.map(t=>`<p>Attempt ${Number(t.attempt_number)} | ${esc(fmtDate(t.submitted_at))}${h.due_at&&t.is_late?' (late)':''}</p>
+        <p style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(t.text_answer||'')}</p>
+        ${t.submission_file_url?`<a class="pill" ${window.GGShell.fileAttributes(t.submission_file_url,state.institutionId)}>${esc(t.submission_file_name)}</a>`:''}
+        <p>${esc(t.outcome||'')} ${esc(t.marks_obtained??'')} ${esc(t.feedback_text||'')}</p>`).join('')}
+        ${canSubmit||canReview?`<form class="admin-form-grid masters-form-grid">
+        ${review}${form}<span class="msg full-width" role="status">${canSubmit&&h.due_at&&Date.now()>Date.parse(h.due_at)?'This will be marked late. ':''}${canSubmit&&h.submission_mode==='BOTH'?'Include text and a file.':''}</span>
+        <button class="pill">${canReview?'Save review':classroom?'Mark done':last?'Resubmit':'Submit work'}</button></form>`:classroom&&!last?'<p>Your teacher will check this in class.</p>':''}`;
+      host.append(card);
+      const f=card.querySelector('form');
+      if(!f)continue;
+      f.onsubmit=async e=>{
+        e.preventDefault();
+        const msg=f.querySelector('[role=status]'),button=f.querySelector('button');
+        if(button.disabled)return;
+        button.disabled=true;
+        try{
+          const values=new FormData(f),file=f.elements.upload?.files[0];
+          const payload={token:window.GGShell.getSessionToken(),institutionId:state.institutionId,campusId:h.campus_id,
+            studentId:r.id,homeworkId,attempt:last?.submission_id||null,...(canReview?{
+              action:'review',feedback:values.get('feedback'),marks:values.get('marks')?Number(values.get('marks')):null,outcome:values.get('outcome')
+            }:{action:'submit',answer:values.get('answer')||'',file:file?await readUpload(file):undefined,filename:file?.name})};
+          const result=await window.GGShell.postJson(window.GGShell.api('/homework/workflow'),payload);
+          if(!result?.ok){msg.textContent=result?.error||'Unable to save. Please retry.';return;}
+          await loadDetail();
+        }catch(error){msg.textContent=error.message||'Unable to save.';}
+        finally{button.disabled=false;}
+      };
+    }
+  }
+
   async function loadDetail() {
     if (!homeworkId) {
       setStatus('Missing homework id in URL.', true);
       return;
     }
     setStatus('Loading...');
-    const out = await window.GGShell.getJson(window.GGShell.api(`/homework/${encodeURIComponent(homeworkId)}?token=${encodeURIComponent(window.GGShell.getSessionToken())}`));
+    const out = await window.GGShell.getJson(window.GGShell.api(`/homework/${encodeURIComponent(homeworkId)}?token=${encodeURIComponent(window.GGShell.getSessionToken())}${params.get("institutionId")?"&institutionId="+encodeURIComponent(params.get("institutionId")):""}`));
     if (!out || out.ok === false) {
       setStatus((out && out.error) || 'Unable to load homework detail.', true);
       return;
@@ -359,6 +434,7 @@
     renderHeader(out.homework || {});
     renderAttachments(out.attachments || []);
     renderParentCard(out.homework || {}, out.attachments || []);
+    renderWork(out);
     renderSubmissions(out.submissions || []);
     renderReadTracking(out.readSummary || {}, out.readLog || []);
     const parentView = isParentReadOnlyView();
@@ -366,9 +442,9 @@
     if (el.detailHead instanceof HTMLElement) el.detailHead.classList.toggle('hidden', parentView);
     if (el.status instanceof HTMLElement) el.status.classList.toggle('hidden', parentView);
     if (el.attachmentOpenBtn instanceof HTMLElement) el.attachmentOpenBtn.classList.toggle('hidden', parentView);
-    if (el.submissionsHeading instanceof HTMLElement) el.submissionsHeading.classList.toggle('hidden', parentView);
+    if (el.submissionsHeading instanceof HTMLElement) el.submissionsHeading.classList.toggle('hidden', parentView||!!out.tracking);
     const subWrap = el.submissionBody && el.submissionBody.closest('.table-wrap');
-    if (subWrap) subWrap.classList.toggle('hidden', parentView);
+    if (subWrap) subWrap.classList.toggle('hidden', parentView||!!out.tracking);
     if (el.attachmentBody instanceof HTMLElement) {
       const attachmentTableWrap = el.attachmentBody.closest('.table-wrap');
       if (attachmentTableWrap) attachmentTableWrap.classList.toggle('hidden', parentView);
@@ -393,6 +469,9 @@
 
   function openAttachmentModal() {
     if (window.GGShell.denyIfReadOnly(!state.canManage, (msg) => setStatus(msg, true), READ_ONLY_REASON)) return;
+    const upload=document.getElementById('hwNewFile');
+    upload.value='';
+    upload.onchange=()=>{if(upload.files[0])el.fileName.value=upload.files[0].name;};
     if (el.fileName) el.fileName.value = '';
     if (el.fileType) el.fileType.value = '';
     if (el.mimeType) el.mimeType.value = '';
@@ -427,8 +506,14 @@
       versionId: String((el.versionId && el.versionId.value) || '').trim() || undefined,
       fileDataUrl: String((el.dataUrl && el.dataUrl.value) || '').trim() || undefined
     };
+    const file=document.getElementById('hwNewFile').files[0];
+    if(file&&payload.fileUrl)return setAttachmentStatus('Choose a file or enter a link, not both.',true);
+    if(file){
+      try{payload.fileDataUrl=await readUpload(file);payload.mimeType=file.type;}
+      catch(e){return setAttachmentStatus(e.message,true);}
+    }
     setAttachmentStatus('Saving...');
-    const out = await window.GGShell.postJson(window.GGShell.api(`/homework/${encodeURIComponent(homeworkId)}/attachments`), payload);
+    const out = await window.GGShell.postAttachment(window.GGShell.api(`/homework/${encodeURIComponent(homeworkId)}/attachments`), payload);
     if (!out || out.ok === false) {
       setAttachmentStatus((out && out.error) || 'Unable to save attachment', true);
       return;

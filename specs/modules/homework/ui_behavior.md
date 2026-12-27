@@ -58,7 +58,7 @@ Filter dependency behavior:
 - primary editing experience is a modal from Manage Homework page
 - top core block: campus/course/section/subject/due datetime
 - `Advanced Options` accordion appears above title/description block
-- `Due Date & Time` defaults to tomorrow for new homework
+- Set a deadline starts off. When enabled suggest tomorrow, adjusted to a working day if configured. Preserve existing deadlines and private draft choices.
 - `Advanced Options` is collapsible with inline summary
 - `Language & Typing` is a separate collapsible group under Advanced and above description
 - when script language is `en-IN`:

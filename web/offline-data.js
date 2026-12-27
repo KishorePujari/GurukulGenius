@@ -145,8 +145,15 @@
       const extra=name==='notices'?{noticeVersion:row.noticeVersion,requiresAcknowledgement:row.requiresAcknowledgement,
         priorityLevel:row.priorityLevel,campusId:row.campusId,readAt:row.readAt,acknowledgedAt:row.acknowledgedAt,
         hasAttachments:row.hasAttachments}:{};
+      if(name==='homework'){extra.undated=row.undated===true;extra.mode=row.mode;}
       if(['notices','homework'].includes(name)){
         extra.hasAttachments=!!row.hasAttachments;
+        const old=map.get(row.id);
+        if(sync.nativeRecords&&/^[a-f0-9]{64}$/.test(row.imageRevision)){
+          extra.imageRevision=row.imageRevision;
+          if(row.mediaDeferred)extra.retryMediaAfter=Date.now()+3600000;
+          if(old?.imageRevision===row.imageRevision&&old.file?.expires>Date.now()+60000)extra.file=old.file;
+        }
         if(sync.nativeRecords&&typeof row.image==='string'&&row.image.length<175000&&
           /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/.test(row.image))extra.image=row.image;
       }
@@ -202,7 +209,9 @@
             if(missing)continue;
           }
         }
-        input[name].push({id:row.id,revision:row.revision});
+        if(sync.nativeRecords&&row.imageRevision&&!row.file&&!navigator.connection?.saveData&&!(row.retryMediaAfter>Date.now()))continue;
+        input[name].push({id:row.id,revision:row.revision,
+          ...(['notices','homework'].includes(name)&&row.file&&row.imageRevision?{savedMedia:row.imageRevision}:{})});
       }
       requested.push({name,store,previous,signal});
     }
@@ -235,8 +244,17 @@
         const rows=merge(name,previous,out.feeds[name]);
         const syncedAt=Date.now();
         const expires=syncedAt+(name==='workspace'?3600000:sync.academicLifetime?.(p,syncedAt)??lifetime);
-        if(name==='notices'||name==='homework')
+        if(name==='notices'||name==='homework'){
           await provision(rows,out.feeds[name].changed,current,syncedAt).catch(()=>{});
+          const keep=new Set(rows.flatMap(r=>r.file?.files||[r.file]).map(f=>f?.revision));
+          for(const old of previous?.rows||[])for(const file of old.file?.files||[old.file]){
+            if(!file||keep.has(file.revision))continue;
+            for(let i=0;i<file.parts&&i<11;i++){
+              if(!current())return;
+              await (await sync.vault(chunkKey(file.revision,i)))?.remove();
+            }
+          }
+        }
         if(!current())return;
         await store.save({rows,syncedAt,expires,signal},expires-syncedAt);
       }
@@ -350,7 +368,7 @@
           content.append(card);
           continue;
         }
-        card.append(node('summary',row.title),node('p',(name==='homework'?'Due ':'Posted ')+new Date(row.date).toLocaleString()),
+        card.append(node('summary',row.title),node('p',(name==='homework'&&!row.undated?'Due ':'Posted ')+new Date(row.date).toLocaleString()),
           node('p',row.body));
         content.append(card);
       }

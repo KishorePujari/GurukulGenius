@@ -3,12 +3,12 @@
 
   window.GGShell.mountPage({
     title: 'Homework Calendar',
-    activeNav: 'homework',
+    activeNav: new URLSearchParams(location.search).get('from')==='feed'?'homework_parent':'manage_homework',
     includeContextPanel: false,
     contentHtml:
       '<article class="dash-card hwc-root">' +
         '<div class="dash-card-head table-actions-head">' +
-          '<h3>Monthly Homework Calendar</h3>' +
+          '<h3>Monthly Homework Calendar</h3><p class="msg">Homework appears on its due date, or on its publication date if there is no deadline.</p>' +
           '<div>' +
             '<button id="hwcBackBtn" type="button" class="pill">Back</button>' +
             '<button id="hwcRefreshBtn" type="button" class="pill">Refresh</button>' +
@@ -259,6 +259,7 @@
       courseId: (el.course && el.course.value) || undefined,
       sectionId: (el.section && el.section.value) || undefined,
       subjectId: (el.subject && el.subject.value) || undefined,
+      studentId:window.GGShell.getActiveWard?.()?.studentId||undefined,
       month
     })}`));
 
@@ -277,7 +278,7 @@
     if (el.course) el.course.addEventListener('change', refreshSections);
     if (el.loadBtn) el.loadBtn.addEventListener('click', loadCalendar);
     if (el.refreshBtn) el.refreshBtn.addEventListener('click', loadCalendar);
-    if (el.backBtn) el.backBtn.addEventListener('click', () => { window.location.href = './manage_homework.html'; });
+    if (el.backBtn) el.backBtn.addEventListener('click', () => { window.location.href = new URLSearchParams(location.search).get('from')==='feed'?'./homework_parent.html':'./manage_homework.html'; });
     if (el.institution) {
       el.institution.addEventListener('change', async () => {
         const ok = await loadLookups();

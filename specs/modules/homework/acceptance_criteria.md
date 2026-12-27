@@ -14,7 +14,8 @@
 - create/edit modal has no editable status field; action controls persistence status
 - users without `homework.create` cannot add/modify/save/publish homework from UI
 - evaluator-only users (`homework.evaluate` without `homework.create`) can access evaluation flows but cannot create/modify homework
-- new homework due datetime defaults to tomorrow
+- All three types support an optional deadline, off by default. Undated assignments appear by publication day, have no deadline reminders and cannot be late.
+- Practice has no response, grading, overdue or missing-work requirement. Closure cancels pending reminders and stops new responses.
 - language & typing block is collapsible and placed above description
 - submission screen enforces mode-wise validation (`FILE`/`TEXT`/`BOTH`)
 - late submissions are flagged correctly based on due datetime

@@ -67,7 +67,9 @@ const statusBodySchema = z.object({
   noticeId: z.string().uuid()
 });
 
+import {transferFields} from '../services/managed-files.js';
 const attachmentUpsertSchema = z.object({
+  ...transferFields,
   token: z.string().min(10),
   institutionId: z.string().uuid().optional(),
   fileName: z.string().min(1).max(240),
@@ -173,6 +175,7 @@ noticesRouter.post('/:id/attachments', async (req, res) => {
     mimeType: parsed.data.mimeType,
     fileUrl: parsed.data.fileUrl,
     fileDataUrl: parsed.data.fileDataUrl,
+    begin:parsed.data.begin,ticket:parsed.data.ticket,
     storageProvider: parsed.data.storageProvider
   });
   if (!out.ok) return res.status(statusFromError(out.error)).json(out);

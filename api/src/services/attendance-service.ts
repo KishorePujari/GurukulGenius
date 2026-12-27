@@ -89,7 +89,9 @@ function parseAttachmentDataUrl(input: unknown): { buffer: Buffer; extension: st
   return { buffer, extension: ext, mimeType };
 }
 
+import {saveFile} from './managed-files.js';
 async function persistLeaveAttachment(input: {
+  client:Client;campus:string;actor:string;
   institutionId: string;
   studentId: string;
   attachmentDataUrl?: string;
@@ -110,14 +112,10 @@ async function persistLeaveAttachment(input: {
   const maxBytes = 8 * 1024 * 1024;
   if (parsed.buffer.length > maxBytes) throw new Error('Attachment too large. Max 8MB allowed.');
 
-  const baseDir = path.resolve(process.cwd(), 'uploads', 'attendance-leave-docs');
-  await fs.mkdir(baseDir, { recursive: true });
-
   const safeInstitution = cleanText(input.institutionId).replace(/[^a-zA-Z0-9-]/g, '').toLowerCase();
   const safeStudent = cleanText(input.studentId).replace(/[^a-zA-Z0-9-]/g, '').toLowerCase();
   const fileName = `${safeInstitution}-${safeStudent}-${Date.now()}.${parsed.extension}`;
-  const absolutePath = path.resolve(baseDir, fileName);
-  await fs.writeFile(absolutePath, parsed.buffer);
+  await saveFile(input.institutionId,input.actor,'/uploads/attendance-leave-docs/'+fileName,parsed.buffer,input.client,input.campus);
 
   return {
     attachmentPath: `/${path.posix.join('uploads', 'attendance-leave-docs', fileName)}`,
@@ -1781,6 +1779,7 @@ export async function requestStudentLeave(input: {
       }
 
       const attachment = await persistLeaveAttachment({
+        client,campus,actor:resolved.access.accountId,
         institutionId: scoped.institutionId,
         studentId,
         attachmentDataUrl: input.attachmentDataUrl,

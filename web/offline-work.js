@@ -249,7 +249,7 @@
     return next;
   }
 
-  function draft(kind,anchor,institutionId,controls,beforeField){
+  function draft(kind,anchor,institutionId,controls,beforeField,afterRestore){
     const owner=sync.identity();
     if (!owner || !crypto.subtle || !window.indexedDB) return;
     const scope=draftScope(kind,institutionId);
@@ -261,7 +261,7 @@
     anchor.before(bar);
     const fields=controls.filter(Boolean);
     const capture=()=>Object.fromEntries(fields.map(f=>[f.id||f.name+':'+f.value,
-      f.type==='checkbox'?String(f.checked):f.value]));
+      f.type==='checkbox'?String(f.checked):f.multiple?Array.from(f.selectedOptions,o=>o.value).join(','):f.value]));
     const valid=()=>owner===sync.identity() && (shell.savedScreen?.()?.valid()??true);
     let queue=Promise.resolve();
     let current;
@@ -370,6 +370,7 @@
         else f.value=v;
       }
       used=true;
+      afterRestore?.(current.fields);
       msg.textContent='Restored. Review all fields and recipients before submitting.';
     })),button('Discard draft',discard),msg);
     const resume=()=>{if(!document.hidden && current?.action) void refresh();};
@@ -384,7 +385,7 @@
     else window.addEventListener('gg:web-retry',updated);
     document.addEventListener('visibilitychange',resume);
     refresh();
-    return {save,finish:()=>used?discard():undefined,dispose(){
+    return {save,autosave:()=>{if(!busy&&(used||!current))return save();},finish:()=>used?discard():undefined,dispose(){
       window.removeEventListener('online',online);
       window.removeEventListener('gg:web-retry',updated);
       document.removeEventListener('visibilitychange',resume);

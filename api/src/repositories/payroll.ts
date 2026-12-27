@@ -10,6 +10,20 @@ export async function audit(c:Client,s:Scope,a:Actor,event:string,details:object
     VALUES($1,$2,$3,$4,'SUCCESS','STAFF_HR',$5,now())`,[s.institutionId,a.accountId,a.profileId,'STAFF_'+event.toUpperCase(),
     JSON.stringify({campusId:s.campusId,date:s.date,...details})]);
 }
+export async function defaults(c:Client,id:string){
+  return (await c.query(`SELECT pay_calc_mode AS mode,da_percent AS da,ta_percent AS ta,hra_percent AS hra,
+      pf_deduction_percent AS pf,updated_at::text AS version FROM staff_validation_rules
+      WHERE institution_id=$1`,[id])).rows[0]??{mode:'MANUAL_COMPONENTS',da:0,ta:0,hra:0,pf:0,version:null};
+}
+export async function saveDefaults(c:Client,id:string,actor:string,d:{mode:string;da:number;ta:number;hra:number;pf:number;version:string|null}){
+  const saved=await c.query(`INSERT INTO staff_validation_rules(institution_id,pay_calc_mode,da_percent,ta_percent,
+    hra_percent,pf_deduction_percent,updated_by) VALUES($1,$2,$3,$4,$5,$6,$7)
+    ON CONFLICT (institution_id) DO UPDATE SET pay_calc_mode=$2,da_percent=$3,ta_percent=$4,hra_percent=$5,
+      pf_deduction_percent=$6,updated_by=$7,updated_at=now(),is_active=true
+    WHERE staff_validation_rules.updated_at::text=$8 RETURNING institution_id`,[id,d.mode,d.da,d.ta,d.hra,d.pf,actor,d.version]);
+  if(!saved.rowCount)throw new SetupConflict('Salary defaults changed. Reload before saving.');
+}
+
 export async function locked(c:Client,s:Scope,end=s.date) {
   const result=await c.query(`SELECT id FROM payroll_runs WHERE institution_id=$1 AND campus_id=$2
     AND run_month BETWEEN date_trunc('month',$3::date)::date AND $4::date AND status<>'CANCELLED' LIMIT 1`,[...keys(s),end]);

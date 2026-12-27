@@ -15,12 +15,18 @@ export async function existing(c:Client,s:Scope,rows:Row[],lock:boolean,secret:s
     SELECT i.line,p.id,p.first_name AS first,coalesce(p.last_name,'') AS last,
       concat_ws('/',p.updated_at,e.updated_at,sc.updated_at) AS revision,
       e.employment_type AS detail,e.staff_category AS category,coalesce(e.role_code,'') AS role,
+      coalesce(pgp_sym_decrypt(a.answers_cipher,$4)::jsonb->'answers','{}'::jsonb) ||
+        jsonb_build_object('employee.dateOfBirth',p.date_of_birth::text,'employee.gender',p.gender,
+        'employee.joiningDate',e.joining_date::text,'employee.email',sc.email_official,
+        'employee.addressLine1',sc.current_address_line1,'employee.city',sc.current_city,
+        'employee.emergencyContactName',sc.emergency_contact_name,'employee.emergencyContactMobile',sc.emergency_contact_phone) AS answers,
       (sc.mobile_primary=i.v->>3 OR sc.mobile_lookup=contact_index(i.v->>3)) AS mobile
     FROM input i JOIN staff p ON upper(p.employee_code)=upper(i.v->>0)
     JOIN staff_contacts sc ON sc.staff_id=p.id
     JOIN staff_employment e ON e.staff_id=p.id AND e.employment_status='ACTIVE'
+    LEFT JOIN employee_registration_answers a ON a.staff_id=p.id AND a.institution_id=$1 AND a.campus_id=$2
     WHERE p.institution_id=$1 AND p.primary_campus_id=$2 AND p.is_active AND NOT p.soft_deleted
-    ORDER BY p.id`+(lock?' FOR UPDATE OF p,e,sc':''),[s.institutionId,s.campusId,JSON.stringify(rows)]):
+    ORDER BY p.id`+(lock?' FOR UPDATE OF p,e,sc':''),[s.institutionId,s.campusId,JSON.stringify(rows),secret]):
     await c.query(input+`
     SELECT i.line,p.id,p.first_name AS first,coalesce(p.last_name,'') AS last,
       concat_ws('/',p.updated_at,d.updated_at,a.updated_at,f.updated_at,m.updated_at) AS revision,

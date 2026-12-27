@@ -33,6 +33,7 @@
     "lint": "echo 'lint setup pending'",
     "test": "node --import tsx --test tests/*.test.ts",
     "test:release": "node scripts/release-test.mjs",
+    "test:storage": "node scripts/release-test.mjs --storage",
     "pilot:mobile": "node scripts/pilot-mobile.mjs",
     "pilot:build": "node scripts/pilot-build.mjs",
     "staging:init": "node scripts/staging-init.mjs",
@@ -53,6 +54,8 @@
     "test:ui": "node scripts/regression-ui.mjs"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1197.0",
+    "@aws-sdk/s3-request-presigner": "^3.1197.0",
     "@types/pdfkit": "^0.17.7",
     "@types/qrcode": "^1.5.6",
     "cors": "^2.8.5",
@@ -65,6 +68,7 @@
     "pdfkit": "^0.21.0",
     "pg": "^8.13.1",
     "qrcode": "^1.5.4",
+    "sharp": "^0.35.6",
     "zod": "^3.23.8"
   },
   "devDependencies": {

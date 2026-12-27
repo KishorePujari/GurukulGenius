@@ -13,7 +13,9 @@ function single(values: unknown[]) {
 }
 
 // Central administration never proxies, but still needs the same session/school binding.
+const regionalStorage = /^\/v1\/licenses\/storage\/?$/i;
 export function centralAdministration(path:string){
+  if(regionalStorage.test(path))return false;
   return /^\/v1\/(?:security|software-capabilities|routing|licenses|monitoring|auth\/(?:users|roles|password\/reset\/(?:approvals|approval\/review)))(?:\/|$)/i.test(path)||
     (/^\/v1\/onboarding(?:\/|$)/i.test(path)&&!/^\/v1\/onboarding\/activate\/?$/i.test(path));
 }
@@ -26,7 +28,7 @@ export function createGateway(config = { mode, secret, workerCode, targets, plac
     const fail = (status: number, error: string) => res.status(status).json({ok:false,error});
     const health = /^\/v1\/(health|ready)\/?$/i.test(req.path);
     if (health) return next();
-    const central = /^\/v1\/(auth|security|software-capabilities|routing|licenses|onboarding|monitoring)(\/|$)/i.test(req.path)
+    const central = (!regionalStorage.test(req.path)&&/^\/v1\/(auth|security|software-capabilities|routing|licenses|onboarding|monitoring)(\/|$)/i.test(req.path))
       || /^\/v1\/invitations\/activate\/?$/i.test(req.path)
       || /^\/v1\/fees\/payment-callback\/[a-f0-9-]+\/?$/i.test(req.path)
       || /^\/(v1\/api|api|v1)\/notifications\/callbacks\/delivery\/?$/i.test(req.path)
@@ -95,7 +97,7 @@ export function createGateway(config = { mode, secret, workerCode, targets, plac
         body: ['GET','HEAD'].includes(req.method) ? undefined : JSON.stringify(req.body)
       });
       res.set('Cache-Control','no-store');
-      const download=req.path==='/v1/files/read';
+      const download=req.path==='/v1/files/read'&&!response.headers.get('content-type')?.includes('application/json');
       if ((download || (stream && response.headers.get('content-type')?.startsWith('text/event-stream'))) && response.ok && response.body) {
         if (download) {
           const type=response.headers.get('content-type')||'';

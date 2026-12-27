@@ -392,14 +392,15 @@
     if(!valid())return;
     const periods=(out.periods||[]).filter(x=>x.campusId===campus);
     const sections=out.sections.filter(s=>s.campusId===campus &&
-      (periods.some(x=>x.sectionId===s.id) || (roster?.expires>Date.now() && roster.classes?.some(c=>c.id===s.id && c.campusId===campus))));
+      (out.teaching?.some(x=>x.sectionId===s.id)||periods.some(x=>x.sectionId===s.id) || (roster?.expires>Date.now() && roster.classes?.some(c=>c.id===s.id && c.campusId===campus))));
     if(!sections.length)return store.remove();
     const syncedAt=Date.now();
     const expires=Math.min(syncedAt+academicLifetime(p,syncedAt),roster?.expires||Infinity);
-    await store.save({syncedAt,expires,canCreate:true,sections,periods,
+    const teaching=out.teaching?.filter(t=>sections.some(s=>s.id===t.sectionId));
+    await store.save({syncedAt,expires,canCreate:true,sections,periods,teaching,settings:out.settings,
       institutions:out.institutions.filter(i=>i.id===p.tenantId),campuses:out.campuses.filter(c=>c.id===campus),
       courses:out.courses.filter(c=>sections.some(s=>s.courseId===c.id)),
-      subjects:out.subjects.filter(s=>periods.some(x=>x.subjectId===s.id)),
+      subjects:out.subjects.filter(s=>teaching?.some(x=>!x.subjectId||x.subjectId===s.id)||periods.some(x=>x.subjectId===s.id)),
       academicYears:out.academicYears.filter(y=>sections.some(s=>s.academicYearId===y.id))},expires-syncedAt);
   }
 

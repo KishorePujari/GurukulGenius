@@ -3,9 +3,12 @@ import { z } from 'zod';
 import { sendBadRequest, sendZodValidationError } from '../utils/http-errors.js';
 import { requireModuleAccess } from './_authz.js';
 import {assertTenantPermission} from '../services/tenant-access-service.js';
-import {canRequire,designRequest,designerAccess,designError} from '../services/registration-design.js';
+import {canRequire,registrationRights,designRequest,designScope,designError,campusError} from '../services/registration-design.js';
+import {employeeFields,employeePolicy} from '../services/employee-registration.js';
+import {db} from '../db.js';
+import {registrationBoards} from '../repositories/registration-answers.js';
 import {catalogue} from '../repositories/registration-catalogue.js';
-import {activeSchool,designInstitutions,designFor,writeDesign} from '../repositories/registration-design.js';
+import {activeSchool,employeeRoles,designInstitutions,designCampuses,designFor,writeDesign} from '../repositories/registration-design.js';
 import {transaction} from '../repositories/onboarding.js';
 import {
   archiveStudent,
@@ -200,34 +203,47 @@ async function designHandler(req:import('express').Request,res:import('express')
     const token=resolveToken(req as unknown as {headers:Record<string,unknown>;query:Record<string,unknown>});
     if(!token)return res.status(401).json({ok:false,error:'Sign in to continue.'});
     const reading=req.method==='GET'||req.method==='HEAD';
-    const scope=lookupsQuerySchema.safeParse(reading?req.query:req.body);
+    const scope=designScope.safeParse(reading?req.query:req.body);
     if(!scope.success)return sendBadRequest(res,'Invalid institution.');
-    const targetInstitutionId=scope.data.institutionId;
-    const auth=await assertTenantPermission({token,targetInstitutionId,anyOf:['students.manage']});
+    const {institutionId:targetInstitutionId,registrationType='student',overrideCampusId}=scope.data;
+    const employee=registrationType==='employee';
+    const auth=await assertTenantPermission({token,targetInstitutionId,targetCampusId:overrideCampusId,
+      anyOf:employee?['hr.manage','hr.view']:['students.manage','students.view']});
     if(!auth.ok)return res.status(statusFromError(auth.error)).json(auth);
     const actor=auth.access;
-    if(!designerAccess(actor))return res.status(403).json({ok:false,error:'Registration settings access required.'});
+    const rights=registrationRights(actor,registrationType);
+    if(!rights)return res.status(403).json({ok:false,error:'Registration settings access required.'});
     if(reading&&actor.isCompanyRole&&!targetInstitutionId)
       return res.json({ok:true,institutions:await designInstitutions()});
     const school=targetInstitutionId||actor.tenantId;
     if(!await activeSchool(school))return res.status(403).json({ok:false,error:'Institution unavailable.'});
+    const registry=employee?employeeFields:(await catalogue()).fields;
+    const schoolDesign=await designFor(school,db,registrationType);
+    const access=rights==='propose'&&!overrideCampusId?'review':rights;
     if(reading){
-      const [design,registry,options]=await Promise.all([designFor(school),catalogue(),listStudentLookups({token,institutionId:school})]);
-      if(!options.ok)return res.status(statusFromError(options.error)).json(options);
-      return res.json({ok:true,...design,institutionId:school,
-        fields:registry.fields.map(f=>({...f,canRequire:canRequire(f)})),
-        campuses:options.campuses,boards:options.boards});
+      const design=overrideCampusId?await designFor(school,db,registrationType,overrideCampusId):schoolDesign;
+      const campuses=await designCampuses(school,actor.allowedCampusIds,registrationType);
+      const boards=employee?[]:(await registrationBoards(db,school)).rows.map((b:{id:string;board_name:string})=>({id:b.id,name:b.board_name}));
+      return res.json({ok:true,...design,roles:employee?await employeeRoles():undefined,draft:access==='review'?null:design.draft,institutionId:school,access,canPropose:rights==='propose',
+        fields:registry.map(f=>({...f,canRequire:canRequire(f),scopeLocked:!!overrideCampusId&&
+          schoolDesign.published.some(x=>x.fieldKey===f.fieldKey&&['required','hidden'].includes(x.mode))})),campuses,boards});
     }
     const parsed=designRequest.safeParse(req.body);
     if(!parsed.success)return sendZodValidationError(res,parsed.error,'body');
     const {action,fields,institutionId,revision,campusId,boardId}=parsed.data;
-    const error=designError(fields,(await catalogue()).fields);
+    if(action!=='preview'&&(access==='review'||action==='publish'&&access!=='publish'))
+      return res.status(403).json({ok:false,error:'Not authorized to change these settings.'});
+    if(overrideCampusId&&campusId&&overrideCampusId!==campusId)return sendBadRequest(res,'Campus mismatch.');
+    const campus=overrideCampusId||campusId;
+    if(campus&&!actor.allowedCampusIds.includes(campus))return res.status(403).json({ok:false,error:'Campus unavailable.'});
+    const error=overrideCampusId?campusError(fields,registry,schoolDesign.published):designError(fields,registry);
     if(error)return res.status(400).json({ok:false,error});
     if(action==='preview'){
-      const result=await getStudentFieldPolicyEffective({token,institutionId,campusId,boardId},fields);
+      if(employee)return res.json(await employeePolicy(db,institutionId,campus,fields,!!overrideCampusId));
+      const result=await getStudentFieldPolicyEffective({token,institutionId,campusId:campus,boardId},fields,!!overrideCampusId);
       return res.status(result.ok?200:statusFromError(result.error)).json(result);
     }
-    const saved=await transaction(c=>writeDesign(c,actor,revision,fields,action==='publish',institutionId));
+    const saved=await transaction(c=>writeDesign(c,actor,revision,fields,action==='publish',institutionId,registrationType,overrideCampusId));
     if(!saved)return res.status(409).json({ok:false,error:'A newer version exists. Reload before editing again.'});
     return res.json({ok:true,revision:revision+1});
   }catch{

@@ -382,7 +382,7 @@
     if (!noticeId || !state.pendingAttachments.length) return;
     if (el.attachmentStatus instanceof HTMLElement) el.attachmentStatus.textContent = 'Uploading attachments...';
     for (const item of state.pendingAttachments) {
-      const out = await window.GGShell.postJson(
+      const out = await window.GGShell.postAttachment(
         window.GGShell.api(`/notices/${encodeURIComponent(noticeId)}/attachments`),
         {
           token: window.GGShell.getSessionToken(),

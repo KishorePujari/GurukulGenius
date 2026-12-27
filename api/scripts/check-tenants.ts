@@ -681,6 +681,7 @@ async function roleMatrix(pilotId:string){
     }
     const license=company&&has('licenses.manage');
     await decision('POST','/v1/licenses/list',license,{page:1,search:''});
+    await decision('POST','/v1/licenses/storage',license,{institutionId:s.institutionId});
     if(!license)for(const op of ['billing','rates','generate','checkout','save'])
       await decision('POST','/v1/licenses/'+op,false,{institutionId:s.institutionId});
     else{
@@ -688,6 +689,9 @@ async function roleMatrix(pilotId:string){
       await db.query("UPDATE institutions SET launch_state='LIVE' WHERE id=$1",[institutionId]);
       const contract=(op:string,data:object={})=>decision('POST','/v1/licenses/'+op,true,{institutionId,...data});
       await contract('save',{plan:'Test plan',trial:false,expiry:'2099-01-01',studentLimit:500,campusLimit:3,version:0});
+      const policy={version:0,quota:10,warning:80,retention:5,upload:2,video:false};
+      assert.equal((await contract('storage',{settings:policy})).settings.quota,10);
+      await request('licenses/storage',token,{institutionId,settings:policy},409);
       await contract('rates',{version:0,contractVersion:1,enabled:true,setup:1000,annual:0,student:100});
       const invoice=await contract('generate');
       await request('licenses/generate',token,{institutionId},409);
@@ -913,6 +917,20 @@ async function roleMatrix(pilotId:string){
     }
     const hw='/v1/homework',viewWork=has('homework.view')||has('homework.manage');
     const manageWork=!family&&has('homework.manage');
+    const tutor=randomUUID();
+    if(role==='TEACHER'&&manageWork){
+      await db.query(`INSERT INTO staff(id,institution_id,primary_campus_id,first_name,full_name,staff_unique_id)
+        VALUES($1,$2,$3,'Tutor','Homework tutor',$4)`,[tutor,s.institutionId,s.campusId,tutor.slice(0,10)]);
+      await db.query('INSERT INTO staff_contacts(staff_id,mobile_primary) VALUES($1,$2)',[tutor,mobile]);
+      await db.query(`INSERT INTO class_section_staff_assignments(institution_id,campus_course_section_id,software_role_id,staff_id)
+        VALUES($1,$2,$3,$4)`,[s.institutionId,localClass.sectionId,assignmentRole,tutor]);
+    }
+    const editor={...s,action:'editor',sectionId:localClass.sectionId,date:'2026-06-06'};
+    const choices=await decision('POST',hw+'/workflow',manageWork,editor);
+    if(manageWork)assert(choices.students.some((x:{id:string})=>x.id===sample));
+    await request(hw+'/workflow',token,{...editor,sectionId:otherClass.sectionId,campusId:s.campusId},403);
+    await request(hw+'/workflow',token,{...s,action:'review',studentId:otherSchool,homeworkId:privateWork,
+      attempt:null,marks:null,outcome:'Completed',feedback:''},403);
     const homeworkDraft={...s,courseId,sectionId:localClass.sectionId,academicYearId:yearId,title:'My private homeworkDraft',
       dueAt:'2026-06-05',status:'DRAFT'};
     const savedWork=await decision('POST',hw+'/upsert',manageWork,homeworkDraft);
@@ -965,6 +983,106 @@ async function roleMatrix(pilotId:string){
       assert.equal(month.totals.total,expected.length);
       assert.equal(stats.summary.totalHomework,expected.length);
       if(family)await request(hw+'?studentId='+sample,token,undefined,403);
+    }
+    if(role==='SUPER_ADMIN'&&manageWork){
+      const familyToken=(await request('auth/login','',{mobile:'9100010111',password:guardian.password})).token;
+      const work={...homeworkDraft,mode:'TEXT',status:'PUBLISHED',maxMarks:10,allowResubmission:true,recipients:[sample],group:'Practice'};
+      await request(hw+'/upsert',token,{...work,recipients:[otherCampus]},400);
+      const published=await request(hw+'/upsert',token,work);
+      const homeworkId=published.homeworkId;
+      const submit={...s,homeworkId,studentId:sample,action:'submit',attempt:null,answer:'My work'};
+      await request(hw+'/workflow',familyToken,{...submit,studentId:otherCampus},403);
+      await request(hw+'/workflow',familyToken,submit);
+      await request(hw+'/workflow',familyToken,submit,400);
+      const attempt=(await request(hw+'/'+homeworkId,token)).submissions[0].submission_id;
+      const review={...submit,action:'review',attempt,feedback:'Try again',marks:5,outcome:'Resubmit'};
+      await request(hw+'/workflow',familyToken,review,403);
+      await request(hw+'/workflow',token,{...review,marks:11},400);
+      await request(hw+'/workflow',token,review);
+      await request(hw+'/workflow',familyToken,{...submit,attempt});
+      assert.equal((await request(hw+'/'+homeworkId,familyToken)).submissions.length,2);
+      await request(hw+'/upsert',token,{...work,homeworkId,revision:1,title:'Corrected'});
+      await request(hw+'/upsert',token,{...work,homeworkId,revision:1},400);
+      assert.equal((await request(hw+'/'+homeworkId,token)).tracking.changes.length,1);
+      const settings={mode:'CLASSROOM',completion:'FAMILY',minutes:90,reminders:true,workingDays:true,approval:false};
+      await request(hw+'/workflow',token,{...s,action:'settings',settings});
+      const future=new Date(Date.now()+86400000).toISOString();
+      for(const mode of ['PRACTICE','CLASSROOM','TEXT']){
+        for(const dueAt of [null,future]){
+          const data={...work,mode,dueAt};
+          const item=await request(hw+'/upsert',token,data);
+          const key=item.homeworkId;
+          const info=(await request(hw+'/'+key,familyToken)).homework;
+          assert.equal(info.submission_mode,mode);
+          assert.equal(Boolean(info.due_at),Boolean(dueAt));
+          const reminders=()=>db.query("SELECT FROM homework_reminders WHERE homework_id=$1 AND is_active AND status='PENDING'",[key]);
+          assert.equal((await reminders()).rowCount,dueAt&&mode!=='PRACTICE'?2:0);
+          await request(hw+'/workflow',familyToken,{...submit,homeworkId:key,answer:mode==='CLASSROOM'?'':'Done'},mode==='PRACTICE'?403:200);
+          if(mode!=='PRACTICE')assert.equal((await request(hw+'/'+key,token)).submissions[0].is_late,false);
+          if(dueAt){
+            await request(hw+'/upsert',token,{...data,homeworkId:key,dueAt:null});
+            assert.equal((await reminders()).rowCount,0);
+          }else{
+            const close={...s,action:'close',homeworkId:key,revision:item.revision};
+            await request(hw+'/workflow',familyToken,close,403);
+            await request(hw+'/workflow',token,{...close,revision:item.revision+1},400);
+            await request(hw+'/workflow',token,close);
+            assert.equal((await request(hw+'/'+key,familyToken)).homework.status,'CLOSED');
+          }
+          await db.query('DELETE FROM homework WHERE institution_id=$1 AND id=$2',[s.institutionId,key]);
+        }
+      }
+      console.log('Three homework types with and without deadlines passed');
+      const scheduled=await request(hw+'/upsert',token,{...work,dueAt:new Date(Date.now()+86400000).toISOString(),
+        publishAt:new Date(Date.now()+3600000).toISOString()});
+      await request(hw+'/'+scheduled.homeworkId,familyToken,undefined,403);
+      await db.query("UPDATE homework SET publish_at=now()-interval '1 minute' WHERE institution_id=$1 AND id=$2",[s.institutionId,scheduled.homeworkId]);
+      const {processHomework}=await import('../src/services/homework-jobs.js');
+      await processHomework(2);
+      assert.equal((await request(hw+'/'+scheduled.homeworkId,familyToken)).homework.status,'PUBLISHED');
+      await db.query("UPDATE homework_reminders SET scheduled_at=now() WHERE homework_id=$1 AND reminder_type='BEFORE'",[scheduled.homeworkId]);
+      await processHomework(2);
+      assert.equal((await db.query("SELECT FROM homework_reminders WHERE homework_id=$1 AND status='SENT'",[scheduled.homeworkId])).rowCount,1);
+      const second=randomUUID();
+      await db.query(`INSERT INTO campus_course_sections(id,campus_id,course_id,section_name,campus_course_offering_id)
+        SELECT $1,campus_id,course_id,'Second',campus_course_offering_id FROM campus_course_sections WHERE id=$2`,[second,localClass.sectionId]);
+      const draft=await request(hw+'/upsert',token,homeworkDraft);
+      await request(hw+'/'+draft.homeworkId+'/attachments',token,{...s,fileName:'practice.txt',fileDataUrl:'data:text/plain;base64,YWJj'});
+      const copies=await request(hw+'/upsert',token,{...homeworkDraft,homeworkId:draft.homeworkId,sections:[second],status:'PUBLISHED'});
+      assert.equal(copies.ids.length,2);
+      assert.equal((await request(hw+'/'+copies.ids[1],token)).attachments.length,1);
+      await request(hw+'/'+copies.ids[1],familyToken,undefined,403);
+      await db.query('DELETE FROM homework WHERE institution_id=$1 AND id=ANY($2::uuid[])',[s.institutionId,[scheduled.homeworkId,...copies.ids]]);
+      await db.query('DELETE FROM campus_course_sections WHERE id=$1 AND campus_id=$2',[second,s.campusId]);
+      const upload=await request(hw+'/upsert',token,{...work,mode:'FILE'});
+      await request(hw+'/workflow',familyToken,{...submit,homeworkId:upload.homeworkId,answer:'',
+        filename:'answer.pdf',file:'data:application/pdf;base64,'+Buffer.from('%PDF-1.4\nAnswer\n%%EOF').toString('base64')});
+      const path=(await request(hw+'/'+upload.homeworkId,token)).submissions[0].submission_file_url;
+      const download=async()=>fetch(base+'files/read',{method:'POST',headers:{Authorization:'Bearer '+familyToken,'Content-Type':'application/json'},
+        body:JSON.stringify({institutionId:s.institutionId,path})});
+      assert.equal(await (await download()).text(),'%PDF-1.4\nAnswer\n%%EOF');
+      await db.query('UPDATE student_academic_details SET is_current=false WHERE institution_id=$1 AND student_id=$2',[s.institutionId,sample]);
+      assert.equal((await download()).status,404);
+      await db.query('UPDATE student_academic_details SET is_current=true WHERE institution_id=$1 AND student_id=$2',[s.institutionId,sample]);
+      await db.query('DELETE FROM homework WHERE institution_id=$1 AND id=$2',[s.institutionId,upload.homeworkId]);
+      await db.query('DELETE FROM homework_settings WHERE institution_id=$1',[s.institutionId]);
+      console.log('Homework targeting, submissions, reviews, files, history, scheduling and reminders passed');
+      await db.query('DELETE FROM homework WHERE institution_id=$1 AND id=$2',[s.institutionId,homeworkId]);
+    }
+    if(role==='TEACHER'&&manageWork){
+      const policy={...s,action:'settings',settings:{mode:'TEXT',completion:'TEACHER',minutes:120,workingDays:true,reminders:false,approval:true}};
+      await request(hw+'/workflow',token,policy,403);
+      await request(hw+'/workflow',boardOwner,policy);
+      const pending=await request(hw+'/upsert',token,{...homeworkDraft,status:'PUBLISHED'});
+      assert.equal(pending.pendingApproval,true);
+      const authorized=await request(hw+'/upsert',boardOwner,{...homeworkDraft,homeworkId:pending.homeworkId,status:'PUBLISHED',revision:1});
+      assert.equal(authorized.pendingApproval,false);
+      await db.query('DELETE FROM homework WHERE institution_id=$1 AND id=$2',[s.institutionId,pending.homeworkId]);
+      await db.query('DELETE FROM homework_settings WHERE institution_id=$1',[s.institutionId]);
+      console.log('Homework approval passed');
+      await db.query('DELETE FROM class_section_staff_assignments WHERE institution_id=$1 AND staff_id=$2',[s.institutionId,tutor]);
+      await db.query('DELETE FROM staff WHERE institution_id=$1 AND id=$2',[s.institutionId,tutor]);
+      await request(hw+'/workflow',token,editor,403);
     }
     resetFixtureBuckets();
     const vendor=role==='VENDOR',internal=!family&&!vendor;
@@ -1575,6 +1693,10 @@ async function roleMatrix(pilotId:string){
         }
       }
     }
+    const salaryScope={...s,mode:'salary',date:'2025-01-01'};
+    const canDefault=has('payroll.settings.manage')&&(company||['SUPER_ADMIN','HR_ADMIN'].includes(role));
+    const salaryVersion=canDefault?(await request('payroll/load',token,salaryScope)).defaults.version:null;
+    await assertAction('payroll/defaults',{...salaryScope,defaults:{version:salaryVersion,mode:'MANUAL_COMPONENTS',da:0,ta:0,hra:0,pf:0}},canDefault);
     for(const op of ['schools','options','load','mark','save','prepare','publish','cancel']){
       const mode=op==='save'?'salary':['prepare','publish','cancel'].includes(op)?'run':'attendance';
       const allowed=!family&&(mode==='salary'?has('payroll.settings.manage'):mode==='run'?
@@ -1705,12 +1827,14 @@ async function roleMatrix(pilotId:string){
       await decision('GET',path,grant);
       if(level!=='effective')await decision('PUT',path,grant&&(company||role==='SUPER_ADMIN'),{institutionId:s.institutionId,boardId,rules:[{fieldKey:'firstName'}]});
     }
-    const designer='/v1/students/field-policy/designer',canDesign=role==='SUPER_ADMIN'&&has('students.manage');
-    const currentDesign=await decision('GET',designer,canDesign);
+    const designer='/v1/students/field-policy/designer',canDesign=(company||role==='SUPER_ADMIN')&&has('students.manage');
+    const canRead=canDesign||directory&&['CAMPUS_ADMIN','PRINCIPAL','CHAIRMAN_FOUNDER','CHAIRMAN'].includes(role);
+    const currentDesign=await decision('GET',designer+'?institutionId='+s.institutionId,canRead);
+    if(canRead&&!canDesign){assert.equal(currentDesign.access,'review');assert.equal(currentDesign.draft,null);}
     const designBody={institutionId:s.institutionId,fields:[],action:'draft',revision:currentDesign.revision||0};
     await decision('POST',designer,canDesign,designBody);
     if(canDesign){
-      await request(designer,token,{...designBody,institutionId:foreign.institutionId},403);
+      if(!company)await request(designer,token,{...designBody,institutionId:foreign.institutionId},403);
       await request(designer,token,designBody,409);
       await request(designer,token,{...designBody,action:'preview',campusId:foreign.campusId},403);
     }
@@ -1779,7 +1903,7 @@ async function roleMatrix(pilotId:string){
     assert.deepEqual(state.rows.map(r=>r.account_id),personalTask?[ctx.accountId]:[]);
     if(personalTask)await request(staffBase+'tasks/state',token,{...task,action:'RESET'});
     await request(staffBase+'tasks/state',token,{...task,taskType:'MY_UNRECOGNIZED'},403);
-    await decision('POST',staffBase+'validation-rules/upsert',hrManage,{requireDob:true});
+    await decision('POST',staffBase+'validation-rules/upsert',false,{requireDob:true});
     if(!hrManage)await decision('POST',staffBase+'staff/workflow/request/review',false,
       {requestId:randomUUID(),requestType:'QUALIFICATION',decision:'APPROVE'});
     if(hrManage)for(const kind of ['qualification','experience']){
@@ -1886,7 +2010,8 @@ async function roleMatrix(pilotId:string){
         const path=out.photoPath||out.documentPath;
         assert(path==='/uploads/staff-photos/'+staffId+'.png'||
           new RegExp('^/uploads/staff-documents/'+staffId+'-[0-9]+[.]png$').test(path));
-        await unlink('.'+path);
+        const saved=await db.query('SELECT digest FROM storage_links WHERE institution_id=$1 AND path=$2',[s.institutionId,path]);
+        assert.equal(saved.rowCount,1);
       }
       if(!own&&hrManage)for(const id of [foreignEmployee,...allCampuses?[]:[outsideEmployee]])
         await request(staffBase+op,token,{...upload,staffId:id},404);

@@ -5,11 +5,11 @@
 
   window.GGShell.mountPage({
     title: 'Homework',
-    activeNav: 'homework',
+    activeNav: 'manage_homework',
     includeContextPanel: false,
     contentHtml:
       window.GGShell.templates.adminTableCard({
-        heading: 'Homework Feed',
+        heading: 'Homework',
         addBtnId: 'hwOpenCreateBtn',
         addBtnLabel: 'Add Homework',
         filtersHtml:
@@ -20,11 +20,13 @@
           '<label class="masters-field"><span>Section</span><select id="hwSection"></select></label>' +
           '<label class="masters-field"><span>Subject</span><select id="hwSubject"></select></label>' +
           '<label class="masters-field"><span>Status</span><select id="hwStatus"><option value="">All</option><option value="DRAFT">Draft</option><option value="PUBLISHED">Published</option><option value="CLOSED">Closed</option><option value="ARCHIVED">Archived</option></select></label>' +
-          '<label class="masters-field"><span>Due From</span><input id="hwDueFrom" type="date" /></label>' +
-          '<label class="masters-field"><span>Due To</span><input id="hwDueTo" type="date" /></label>' +
+          '<label class="masters-field"><span>From</span><input id="hwDueFrom" type="date" /></label>' +
+          '<label class="masters-field"><span>To</span><input id="hwDueTo" type="date" /></label>' +
           '<label class="masters-field"><span>Search</span><input id="hwSearch" placeholder="Search title/description" /></label>' +
           '<button id="hwLoadBtn" type="button" class="pill">Load</button>' +
+          '<a class="pill" href="./homework_parent.html?from=manage">Published feed</a>' +
           '<button id="hwCalendarBtn" type="button" class="pill">Calendar</button>' +
+          '<button id="hwPolicy" hidden type="button" class="pill">School settings</button>' +
           '<button id="hwAnalyticsBtn" type="button" class="pill">Analytics</button>' +
           '<select id="hwPageSize" class="table-page-size-select" aria-label="Page Size"><option value="10" selected>10</option><option value="20">20</option><option value="50">50</option></select>' +
           '<button id="hwPrevBtn" type="button" class="pill">Prev</button>' +
@@ -37,14 +39,24 @@
         tableBodyId: 'hwBody',
         statusId: 'hwStatusMsg'
       }) +
+      '<dialog id="hwSchool" aria-labelledby="hwSettingsTitle"><form class="admin-form-grid masters-form-grid">' +
+      '<h3 class="full-width" id="hwSettingsTitle">School homework settings</h3>' +
+      '<label>Default homework type<select name="mode"><option value="PRACTICE">Practice</option><option value="CLASSROOM">Classroom</option><option value="TEXT">Online: Text</option><option value="FILE">Online: File</option><option value="BOTH">Online: Text and file</option><option value="ANY">Online: Text or file</option></select></label>' +
+      '<label>Who can mark classwork done?<select name="completion"><option value="TEACHER">Teacher only</option><option value="PARENT">Teacher and parent</option><option value="STUDENT">Teacher and student</option><option value="FAMILY">Teacher, parent and student</option></select></label>' +
+      '<label>Daily workload warning (minutes)<input name="minutes" type="number" required min="1" max="720"></label>' +
+      '<label>Suggest working days<select name="workingDays"><option value="true">Yes</option><option value="false">No</option></select></label>' +
+      '<label>Remind pending students and parents<select name="reminders"><option value="true">3 hours before and 1 day after</option><option value="false">Off</option></select></label>' +
+      '<label>Require leadership approval<select name="approval"><option value="true">Yes</option><option value="false">No</option></select></label>' +
+      '<p id="hwSettingsMsg" role="status"></p><div class="full-width"><button class="pill">Save settings</button> <button id="hwCancelSettings" type="button" class="pill">Cancel</button></div></form></dialog>' +
       window.GGShell.templates.adminModal({
         id: 'hwModal',
         titleId: 'hwModalTitle',
         title: 'Add Homework',
         actionsHtml:
+          '<button id="hwEndWork" type="button" hidden class="pill">Close homework</button>' +
           '<button id="hwSaveDraftBtn" type="button" class="pill">Save Draft</button>' +
           '<button id="hwSaveBtn" type="button" class="pill">Publish</button>' +
-          '<button id="hwCloseBtn" type="button" class="pill">Close</button>',
+          '<button id="hwCloseBtn" type="button" class="pill">Cancel</button>',
         bodyHtml:
           '<input id="hwHomeworkId" type="hidden" />' +
           '<div class="hw-modal-layout">' +
@@ -55,20 +67,24 @@
             '<label><span>Course *</span><select id="hwModalCourse"></select></label>' +
             '<label><span>Section *</span><select id="hwModalSection"></select></label>' +
             '<label><span>Subject</span><select id="hwModalSubject"></select></label>' +
-            '<label><span>Due Date & Time *</span><input id="hwModalDueAt" type="datetime-local" /></label>' +
+            '<label>Homework type<select id="hwKind"><option value="PRACTICE">Practice</option><option value="CLASSROOM">Classroom</option><option value="ONLINE">Online submission</option></select></label>' +
+            '<label hidden>Answer format<select id="hwMode"><option value="ANY">Text or file</option><option value="TEXT">Text answer</option><option value="FILE">File</option><option value="BOTH">Text and file</option></select></label>' +
+            '<label class="hw-deadline"><input id="hwDeadline" type="checkbox" aria-controls="hwModalDueAt">Set a deadline</label>' +
+            '<label hidden>Due date and time<input id="hwModalDueAt" type="datetime-local"></label>' +
+            '<small class="full-width" id="hwKindHint"></small>' +
             '</div>' +
             '<details id="hwAdvancedDetails" class="hw-advanced-details">' +
               '<summary class="hw-advanced-summary"><span>Advanced Options</span><span id="hwAdvancedSummaryText" class="hw-advanced-summary-text"></span></summary>' +
               '<div class="admin-form-grid masters-form-grid hw-advanced-grid">' +
                 '<label><span>Academic Year</span><select id="hwModalAcademicYear"></select></label>' +
-                '<label><span>Type</span><select id="hwModalType"><option value="WRITTEN">Written</option><option value="WORKSHEET">Worksheet</option><option value="PROJECT">Project</option><option value="QUIZ">Quiz</option><option value="PRACTICAL">Practical</option><option value="READING">Reading</option><option value="CUSTOM">Custom</option></select></label>' +
+                '<label><span>Activity format</span><select id="hwModalType"><option value="WRITTEN">Written</option><option value="WORKSHEET">Worksheet</option><option value="PROJECT">Project</option><option value="QUIZ">Quiz</option><option value="PRACTICAL">Practical</option><option value="READING">Reading</option><option value="CUSTOM">Custom</option></select></label>' +
                 '<label><span>Difficulty</span><select id="hwModalDifficulty"><option value="LOW">Low</option><option value="MEDIUM" selected>Medium</option><option value="HIGH">High</option></select></label>' +
                 '<label><span>Estimated Minutes</span><input id="hwModalEstimated" type="number" min="0" max="1440" value="30" /></label>' +
                 '<label><span>Max Marks</span><input id="hwModalMaxMarks" type="number" min="0" max="1000" step="0.01" /></label>' +
                 '<label><span>Allow Resubmission</span><select id="hwModalAllowResubmission"><option value="false" selected>false</option><option value="true">true</option></select></label>' +
               '</div>' +
             '</details>' +
-            '<label class="full-width"><span>Title *</span><input id="hwModalTitleField" maxlength="200" placeholder="Homework title" /></label>' +
+            '<label class="full-width"><span>Title (optional)</span><input id="hwModalTitleField" maxlength="200" placeholder="Defaults to the first line of your instructions" /></label>' +
             '<details id="hwLanguageDetails" class="hw-advanced-details">' +
               '<summary class="hw-advanced-summary"><span>Language & Typing</span><span id="hwLanguageSummaryText" class="hw-advanced-summary-text"></span></summary>' +
               '<div id="hwLanguageTypingGroup" class="hw-advanced-grid hw-language-block">' +
@@ -85,6 +101,15 @@
               '</div>' +
             '</details>' +
             '<label class="full-width"><span>Description</span><textarea id="hwModalDescription" rows="4" maxlength="2000" placeholder="Homework description"></textarea></label>' +
+            '<p class="msg full-width" role="status" id="hwHint"></p>' +
+            '<details class="full-width" id="hwOptions"><summary class="hw-advanced-summary">Audience and schedule</summary>' +
+            '<div class="admin-form-grid masters-form-grid">' +
+            '<label>Assign to<select id="hwAudience"><option value="class">Whole section</option><option value="selected">Students or group</option><option value="sections">This and other sections</option></select></label>' +
+            '<label>Publish later (optional)<input type="datetime-local" id="hwWhen"></label>' +
+            '<label hidden>Additional sections<select multiple size="4" id="hwExtra"></select></label>' +
+            '<div id="hwIndividual" hidden class="full-width"><label>Saved group<select id="hwGroup"></select></label>' +
+            '<label>Students<select multiple size="6" id="hwPeople"></select></label><label>Save selection as a group (optional)<input maxlength="60" id="hwGroupName"></label></div>' +
+            '</div></details>' +
             '<div class="full-width hw-modal-attachment-box">' +
               '<div class="dash-card-head"><h3>Attachments</h3></div>' +
               '<p class="msg">Upload PDF, images, MP3 or MP4 or capture from camera. Unicode text supports Kannada, Hindi and other languages directly.</p>' +
@@ -963,7 +988,7 @@
     const maxMarksRaw = String((el.modalMaxMarks && el.modalMaxMarks.value) || '').trim();
     el.advancedSummaryText.textContent = [yearText, typeText,
       el.modalDifficulty.value !== 'MEDIUM' && difficultyText, estText !== '-' && estText,
-      maxMarksRaw && maxMarksRaw + ' marks', el.modalAllowResubmission.value === 'true' && 'Resubmission allowed'
+      kind.value!=='PRACTICE' && maxMarksRaw && maxMarksRaw + ' marks', kind.value!=='PRACTICE' && el.modalAllowResubmission.value === 'true' && 'Resubmission allowed'
     ].filter(Boolean).join(' • ');
   }
 
@@ -1729,11 +1754,9 @@
   function refreshModalSections() {
     const selectedCampus = String((el.modalCampus && el.modalCampus.value) || '').trim();
     const selectedCourse = String((el.modalCourse && el.modalCourse.value) || '').trim();
-    const filtered = state.sections.filter((s) => {
-      const campusOk = !selectedCampus || sectionCampusId(s) === selectedCampus;
-      const courseOk = !selectedCourse || sectionCourseId(s) === selectedCourse;
-      return campusOk && courseOk;
-    });
+    const year=el.modalAcademicYear.value;
+    const filtered=state.sections.filter(s=>(!selectedCampus||s.campusId===selectedCampus)&&
+      (!selectedCourse||s.courseId===selectedCourse)&&(!year||s.academicYearId===year));
     fillSelect(el.modalSection, filtered, (x) => x.id, (x) => x.name, false);
     window.GGShell.showFixedChoice(el.modalCourse);
     window.GGShell.showFixedChoice(el.modalSection);
@@ -1748,13 +1771,13 @@
       return;
     }
     el.body.innerHTML = state.rows.map((row) => {
-      const due = toDateTimeLocal(row.dueAt).replace('T', ' ') || '-';
-      const sub = state.scopedToWards
+      const due = toDateTimeLocal(row.dueAt).replace('T', ' ') || 'No deadline';
+      const sub = row.mode==='PRACTICE'?'Not required':state.scopedToWards
         ? `${Number(row.evaluatedWards || 0)}/${Number(row.submittedWards || 0)}/${Number(row.applicableWards || 0)}`
         : `${Number(row.evaluatedCount || 0)} / ${Number(row.submissionCount || 0)}`;
-      const editBtn = state.canCreate
-        ? `<button type="button" class="pill table-action hw-edit" data-id="${escapeHtml(row.homeworkId)}">Modify</button>`
-        : `<button type="button" class="pill table-action readonly-dither" disabled aria-disabled="true" title="${escapeHtml(READ_ONLY_REASON)}">Modify</button>`;
+      const editBtn = state.canCreate&&row.canEdit!==false
+        ? `<button type="button" class="pill table-action hw-edit" data-id="${escapeHtml(row.homeworkId)}">${row.pendingApproval && state.approve ? 'Review for approval' : 'Modify'}</button>`
+        : '';
       const viewBtn = `<button type="button" class="pill table-action hw-view" data-id="${escapeHtml(row.homeworkId)}">View</button>`;
       return (
         '<tr>' +
@@ -1763,12 +1786,12 @@
           `<td>${escapeHtml(row.courseName || '-')}</td>` +
           `<td>${escapeHtml(row.sectionName || '-')}</td>` +
           `<td>${escapeHtml(row.subjectName || '-')}</td>` +
-          `<td>${escapeHtml(row.assignmentType || 'WRITTEN')}</td>` +
+          `<td>${typeLabel(row.mode)+' / '+escapeHtml(row.assignmentType || 'WRITTEN')}</td>` +
           `<td>${escapeHtml(row.difficultyLevel || 'MEDIUM')}</td>` +
-          `<td>${escapeHtml(row.status || 'DRAFT')}</td>` +
+          `<td>${escapeHtml(row.pendingApproval?'Awaiting approval':row.publishAt?'Scheduled: '+toDateTimeLocal(row.publishAt).replace('T',' '):row.status)}</td>` +
           `<td>${escapeHtml(sub)}</td>` +
           `<td>${escapeHtml(row.assignedBy || '-')}</td>` +
-          `<td>${viewBtn} ${editBtn}</td>` +
+          `<td>${viewBtn} ${editBtn} ${state.canCreate?`<button type="button" class="pill table-action hw-copy" data-id="${escapeHtml(row.homeworkId)}">Use as template</button>`:""}</td>` +
         '</tr>'
       );
     }).join('');
@@ -1788,7 +1811,7 @@
     const p=window.GGShell.getActiveProfile();
     const out = saved?.record || (window.GGSync?.nativeRecords && p?.roleCode==='TEACHER' && requested===p.tenantId?
       await window.GGShell.mobileRead('homework/lookups',params,'sections',(s,result)=>result.canCreate &&
-        (!p.campusId || s.campusId===p.campusId) && result.periods?.some(x=>x.sectionId===s.id && x.campusId===s.campusId)):
+        (!p.campusId || s.campusId===p.campusId) && (result.teaching?.some(t=>t.sectionId===s.id)||result.periods?.some(x=>x.sectionId===s.id && x.campusId===s.campusId))):
       await window.GGShell.getJson(window.GGShell.api('/homework/lookups?'+params)));
 
     if (!out || out.ok === false) {
@@ -1799,6 +1822,9 @@
     if(!saved && window.GGSession)await window.GGSync.saveEditorContext(out,owner,epoch).catch(()=>{});
     state.canCreate = Boolean(out.canCreate ?? out.canManage);
     state.periods=out.periods||[];
+    state.policy=out.settings||{mode:'CLASSROOM',minutes:90};
+    state.approve=out.approve;
+    get('hwPolicy').hidden=!out.configure;
     state.canEvaluate = Boolean(out.canEvaluate ?? out.canManage);
     state.canManage = Boolean(out.canManage ?? (state.canCreate || state.canEvaluate));
     state.viewerType = String(out.viewerType || 'GENERAL').toUpperCase();
@@ -1807,6 +1833,12 @@
     state.campuses = Array.isArray(out.campuses) ? out.campuses : [];
     state.courses = Array.isArray(out.courses) ? out.courses : [];
     state.sections = Array.isArray(out.sections) ? out.sections : [];
+    state.teaching=out.teaching;
+    if(out.teaching){
+      state.sections=state.sections.filter(s=>out.teaching.some(t=>t.sectionId===s.id));
+      state.courses=state.courses.filter(c=>state.sections.some(s=>s.courseId===c.id));
+      state.campuses=state.campuses.filter(c=>state.sections.some(s=>s.campusId===c.id));
+    }
     state.subjects = Array.isArray(out.subjects) ? out.subjects : [];
     state.academicYears = Array.isArray(out.academicYears) ? out.academicYears : [];
     state.wards = Array.isArray(out.wards) ? out.wards : [];
@@ -1882,6 +1914,159 @@
     setStatus(state.canCreate ? 'Ready.' : 'View-only access.');
   }
 
+  const get=id=>document.getElementById(id);
+  const mode=get('hwMode'),when=get('hwWhen'),audience=get('hwAudience'),people=get('hwPeople'),
+    group=get('hwGroup'),extra=get('hwExtra'),hint=get('hwHint'),panel=get('hwOptions'),school=get('hwSchool');
+  let contextVersion=0,editing,saveTimer,saving=false,dirtyDate=false;
+  const call=data=>window.GGShell.postJson(window.GGShell.api('/homework/workflow'),{institutionId:institutionId(),token:token(),...data});
+  const selected=select=>Array.from(select.selectedOptions,o=>o.value);
+  function choose(select,ids){
+    for(const o of select.options)o.selected=ids.includes(o.value);
+  }
+  const kind=get('hwKind'),deadline=get('hwDeadline');
+  function typeLabel(value){
+    return value==='PRACTICE'?'Practice':value==='CLASSROOM'?'Classroom':'Online';
+  }
+  function displayOptions(){
+    const practice=kind.value==='PRACTICE';
+    mode.closest('label').hidden=kind.value!=='ONLINE';
+    el.modalDueAt.closest('label').hidden=!deadline.checked;
+    el.modalDueAt.disabled=!deadline.checked;
+    el.modalDueAt.required=deadline.checked;
+    for(const control of [el.modalMaxMarks,el.modalAllowResubmission])control.closest('label').hidden=practice;
+    get('hwKindHint').textContent=practice?'For practice only. No submission or grading.':
+      kind.value==='CLASSROOM'?'Check the work in class.':'Students send their answers here.';
+    refreshAdvancedSummary();
+  }
+  function setType(value){
+    kind.value=['PRACTICE','CLASSROOM'].includes(value)?value:'ONLINE';
+    mode.value=kind.value==='ONLINE'?value:'ANY';
+    displayOptions();
+  }
+  function audienceUI(){
+    get('hwIndividual').hidden=audience.value!=='selected';
+    extra.closest('label').hidden=audience.value!=='sections';
+    el.saveBtn.textContent=state.policy?.approval&&!state.approve?'Request approval':when.value?'Schedule':editing?.pendingApproval?'Approve and publish':'Publish';
+  }
+  function editorContext(reset=false,recipients,more){
+    const section=el.modalSection.value, campus=el.modalCampus.value,date=(el.modalDueAt.value||getTomorrowDateTimeLocal()).slice(0,10);
+    const version=++contextVersion;
+    const own=state.sections.find(s=>s.id===section);
+    if(own)el.modalAcademicYear.value=own.academicYearId;
+    const allowed=state.teaching?.filter(t=>t.sectionId===section);
+    if(allowed){
+      const previous=el.modalSubject.value;
+      const subjects=state.subjects.filter(s=>allowed.some(t=>!t.subjectId||t.subjectId===s.id));
+      fillSelect(el.modalSubject,subjects,s=>s.id,s=>s.name,true);
+      el.modalSubject.options[0].textContent='General';
+      if(subjects.some(s=>s.id===previous))el.modalSubject.value=previous;
+      window.GGShell.selectContext(el.modalSubject,{hideSingle:false});
+    }
+    const chosen=reset?[]:recipients||selected(people);
+    const others=reset?[]:more||selected(extra);
+    if(reset){
+      audience.value='class';
+      get('hwGroupName').value='';
+    }
+    people.replaceChildren();
+    group.replaceChildren(new Option('Select students below',''));
+    extra.replaceChildren(...state.sections.filter(s=>s.id!==section&&s.campusId===campus&&s.courseId===own?.courseId&&
+      s.academicYearId===own?.academicYearId).map(s=>new Option(s.name,s.id)));
+    choose(extra,others);
+    audience.options[2].disabled=!extra.options.length||!!editing;
+    if(editing&&editing.status!=='DRAFT')get('hwGroupName').disabled=true;
+    else get('hwGroupName').disabled=false;
+    audienceUI();
+    hint.textContent='';
+    if(!section||!date||!navigator.onLine||window.GGShell.savedScreen?.())return;
+    call({action:'editor',campusId:campus,sectionId:section,date,exclude:editing?.homeworkId}).then(out=>{
+      if(version!==contextVersion)return;
+      if(!out?.ok){hint.textContent=out?.error||'Unable to load class details.';return;}
+      if(deadline.checked&&out.date!==date&&!dirtyDate){
+        el.modalDueAt.value=out.date+el.modalDueAt.value.slice(10);
+        dirtyDate=true;
+        editorContext(false,chosen,others);
+        return;
+      }
+      people.replaceChildren(...out.students.map(s=>new Option(s.name,s.id)));
+      choose(people,chosen);
+      for(const [i,g] of out.groups.entries())group.add(new Option(g.name,String(i)));
+      group.onchange=()=>choose(people,out.groups[group.value]?.students||[]);
+      const total=out.minutes+Number(el.modalEstimated.value||0);
+      hint.textContent=[deadline.checked&&out.date!==date?'Non-working day. Suggested date: '+out.date:'',
+        deadline.checked&&total>state.policy.minutes?'Some students may have up to '+total+' minutes due that day. Consider another date.':'',
+        chosen.length!==selected(people).length?'Some students are no longer enrolled. Review the selection.':''].filter(Boolean).join(' ');
+    }).catch(()=>{if(version===contextVersion)hint.textContent='Connect to check workload and select students.';});
+  }
+  function resetOptions(row){
+    editing=row||null;
+    deadline.checked=!!row?.dueAt;
+    dirtyDate=deadline.checked;
+    setType(row?.mode||state.policy.mode||'CLASSROOM');
+    get('hwEndWork').hidden=row?.status!=='PUBLISHED';
+    when.value=row?.publishAt?toDateTimeLocal(row.publishAt):'';
+    audience.value=row?.recipients?'selected':'class';
+    get('hwGroupName').value='';
+    kind.disabled=mode.disabled=audience.disabled=!!row&&row.status!=='DRAFT';
+    people.disabled=group.disabled=audience.disabled;
+    panel.open=!!row?.recipients||!!when.value;
+    editorContext(false,row?.recipients||[],[]);
+  }
+  function bindWorkflow(){
+    kind.onchange=displayOptions;
+    deadline.onchange=()=>{
+      dirtyDate=false;
+      el.modalDueAt.value=deadline.checked?getTomorrowDateTimeLocal():'';
+      displayOptions();
+      editorContext();
+    };
+    get('hwEndWork').onclick=async()=>{
+      if(saving||!editing||!window.confirm('Close the published homework? New submissions will stop. Unsaved edits will not be applied.'))return;
+      saving=true;
+      try{
+        const result=await call({action:'close',homeworkId:editing.homeworkId,campusId:editing.campusId,revision:editing.revision});
+        if(!result?.ok)return setModalStatus(result?.error||'Unable to close homework.',true);
+        closeModal();
+        await loadRows();
+      }catch{setModalStatus('Could not confirm closure. Refresh Homework before retrying.',true);}
+      finally{saving=false;}
+    };
+    audience.onchange=when.onchange=audienceUI;
+    el.modalDueAt.addEventListener('change',()=>{dirtyDate=true;editorContext();});
+    el.modalEstimated.addEventListener('change',()=>editorContext());
+    for(const field of [el.modalCampus,el.modalCourse,el.modalSection,el.modalAcademicYear,get('hwPeriod')])
+      field.addEventListener('change',()=>queueMicrotask(()=>editorContext(true)));
+    el.modal.addEventListener('input',()=>{
+      clearTimeout(saveTimer);
+      if(!privateDraft||saving)return;
+      saveTimer=setTimeout(()=>{
+        saveTimer=null;
+        if(!saving&&privateDraft&&!el.modal.classList.contains('hidden')&&(el.modalTitleField.value||el.modalDescription.value))
+          privateDraft.autosave?.();
+      },2200);
+    });
+    get('hwPolicy').onclick=()=>{
+      for(const [key,value] of Object.entries(state.policy)){
+        const input=school.querySelector('[name="'+key+'"]');
+        if(input)input.value=String(value);
+      }
+      get('hwSettingsMsg').textContent='';
+      school.showModal();
+    };
+    get('hwCancelSettings').onclick=()=>school.close();
+    school.querySelector('form').onsubmit=async e=>{
+      e.preventDefault();
+      const values=Object.fromEntries(new FormData(e.target));
+      values.minutes=Number(values.minutes);
+      for(const key of ['workingDays','approval','reminders'])values[key]=values[key]==='true';
+      const out=await call({action:'settings',settings:values});
+      if(!out?.ok){get('hwSettingsMsg').textContent=out?.error||'Unable to save.';return;}
+      state.policy=values;
+      school.close();
+      setStatus('Homework settings saved.');
+    };
+  }
+
   let privateDraft;
   function preparePeriods(editing,requested){
     const row=document.getElementById('hwPeriodRow'),picker=document.getElementById('hwPeriod');
@@ -1915,6 +2100,7 @@
       refreshModalSections();
       el.modalSection.value=p.sectionId;
       window.GGShell.showFixedChoice(el.modalSection);
+      if(state.teaching)fillSelect(el.modalSubject,state.subjects,s=>s.id,s=>s.name,true);
       el.modalSubject.value=p.subjectId;
       if(!el.modalTitleField.value || el.modalTitleField.value===lastTitle){
         lastTitle=p.topic;
@@ -1958,12 +2144,22 @@
     attachmentDetails.open = false;
     if (window.GGShell.denyIfReadOnly(!state.canCreate, (msg) => setStatus(msg, true), READ_ONLY_REASON)) return;
     const isEdit = Boolean(row);
+    clearTimeout(saveTimer);
+    saveTimer=null;
     privateDraft?.dispose();
     privateDraft=isEdit?null:window.GGWork.draft('homework',el.modalMsg,institutionId(),[
       el.modalCampus,el.modalCourse,el.modalSection,el.modalSubject,el.modalAcademicYear,el.modalType,
       el.modalDifficulty,el.modalEstimated,el.modalMaxMarks,el.modalDueAt,el.modalAllowResubmission,
-      el.modalLanguage,el.modalLanguageSecondary,el.modalTitleField,el.modalDescription
-    ],field=>{if(field===el.modalSection) refreshModalSections();});
+      el.modalLanguage,el.modalLanguageSecondary,el.modalTitleField,el.modalDescription,kind,deadline,mode,when,audience,people,extra,get('hwGroupName')
+    ],field=>{if(field===el.modalSection){el.modalAcademicYear.value='';refreshModalSections();}},values=>{
+      deadline.checked=values.hwDeadline===undefined?!!values.hwModalDueAt:deadline.checked;
+      setType(values.hwKind==='ONLINE'?values.hwMode:values.hwKind||values.hwMode||state.policy.mode);
+      if(!values.hwAudience)audience.value='class';
+      if(values.hwModalSubject)el.modalSubject.value=values.hwModalSubject;
+      panel.open=audience.value!=='class'||!!when.value;
+      dirtyDate=true;
+      editorContext(false,values.hwPeople?.split(',').filter(Boolean)||[],values.hwExtra?.split(',').filter(Boolean)||[]);
+    });
     state.modalOriginalStatus = String(row?.status || 'PUBLISHED').toUpperCase();
     if (el.modalTitle) el.modalTitle.textContent = isEdit ? 'Modify Homework' : 'Add Homework';
     if (el.homeworkId) el.homeworkId.value = isEdit ? String(row.homeworkId || '') : '';
@@ -1972,7 +2168,9 @@
     if (el.modalCampus) el.modalCampus.value = isEdit ? String(row.campusId || '') : String(defaultCampus?.id || '');
     if(!isEdit)window.GGShell.selectContext(el.modalCampus);
     else el.modalCampus.closest('label').classList.remove('gg-single-context');
-    if (el.modalCourse) el.modalCourse.value = isEdit ? String(row.courseId || '') : el.course.value || state.courses[0]?.id || '';
+    el.modalAcademicYear.value=row?.academicYearId||state.academicYears.find(y=>y.isCurrent)?.id||'';
+    const match=state.sections.find(s=>s.campusId===el.modalCampus.value&&(!el.modalAcademicYear.value||s.academicYearId===el.modalAcademicYear.value));
+    if (el.modalCourse) el.modalCourse.value = isEdit ? String(row.courseId || '') : el.course.value || match?.courseId || state.courses[0]?.id || '';
     refreshModalSections();
     if (el.modalSection && isEdit) el.modalSection.value=String(row.sectionId||'');
     else if(el.section.value&&Array.from(el.modalSection.options).some(o=>o.value===el.section.value))el.modalSection.value=el.section.value;
@@ -1989,7 +2187,7 @@
     if (el.modalDifficulty) el.modalDifficulty.value = String(row?.difficultyLevel || 'MEDIUM');
     if (el.modalEstimated) el.modalEstimated.value = String(Number(row?.estimatedTimeMinutes || 30));
     if (el.modalMaxMarks) el.modalMaxMarks.value = row && row.maxMarks != null ? String(row.maxMarks) : '';
-    if (el.modalDueAt) el.modalDueAt.value = isEdit ? toDateTimeLocal(row.dueAt) : getTomorrowDateTimeLocal();
+    if (el.modalDueAt) el.modalDueAt.value = row?.dueAt ? toDateTimeLocal(row.dueAt) : '';
     if (el.modalAllowResubmission) el.modalAllowResubmission.value = String(Boolean(row?.allowResubmission));
     if (el.modalLanguage) el.modalLanguage.value = String(row?.contentLanguageCode || (isEdit ? 'en-IN' : getDefaultScriptLanguage()));
     if (el.modalLanguageSecondary) el.modalLanguageSecondary.value = String(row?.secondaryLanguageCode || '');
@@ -2000,6 +2198,7 @@
     if (el.modalTypingHelper) el.modalTypingHelper.value = 'true';
     if (el.modalTitleField) el.modalTitleField.value = isEdit ? String(row.title || '') : '';
     preparePeriods(isEdit,requested);
+    resetOptions(row);
     if (el.modalDescription) el.modalDescription.value = isEdit ? String(row.description || '') : '';
     if (el.advancedDetails instanceof HTMLDetailsElement) el.advancedDetails.open = false;
     if (el.languageDetails instanceof HTMLDetailsElement) el.languageDetails.open = false;
@@ -2021,6 +2220,12 @@
   }
 
   function closeModal() {
+    clearTimeout(saveTimer);
+    contextVersion++;
+    if(!saving&&saveTimer&&privateDraft&&(el.modalTitleField.value||el.modalDescription.value))privateDraft.autosave?.();
+    saveTimer=null;
+    privateDraft?.dispose();
+    privateDraft=null;
     if (el.modal) el.modal.classList.add('hidden');
     clearSuggestions();
     setModalStatus('');
@@ -2032,11 +2237,24 @@
   }
 
   async function saveModal(saveAsDraft) {
+    if(saving)return;
+    clearTimeout(saveTimer);
+    saving=true;
+    el.saveBtn.disabled=el.saveDraftBtn.disabled=el.closeBtn.disabled=true;
+    try{await persist(saveAsDraft);}
+    catch{setModalStatus('Unable to confirm the save. Check Homework before trying again.',true);}
+    finally{saving=false;el.saveBtn.disabled=el.saveDraftBtn.disabled=el.closeBtn.disabled=false;}
+  }
+  async function persist(saveAsDraft) {
     if(window.GGShell.savedScreen?.())return;
     if (window.GGShell.denyIfReadOnly(!state.canCreate, (msg) => setStatus(msg, true), READ_ONLY_REASON)) return;
     if (!(el.modalCampus && el.modalCourse && el.modalSection && el.modalTitleField && el.modalDueAt)) return;
     const isDraftSave = Boolean(saveAsDraft);
+    if(!el.modalSection.value)return setModalStatus('Choose an assigned class and section.',true);
     if (!navigator.onLine && privateDraft) return privateDraft.save();
+    if(audience.value==='selected'&&!selected(people).length)return setModalStatus('Select students before saving.',true);
+    if(audience.value==='sections'&&!selected(extra).length)return setModalStatus('Select at least one more section.',true);
+    if(deadline.checked&&!el.modalDueAt.value)return setModalStatus('Choose a due date.',true);
     const computedStatus = isDraftSave
       ? 'DRAFT'
       : ((state.modalOriginalStatus === 'CLOSED' || state.modalOriginalStatus === 'ARCHIVED')
@@ -2052,24 +2270,31 @@
       sectionId: String(el.modalSection.value || '').trim(),
       subjectId: el.modalSubject && el.modalSubject.value ? String(el.modalSubject.value || '').trim() : undefined,
       academicYearId: el.modalAcademicYear && el.modalAcademicYear.value ? String(el.modalAcademicYear.value || '').trim() : undefined,
-      title: String(el.modalTitleField.value || '').trim(),
+      title: el.modalTitleField.value.trim()||el.modalDescription.value.trim().split('\n')[0].slice(0,80),
+      revision:editing?.revision,mode:kind.value==='ONLINE'?mode.value:kind.value,
+      publishAt:!isDraftSave&&when.value?new Date(when.value).toISOString():null,
+      recipients:audience.value==='selected'?selected(people):null,
+      group:audience.value==='selected'?get('hwGroupName').value.trim():undefined,
+      sections:audience.value==='sections'?selected(extra):[],
       description: el.modalDescription ? String(el.modalDescription.value || '').trim() : '',
       contentLanguageCode: el.modalLanguage ? String(el.modalLanguage.value || 'en-IN').trim() : 'en-IN',
       secondaryLanguageCode: el.modalLanguageSecondary ? (String(el.modalLanguageSecondary.value || '').trim() || null) : null,
       assignmentType: el.modalType ? String(el.modalType.value || 'WRITTEN') : 'WRITTEN',
       difficultyLevel: el.modalDifficulty ? String(el.modalDifficulty.value || 'MEDIUM') : 'MEDIUM',
       estimatedTimeMinutes: el.modalEstimated ? Number(el.modalEstimated.value || 0) : 0,
-      maxMarks: el.modalMaxMarks && String(el.modalMaxMarks.value || '').trim() !== ''
+      maxMarks: kind.value!=='PRACTICE' && el.modalMaxMarks && String(el.modalMaxMarks.value || '').trim() !== ''
         ? Number(el.modalMaxMarks.value || 0)
         : null,
-      dueAt: String(el.modalDueAt.value || '').trim(),
-      allowResubmission: el.modalAllowResubmission ? String(el.modalAllowResubmission.value || 'false') === 'true' : false,
+      dueAt: deadline.checked?new Date(el.modalDueAt.value).toISOString():null,
+      allowResubmission: kind.value!=='PRACTICE' && el.modalAllowResubmission ? String(el.modalAllowResubmission.value || 'false') === 'true' : false,
       status: computedStatus
     };
 
     setModalStatus(isDraftSave ? 'Saving draft...' : 'Publishing...');
     const draftAtSubmit=privateDraft;
-    const out = await window.GGShell.postJson(window.GGShell.api('/homework/upsert'), payload);
+    const staged=state.pendingAttachments.length&&(!editing||editing.status==='DRAFT');
+    const post=data=>window.GGShell.postJson(window.GGShell.api('/homework/upsert'),data);
+    const out = await post(staged?{...payload,status:'DRAFT',publishAt:null,sections:[]}:payload);
     if (!out || out.ok === false) {
       if (isDraftSave && draftAtSubmit && draftAtSubmit===privateDraft && (out?.offline || out?.retryable)) {
         setModalStatus('We couldn’t confirm the save. Keeping a private draft without attachments.');
@@ -2085,7 +2310,10 @@
     const savedHomeworkId = String(out.homeworkId || '').trim();
     if (savedHomeworkId && state.pendingAttachments.length) {
       setModalStatus('Homework saved. Uploading attachments...');
-      for (const item of state.pendingAttachments) {
+      el.homeworkId.value=savedHomeworkId;
+      editing={...editing,revision:out.revision,status:staged?'DRAFT':computedStatus};
+      while(state.pendingAttachments.length){
+        const item=state.pendingAttachments[0];
         const attachPayload = {
           token: token(),
           institutionId: institutionId() || undefined,
@@ -2094,7 +2322,7 @@
           mimeType: String(item.mimeType || ''),
           fileDataUrl: String(item.dataUrl || '')
         };
-        const attachOut = await window.GGShell.postJson(
+        const attachOut = await window.GGShell.postAttachment(
           window.GGShell.api(`/homework/${encodeURIComponent(savedHomeworkId)}/attachments`),
           attachPayload
         );
@@ -2102,9 +2330,16 @@
           setModalStatus((attachOut && attachOut.error) || `Attachment upload failed for ${item.fileName}`, true);
           return;
         }
+        state.pendingAttachments.shift();
+        renderPendingAttachments();
+      }
+      if(!isDraftSave||payload.sections.length){
+        const final=await post({...payload,homeworkId:savedHomeworkId,revision:out.revision});
+        if(!final?.ok)return setModalStatus(final?.error||'Files saved in a draft. Reopen to publish.',true);
+        Object.assign(out,final);
       }
     }
-    setStatus(isDraftSave ? 'Homework saved as draft.' : 'Homework published.');
+    setStatus(isDraftSave?'Homework saved as draft.':out.pendingApproval?'Sent for approval.':payload.publishAt?'Publication scheduled.':'Homework published.');
     void privateDraft?.finish();
     closeModal();
     await loadRows();
@@ -2129,6 +2364,7 @@
     }
     if (el.modalCampus) el.modalCampus.addEventListener('change', refreshModalSections);
     if (el.modalCourse) el.modalCourse.addEventListener('change', refreshModalSections);
+    el.modalAcademicYear.addEventListener('change',refreshModalSections);
     for(const control of [el.modalCampus,el.modalCourse,el.modalSection,el.modalSubject,el.modalAcademicYear]){
       control.addEventListener('change',()=>{
         document.getElementById('hwPeriod').value='';
@@ -2229,11 +2465,25 @@
       el.body.addEventListener('click', (event) => {
         const target = event.target;
         if (!(target instanceof Element)) return;
+        const copy=target.closest('.hw-copy');
+        if(copy){
+          const original=getRowById(copy.dataset.id);
+          if(!original)return;
+          openModal(null);
+          for(const [field,key] of [[el.modalTitleField,'title'],[el.modalDescription,'description'],[el.modalLanguage,'contentLanguageCode'],
+            [el.modalLanguageSecondary,'secondaryLanguageCode'],[el.modalType,'assignmentType'],[el.modalDifficulty,'difficultyLevel'],
+            [el.modalEstimated,'estimatedTimeMinutes'],[el.modalMaxMarks,'maxMarks'],[el.modalAllowResubmission,'allowResubmission']])
+            field.value=original[key]??'';
+          setType(original.mode||'CLASSROOM');
+          refreshAdvancedSummary();refreshLanguageSummary();refreshLanguageTypingVisibility();
+          setModalStatus('New copy. Check the class and due date, and attach any files.');
+          return;
+        }
         const btn = target.closest('.hw-edit');
         const view = target.closest('.hw-view');
         if (view instanceof HTMLElement) {
           const id = String(view.dataset.id || '').trim();
-          if (id) window.location.href = `./homework_detail.html?id=${encodeURIComponent(id)}`;
+          if (id) window.location.href = `./homework_detail.html?id=${encodeURIComponent(id)}&institutionId=${encodeURIComponent(institutionId())}`;
           return;
         }
         if (btn instanceof HTMLElement) {
@@ -2261,10 +2511,16 @@
       nextBtn: el.nextBtn
     });
     bind();
+    bindWorkflow();
     const ok = await loadLookups();
     window.GGShell.finishPreview?.();
     if (!ok) return;
     if(window.GGShell.savedScreen?.()){
+      const feed=document.createElement('a');
+      feed.className='pill';
+      feed.href='./homework_parent.html?from=manage';
+      feed.textContent='Published feed';
+      el.addBtn.after(feed);
       el.saveBtn.disabled=el.saveDraftBtn.disabled=true;
       for(const control of [el.saveBtn,el.saveDraftBtn,attachmentDetails,attachments,
         el.loadBtn.closest('.admin-filters'),el.body.closest('.table-wrap')])control?.classList.add('hidden');

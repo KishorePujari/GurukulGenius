@@ -96,7 +96,22 @@ const homeworkListQuerySchema = z.object({
   pageSize: z.coerce.number().int().min(5).max(100).optional()
 });
 
+import {action,publishing,workflow} from '../services/homework-workflow.js';
+import {SetupConflict} from '../repositories/onboarding.js';
+homeworkRouter.post('/workflow',async(req,res,next)=>{
+  res.set('Cache-Control','no-store');
+  const parsed=action.safeParse(req.body);
+  if(!parsed.success)return sendZodValidationError(res,parsed.error,'body');
+  const token=resolveToken(req)||String(req.body.token||'');
+  if(!token)return res.status(401).json({ok:false,error:'Authentication required'});
+  try{return res.json(await workflow(token,parsed.data));}
+  catch(e){
+    if(e instanceof SetupConflict)return res.status(statusFromError(e.message)).json({ok:false,error:e.message});
+    next(e);
+  }
+});
 const upsertSchema = z.object({
+  ...publishing,
   token: z.string().min(10),
   homeworkId: z.string().uuid().optional(),
   institutionId: z.string().uuid().optional(),
@@ -113,7 +128,7 @@ const upsertSchema = z.object({
   difficultyLevel: z.enum(['LOW', 'MEDIUM', 'HIGH']).optional(),
   estimatedTimeMinutes: z.coerce.number().int().min(0).max(1440).optional(),
   maxMarks: z.coerce.number().min(0).max(1000).nullable().optional(),
-  dueAt: z.string().min(10),
+  dueAt: z.string().min(10).nullish(),
   allowResubmission: z.boolean().optional(),
   status: z.enum(['DRAFT', 'PUBLISHED', 'CLOSED', 'ARCHIVED']).optional()
 });
@@ -128,6 +143,7 @@ homeworkRouter.post('/upsert', async (req, res) => {
 });
 
 const homeworkCalendarQuerySchema = z.object({
+  studentId:z.string().uuid().optional(),
   institutionId: z.string().uuid().optional(),
   campusId: z.string().uuid().optional(),
   courseId: z.string().uuid().optional(),
@@ -148,6 +164,7 @@ homeworkRouter.get('/calendar', async (req, res) => {
     courseId: parsed.data.courseId,
     sectionId: parsed.data.sectionId,
     subjectId: parsed.data.subjectId,
+    studentId:parsed.data.studentId,
     month: parsed.data.month
   });
   if (!out.ok) return res.status(statusFromError(out.error)).json(out);
@@ -230,7 +247,9 @@ homeworkRouter.get('/:id/read-log', async (req, res) => {
   return res.json(out);
 });
 
+import {transferFields} from '../services/managed-files.js';
 const attachmentUpsertSchema = z.object({
+  ...transferFields,
   token: z.string().min(10),
   institutionId: z.string().uuid().optional(),
   fileName: z.string().min(1).max(240),
@@ -260,6 +279,7 @@ homeworkRouter.post('/:id/attachments', async (req, res) => {
     mimeType: parsed.data.mimeType,
     fileUrl: parsed.data.fileUrl,
     fileDataUrl: parsed.data.fileDataUrl,
+    begin:parsed.data.begin,ticket:parsed.data.ticket,
     fileKey: parsed.data.fileKey,
     storageProvider: parsed.data.storageProvider,
     bucketName: parsed.data.bucketName,

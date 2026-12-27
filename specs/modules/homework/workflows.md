@@ -3,8 +3,8 @@
 ## 1. Assignment Creation
 - teacher creates homework
 - assigns audience
-- sets due date
-- default due datetime for new homework = tomorrow
+- selects Practice (no submission), Classroom (completion check) or Online submission (answer format)
+- optionally sets a deadline independently of type; may close published work without setting a deadline
 - selects primary language (and optional secondary language)
 - types content using native keyboard or phonetic helper
 - adds PDF/image/camera attachments

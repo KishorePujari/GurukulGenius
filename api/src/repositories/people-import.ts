@@ -23,15 +23,6 @@ export async function context(client:Client,s:Scope,rows:Row[],lock:boolean,clas
   if (!valid.rowCount) return null;
   const codes = rows.map(r=>r.values[0].toUpperCase());
   const staff = s.kind==='staff';
-  if (staff) {
-    const policy = await client.query(`SELECT 1 FROM staff_validation_rules WHERE institution_id=$1 AND is_active AND
-      (require_pan OR require_aadhaar OR require_dob OR require_gender OR require_email OR require_address
-       OR require_emergency_contact OR require_blood_group OR require_bank_details OR require_profile_photo
-       OR EXISTS (SELECT FROM unnest($2::text[]) category
-         WHERE coalesce(mandatory_docs_json::jsonb->category,'[]'::jsonb)<>'[]'::jsonb))`,
-       [ids[0],rows.map(r=>r.values[4].toUpperCase())]);
-    if (policy.rowCount) return {restricted:true} as const;
-  }
   const policies = staff ? [] : (await client.query(`WITH local_rules AS (
       SELECT * FROM student_field_policy_institution WHERE institution_id=$1 AND is_active
     ), defaults AS (SELECT * FROM student_field_policy_software WHERE is_active)
@@ -114,19 +105,25 @@ export async function saveRows(client:Client,s:Scope,rows:Row[],secret:string,id
   const data = [s.institutionId,s.campusId,s.accountId,JSON.stringify(rows),secret];
   if (s.kind==='staff') {
     await client.query(`WITH input AS (
-      SELECT value->'values' AS v,value->>'role' AS role FROM jsonb_array_elements($4::jsonb)
+      SELECT value->'values' AS v,value->>'role' AS role,value->'registration' AS reg,value#>'{registration,answers}' AS a FROM jsonb_array_elements($4::jsonb)
     ), created AS (
-      INSERT INTO staff(institution_id,primary_campus_id,staff_unique_id,employee_code,first_name,last_name,full_name,created_by,updated_by)
-      SELECT $1,$2,upper(v->>0),upper(v->>0),v->>1,nullif(v->>2,''),trim((v->>1)||' '||(v->>2)),$3,$3
+      INSERT INTO staff(institution_id,primary_campus_id,staff_unique_id,employee_code,first_name,last_name,full_name,created_by,updated_by,date_of_birth,gender)
+      SELECT $1,$2,upper(v->>0),upper(v->>0),v->>1,nullif(v->>2,''),trim((v->>1)||' '||(v->>2)),$3,$3,
+        (a->>'employee.dateOfBirth')::date,a->>'employee.gender'
       FROM input RETURNING id,employee_code
     ), linked AS (
-      SELECT id,v,role FROM created JOIN input ON employee_code=upper(v->>0)
+      SELECT id,v,role,reg,a FROM created JOIN input ON employee_code=upper(v->>0)
+    ), registration AS (
+      INSERT INTO employee_registration_answers(institution_id,campus_id,staff_id,revision,answers_cipher)
+      SELECT $1,$2,id,(reg->>'revision')::int,pgp_sym_encrypt(reg::text,$5,'cipher-algo=aes256') FROM linked WHERE reg IS NOT NULL
     ), contacts AS (
-      INSERT INTO staff_contacts(staff_id,mobile_primary,imported_mobile,mobile_lookup,updated_by)
-      SELECT id,'******'||right(v->>3,4),pgp_sym_encrypt(v->>3,$5),contact_index(v->>3),$3 FROM linked
+      INSERT INTO staff_contacts(staff_id,mobile_primary,imported_mobile,mobile_lookup,updated_by,email_official,
+        current_address_line1,current_city,emergency_contact_name,emergency_contact_phone)
+      SELECT id,'******'||right(v->>3,4),pgp_sym_encrypt(v->>3,$5),contact_index(v->>3),$3,a->>'employee.email',
+        a->>'employee.addressLine1',a->>'employee.city',a->>'employee.emergencyContactName',a->>'employee.emergencyContactMobile' FROM linked
     ), work AS (
-      INSERT INTO staff_employment(staff_id,staff_category,employment_type,employment_status,role_code,updated_by)
-      SELECT id,upper(v->>4),upper(v->>5),'ACTIVE',CASE WHEN upper(v->>4)='TEACHING' THEN 'TEACHER' ELSE role END,$3 FROM linked
+      INSERT INTO staff_employment(staff_id,staff_category,employment_type,employment_status,role_code,updated_by,joining_date)
+      SELECT id,upper(v->>4),upper(v->>5),'ACTIVE',CASE WHEN upper(v->>4)='TEACHING' THEN 'TEACHER' ELSE role END,$3,(a->>'employee.joiningDate')::date FROM linked
     ) INSERT INTO staff_campus_assignments(staff_id,campus_id,is_primary,is_active,updated_by)
       SELECT id,$2,true,true,$3 FROM linked`,data);
   } else {

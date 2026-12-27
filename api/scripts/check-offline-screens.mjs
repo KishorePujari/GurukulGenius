@@ -77,7 +77,7 @@ try {
         'teacher-directory':{directoryOnly:true,profileId:'profile',institutionId:'school',
           classes:[{...section,yearEnd:day,students:section.students.map(({id,name,roll})=>({id,name,roll}))}],
           days:{[day]:[{id:'section',daily:true,periods:[],leave:['two']}]}},
-        'feed:homework':{rows:[{id:'reading',title:'Reading',body:'Read <b>carefully</b>',date:day,hasAttachments:true,
+        'feed:homework':{rows:[{id:'reading',title:'Reading',body:'Read <b>carefully</b>',date:day,undated:true,mode:'PRACTICE',hasAttachments:true,
           image:'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='}]},
         'feed:timetable':{rows:[{id:day,body:'09:00-10:00 Mathematics'}]},
         'feed:leaves':{rows:[{id:'student',title:'Reading Student',campusId:'campus',date:day,body:''}]},
@@ -170,13 +170,19 @@ try {
         new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Kolkata'}).format(new Date()));
       assert.deepEqual(rows.map(r=>r.status),['PRESENT','LEAVE']);
     }else if(screen==='manage_homework'){
+      await page.selectOption('#hwKind','PRACTICE');
       await page.locator('#hwModalTitleField').fill('Private title');
       assert(!await page.locator('#hwSaveBtn').isVisible());
       await page.getByRole('button',{name:'Save private draft'}).click();
       await page.waitForFunction(()=>Object.keys(writes).length);
       assert.equal(await page.evaluate(()=>Object.values(writes)[0].value.fields.hwModalTitleField),'Private Title');
+      assert.deepEqual(await page.evaluate(()=>{
+        const f=Object.values(writes)[0].value.fields;
+        return [f.hwKind,f.hwDeadline,f.hwModalDueAt];
+      }),['PRACTICE','false','']);
     }else if(screen==='homework_parent'){
       await page.getByText('Read <b>carefully</b>').waitFor();
+      assert.match(await page.locator('#hwpFeed').innerText(),/Practice: no submission required.*No deadline/);
       await page.waitForFunction(()=>document.querySelector('#hwpFeed img')?.naturalWidth===1);
       assert.equal(await page.locator('#hwpFeed a').count(),0);
     }else if(screen==='attendance_parent'){

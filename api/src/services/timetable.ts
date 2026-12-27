@@ -110,7 +110,7 @@ export async function readPlan(s:repo.Scope,actor:TenantAccessProfile,manage:boo
     return {date,inYear,working:inYear && working(plan,date),slots};
   });
   const homework=family && !actor.disabledFeatures.has('HOMEWORK') && actor.permissions.includes('homework.view') && personal.sections.size?
-    await repo.homework(s,Array.from(personal.sections) as string[],start,end,client):[];
+    await repo.homework(s,Array.from(personal.sections) as string[],personal.students,start,end,client):[];
   return {days,homework,workingDays:plan.days,events:plan.events,publishedVersion:row.publishedVersion,
     filters:all?{sections:refs.sections,teachers:refs.teachers}:undefined,
     canMark:!family && actor.permissions.includes('attendance.manage') && !actor.disabledFeatures.has('ATTENDANCE_TAKE')};

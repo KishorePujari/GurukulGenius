@@ -842,7 +842,7 @@ export async function notificationDecisions(institutionId:string,code:string,pro
     rule.defaults,rule.policies,flags,new Map(r.preference===null?[]:[[code,r.preference]]))]));
 }
 
-async function sendCommunicationMessageInternal(input: {
+export async function sendCommunicationMessageInternal(input: {
   actor: {
     accountId: string;
     profileId: string;
@@ -862,7 +862,7 @@ async function sendCommunicationMessageInternal(input: {
   notificationCode?: string;
   attachmentsJson?: unknown[];
   metaJson?: Record<string, unknown>;
-}): Promise<
+},client:Pick<typeof db,"query">=db): Promise<
   | {
       ok: true;
       threadId: string;
@@ -895,7 +895,7 @@ async function sendCommunicationMessageInternal(input: {
     return { ok: false, error: 'All recipients are filtered by notification preferences/policies' };
   }
 
-  const threadResult = await db.query(
+  const threadResult = await client.query(
     `INSERT INTO communication_threads
       (institution_id, campus_id, thread_type, target_scope, target_roles, title, meta_json, created_by_account_id, created_by_profile_id, created_at, updated_at)
      VALUES ($1::uuid, $2::uuid, $3, $4, $5::text[], $6, $7::jsonb, $8::uuid, $9::uuid, NOW(), NOW())
@@ -914,7 +914,7 @@ async function sendCommunicationMessageInternal(input: {
   );
   const threadId = String(threadResult.rows[0].id);
 
-  const messageResult = await db.query(
+  const messageResult = await client.query(
     `INSERT INTO communication_messages
       (thread_id, institution_id, sender_profile_id, sender_account_id, message_type, title, body, attachments_json, priority, created_at)
      VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5, $6, $7, $8::jsonb, $9, NOW())
@@ -933,7 +933,7 @@ async function sendCommunicationMessageInternal(input: {
   );
   const messageId = String(messageResult.rows[0].id);
 
-  await db.query(
+  await client.query(
     `INSERT INTO communication_thread_participants (thread_id, profile_id, role_code, is_sender, is_active, joined_at)
      VALUES ($1::uuid, $2::uuid, $3, TRUE, TRUE, NOW())
      ON CONFLICT (thread_id, profile_id) DO UPDATE
@@ -944,7 +944,7 @@ async function sendCommunicationMessageInternal(input: {
   );
 
   for (const recipient of recipients) {
-    await db.query(
+    await client.query(
       `INSERT INTO communication_thread_participants (thread_id, profile_id, role_code, is_sender, is_active, joined_at)
        VALUES ($1::uuid, $2::uuid, $3, FALSE, TRUE, NOW())
        ON CONFLICT (thread_id, profile_id) DO UPDATE
@@ -954,7 +954,7 @@ async function sendCommunicationMessageInternal(input: {
       [threadId, recipient.profileId, recipient.roleCode]
     );
 
-    await db.query(
+    await client.query(
       `INSERT INTO communication_inbox
         (institution_id, profile_id, thread_id, last_message_id, unread_count, is_unread, is_muted, is_archived, updated_at, created_at)
        VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, 1, TRUE, FALSE, FALSE, NOW(), NOW())
@@ -968,7 +968,7 @@ async function sendCommunicationMessageInternal(input: {
     );
   }
 
-  await db.query(
+  await client.query(
     `INSERT INTO communication_inbox
       (institution_id, profile_id, thread_id, last_message_id, unread_count, is_unread, is_muted, is_archived, last_read_at, updated_at, created_at)
      VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, 0, FALSE, FALSE, FALSE, NOW(), NOW(), NOW())
@@ -997,7 +997,7 @@ async function sendCommunicationMessageInternal(input: {
   };
 
   for (const recipient of recipients) {
-    await db.query(
+    await client.query(
       `INSERT INTO notification_delivery_queue
         (institution_id, profile_id, thread_id, message_id, channel, status, payload_json, created_at, updated_at)
        VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, 'IN_APP', 'PENDING', $5::jsonb, NOW(), NOW())`,
@@ -1011,7 +1011,7 @@ async function sendCommunicationMessageInternal(input: {
     );
   }
 
-  const tokenRows = await db.query(
+  const tokenRows = await client.query(
     `SELECT DISTINCT profile_id::text AS profile_id
      FROM notification_device_tokens
      WHERE profile_id = ANY($1::uuid[])
@@ -1022,7 +1022,7 @@ async function sendCommunicationMessageInternal(input: {
 
   for (const recipient of recipients) {
     if (!profilesWithPush.has(recipient.profileId)) continue;
-    await db.query(
+    await client.query(
       `INSERT INTO notification_delivery_queue
         (institution_id, profile_id, thread_id, message_id, channel, status, payload_json, created_at, updated_at)
        VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, 'PUSH', 'PENDING', $5::jsonb, NOW(), NOW())`,

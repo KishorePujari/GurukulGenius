@@ -5,7 +5,9 @@ import { db } from '../db.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { hasAnyPermission, resolveTenantAccessFromToken, type TenantAccessProfile } from './tenant-access-service.js';
-import { sendCommunicationMessage } from './notifications-service.js';
+import * as hw from '../repositories/homework.js';
+import {announce} from './homework-jobs.js';
+import {SetupConflict} from '../repositories/onboarding.js';
 
 type HomeworkStatus = 'DRAFT' | 'PUBLISHED' | 'CLOSED' | 'ARCHIVED';
 
@@ -22,15 +24,7 @@ type LinkedWard = {
   admissionNumber: string;
 };
 
-type HomeworkNotificationContext = {
-  homeworkId: string;
-  title: string;
-  dueAt: string;
-  campusId: string;
-  courseName: string;
-  sectionName: string;
-  subjectName: string;
-};
+
 
 function safeFileExtFromMime(mimeType: string): string {
   if(mimeType==='audio/mpeg')return 'mp3';
@@ -120,7 +114,7 @@ function homeworkScope(access:TenantAccessProfile,params:unknown[],write=false):
   else {
     params.push(access.profileId);
     const owner='h.assigned_by_profile_id = $'+params.length+'::uuid';
-    clauses.push(write&&access.roleCode==='TEACHER'?owner:"(h.status <> 'DRAFT' OR "+owner+")");
+    clauses.push(write&&access.roleCode==='TEACHER'?owner:"(h.status <> 'DRAFT' OR "+owner+(hw.leadership(access)?" OR h.pending_approval":"")+")");
   }
   return clauses.join(' AND ');
 }
@@ -139,182 +133,6 @@ function resolveViewerType(access: TenantAccessProfile): ViewerType {
   return 'GENERAL';
 }
 
-
-async function resolveHomeworkNotificationAudience(input: {
-  institutionId: string;
-  sectionId: string;
-}): Promise<string[]> {
-  const out = await db.query(
-    `SELECT DISTINCT profile_id
-     FROM (
-       SELECT ap.id::text AS profile_id
-       FROM student_academic_details sad
-       JOIN students s
-         ON s.id = sad.student_id
-        AND s.institution_id = $1::uuid
-        AND s.is_active = TRUE
-        AND s.soft_deleted = FALSE
-       JOIN auth_accounts aa
-         ON (aa.mobile = s.student_mobile OR s.import_mobile_lookup=contact_index(aa.mobile))
-        AND aa.is_active = TRUE
-       JOIN auth_profiles ap
-         ON ap.account_id = aa.id
-        AND ap.institution_id = $1::uuid
-        AND ap.profile_type = 'STUDENT'
-        AND ap.is_active = TRUE
-       WHERE sad.institution_id = $1::uuid
-         AND sad.is_active = TRUE
-         AND sad.is_current = TRUE
-         AND sad.campus_course_section_id = $2::uuid
-
-       UNION
-
-       SELECT ap.id::text AS profile_id
-       FROM student_academic_details sad
-       JOIN students s
-         ON s.id = sad.student_id
-        AND s.institution_id = $1::uuid
-        AND s.is_active = TRUE
-        AND s.soft_deleted = FALSE
-       JOIN student_parents sp
-         ON sp.student_id = s.id
-        AND (COALESCE(sp.mobile_number, '') <> '' OR sp.mobile_lookup IS NOT NULL)
-       JOIN auth_accounts aa
-         ON (aa.mobile = sp.mobile_number OR sp.mobile_lookup = contact_index(aa.mobile))
-        AND aa.is_active = TRUE
-       JOIN auth_profiles ap
-         ON ap.account_id = aa.id
-        AND ap.institution_id = $1::uuid
-        AND ap.profile_type = 'PARENT'
-        AND (ap.campus_id IS NULL OR ap.campus_id=s.campus_id)
-        AND NOT aa.is_locked
-        AND EXISTS (SELECT FROM auth_profile_roles pr JOIN roles r ON r.id=pr.role_id
-          WHERE pr.profile_id=ap.id AND pr.is_active AND r.is_active AND r.role_code='PARENT')
-        AND ap.is_active = TRUE
-       WHERE sad.institution_id = $1::uuid
-         AND sad.is_active = TRUE
-         AND sad.is_current = TRUE
-         AND sad.campus_course_section_id = $2::uuid
-     ) audience
-     WHERE COALESCE(profile_id, '') <> ''`,
-    [cleanText(input.institutionId), cleanText(input.sectionId)]
-  );
-  return Array.from(
-    new Set(
-      (out.rows as Array<{ profile_id?: string }>)
-        .map((row) => cleanText(row.profile_id))
-        .filter(Boolean)
-    )
-  );
-}
-
-async function getHomeworkNotificationContext(input: {
-  homeworkId: string;
-  institutionId: string;
-}): Promise<HomeworkNotificationContext | null> {
-  const out = await db.query(
-    `SELECT
-       h.id::text AS homework_id,
-       h.title,
-       h.due_at::text AS due_at,
-       h.campus_id::text AS campus_id,
-       COALESCE(ic.course_name, '-') AS course_name,
-       COALESCE(cs.section_name, '-') AS section_name,
-       COALESCE(subj.subject_name, '') AS subject_name
-     FROM homework h
-     LEFT JOIN institution_courses ic ON ic.id = h.course_id
-     LEFT JOIN campus_course_sections cs ON cs.id = h.section_id
-     LEFT JOIN institution_subjects subj ON subj.id = h.subject_id
-     WHERE h.id = $1::uuid
-       AND h.institution_id = $2::uuid
-       AND h.is_active = TRUE
-     LIMIT 1`,
-    [cleanText(input.homeworkId), cleanText(input.institutionId)]
-  );
-  const row = out.rows[0] as
-    | {
-        homework_id?: string;
-        title?: string;
-        due_at?: string;
-        campus_id?: string;
-        course_name?: string;
-        section_name?: string;
-        subject_name?: string;
-      }
-    | undefined;
-  if (!row?.homework_id) return null;
-  return {
-    homeworkId: cleanText(row.homework_id),
-    title: cleanText(row.title),
-    dueAt: cleanText(row.due_at),
-    campusId: cleanText(row.campus_id),
-    courseName: cleanText(row.course_name) || '-',
-    sectionName: cleanText(row.section_name) || '-',
-    subjectName: cleanText(row.subject_name)
-  };
-}
-
-async function notifyHomeworkPublished(input: {
-  token: string;
-  institutionId: string;
-  sectionId: string;
-  homeworkId: string;
-}): Promise<void> {
-  const [profileIds, context] = await Promise.all([
-    resolveHomeworkNotificationAudience({
-      institutionId: input.institutionId,
-      sectionId: input.sectionId
-    }),
-    getHomeworkNotificationContext({
-      homeworkId: input.homeworkId,
-      institutionId: input.institutionId
-    })
-  ]);
-
-  if (!context || !profileIds.length) return;
-
-  const subjectLabel = context.subjectName || 'Homework';
-  const classSectionLabel = `${context.courseName} ${context.sectionName}`.trim();
-  const dueDateLabel = context.dueAt
-    ? new Date(context.dueAt).toLocaleString('en-IN', {
-      day: '2-digit',
-      month: 'short',
-      year: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit'
-    })
-    : '';
-
-  const title = context.subjectName
-    ? `${context.subjectName} Homework Posted`
-    : `Homework Posted: ${context.title || 'New Assignment'}`;
-  const body = [
-    `${subjectLabel} homework posted for ${classSectionLabel}.`,
-    dueDateLabel ? `Due: ${dueDateLabel}.` : '',
-    context.title ? `Title: ${context.title}.` : ''
-  ]
-    .filter(Boolean)
-    .join(' ');
-
-  await sendCommunicationMessage({
-    token: cleanText(input.token),
-    title,
-    body,
-    threadType: 'HOMEWORK',
-    messageType: 'HOMEWORK',
-    priority: 'NORMAL',
-    campusId: context.campusId || undefined,
-    targetProfileIds: profileIds,
-    notificationCode: 'HOMEWORK_POSTED',
-    metaJson: {
-      homeworkId: context.homeworkId,
-      page: './homework_detail.html',
-      deepLink: `homework_detail.html?id=${encodeURIComponent(context.homeworkId)}`,
-      sectionId: cleanText(input.sectionId),
-      dueAt: context.dueAt
-    }
-  }, 'publication', input.institutionId);
-}
 
 function resolveInstitutionScope(
   access: TenantAccessProfile,
@@ -381,6 +199,8 @@ export async function listHomeworkLookups(input: {
       sections: Array<{ id: string; name: string; campusId: string; courseId: string; academicYearId: string }>;
       subjects: Array<{ id: string; name: string }>;
       wards: LinkedWard[];
+      settings?:typeof hw.defaults; configure?:boolean; approve?:boolean;
+      teaching?:Awaited<ReturnType<typeof hw.teaching>>;
       periods?: Awaited<ReturnType<typeof dailyWork>>;
     }
   | { ok: false; error: string }
@@ -409,6 +229,8 @@ export async function listHomeworkLookups(input: {
     canManage:canManage(resolved.access),viewerType,institutionId:scoped.institutionId,
     institutions:[],campuses:[],courses:[],academicYears:[],sections:[],subjects:[],wards
   };
+  const periods=await dailyWork(db,resolved.access,scoped.institutionId,campusId);
+  const teaching=await hw.teaching(db,scoped.institutionId,resolved.access,periods);
   const institutionsPromise = resolved.access.isCompanyRole
     ? db.query(`SELECT id::text AS id, name FROM institutions WHERE is_active = TRUE ORDER BY name ASC`)
     : db.query(`SELECT id::text AS id, name FROM institutions WHERE id = $1::uuid AND is_active = TRUE`, [scoped.institutionId]);
@@ -483,7 +305,9 @@ export async function listHomeworkLookups(input: {
   return {
     ok: true,
     canCreate: canCreate(resolved.access),
-    periods: canCreate(resolved.access)?await dailyWork(db,resolved.access,scoped.institutionId,campusId):[],
+    periods:canCreate(resolved.access)?periods:[],teaching,
+    settings:await hw.settings(db,scoped.institutionId),configure:canManage(resolved.access)&&hw.settingsAdmin(resolved.access),
+    approve:canManage(resolved.access)&&hw.leadership(resolved.access),
     canEvaluate: canEvaluate(resolved.access),
     canManage: canManage(resolved.access),
     viewerType,
@@ -570,7 +394,7 @@ export async function listHomework(input: {
         secondaryLanguageCode: string;
         assignmentType: string;
         difficultyLevel: string;
-        dueAt: string;
+        dueAt: string | null;
         status: string;
         allowResubmission: boolean;
         estimatedTimeMinutes: number;
@@ -643,7 +467,7 @@ export async function listHomework(input: {
            AND sad.is_active = TRUE
            AND sad.is_current = TRUE
            AND sad.course_id = h.course_id
-           AND sad.campus_course_section_id = h.section_id
+           AND sad.campus_course_section_id = h.section_id AND (h.recipients IS NULL OR sad.student_id=ANY(h.recipients)) AND sad.campus_id=h.campus_id AND (h.academic_year_id IS NULL OR sad.academic_year_id=h.academic_year_id)
        )`
     );
   }
@@ -652,6 +476,7 @@ export async function listHomework(input: {
   if (!campusScoped.ok) return campusScoped;
   const campusId = campusScoped.campusId;
   where.push(homeworkScope(resolved.access,params));
+  const ownerIndex=params.length;
   if (campusId) {
     params.push(campusId);
     where.push(`h.campus_id = $${params.length}::uuid`);
@@ -681,11 +506,11 @@ export async function listHomework(input: {
   }
   if (dueFrom) {
     params.push(dueFrom);
-    where.push(`h.due_at::date >= $${params.length}::date`);
+    where.push(`(COALESCE(h.due_at,h.assigned_at) AT TIME ZONE 'Asia/Kolkata')::date >= $${params.length}::date`);
   }
   if (dueTo) {
     params.push(dueTo);
-    where.push(`h.due_at::date <= $${params.length}::date`);
+    where.push(`(COALESCE(h.due_at,h.assigned_at) AT TIME ZONE 'Asia/Kolkata')::date <= $${params.length}::date`);
   }
   if (search) {
     params.push(`%${search}%`);
@@ -716,14 +541,15 @@ export async function listHomework(input: {
          FROM student_academic_details sad
          LEFT JOIN homework_submissions hs
            ON hs.homework_id = h.id
-          AND hs.student_id = sad.student_id
+          AND hs.student_id = sad.student_id AND hs.status<>'REJECTED'
+          AND NOT EXISTS(SELECT FROM homework_submissions n WHERE n.homework_id=h.id AND n.student_id=sad.student_id AND n.is_active AND n.attempt_number>hs.attempt_number)
           AND hs.is_active = TRUE
          WHERE sad.student_id = ANY($${scopedStudentIdsParamIndex}::uuid[])
            AND sad.institution_id = h.institution_id
            AND sad.is_active = TRUE
            AND sad.is_current = TRUE
            AND sad.course_id = h.course_id
-           AND sad.campus_course_section_id = h.section_id
+           AND sad.campus_course_section_id = h.section_id AND (h.recipients IS NULL OR sad.student_id=ANY(h.recipients)) AND sad.campus_id=h.campus_id AND (h.academic_year_id IS NULL OR sad.academic_year_id=h.academic_year_id)
        ) ward_sub ON TRUE`
     : `LEFT JOIN LATERAL (
          SELECT
@@ -750,11 +576,13 @@ export async function listHomework(input: {
        h.assignment_type,
        h.difficulty_level,
        h.due_at::text AS due_at,
-       h.status,
+       h.status,h.revision,h.submission_mode,h.publish_at,h.pending_approval,
+       h.academic_year_id,h.assigned_by_profile_id,
+       ${canManage(resolved.access)?resolved.access.roleCode==='TEACHER'?'CASE WHEN h.assigned_by_profile_id=$'+ownerIndex+' THEN h.recipients END':'h.recipients':'NULL'} AS recipients,
        h.allow_resubmission,
        h.estimated_time_minutes,
        h.max_marks,
-       COALESCE(ap.display_name, a.mobile, '') AS assigned_by,
+       COALESCE(ap.display_name, 'Staff') AS assigned_by,
        h.assigned_at::text AS assigned_at,
        COALESCE(sub.submission_count, 0)::int AS submission_count,
        COALESCE(sub.evaluated_count, 0)::int AS evaluated_count,
@@ -772,19 +600,19 @@ export async function listHomework(input: {
        ON a.id = h.assigned_by_account_id
      LEFT JOIN auth_profiles ap
        ON ap.id = h.assigned_by_profile_id
-     LEFT JOIN (
+     LEFT JOIN LATERAL (
        SELECT
          hs.homework_id,
-         COUNT(*)::int AS submission_count,
-         COUNT(*) FILTER (WHERE hs.status = 'EVALUATED')::int AS evaluated_count
+         COUNT(DISTINCT hs.student_id) FILTER(WHERE hs.status<>'REJECTED')::int AS submission_count,
+         COUNT(DISTINCT hs.student_id) FILTER (WHERE hs.status = 'EVALUATED')::int AS evaluated_count
        FROM homework_submissions hs
-       WHERE hs.is_active = TRUE
+       WHERE hs.homework_id=h.id AND hs.is_active = TRUE AND NOT EXISTS(SELECT FROM homework_submissions n WHERE n.homework_id=hs.homework_id AND n.student_id=hs.student_id AND n.is_active AND n.attempt_number>hs.attempt_number)
          ${scopedToWards?'AND hs.student_id = ANY($'+scopedStudentIdsParamIndex+'::uuid[])':''}
        GROUP BY hs.homework_id
      ) sub ON sub.homework_id = h.id
      ${wardStatsSql}
      ${whereSql}
-     ORDER BY h.due_at DESC, h.created_at DESC, h.id DESC
+     ORDER BY COALESCE(h.due_at,h.assigned_at) DESC, h.created_at DESC, h.id DESC
      LIMIT $${params.length - 1}
      OFFSET $${params.length}`,
     params
@@ -806,7 +634,9 @@ export async function listHomework(input: {
     secondaryLanguageCode: String(row.secondary_language_code || ''),
     assignmentType: String(row.assignment_type || 'WRITTEN'),
     difficultyLevel: String(row.difficulty_level || 'MEDIUM'),
-    dueAt: String(row.due_at || ''),
+    dueAt: row.due_at ? String(row.due_at) : null,
+    academicYearId:row.academic_year_id,canEdit:canManage(resolved.access)&&(resolved.access.roleCode!=='TEACHER'||row.assigned_by_profile_id===resolved.access.profileId),
+    mode:row.submission_mode,revision:row.revision,publishAt:row.publish_at,pendingApproval:row.pending_approval,recipients:row.recipients,
     status: String(row.status || 'DRAFT'),
     allowResubmission: Boolean(row.allow_resubmission),
     estimatedTimeMinutes: Number(row.estimated_time_minutes || 0),
@@ -836,6 +666,7 @@ export async function listHomework(input: {
 }
 
 export async function upsertHomework(input: {
+  sections?:string[];recipients?:string[]|null;group?:string;mode?:string;publishAt?:string|null;revision?:number;
   token: string;
   homeworkId?: string;
   institutionId?: string;
@@ -852,10 +683,10 @@ export async function upsertHomework(input: {
   difficultyLevel?: string;
   estimatedTimeMinutes?: number;
   maxMarks?: number | null;
-  dueAt: string;
+  dueAt?: string | null;
   allowResubmission?: boolean;
   status?: string;
-}): Promise<{ ok: true; homeworkId: string } | { ok: false; error: string }> {
+}): Promise<{ ok: true; homeworkId: string; ids:string[];revision:number;pendingApproval:boolean } | { ok: false; error: string }> {
   const resolved = await resolveTenantAccessFromToken({ token: input.token, ...requestedScope(input) });
   if (!resolved.ok) return resolved;
   if (!canCreate(resolved.access)) return { ok: false, error: 'Not allowed to create/modify homework' };
@@ -866,7 +697,6 @@ export async function upsertHomework(input: {
   const homeworkId = cleanText(input.homeworkId);
   const requestedCampus = cleanText(input.campusId);
   const courseId = cleanText(input.courseId);
-  const sectionId = cleanText(input.sectionId);
   const subjectId = cleanText(input.subjectId);
   const academicYearId = cleanText(input.academicYearId);
   const title = cleanText(input.title);
@@ -875,16 +705,16 @@ export async function upsertHomework(input: {
   const secondaryLanguageCode = cleanText(input.secondaryLanguageCode || '');
   const assignmentType = cleanText(input.assignmentType).toUpperCase() || 'WRITTEN';
   const difficultyLevel = normalizeDifficulty(input.difficultyLevel);
-  const dueAt = cleanText(input.dueAt);
-  const status = normalizeStatus(input.status) || 'PUBLISHED';
+  const dueAt = cleanText(input.dueAt ?? '') || null;
+  if(dueAt && !Number.isFinite(Date.parse(dueAt)))return {ok:false,error:'Invalid due date'};
+  const requested=normalizeStatus(input.status)||'PUBLISHED';
   const estimated = Number(input.estimatedTimeMinutes || 0);
   const maxMarks = input.maxMarks == null ? null : Number(input.maxMarks);
 
   if (!title) return { ok: false, error: 'title is required' };
-  if (!sectionId) return { ok: false, error: 'sectionId is required' };
+  if (!input.sectionId) return { ok: false, error: 'sectionId is required' };
   if (!courseId) return { ok: false, error: 'courseId is required' };
-  if (!dueAt) return { ok: false, error: 'dueAt is required' };
-  if (!/^\d{4}-\d{2}-\d{2}T/.test(dueAt) && !/^\d{4}-\d{2}-\d{2}$/.test(dueAt)) {
+  if (dueAt && !/^\d{4}-\d{2}-\d{2}T/.test(dueAt) && !/^\d{4}-\d{2}-\d{2}$/.test(dueAt)) {
     return { ok: false, error: 'dueAt must be a valid date/datetime' };
   }
   if (!Number.isFinite(estimated) || estimated < 0 || estimated > 1440) {
@@ -894,7 +724,26 @@ export async function upsertHomework(input: {
     return { ok: false, error: 'maxMarks must be between 0 and 1000' };
   }
 
-  const destination=await db.query(`SELECT o.campus_id FROM campus_course_sections cs
+  const sections=[input.sectionId,...input.sections||[]];
+  if(sections.length!==new Set(sections).size||sections.length>1&&input.recipients)
+    return {ok:false,error:'Choose either multiple sections or individual students.'};
+  const a=resolved.access,id=scoped.institutionId;
+  return transaction(async client=>{
+    const policy=await hw.settings(client,id);
+    const teaching=await hw.teaching(client,id,a,await dailyWork(client,a,id,requestedCampus));
+    const publishing=requested==='PUBLISHED';
+    if(policy.approval&&!hw.leadership(a)&&requested==='CLOSED')throw new SetupConflict('Not allowed to bypass approval.');
+    const pendingApproval=publishing&&policy.approval&&!hw.leadership(a);
+    const when=publishing&&input.publishAt?input.publishAt:null;
+    if(when&&((dueAt && Date.parse(when)>=Date.parse(dueAt))||Date.parse(when)<=Date.now()))throw new SetupConflict('Schedule publication before the due date and after now.');
+    const status=pendingApproval||when?'DRAFT':requested;
+    const ids:string[]=[];
+    let revision=1;
+    for(const sectionId of sections){
+    const edit=ids.length===0&&homeworkId;
+    if(teaching&&!teaching.some(t=>t.sectionId===sectionId&&(!subjectId||!t.subjectId||t.subjectId===subjectId)))
+      throw new SetupConflict('Not allowed to assign homework to this section or subject.');
+    const destination=await client.query(`SELECT o.campus_id,o.academic_year_id FROM campus_course_sections cs
     JOIN campus_course_offerings o ON o.id=cs.campus_course_offering_id AND cs.campus_id=o.campus_id
     WHERE cs.id=$1 AND o.institution_id=$2 AND o.course_id=$3 AND cs.course_id=o.course_id
       AND o.campus_id=ANY($4::uuid[]) AND o.is_active AND cs.is_active
@@ -904,24 +753,35 @@ export async function upsertHomework(input: {
         WHERE sub.id=$7 AND sub.institution_id=o.institution_id AND sub.is_active))`,
     [sectionId,scoped.institutionId,courseId,resolved.access.allowedCampusIds,requestedCampus||null,academicYearId||null,subjectId||null]);
   const campusId=destination.rows[0]?.campus_id;
-  if(!campusId)return {ok:false,error:'Not allowed to assign homework to this class'};
-  if (homeworkId) {
+  if(!campusId)throw new SetupConflict('Not allowed to assign homework to this class');
+  if(input.recipients)await hw.checkAudience(client,id,campusId,sectionId,input.recipients,a.profileId,input.group);
+  let saved:string,prior='',mode=input.mode||policy.mode,students=input.recipients??null;
+  if (edit) {
     const currentParams:unknown[]=[homeworkId,scoped.institutionId];
-    const currentOut = await db.query(
-      `SELECT id::text AS id, COALESCE(status, 'DRAFT') AS status
+    const currentOut = await client.query(
+      `SELECT id::text AS id,revision,recipients,section_id,submission_mode,pending_approval,assigned_by_profile_id,COALESCE(status, 'DRAFT') AS status,
+        EXISTS (SELECT FROM homework_revisions r WHERE r.institution_id=h.institution_id
+          AND r.homework_id=h.id AND r.previous->>'status' IN ('PUBLISHED','CLOSED','ARCHIVED')) AS previously_released
        FROM homework h
        WHERE id = $1::uuid
          AND institution_id = $2::uuid
          AND ${homeworkScope(resolved.access,currentParams,true)}
          AND is_active = TRUE
-       LIMIT 1`,
+       LIMIT 1 FOR UPDATE`,
       currentParams
     );
-    const currentRow = currentOut.rows[0] as { id?: string; status?: string } | undefined;
-    if (!currentRow?.id) return { ok: false, error: 'Not allowed to modify homework' };
-
+    const old=currentOut.rows[0];
+    if(!old)throw new SetupConflict('Not allowed to modify homework');
+    if(input.revision!=null&&old.revision!==input.revision)throw new SetupConflict('Homework changed. Reopen it before saving.');
+    if(old.pending_approval&&old.assigned_by_profile_id!==a.profileId&&!hw.leadership(a))throw new SetupConflict('Not allowed to approve homework.');
+    prior=old.status;
+    mode=input.mode||old.submission_mode;
+    if(input.recipients===undefined)students=old.recipients;
+    if((prior!=='DRAFT'||old.previously_released)&&(students?.slice().sort().join()!==old.recipients?.slice().sort().join()||sectionId!==old.section_id||mode!==old.submission_mode))
+      throw new SetupConflict('Use a copy to change the audience or submission method after publication.');
+    await hw.history(client,id,homeworkId,a.profileId);
     const guard:unknown[]=Array(18);
-    const updated = await db.query(
+    const updated = await client.query(
       `UPDATE homework h
        SET campus_id = $2::uuid,
            course_id = $3::uuid,
@@ -938,6 +798,7 @@ export async function upsertHomework(input: {
            max_marks = $14,
            due_at = $15::timestamptz,
            allow_resubmission = $16,
+           assigned_at = CASE WHEN status='DRAFT' AND $17='PUBLISHED' THEN now() ELSE assigned_at END,
            status = $17,
            updated_at = NOW()
        WHERE id = $1::uuid
@@ -966,20 +827,9 @@ export async function upsertHomework(input: {
         scoped.institutionId,...guard.slice(18)
       ]
     );
-    const row = updated.rows[0] as { id?: string } | undefined;
-    if (!row?.id) return { ok: false, error: 'Homework not found' };
-    if (cleanText(currentRow.status).toUpperCase() !== 'PUBLISHED' && status === 'PUBLISHED') {
-      await notifyHomeworkPublished({
-        token: input.token,
-        institutionId: scoped.institutionId,
-        sectionId,
-        homeworkId: String(row.id)
-      });
-    }
-    return { ok: true, homeworkId: String(row.id) };
-  }
-
-  const created = await db.query(
+    saved=updated.rows[0].id;
+  }else{
+  const created = await client.query(
     `INSERT INTO homework (
        institution_id, campus_id, course_id, section_id, subject_id, academic_year_id,
        title, description, content_language_code, secondary_language_code, assignment_type, difficulty_level, estimated_time_minutes, max_marks,
@@ -1014,16 +864,18 @@ export async function upsertHomework(input: {
       status
     ]
   );
-  const createdHomeworkId = String(((created.rows[0] as { id?: string } | undefined) || {}).id || '');
-  if (createdHomeworkId && status === 'PUBLISHED') {
-    await notifyHomeworkPublished({
-      token: input.token,
-      institutionId: scoped.institutionId,
-      sectionId,
-      homeworkId: createdHomeworkId
-    });
+    saved=created.rows[0].id;
   }
-  return { ok: true, homeworkId: createdHomeworkId };
+  const v=await hw.finalize(client,id,saved,mode,students,when,pendingApproval,!!edit);
+  if(!ids.length)revision=v;
+  else await hw.shareAttachments(client,id,ids[0]!,saved,campusId,a.accountId);
+  ids.push(saved);
+  await hw.audit(client,id,a,'HOMEWORK_SAVE',{homeworkId:saved,revision:v,status,pendingApproval});
+  await hw.reminders(client,id,saved,policy.reminders);
+  if(status==='PUBLISHED'&&prior!=='PUBLISHED')await announce(client,id,saved);
+  }
+  return {ok:true as const,homeworkId:ids[0]!,ids,revision,pendingApproval};
+  }).catch(e=>({ok:false as const,error:storageMessage(e)}));
 }
 
 export async function getHomeworkDetail(input: {
@@ -1038,7 +890,7 @@ export async function getHomeworkDetail(input: {
       canManage: boolean;
       viewerType: ViewerType;
       scopedToWards: boolean;
-      homework: Record<string, unknown>;
+      homework: Record<string, unknown>;tracking:Awaited<ReturnType<typeof hw.details>>;completion:string;
       attachments: Array<Record<string, unknown>>;
       submissions: Array<Record<string, unknown>>;
       readSummary: Record<string, unknown>;
@@ -1087,9 +939,9 @@ export async function getHomeworkDetail(input: {
        h.max_marks,
        h.due_at::text AS due_at,
        h.assigned_at::text AS assigned_at,
-       h.status,
+       h.status,h.submission_mode,h.revision,h.pending_approval,h.assigned_by_profile_id,
        h.allow_resubmission,
-       COALESCE(ap.display_name, a.mobile, '') AS assigned_by
+       COALESCE(ap.display_name, 'Staff') AS assigned_by
      FROM homework h
      LEFT JOIN campuses ca ON ca.id = h.campus_id
      LEFT JOIN institution_courses ic ON ic.id = h.course_id
@@ -1107,7 +959,10 @@ export async function getHomeworkDetail(input: {
   );
   const row = headOut.rows[0] as Record<string, unknown> | undefined;
   if (!row) return { ok: false, error: 'Not allowed to view this homework' };
+  const manage=canManage(resolved.access)&&(resolved.access.roleCode!=='TEACHER'||row.assigned_by_profile_id===resolved.access.profileId);
+  const tracking=await hw.details(db,scoped.institutionId,homeworkId,manage?null:linkedStudentIds,manage);
   if (scopedToWards) {
+    if(!tracking.roster.length)return {ok:false,error:'Not allowed to view this homework'};
     const rowStatus = cleanText(row.status).toUpperCase();
     if (rowStatus !== 'PUBLISHED' && rowStatus !== 'CLOSED') return { ok: false, error: 'Not allowed to view this homework' };
     const accessCheck = await db.query(
@@ -1163,14 +1018,14 @@ export async function getHomeworkDetail(input: {
          hs.is_late,
          hs.attempt_number,
          hs.status,
-         he.marks_obtained,
+         he.outcome,he.marks_obtained,
          he.feedback_text,
          he.evaluated_at::text AS evaluated_at
        FROM homework_submissions hs
        LEFT JOIN students s ON s.id = hs.student_id
        LEFT JOIN LATERAL (
          SELECT
-           e.marks_obtained,
+           e.outcome,e.marks_obtained,
            e.feedback_text,
            e.evaluated_at
          FROM homework_evaluations e
@@ -1184,7 +1039,7 @@ export async function getHomeworkDetail(input: {
          AND ($2::boolean = FALSE OR hs.student_id = ANY($3::uuid[]))
        ORDER BY hs.submitted_at DESC
        LIMIT 300`,
-      [homeworkId, scopedToWards, linkedStudentIds]
+      [homeworkId,!manage,tracking.roster.map((r:{id:string})=>r.id)]
     )
   ]);
 
@@ -1208,13 +1063,8 @@ export async function getHomeworkDetail(input: {
   const [assignedOut, readSummaryOut, readLogOut] = await Promise.all([
     db.query(
       `SELECT COUNT(DISTINCT sad.student_id)::int AS assigned_students
-       FROM student_academic_details sad
-       WHERE sad.institution_id = $1::uuid
-         AND sad.is_active = TRUE
-         AND sad.is_current = TRUE
-         AND sad.course_id = $2::uuid
-         AND sad.campus_course_section_id = $3::uuid`,
-      [scoped.institutionId, String(row.course_id || ''), String(row.section_id || '')]
+       FROM homework_audience sad WHERE sad.institution_id=$1 AND sad.homework_id=$2`,
+      [scoped.institutionId,homeworkId]
     ),
     db.query(
       `SELECT COUNT(DISTINCT account_id)::int AS read_count
@@ -1226,7 +1076,7 @@ export async function getHomeworkDetail(input: {
       ? db.query(
         `SELECT
            hrl.account_id::text AS account_id,
-           COALESCE(aa.mobile, '-') AS reader_label,
+           COALESCE(right(aa.mobile,4), '-') AS reader_label,
            hrl.read_at::text AS read_at
          FROM homework_read_log hrl
          LEFT JOIN auth_accounts aa ON aa.id = hrl.account_id
@@ -1239,7 +1089,7 @@ export async function getHomeworkDetail(input: {
       : db.query(
         `SELECT
            hrl.account_id::text AS account_id,
-           COALESCE(aa.mobile, '-') AS reader_label,
+           COALESCE(right(aa.mobile,4), '-') AS reader_label,
            hrl.read_at::text AS read_at
          FROM homework_read_log hrl
          LEFT JOIN auth_accounts aa ON aa.id = hrl.account_id
@@ -1254,7 +1104,7 @@ export async function getHomeworkDetail(input: {
   const readCount = Number(((readSummaryOut.rows[0] as { read_count?: number } | undefined) || {}).read_count || 0);
   const readRate = assignedStudents > 0 ? Math.round((readCount / assignedStudents) * 1000) / 10 : 0;
   const readSummary = {
-    readTrackingVisible: !scopedToWards,
+    readTrackingVisible: manage,
     assignedStudents,
     readCount,
     unreadCount: Math.max(0, assignedStudents - readCount),
@@ -1264,15 +1114,15 @@ export async function getHomeworkDetail(input: {
   return {
     ok: true,
     canCreate: canCreate(resolved.access),
-    canEvaluate: canEvaluate(resolved.access),
-    canManage: canManage(resolved.access),
+    canEvaluate: manage,
+    canManage: manage,
     viewerType,
     scopedToWards,
-    homework: row,
+    homework: row,tracking,completion:(await hw.settings(db,scoped.institutionId)).completion,
     attachments: attachmentsOut.rows as Array<Record<string, unknown>>,
     submissions: submissionsOut.rows as Array<Record<string, unknown>>,
     readSummary,
-    readLog: readLogOut.rows as Array<Record<string, unknown>>
+    readLog: (manage?readLogOut.rows:[]) as Array<Record<string, unknown>>
   };
 }
 
@@ -1332,7 +1182,7 @@ export async function listHomeworkReadLog(input: {
   const out = await db.query(
     `SELECT
        hrl.account_id::text AS account_id,
-       COALESCE(aa.mobile, '-') AS reader_label,
+       COALESCE(right(aa.mobile,4), '-') AS reader_label,
        hrl.read_at::text AS read_at
      FROM homework_read_log hrl
      LEFT JOIN auth_accounts aa ON aa.id = hrl.account_id
@@ -1354,6 +1204,7 @@ export async function listHomeworkReadLog(input: {
 }
 
 export async function getHomeworkCalendar(input: {
+  studentId?:string;
   token: string;
   institutionId?: string;
   campusId?: string;
@@ -1383,7 +1234,7 @@ export async function getHomeworkCalendar(input: {
   const linkedWards = scopedToWards
     ? await familyWards(scoped.institutionId, resolved.access)
     : [];
-  const linkedStudentIds = linkedWards.map((x) => x.studentId);
+  const linkedStudentIds = linkedWards.map(x=>x.studentId).filter(id=>!input.studentId||id===input.studentId);
   if (scopedToWards && !linkedStudentIds.length) {
     return { ok: true, viewerType, scopedToWards, month: cleanText(input.month) || '', rows: [], totals: { total: 0, published: 0, closed: 0, draft: 0, archived: 0 } };
   }
@@ -1396,8 +1247,8 @@ export async function getHomeworkCalendar(input: {
   const where: string[] = [
     'h.institution_id = $1::uuid',
     'h.is_active = TRUE',
-    "h.due_at::date >= $2::date",
-    "h.due_at::date < ($2::date + INTERVAL '1 month')"
+    "(COALESCE(h.due_at,h.assigned_at) AT TIME ZONE 'Asia/Kolkata')::date >= $2::date",
+    "(COALESCE(h.due_at,h.assigned_at) AT TIME ZONE 'Asia/Kolkata')::date < ($2::date + INTERVAL '1 month')"
   ];
 
   if (scopedToWards) {
@@ -1412,7 +1263,7 @@ export async function getHomeworkCalendar(input: {
            AND sad.is_active = TRUE
            AND sad.is_current = TRUE
            AND sad.course_id = h.course_id
-           AND sad.campus_course_section_id = h.section_id
+           AND sad.campus_course_section_id = h.section_id AND (h.recipients IS NULL OR sad.student_id=ANY(h.recipients)) AND sad.campus_id=h.campus_id AND (h.academic_year_id IS NULL OR sad.academic_year_id=h.academic_year_id)
        )`
     );
   }
@@ -1431,7 +1282,7 @@ export async function getHomeworkCalendar(input: {
 
   const out = await db.query(
     `SELECT
-       h.due_at::date::text AS due_date,
+       (COALESCE(h.due_at,h.assigned_at) AT TIME ZONE 'Asia/Kolkata')::date::text AS due_date,
        COUNT(*)::int AS total_count,
        COUNT(*) FILTER (WHERE h.status = 'PUBLISHED')::int AS published_count,
        COUNT(*) FILTER (WHERE h.status = 'CLOSED')::int AS closed_count,
@@ -1439,8 +1290,8 @@ export async function getHomeworkCalendar(input: {
        COUNT(*) FILTER (WHERE h.status = 'ARCHIVED')::int AS archived_count
      FROM homework h
      ${whereSql}
-     GROUP BY h.due_at::date
-     ORDER BY h.due_at::date ASC`,
+     GROUP BY (COALESCE(h.due_at,h.assigned_at) AT TIME ZONE 'Asia/Kolkata')::date
+     ORDER BY (COALESCE(h.due_at,h.assigned_at) AT TIME ZONE 'Asia/Kolkata')::date ASC`,
     params
   );
 
@@ -1517,8 +1368,8 @@ export async function getHomeworkAnalytics(input: {
   const where: string[] = [
     'h.institution_id = $1::uuid',
     'h.is_active = TRUE',
-    'h.due_at::date >= $2::date',
-    'h.due_at::date <= $3::date'
+    "(COALESCE(h.due_at,h.assigned_at) AT TIME ZONE 'Asia/Kolkata')::date >= $2::date",
+    "(COALESCE(h.due_at,h.assigned_at) AT TIME ZONE 'Asia/Kolkata')::date <= $3::date"
   ];
 
   if (scopedToWards) {
@@ -1532,7 +1383,7 @@ export async function getHomeworkAnalytics(input: {
            AND sad.is_active = TRUE
            AND sad.is_current = TRUE
            AND sad.course_id = h.course_id
-           AND sad.campus_course_section_id = h.section_id
+           AND sad.campus_course_section_id = h.section_id AND (h.recipients IS NULL OR sad.student_id=ANY(h.recipients)) AND sad.campus_id=h.campus_id AND (h.academic_year_id IS NULL OR sad.academic_year_id=h.academic_year_id)
        )`
     );
   }
@@ -1548,20 +1399,20 @@ export async function getHomeworkAnalytics(input: {
 
   where.push(homeworkScope(resolved.access,params));
   const whereSql = `WHERE ${where.join(' AND ')}`;
-  const submissions=scopedToWards?'AND hs.student_id = ANY($4::uuid[])':'';
+  const submissions=scopedToWards?'AND audience.student_id = ANY($4::uuid[])':'';
 
   const [summaryOut, bySubjectOut] = await Promise.all([
     db.query(
       `SELECT
          COUNT(DISTINCT h.id)::int AS total_homework,
-         COUNT(hs.id)::int AS total_submissions,
+         COUNT(audience.student_id)::int AS expected,COUNT(hs.id)::int AS total_submissions,
          COUNT(hs.id) FILTER (WHERE hs.status = 'EVALUATED')::int AS evaluated_submissions,
-         COUNT(hs.id) FILTER (WHERE hs.is_late = TRUE)::int AS late_submissions
+         COUNT(hs.id) FILTER (WHERE hs.is_late = TRUE AND h.due_at IS NOT NULL)::int AS late_submissions
        FROM homework h
-       LEFT JOIN homework_submissions hs
-         ON hs.homework_id = h.id
-        AND hs.is_active = TRUE
-        ${submissions}
+       LEFT JOIN homework_audience audience ON audience.homework_id=h.id AND audience.institution_id=h.institution_id
+         AND h.status IN ('PUBLISHED','CLOSED') AND h.submission_mode<>'PRACTICE' ${submissions}
+       LEFT JOIN LATERAL (SELECT * FROM homework_submissions t WHERE t.homework_id=h.id
+         AND t.student_id=audience.student_id AND t.is_active ORDER BY t.attempt_number DESC LIMIT 1) hs ON hs.status<>'REJECTED'
        ${whereSql}`,
       params
     ),
@@ -1569,15 +1420,15 @@ export async function getHomeworkAnalytics(input: {
       `SELECT
          COALESCE(s.subject_name, 'Unmapped') AS subject_name,
          COUNT(DISTINCT h.id)::int AS total_homework,
-         COUNT(hs.id)::int AS total_submissions,
+         COUNT(audience.student_id)::int AS expected,COUNT(hs.id)::int AS total_submissions,
          COUNT(hs.id) FILTER (WHERE hs.status = 'EVALUATED')::int AS evaluated_submissions,
-         COUNT(hs.id) FILTER (WHERE hs.is_late = TRUE)::int AS late_submissions
+         COUNT(hs.id) FILTER (WHERE hs.is_late = TRUE AND h.due_at IS NOT NULL)::int AS late_submissions
        FROM homework h
        LEFT JOIN institution_subjects s ON s.id = h.subject_id
-       LEFT JOIN homework_submissions hs
-         ON hs.homework_id = h.id
-        AND hs.is_active = TRUE
-        ${submissions}
+       LEFT JOIN homework_audience audience ON audience.homework_id=h.id AND audience.institution_id=h.institution_id
+         AND h.status IN ('PUBLISHED','CLOSED') AND h.submission_mode<>'PRACTICE' ${submissions}
+       LEFT JOIN LATERAL (SELECT * FROM homework_submissions t WHERE t.homework_id=h.id
+         AND t.student_id=audience.student_id AND t.is_active ORDER BY t.attempt_number DESC LIMIT 1) hs ON hs.status<>'REJECTED'
        ${whereSql}
        GROUP BY COALESCE(s.subject_name, 'Unmapped')
        ORDER BY total_homework DESC, subject_name ASC`,
@@ -1595,7 +1446,8 @@ export async function getHomeworkAnalytics(input: {
   const totalSubmissions = Number(s.total_submissions || 0);
   const evaluatedSubmissions = Number(s.evaluated_submissions || 0);
   const lateSubmissions = Number(s.late_submissions || 0);
-  const completionRate = totalHomework > 0 ? Math.round((totalSubmissions / totalHomework) * 1000) / 10 : 0;
+  const expected=Number(summaryOut.rows[0]?.expected||0);
+  const completionRate = expected > 0 ? Math.round((totalSubmissions / expected) * 1000) / 10 : 0;
   const evaluationRate = totalSubmissions > 0 ? Math.round((evaluatedSubmissions / totalSubmissions) * 1000) / 10 : 0;
   const lateRate = totalSubmissions > 0 ? Math.round((lateSubmissions / totalSubmissions) * 1000) / 10 : 0;
 
@@ -1607,6 +1459,7 @@ export async function getHomeworkAnalytics(input: {
     toDate,
     summary: {
       totalHomework,
+      expected,pending:Math.max(0,expected-totalSubmissions),
       totalSubmissions,
       evaluatedSubmissions,
       lateSubmissions,
@@ -1624,57 +1477,9 @@ export async function getHomeworkAnalytics(input: {
   };
 }
 
-async function persistHomeworkAttachment(input: {
-  homeworkId: string;
-  fileName?: string;
-  fileUrl?: string;
-  fileDataUrl?: string;
-  mimeType?: string;
-}): Promise<{
-  fileKey: string | null;
-  fileUrl: string | null;
-  fileName: string;
-  mimeType: string | null;
-  fileSizeBytes: number | null;
-  storageProvider: string | null;
-}> {
-  const directUrl = cleanText(input.fileUrl);
-  if (directUrl) {
-    return {
-      fileKey: directUrl,
-      fileUrl: directUrl,
-      fileName: cleanText(input.fileName) || 'attachment',
-      mimeType: cleanText(input.mimeType) || null,
-      fileSizeBytes: null,
-      storageProvider: cleanText(input.mimeType) ? 'URL' : null
-    };
-  }
-
-  const parsed = parseDataUrl(String(input.fileDataUrl || ''));
-  if (!parsed) {
-    throw new Error('Provide either fileUrl or valid fileDataUrl');
-  }
-
-  const ext = safeFileExtFromMime(parsed.mimeType);
-  const safeHomeworkId = cleanText(input.homeworkId).replace(/[^a-zA-Z0-9_-]/g, '') || 'homework';
-  const fileName = `${safeHomeworkId}-${Date.now()}.${ext}`;
-  const relPath = `/${path.posix.join('uploads', 'homework-attachments', fileName)}`;
-
-  const uploadsDir = path.resolve(process.cwd(), 'uploads', 'homework-attachments');
-  await fs.mkdir(uploadsDir, { recursive: true });
-  await fs.writeFile(path.resolve(uploadsDir, fileName), parsed.buffer);
-
-  return {
-    fileKey: relPath,
-    fileUrl: relPath,
-    fileName: cleanText(input.fileName) || fileName,
-    mimeType: parsed.mimeType,
-    fileSizeBytes: parsed.buffer.length,
-    storageProvider: 'LOCAL'
-  };
-}
-
-export async function addHomeworkAttachment(input: {
+import {beginUpload,attachment,storageMessage,type Transfer} from './managed-files.js';
+import {transaction} from '../repositories/onboarding.js';
+export async function addHomeworkAttachment(input: Transfer & {
   token: string;
   institutionId?: string;
   homeworkId: string;
@@ -1687,7 +1492,7 @@ export async function addHomeworkAttachment(input: {
   storageProvider?: string;
   bucketName?: string;
   versionId?: string;
-}): Promise<{ ok: true; attachmentId: string } | { ok: false; error: string }> {
+}): Promise<Awaited<ReturnType<typeof beginUpload>> | { ok: true; attachmentId: string } | { ok: false; error: string }> {
   const resolved = await resolveTenantAccessFromToken({ token: input.token, ...requestedScope(input) });
   if (!resolved.ok) return resolved;
   if (!canCreate(resolved.access)) return { ok: false, error: 'Not allowed to create/modify homework' };
@@ -1699,53 +1504,25 @@ export async function addHomeworkAttachment(input: {
   const fileName = cleanText(input.fileName);
   if (!fileName) return { ok: false, error: 'fileName is required' };
 
+  return transaction(async client=>{
   const attachmentParams:unknown[]=[homeworkId,scoped.institutionId];
-  const homeworkOut = await db.query(
-    `SELECT id
+  const homeworkOut = await client.query(
+    `SELECT id,campus_id
      FROM homework h
      WHERE id = $1::uuid
        AND institution_id = $2::uuid
        AND ${homeworkScope(resolved.access,attachmentParams,true)}
        AND is_active = TRUE
-     LIMIT 1`,
+     LIMIT 1 FOR UPDATE`,
     attachmentParams
   );
-  if (!homeworkOut.rows.length) return { ok: false, error: 'Not allowed to modify homework' };
+  if (!homeworkOut.rows.length) return { ok: false as const, error: 'Not allowed to modify homework' };
 
-  let persisted: {
-    fileKey: string | null;
-    fileUrl: string | null;
-    fileName: string;
-    mimeType: string | null;
-    fileSizeBytes: number | null;
-    storageProvider: string | null;
-  };
-
-  const explicitFileKey = cleanText(input.fileKey);
-  if (explicitFileKey) {
-    persisted = {
-      fileKey: explicitFileKey,
-      fileUrl: cleanText(input.fileUrl) || explicitFileKey,
-      fileName,
-      mimeType: cleanText(input.mimeType) || null,
-      fileSizeBytes: null,
-      storageProvider: cleanText(input.storageProvider) || 'REMOTE'
-    };
-  } else {
-    try {
-      persisted = await persistHomeworkAttachment({
-        homeworkId,
-        fileName,
-        fileUrl: input.fileUrl,
-        fileDataUrl: input.fileDataUrl,
-        mimeType: input.mimeType
-      });
-    } catch (err) {
-      return { ok: false, error: String((err as Error)?.message || 'Unable to save attachment') };
-    }
-  }
-
-  const out = await db.query(
+  const scope={school:scoped.institutionId,profile:resolved.access.profileId,kind:'homework',record:homeworkId};
+    if(input.begin)return beginUpload(scope,input,client);
+    const campus=homeworkOut.rows[0].campus_id;
+    const persisted=await attachment(scope,client,resolved.access.accountId,campus,input,safeFileExtFromMime,parseDataUrl);
+    const out = await client.query(
     `INSERT INTO homework_attachments (
        homework_id,
        file_key,
@@ -1783,12 +1560,13 @@ export async function addHomeworkAttachment(input: {
       persisted.fileName,
       persisted.mimeType || '',
       persisted.fileSizeBytes,
-      cleanText(input.storageProvider) || persisted.storageProvider || '',
+      persisted.storageProvider || '',
       cleanText(input.bucketName) || '',
       cleanText(input.versionId) || '',
       persisted.fileUrl || '',
       cleanText(input.fileType) || 'GENERAL'
     ]
   );
-  return { ok: true, attachmentId: String(((out.rows[0] as { id?: string } | undefined) || {}).id || '') };
+  return { ok: true as const, attachmentId: String(((out.rows[0] as { id?: string } | undefined) || {}).id || '') };
+  }).catch(e=>({ok:false as const,error:storageMessage(e)}));
 }

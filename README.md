@@ -4,6 +4,14 @@ Multi-tenant education platform for schools, colleges, universities and training
 The web client and native mobile shells use a central authentication gateway. An account can
 have several profiles; the active profile determines the institution, campus, role and access.
 
+## Managed attachments (MVP-19 to MVP-23)
+
+Run migrations through 226 and run `npm --prefix api run test:storage` with
+the release suite's disposable PostgreSQL prerequisites. This test uses a
+fixture scanner and signs URLs locally; it never connects to a cloud bucket.
+See [storage operations](specs/implementation/file_storage_abstraction_plan.md)
+for production settings and limits.
+
 [Local setup](#local-setup) | [Database](#database) | [Architecture](#architecture) | [Mobile](#mobile) | [Testing](#testing) | [Operations](#operations) | [Troubleshooting](#troubleshooting)
 
 ## Functional review

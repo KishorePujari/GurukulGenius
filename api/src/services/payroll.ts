@@ -12,7 +12,7 @@ import {postPayroll} from '../repositories/accounting.js';
 
 const uuid=z.string().uuid();
 const operations={
-  attendance:['load','mark'],salary:['load','save'],self:['load'],run:['load','prepare','publish','cancel']
+  attendance:['load','mark'],salary:['load','save','defaults'],self:['load'],run:['load','prepare','publish','cancel']
 };
 function deny():never {throw new AccessDenied('Staff operation not allowed.');}
 function conflict(message:string):never {throw new SetupConflict(message);}
@@ -38,6 +38,15 @@ export async function payroll(token:string,action:string,body:unknown){
     if(action!=='load') await lock(c,s);
     await repo.audit(c,s,a,mode+'_'+action);
     if(mode==='self') return {rows:await repo.slip(c,s,a,key)};
+    const canSetDefaults=mode==='salary'&&(a.isCompanyRole||['SUPER_ADMIN','HR_ADMIN'].includes(a.roleCode));
+    if(action==='defaults'){
+      if(!canSetDefaults)deny();
+      const rate=z.number().finite().min(0).max(1000);
+      const d=z.object({mode:z.enum(['MANUAL_COMPONENTS','AUTO_FROM_BASIC']),da:rate,ta:rate,hra:rate,pf:rate,
+        version:z.string().max(80).nullable()}).strict().parse((body as {defaults:unknown}).defaults);
+      await repo.saveDefaults(c,target,a.accountId,d);
+      return {defaults:await repo.defaults(c,target)};
+    }
     const frozen=await repo.locked(c,s);
     if(frozen&&action!=='load'&&!['cancel','publish'].includes(action)) conflict('Payroll is locked for this month.');
     if(mode==='attendance'){
@@ -55,7 +64,7 @@ export async function payroll(token:string,action:string,body:unknown){
     }
     if(mode==='salary'){
       const rows=await repo.salaries(c,s,key);
-      if(action==='load') return {rows,frozen};
+      if(action==='load') return {rows,frozen,canSetDefaults,defaults:await repo.defaults(c,target)};
       const change=z.object({id:uuid,revision:uuid.nullable(),terms}).parse(body);
       if(rows.find(r=>r.id===change.id)?.revision!==change.revision) conflict('Salary changed. Reload first.');
       await repo.salary(c,s,a,change.id,change.terms,key);

@@ -11,7 +11,7 @@
   - section
   - subject
   - status
-  - due from / due to
+  - from / to (deadline, otherwise publication day)
   - search
 - actions:
   - add homework
@@ -66,7 +66,8 @@
 Fields:
 - class/section
 - subject
-- due date & time (required, default = tomorrow on new record)
+- homework type (Practice, Classroom, Online submission) and conditional online answer format
+- Set a deadline (optional; unchecked on new records)
 - title
 - description
 - attachments

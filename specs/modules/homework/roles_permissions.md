@@ -24,39 +24,10 @@
 
 ---
 
-## Features
+## Access and navigation
 
-- homework.view
-- homework.create
-- homework.submit
-- homework.evaluate
-- homework.analytics
-
----
-
-## Permission Separation (Implemented)
-
-- `homework.create`
-  - required for:
-    - Add Homework button
-    - Modify action
-    - Save Draft
-    - Publish
-    - attachment add/remove during create/edit flow
-- `homework.evaluate`
-  - required for evaluation workflows only
-  - does **not** grant create/edit rights by itself
-- `homework.view`
-  - allows list/detail read access based on tenant + role scoping
-
-UI rule:
-- if user lacks `homework.create`, create/edit controls must be hidden or disabled with read-only message.
-- sidebar visibility must be permission-based:
-  - `Homework` (`/homework_parent`) visible only when user has `homework.view`
-  - `Manage Homework` (`/manage_homework`) visible only when user has any of:
-    - `homework.create`
-    - `homework.evaluate`
-    - `homework.manage`
-- role-aware campus filtering on `homework_parent`:
-  - campus selector visible only for `COMPANY_CEO`, `COMPANY_ASSOCIATE`, `CHAIRMAN_FOUNDER`, `SUPER_ADMIN`
-  - other roles are auto-scoped to active profile campus
+- One Homework entry. homework.manage opens the assignment list; homework.view alone opens the published feed. Calendar, published feed and analytics stay within Homework according to access.
+- homework.manage covers authoring, attachments and evaluation. Teachers edit their own assignments. Institution, campus and teaching scope still apply.
+- Families only act for linked, eligible learners. Classroom completion follows the institution policy; submission is not a grading permission.
+- Authorized company roles, Super Admin and chairman roles manage institution settings. Principals can also review pending publication requests with management permission.
+- Campus selector on the published feed is restricted to company roles, CHAIRMAN_FOUNDER and SUPER_ADMIN; other roles follow their active campus context.

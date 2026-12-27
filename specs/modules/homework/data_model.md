@@ -18,7 +18,8 @@
 - max_marks nullable
 - assigned_by
 - assigned_at
-- due_date
+- due_at (nullable timestamp with time zone; null means no deadline)
+- submission_mode (PRACTICE, CLASSROOM, TEXT, FILE, BOTH, ANY); separate from activity format
 - allow_resubmission
 - status
 - created_at
