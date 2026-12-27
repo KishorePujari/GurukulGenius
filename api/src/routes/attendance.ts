@@ -161,6 +161,7 @@ attendanceRouter.get('/policies/effective', async (req, res) => {
 });
 
 const policyUpsertSchema = z.object({
+  policyCampusId:z.string().uuid().optional(),
   token: z.string().min(10),
   policyId: z.string().uuid().optional(),
   institutionId: z.string().uuid().optional(),
@@ -181,6 +182,8 @@ const policyUpsertSchema = z.object({
   notifyTeacherReminder: z.boolean().optional(),
   reminderMinutesBefore: z.coerce.number().int().min(0).max(240).optional(),
   notifyParentOnAbsent: z.boolean().optional(),
+  notifyParentOnLate: z.boolean().optional(),
+  lateAfter: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional(),
   sortOrder: z.coerce.number().int().min(1).max(9999).optional(),
   isActive: z.boolean().optional()
 });
@@ -189,9 +192,16 @@ attendanceRouter.post('/policies/upsert', async (req, res) => {
   const parsed = policyUpsertSchema.safeParse(req.body);
   if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
 
-  const out = await upsertAttendancePolicy(parsed.data);
-  if (!out.ok) return res.status(statusFromError(out.error)).json(out);
-  return res.json(out);
+  try {
+    const out = await upsertAttendancePolicy(parsed.data);
+    if (!out.ok) return res.status(statusFromError(out.error)).json(out);
+    return res.json(out);
+  } catch(error) {
+    if((error as {code?:string}).code==='23505')
+      return res.status(409).json({ok:false,error:'Choose a different policy code. This one is already in use at this institution.'});
+    console.error('attendance_policy_save_failed');
+    return res.status(503).json({ok:false,error:'Could not confirm the policy change. Refresh before retrying.'});
+  }
 });
 
 const rosterRequest=z.object({

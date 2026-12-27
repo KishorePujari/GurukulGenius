@@ -813,7 +813,7 @@ async function roleMatrix(pilotId:string){
       VALUES($1,$2,$3,$4,$5,'2026-06-03','PRESENT','ABSENT','Fixture')`,[correctionId,s.institutionId,s.campusId,localClass.sectionId,sample]);
     await decision('POST',attendancePath+'corrections/review',classAccess,{correctionRequestId:correctionId,decision:'REJECT',note:'Fixture test'});
     await db.query('DELETE FROM attendance_correction_requests WHERE id=$1',[correctionId]);
-    const registerBody={campusCourseSectionId:localClass.sectionId,attendanceDate:'2026-06-03',entries:[{studentId:sample,status:'PRESENT'}]};
+    const registerBody={campusCourseSectionId:localClass.sectionId,attendanceDate:'2026-06-03',notes:'Verify existing register',entries:[{studentId:sample,status:'PRESENT'}]};
     const canMark=has('attendance.manage')&&classAccess;
     if(canMark)for(const id of [otherCampus,otherSchool]){
       await request(attendancePath+'sessions/upsert',token,{...registerBody,entries:[{studentId:id,status:'ABSENT'}]},403);

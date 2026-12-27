@@ -211,9 +211,13 @@ try {
         if(screen==='attendance_leaves'&&batches.length===1)return route.fulfill({status:503});
         await route.fulfill({json:{ok:true,accepted,review:[]}});
       });
+      // navigator.onLine can change before the application's online listener runs.
+      if(screen==='attendance_leaves')await page.evaluate(()=>{
+        window.reconnected=new Promise(resolve=>addEventListener('online',()=>resolve(true),{once:true}));
+      });
       await page.context().setOffline(false);
       if(screen==='attendance_leaves'){
-        await page.waitForFunction(()=>navigator.onLine);
+        await page.waitForFunction(()=>window.reconnected);
         await page.evaluate(()=>GGFlows.whenIdle());
         assert.equal(batches.length,1);
         assert.deepEqual(await page.evaluate(()=>writes['workflow-pending'].body.items.map(i=>i.requestId)),expected);

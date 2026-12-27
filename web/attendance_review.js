@@ -29,6 +29,7 @@
           '<select id="arCourse" aria-label="Course"></select>' +
           '<select id="arSection" aria-label="Section"></select>' +
           '<select id="arAcademicYear" aria-label="Academic year"></select>' +
+          '<select id="arPeriod" hidden aria-label="Attendance session"></select>' +
           '<input id="arMonth" aria-label="Month" type="month" />' +
         '</div>' +
         '<div class="at-filters-actions ar-actions">' +
@@ -37,6 +38,7 @@
           '<button id="arLoadBtn" type="button" class="pill">Load Matrix</button>' +
           '<button id="arExportBtn" type="button" class="pill">Export CSV</button>' +
           '<button id="arCorrectionsBtn" type="button" class="pill">Corrections</button>' +
+          '<label hidden id="arReasonWrap">Reason for changes<input id="arReason" maxlength="500" /></label>' +
           '<button id="arSaveBtn" type="button" class="pill">Save Changes</button>' +
         '</div>' +
         '<div class="ar-summary">' +
@@ -87,6 +89,8 @@
     loadBtn: document.getElementById('arLoadBtn'),
     exportBtn: document.getElementById('arExportBtn'),
     correctionsBtn: document.getElementById('arCorrectionsBtn'),
+    period: document.getElementById('arPeriod'),
+    reason: document.getElementById('arReason'),
     saveBtn: document.getElementById('arSaveBtn'),
     leftWrap: document.getElementById('arLeftWrap'),
     rightWrap: document.getElementById('arRightWrap'),
@@ -243,7 +247,7 @@
     const month = String(el.month.value || C.getMonthIso());
     const sectionLabel = String(el.section.selectedOptions?.[0]?.textContent || 'section').trim().replace(/\s+/g, '_');
     a.href = url;
-    a.download = `attendance_matrix_${sectionLabel}_${month}.csv`;
+    a.download = `attendance_matrix_${sectionLabel}_${month}_session_${el.period.value}.csv`;
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -280,6 +284,7 @@
     el.chipMarked.textContent = `Marked ${marked} / ${total}`;
 
     const pendingDays = new Set(Array.from(state.changedKeys).map((k) => k.split('|')[1]));
+    el.reason.parentElement.hidden=![...pendingDays].some(date=>state.sessionsByDate.has(date));
     el.chipPending.textContent = `Pending Days ${pendingDays.size}`;
   }
 
@@ -421,7 +426,7 @@
           token: C.token(),
           institutionId: institutionId() || undefined,
           campusId: campusId() || undefined,
-          page,
+          sectionId:sectionId(),page,
           pageSize: 100,
           isActive: true
         })}`)
@@ -430,7 +435,7 @@
 
       const rows = Array.isArray(out.rows) ? out.rows : [];
       rows.forEach((row) => {
-        if (String(row.sectionId || '') !== sectionId()) return;
+        if (String(row.sectionId || '') !== sectionId()||state.studentById.has(row.studentId)) return;
         const item = {
           studentId: String(row.studentId || ''),
           fullName: String(row.fullName || '-'),
@@ -465,11 +470,15 @@
 
   function normalizeStatus(value) {
     const s = String(value || '').toUpperCase();
-    if (s === 'PRESENT' || s === 'ABSENT' || s === 'LATE' || s === 'LEAVE') return s;
+    if (STATUS_ORDER.includes(s)) return s;
     return 'NOT_MARKED';
   }
 
+  const matrixKey=()=>[institutionId(),campusId(),sectionId(),el.month.value,el.period.value].join('|');
+  let loadedKey='';
   async function loadMatrix() {
+    loadedKey='';
+    el.reason.value='';
     if (!sectionId()) return setStatus('Select section first.', true);
 
     const range = monthRange(el.month.value || C.getMonthIso());
@@ -491,33 +500,23 @@
       });
     });
 
-    const out = await window.GGShell.getJson(
-      window.GGShell.api(`/attendance/sessions?${C.buildQuery({
-        token: C.token(),
-        institutionId: institutionId() || undefined,
-        campusCourseSectionId: sectionId(),
-        fromDate: range.first,
-        toDate: range.last,
-        page: 1,
-        pageSize: 100
-      })}`)
-    );
-
-    if (!out || out.ok === false) {
-      renderMatrix();
-      return setStatus((out && out.error) || 'Unable to load attendance sessions', true);
+    const sessions=[];
+    for(let page=1;page<=7;page++){
+      const out=await window.GGShell.getJson(window.GGShell.api('/attendance/sessions?'+C.buildQuery({
+        token:C.token(),institutionId:institutionId()||undefined,campusCourseSectionId:sectionId(),
+        fromDate:range.first,toDate:range.last,page,pageSize:100
+      })));
+      if(!out?.ok)return setStatus(out?.error||'Unable to load attendance sessions',true);
+      sessions.push(...out.rows);
+      if(page>=out.totalPages)break;
     }
-
-    const sessions = Array.isArray(out.rows) ? out.rows : [];
-    sessions.forEach((row) => {
-      const date = String(row.attendance_date || row.attendanceDate || '');
-      if (!date) return;
-      const period = Number(row.period_no || row.periodNo || 1);
-      const existing = state.sessionsByDate.get(date);
-      if (!existing || period < Number(existing.period_no || existing.periodNo || 999)) {
-        state.sessionsByDate.set(date, row);
-      }
-    });
+    const preferred=Number(el.period.value)||1;
+    const numbers=[...new Set([1,...sessions.map(r=>Number(r.period_no||1))])].sort((a,b)=>a-b);
+    el.period.replaceChildren(...numbers.map(n=>new Option('Session '+n,n)));
+    el.period.value=String(numbers.includes(preferred)?preferred:1);
+    el.period.hidden=numbers.length===1;
+    for(const row of sessions)if(Number(row.period_no||1)===Number(el.period.value))
+      state.sessionsByDate.set(row.attendance_date,row);
 
     const sessionsToLoad = Array.from(state.sessionsByDate.values());
     await Promise.all(sessionsToLoad.map(async (session) => {
@@ -525,6 +524,7 @@
       const date = String(session.attendance_date || session.attendanceDate || '').trim();
       if (!sid || !date) return;
       const entries = await loadSessionEntries(sid);
+      session.entries=new Map(entries.map(r=>[r.student_id,r]));
       entries.forEach((row) => {
         const sid2 = String(row.student_id || row.studentId || '').trim();
         if (!sid2 || !state.studentById.has(sid2)) return;
@@ -535,6 +535,7 @@
     }));
 
     renderMatrix();
+    loadedKey=matrixKey();
     setMeta(`${state.students.length} student(s), ${state.days.length} day(s), month ${el.month.value}`);
     setStatus('Attendance matrix loaded. Click cells to modify status.');
   }
@@ -543,19 +544,29 @@
     if (window.GGShell.denyIfReadOnly(!state.canManage, (msg) => setStatus(msg, true), READ_ONLY_REASON)) return;
     if (!sectionId()) return setStatus('Select section first.', true);
     if (!state.changedKeys.size) return setStatus('No changes to save.');
+    if(loadedKey!==matrixKey())return setStatus('Reload this class before saving.',true);
+    if(!el.reason.parentElement.hidden&&!el.reason.value.trim()){
+      el.reason.focus();
+      return setStatus('Enter a reason for the changes.',true);
+    }
 
     const changedDates = new Set(Array.from(state.changedKeys).map((k) => k.split('|')[1]));
     const dates = Array.from(changedDates).sort();
 
+    if(dates.some(d=>state.students.some(s=>getMapStatus(state.matrix,s.studentId,d)==='NOT_MARKED')))
+      return setStatus('Complete each changed session first. Blank marks are not absences.',true);
     setStatus(`Saving ${dates.length} day(s)...`);
     for (const date of dates) {
       const session = state.sessionsByDate.get(date) || null;
-      const periodNo = Number(session ? (session.period_no || session.periodNo || 1) : 1);
+      const periodNo=Number(el.period.value);
       const entries = state.students.map((stu) => {
         const status = getMapStatus(state.matrix, stu.studentId, date);
         return {
           studentId: stu.studentId,
-          status: status === 'NOT_MARKED' ? 'ABSENT' : status
+          status,
+          remarks:session?.entries.get(stu.studentId)?.remarks||undefined,
+          inTime:session?.entries.get(stu.studentId)?.in_time||undefined,
+          outTime:session?.entries.get(stu.studentId)?.out_time||undefined
         };
       });
 
@@ -564,6 +575,8 @@
         institutionId: institutionId() || undefined,
         campusCourseSectionId: sectionId(),
         attendanceDate: date,
+        requestId:crypto.randomUUID(),expectedVersion:session?.version||'0',
+        notes:el.reason.value.trim()||undefined,
         periodNo,
         entries
       });
@@ -598,7 +611,17 @@
       });
       window.location.href = `./attendance_corrections.html${query ? `?${query}` : ''}`;
     });
-    el.saveBtn.addEventListener('click', () => { void saveChanges(); });
+    el.period.addEventListener('change',()=>{
+      if(state.changedKeys.size){
+        el.period.value=loadedKey.split('|').pop();
+        return setStatus('Save your changes or reload the matrix before switching sessions.',true);
+      }
+      void loadMatrix();
+    });
+    el.saveBtn.addEventListener('click',async()=>{
+      el.saveBtn.disabled=true;
+      try{await saveChanges();}finally{el.saveBtn.disabled=!state.canManage;}
+    });
 
     el.rightWrap.addEventListener('scroll', () => {
       el.leftWrap.scrollTop = el.rightWrap.scrollTop;
@@ -619,6 +642,7 @@
       if (!sid || !date) return;
       if (!state.canManage) return setStatus(READ_ONLY_REASON, true);
 
+      if(state.sessionsByDate.get(date)?.status==='LOCKED')return setStatus('This session is locked. Use Corrections.',true);
       const current = getMapStatus(state.matrix, sid, date);
       const next = nextStatus(current);
       setMapStatus(state.matrix, sid, date, next);

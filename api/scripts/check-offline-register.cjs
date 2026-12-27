@@ -41,6 +41,13 @@ const path=require('node:path');
         sessions({...b,daily:true},'10:15').period,sessions(twice,'13:14').period,
         sessions(twice,'13:15').period,sessions(twice).numbers];
     }),['B',true,true,3,1,1,2,[1,2]]);
+    assert.deepEqual(await page.evaluate(()=>{
+      const {sessions,allowed,mark}=GGAttendanceChoice;
+      const policy={rules:{lateAfter:'09:00'},allowedStatuses:['PRESENT','LATE','LEAVE'],allowLeaveMarking:false,
+        periods:[{period:2,subject:'Math',start:'09:00',end:'10:00'}]};
+      return [mark(policy,'PRESENT','09:00'),mark(policy,'PRESENT','09:01'),mark(policy,'ABSENT','',true),
+        allowed(policy,'LEAVE'),allowed(policy,'ABSENT'),sessions(policy,'09:30').label(2)];
+    }),['PRESENT','LATE','LEAVE',false,false,'Period 2 / Math']);
     assert.equal(await page.evaluate(async()=>{
       await Promise.all([GGRegister.refresh(),GGRegister.refresh()]);
       await GGRegister.refresh();

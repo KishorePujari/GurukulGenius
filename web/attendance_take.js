@@ -70,6 +70,7 @@
           '<button id="atAllPresent" type="button" class="pill">Mark All Present</button>' +
           '<button id="atAllAbsent" type="button" class="pill">Mark All Absent</button>' +
           '<button id="atClearAll" type="button" class="pill">Clear All</button>' +
+          '<label hidden id="atReasonWrap">Reason for change<input id="atReason" maxlength="500" /></label>' +
           '<button id="atSaveBtn" type="button" class="pill">Save Attendance</button>' +
         '</div>' +
         '<div class="at-leave-notice" id="atLeaveNoticeWrap">' +
@@ -149,6 +150,7 @@
     loadBtn: document.getElementById('atLoadBtn'),
     sessionSelect: document.getElementById('atSessionSelect'),
     loadSessionBtn: document.getElementById('atLoadSessionBtn'),
+    reason: document.getElementById('atReason'),
     saveBtn: document.getElementById('atSaveBtn'),
     body: document.getElementById('atBody'),
     meta: document.getElementById('atMeta'),
@@ -319,8 +321,9 @@
   }
 
   function nextStatus(current) {
-    const idx = STATUS_ORDER.indexOf(String(current || '').toUpperCase());
-    return STATUS_ORDER[(idx + 1 + STATUS_ORDER.length) % STATUS_ORDER.length];
+    const choices=STATUS_ORDER.filter(s=>window.GGAttendanceChoice.allowed(state.effectivePolicy,s));
+    const idx = choices.indexOf(String(current || '').toUpperCase());
+    return choices[(idx + 1) % choices.length];
   }
 
   function normalizeRoll(value, fallback) {
@@ -364,6 +367,11 @@
   }
 
   function setEntry(studentId, patch) {
+    if(state.editClosed)return;
+    if(!window.GGAttendanceChoice.allowed(state.effectivePolicy,patch.status))
+      return C.setStatus(el.status,'This mark is not available for this class.',true);
+    if(state.leaveSet.has(String(studentId))&&'status' in patch)
+      return C.setStatus(el.status,'Approved leave is already recorded.');
     if(!localRegister)edited=true;
     const key = String(studentId || '');
     if(localRegister){
@@ -377,6 +385,7 @@
       outTime: Object.prototype.hasOwnProperty.call(patch, 'outTime') ? String(patch.outTime || '') : current.outTime,
       remarks: Object.prototype.hasOwnProperty.call(patch, 'remarks') ? String(patch.remarks || '') : current.remarks
     };
+    next.status=window.GGAttendanceChoice.mark(state.effectivePolicy,next.status,next.inTime,state.leaveSet.has(key));
     state.entryMap.set(key, next);
     syncStudentUi(key);
     renderSummary();
@@ -463,7 +472,7 @@
         const dateText = String(row.attendanceDate || '');
         const periodText = Number(row.periodNo || 1);
         const marker = String(row.takenByStaffName || row.takenByStaffCode || '').trim();
-        const name=el.period.querySelector('option[value="'+periodText+'"]')?.textContent||'Period '+periodText;
+        const name=row.subject?'Period '+periodText+' / '+row.subject:el.period.querySelector('option[value="'+periodText+'"]')?.textContent?.split(' / ')[0]||'Period '+periodText;
         const label = `${dateText} • ${name}${marker ? ` • ${marker}` : ''}`;
         options.push(`<option value="${C.escapeHtml(row.sessionId)}">${C.escapeHtml(label)}</option>`);
       });
@@ -484,7 +493,7 @@
   function syncPeriodFieldByPolicy(preferred,fromTimetable) {
     const effectiveModeRaw = String(state.effectivePolicy && state.effectivePolicy.attendanceMode || '').trim().toUpperCase();
     const twice=effectiveModeRaw==='TWICE_DAILY';
-    const periods=state.effectivePolicy?.calendar?.periods?.map(period=>({period}));
+    const periods=state.effectivePolicy?.slots??state.effectivePolicy?.calendar?.periods?.map(period=>({period}));
     sessionOptions({...state.effectivePolicy,periods},twice && fromTimetable?undefined:preferred);
     const effectiveOnceDaily =
       effectiveModeRaw === 'ONCE_DAILY' ||
@@ -523,7 +532,7 @@
     const day=state.effectivePolicy?.calendar;
     const notice=document.getElementById('atCalendar');
     const reasons=[];
-    let blocked='';
+    let blocked=state.editClosed?'This register is closed. Use Attendance Review > Corrections to request a change.':'';
     if(day){
       if(!day.working)blocked='Non-working day. Attendance is closed.';
       else if(day.periods&&!day.periods.includes(Number(el.period.value)))
@@ -533,9 +542,13 @@
       if(day.periods?.length)reasons.push('Scheduled periods: '+day.periods.join(', '));
       for(const event of day.events)reasons.push(event.kind+': '+event.title);
     }
+    const rules=state.effectivePolicy?.rules;
+    if(rules?.cutoff)reasons.push('Cutoff: '+rules.cutoff+(rules.autoAbsent?' (unmarked students will be flagged for review)':''));
+    if(rules?.lateAfter)reasons.push('Late after '+rules.lateAfter);
     notice.textContent=[blocked,...reasons].filter(Boolean).join(' | ');
     notice.hidden=!notice.textContent;
     const reason=blocked||(!canManage?READ_ONLY_REASON:!state.students.length?'Load a section with enrolled students.':'');
+    if(state.editClosed)disableMarks();
     window.GGShell.applyReadOnlyState(el.saveBtn,!!reason,reason);
     if(!reason)el.saveBtn.removeAttribute('title');
     return blocked;
@@ -568,7 +581,7 @@
     }
     if (out && out.ok) {
       state.effectivePolicy = {
-        calendar:out.calendar,
+        ...out,
         afternoonStart:out.afternoonStart,
         attendanceMode: String(out.attendanceMode || ''),
         policyName: String(out.policyName || ''),
@@ -702,7 +715,7 @@
       const sid = String(row.student_id || row.studentId || '').trim();
       if (!sid) return;
       state.entryMap.set(sid, {
-        status: String(row.status || '').toUpperCase(),
+        status: state.leaveSet.has(sid)?'LEAVE':String(row.status || '').toUpperCase(),
         inTime: String(row.in_time || row.inTime || ''),
         outTime: String(row.out_time || row.outTime || ''),
         remarks: String(row.remarks || '')
@@ -736,6 +749,7 @@
       if (!id) return;
       state.sessionMap.set(id, {
         sessionId: id,
+        subject:row.subject_name,
         attendanceDate: String(row.attendance_date || row.attendanceDate || ''),
         periodNo: Number(row.period_no || row.periodNo || 1),
         takenByStaffName: String(row.taken_by_staff_name || row.takenByStaffName || ''),
@@ -838,7 +852,17 @@
     await sync.write(outbox,{lastSync:Date.now()},window.GGWork.lifetime).catch(()=>{});
     if(item.key!==registerKey()) return;
     version=out.version;
+    if(state.effectivePolicy?.rules?.hours===0&&window.GGShell.getActiveProfile()?.roleCode==='TEACHER'){
+      state.editClosed=true;
+      calendarNotice();
+    }
+    editReason();
     return out;
+  }
+
+  function editReason(){
+    el.reason.value='';
+    el.reason.parentElement.hidden=state.editClosed||!(version&&version!=='0'&&state.effectivePolicy?.rules?.reason);
   }
 
   async function loadExistingEntries() {
@@ -868,6 +892,11 @@
     state.sessionId = sessionId;
     if (!await loadSessionEntriesById(sessionId)) return;
     version=session.version;
+    const rules=state.effectivePolicy?.rules;
+    const teacher=window.GGShell.getActiveProfile()?.roleCode==='TEACHER';
+    state.editClosed=session.status==='LOCKED'||!!(rules&&(teacher||!rules.adminOverride)&&
+      Date.now()>=Date.parse(session.created_at)+rules.hours*3600000);
+    editReason();
     await refreshSessionOptions();
     if (state.sessionId) el.sessionSelect.value = state.sessionId;
   }
@@ -889,7 +918,7 @@
             '<td>' + C.escapeHtml(student.fullName || '-') + '</td>' +
             '<td>' +
               '<div class="at-status-buttons" role="group" aria-label="Attendance for ' + C.escapeHtml(student.fullName || sid) + '" data-status-row="' + C.escapeHtml(sid) + '">' +
-                STATUS_ORDER.slice(1).map((status, statusIndex) => {
+                STATUS_ORDER.slice(1).filter(s=>window.GGAttendanceChoice.allowed(state.effectivePolicy,s)).map((status, statusIndex) => {
                   const isActive = String(entry.status || '') === status;
                   return '<button type="button" aria-pressed="' + isActive + '" class="pill at-status-btn ' + (isActive ? 'active ' + statusClass(status) : '') + '" data-student-id="' + C.escapeHtml(sid) + '" data-status="' + status + '" data-row-index="' + index + '" data-col-index="' + statusIndex + '">' + STATUS_LABEL[status] + '</button>';
                 }).join('') +
@@ -1082,7 +1111,16 @@
     }
   }
 
+  function disableMarks(){
+    shell.querySelectorAll('button[data-status],input[data-student-id]').forEach(control=>control.disabled=true);
+    el.bulkPresent.disabled=el.bulkAbsent.disabled=el.bulkClear.disabled=true;
+  }
+
   function renderSummary() {
+    el.bulkClear.disabled=false;
+    el.bulkPresent.disabled=!window.GGAttendanceChoice.allowed(state.effectivePolicy,'PRESENT');
+    el.bulkAbsent.disabled=!window.GGAttendanceChoice.allowed(state.effectivePolicy,'ABSENT');
+    if(state.editClosed)disableMarks();
     const totals = { PRESENT: 0, ABSENT: 0, LATE: 0, LEAVE: 0, HALF_DAY: 0, UNMARKED: 0 };
     state.students.forEach((student) => {
       const entry = getEntry(student.studentId);
@@ -1132,18 +1170,20 @@
   }
 
   function bulkApply(status) {
+    if(state.editClosed)return;
     if (!state.students.length) return;
     if(!localRegister)edited=true;
     if(localRegister){
       if(busy || !localRegister.valid())return;
       localRegister.dirty=true;
     }
+    if(!window.GGAttendanceChoice.allowed(state.effectivePolicy,status))return;
     const nextStatusValue = String(status || '').toUpperCase();
     state.students.forEach((student) => {
       const sid = String(student.studentId || '');
       const current = getEntry(sid);
       state.entryMap.set(sid, {
-        status: localRegister && state.leaveSet.has(sid)?'LEAVE':nextStatusValue,
+        status: window.GGAttendanceChoice.mark(state.effectivePolicy,nextStatusValue,current.inTime,state.leaveSet.has(sid)),
         inTime: current.inTime || '',
         outTime: current.outTime || '',
         remarks: current.remarks || ''
@@ -1156,13 +1196,7 @@
     renderCarousel();
     renderSummary();
 
-    if (nextStatusValue === 'PRESENT') {
-      C.setStatus(el.status,localRegister?'Marked present except approved leave.':`Marked all ${state.students.length} students as Present.`);
-    } else if (nextStatusValue === 'ABSENT') {
-      C.setStatus(el.status,localRegister?'Marked absent except approved leave.':`Marked all ${state.students.length} students as Absent.`);
-    } else {
-      C.setStatus(el.status, `Cleared attendance for ${state.students.length} students.`);
-    }
+    C.setStatus(el.status,'Attendance updated. Approved leave is preserved.');
   }
 
   function onTableKeydown(event) {
@@ -1217,6 +1251,9 @@
     showHistory(false);
     loadedKey=null;
     version=null;
+    state.editClosed=false;
+    shell.querySelectorAll('button[data-status]').forEach(control=>control.disabled=false);
+    editReason();
     if (!sectionId()) return C.setStatus(el.status, 'Select section first.', true);
 
     if(await refreshEffectivePolicy(preferred,fromTimetable)===false)return;
@@ -1339,6 +1376,23 @@
   }
 
   async function saveAttendance() {
+    if(!el.reason.parentElement.hidden&&!el.reason.value.trim()){
+      el.reason.focus();
+      return C.setStatus(el.status,'Enter a reason for the change.',true);
+    }
+    const rules=state.effectivePolicy?.rules;
+    if(rules?.cutoff&&rules.autoAbsent&&window.GGAttendanceChoice.allowed(state.effectivePolicy,'ABSENT')&&
+       (localRegister||el.date.value===C.getTodayIso())&&window.GGAttendanceChoice.clock()>=rules.cutoff){
+      const missing=findUnmarkedStudents();
+      if(missing.length){
+        for(const row of missing)getEntry(row.studentId).status='ABSENT';
+        if(localRegister)localRegister.dirty=true;
+        else edited=true;
+        renderTable();renderGallery(true);renderSeating();renderCarousel();renderSummary();
+        focusFirstUnmarkedStudent(missing);
+        return C.setStatus(el.status,'Past cutoff: '+missing.length+' unmarked students set to absent. Review and save again to confirm.',true);
+      }
+    }
     if(localRegister)return localRegister.save();
     const closure=calendarNotice();
     if(closure)return C.setStatus(el.status,closure,true);
@@ -1348,19 +1402,7 @@
 
     const unmarked = findUnmarkedStudents();
     if (unmarked.length) {
-      const sampleNames = unmarked
-        .slice(0, 12)
-        .map((row) => {
-          const name = String(row.fullName || 'Student').trim();
-          const roll = String(row.rollNumber || row.admissionNumber || '').trim();
-          return roll ? `${name} (${roll})` : name;
-        })
-        .filter(Boolean)
-        .join('\n• ');
-      const suffix = unmarked.length > 12 ? `\n• ... and ${unmarked.length - 12} more` : '';
-      const msg = `Attendance is incomplete. ${unmarked.length} student(s) are still Not Marked.\n\nMissing: ${sampleNames}${suffix}\n\nPlease mark all students before saving.`;
-      C.setStatus(el.status, `Attendance incomplete: ${unmarked.length} student(s) not marked.`, true);
-      window.alert(msg);
+      C.setStatus(el.status,unmarked.length+' still unmarked. Complete the highlighted student first.',true);
       focusFirstUnmarkedStudent(unmarked);
       return;
     }
@@ -1381,6 +1423,7 @@
     if(busy) return;
     if(!version||loadedKey!==registerKey()) return C.setStatus(el.status,'Reload this class, date and period before saving.',true);
     const payload={
+      notes:el.reason.value.trim()||undefined,
       requestId:crypto.randomUUID?.(),expectedVersion:version,
       profileId:window.GGShell.getActiveProfile().profileId,campusId:campusId()||undefined,
       institutionId: institutionId() || undefined,
@@ -1643,6 +1686,7 @@
       const changed=group?.id!==sectionId();
       const first=!group;
       group=pack.classes.find(c=>c.id===sectionId());
+      state.effectivePolicy=group;
       const numbers=sessionOptions(group,changed?(first&&linked&&group.attendanceMode!=='TWICE_DAILY'?Number(params.get('period')):undefined):Number(el.period.value));
       period=Number(el.period.value);
       el.period.value=String(period);

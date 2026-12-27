@@ -12,9 +12,12 @@ export async function compliance(institutionId:string,campusIds:string[],month:{
              OR (f.scope_type='CAMPUS' AND f.scope_ref_id=s.campus_id)))
      ), lessons AS MATERIALIZED (
        SELECT p.campus_id,p.academic_year_id,slot->>'section' AS section,
-         (slot->>'day')::int AS pattern,count(*)::int AS periods
+         (slot->>'day')::int AS pattern,slot->>'teacher' AS teacher,slot->>'id' AS slot
        FROM published p CROSS JOIN LATERAL jsonb_array_elements(p.published->'slots') slot
-       WHERE slot->>'kind'='Lesson' GROUP BY 1,2,3,4
+       WHERE slot->>'kind'='Lesson'
+     ), cover AS (
+       SELECT campus_id,academic_year_id,c->>'slot' AS slot,c->>'teacher' AS teacher,(c->>'date')::date AS dt
+       FROM published CROSS JOIN LATERAL jsonb_array_elements(published->'cover') c
      ), dates AS MATERIALIZED (
        SELECT o.campus_id,o.academic_year_id,cs.id AS section_id,o.course_id,ic.attendance_policy_id,
          $4::date+n AS dt,d.pattern
@@ -29,29 +32,39 @@ export async function compliance(institutionId:string,campusIds:string[],month:{
        WHERE o.institution_id=$1 AND o.campus_id=ANY($2::uuid[]) AND o.is_active AND o.is_enabled
          AND $4::date+n BETWEEN y.start_date AND y.end_date AND coalesce(d.working,true)
      ), assigned AS (
-       SELECT DISTINCT a.staff_id::text AS staff_id,d.section_id,d.dt,
+       SELECT DISTINCT d.campus_id,d.academic_year_id,d.pattern,d.section_id,d.dt,
+         p.attendance_mode,scheduled.section AS scheduled,
+         CASE WHEN p.attendance_mode IN ('PERIODIC','EVERY_PERIOD') AND scheduled.section IS NOT NULL
+           THEN NULL ELSE a.staff_id::text END AS staff_id,
          CASE WHEN p.attendance_mode IN ('DAILY','ONCE_DAILY') THEN 1
            WHEN p.attendance_mode='TWICE_DAILY' THEN 2
-           WHEN p.attendance_mode IN ('PERIODIC','EVERY_PERIOD') AND scheduled.section IS NOT NULL THEN coalesce(l.periods,0)
+           WHEN p.attendance_mode IN ('PERIODIC','EVERY_PERIOD') AND scheduled.section IS NOT NULL THEN 0
            ELSE coalesce(p.required_periods_per_day,1) END AS periods
-       FROM dates d JOIN class_section_staff_assignments a ON a.institution_id=$1 AND a.campus_course_section_id=d.section_id
+       FROM dates d LEFT JOIN class_section_staff_assignments a ON a.institution_id=$1 AND a.campus_course_section_id=d.section_id
          AND a.is_active AND (a.valid_from IS NULL OR a.valid_from<=d.dt) AND (a.valid_to IS NULL OR a.valid_to>=d.dt)
-       JOIN software_class_assignment_roles r ON r.id=a.software_role_id AND r.is_active AND r.role_type='GENERAL'
+         AND EXISTS(SELECT FROM software_class_assignment_roles r WHERE r.id=a.software_role_id AND r.is_active AND r.role_type='GENERAL')
        LEFT JOIN (SELECT DISTINCT campus_id,academic_year_id,section FROM lessons) scheduled
          ON scheduled.campus_id=d.campus_id AND scheduled.academic_year_id=d.academic_year_id AND scheduled.section=d.section_id::text
-       LEFT JOIN lessons l ON l.campus_id=d.campus_id AND l.academic_year_id=d.academic_year_id
-         AND l.section=d.section_id::text AND l.pattern=d.pattern
        LEFT JOIN LATERAL (
          SELECT ap.attendance_mode,ap.required_periods_per_day FROM attendance_policies ap
          LEFT JOIN section_attendance_policy_mappings m ON m.institution_id=$1 AND m.policy_id=ap.id
            AND m.campus_course_section_id=d.section_id AND m.is_active AND m.effective_from<=d.dt
-         WHERE ap.institution_id=$1 AND ap.is_active AND (m.policy_id IS NOT NULL OR ap.id=d.attendance_policy_id
-           OR ((ap.campus_id IS NULL OR ap.campus_id=d.campus_id) AND (ap.course_id IS NULL OR ap.course_id=d.course_id)))
+         WHERE ap.institution_id=$1 AND ap.is_active AND (ap.campus_id IS NULL OR ap.campus_id=d.campus_id)
+           AND (ap.course_id IS NULL OR ap.course_id=d.course_id)
          ORDER BY m.effective_from DESC NULLS LAST,m.updated_at DESC NULLS LAST,(ap.id=d.attendance_policy_id) DESC,
            (ap.campus_id IS NOT NULL) DESC,(ap.course_id IS NOT NULL) DESC,ap.updated_at DESC LIMIT 1
        ) p ON TRUE
+     ), duties AS (
+       SELECT staff_id,periods FROM assigned WHERE staff_id IS NOT NULL
+       UNION ALL
+       SELECT coalesce(c.teacher,l.teacher),1 FROM assigned a
+       JOIN lessons l ON l.campus_id=a.campus_id AND l.academic_year_id=a.academic_year_id
+         AND l.section=a.scheduled AND l.pattern=a.pattern
+       LEFT JOIN cover c ON c.campus_id=l.campus_id AND c.academic_year_id=l.academic_year_id
+         AND c.slot=l.slot AND c.dt=a.dt
+       WHERE a.attendance_mode IN ('PERIODIC','EVERY_PERIOD')
      ), expected AS (
-       SELECT staff_id AS actor_key,sum(periods)::int AS expected_periods FROM assigned GROUP BY staff_id
+       SELECT staff_id AS actor_key,sum(periods)::int AS expected_periods FROM duties GROUP BY staff_id
      ),
      sessions AS MATERIALIZED (
        SELECT attendance_date,taken_by_staff_id,coalesce(taken_by_account_id,created_by,updated_by) account_id

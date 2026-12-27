@@ -4,6 +4,46 @@
 school acceptance, deployment, billing change or mobile release. No new modules
 until MVP-08 unless the pilot owner records a launch blocker here.
 
+## MVP-17: Attendance and student leave
+
+Migration 222 applied locally; repeat migration run had no pending work.
+Deploy API and shared web assets together; rebuild bundled Android/iOS clients.
+No new navigation or permissions. Staff leave remains in HR.
+
+1. Attendance Policy: choose institution-wide or a permitted campus when
+   creating a policy. Scope is fixed on edit. Use a unique code per school.
+   Check the effective section assignment before rollout: dated section
+   mapping, then course policy, then matching campus/institution fallback.
+   Campus Admin remains read-only for policy management.
+2. Take Attendance: check daily, twice daily and per-period sessions against
+   the published timetable, holidays, substitute teacher and class list.
+   Optional late threshold uses entered arrival time, not sync time. Cutoff
+   is not a hard lock: when auto-absence is enabled, Save proposes absences
+   for today's blank marks after cutoff; review and save again to confirm.
+   No unattended submission. Times use India time.
+3. Parent Attendance > Leave requests: apply, check overlap, cancel pending
+   leave. Student Leave Requests: approve/reject. Approval updates unlocked
+   registers and totals atomically. Approved leave wins over bulk actions.
+   Locked records require separate correction review.
+4. Attendance Review: select the recorded session, verify half days, times,
+   remarks, reason for edits and CSV. Zero teacher edit hours means corrections
+   only after submission. Compliance > Below target compares marked sessions
+   with duties through today, including published lesson substitutions.
+5. Check the notification feature, parent preference and active linked
+   account. Same-day absence and optional late alerts use the shared queue,
+   once per pupil/status/day; no student details in push text. Late alerts
+   are off by default. Historic submissions do not trigger these alerts.
+
+Automated checks: API typecheck; isolated intake acceptance (campus policy,
+duplicate codes, late threshold, replay, scope denial, leave overlap/approval
+and morning/afternoon totals); release regression (17,073 handler-role
+decisions, 8,681 campus denials, calendar and compliance); nine attendance
+page smoke checks; offline register, reconnect and data tests.
+
+Pilot checks still open: school policy sign-off, real teacher/parent devices
+with offline saves, conflict review and locked-screen recovery, actual push
+delivery/opt-out, and hands-on multi-session review and CSV acceptance.
+
 ## MVP-16: Student enrollment and parent access
 
 Migration 221 applied locally and rerun with no pending changes. Adds lookup

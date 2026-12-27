@@ -11,11 +11,19 @@
     const daily=group.daily||group.attendanceMode==='ONCE_DAILY';
     const twice=group.attendanceMode==='TWICE_DAILY';
     const numbers=daily?[1]:twice?[1,2]:group.periods?.length?[...new Set(group.periods.map(x=>x.period))].sort((a,b)=>a-b):
-      Array.from({length:20},(_,i)=>i+1);
+      Array.from({length:group.attendanceMode==='EVERY_PERIOD'?group.requiredPeriodsPerDay||20:20},(_,i)=>i+1);
     const period=daily?1:twice?(time>=(group.afternoonStart||'12:00')?2:1):current([group],time).period||numbers[0];
-    return {numbers,period,label:n=>daily?'Daily attendance':twice?(n===1?'Morning':'Afternoon'):'Period '+n};
+    return {numbers,period,label:n=>daily?'Daily attendance':twice?(n===1?'Morning':'Afternoon'):['Period '+n,group.periods?.find(p=>p.period===n)?.subject].filter(Boolean).join(' / ')};
   }
-  window.GGAttendanceChoice={current,sessions};
+  function allowed(policy,status){
+    return !status||((!policy?.allowedStatuses?.length||policy.allowedStatuses.includes(status))&&
+      (status!=='LEAVE'||policy.allowLeaveMarking!==false));
+  }
+  function mark(policy,status,arrival,approved){
+    if(approved)return 'LEAVE';
+    return status==='PRESENT'&&policy?.rules?.lateAfter&&arrival?.slice(0,5)>policy.rules.lateAfter?'LATE':status;
+  }
+  window.GGAttendanceChoice={current,sessions,allowed,mark,clock};
   const sync=window.GGSync, work=window.GGWork, shell=window.GGShell;
   if(!sync.mobile || !window.GGSession)return;
   const key='teacher-roster';
@@ -142,9 +150,10 @@
     if(prior?.length>=20)throw Error('Sync pending registers before adding another.');
     if(prior?.some(r=>r.campusCourseSectionId===section.id && r.periodNo===periodNo && r.attendanceDate===pack.day))
       throw Error('Already saved on this device.');
-    const entries=section.students.map((s,i)=>({studentId:s.id,status:s.leave?'LEAVE':marks[i].value,
+    const entries=section.students.map((s,i)=>({studentId:s.id,status:mark(section,marks[i].value,marks[i].inTime,s.leave),
       inTime:marks[i].inTime||undefined,outTime:marks[i].outTime||undefined,remarks:marks[i].remarks||undefined}));
     if(entries.some(e=>e.remarks?.length>500))throw Error('Limit remarks to 500 characters.');
+    if(entries.some((e,i)=>!section.students[i].leave&&!allowed(section,e.status)))throw Error('Check the allowed attendance marks.');
     if(entries.some(e=>!e.status))throw Error('Mark all students before saving.');
     const register={requestId:crypto.randomUUID(),expectedVersion:'0',campusId:section.campusId,
       campusCourseSectionId:section.id,attendanceDate:pack.day,periodNo,entries};

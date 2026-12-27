@@ -15,7 +15,9 @@ import { db } from '../db.js';
 import {transaction,SetupConflict} from '../repositories/onboarding.js';
 import {workflowTransaction,type Receipt} from '../repositories/offline-workflows.js';
 import type {Client} from '../repositories/people-import.js';
-import {saveRegister} from '../repositories/attendance-register.js';
+import * as alerts from '../repositories/transport-alerts.js';
+import {resolvePreference} from './notifications-service.js';
+import {lockLeaveRegister,subjectNames,claimAttendanceAlerts,saveRegister} from '../repositories/attendance-register.js';
 import { getAuthContext } from './auth-service.js';
 import { hasAnyPermission, resolveTenantAccessFromToken, type TenantAccessProfile } from './tenant-access-service.js';
 import fs from 'node:fs/promises';
@@ -232,6 +234,13 @@ async function resolveSectionScope(input: {
   };
 }
 
+function registerRules(row:Record<string,unknown>){
+  return {hours:Number(row.teacher_edit_window_hours??0),adminOverride:!!row.admin_edit_after_lock,
+    reason:!!row.require_reason_for_edit,lateAfter:String(row.late_after||'').slice(0,5),
+    cutoff:String(row.cutoff_time||'').slice(0,5),autoAbsent:!!row.auto_absent_after_cutoff,
+    absent:row.notify_parent_on_absent!==false,late:!!row.notify_parent_on_late};
+}
+
 async function resolveEffectiveAttendancePolicyCore(input: {
   institutionId: string;
   campusId?: string;
@@ -247,6 +256,7 @@ async function resolveEffectiveAttendancePolicyCore(input: {
       requiredPeriodsPerDay: number;
   allowLeaveMarking: boolean;
   allowedStatuses: string[];
+  rules:ReturnType<typeof registerRules>;
 }> {
   const institutionId = cleanText(input.institutionId);
   const campusId = cleanText(input.campusId);
@@ -261,7 +271,9 @@ async function resolveEffectiveAttendancePolicyCore(input: {
          COALESCE(NULLIF(p.policy_name, ''), 'Section Policy') AS policy_name,
          p.attendance_mode,
          to_char(p.afternoon_start,'HH24:MI') AS afternoon_start, p.required_periods_per_day,
-         p.allow_leave_marking,
+         p.allow_leave_marking,p.late_after,p.cutoff_time,p.auto_absent_after_cutoff,
+         p.notify_parent_on_absent,p.notify_parent_on_late,p.teacher_edit_window_hours,p.admin_edit_after_lock,
+         p.require_reason_for_edit,
          p.allowed_statuses
        FROM section_attendance_policy_mappings spm
        JOIN attendance_policies p ON p.id = spm.policy_id
@@ -285,7 +297,7 @@ async function resolveEffectiveAttendancePolicyCore(input: {
         policyName: String(row.policy_name || 'Section Policy'),
         attendanceMode: toUiAttendanceMode(row.attendance_mode),
         afternoonStart: String(row.afternoon_start), requiredPeriodsPerDay: Math.max(1, Number(row.required_periods_per_day || 1)),
-        allowLeaveMarking: Boolean(row.allow_leave_marking),
+        rules:registerRules(row),allowLeaveMarking: Boolean(row.allow_leave_marking),
         allowedStatuses: Array.isArray(row.allowed_statuses)
           ? row.allowed_statuses.map((x) => cleanText(x).toUpperCase()).filter(Boolean)
           : ['PRESENT', 'ABSENT', 'LATE', 'LEAVE', 'HALF_DAY']
@@ -300,16 +312,20 @@ async function resolveEffectiveAttendancePolicyCore(input: {
          COALESCE(NULLIF(p.policy_name, ''), 'Course Policy') AS policy_name,
          p.attendance_mode,
          to_char(p.afternoon_start,'HH24:MI') AS afternoon_start, p.required_periods_per_day,
-         p.allow_leave_marking,
+         p.allow_leave_marking,p.late_after,p.cutoff_time,p.auto_absent_after_cutoff,
+         p.notify_parent_on_absent,p.notify_parent_on_late,p.teacher_edit_window_hours,p.admin_edit_after_lock,
+         p.require_reason_for_edit,
          p.allowed_statuses
        FROM institution_courses ic
        JOIN attendance_policies p ON p.id = ic.attendance_policy_id
        WHERE ic.id = $1::uuid
          AND ic.institution_id = $2::uuid
          AND p.institution_id = $2::uuid
+         AND (p.campus_id IS NULL OR p.campus_id=$3::uuid)
+         AND (p.course_id IS NULL OR p.course_id=ic.id)
          AND p.is_active = TRUE
        LIMIT 1`,
-      [courseId, institutionId]
+      [courseId, institutionId,campusId||null]
     );
     if (courseOut.rowCount) {
       const row = courseOut.rows[0] as Record<string, unknown>;
@@ -319,7 +335,7 @@ async function resolveEffectiveAttendancePolicyCore(input: {
         policyName: String(row.policy_name || 'Course Policy'),
         attendanceMode: toUiAttendanceMode(row.attendance_mode),
         afternoonStart: String(row.afternoon_start), requiredPeriodsPerDay: Math.max(1, Number(row.required_periods_per_day || 1)),
-        allowLeaveMarking: Boolean(row.allow_leave_marking),
+        rules:registerRules(row),allowLeaveMarking: Boolean(row.allow_leave_marking),
         allowedStatuses: Array.isArray(row.allowed_statuses)
           ? row.allowed_statuses.map((x) => cleanText(x).toUpperCase()).filter(Boolean)
           : ['PRESENT', 'ABSENT', 'LATE', 'LEAVE', 'HALF_DAY']
@@ -333,7 +349,9 @@ async function resolveEffectiveAttendancePolicyCore(input: {
        COALESCE(NULLIF(p.policy_name, ''), 'Default Policy') AS policy_name,
        p.attendance_mode,
        to_char(p.afternoon_start,'HH24:MI') AS afternoon_start, p.required_periods_per_day,
-       p.allow_leave_marking,
+       p.allow_leave_marking,p.late_after,p.cutoff_time,p.auto_absent_after_cutoff,
+         p.notify_parent_on_absent,p.notify_parent_on_late,p.teacher_edit_window_hours,p.admin_edit_after_lock,
+         p.require_reason_for_edit,
        p.allowed_statuses
      FROM attendance_policies p
      WHERE p.institution_id = $1::uuid
@@ -356,7 +374,7 @@ async function resolveEffectiveAttendancePolicyCore(input: {
       policyName: String(row.policy_name || 'Default Policy'),
       attendanceMode: toUiAttendanceMode(row.attendance_mode),
       afternoonStart: String(row.afternoon_start), requiredPeriodsPerDay: Math.max(1, Number(row.required_periods_per_day || 1)),
-      allowLeaveMarking: Boolean(row.allow_leave_marking),
+      rules:registerRules(row),allowLeaveMarking: Boolean(row.allow_leave_marking),
       allowedStatuses: Array.isArray(row.allowed_statuses)
         ? row.allowed_statuses.map((x) => cleanText(x).toUpperCase()).filter(Boolean)
         : ['PRESENT', 'ABSENT', 'LATE', 'LEAVE', 'HALF_DAY']
@@ -367,6 +385,7 @@ async function resolveEffectiveAttendancePolicyCore(input: {
     source: 'NONE',
     policyId: null,
     policyName: 'Fallback Policy',
+    rules:registerRules({teacher_edit_window_hours:168,admin_edit_after_lock:true}),
     attendanceMode: 'ONCE_DAILY',
     requiredPeriodsPerDay: 1,
     allowLeaveMarking: true,
@@ -417,8 +436,8 @@ async function writeAudit(input: {
   ]);
 }
 
-async function recalcSessionSummary(sessionId: string): Promise<void> {
-  await db.query(
+async function recalcSessionSummary(sessionId: string,client:Client=db): Promise<void> {
+  await client.query(
     `WITH agg AS (
        SELECT
          COUNT(*)::int AS marked_count,
@@ -752,7 +771,8 @@ export async function listAttendancePolicies(input: {
   const page = normalizePage(input.page);
   const pageSize = normalizePageSize(input.pageSize);
   const params: unknown[] = [scoped.institutionId];
-  const where: string[] = ['p.institution_id = $1::uuid', 'p.campus_id IS NULL', 'p.course_id IS NULL'];
+  params.push(resolved.access.allowedCampusIds);
+  const where: string[] = ['p.institution_id = $1::uuid', '(p.campus_id IS NULL OR p.campus_id=ANY($2::uuid[]))', 'p.course_id IS NULL'];
   if (search) {
     params.push(`%${search}%`);
     where.push(`LOWER(COALESCE(p.policy_code, '') || ' ' || COALESCE(p.policy_name, '') || ' ' || COALESCE(p.attendance_mode, '')) LIKE $${params.length}`);
@@ -777,7 +797,7 @@ export async function listAttendancePolicies(input: {
 
   const out = await db.query(
     `SELECT
-       p.id::text AS policy_id,
+       p.id::text AS policy_id,p.campus_id,
        p.policy_code,
        p.policy_name,
        p.attendance_mode,
@@ -789,7 +809,7 @@ export async function listAttendancePolicies(input: {
        p.mobile_view_mode,
        to_char(p.afternoon_start,'HH24:MI') AS afternoon_start, p.required_periods_per_day,
        p.allow_leave_marking,
-       p.cutoff_time::text AS cutoff_time,
+       p.cutoff_time::text AS cutoff_time,p.late_after,p.notify_parent_on_late,
        p.auto_absent_after_cutoff,
        p.notify_teacher_reminder,
        p.reminder_minutes_before,
@@ -820,7 +840,7 @@ export function attendanceDay(plan:Schedule,section:string,date:string,mode:Atte
   const events=plan.events.filter(e=>e.from<=date&&e.to>=date);
   const scheduled=mode==='EVERY_PERIOD'&&plan.slots.some(s=>s.kind==='Lesson'&&s.section===section);
   const lessons=scheduled?effective(plan,date).flatMap(s=>s.kind==='Lesson'&&s.section===section?
-    [{period:s.period,teacher:s.teacher}]:[]):null;
+    [{period:s.period,teacher:s.teacher,subject:s.subject,start:s.start,end:s.end}]:[]):null;
   return {lessons,summary:{working:working(plan,date),pattern:patternDay(plan,date),
     events:events.map(e=>({kind:e.kind,title:e.title})),periods:lessons?.map(l=>l.period)??null}};
 }
@@ -854,6 +874,8 @@ export async function getEffectiveAttendancePolicy(input: {
       allowLeaveMarking: boolean;
       allowedStatuses: string[];
       sectionId: string | null;
+      rules:ReturnType<typeof registerRules>;
+      slots?:{period:number;start:string;end:string;subject?:string}[];
       calendar:NonNullable<Awaited<ReturnType<typeof publishedDay>>>['summary']|null;
       courseId: string | null;
       campusId: string | null;
@@ -883,6 +905,7 @@ export async function getEffectiveAttendancePolicy(input: {
     yearId=scope.row.academicYearId;
     if(!resolved.access.allowedCampusIds.includes(sectionCampusId))return {ok:false,error:'Not authorized for this campus.'};
   } else {
+    if(sectionCampusId&&!resolved.access.allowedCampusIds.includes(sectionCampusId))return {ok:false,error:'Not authorized for this campus.'};
     sectionId = '';
   }
 
@@ -896,9 +919,12 @@ export async function getEffectiveAttendancePolicy(input: {
   });
 
   const day=await publishedDay({institutionId:scoped.institutionId,campusId:sectionCampusId,yearId},sectionId,attendanceDate,policy.attendanceMode);
+  const names=await subjectNames(db,scoped.institutionId,day?.lessons?.map(l=>l.subject)??[]);
   return {
     ok: true,
+    rules:policy.rules,
     calendar:day?.summary??null,
+    slots:day?.lessons?.map(({period,start,end,subject})=>({period,start,end,subject:names.get(subject)})),
     canManage: canManage(resolved.access),
     source: policy.source,
     policyId: policy.policyId,
@@ -916,6 +942,7 @@ export async function getEffectiveAttendancePolicy(input: {
 }
 
 export async function upsertAttendancePolicy(input: {
+  policyCampusId?:string;
   token: string;
   policyId?: string;
   institutionId?: string;
@@ -936,6 +963,8 @@ export async function upsertAttendancePolicy(input: {
   notifyTeacherReminder?: boolean;
   reminderMinutesBefore?: number;
   notifyParentOnAbsent?: boolean;
+  notifyParentOnLate?: boolean;
+  lateAfter?: string;
   sortOrder?: number;
   isActive?: boolean;
 }): Promise<{ ok: true; policyId: string } | { ok: false; error: string }> {
@@ -946,6 +975,8 @@ export async function upsertAttendancePolicy(input: {
   const scoped = resolveInstitutionScope(resolved.access, input.institutionId);
   if (!scoped.ok) return scoped;
 
+  if(input.policyCampusId&&!resolved.access.allowedCampusIds.includes(input.policyCampusId))
+    return {ok:false,error:'Not authorized for this campus.'};
   const code = cleanText(input.policyCode).toUpperCase();
   const mode = cleanText(input.attendanceMode).toUpperCase();
   const attendanceMode = mode === 'DAILY' || mode === 'ONCE_DAILY'
@@ -971,6 +1002,10 @@ export async function upsertAttendancePolicy(input: {
   const allowedStatuses = Array.from(new Set((input.allowedStatuses || [])
     .map((x) => cleanText(x).toUpperCase())
     .filter((x) => allowedStatusSet.has(x))));
+  if(input.lateAfter&&allowedStatuses.length&&!allowedStatuses.includes('LATE'))
+    return {ok:false,error:'Allow Late before setting an arrival time.'};
+  if(input.autoAbsentAfterCutoff&&(!cutoffTime||allowedStatuses.length&&!allowedStatuses.includes('ABSENT')))
+    return {ok:false,error:'Set a cutoff and allow Absent before enabling automatic absence.'};
   const mobileViewRaw = cleanText(input.mobileViewMode).toUpperCase();
   const mobileViewMode = ['TABLE', 'GALLERY', 'FOCUS_CAROUSEL'].includes(mobileViewRaw) ? mobileViewRaw : 'GALLERY';
 
@@ -978,7 +1013,7 @@ export async function upsertAttendancePolicy(input: {
     `INSERT INTO attendance_policies
       (
         id,
-        institution_id,
+        institution_id,campus_id,
         policy_code,
         policy_name,
         attendance_mode,
@@ -990,7 +1025,7 @@ export async function upsertAttendancePolicy(input: {
         mobile_view_mode,
         required_periods_per_day,
         allow_leave_marking,
-        afternoon_start, cutoff_time,
+        late_after,notify_parent_on_late,afternoon_start, cutoff_time,
         auto_absent_after_cutoff,
         notify_teacher_reminder,
         reminder_minutes_before,
@@ -1005,7 +1040,7 @@ export async function upsertAttendancePolicy(input: {
      VALUES
       (
         COALESCE(NULLIF($1, '')::uuid, gen_random_uuid()),
-        $2::uuid,
+        $2::uuid,$26::uuid,
         NULLIF($3, ''),
         NULLIF($4, ''),
         $5,
@@ -1017,7 +1052,7 @@ export async function upsertAttendancePolicy(input: {
         $11,
         $12,
         $13,
-        $23::time, NULLIF($14, '')::time,
+        $24::time,$25,$23::time, NULLIF($14, '')::time,
         $15,
         $16,
         $17,
@@ -1042,6 +1077,7 @@ export async function upsertAttendancePolicy(input: {
        mobile_view_mode = EXCLUDED.mobile_view_mode,
        required_periods_per_day = EXCLUDED.required_periods_per_day,
        allow_leave_marking = EXCLUDED.allow_leave_marking,
+       late_after=excluded.late_after,notify_parent_on_late=excluded.notify_parent_on_late,
        afternoon_start = EXCLUDED.afternoon_start,
        cutoff_time = EXCLUDED.cutoff_time,
        auto_absent_after_cutoff = EXCLUDED.auto_absent_after_cutoff,
@@ -1052,7 +1088,8 @@ export async function upsertAttendancePolicy(input: {
        is_active = EXCLUDED.is_active,
        updated_by = EXCLUDED.updated_by,
        updated_at = NOW()
-     WHERE attendance_policies.institution_id=EXCLUDED.institution_id
+     WHERE attendance_policies.institution_id=EXCLUDED.institution_id AND attendance_policies.course_id IS NULL
+       AND (excluded.campus_id IS NULL OR attendance_policies.campus_id=excluded.campus_id)
        AND (attendance_policies.campus_id IS NULL OR attendance_policies.campus_id=ANY($22::uuid[]))
      RETURNING id::text AS policy_id`,
     [
@@ -1078,7 +1115,7 @@ export async function upsertAttendancePolicy(input: {
       input.isActive !== false,
       cleanText(resolved.access.accountId),
       resolved.access.allowedCampusIds,
-      input.afternoonStart || '12:00'
+      input.afternoonStart || '12:00',input.lateAfter||null,!!input.notifyParentOnLate,input.policyCampusId||null
     ]
   );
 
@@ -1113,8 +1150,8 @@ async function resolveApprovedLeaveDaysByStudent(input: {
   institutionId: string;
   sectionId: string;
   attendanceDate: string;
-}): Promise<Set<string>> {
-  const out = await db.query(
+},client:Client): Promise<Set<string>> {
+  const out = await client.query(
     `SELECT DISTINCT student_id::text
      FROM student_leave_requests
      WHERE institution_id = $1::uuid
@@ -1154,6 +1191,7 @@ export async function offlineRoster(token:string,input?:{institutionId:string;pr
   const lessons=await dailyWork(db,a,a.tenantId,campus);
   // Read each published calendar once, not once per assigned section.
   const plans=new Map<string,Schedule|null>();
+  const titles=new Map<string,Map<string,string>>();
   const classes=[];
   for(const section of sections){
     const members=students.filter(x=>x.section===section.id);
@@ -1167,6 +1205,9 @@ export async function offlineRoster(token:string,input?:{institutionId:string;pr
       plans.set(key,enabled?(await loadSchedule(db,scope,false,true))?.published??null:null);
     }
     const plan=plans.get(key);
+    if(plan&&!titles.has(key))titles.set(key,await subjectNames(db,a.tenantId,[...new Set(plan.slots.flatMap(x=>x.kind==='Lesson'?[x.subject]:[]))]));
+    const names=titles.get(key);
+    const settings={rules:policy.rules,allowedStatuses:policy.allowedStatuses,allowLeaveMarking:policy.allowLeaveMarking,requiredPeriodsPerDay:policy.requiredPeriodsPerDay};
     const calendar=plan?attendanceDay(plan,section.id,day,policy.attendanceMode):null;
     if(staff){
       const scheduled=policy.attendanceMode==='EVERY_PERIOD'&&plan?.slots.some(s=>s.kind==='Lesson'&&s.section===section.id);
@@ -1177,16 +1218,16 @@ export async function offlineRoster(token:string,input?:{institutionId:string;pr
         const absent=absences.filter(l=>l.start<=date&&date<=l.finish);
         if(absent.some(l=>!l.section))continue;
         const periods=plan?effective(plan,date).flatMap(s=>s.kind==='Lesson'&&s.section===section.id&&s.teacher===staff?
-          [{period:s.period,start:s.start,end:s.end}]:[]):[];
-        (upcoming[date]??=[]).push({id:section.id,periods,closed:!!plan&&(!working(plan,date)||!!scheduled&&!periods.length),
+          [{period:s.period,start:s.start,end:s.end,subject:names?.get(s.subject)}]:[]):[];
+        (upcoming[date]??=[]).push({...settings,id:section.id,periods,closed:!!plan&&(!working(plan,date)||!!scheduled&&!periods.length),
           attendanceMode:policy.attendanceMode,afternoonStart:policy.afternoonStart,daily:policy.attendanceMode==='ONCE_DAILY',
           leave:absent.filter(l=>l.section===section.id&&l.student&&membersById.has(l.student)).map(l=>l.student)});
       }
     }
     const periods=lessons.filter(l=>l.sectionId===section.id&&l.day===day)
       .filter(l=>!calendar?.lessons||calendar.lessons.some(slot=>slot.period===l.period))
-      .map(({period,start,end})=>({period,start,end}));
-    classes.push({id:section.id,campusId:section.campusId,label:section.label,yearId:section.yearId,yearEnd:section.yearEnd,periods,
+      .map(({period,start,end})=>({period,start,end,subject:names?.get(calendar?.lessons?.find(l=>l.period===period)?.subject??'')}));
+    classes.push({...settings,id:section.id,campusId:section.campusId,label:section.label,yearId:section.yearId,yearEnd:section.yearEnd,periods,
       closed:calendar?.summary.working===false || (!!calendar?.lessons&&!periods.length),
       attendanceMode:policy.attendanceMode,afternoonStart:policy.afternoonStart,
       daily:policy.attendanceMode==='ONCE_DAILY',taken:taken.filter(x=>x.section===section.id).map(x=>x.period),
@@ -1321,45 +1362,72 @@ export async function upsertAttendanceSession(input: {
   const sectionStudentIds = (studentsOut.rows as Array<{ student_id?: string }>).map((x) => cleanText(x.student_id)).filter(Boolean);
   if (!sectionStudentIds.length) return { ok: false, error: 'No active students mapped to section' };
 
-  const approvedLeaveSet = await resolveApprovedLeaveDaysByStudent({
-    institutionId: scoped.institutionId,
-    sectionId: sectionScope.row.sectionId,
-    attendanceDate: date
-  });
-
-  const inputMap = new Map<string, { status: 'PRESENT' | 'ABSENT' | 'LEAVE' | 'LATE' | 'HALF_DAY'; remarks: string; inTime: string; outTime: string }>();
-  for (const row of input.entries || []) {
-    const studentId = cleanText(row.studentId);
-    if (!studentId) continue;
-    const rawStatus = cleanText(row.status).toUpperCase();
-    const status = ['PRESENT', 'ABSENT', 'LEAVE', 'LATE', 'HALF_DAY'].includes(rawStatus)
-      ? (rawStatus as 'PRESENT' | 'ABSENT' | 'LEAVE' | 'LATE' | 'HALF_DAY')
-      : 'ABSENT';
-    inputMap.set(studentId, {
-      status,
-      remarks: cleanText(row.remarks),
-      inTime: cleanText(row.inTime),
-      outTime: cleanText(row.outTime)
-    });
-  }
-
-  if (input.expectedVersion!==undefined && (inputMap.size!==sectionStudentIds.length ||
-      input.entries.length!==sectionStudentIds.length || sectionStudentIds.some(id=>!inputMap.has(id)) ||
-      periodNo!==input.periodNo)) return {ok:false,error:'Conflict: roster or attendance policy changed. Reload the class.'};
-  const roster = new Set(sectionStudentIds);
-  if ([...inputMap.keys()].some(id => !roster.has(id))) {
-    return {ok:false,error:'Not authorized for this roster'};
-  }
-  const entries=sectionStudentIds.map(studentId=>{
-    const entry=inputMap.get(studentId);
-    return {studentId,status:approvedLeaveSet.has(studentId)?'LEAVE':entry?.status??'ABSENT',
-      inTime:entry?.inTime??'',outTime:entry?.outTime??'',remarks:entry?.remarks??''};
-  });
   return transaction(async client=>{
+    await lockLeaveRegister(client,scoped.institutionId,sectionScope.row.sectionId);
+    const approvedLeaveSet = await resolveApprovedLeaveDaysByStudent({
+      institutionId: scoped.institutionId,
+      sectionId: sectionScope.row.sectionId,
+      attendanceDate: date
+    },client);
+
+    const rules=effectivePolicy.rules;
+    const inputMap = new Map<string, { status: 'PRESENT' | 'ABSENT' | 'LEAVE' | 'LATE' | 'HALF_DAY'; remarks: string; inTime: string; outTime: string }>();
+    for (const row of input.entries || []) {
+      const studentId = cleanText(row.studentId);
+      if (!studentId||inputMap.has(studentId))return {ok:false,error:'Each student must appear once.'};
+      const rawStatus = cleanText(row.status).toUpperCase();
+      const status = ['PRESENT', 'ABSENT', 'LEAVE', 'LATE', 'HALF_DAY'].includes(rawStatus)
+        ? (rawStatus as 'PRESENT' | 'ABSENT' | 'LEAVE' | 'LATE' | 'HALF_DAY')
+        : 'ABSENT';
+      const arrival=cleanText(row.inTime);
+      const mark=status==='PRESENT'&&rules.lateAfter&&arrival.slice(0,5)>rules.lateAfter?'LATE':status;
+      if(!approvedLeaveSet.has(studentId)&&(!effectivePolicy.allowedStatuses.includes(mark)||mark==='LEAVE'&&!effectivePolicy.allowLeaveMarking))
+        return {ok:false,error:'This mark is not allowed by the class attendance policy.'};
+      inputMap.set(studentId, {
+        status:mark,
+        remarks: cleanText(row.remarks),
+        inTime: cleanText(row.inTime),
+        outTime: cleanText(row.outTime)
+      });
+    }
+
+    const roster = new Set(sectionStudentIds);
+    if ([...inputMap.keys()].some(id => !roster.has(id))) {
+      return {ok:false,error:'Not authorized for this roster'};
+    }
+    if (inputMap.size!==sectionStudentIds.length ||
+        input.entries.length!==sectionStudentIds.length || sectionStudentIds.some(id=>!inputMap.has(id)) ||
+        (input.periodNo!==undefined&&periodNo!==input.periodNo)) return {ok:false,error:'Conflict: roster or attendance policy changed. Reload the class.'};
+    const entries=sectionStudentIds.map(studentId=>{
+      const entry=inputMap.get(studentId);
+      return {studentId,status:approvedLeaveSet.has(studentId)?'LEAVE':entry?.status??'ABSENT',
+        inTime:entry?.inTime??'',outTime:entry?.outTime??'',remarks:entry?.remarks??''};
+    });
     const saved=await saveRegister(client,{...scheduleScope,sectionId:sectionScope.row.sectionId,date,period:periodNo,
       accountId:resolved.access.accountId,staffId:manageCheck.staffId,notes:cleanText(input.notes),
+      rules:{...rules,teacher:resolved.access.roleCode==='TEACHER'||TEACHER_ROLE_CODES.has(resolved.access.roleCode)},
+      subjectId:day?.lessons?.find(l=>l.period===periodNo)?.subject,
       requestId:input.requestId,expectedVersion:input.expectedVersion,entries});
-    if (!saved) return {ok:false as const,error:'Conflict: attendance changed or was locked. Reload and review before saving.'};
+    if (!saved) return {ok:false as const,error:'Conflict: attendance changed or editing is closed. Reload or request a correction.'};
+    if(!saved.replay){
+      for(const status of ['ABSENT','LATE']){
+        if(status==='ABSENT'?!rules.absent:!rules.late)continue;
+        const ids=entries.filter(e=>e.status===status).map(e=>e.studentId);
+        if(!ids.length)continue;
+        const code='STUDENT_ABSENT_ALERT';
+        const config=await alerts.policy(client,scheduleScope,code);
+        if(!config)continue;
+        const fresh=await claimAttendanceAlerts(client,scheduleScope,date,status,ids);
+        if(!fresh.length)continue;
+        const recipients=(await alerts.audience(client,scheduleScope,fresh,'attendance')).filter(x=>
+          resolvePreference(config.catalog,{roleCode:'PARENT',institutionId:scoped.institutionId},
+            config.defaults,config.policies,config.flags,new Map(x.preference===null?[]:[[code,x.preference]])).enabled);
+        if(recipients.length)await alerts.enqueue(client,scheduleScope,recipients.map(x=>x.id),'Attendance update',
+          status==='ABSENT'?'Your child was marked absent today. Open Attendance for details.':
+            'Your child was marked late today. Open Attendance for details.',
+          {role:'PARENT',code,sender:'Attendance',deepLink:'attendance_parent.html',priority:'HIGH'});
+      }
+    }
     const countRow=saved.row;
     const sessionId=String(countRow.id);
     if (!saved.replay) await writeAudit({
@@ -1458,7 +1526,7 @@ export async function listSectionAttendance(input: {
        s.id::text AS session_id,
        (extract(epoch from s.updated_at)*1000000)::bigint::text AS version,
        s.attendance_date::text AS attendance_date,
-       s.period_no,
+       s.period_no,sub.subject_name,s.created_at,
        s.marked_count,
        s.present_count,
        s.absent_count,
@@ -1471,7 +1539,8 @@ export async function listSectionAttendance(input: {
        st.full_name AS taken_by_staff_name,
        st.employee_code AS taken_by_staff_code
      FROM attendance_sessions s
-     LEFT JOIN staff st ON st.id = s.taken_by_staff_id
+     LEFT JOIN staff st ON st.id = s.taken_by_staff_id AND st.institution_id=s.institution_id
+     LEFT JOIN institution_subjects sub ON sub.id=s.subject_id AND sub.institution_id=s.institution_id
      WHERE ${where.join(' AND ')}
      ORDER BY s.attendance_date DESC, s.period_no DESC
      LIMIT $${params.length - 1}
@@ -1591,7 +1660,12 @@ export async function getAttendanceCompliance(input: {
 
   const campusIds=campusId?[campusId]:[...resolved.access.allowedCampusIds].sort();
   if(campusId&&!resolved.access.allowedCampusIds.includes(campusId))return {ok:false,error:'Not authorized for this campus.'};
-  const key=JSON.stringify([scoped.institutionId,campusIds,monthInfo.month]);
+  const today=new Date(Date.now()+19800000).toISOString().slice(0,10);
+  if(monthInfo.toDate>today){
+    monthInfo.toDate=today;
+    monthInfo.dayCount=Math.max(0,1+(Date.parse(today)-Date.parse(monthInfo.fromDate))/86400000);
+  }
+  const key=JSON.stringify([scoped.institutionId,campusIds,monthInfo.month,today]);
   const data=await complianceCache.read(key,()=>compliance(scoped.institutionId,campusIds,monthInfo),input.refresh);
   return {ok:true,month:monthInfo.month,...data};
 }
@@ -2330,85 +2404,88 @@ export async function reviewStudentLeaveRequest(input: {
   if (input.decision === 'REJECT') targetStatus = 'REJECTED';
   if (input.decision === 'CANCEL') targetStatus = 'CANCELLED';
 
-  if (input.decision === 'CANCEL') {
-    const cancelled=await db.query(
-      `UPDATE student_leave_requests
-       SET
-         status = 'CANCELLED',
-         updated_by = $1::uuid,
-         updated_at = NOW()
-       WHERE id = $2::uuid
-         AND institution_id = $3::uuid AND is_active AND status='PENDING'`,
-      [resolved.access.accountId, leaveRequestId, scoped.institutionId]
-    );
-    if(!cancelled.rowCount)return {ok:false,error:'Leave request already reviewed'};
-  } else {
-    const reviewed=await db.query(
-      `UPDATE student_leave_requests
-       SET
-         status = $1,
-         reviewed_by_account_id = $2::uuid,
-         reviewed_at = NOW(),
-         review_notes = NULLIF($3, ''),
-         updated_by = $2::uuid,
-         updated_at = NOW()
-       WHERE id = $4::uuid
-         AND institution_id = $5::uuid AND is_active AND status='PENDING'`,
-      [targetStatus, resolved.access.accountId, cleanText(input.note), leaveRequestId, scoped.institutionId]
-    );
-    if(!reviewed.rowCount)return {ok:false,error:'Leave request already reviewed'};
-  }
-
-  if (targetStatus === 'APPROVED') {
-    const sessionsOut = await db.query(
-      `SELECT id::text AS session_id
-       FROM attendance_sessions
-       WHERE institution_id = $1::uuid
-         AND campus_course_section_id = NULLIF($2, '')::uuid
-         AND attendance_date BETWEEN $3::date AND $4::date
-         AND is_active = TRUE`,
-      [scoped.institutionId, cleanText(row.section_id), cleanText(row.from_date), cleanText(row.to_date)]
-    );
-
-    for (const sessionRow of sessionsOut.rows as Array<{ session_id?: string }>) {
-      const sessionId = cleanText(sessionRow.session_id);
-      if (!sessionId) continue;
-
-      await db.query(
-        `UPDATE attendance_entries
+  return transaction(async client=>{
+    await lockLeaveRegister(client,scoped.institutionId,cleanText(row.section_id));
+    if (input.decision === 'CANCEL') {
+      const cancelled=await client.query(
+        `UPDATE student_leave_requests
          SET
-           status = 'LEAVE',
+           status = 'CANCELLED',
            updated_by = $1::uuid,
            updated_at = NOW()
-         WHERE session_id = $2::uuid
-           AND student_id = $3::uuid
-           AND is_active = TRUE`,
-        [resolved.access.accountId, sessionId, cleanText(row.student_id)]
+         WHERE id = $2::uuid
+           AND institution_id = $3::uuid AND is_active AND status='PENDING'`,
+        [resolved.access.accountId, leaveRequestId, scoped.institutionId]
+      );
+      if(!cancelled.rowCount)return {ok:false as const,error:'Leave request already reviewed'};
+    } else {
+      const reviewed=await client.query(
+        `UPDATE student_leave_requests
+         SET
+           status = $1,
+           reviewed_by_account_id = $2::uuid,
+           reviewed_at = NOW(),
+           review_notes = NULLIF($3, ''),
+           updated_by = $2::uuid,
+           updated_at = NOW()
+         WHERE id = $4::uuid
+           AND institution_id = $5::uuid AND is_active AND status='PENDING'`,
+        [targetStatus, resolved.access.accountId, cleanText(input.note), leaveRequestId, scoped.institutionId]
+      );
+      if(!reviewed.rowCount)return {ok:false as const,error:'Leave request already reviewed'};
+    }
+
+    if (targetStatus === 'APPROVED') {
+      const sessionsOut = await client.query(
+        `SELECT id::text AS session_id
+         FROM attendance_sessions
+         WHERE institution_id = $1::uuid
+           AND campus_course_section_id = NULLIF($2, '')::uuid
+           AND attendance_date BETWEEN $3::date AND $4::date
+           AND campus_id=$5 AND is_active AND status<>'LOCKED' ORDER BY id FOR UPDATE`,
+        [scoped.institutionId, cleanText(row.section_id), cleanText(row.from_date), cleanText(row.to_date),row.campus_id]
       );
 
-      await recalcSessionSummary(sessionId);
-    }
-  }
+      for (const sessionRow of sessionsOut.rows as Array<{ session_id?: string }>) {
+        const sessionId = cleanText(sessionRow.session_id);
+        if (!sessionId) continue;
 
-  await writeAudit({
-    institutionId: scoped.institutionId,
-    campusId: cleanText(row.campus_id) || null,
-    actorAccountId: resolved.access.accountId,
-    actorProfileId: resolved.access.profileId,
-    actionCode: input.decision === 'CANCEL' ? 'STUDENT_LEAVE_REQUEST_CANCEL' : 'STUDENT_LEAVE_REQUEST_REVIEW',
-    entityType: 'STUDENT_LEAVE_REQUEST',
-    entityId: leaveRequestId,
-    payload: {
-      decision: input.decision,
+        await client.query(
+          `UPDATE attendance_entries
+           SET
+             status = 'LEAVE',
+             updated_by = $1::uuid,
+             updated_at = NOW()
+           WHERE session_id = $2::uuid
+             AND student_id = $3::uuid AND institution_id=$4
+             AND is_active = TRUE`,
+          [resolved.access.accountId, sessionId, cleanText(row.student_id), scoped.institutionId]
+        );
+
+        await recalcSessionSummary(sessionId,client);
+      }
+    }
+
+    await writeAudit({
+      institutionId: scoped.institutionId,
+      campusId: cleanText(row.campus_id) || null,
+      actorAccountId: resolved.access.accountId,
+      actorProfileId: resolved.access.profileId,
+      actionCode: input.decision === 'CANCEL' ? 'STUDENT_LEAVE_REQUEST_CANCEL' : 'STUDENT_LEAVE_REQUEST_REVIEW',
+      entityType: 'STUDENT_LEAVE_REQUEST',
+      entityId: leaveRequestId,
+      payload: {
+        decision: input.decision,
+        status: targetStatus
+      }
+    },client);
+
+    return {
+      ok: true as const,
+      leaveRequestId,
       status: targetStatus
-    }
+    };
   });
-
-  return {
-    ok: true,
-    leaveRequestId,
-    status: targetStatus
-  };
 }
 
 export async function listAttendanceCorrectionRequests(input: {

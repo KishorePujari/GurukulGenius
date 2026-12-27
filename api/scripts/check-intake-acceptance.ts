@@ -414,6 +414,39 @@ try{
     await page.waitForSelector('#contacts .contact');
     assert.equal(await page.locator('#contacts .contact').count(),2);
     console.log('Direct allocation, duplicate protection, capacity, stale edits, encrypted sibling and parent access passed.');
+    {
+      const attendanceDate=new Date(Date.now()+19800000).toISOString().slice(0,10);
+      const base={...s,token};
+      await post('attendance/policies/upsert',{...base,policyCampusId:randomUUID(),policyCode:'OTHER'},403);
+      const {policyId}=await post('attendance/policies/upsert',{...base,policyCampusId:s.campusId,policyCode:'DAY',policyName:'Morning and afternoon',
+        attendanceMode:'TWICE_DAILY',lateAfter:'09:00',notifyParentOnLate:true,requireReasonForEdit:true});
+      await post('attendance/policies/upsert',{...base,policyCode:'DAY',attendanceMode:'DAILY'},409);
+      await db.query(`INSERT INTO section_attendance_policy_mappings(institution_id,campus_course_section_id,policy_id,effective_from)
+        VALUES($1,$2,$3,$4)`,[s.institutionId,section.id,policyId,attendanceDate]);
+      const members=await db.query(`SELECT DISTINCT student_id FROM student_academic_details WHERE institution_id=$1
+        AND campus_id=$2 AND campus_course_section_id=$3 AND is_current AND is_active`,[s.institutionId,s.campusId,section.id]);
+      const entries=members.rows.map((r:{student_id:string})=>({studentId:r.student_id,status:'PRESENT',
+        inTime:r.student_id===student?'09:05':'09:00'}));
+      const save='attendance/sessions/upsert';
+      assert(entries.some((r:{inTime:string})=>r.inTime==='09:05'));
+      const body={...base,attendanceDate,campusCourseSectionId:section.id,periodNo:1,entries,expectedVersion:'0',requestId:randomUUID()};
+      await post(save,{...body,entries:[...entries,entries[0]]},400);
+      await post(save,{...body,campusId:randomUUID()},403);
+      const first=await post(save,body);
+      assert.equal(first.counts.lateCount,1);
+      assert.equal((await post(save,body)).sessionId,first.sessionId);
+      await post(save,{...body,expectedVersion:first.version,requestId:randomUUID()},409);
+      const request={...base,studentId:student,fromDate:attendanceDate,toDate:attendanceDate,reason:'Family event'};
+      const {leaveRequestId}=await post('attendance/leaves/request',request);
+      await post('attendance/leaves/request',request,400);
+      await post('attendance/leaves/review',{...base,leaveRequestId,decision:'APPROVE'});
+      const morning=await db.query('SELECT leave_count,late_count FROM attendance_sessions WHERE institution_id=$1 AND campus_id=$2 AND id=$3',
+        [s.institutionId,s.campusId,first.sessionId]);
+      assert.deepEqual(morning.rows[0],{leave_count:1,late_count:0});
+      const afternoon=await post(save,{...body,periodNo:2,requestId:randomUUID()});
+      assert.equal(afternoon.counts.leaveCount,1);
+      console.log('Attendance policy, replay, campus isolation, approved leave and register totals passed.');
+    }
     const cipher=async(campus:string)=>(await db.query('SELECT answers_cipher FROM student_registration_answers WHERE institution_id=$1 AND campus_id=$2 AND student_id=$3',
       [s.institutionId,campus,student])).rows[0]?.answers_cipher;
     const original=await cipher(s.campusId);

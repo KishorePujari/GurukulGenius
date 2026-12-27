@@ -405,7 +405,9 @@ async function runAttendanceParentAbsentAlertScenario(input: { institutionId: st
      WHERE ses.institution_id = $1::uuid
        AND ses.attendance_date = CURRENT_DATE
        AND e.is_active = TRUE
-       AND e.status = 'ABSENT'
+       AND e.status = 'ABSENT' AND NOT ses.alerts_managed
+       AND NOT EXISTS (SELECT FROM attendance_parent_alerts a WHERE a.institution_id=ses.institution_id
+         AND a.campus_id=ses.campus_id AND a.attendance_date=ses.attendance_date AND a.student_id=e.student_id AND a.status=e.status)
        AND NOT EXISTS (
          SELECT 1
          FROM notifications n

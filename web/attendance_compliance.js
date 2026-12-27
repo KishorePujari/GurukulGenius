@@ -9,7 +9,7 @@
     includeContextPanel: false,
     contentHtml:
       '<section class="dash-card">' +
-        '<div class="dash-card-head table-actions-head"><button id="acLoadBtn" type="button" class="pill">Load</button></div>' +
+        '<div class="dash-card-head table-actions-head"><button id="acPending" type="button" class="pill" aria-pressed="false">Below target</button><button id="acLoadBtn" type="button" class="pill">Load</button></div>' +
         '<div class="admin-filters">' +
           '<select id="acInstitution"></select>' +
           '<select id="acCampus"></select>' +
@@ -54,7 +54,15 @@
     const out = await window.GGShell.getJson(window.GGShell.api(`/attendance/compliance?${C.buildQuery({ token: C.token(), institutionId: institutionId() || undefined, campusId: campusId() || undefined, month: String(el.month.value || '').trim() || undefined })}`));
     if (!out || out.ok === false) return C.setStatus(el.status, (out && out.error) || 'Unable to load compliance', true);
 
-    const rows = Array.isArray(out.rows) ? out.rows : [];
+    results=Array.isArray(out.rows)?out.rows:[];
+    render();
+  }
+
+  const pending=document.getElementById('acPending');
+  let results=[];
+  function render(){
+    const below=results.filter(r=>Number(r.actual_periods)<Number(r.expected_periods));
+    const rows=pending.getAttribute('aria-pressed')==='true'?below:results;
     el.body.innerHTML = rows.map((row) =>
       '<tr>' +
       `<td>${C.escapeHtml(row.full_name || '-')}</td>` +
@@ -66,10 +74,15 @@
       '</tr>'
     ).join('') || '<tr><td colspan="6">No compliance data found.</td></tr>';
 
-    C.setStatus(el.status, `Loaded for ${C.escapeHtml(out.month || '')}.`);
+    C.setStatus(el.status,below.length+' below target out of '+results.length+' staff.');
   }
 
   function bind() {
+    pending.onclick=()=>{
+      pending.setAttribute('aria-pressed',String(pending.getAttribute('aria-pressed')!=='true'));
+      pending.textContent=pending.getAttribute('aria-pressed')==='true'?'Show all':'Below target';
+      render();
+    };
     el.institution.addEventListener('change', loadContext);
     el.campus.addEventListener('change', loadCompliance);
     el.month.addEventListener('change', loadCompliance);

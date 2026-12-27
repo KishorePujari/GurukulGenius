@@ -20,6 +20,7 @@
               '<span class="atp-head-label">Month</span>' +
               '<select id="atpMonth" aria-label="Attendance month"></select>' +
             '</label>' +
+            '<a hidden id="atpLeaves" class="pill" href="./attendance_leaves.html?mode=requester">Leave requests</a>' +
             '<button id="atpRefreshBtn" type="button" class="pill">Refresh</button>' +
           '</div>' +
         '</div>' +
@@ -727,6 +728,7 @@
 
   (async function boot() {
     await window.GGShell.boot();
+    document.getElementById('atpLeaves').hidden=!window.GGShell.canOpen?.('leaves_root');
     const saved=window.GGShell.savedScreen?.();
     if(saved){
       if(!saved.valid())return;

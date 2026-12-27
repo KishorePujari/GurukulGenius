@@ -1291,10 +1291,10 @@ export async function getSectionAttendancePolicyMappings(input: {
      FROM attendance_policies p
      WHERE p.institution_id = $1::uuid
        AND p.is_active = TRUE
-       AND p.campus_id IS NULL
+       AND (p.campus_id IS NULL OR p.campus_id=$2::uuid)
        AND p.course_id IS NULL
      ORDER BY LOWER(COALESCE(NULLIF(p.policy_name, ''), 'Policy')) ASC, p.updated_at DESC`,
-    [institutionId]
+    [institutionId,sectionOut.row.campusId]
   );
 
   const historyOut = await db.query(

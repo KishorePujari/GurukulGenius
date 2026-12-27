@@ -36,23 +36,27 @@
         bodyHtml:
           '<input id="apPolicyId" type="hidden" />' +
           '<div class="admin-form-grid masters-form-grid">' +
+            '<label><span>Applies to</span><select id="apPolicyCampus"></select></label>' +
             '<label><span>Policy Code *</span><input id="apPolicyCode" name="policyCode" maxlength="40" placeholder="e.g. DAILY_CLASSIC" /></label>' +
             '<label><span>Policy Name *</span><input id="apPolicyName" name="policyName" maxlength="140" placeholder="e.g. Daily Attendance" /></label>' +
-            '<label><span>Capture Mode</span><select id="apMode" name="attendanceMode"><option value="ONCE_DAILY">Once Daily</option><option value="TWICE_DAILY">Twice Daily</option><option value="EVERY_PERIOD">Every Period</option><option value="EVENT_BASED">Once an Event</option><option value="MIXED">Mixed</option></select></label>' +
+            '<label><span>Capture Mode</span><select id="apMode" name="attendanceMode"><option value="ONCE_DAILY">Once Daily</option><option value="TWICE_DAILY">Twice Daily</option><option value="EVERY_PERIOD">Every period (timetable subject)</option><option value="EVENT_BASED">Once an Event</option><option value="MIXED">Mixed</option></select></label>' +
             '<label><span>Attendance Sources</span><input id="apSources" name="attendanceSources" placeholder="MANUAL, RFID, BIOMETRIC, QR, MIXED" /></label>' +
             '<label><span>Allowed Statuses</span><input id="apAllowedStatuses" name="allowedStatuses" placeholder="PRESENT, ABSENT, LATE, LEAVE, HALF_DAY" /></label>' +
-            '<label><span>Teacher Edit Window (Hours)</span><input id="apTeacherEditHours" name="teacherEditWindowHours" type="number" min="0" max="168" value="0" /></label>' +
-            '<label><span>Admin Can Edit After Lock</span><select id="apAdminEditAfterLock" name="adminEditAfterLock"><option value="true">true</option><option value="false">false</option></select></label>' +
-            '<label><span>Require Reason For Edit</span><select id="apRequireReasonForEdit" name="requireReasonForEdit"><option value="true">true</option><option value="false">false</option></select></label>' +
+            '<label><span>Teacher edit hours (0 = correction only)</span><input id="apTeacherEditHours" name="teacherEditWindowHours" type="number" min="0" max="168" value="0" /></label>' +
+            '<label><span>Admin can edit after teacher window</span><select id="apAdminEditAfterLock" name="adminEditAfterLock"><option value="true">Yes</option><option value="false">No</option></select></label>' +
+            '<label><span>Require Reason For Edit</span><select id="apRequireReasonForEdit" name="requireReasonForEdit"><option value="true">Yes</option><option value="false">No</option></select></label>' +
             '<label><span>Mobile View Mode</span><select id="apMobileViewMode" name="mobileViewMode"><option value="TABLE">Table</option><option value="GALLERY">Gallery</option><option value="FOCUS_CAROUSEL">Focus Carousel</option></select></label>' +
             '<label class="hidden"><span>Afternoon starts</span><input id="apAfternoon" type="time" value="12:00" /></label>' +
             '<label><span>Required Periods/Day</span><input id="apPeriods" name="requiredPeriodsPerDay" type="number" min="1" max="20" value="1" /></label>' +
             '<label><span>Cutoff Time</span><input id="apCutoff" name="cutoffTime" type="time" /></label>' +
+            '<label><span>Remind teachers</span><select id="apTeacherReminder"><option value="false">No</option><option value="true">Yes</option></select></label>' +
             '<label><span>Sort Order</span><input id="apSort" name="sortOrder" type="number" min="1" max="9999" value="100" /></label>' +
-            '<label><span>Allow Leave</span><select id="apAllowLeave" name="allowLeaveMarking"><option value="true">true</option><option value="false">false</option></select></label>' +
-            '<label><span>Auto Absent After Cutoff</span><select id="apAutoAbsent" name="autoAbsentAfterCutoff"><option value="false">false</option><option value="true">true</option></select></label>' +
-            '<label><span>Notify Parent On Absent</span><select id="apParentNotify" name="notifyParentOnAbsent"><option value="true">true</option><option value="false">false</option></select></label>' +
-            '<label><span>Active</span><select id="apActive" name="isActive"><option value="true">true</option><option value="false">false</option></select></label>' +
+            '<label><span>Allow Leave</span><select id="apAllowLeave" name="allowLeaveMarking"><option value="true">Yes</option><option value="false">No</option></select></label>' +
+            '<label><span>Auto Absent After Cutoff</span><select id="apAutoAbsent" name="autoAbsentAfterCutoff"><option value="false">No</option><option value="true">Yes</option></select></label>' +
+            '<label><span>Late if arrival is after (optional)</span><input id="apLateAfter" type="time" /></label>' +
+            '<label><span>Notify parents of late arrivals</span><select id="apLateNotify"><option value="false">No</option><option value="true">Yes</option></select></label>' +
+            '<label><span>Notify Parent On Absent</span><select id="apParentNotify" name="notifyParentOnAbsent"><option value="true">Yes</option><option value="false">No</option></select></label>' +
+            '<label><span>Active</span><select id="apActive" name="isActive"><option value="true">Yes</option><option value="false">No</option></select></label>' +
           '</div>' +
           '<p id="apModalStatus" class="msg"></p>',
         saveBtnId: 'apSaveBtn',
@@ -80,6 +84,7 @@
     saveBtn: document.getElementById('apSaveBtn'),
     closeBtn: document.getElementById('apCloseBtn'),
     policyId: document.getElementById('apPolicyId'),
+    scope: document.getElementById('apPolicyCampus'),
     code: document.getElementById('apPolicyCode'),
     name: document.getElementById('apPolicyName'),
     mode: document.getElementById('apMode'),
@@ -90,7 +95,10 @@
     requireReasonForEdit: document.getElementById('apRequireReasonForEdit'),
     mobileViewMode: document.getElementById('apMobileViewMode'),
     periods: document.getElementById('apPeriods'),
+    lateAfter: document.getElementById('apLateAfter'),
+    lateNotify: document.getElementById('apLateNotify'),
     cutoff: document.getElementById('apCutoff'),
+    teacherReminder: document.getElementById('apTeacherReminder'),
     sort: document.getElementById('apSort'),
     allowLeave: document.getElementById('apAllowLeave'),
     autoAbsent: document.getElementById('apAutoAbsent'),
@@ -191,7 +199,7 @@
       return (
         '<tr>' +
           `<td>${C.escapeHtml(row.policy_code || '-')}</td>` +
-          `<td>${C.escapeHtml(row.policy_name || '-')}</td>` +
+          `<td>${C.escapeHtml(row.policy_name || '-')}<br><small>${C.escapeHtml(row.campus_id?state.campuses.get(row.campus_id)||'Campus':'All campuses')}</small></td>` +
           `<td>${C.escapeHtml(modeLabel(row.attendance_mode))}</td>` +
           `<td>${C.escapeHtml(Array.isArray(row.attendance_sources) ? row.attendance_sources.join(', ') : '-')}</td>` +
           `<td>${C.escapeHtml(Array.isArray(row.allowed_statuses) ? row.allowed_statuses.join(', ') : '-')}</td>` +
@@ -218,6 +226,8 @@
     const out = await C.loadLookups({ institutionId: requestedInstitutionId || activeInstitutionId });
     if (!out.ok) return setPageStatus(out.error || 'Unable to load context', true);
     C.fillSelect(el.institution, out.data.institutions, (x) => x.id, (x) => x.name, false);
+    state.campuses=new Map(out.data.campuses.map(c=>[c.id,c.name]));
+    el.scope.replaceChildren(new Option('All campuses',''),...out.data.campuses.map(c=>new Option(c.name,c.id)));
     if (requestedInstitutionId && out.data.institutions.some((x) => String(x.id) === requestedInstitutionId)) {
       el.institution.value = requestedInstitutionId;
     } else if (activeInstitutionId && out.data.institutions.some((x) => String(x.id) === activeInstitutionId)) {
@@ -256,6 +266,9 @@
     const isEdit = Boolean(row);
     el.modalTitle.textContent = isEdit ? 'Modify Attendance Policy' : 'Add Attendance Policy';
     el.policyId.value = isEdit ? String(row.policy_id || '') : '';
+    el.scope.value=isEdit?row.campus_id||'':'';
+    el.scope.disabled=isEdit;
+    el.scope.parentElement.hidden=!isEdit&&state.campuses.size<2;
     el.code.value = isEdit ? String(row.policy_code || '') : '';
     el.name.value = isEdit ? String(row.policy_name || '') : '';
     el.mode.value = isEdit ? modeValue(row.attendance_mode) : 'ONCE_DAILY';
@@ -268,6 +281,10 @@
     el.periods.value = String(isEdit ? Number(row.required_periods_per_day || 1) : 1);
     afternoon.value = isEdit ? row.afternoon_start || '12:00' : '12:00';
     updateSessions();
+    el.lateAfter.value=isEdit?String(row.late_after||'').slice(0,5):'';
+    el.lateNotify.value=String(isEdit&&!!row.notify_parent_on_late);
+    el.teacherReminder.value=String(isEdit&&!!row.notify_teacher_reminder);
+    state.reminderMinutes=isEdit?row.reminder_minutes_before??undefined:undefined;
     el.cutoff.value = isEdit ? String(row.cutoff_time || '') : '';
     el.sort.value = String(isEdit ? Number(row.sort_order || 100) : 100);
     el.allowLeave.value = String(isEdit ? Boolean(row.allow_leave_marking) : true);
@@ -304,6 +321,7 @@
     const out = await window.GGShell.postJson(window.GGShell.api('/attendance/policies/upsert'), {
       token: C.token(),
       policyId: String(el.policyId.value || '').trim() || undefined,
+      policyCampusId: el.scope.value||undefined,
       institutionId: institutionId() || undefined,
       policyCode: String(el.code.value || '').trim().toUpperCase(),
       policyName: String(el.name.value || '').trim(),
@@ -316,6 +334,10 @@
       mobileViewMode: String(el.mobileViewMode.value || 'GALLERY').trim().toUpperCase(),
       requiredPeriodsPerDay: Number(el.periods.value || 1),
       afternoonStart: el.mode.value==='TWICE_DAILY' ? afternoon.value || '12:00' : undefined,
+      lateAfter: el.lateAfter.value||undefined,
+      notifyParentOnLate: el.lateNotify.value==='true',
+      notifyTeacherReminder: el.teacherReminder.value==='true',
+      reminderMinutesBefore: state.reminderMinutes,
       cutoffTime: String(el.cutoff.value || '').trim() || undefined,
       allowLeaveMarking: toBool(el.allowLeave.value, true),
       autoAbsentAfterCutoff: toBool(el.autoAbsent.value, false),
