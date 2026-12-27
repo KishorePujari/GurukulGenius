@@ -1,3 +1,4 @@
+import {receiptJoin} from './notice-receipts.js';
 import type {Client} from './people-import.js';
 import type {TenantAccessProfile} from '../services/tenant-access-service.js';
 import {noticeVisibility} from './private-files.js';
@@ -74,24 +75,23 @@ export async function assignmentsForDuty(c:Client,a:TenantAccessProfile,campus:s
 }
 
 // Even managers only receive published notices addressed to their active role.
-export async function notices(c:Client,a:TenantAccessProfile):Promise<OfflineRow[]>{
+export async function notices(c:Client,a:TenantAccessProfile,studentId?:string):Promise<OfflineRow[]>{
   const params:unknown[]=[a.tenantId,a.campusId];
-  const visible=noticeVisibility({...a,permissions:['noticeboard.view'],roleCodes:[a.roleCode]},params);
-  params.push(a.profileId);
+  const visible=noticeVisibility({...a,permissions:['noticeboard.view'],roleCodes:[a.roleCode]},params,studentId);
+  const join=receiptJoin('r',params,a,studentId);
   return (await c.query(`SELECT c.id,c.title,coalesce(c.content_text,'') AS body,
-    c.notice_revision AS "noticeVersion",c.requires_acknowledgement AS "requiresAcknowledgement",
+    c.pinned,c.notice_revision AS "noticeVersion",c.requires_acknowledgement AS "requiresAcknowledgement",
     c.priority_level AS "priorityLevel",c.campus_id AS "campusId",
     r.read_at AS "readAt",r.acknowledged_at AS "acknowledgedAt",
     files.total>0 AS "hasAttachments",files.paths AS "filePaths",files.version AS "fileVersion",
-    c.created_at AS date,c.due_at AS until FROM circulars c
+    coalesce(c.published_on,c.created_at) AS date,c.due_at AS until FROM circulars c
     CROSS JOIN LATERAL (SELECT count(*) AS total,
       CASE WHEN count(*)<=8 THEN array_agg(t.file_url ORDER BY t.created_at,t.id) END AS paths,max(t.id::text) AS version
       FROM circular_attachments t WHERE t.circular_id=c.id) files
-    LEFT JOIN notice_receipts r ON r.institution_id=c.institution_id AND r.notice_id=c.id
-      AND r.revision=c.notice_revision AND r.profile_id=$${params.length}
+    ${join}
     WHERE c.institution_id=$1 AND c.is_active AND NOT c.soft_deleted AND c.circular_code LIKE 'NTC-%'
     AND (c.campus_id IS NULL OR c.campus_id=$2::uuid) AND ${visible}
-    ORDER BY c.created_at DESC,c.id LIMIT 15`,params)).rows;
+    ORDER BY c.pinned DESC,(c.priority_level='URGENT') DESC,coalesce(c.published_on,c.created_at) DESC,c.id LIMIT 15`,params)).rows;
 }
 
 export async function teacherHomework(c:Client,school:string,campus:string,sections:string[]):Promise<OfflineRow[]>{

@@ -1,19 +1,40 @@
 import { db } from '../db.js';
 import type { TenantAccessProfile as Actor } from '../services/tenant-access-service.js';
 
-export function noticeVisibility(actor:Actor,params:unknown[]) {
+export function noticeVisibility(actor:Actor,params:unknown[],studentId?:string) {
+  if(actor.disabledFeatures?.has('DIGITAL_NOTICE_BOARD'))return 'FALSE';
   const restrictions:string[]=[];
   if (!actor.isCompanyRole) {
     params.push(actor.allowedCampusIds);
     restrictions.push(`(c.campus_id IS NULL OR c.campus_id=ANY($${params.length}::uuid[]))`);
   }
+  if(actor.permissions.includes('noticeboard.manage')&&!actor.isCompanyRole&&
+    !['SUPER_ADMIN','CHAIRMAN_FOUNDER'].includes(actor.roleCode)){
+    // Institution-wide posts are readable only through normal audience rules.
+    const reader=noticeVisibility({...actor,permissions:['noticeboard.view']},params,studentId);
+    restrictions.push(`(c.campus_id IS NOT NULL OR (${reader}))`);
+  }
+  if(actor.permissions.includes('noticeboard.manage')&&actor.roleCode==='TEACHER'){
+    params.push(actor.profileId);
+    const author=params.length;
+    const reader=noticeVisibility({...actor,permissions:['noticeboard.view']},params,studentId);
+    restrictions.push(`(c.created_by=$${author} OR (${reader}))`);
+  }
   if (!actor.permissions.includes('noticeboard.manage')) {
-    params.push(actor.roleCodes,actor.profileId);
+    params.push([actor.roleCode],actor.profileId);
+    const profile=params.length;
+    params.push(studentId||null);
+    restrictions.push(`(cardinality(c.section_ids)=0 AND $${params.length}::uuid IS NULL OR EXISTS(
+      SELECT FROM family_communication_links l WHERE l.institution_id=c.institution_id
+      AND l.profile_id=$${profile} AND l.role_code=ANY($${profile-1}::text[])
+      AND (c.campus_id IS NULL OR c.campus_id=l.campus_id)
+      AND (cardinality(c.section_ids)=0 OR l.section_id=ANY(c.section_ids))
+      AND ($${params.length}::uuid IS NULL OR l.student_id=$${params.length})))`);
     restrictions.push(`c.status='PUBLISHED' AND (c.due_at IS NULL OR c.due_at>now())
       AND EXISTS(SELECT FROM circular_audience a WHERE a.circular_id=c.id AND a.is_active
         AND (a.campus_id IS NULL OR a.campus_id=c.campus_id)
-        AND (a.audience_type='ALL' OR (a.audience_type='ROLE' AND a.role_code=ANY($${params.length-1}::text[]))
-         OR (a.audience_type='PROFILE' AND a.profile_id=$${params.length})))`);
+        AND (a.audience_type='ALL' OR (a.audience_type='ROLE' AND a.role_code=ANY($${profile-1}::text[]))
+         OR (a.audience_type='PROFILE' AND a.profile_id=$${profile})))`);
   }
   return restrictions.join(' AND ') || 'TRUE';
 }

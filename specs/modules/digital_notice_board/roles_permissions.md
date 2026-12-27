@@ -4,7 +4,7 @@
 - create notice
 - edit notice
 - publish notice
-- delete notice
+- archive notice
 - view analytics
 
 ## Teacher
@@ -15,11 +15,8 @@
 - view notices
 - acknowledge notices
 
-## Suggested Features
+## Implemented permissions (MVP-26)
 
-- notice.view
-- notice.create
-- notice.manage
-- notice.publish
-- notice.acknowledge
-- notice.analytics
+- DIGITAL_NOTICE_BOARD must be enabled. No additional role grants.
+- noticeboard.view or noticeboard.manage: read and acknowledge addressed publications in scope.
+- noticeboard.manage: author and track within scope. Teachers manage their own assigned-section notices only. Campus managers cannot edit or inspect institution-wide tracking.

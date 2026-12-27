@@ -18,7 +18,7 @@ export function changeScopes(role:string,permissions:string[],disabled:Set<strin
   return Object.keys(policies).filter(name=>{
     const [permission,features,roles]=policies[name];
     return (roles?roles.includes(role):name==='notices'||!['PARENT','STUDENT'].includes(role)) &&
-      (permissions.includes(permission)||name==='transport'&&permissions.includes('transport.manage')) &&
+      (permissions.includes(permission)||name==='notices'&&permissions.includes('noticeboard.manage')||name==='transport'&&permissions.includes('transport.manage')) &&
       !features.some(code=>disabled.has(code));
   });
 }

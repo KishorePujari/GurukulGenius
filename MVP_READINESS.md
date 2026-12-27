@@ -4,6 +4,18 @@
 school acceptance, deployment, billing change or mobile release. No new modules
 until MVP-08 unless the pilot owner records a launch blocker here.
 
+## MVP-26: Intelligent Notice Board
+
+- Migration 231 applied locally. Restart the API and notifications worker together with `npm run dev:all` from `api`. Rebuild mobile bundles for device testing. No new permission, school plan or menu entry.
+- **Main menu > Notice Board**: addressed live posts only, pinned first and urgent first within each group. Search, paging, media, optional acknowledgements and automatic expiry. The selected child controls class visibility and family status.
+- **Communication > Manage Notice Board**: filter drafts, scheduled, published, expired or archived posts. Choose a campus and roles or select whole classes/individual sections for parents and students. Teachers with management permission use their own assigned sections. Copy text starts a draft without files, pin or dates. Review the copied audience before sending.
+- Choose Publish for immediate release or set Publish at and choose Schedule. Save Draft cancels scheduling. Files upload against a draft before release. The existing notification worker checks access, handles due posts, deduplicates accounts and queues generic notices subject to preferences. Previously published notices are not broadcast again by migration.
+- Tracking uses current audience membership, not delivery confirmation. Either linked parent counts once per child; read and acknowledgement are distinct. Changes to text, acknowledgement requirement, campus, sections or attachments invalidate old receipts. Legacy receipts are shared only for unambiguous child links.
+- Mobile: up to 15 targeted notices in the encrypted incremental feed. Existing media limits apply. Offline reads and acknowledgements use the existing eight-hour replay window and are checked for access and revision at reconnect. Publishing and tracking remain online.
+- From `api`, run `npm run test:release -- --notices` for a disposable database check of school draft isolation, shared guardian acknowledgements, sibling separation and one queued in-app notification per parent after repeated publication.
+- Automated: both routes including the class selector and scheduling control at 390/1366 px in Classic and Wow light/dark; offline browser, selected-child queue and reconnect tests passed. Automated checks do not verify contrast or actual device delivery.
+- [ ] Pilot: check real parent and teacher accounts on Android/iOS, siblings and campus changes, push delivery, offline media and acknowledgement replay, withdrawal, expiry and reporting latency at full school size.
+
 ## MVP-25: Circulars and family tracking
 
 - Applied migrations 229 and 230 locally. Restart the API and notification worker together (npm run dev:all). Rebuild mobile bundles before device testing.

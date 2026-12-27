@@ -7,17 +7,17 @@ DIGITAL_NOTICE_BOARD
 
 ## Page: Notice Feed
 
-route: /notice-board
+route: notice_board.html
 
-view_feature: notice.view
+view_feature: noticeboard.view or noticeboard.manage
 
 navigation:
-- group: Home
+- group: Main menu
 - label: Notice Board
 
 actions:
-- open_notice → notice.view → show
-- filter_notice → notice.view → show
+- open_notice → noticeboard.view → show
+- filter_notice → noticeboard.view → show
 
 roles:
 - all roles → view based on audience
@@ -31,20 +31,20 @@ demo:
 
 ## Page: Create Notice
 
-route: /notice-board/create
+route: manage_notice_board.html
 
-view_feature: notice.create
+view_feature: noticeboard.manage
 
 navigation:
-- group: Operations
-- label: Manage Notices
+- group: Communication
+- label: Manage Notice Board
 
 actions:
-- create_notice → notice.create → hide
+- create_notice → noticeboard.manage → hide
 
 roles:
-- ADMIN → full
-- TEACHER → partial
+- Authorized managers: campus or institution scope
+- TEACHER with management permission: own notices for assigned sections only
 
 demo:
 - visible: true
@@ -55,12 +55,12 @@ demo:
 
 ## Page: Notice Detail
 
-route: /notice-board/:id
+route: notice_board.html (inline detail)
 
-view_feature: notice.view
+view_feature: noticeboard.view
 
 actions:
-- acknowledge → notice.acknowledge → show
+- acknowledge → noticeboard.view → show
 
 roles:
 - all allowed users
@@ -71,7 +71,7 @@ roles:
 
 route: /notice-board/display
 
-view_feature: notice.view
+view_feature: noticeboard.view
 
 navigation:
 - hidden_from_sidebar: true

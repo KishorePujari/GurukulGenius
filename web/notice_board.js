@@ -124,7 +124,7 @@
     el.body.innerHTML = state.rows.map((row) => `
       <article class="dash-card">
         <div class="dash-card-head">
-          <h3>${esc(row.title || '')}</h3>
+          <h3>${row.pinned?'Pinned: ':''}${esc(row.title || '')}</h3>
           ${priorityPill(row.priorityLevel)}
         </div>
         <div class="context-meta">Campus: ${esc(row.campusName || 'All Campuses')} • Updated: ${esc(fmtDate(row.updatedAt || row.createdAt))}</div>
@@ -171,7 +171,7 @@
         try{
           const out=window.GGShell.savedScreen?.()||!navigator.onLine?{offline:true}:await window.GGShell.postJson(window.GGShell.api('/notices/receipt'),{
             token:window.GGShell.getSessionToken(),institutionId:row.institutionId,
-            noticeId:row.noticeId,revision:row.revision,action
+            noticeId:row.noticeId,revision:row.revision,action,studentId:row.studentId
           });
           if((out.offline||out.retryable)&&window.GGFlows?.notice){
             const message=await window.GGFlows.notice(row,action);
@@ -192,7 +192,19 @@
     });
   }
 
-  let version=0;
+  const selectedChild=()=>window.GGShell.getActiveWard?.()?.studentId||undefined;
+  let version=0,expiry;
+  function watchExpiry(request,rows){
+    clearTimeout(expiry);
+    const earliest=Math.min(...rows.map(r=>Date.parse(r.visibleUntil||r.until)).filter(Number.isFinite));
+    if(!Number.isFinite(earliest))return;
+    expiry=setTimeout(()=>{
+      if(request!==version)return;
+      state.rows=state.rows.filter(r=>!r.visibleUntil||Date.parse(r.visibleUntil)>Date.now());
+      renderRows();
+      void loadRows().catch(()=>setMsg('Refresh to check for notices.',true));
+    },Math.min(2147483647,Math.max(1000,earliest-Date.now()+50)));
+  }
   async function loadRows() {
     const request=++version;
     const saved=window.GGShell.savedScreen?.();
@@ -204,32 +216,34 @@
       state.totalPages=Math.max(1,Math.ceil(rows.length/state.pageSize));
       state.page=Math.min(state.page,state.totalPages);
       state.rows=rows.slice((state.page-1)*state.pageSize,state.page*state.pageSize).map(r=>({
-        ...r,institutionId:state.institutionId,noticeId:r.id,revision:r.noticeVersion,
+        ...r,studentId:selectedChild(),institutionId:state.institutionId,noticeId:r.id,revision:r.noticeVersion,
         contentText:r.body,visibleUntil:r.until,createdAt:r.date,campusName:r.campusId?'Your campus':'All Campuses'
       }));
       renderRows();
       el.pageMeta.textContent='Page '+state.page+' of '+state.totalPages+' / '+rows.length+' saved notices';
       el.prevBtn.disabled=state.page===1;
       el.nextBtn.disabled=state.page===state.totalPages;
-      const earliest=Math.min(...rows.filter(r=>r.until).map(r=>Date.parse(r.until)));
-      if(earliest<saved.record.expires)setTimeout(()=>{if(request===version)void loadRows();},earliest-Date.now()+10);
+      watchExpiry(request,rows);
       return;
     }
     const params = new URLSearchParams({
       token: window.GGShell.getSessionToken(),
-      status: 'PUBLISHED',
+      status: 'PUBLISHED',board:'1',
       page: String(state.page),
       pageSize: String(state.pageSize)
     });
     if (state.institutionId) params.set('institutionId', state.institutionId);
     if (state.campusId) params.set('campusId', state.campusId);
     if (el.search instanceof HTMLInputElement && el.search.value.trim()) params.set('search', el.search.value.trim());
+    const studentId=selectedChild();
+    if(studentId)params.set('studentId',studentId);
     const out = await window.GGShell.getJson(window.GGShell.api('/notices?' + params.toString()));
     if(request!==version)return;
     if(out.offline&&await window.GGShell.recoverNoticeBoard?.())return loadRows();
     if(out.denied)el.body.replaceChildren();
     if (!out.ok) throw new Error(out.error || 'Unable to load notices');
-    state.rows = Array.isArray(out.rows) ? out.rows : [];
+    state.rows = Array.isArray(out.rows) ? out.rows.map(r=>({...r,studentId})) : [];
+    watchExpiry(request,state.rows);
     state.total = Number(out.total || 0);
     state.totalPages = Number(out.totalPages || 1);
     renderRows();
@@ -242,6 +256,12 @@
   }
 
   function bind() {
+    window.addEventListener('gg:ward-changed',()=>{
+      el.body.replaceChildren();
+      state.rows=[];
+      state.page=1;
+      void loadRows().catch(()=>setMsg('Refresh to check for notices.',true));
+    });
     window.addEventListener('gg:feed-change',event=>{
       if(event.detail==='notices')void loadRows().catch(()=>setMsg('Refresh to check for notices.',true));
     });

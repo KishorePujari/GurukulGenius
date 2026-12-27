@@ -13,6 +13,10 @@ import {
 } from '../services/notices-service.js';
 
 export const noticesRouter = Router();
+noticesRouter.use((_req,res,next)=>{
+  res.set('Cache-Control','private, no-store');
+  next();
+});
 
 function resolveToken(req: { headers: Record<string, unknown>; query: Record<string, unknown> }): string {
   const authHeader = String(req.headers.authorization || '').trim();
@@ -30,6 +34,8 @@ function statusFromError(error: string): number {
 }
 
 const listQuerySchema = z.object({
+  board:z.literal('1').optional(),studentId:z.string().uuid().optional(),
+  timing:z.enum(['scheduled','draft','expired','live']).optional(),
   institutionId: z.string().uuid().optional(),
   campusId: z.string().uuid().optional(),
   status: z.enum(['DRAFT', 'PUBLISHED', 'ARCHIVED']).optional(),
@@ -44,6 +50,7 @@ const lookupsQuerySchema = z.object({
 });
 
 const detailQuerySchema = z.object({
+  tracking:z.literal('1').optional(),
   institutionId: z.string().uuid().optional()
 });
 
@@ -54,7 +61,10 @@ const upsertSchema = z.object({
   campusId: z.string().uuid().optional(),
   title: z.string().min(3).max(200),
   contentText: z.string().max(10000).optional(),
-  priorityLevel: z.string().max(20).optional(),
+  priorityLevel:z.enum(['LOW','NORMAL','HIGH','URGENT']).optional(),
+  sectionIds:z.array(z.string().uuid()).max(500).optional(),
+  pinned:z.boolean().optional(),
+  sendAt:z.string().datetime({offset:true}).optional(),
   visibleUntil: z.string().max(64).optional(),
   requiresAcknowledgement: z.boolean().optional(),
   targetRoles: z.array(z.string().max(64)).optional(),
@@ -81,10 +91,9 @@ const attachmentUpsertSchema = z.object({
 });
 
 const receiptSchema=statusBodySchema.extend({
-  revision:z.string().uuid(),action:z.enum(['read','acknowledge'])
+  studentId:z.string().uuid().optional(),revision:z.string().uuid(),action:z.enum(['read','acknowledge'])
 });
 noticesRouter.post('/receipt',async(req,res,next)=>{
-  res.set('Cache-Control','private, no-store');
   const parsed=receiptSchema.safeParse(req.body);
   if(!parsed.success)return sendZodValidationError(res,parsed.error,'body');
   try{
@@ -93,91 +102,105 @@ noticesRouter.post('/receipt',async(req,res,next)=>{
   }catch(error){next(error);}
 });
 
-noticesRouter.get('/lookups', async (req, res) => {
-  const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
-  if (!token) return sendBadRequest(res, 'Token is required', 'token');
-  const parsed = lookupsQuerySchema.safeParse(req.query);
-  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'query');
+noticesRouter.get('/lookups', async (req, res, next) => {
+  try {
+    const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
+    if (!token) return sendBadRequest(res, 'Token is required', 'token');
+    const parsed = lookupsQuerySchema.safeParse(req.query);
+    if (!parsed.success) return sendZodValidationError(res, parsed.error, 'query');
 
-  const out = await listNoticeLookups({ token, ...parsed.data });
-  if (!out.ok) return res.status(statusFromError(out.error)).json(out);
-  return res.json(out);
+    const out = await listNoticeLookups({ token, ...parsed.data });
+    if (!out.ok) return res.status(statusFromError(out.error)).json(out);
+    return res.json(out);
+  } catch(error){next(error);}
 });
 
-noticesRouter.get('/', async (req, res) => {
-  const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
-  if (!token) return sendBadRequest(res, 'Token is required', 'token');
-  const parsed = listQuerySchema.safeParse(req.query);
-  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'query');
+noticesRouter.get('/', async (req, res, next) => {
+  try {
+    const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
+    if (!token) return sendBadRequest(res, 'Token is required', 'token');
+    const parsed = listQuerySchema.safeParse(req.query);
+    if (!parsed.success) return sendZodValidationError(res, parsed.error, 'query');
 
-  const out = await listNotices({ token, ...parsed.data });
-  if (!out.ok) return res.status(statusFromError(out.error)).json(out);
-  return res.json(out);
+    const out = await listNotices({ token, ...parsed.data });
+    if (!out.ok) return res.status(statusFromError(out.error)).json(out);
+    return res.json(out);
+  } catch(error){next(error);}
 });
 
-noticesRouter.get('/:id', async (req, res) => {
-  const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
-  if (!token) return sendBadRequest(res, 'Token is required', 'token');
-  const parsed = detailQuerySchema.safeParse(req.query);
-  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'query');
-  const noticeId = String(req.params.id || '').trim();
-  if (!z.string().uuid().safeParse(noticeId).success) return sendBadRequest(res, 'Invalid notice id', 'id');
+noticesRouter.get('/:id', async (req, res, next) => {
+  try {
+    const token = resolveToken(req as unknown as { headers: Record<string, unknown>; query: Record<string, unknown> });
+    if (!token) return sendBadRequest(res, 'Token is required', 'token');
+    const parsed = detailQuerySchema.safeParse(req.query);
+    if (!parsed.success) return sendZodValidationError(res, parsed.error, 'query');
+    const noticeId = String(req.params.id || '').trim();
+    if (!z.string().uuid().safeParse(noticeId).success) return sendBadRequest(res, 'Invalid notice id', 'id');
 
-  const out = await getNoticeDetail({
-    token,
-    institutionId: parsed.data.institutionId,
-    noticeId
-  });
-  if (!out.ok) return res.status(statusFromError(out.error)).json(out);
-  return res.json(out);
+    const out = await getNoticeDetail({
+      token,
+      institutionId: parsed.data.institutionId,tracking:parsed.data.tracking,
+      noticeId
+    });
+    if (!out.ok) return res.status(statusFromError(out.error)).json(out);
+    return res.json(out);
+  } catch(error){next(error);}
 });
 
-noticesRouter.post('/upsert', async (req, res) => {
-  const parsed = upsertSchema.safeParse(req.body);
-  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
+noticesRouter.post('/upsert', async (req, res, next) => {
+  try {
+    const parsed = upsertSchema.safeParse(req.body);
+    if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
 
-  const out = await upsertNotice(parsed.data);
-  if (!out.ok) return res.status(statusFromError(out.error)).json(out);
-  return res.json(out);
+    const out = await upsertNotice(parsed.data);
+    if (!out.ok) return res.status(statusFromError(out.error)).json(out);
+    return res.json(out);
+  } catch(error){next(error);}
 });
 
-noticesRouter.post('/publish', async (req, res) => {
-  const parsed = statusBodySchema.safeParse(req.body);
-  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
+noticesRouter.post('/publish', async (req, res, next) => {
+  try {
+    const parsed = statusBodySchema.safeParse(req.body);
+    if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
 
-  const out = await publishNotice(parsed.data);
-  if (!out.ok) return res.status(statusFromError(out.error)).json(out);
-  return res.json(out);
+    const out = await publishNotice(parsed.data);
+    if (!out.ok) return res.status(statusFromError(out.error)).json(out);
+    return res.json(out);
+  } catch(error){next(error);}
 });
 
-noticesRouter.post('/archive', async (req, res) => {
-  const parsed = statusBodySchema.safeParse(req.body);
-  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
+noticesRouter.post('/archive', async (req, res, next) => {
+  try {
+    const parsed = statusBodySchema.safeParse(req.body);
+    if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
 
-  const out = await archiveNotice(parsed.data);
-  if (!out.ok) return res.status(statusFromError(out.error)).json(out);
-  return res.json(out);
+    const out = await archiveNotice(parsed.data);
+    if (!out.ok) return res.status(statusFromError(out.error)).json(out);
+    return res.json(out);
+  } catch(error){next(error);}
 });
 
-noticesRouter.post('/:id/attachments', async (req, res) => {
-  const noticeId = String(req.params.id || '').trim();
-  if (!z.string().uuid().safeParse(noticeId).success) return sendBadRequest(res, 'Invalid notice id', 'id');
+noticesRouter.post('/:id/attachments', async (req, res, next) => {
+  try {
+    const noticeId = String(req.params.id || '').trim();
+    if (!z.string().uuid().safeParse(noticeId).success) return sendBadRequest(res, 'Invalid notice id', 'id');
 
-  const parsed = attachmentUpsertSchema.safeParse(req.body);
-  if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
+    const parsed = attachmentUpsertSchema.safeParse(req.body);
+    if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
 
-  const out = await addNoticeAttachment({
-    token: parsed.data.token,
-    institutionId: parsed.data.institutionId,
-    noticeId,
-    fileName: parsed.data.fileName,
-    fileType: parsed.data.fileType,
-    mimeType: parsed.data.mimeType,
-    fileUrl: parsed.data.fileUrl,
-    fileDataUrl: parsed.data.fileDataUrl,
-    begin:parsed.data.begin,ticket:parsed.data.ticket,
-    storageProvider: parsed.data.storageProvider
-  });
-  if (!out.ok) return res.status(statusFromError(out.error)).json(out);
-  return res.json(out);
+    const out = await addNoticeAttachment({
+      token: parsed.data.token,
+      institutionId: parsed.data.institutionId,
+      noticeId,
+      fileName: parsed.data.fileName,
+      fileType: parsed.data.fileType,
+      mimeType: parsed.data.mimeType,
+      fileUrl: parsed.data.fileUrl,
+      fileDataUrl: parsed.data.fileDataUrl,
+      begin:parsed.data.begin,ticket:parsed.data.ticket,
+      storageProvider: parsed.data.storageProvider
+    });
+    if (!out.ok) return res.status(statusFromError(out.error)).json(out);
+    return res.json(out);
+  } catch(error){next(error);}
 });

@@ -11,7 +11,7 @@ const results={};
 async function review(browser,file){
   const errors=new Set(),page=await browser.newPage({viewport:{width:390,height:844},reducedMotion:'reduce'});
   page.setDefaultTimeout(6000);
-  const role=file==='school_health.html'?'HEALTH_OFFICER':/parent|circulars_feed|homework_detail/.test(file)?'PARENT':
+  const role=file==='school_health.html'?'HEALTH_OFFICER':/parent|circulars_feed|^notice_board|homework_detail/.test(file)?'PARENT':
     /attendance_take|manage_homework|marks_entry|sync_center|payslips/.test(file)?'TEACHER':'COMPANY_CEO';
   const profile={roleCode:role,profileId:'self',tenantId:'school',campusId:'site',name:'Sample User',tenantName:'Sample School'};
   const result=results[file]={role,states:{}};
@@ -31,6 +31,11 @@ async function review(browser,file){
     if(/^(assets\/brand\/)?[\w.-]+\.(html|js|css|png|svg|webmanifest)$/.test(name)&&fs.existsSync(path.join(web,name)))
       return route.fulfill({path:path.join(web,name)});
     if(!name.startsWith('v1/')||name.endsWith('/events'))return route.abort();
+    if(file==='manage_notice_board.html'&&name==='v1/notices/lookups')
+      return route.fulfill({json:{ok:true,canManage:true,schoolWide:true,institutionId:'school',
+        institutions:[{id:'school',name:'School'}],campuses:[{id:'site',name:'Campus'}],
+        roles:[{roleCode:'PARENT',roleName:'Parents'}],
+        sections:[{id:'class',name:'Class 2 / Sunflower',campus_id:'site',course_id:'course',course_name:'Class 2'}]}});
     if(file==='manage_circulars.html'&&name==='v1/circulars/lookups')
       return route.fulfill({json:{ok:true,canManage:true,institutionId:'school',
         institutions:[{id:'school',name:'School'}],campuses:[{id:'site',name:'Campus'}],
@@ -68,6 +73,17 @@ async function review(browser,file){
     if(result.initialTheme.join('/')!=='neo/dark')errors.add('Saved theme not applied');
     if(result.status!=='rendered')errors.add('Page content missing');
     if(file==='circulars_feed.html'&&await page.locator('.circular-tabs a').count()!==1)errors.add('Parent circular navigation');
+    if(file==='manage_notice_board.html'){
+      await page.click('#mnAddBtn',{timeout:4000});
+      await page.selectOption('#mnFormCampus','site');
+      await page.selectOption('#mnScope','classes');
+      await page.click('#mnSections summary');
+      await page.click('[data-course="course"]');
+      if(!await page.isChecked('#mnRole_PARENT')||!await page.isChecked('#mnSections input'))errors.add('Notice audience');
+      await page.fill('#mnSendAt','2035-10-02T08:00');
+      await page.locator('#mnTitle').focus();
+      if(await page.inputValue('#mnFormStatus')!=='PUBLISHED')errors.add('Schedule control');
+    }
     if(file==='manage_circulars.html'){
       await page.click('#mcAddBtn');
       await page.selectOption('#mcFormType','CONSENT');

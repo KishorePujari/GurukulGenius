@@ -142,7 +142,7 @@
     for(const row of change.changed){
       if(typeof row.title!=='string'||typeof row.body!=='string'||row.title.length>400||row.body.length>(name==='notices'?10000:8000)||
          !/^[a-f0-9]{64}$/.test(row.revision)||!Number.isFinite(Date.parse(row.date)))throw Error('Invalid record');
-      const extra=name==='notices'?{noticeVersion:row.noticeVersion,requiresAcknowledgement:row.requiresAcknowledgement,
+      const extra=name==='notices'?{noticeVersion:row.noticeVersion,pinned:row.pinned===true,requiresAcknowledgement:row.requiresAcknowledgement,
         priorityLevel:row.priorityLevel,campusId:row.campusId,readAt:row.readAt,acknowledgedAt:row.acknowledgedAt,
         hasAttachments:row.hasAttachments}:{};
       if(name==='circulars')for(const key of ['revision_number','deadline','mode','ack','category','options','done'])extra[key]=row[key];
@@ -195,7 +195,7 @@
       const dirty=signal && signal!==previous?.signal;
       const minutes=shell.pushReady?.() && ['homework','timetable'].includes(name)?60:policy.minutes;
       if(!navigator.onLine || (!force && (slow || (!dirty && (only || (age>=0 && age<minutes*60000))))))continue;
-      if(family(p) && name!=='notices')input.ward=wardId(p);
+      if(family(p) && wardId(p))input.ward=wardId(p);
       input[name]=[];
       for(const row of previous?.rows||[]){
         if(row.file?.expires<=Date.now()+60000)continue;

@@ -150,6 +150,36 @@ async function roleMatrix(pilotId:string){
   const parentLogin=async(mobile:string,password:string)=>(await request('auth/login','',{mobile,password})).token;
   const first=await parentLogin('9100010111',guardian.password),secondParent=await parentLogin('9100010112',secondGuardian.password);
   const parentsOnly={targetRoles:['PARENT']};
+  if(process.env.NOTICE_FIXTURE==='1'){
+    resetFixtureBuckets();
+    const {processCirculars}=await import('../src/services/circular-jobs.js');
+    const reader=await login(s,'CAMPUS_ADMIN','9199900022');
+    const teacher=await login(s,'TEACHER','9199900023');
+    const wide=(await request('notices/upsert',boardOwner,{institutionId:s.institutionId,title:'School wide',...parentsOnly})).noticeId;
+    await request('notices/'+wide,reader,undefined,404);
+    await request('notices/'+wide,teacher,undefined,404);
+    await request('notices',teacher);
+    await request('notices',reader);
+    const siblingId=randomUUID();
+    await db.query(`INSERT INTO students(id,institution_id,campus_id,student_unique_id,first_name,full_name)
+      VALUES($1,$2,$3,$4,'Sibling','Sibling Test')`,[siblingId,s.institutionId,s.campusId,siblingId.slice(0,10)]);
+    await db.query("INSERT INTO student_parents(student_id,parent_type,mobile_number) VALUES($1,'MOTHER','9100010111')",[siblingId]);
+    const {noticeId}=await request('notices/upsert',boardOwner,{...boardDraft,...parentsOnly,status:'PUBLISHED'});
+    const {revision}=(await request('notices?board=1&studentId='+sample,first)).rows[0];
+    await request('notices/receipt',first,{...s,noticeId,revision,studentId:sample,action:'acknowledge'});
+    assert((await request('notices?board=1&studentId='+sample,secondParent)).rows[0].acknowledgedAt);
+    assert.equal((await request('notices?board=1&studentId='+siblingId,first)).rows[0].readAt,null);
+    await processCirculars(20);
+    await request('notices/publish',boardOwner,{...s,noticeId});
+    await processCirculars(20);
+    const queued=await db.query(`SELECT profile_id FROM notification_delivery_queue WHERE institution_id=$1
+      AND channel='IN_APP' AND payload_json->>'notificationCode'='NOTICE_PUBLISHED'`,[s.institutionId]);
+    for(const parent of [guardian,secondGuardian])
+      assert.equal(queued.rows.filter(r=>r.profile_id===parent.activeProfile.profileId).length,1);
+    console.log('Notice draft isolation, sibling separation and one queued notification per parent passed');
+    globalThis.fetch=nativeFetch;
+    return;
+  }
   const anonymous=await circular({...parentsOnly,...poll,privatePoll:true});
   await request('circulars/response',first,{...s,studentId:sample,circularId:anonymous,responseMode:'SINGLE_SELECT',selectedOptionId:await option(anonymous)});
   const results=await request('circulars/'+anonymous+'/responses',boardOwner);
@@ -2529,8 +2559,18 @@ async function roleMatrix(pilotId:string){
       }
     }));
     const manage=has('noticeboard.manage'),view=manage||has('noticeboard.view');
-    const noticeId=await makeNotice(s.campusId);
-    const board={...boardDraft,noticeId,targetRoles:[role]};
+    const teachingNotice=manage&&role==='TEACHER';
+    const noticeData=teachingNotice?{...boardDraft,...parentsOnly,sectionIds:[localClass.sectionId]}:{...boardDraft,targetRoles:[role]};
+    let noticeId=await makeNotice(s.campusId);
+    if(teachingNotice){
+      await request('notices/upsert',token,{...noticeData,noticeId},404);
+      await db.query('INSERT INTO staff_contacts(staff_id,mobile_primary) VALUES($1,$2)',[employee,mobile]);
+      await db.query(`INSERT INTO class_section_staff_assignments(institution_id,campus_course_section_id,software_role_id,staff_id)
+        VALUES($1,$2,$3,$4)`,[s.institutionId,localClass.sectionId,assignmentRole,employee]);
+      await request('notices/upsert',token,{...noticeData,sectionIds:[otherClass.sectionId]},403);
+      noticeId=(await request('notices/upsert',token,noticeData)).noticeId;
+    }
+    const board={...noticeData,noticeId};
     const boardFile={...s,fileName:'Fixture.pdf',fileUrl:'https://example.invalid/fixture.pdf'};
     for(const path of ['notices','notices/lookups']){
       await request(path,token,undefined,view?200:403);
@@ -2543,11 +2583,17 @@ async function roleMatrix(pilotId:string){
     await request('notices/'+noticeId,token,undefined,view?200:403);
     const revision=(await db.query('SELECT notice_revision FROM circulars WHERE institution_id=$1 AND campus_id=$2 AND id=$3',
       [s.institutionId,s.campusId,noticeId])).rows[0].notice_revision;
-    await request('notices/receipt',token,{...board,revision,action:'read'},view?200:403);
+    const receiptStatus=teachingNotice?404:view?200:403;
+    await request('notices/receipt',token,{...board,revision,action:'read'},receiptStatus);
+    if(teachingNotice){
+      await request('notices/receipt',first,{...board,revision,action:'read',studentId:sample});
+      await db.query('DELETE FROM class_section_staff_assignments WHERE institution_id=$1 AND staff_id=$2',[s.institutionId,employee]);
+      await db.query('DELETE FROM staff_contacts WHERE staff_id=$1',[employee]);
+    }
     await request('notices/archive',token,board,manage?200:403);
     for(const path of ['upsert','publish','archive',':id/attachments'])decisions.set('POST /v1/notices/'+path,manage?200:403);
     decisions.set('GET /v1/notices/:id',view?200:403);
-    decisions.set('POST /v1/notices/receipt',view?200:403);
+    decisions.set('POST /v1/notices/receipt',receiptStatus);
     for(const id of allCampuses?[foreignNotice]:[foreignNotice,siblingNotice]){
       await request('notices/'+id,token,undefined,view?404:403);
       for(const op of ['publish','archive','upsert'])
@@ -2681,6 +2727,31 @@ async function roleMatrix(pilotId:string){
   assert.equal((await db.query("SELECT FROM circulars WHERE institution_id=$1 AND id=$2 AND status='PUBLISHED'",[s.institutionId,scheduledId])).rowCount,1);
   assert.equal((await db.query("SELECT FROM circular_audit_logs WHERE institution_id=$1 AND circular_id=$2 AND action='DISPATCH'",[s.institutionId,scheduledId])).rowCount,1);
   console.log('Scheduled circular and notification dispatch passed');
+  await db.query("INSERT INTO student_parents(student_id,parent_type,mobile_number) VALUES($1,'FATHER','9100010112')",[sample]);
+  const scheduledNotice=(await request('notices/upsert',boardOwner,{...boardDraft,...parentsOnly,pinned:true,
+    sendAt:new Date(Date.now()+600000).toISOString()})).noticeId;
+  await request('notices/'+scheduledNotice,first,undefined,404);
+  await request('notices/upsert',boardOwner,{...boardDraft,...parentsOnly,sectionIds:[randomUUID()]},403);
+  await db.query('UPDATE circulars SET send_at=now() WHERE institution_id=$1 AND id=$2',[s.institutionId,scheduledNotice]);
+  await processCirculars(20);
+  const childBoard='notices?board=1&studentId='+sample;
+  const sharedNotice=(await request(childBoard,first)).rows[0];
+  assert.equal(sharedNotice.noticeId,scheduledNotice);
+  assert(sharedNotice.pinned);
+  const confirmNotice={...s,noticeId:scheduledNotice,revision:sharedNotice.revision,action:'acknowledge'};
+  await request('notices/receipt',first,{...confirmNotice,studentId:otherCampus},404);
+  await request('notices/receipt',first,{...confirmNotice,studentId:sample});
+  assert((await request(childBoard,secondParent)).rows[0].acknowledgedAt);
+  await request('notices/'+scheduledNotice+'?tracking=1',first,undefined,403);
+  const tracked=(await request('notices/'+scheduledNotice+'?tracking=1',boardOwner)).row.tracking;
+  assert.equal(tracked.filter((r:any)=>r.acknowledged_at).length,1);
+  await request('notices/publish',boardOwner,confirmNotice);
+  await processCirculars(10);
+  assert.equal((await db.query("SELECT FROM circular_audit_logs WHERE institution_id=$1 AND circular_id=$2 AND action='NOTICE_DISPATCH'",[s.institutionId,scheduledNotice])).rowCount,1);
+  await request('notices/archive',boardOwner,confirmNotice);
+  assert(!(await request(childBoard,first)).rows.some((n:any)=>n.noticeId===scheduledNotice));
+  console.log('Notice scheduling, family receipts and dispatch passed');
+
   for(const [id,institution,campus] of [[otherSchool,foreign.institutionId,foreign.campusId],[otherCampus,s.institutionId,sibling]]){
     assert.equal((await db.query(`SELECT id FROM students WHERE institution_id=$1 AND campus_id=$2 AND id=$3
       AND full_name='Matrix Test' AND NOT soft_deleted AND is_active`,[institution,campus,id])).rowCount,1);

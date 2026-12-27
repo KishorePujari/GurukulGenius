@@ -37,7 +37,9 @@ export async function recipient(c:Client,j:Pick<Job,'profileId'|'institutionId'>
     JOIN institutions i ON i.id=p.institution_id AND i.is_active AND i.launch_state NOT IN ('SUSPENDED','ARCHIVED')
     JOIN auth_profile_roles pr ON pr.profile_id=p.id AND pr.is_active
     JOIN roles r ON r.id=pr.role_id AND r.is_active
-    WHERE p.id=$1 AND p.is_active AND p.institution_id=$2
+    WHERE p.id=$1 AND p.is_active AND (p.institution_id=$2 OR
+      ($3='NOTICE_PUBLISHED' AND pr.is_primary AND r.role_code IN ('COMPANY_CEO','COMPANY_ASSOCIATE')
+        AND EXISTS(SELECT FROM institutions target WHERE target.id=$2 AND target.is_active AND target.launch_state NOT IN ('SUSPENDED','ARCHIVED'))))
     GROUP BY p.id`,[j.profileId,j.institutionId,code])).rows[0];
 }
 export async function finish(c:Client,j:Job,status:string,states=j.states,digest=j.lastDigest){

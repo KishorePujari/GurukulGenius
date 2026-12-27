@@ -47,7 +47,7 @@ const operation=z.discriminatedUnion('op',[
   base.extend({op:z.literal('dispatch'),id:uuid,version:z.number().int().positive(),technician:uuid,due:day}),
   base.extend({op:z.literal('circular'),campusId:uuid.nullable(),circularId:uuid,studentId:uuid.optional(),
     revision:z.number().int().positive(),action:z.enum(['read','ack','SINGLE_SELECT','MULTI_SELECT']),choices:z.array(uuid).max(100)}),
-  base.extend({op:z.literal('notice'),campusId:uuid.nullable(),noticeId:uuid,revision:uuid,action:z.enum(['read','acknowledge'])}),
+  base.extend({op:z.literal('notice'),studentId:uuid.optional(),campusId:uuid.nullable(),noticeId:uuid,revision:uuid,action:z.enum(['read','acknowledge'])}),
   base.extend({op:z.literal('marks'),yearId:uuid,id:uuid,version:z.number().int().nonnegative(),
     paper:z.number().int().min(0).max(79),values:marks.refine(v=>Object.keys(v).length>0)}),
   base.extend({op:z.literal('lesson'),yearId:uuid,section:uuid,subject:uuid,unit:uuid,teacher:uuid,day,
@@ -128,9 +128,9 @@ export async function upload(batch:Batch){
             ...(item.action==='SINGLE_SELECT'?{selectedOptionId:item.choices[0]}:{multiSelectOptionIds:item.choices})});
         if(!result.ok)throw new SetupConflict(result.error);
       }else if(item.op==='notice'){
-        if(!a.permissions.includes('noticeboard.view') || a.disabledFeatures.has('DIGITAL_NOTICE_BOARD') ||
+        if(!a.permissions.some(p=>p==='noticeboard.view'||p==='noticeboard.manage') || a.disabledFeatures.has('DIGITAL_NOTICE_BOARD') ||
            item.campusId!==(a.campusId||null) || item.recorded>Date.now()+60000 || item.recorded<Date.now()-28800000 ||
-           !await saveReceipt({...a,roleCodes:[a.roleCode]},a.tenantId,item.noticeId,item.revision,item.action==='acknowledge'))
+           !await saveReceipt({...a,roleCodes:[a.roleCode]},a.tenantId,item.noticeId,item.revision,item.action==='acknowledge',item.studentId))
           throw new SetupConflict('Notice changed or expired');
       }else await apply(batch,item);
     }

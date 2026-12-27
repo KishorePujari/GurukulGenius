@@ -46,7 +46,10 @@ try{
   assert.match(mismatch.stderr,/Database environment mismatch/);
   script('check-storage.ts');
   if(process.argv.includes('--storage'))process.exitCode=0;
-  else if(process.argv.includes('--intake')){
+  else if(process.argv.includes('--notices')){
+    env.NOTICE_FIXTURE='1';
+    script('check-tenants.ts');
+  }else if(process.argv.includes('--intake')){
     delete env.DEPLOY_ENV;
     env.GG_EDGE='true';
     env.HOME=process.env.HOME;

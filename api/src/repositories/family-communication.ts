@@ -13,7 +13,7 @@ export async function policy(c:Client,school:string){
 export async function editor(c:Client,school:string,a:Actor,campus?:string){
   const assigned=await teaching(c,school,a,[]);
   const campuses=campus?a.allowedCampusIds.filter(id=>id===campus):a.allowedCampusIds;
-  const sections=(await c.query(`SELECT DISTINCT s.id,s.campus_id,k.course_name||' / '||s.section_name AS name
+  const sections=(await c.query(`SELECT DISTINCT s.id,s.campus_id,k.id course_id,k.course_name,k.course_name||' / '||s.section_name AS name
     FROM campus_course_sections s JOIN campus_course_offerings o ON o.id=s.campus_course_offering_id AND o.campus_id=s.campus_id
     JOIN institution_courses k ON k.id=o.course_id AND k.institution_id=o.institution_id
     WHERE o.institution_id=$1 AND s.campus_id=ANY($2) AND s.is_active AND o.is_active

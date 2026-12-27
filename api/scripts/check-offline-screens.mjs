@@ -146,7 +146,7 @@ try {
         await page.waitForFunction(()=>writes['feed:notices']?.signal==='a'.repeat(32),null,{timeout:9000});
         assert.equal(await page.locator('#unsaved').inputValue(),'Keep my work');
         assert.deepEqual(await page.evaluate(()=>downloads.map(d=>[d.institutionId,Object.keys(d).sort()])),
-          Array(2).fill(['school',['campusId','images','institutionId','media','multiple','notices','profileId','role']]));
+          Array(2).fill(['school',['campusId','images','institutionId','media','multiple','notices','profileId','role','ward']]));
       }else{
         await page.getByText('Access denied',{exact:true}).waitFor();
         assert.deepEqual(await page.evaluate(()=>calls),['/v1/auth/me/bootstrap']);
@@ -209,7 +209,7 @@ try {
       await page.waitForFunction(()=>writes['workflow-pending']);
       await page.getByRole('button',{name:'Acknowledge'}).click();
       await page.waitForFunction(()=>writes['workflow-pending'].body.items.length===2);
-      assert.deepEqual(await page.evaluate(()=>writes['workflow-pending'].body.items.map(i=>i.action)),['read','acknowledge']);
+      assert.deepEqual(await page.evaluate(()=>writes['workflow-pending'].body.items.map(i=>[i.action,i.studentId])),[['read','student'],['acknowledge','student']]);
     }else await page.getByText('09:00-10:00 Mathematics').waitFor();
     if(mode==='reconnect'){
       const expected=await page.evaluate(()=>writes['workflow-pending'].body.items.map(i=>i.requestId));

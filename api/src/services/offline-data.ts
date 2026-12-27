@@ -245,8 +245,8 @@ export async function download(token:string,input:z.infer<typeof downloadSchema>
       }
     }
   }
-  if(input.notices && a.permissions.includes('noticeboard.view') && !a.disabledFeatures.has('DIGITAL_NOTICE_BOARD'))
-    output.notices=await attachmentDelta(token,a.tenantId,'notice',await notices(db,a),input.notices,input.images,input.media,input.multiple);
+  if(input.notices && a.permissions.some(p=>p==='noticeboard.view'||p==='noticeboard.manage') && !a.disabledFeatures.has('DIGITAL_NOTICE_BOARD'))
+    output.notices=await attachmentDelta(token,a.tenantId,'notice',await notices(db,a,ward?.studentId),input.notices,input.images,input.media,input.multiple);
   if(input.homework && input.ward && ['PARENT','STUDENT'].includes(a.roleCode) &&
       a.permissions.includes('homework.view') && !a.disabledFeatures.has('HOMEWORK') && !a.disabledFeatures.has('COMMUNICATION_HOMEWORK')){
     if(ward && (!a.allowedCampusIds.length || a.allowedCampusIds.includes(ward.campusId))){

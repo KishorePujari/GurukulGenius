@@ -1,7 +1,9 @@
 import {transaction} from '../repositories/onboarding.js';
 import type {Client} from '../repositories/people-import.js';
 import { noticeVisibility } from '../repositories/private-files.js';
-import {saveReceipt} from '../repositories/notice-receipts.js';
+import * as family from '../repositories/family-communication.js';
+import {SetupConflict} from '../repositories/onboarding.js';
+import {saveReceipt,receiptJoin} from '../repositories/notice-receipts.js';
 import { requestedScope } from './tenant-access-service.js';
 import { db } from '../db.js';
 import fs from 'node:fs/promises';
@@ -68,11 +70,11 @@ function parseDataUrl(raw: string): { mimeType: string; buffer: Buffer } | null 
 }
 
 function canView(access: TenantAccessProfile): boolean {
-  return hasAnyPermission(access.permissions, VIEW_ANY);
+  return !access.disabledFeatures.has('DIGITAL_NOTICE_BOARD') && hasAnyPermission(access.permissions, VIEW_ANY);
 }
 
 function canManage(access: TenantAccessProfile): boolean {
-  return hasAnyPermission(access.permissions, MANAGE_ANY);
+  return !access.disabledFeatures.has('DIGITAL_NOTICE_BOARD') && hasAnyPermission(access.permissions, MANAGE_ANY);
 }
 
 function resolveInstitutionScope(
@@ -92,14 +94,15 @@ function resolveInstitutionScope(
 }
 
 function institutionManager(access:TenantAccessProfile){
-  return access.isCompanyRole || access.roleCodes.some(role=>['SUPER_ADMIN','CHAIRMAN_FOUNDER'].includes(role));
+  return access.isCompanyRole || ['SUPER_ADMIN','CHAIRMAN_FOUNDER'].includes(access.roleCode);
 }
 
 async function lockNotice(client:Client,access:TenantAccessProfile,institution:string,id:string){
   const result=await client.query(`SELECT id FROM circulars
     WHERE id=$1 AND institution_id=$2 AND NOT soft_deleted AND is_active AND circular_code LIKE 'NTC-%'
+      AND ($5::uuid IS NULL OR created_by=$5)
       AND ((campus_id IS NULL AND $3) OR campus_id=ANY($4::uuid[])) FOR UPDATE`,
-    [id,institution,institutionManager(access),access.allowedCampusIds]);
+    [id,institution,institutionManager(access),access.allowedCampusIds,access.roleCode==='TEACHER'?access.profileId:null]);
   return !!result.rowCount;
 }
 
@@ -185,6 +188,8 @@ export async function listNoticeLookups(input: {
       canManage: boolean;
       institutions: Array<{ id: string; name: string }>;
       campuses: Array<{ id: string; name: string }>;
+      sections: unknown[];
+      schoolWide:boolean;
       roles: Array<{ roleCode: string; roleName: string }>;
     }
   | { ok: false; error: string }
@@ -222,6 +227,8 @@ export async function listNoticeLookups(input: {
     ok: true,
     institutionId: scoped.institutionId,
     canManage: canManage(resolved.access),
+    sections:canManage(resolved.access)?(await family.editor(db,scoped.institutionId,resolved.access)).sections:[],
+    schoolWide:institutionManager(resolved.access),
     institutions: (institutionsRes.rows as Array<{ id?: string; name?: string }>).map((x) => ({ id: cleanText(x.id), name: cleanText(x.name) })),
     campuses: (campusesRes.rows as Array<{ id?: string; name?: string }>).map((x) => ({ id: cleanText(x.id), name: cleanText(x.name) })),
     roles: (rolesRes.rows as Array<{ role_code?: string; role_name?: string }>).map((x) => ({
@@ -236,6 +243,7 @@ export async function listNotices(input: {
   institutionId?: string;
   campusId?: string;
   status?: string;
+  board?:string; studentId?:string; timing?:string;
   search?: string;
   page?: number;
   pageSize?: number;
@@ -268,7 +276,19 @@ export async function listNotices(input: {
 
   const where = noticeBaseWhere().concat(['c.institution_id = $1::uuid']);
   const params: unknown[] = [scoped.institutionId];
-  where.push(noticeVisibility(resolved.access,params));
+  const manager=canManage(resolved.access)&&!input.board;
+  where.push(noticeVisibility(manager?resolved.access:{...resolved.access,permissions:['noticeboard.view']},params,input.studentId));
+  if(manager){
+    if(!institutionManager(resolved.access))where.push('c.campus_id IS NOT NULL');
+    if(resolved.access.roleCode==='TEACHER'){
+      params.push(resolved.access.profileId);
+      where.push(`c.created_by=$${params.length}`);
+    }
+    if(input.timing==='draft')where.push("c.status='DRAFT' AND c.send_at IS NULL");
+    if(input.timing==='scheduled')where.push("c.status='DRAFT' AND c.send_at IS NOT NULL");
+    if(input.timing==='expired')where.push("c.status='PUBLISHED' AND c.due_at<=now()");
+    if(input.timing==='live')where.push("c.status='PUBLISHED' AND (c.due_at IS NULL OR c.due_at>now())");
+  }
   let idx = params.length+1;
 
   if (canManage(resolved.access) && status) {
@@ -295,12 +315,13 @@ export async function listNotices(input: {
   );
   const total = Number(countRes.rows[0]?.total || 0);
 
+  params.push(pageSize,offset);
+  const mine=receiptJoin('mine',params,resolved.access,input.studentId);
   const rowsRes = await db.query(
     `SELECT
        c.requires_acknowledgement,c.notice_revision, mine.read_at,mine.acknowledged_at,
-       ${canManage(resolved.access)?`(SELECT json_build_object('reads',count(*),'acknowledged',count(n.acknowledged_at))
-         FROM notice_receipts n WHERE n.institution_id=c.institution_id AND n.notice_id=c.id
-           AND n.revision=c.notice_revision)`:'NULL'} AS engagement,
+       c.pinned,c.send_at,c.published_on,
+       ${manager?"tracking.engagement":"NULL"} AS engagement,
        c.id::text AS notice_id,
        c.circular_code AS notice_code,
        c.title,
@@ -329,17 +350,17 @@ export async function listNotices(input: {
          FROM circular_attachments caa
          WHERE caa.circular_id = c.id
        ), '[]'::json) AS attachments,
-       (SELECT COUNT(*)::int FROM circular_audience a WHERE a.circular_id = c.id AND a.is_active = TRUE) AS audience_count
-     FROM circulars c
+       ${manager?'tracking.total':'0'} AS audience_count
+     FROM (SELECT c.* FROM circulars c WHERE ${where.join(' AND ')}
+       ORDER BY c.pinned DESC,(c.priority_level='URGENT') DESC,coalesce(c.published_on,c.updated_at,c.created_at) DESC,c.id
+       LIMIT $${idx} OFFSET $${idx+1}) c
+     ${manager?`LEFT JOIN LATERAL (SELECT count(*) total,json_build_object('reads',count(read_at),'acknowledged',count(acknowledged_at)) engagement
+       FROM notice_progress(c.institution_id,c.id)) tracking ON true`:''}
      LEFT JOIN campuses cp ON cp.id = c.campus_id
      LEFT JOIN auth_profiles up ON up.id = c.created_by
-     LEFT JOIN notice_receipts mine ON mine.institution_id=c.institution_id AND mine.notice_id=c.id
-       AND mine.revision=c.notice_revision AND mine.profile_id=$${idx+2}::uuid
-     WHERE ${where.join(' AND ')}
-     ORDER BY CASE WHEN c.status = 'PUBLISHED' THEN 0 ELSE 1 END, COALESCE(c.updated_at, c.created_at) DESC, c.id DESC
-     LIMIT $${idx}
-     OFFSET $${idx + 1}`,
-    params.concat([pageSize, offset,resolved.access.profileId])
+     ${mine}
+     ORDER BY c.pinned DESC,(c.priority_level='URGENT') DESC,coalesce(c.published_on,c.updated_at,c.created_at) DESC,c.id`,
+    params
   );
 
   return {
@@ -350,7 +371,7 @@ export async function listNotices(input: {
     total,
     totalPages: Math.max(1, Math.ceil(total / pageSize)),
     rows: (rowsRes.rows as Array<any>).map((row) => ({
-      noticeId: cleanText(row.notice_id),
+      noticeId: cleanText(row.notice_id),pinned:row.pinned,sendAt:row.send_at,publishedOn:row.published_on,
       noticeCode: cleanText(row.notice_code),
       title: cleanText(row.title),
       contentText: cleanText(row.content_text),
@@ -371,17 +392,18 @@ export async function listNotices(input: {
   };
 }
 
-export async function recordNoticeReceipt(input:{token:string;institutionId?:string;noticeId:string;revision:string;action:string}){
+export async function recordNoticeReceipt(input:{token:string;institutionId?:string;noticeId:string;revision:string;action:string;studentId?:string}){
   const auth=await resolveTenantAccessFromToken({token:input.token,...requestedScope(input)});
   if(!auth.ok)return auth;
   if(!canView(auth.access))return {ok:false as const,error:'Not allowed to view notice board'};
   const scope=resolveInstitutionScope(auth.access,input.institutionId);
   if(!scope.ok)return scope;
-  const receipt=await saveReceipt(auth.access,scope.institutionId,input.noticeId,input.revision,input.action==='acknowledge');
+  const receipt=await saveReceipt(auth.access,scope.institutionId,input.noticeId,input.revision,input.action==='acknowledge',input.studentId);
   return receipt?{ok:true as const,receipt}:{ok:false as const,error:'Current notice not found. Refresh the board.'};
 }
 
 export async function getNoticeDetail(input: {
+  tracking?:string;
   token: string;
   institutionId?: string;
   noticeId: string;
@@ -403,7 +425,7 @@ export async function getNoticeDetail(input: {
   const visibilityParams:unknown[]=[noticeId, scoped.institutionId];
   const res = await db.query(
     `SELECT
-       c.requires_acknowledgement,
+       c.created_by,c.requires_acknowledgement,c.section_ids,c.pinned,c.send_at,c.published_on,
        c.id::text AS notice_id,
        c.circular_code AS notice_code,
        c.title,
@@ -455,10 +477,13 @@ export async function getNoticeDetail(input: {
   );
   if (!res.rowCount) return { ok: false, error: 'Notice not found' };
   const row = res.rows[0] as any;
+  const manage=canManage(resolved.access)&&(row.campus_id||institutionManager(resolved.access))&&
+    (resolved.access.roleCode!=='TEACHER'||row.created_by===resolved.access.profileId);
+  if(input.tracking&&!manage)return {ok:false,error:'Not allowed to track this notice'};
   return {
     ok: true,
     row: {
-      noticeId: cleanText(row.notice_id),
+      noticeId: cleanText(row.notice_id),pinned:row.pinned,sendAt:row.send_at,publishedOn:row.published_on,
       noticeCode: cleanText(row.notice_code),
       title: cleanText(row.title),
       requiresAcknowledgement:row.requires_acknowledgement,
@@ -471,7 +496,9 @@ export async function getNoticeDetail(input: {
       createdAt: row.created_at,
       updatedAt: row.updated_at,
       attachments: Array.isArray(row.attachments) ? row.attachments : [],
-      audience: Array.isArray(row.audience) ? row.audience : []
+      sectionIds:manage?row.section_ids:[],
+      tracking:input.tracking?(await db.query('SELECT label,role_code,read_at,acknowledged_at FROM notice_progress($1,$2) ORDER BY read_at NULLS FIRST,label',[scoped.institutionId,noticeId])).rows:undefined,
+      audience: manage&&Array.isArray(row.audience) ? row.audience : []
     }
   };
 }
@@ -486,6 +513,7 @@ export async function upsertNotice(input: {
   priorityLevel?: string;
   visibleUntil?: string;
   requiresAcknowledgement?: boolean;
+  sectionIds?:string[]; pinned?:boolean; sendAt?:string;
   targetRoles?: string[];
   status?: string;
 }): Promise<{ ok: true; noticeId: string; status: NoticeStatus } | { ok: false; error: string }> {
@@ -502,7 +530,11 @@ export async function upsertNotice(input: {
   const title = cleanText(input.title);
   const contentText = cleanText(input.contentText);
   const priorityLevel = (cleanText(input.priorityLevel).toUpperCase() || 'NORMAL') as PriorityLevel;
-  const status = (normalizeStatus(input.status) || 'DRAFT') as NoticeStatus;
+  const sendAt=input.sendAt||null;
+  if(sendAt&&(Date.parse(sendAt)<=Date.now()||input.visibleUntil&&Date.parse(input.visibleUntil)<=Date.parse(sendAt)))
+    return {ok:false,error:'Choose a future publication time before expiry.'};
+  if(input.visibleUntil&&!Number.isFinite(Date.parse(input.visibleUntil)))return {ok:false,error:'Invalid expiry date'};
+  const status = (sendAt?'DRAFT':normalizeStatus(input.status) || 'DRAFT') as NoticeStatus;
   const visibleUntil = cleanText(input.visibleUntil);
   const targetRoles = (Array.isArray(input.targetRoles) ? input.targetRoles : [])
     .map((x) => normalizeRoleCode(x))
@@ -513,7 +545,13 @@ export async function upsertNotice(input: {
   if(!campusScoped.campusId&&!institutionManager(resolved.access))
     return {ok:false,error:'Not authorized for institution-wide notices'};
   return transaction(async client=>{
+    if(noticeId&&!await lockNotice(client,resolved.access,scoped.institutionId,noticeId))return {ok:false as const,error:'Notice not found'};
+    const previous=noticeId?(await client.query('SELECT section_ids FROM circulars WHERE institution_id=$1 AND id=$2',[scoped.institutionId,noticeId])).rows[0]:null;
+    const sections=[...new Set<string>(input.sectionIds??previous?.section_ids??[])].sort();
+    try{await family.validate(client,scoped.institutionId,resolved.access,campusScoped.campusId,sections,[],targetRoles,[]);}
+    catch(e){if(e instanceof SetupConflict)return {ok:false as const,error:e.message};throw e;}
     if (!noticeId) {
+      await client.query('SELECT pg_advisory_xact_lock(hashtext($1))',[scoped.institutionId]);
       const codeSeedRes = await client.query(
         `SELECT COUNT(*)::int AS total
          FROM circulars
@@ -525,8 +563,8 @@ export async function upsertNotice(input: {
       const code = `${NOTICE_CODE_PREFIX}${String(Number(codeSeedRes.rows[0]?.total || 0) + 1).padStart(5, '0')}`;
       const insertRes = await client.query(
         `INSERT INTO circulars
-          (institution_id, campus_id, circular_code, title, content_text, circular_type, priority_level, response_mode, due_at, requires_acknowledgement, requires_response, status, created_by, updated_by, created_at, updated_at)
-         VALUES ($1::uuid, NULLIF($2,'')::uuid, $3, $4, $5, 'INFORMATION', $6, 'NONE', NULLIF($7,'')::timestamptz, $10, FALSE, $8, NULLIF($9,'')::uuid, NULLIF($9,'')::uuid, NOW(), NOW())
+          (institution_id, campus_id, circular_code, title, content_text, circular_type, priority_level, response_mode, due_at, requires_acknowledgement, requires_response, section_ids,pinned,send_at,status, created_by, updated_by, created_at, updated_at)
+         VALUES ($1::uuid, NULLIF($2,'')::uuid, $3, $4, $5, 'INFORMATION', $6, 'NONE', NULLIF($7,'')::timestamptz, $10, FALSE,$11,$12,$13, $8, NULLIF($9,'')::uuid, NULLIF($9,'')::uuid, NOW(), NOW())
          RETURNING id::text AS id`,
         [
           scoped.institutionId,
@@ -537,7 +575,7 @@ export async function upsertNotice(input: {
           priorityLevel,
           visibleUntil,
           status,
-          cleanText(resolved.access.profileId),input.requiresAcknowledgement??false
+          cleanText(resolved.access.profileId),input.requiresAcknowledgement??false,sections,input.pinned??false,sendAt
         ]
       );
       const newId = cleanText(insertRes.rows[0]?.id);
@@ -553,8 +591,6 @@ export async function upsertNotice(input: {
       return { ok: true as const, noticeId: newId, status };
     }
 
-    if(!await lockNotice(client,resolved.access,scoped.institutionId,noticeId))return {ok:false as const,error:'Notice not found'};
-
     await client.query(
       `UPDATE circulars
        SET campus_id = NULLIF($2,'')::uuid,
@@ -566,7 +602,7 @@ export async function upsertNotice(input: {
            due_at = NULLIF($6,'')::timestamptz,
            requires_acknowledgement = COALESCE($9,requires_acknowledgement),
            requires_response = FALSE,
-           status = $7,
+           section_ids=$11,pinned=coalesce($12,pinned),send_at=$13,status = $7,
            updated_by = NULLIF($8,'')::uuid,
            updated_at = NOW()
        WHERE id = $1::uuid AND institution_id=$10::uuid`,
@@ -578,7 +614,7 @@ export async function upsertNotice(input: {
         priorityLevel,
         visibleUntil,
         status,
-        cleanText(resolved.access.profileId),input.requiresAcknowledgement??null,scoped.institutionId
+        cleanText(resolved.access.profileId),input.requiresAcknowledgement??null,scoped.institutionId,sections,input.pinned??null,sendAt
       ]
     );
     await replaceAudience({ noticeId, targetRoles, institutionId: scoped.institutionId, campusId: campusScoped.campusId },client);
@@ -609,6 +645,10 @@ export async function publishNotice(input: {
 
   return transaction(async client=>{
     if(!await lockNotice(client,resolved.access,scoped.institutionId,noticeId))return {ok:false as const,error:'Notice not found'};
+    const current=(await client.query('SELECT campus_id,section_ids,due_at FROM circulars WHERE institution_id=$1 AND id=$2',[scoped.institutionId,noticeId])).rows[0];
+    if(current.due_at&&current.due_at<=new Date())return {ok:false as const,error:'Choose a future expiry before publishing.'};
+    try{await family.validate(client,scoped.institutionId,resolved.access,current.campus_id,current.section_ids,[],['PARENT'],[]);}
+    catch(e){if(e instanceof SetupConflict)return {ok:false as const,error:e.message};throw e;}
     const res = await client.query(
       `UPDATE circulars
        SET status = 'PUBLISHED',

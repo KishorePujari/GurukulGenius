@@ -125,7 +125,7 @@
         if(item.action==='read'&&same.length)return 'Saved locally. Waiting to sync.';
         if(same.some(x=>x.action===item.action))throw Error('Already saved. Reconnect to check the recorded response.');
       }
-      if(item.op==='notice' && entries.some(x=>x.op==='notice'&&x.noticeId===item.noticeId&&x.revision===item.revision&&
+      if(item.op==='notice' && entries.some(x=>x.op==='notice'&&x.noticeId===item.noticeId&&x.studentId===item.studentId&&x.revision===item.revision&&
          (x.action===item.action||x.action==='acknowledge')))return 'Saved locally. Waiting to sync.';
       if(entries.length+held.length>=100)throw Error('Reconnect to sync pending records first.');
       const recorded=Date.now(),requestId=crypto.randomUUID();
@@ -465,7 +465,9 @@
     const p=session();
     if(!p||p.tenantId!==row.institutionId||!row.revision||p.roleCode.startsWith('COMPANY_')||
        (row.visibleUntil&&Date.parse(row.visibleUntil)<=Date.now()))throw Error('Notice unavailable');
-    return enqueue({op:'notice',campusId:p.campusId||null,noticeId:row.noticeId,revision:row.revision,action},
+    const studentId=['PARENT','STUDENT'].includes(p.roleCode)?JSON.parse(sync.identity())[6]||undefined:undefined;
+    if(row.studentId&&row.studentId!==studentId)throw Error('Student changed');
+    return enqueue({op:'notice',studentId,campusId:p.campusId||null,noticeId:row.noticeId,revision:row.revision,action},
       action==='read'?'Notice read':'Notice acknowledgement',owner());
   }
   function leave(fromDate,toDate,reason){
