@@ -1793,7 +1793,7 @@ export async function getStudentFieldPolicyEffective(input: {
   campusId?: string;
   boardId?: string;
 },preview?:Design): Promise<
-  | { ok: true; institutionId:string; campusId:string|null; boardId:string|null; template:Template; rules:StudentFieldPolicyRule[];publishedRevision:number }
+  | { ok: true; institutionId:string; campusId:string|null; boardId:string|null; template:Template; rules:StudentFieldPolicyRule[];publishedRevision:number;availableBoards?:{id:string;name:string}[] }
   | { ok: false; error: string }
 > {
   const auth = await assertTenantPermission({
@@ -1810,11 +1810,13 @@ export async function getStudentFieldPolicyEffective(input: {
   const boardId = cleanText(input.boardId);
 
   try {
-    const campusId=input.campusId || (institutionId===auth.access.tenantId && auth.access.campusId)
-      || (auth.access.allowedCampusIds.length===1?auth.access.allowedCampusIds[0]:null);
+    // An omitted campus on a designer preview means the school baseline, not the actor's campus.
+    const campusId=input.campusId || (preview ? null : (institutionId===auth.access.tenantId && auth.access.campusId)
+      || (auth.access.allowedCampusIds.length===1?auth.access.allowedCampusIds[0]:null));
     const boards=(await registrationBoards(db,institutionId,campusId)).rows;
     if(boardId&&!boards.some((b:{id:string})=>b.id===boardId))return {ok:false,error:'Board unavailable for this campus.'};
-    return await resolveRegistration(db,institutionId,campusId,boardId||(boards.length===1?boards[0].id:''),preview);
+    const result=await resolveRegistration(db,institutionId,campusId,boardId||(boards.length===1?boards[0].id:''),preview);
+    return preview && result.ok ? {...result,availableBoards:boards.map((b:{id:string;board_name:string})=>({id:b.id,name:b.board_name}))} : result;
   }catch{
     return {ok:false,error:'Unable to resolve registration settings.'};
   }
@@ -1907,6 +1909,7 @@ export async function resolveRegistration(client:Pick<typeof db,'query'>,institu
         return {
           ...field,
           configured:!!change||!!inst||!!board||softwareMap.has(fieldKey),
+          ...(preview&&{boardRule:board?.visibleOverride!=null||board?.requiredOverride!=null}),
           ...(change&&{label:change.label??field?.label,inputType:field?.inputType??change.inputType,
             stage:field?.stage??change.stage,sensitive:field?.sensitive??true,choices:change.choices,
             when:change.when,min:change.min,max:change.max}),

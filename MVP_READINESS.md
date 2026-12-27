@@ -518,10 +518,25 @@ Run `npm run test:intake:acceptance` with Chrome and PostgreSQL tools (set
 Existing multi-board portals need a board selected in Admissions before taking
 new applications. Existing tracking links remain valid.
 
-## MVP-07: school registration designer
+## MVP-07: Student Registration Settings
 
-Settings > Student Registration Designer, using the school's Super Admin with
-students.manage. Migration 204 stores configuration, not student answers.
+Settings > Student Registration Settings, online as Company CEO, Company
+Associate or the school's Super Admin with students.manage and Student
+Management enabled. Company roles select an active institution; Super Admins
+remain scoped to their own school. Unsaved edits require confirmation before
+switching. All campuses uses school defaults, not the profile's campus.
+Choose a campus to review its state and board rules. The original designer
+URL and migration 204 remain in use. No new schema or data conversion.
+
+- Campus fields shows relevant groups first. All fields includes other states.
+  Review suggested fields uses the selected campus and board without writing.
+  Changing campus does not scope edits: publication is school-wide and board
+  rules take precedence. Preview the form for each applicable board.
+- Choose Required, Optional or Hidden inline. Advanced retains conditions,
+  limits, labels and reset. Add field, Save draft, Preview form and Publish
+  remain separate. Restricted identifiers cannot be made mandatory.
+- [x] Tested inline change, blocked hiding of a controlling field, protected
+  identifiers and restoration of saved settings at both browser widths.
 
 - [x] Local database draft, revision conflict, publication and isolation checks.
 - [x] Mocked browser sessions at 390 and 1366 pixels: custom field, conditional
@@ -533,10 +548,11 @@ Run `npm run test:designer` in api with a migrated development DB and Chrome.
 
 ## MVP-06: student registration catalogue
 
-Platform Settings > Student Registration Templates previews India, Karnataka,
+Settings > Student Registration Settings > View state guidance (company only)
+previews India, Karnataka,
 Andhra Pradesh and Telangana. This is a recommended baseline, not a certified
 government checklist. Migration 203 adds configuration only; no existing
-student data is changed. Form editing and live application rendering are deferred.
+student data is changed. School editing and application rendering use MVP-07/08.
 
 - [x] Local catalogue, state selection, field filtering and guarded preview at 390 and 1366 pixels.
 - [x] Navigation and guided onboarding browser regression checks.

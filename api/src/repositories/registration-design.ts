@@ -10,8 +10,17 @@ export async function designFor(institution:string,client:Client=db){
     {revision:number;publishedRevision:number;draft:Design|null;published:Design};
 }
 
-export async function writeDesign(client:Client,actor:TenantAccessProfile,revision:number,fields:Design,publish:boolean){
-  const args=[actor.tenantId,actor.accountId,JSON.stringify(fields),publish];
+export async function designInstitutions(){
+  return (await db.query('SELECT id,name FROM institutions WHERE is_active ORDER BY name,id')).rows as {id:string;name:string}[];
+}
+
+export async function activeSchool(id:string){
+  return !!(await db.query('SELECT 1 FROM institutions WHERE id=$1 AND is_active',[id])).rowCount;
+}
+
+export async function writeDesign(client:Client,actor:TenantAccessProfile,revision:number,fields:Design,publish:boolean,institutionId=actor.tenantId){
+  if(institutionId!==actor.tenantId&&!actor.isCompanyRole)throw Error('Institution access denied');
+  const args=[institutionId,actor.accountId,JSON.stringify(fields),publish];
   const saved=revision===0
     ? await client.query(`INSERT INTO student_registration_designs
         (institution_id,updated_by,revision,draft,published,published_revision)
@@ -27,7 +36,7 @@ export async function writeDesign(client:Client,actor:TenantAccessProfile,revisi
   if(!saved.rowCount)return false;
   await client.query(`INSERT INTO audit_logs
     (tenant_institution_id,actor_account_id,actor_profile_id,event_code,event_status,module_code,payload_json,created_at)
-    VALUES ($1,$2,$3,$4,'SUCCESS','STUDENTS',$5,now())`,[actor.tenantId,actor.accountId,actor.profileId,
+    VALUES ($1,$2,$3,$4,'SUCCESS','STUDENTS',$5,now())`,[institutionId,actor.accountId,actor.profileId,
     publish?'REGISTRATION_DESIGN_PUBLISHED':'REGISTRATION_DESIGN_SAVED',JSON.stringify({revision:revision+1,count:fields.length})]);
   return true;
 }

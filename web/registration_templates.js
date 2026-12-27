@@ -1,12 +1,14 @@
 (async function(){
   'use strict';
   const shell=window.GGShell;
-  shell.mountPage({title:'Student Registration Templates',activeNav:'registration_templates',contentHtml:`
+  shell.mountPage({title:'Student Registration Settings',activeNav:'registration_templates',contentHtml:`
     <article class="dash-card registration-library">
-      <p>Preview recommended fields by campus state. These are starting points, not government mandates or live school forms.</p>
+      <h3>Recommended fields by state</h3>
+      <p>Read-only guidance. These suggestions are not government mandates.</p>
+      <a href="./registration_designer.html">Manage registration settings</a>
       <div id="templateControls" hidden>
         <div class="template-filters">
-          <label>Template<select id="region"></select></label>
+          <label>State or national guidance<select id="region"></select></label>
           <label>Collection stage<select id="stage"><option value="">All stages</option>
             <option>Application</option><option>Admission</option><option>Post-admission</option><option>Reporting</option></select></label>
           <label>Show<select id="subset"><option value="">All fields</option>

@@ -48,13 +48,23 @@ this is the campus/year offering ID and the label is empty. The server resolves
 the type within the authorized campus. Public callers still use the portal ID.
 Portals and requests store either section_id or offering_id, never both.
 
-## MVP-07: school designer
+## MVP-07: Student Registration Settings
+
+Standard fields include canRequire. Preview with fields: [] resolves inherited
+rules without changing or applying the draft. Preview returns availableBoards
+for the authorized campus and flags boardRule on resolved rules with a board
+visibility or required override. School edits are never campus-specific.
 
 GET /v1/students/field-policy/designer returns the active school's draft, published
-configuration, revision, catalogue, campuses and boards. Only SUPER_ADMIN with
+configuration, revision, catalogue, campuses and boards for SUPER_ADMIN.
+For COMPANY_CEO and COMPANY_ASSOCIATE the initial GET lists active institutions;
+GET with institutionId returns the selected school's settings. All require
 students.manage and STUDENT_MANAGEMENT. Use Bearer authentication, no offline cache.
 POST the same path with institutionId, revision, action (draft, preview or publish)
-and fields. Preview accepts campusId and boardId and writes nothing. A stale
+and fields. The target institution is authorized on each request and receives
+the audit event. Preview accepts campusId and boardId and writes nothing.
+Omitting campusId in preview selects All campuses (school baseline), without
+changing campus fallback on actual student forms. A stale
 write returns 409. Writes are atomic with an audit record. Only publish changes
 the effective policy. Board overrides still take precedence.
 

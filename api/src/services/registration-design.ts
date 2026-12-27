@@ -4,7 +4,7 @@ import type {TenantAccessProfile} from './tenant-access-service.js';
 import {admissionRequired} from './registration-catalogue.js';
 
 export function designerAccess(actor:TenantAccessProfile){
-  return actor.roleCode==='SUPER_ADMIN' && actor.permissions.includes('students.manage')
+  return (actor.roleCode==='SUPER_ADMIN'||actor.isCompanyRole) && actor.permissions.includes('students.manage')
     && !actor.disabledFeatures.has('STUDENT_MANAGEMENT');
 }
 
@@ -28,6 +28,11 @@ export const designRequest=z.object({
 }).strict();
 export type Design=z.infer<typeof designRequest>['fields'];
 
+export function canRequire(field:Pick<Field,'fieldKey'|'stage'>){
+  return field.stage!=='Reporting' && field.fieldKey!=='documents.birth' &&
+    admissionRequired(field.fieldKey,true,true,true);
+}
+
 export function designError(fields:Design,registry:Field[]){
   const known=new Map(registry.map(f=>[f.fieldKey,f]));
   const changes=new Map(fields.map(f=>[f.fieldKey,f]));
@@ -45,7 +50,7 @@ export function designError(fields:Design,registry:Field[]){
     }else if(f.inputType||f.stage||base.sensitive&&f.label){
       return 'Do not change a standard field type, stage or sensitive label.';
     }
-    if(f.mode==='required'&&(!admissionRequired(f.fieldKey,true,true,true)||base?.stage==='Reporting'))
+    if(f.mode==='required'&&!canRequire(base??{fieldKey:f.fieldKey,stage:f.stage!}))
       return name+' cannot be required for registration.';
     if(type==='select'){
       if(!f.choices||new Set(f.choices.map(v=>v.toLowerCase())).size!==f.choices.length)return name+': supply at least two distinct choices.';

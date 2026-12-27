@@ -6,7 +6,7 @@ import {db} from '../src/db.js';
 import {env} from '../src/config.js';
 import {catalogue} from '../src/repositories/registration-catalogue.js';
 import {writeDesign,designFor} from '../src/repositories/registration-design.js';
-import {designerAccess,designError,designRequest,type Design} from '../src/services/registration-design.js';
+import {canRequire,designerAccess,designError,designRequest,type Design} from '../src/services/registration-design.js';
 
 assert(['development','test'].includes(env.NODE_ENV)&&!process.env.DEPLOY_ENV);
 const {fields}=await catalogue();
@@ -14,7 +14,13 @@ const actor={tenantId:randomUUID(),profileId:randomUUID(),accountId:randomUUID()
   permissions:['students.manage'],disabledFeatures:new Set<string>(),roleCodes:['SUPER_ADMIN'],campusId:null,
   allowedCampusIds:[],isCompanyRole:false,isInstitutionAdminRole:true};
 assert(designerAccess(actor));
-for(const roleCode of ['TEACHER','CAMPUS_ADMIN','PARENT','COMPANY_CEO'])assert(!designerAccess({...actor,roleCode}));
+for(const roleCode of ['TEACHER','CAMPUS_ADMIN','PARENT'])assert(!designerAccess({...actor,roleCode}));
+for(const roleCode of ['COMPANY_CEO','COMPANY_ASSOCIATE']){
+  const company={...actor,roleCode,isCompanyRole:true};
+  assert(designerAccess(company));
+  assert(!designerAccess({...company,permissions:[]}));
+  assert(!designerAccess({...company,disabledFeatures:new Set(['STUDENT_MANAGEMENT'])}));
+}
 assert(!designerAccess({...actor,disabledFeatures:new Set(['STUDENT_MANAGEMENT'])}));
 const entry:Design[number]={fieldKey:'custom.stop',label:'Preferred stop',inputType:'text',mode:'required',stage:'Application',
   when:{key:'transport.transportRequired',equals:'Yes'},min:3,max:20};
@@ -39,15 +45,24 @@ try{
   assert(await writeDesign(c,actor,2,[],false));
   assert.deepEqual((await designFor(actor.tenantId,c)).published,[entry]);
   assert.deepEqual((await designFor(randomUUID(),c)).published,[]);
+  const other=randomUUID();
+  await c.query('INSERT INTO institutions(id,code,name) VALUES($1,$2,$2)',[other,code+'B']);
+  await assert.rejects(writeDesign(c,actor,0,[entry],false,other),/access denied/);
+  assert(await writeDesign(c,{...actor,isCompanyRole:true,roleCode:'COMPANY_CEO'},0,[entry],false,other));
+  assert.deepEqual((await designFor(other,c)).draft,[entry]);
+  assert.equal((await designFor(actor.tenantId,c)).revision,3);
+  assert.equal((await c.query("SELECT 1 FROM audit_logs WHERE tenant_institution_id=$1 AND actor_profile_id=$2 AND event_code='REGISTRATION_DESIGN_SAVED'",[other,actor.profileId])).rowCount,1);
 }finally{await c.query('ROLLBACK');c.release();await db.end();}
 const browser=await chromium.launch({channel:'chrome'});
 try{
-  for(const width of [390,1366]){
+  for(const [width,roleCode] of [[390,'SUPER_ADMIN'],[1366,'SUPER_ADMIN'],[390,'COMPANY_ASSOCIATE'],[1366,'COMPANY_CEO']] as const){
     const page=await browser.newPage({viewport:{width,height:820}});
     page.setDefaultTimeout(5000);
     const errors:string[]=[];
     page.on('pageerror',e=>{errors.push(e.message);console.error(e);});
-    const profile={profileId:actor.profileId,tenantId:actor.tenantId,roleCode:actor.roleCode};
+    const profile={profileId:actor.profileId,tenantId:actor.tenantId,roleCode};
+    const company=roleCode!=='SUPER_ADMIN',school=company?randomUUID():actor.tenantId,campus=randomUUID();
+    const institutions=[{id:actor.tenantId,name:'Home'},{id:school,name:'Selected school'}];
     await page.addInitScript(p=>localStorage.gg_auth=JSON.stringify({activeProfile:p,token:'test'}),profile);
     let draft:Design|null=null,revision=0;
     await page.route('**/*',r=>{
@@ -58,10 +73,18 @@ try{
       if(file.endsWith('/bootstrap'))return ok({activeProfile:profile,profiles:[profile],
         snapshot:{...profile,effectivePermissions:['students.manage']}});
       if(!file.endsWith('/field-policy/designer'))return r.abort();
-      if(r.request().method()==='GET')return ok({fields,revision,draft,published:[],campuses:[],boards:[],institutionId:actor.tenantId});
+      if(r.request().method()==='GET'){
+        const id=new URL(r.request().url()).searchParams.get('institutionId');
+        if(company&&!id)return ok({institutions});
+        assert.equal(id,company?school:null);
+        return ok({fields:fields.map(f=>({...f,canRequire:canRequire(f)})),revision,draft,published:[],campuses:[{id:campus,name:'Main'}],boards:[],institutionId:school});
+      }
       const body=designRequest.parse(r.request().postDataJSON());
+      assert.equal(body.institutionId,school);
       assert(!designError(body.fields,fields));
       assert.equal(body.revision,revision);
+      if(body.action==='preview'&&!body.fields.length)return ok({template:{title:body.campusId?'Karnataka':'India'},
+        rules:fields.map(f=>({...f,visible:true,required:false}))});
       if(body.action==='preview')return ok({template:{title:'India'},rules:[
         {...fields.find(f=>f.fieldKey==='transport.transportRequired'),visible:true,editable:true},
         {...body.fields[0],visible:true,required:true,editable:true}
@@ -70,6 +93,16 @@ try{
       return ok({revision:++revision});
     });
     await page.goto('https://localhost/registration_designer.html');
+    if(company)await page.selectOption('#rdSchool',school);
+    else assert(await page.isHidden('#rdCompany'));
+    await page.click('#rdGuide summary');
+    await page.getByText(/India.*Suggestions/).waitFor();
+    await page.selectOption('#rdCampus',campus);
+    await page.getByText(/Karnataka.*Suggestions/).waitFor();
+    await page.selectOption('#rdCampus',{label:'All campuses'});
+    await page.getByText(/India.*Suggestions/).waitFor();
+    await page.click('#rdGuide summary');
+    assert(await page.locator('input[name^="mode-governmentIds."][value=required]').first().isDisabled());
     await page.click('#rdNew');
     await page.fill('#rdLabel','Preferred stop');
     await page.selectOption('#rdMode','required');
@@ -77,10 +110,22 @@ try{
     await page.selectOption('#rdParent','transport.transportRequired');
     await page.fill('#rdEquals','Yes');
     await page.click('#rdEdit button[type=submit],#rdEdit .rdPrimary');
+    const controls=page.locator('input[name="mode-transport.transportRequired"]');
+    await controls.locator('..').filter({hasText:'Hidden'}).click();
+    await page.locator('#rdStatus').getByText(/Remove the condition/).waitFor();
+    assert(await page.locator('input[name="mode-transport.transportRequired"][value=optional]').isChecked());
+    await page.locator('input[name="mode-transport.transportRequired"][value=required]').check();
+    if(company){
+      await page.selectOption('#rdSchool',actor.tenantId);
+      await page.click('#rdStay');
+      assert.equal(await page.inputValue('#rdSchool'),school);
+    }
     await page.click('#rdDraft');
     await page.getByText('Saved draft',{exact:true}).waitFor();
     await page.reload();
+    if(company)await page.selectOption('#rdSchool',school);
     await page.getByText('Preferred stop',{exact:true}).waitFor();
+    assert(await page.locator('input[name="mode-transport.transportRequired"][value=required]').isChecked());
     assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
     await page.click('#rdPreview');
     await page.waitForSelector('#rdInputs select');
@@ -92,6 +137,7 @@ try{
     await page.click('#rdSample button');
     await page.getByText(/Sample answers passed/).waitFor();
     await page.click('#rdPublish');
+    if(company)assert.equal(await page.textContent('#rdTarget'),'Selected school');
     await page.click('#rdAccept');
     await page.getByText('Published version 2').waitFor();
     assert.deepEqual(errors,[]);

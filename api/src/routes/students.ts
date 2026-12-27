@@ -3,9 +3,9 @@ import { z } from 'zod';
 import { sendBadRequest, sendZodValidationError } from '../utils/http-errors.js';
 import { requireModuleAccess } from './_authz.js';
 import {assertTenantPermission} from '../services/tenant-access-service.js';
-import {designRequest,designerAccess,designError} from '../services/registration-design.js';
+import {canRequire,designRequest,designerAccess,designError} from '../services/registration-design.js';
 import {catalogue} from '../repositories/registration-catalogue.js';
-import {designFor,writeDesign} from '../repositories/registration-design.js';
+import {activeSchool,designInstitutions,designFor,writeDesign} from '../repositories/registration-design.js';
 import {transaction} from '../repositories/onboarding.js';
 import {
   archiveStudent,
@@ -199,27 +199,35 @@ async function designHandler(req:import('express').Request,res:import('express')
   try{
     const token=resolveToken(req as unknown as {headers:Record<string,unknown>;query:Record<string,unknown>});
     if(!token)return res.status(401).json({ok:false,error:'Sign in to continue.'});
-    const auth=await assertTenantPermission({token,anyOf:['students.manage']});
+    const reading=req.method==='GET'||req.method==='HEAD';
+    const scope=lookupsQuerySchema.safeParse(reading?req.query:req.body);
+    if(!scope.success)return sendBadRequest(res,'Invalid institution.');
+    const targetInstitutionId=scope.data.institutionId;
+    const auth=await assertTenantPermission({token,targetInstitutionId,anyOf:['students.manage']});
     if(!auth.ok)return res.status(statusFromError(auth.error)).json(auth);
     const actor=auth.access;
-    if(!designerAccess(actor))return res.status(403).json({ok:false,error:'School administrator access required.'});
-    if(req.method==='GET'||req.method==='HEAD'){
-      const [design,registry,options]=await Promise.all([designFor(actor.tenantId),catalogue(),listStudentLookups({token})]);
+    if(!designerAccess(actor))return res.status(403).json({ok:false,error:'Registration settings access required.'});
+    if(reading&&actor.isCompanyRole&&!targetInstitutionId)
+      return res.json({ok:true,institutions:await designInstitutions()});
+    const school=targetInstitutionId||actor.tenantId;
+    if(!await activeSchool(school))return res.status(403).json({ok:false,error:'Institution unavailable.'});
+    if(reading){
+      const [design,registry,options]=await Promise.all([designFor(school),catalogue(),listStudentLookups({token,institutionId:school})]);
       if(!options.ok)return res.status(statusFromError(options.error)).json(options);
-      return res.json({ok:true,...design,institutionId:actor.tenantId,fields:registry.fields,
+      return res.json({ok:true,...design,institutionId:school,
+        fields:registry.fields.map(f=>({...f,canRequire:canRequire(f)})),
         campuses:options.campuses,boards:options.boards});
     }
     const parsed=designRequest.safeParse(req.body);
     if(!parsed.success)return sendZodValidationError(res,parsed.error,'body');
     const {action,fields,institutionId,revision,campusId,boardId}=parsed.data;
-    if(institutionId!==actor.tenantId)return res.status(403).json({ok:false,error:'School context changed. Reload the page.'});
     const error=designError(fields,(await catalogue()).fields);
     if(error)return res.status(400).json({ok:false,error});
     if(action==='preview'){
       const result=await getStudentFieldPolicyEffective({token,institutionId,campusId,boardId},fields);
       return res.status(result.ok?200:statusFromError(result.error)).json(result);
     }
-    const saved=await transaction(c=>writeDesign(c,actor,revision,fields,action==='publish'));
+    const saved=await transaction(c=>writeDesign(c,actor,revision,fields,action==='publish',institutionId));
     if(!saved)return res.status(409).json({ok:false,error:'A newer version exists. Reload before editing again.'});
     return res.json({ok:true,revision:revision+1});
   }catch{
