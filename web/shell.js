@@ -1624,7 +1624,7 @@
           </section>
         </section>
       </main>
-      <div class="powered-footer">Engineered by <a href="${(window.GG_CONFIG && window.GG_CONFIG.BRAND_PRODUCT_URL) || '#'}" target="_blank" rel="noopener noreferrer">Gurukul Genius</a> • <a href="${(window.GG_CONFIG && window.GG_CONFIG.BRAND_COMPANY_URL) || '#'}" target="_blank" rel="noopener noreferrer">EverVictus</a></div>
+      <div class="powered-footer">Engineered by <a href="https://evervictus.com" target="_blank" rel="noopener noreferrer"><strong>EverVictus</strong></a></div>
       ${renderMobileBottomNav(activeNav)}
       <div id="botNudge" class="bot-nudge hidden" role="status" aria-live="polite">
         <span>Need help? Try</span>

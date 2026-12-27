@@ -1,10 +1,10 @@
 (function () {
   window.GG_DEV_TEST_USERS = {
-  "generatedAt": "2026-04-26T06:34:52.000Z",
+  "generatedAt": "2026-12-27T11:14:40.268Z",
   "generatedBy": "npm run seed:dev:reset",
   "institution": {
-    "code": "GURU",
-    "name": "Gurukul Genius Demo School",
+    "code": "GIS",
+    "name": "Gurukul International School",
     "campuses": [
       {
         "code": "MAIN",
@@ -27,7 +27,7 @@
         "name": "South Campus"
       }
     ],
-    "academicYear": "2025-2026"
+    "academicYear": "2026-2027"
   },
   "defaultPassword": "Admin@123",
   "scenarios": [
@@ -44,8 +44,8 @@
         "driver",
         "fee_collector",
         "front_desk",
+        "health_officer",
         "hostel_warden",
-        "hr_admin",
         "librarian",
         "parent",
         "principal",
@@ -53,7 +53,10 @@
         "student",
         "super_admin",
         "teacher",
-        "user"
+        "technician",
+        "user",
+        "hr_admin",
+        "vendor"
       ]
     },
     {
@@ -89,7 +92,7 @@
       "mobile": "9390000000",
       "password": "Admin@123",
       "displayName": "Attendant Test",
-      "institutionCode": "GURU",
+      "institutionCode": "GIS",
       "campusCode": "MAIN",
       "scenarios": [
         "ROLE_BASELINE"
@@ -102,7 +105,7 @@
       "mobile": "9390000001",
       "password": "Admin@123",
       "displayName": "Campus Admin Test",
-      "institutionCode": "GURU",
+      "institutionCode": "GIS",
       "campusCode": "MAIN",
       "scenarios": [
         "ROLE_BASELINE"
@@ -115,7 +118,7 @@
       "mobile": "9390000002",
       "password": "Admin@123",
       "displayName": "Chairman Founder Test",
-      "institutionCode": "GURU",
+      "institutionCode": "GIS",
       "campusCode": "MAIN",
       "scenarios": [
         "ROLE_BASELINE"
@@ -128,7 +131,7 @@
       "mobile": "9390000003",
       "password": "Admin@123",
       "displayName": "Company Associate Test",
-      "institutionCode": "GURU",
+      "institutionCode": "GIS",
       "campusCode": "MAIN",
       "scenarios": [
         "ROLE_BASELINE"
@@ -141,7 +144,7 @@
       "mobile": "9390000004",
       "password": "Admin@123",
       "displayName": "Company Ceo Test",
-      "institutionCode": "GURU",
+      "institutionCode": "GIS",
       "campusCode": "MAIN",
       "scenarios": [
         "ROLE_BASELINE"
@@ -154,7 +157,7 @@
       "mobile": "9390000005",
       "password": "Admin@123",
       "displayName": "Driver Test",
-      "institutionCode": "GURU",
+      "institutionCode": "GIS",
       "campusCode": "MAIN",
       "scenarios": [
         "ROLE_BASELINE"
@@ -167,7 +170,7 @@
       "mobile": "9390000006",
       "password": "Admin@123",
       "displayName": "Fee Collector Test",
-      "institutionCode": "GURU",
+      "institutionCode": "GIS",
       "campusCode": "MAIN",
       "scenarios": [
         "ROLE_BASELINE"
@@ -180,7 +183,20 @@
       "mobile": "9390000007",
       "password": "Admin@123",
       "displayName": "Front Desk Test",
-      "institutionCode": "GURU",
+      "institutionCode": "GIS",
+      "campusCode": "MAIN",
+      "scenarios": [
+        "ROLE_BASELINE"
+      ]
+    },
+    {
+      "alias": "health_officer",
+      "roleCode": "HEALTH_OFFICER",
+      "roleName": "Health Officer",
+      "mobile": "9390000008",
+      "password": "Admin@123",
+      "displayName": "Health Officer Test",
+      "institutionCode": "GIS",
       "campusCode": "MAIN",
       "scenarios": [
         "ROLE_BASELINE"
@@ -190,23 +206,10 @@
       "alias": "hostel_warden",
       "roleCode": "HOSTEL_WARDEN",
       "roleName": "Hostel Warden",
-      "mobile": "9390000008",
-      "password": "Admin@123",
-      "displayName": "Hostel Warden Test",
-      "institutionCode": "GURU",
-      "campusCode": "MAIN",
-      "scenarios": [
-        "ROLE_BASELINE"
-      ]
-    },
-    {
-      "alias": "hr_admin",
-      "roleCode": "HR_ADMIN",
-      "roleName": "HR Admin",
       "mobile": "9390000009",
       "password": "Admin@123",
-      "displayName": "Hr Admin Test",
-      "institutionCode": "GURU",
+      "displayName": "Hostel Warden Test",
+      "institutionCode": "GIS",
       "campusCode": "MAIN",
       "scenarios": [
         "ROLE_BASELINE"
@@ -219,7 +222,7 @@
       "mobile": "9390000010",
       "password": "Admin@123",
       "displayName": "Librarian Test",
-      "institutionCode": "GURU",
+      "institutionCode": "GIS",
       "campusCode": "MAIN",
       "scenarios": [
         "ROLE_BASELINE"
@@ -232,7 +235,7 @@
       "mobile": "9390000011",
       "password": "Admin@123",
       "displayName": "Parent Test",
-      "institutionCode": "GURU",
+      "institutionCode": "GIS",
       "campusCode": "MAIN",
       "scenarios": [
         "ROLE_BASELINE"
@@ -245,7 +248,7 @@
       "mobile": "9390000012",
       "password": "Admin@123",
       "displayName": "Principal Test",
-      "institutionCode": "GURU",
+      "institutionCode": "GIS",
       "campusCode": "MAIN",
       "scenarios": [
         "ROLE_BASELINE"
@@ -258,7 +261,7 @@
       "mobile": "9390000013",
       "password": "Admin@123",
       "displayName": "Security Test",
-      "institutionCode": "GURU",
+      "institutionCode": "GIS",
       "campusCode": "MAIN",
       "scenarios": [
         "ROLE_BASELINE"
@@ -271,7 +274,7 @@
       "mobile": "9390000014",
       "password": "Admin@123",
       "displayName": "Student Test",
-      "institutionCode": "GURU",
+      "institutionCode": "GIS",
       "campusCode": "MAIN",
       "scenarios": [
         "ROLE_BASELINE"
@@ -284,7 +287,7 @@
       "mobile": "9390000015",
       "password": "Admin@123",
       "displayName": "Super Admin Test",
-      "institutionCode": "GURU",
+      "institutionCode": "GIS",
       "campusCode": "MAIN",
       "scenarios": [
         "ROLE_BASELINE"
@@ -297,7 +300,20 @@
       "mobile": "9390000016",
       "password": "Admin@123",
       "displayName": "Teacher Test",
-      "institutionCode": "GURU",
+      "institutionCode": "GIS",
+      "campusCode": "MAIN",
+      "scenarios": [
+        "ROLE_BASELINE"
+      ]
+    },
+    {
+      "alias": "technician",
+      "roleCode": "TECHNICIAN",
+      "roleName": "Facilities Technician",
+      "mobile": "9390000017",
+      "password": "Admin@123",
+      "displayName": "Technician Test",
+      "institutionCode": "GIS",
       "campusCode": "MAIN",
       "scenarios": [
         "ROLE_BASELINE"
@@ -307,10 +323,36 @@
       "alias": "user",
       "roleCode": "USER",
       "roleName": "User",
-      "mobile": "9390000017",
+      "mobile": "9390000018",
       "password": "Admin@123",
       "displayName": "User Test",
-      "institutionCode": "GURU",
+      "institutionCode": "GIS",
+      "campusCode": "MAIN",
+      "scenarios": [
+        "ROLE_BASELINE"
+      ]
+    },
+    {
+      "alias": "hr_admin",
+      "roleCode": "HR_ADMIN",
+      "roleName": "HR Admin",
+      "mobile": "9390000019",
+      "password": "Admin@123",
+      "displayName": "Hr Admin Test",
+      "institutionCode": "GIS",
+      "campusCode": "MAIN",
+      "scenarios": [
+        "ROLE_BASELINE"
+      ]
+    },
+    {
+      "alias": "vendor",
+      "roleCode": "VENDOR",
+      "roleName": "School Store Vendor",
+      "mobile": "9390000020",
+      "password": "Admin@123",
+      "displayName": "Vendor Test",
+      "institutionCode": "GIS",
       "campusCode": "MAIN",
       "scenarios": [
         "ROLE_BASELINE"
@@ -323,7 +365,7 @@
       "mobile": "9399000101",
       "password": "Admin@123",
       "displayName": "Parent Single Ward",
-      "institutionCode": "GURU",
+      "institutionCode": "GIS",
       "campusCode": "MAIN",
       "scenarios": [
         "PARENT_SINGLE_WARD"
@@ -336,7 +378,7 @@
       "mobile": "9399000102",
       "password": "Admin@123",
       "displayName": "Parent Multi Ward",
-      "institutionCode": "GURU",
+      "institutionCode": "GIS",
       "campusCode": "MAIN",
       "scenarios": [
         "PARENT_MULTI_WARD"
@@ -349,7 +391,7 @@
       "mobile": "9399000103",
       "password": "Admin@123",
       "displayName": "Teacher Parent User",
-      "institutionCode": "GURU",
+      "institutionCode": "GIS",
       "campusCode": "MAIN",
       "scenarios": [
         "TEACHER_PARENT_COMBINED",

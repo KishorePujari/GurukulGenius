@@ -367,8 +367,15 @@ npm run seed:demo:refresh
 This **resets** the fixture school (default `GURU`, Gurukul Genius Demo School).
 Open [demo login](http://localhost:8080/demo_login.html) with `DEMO_MODE_ENABLED=true`.
 Use `npm run seed:dev:reset` instead for the developer scenarios (default `GIS`).
-Both use [the reset script](api/scripts/seed-dev-reset.ts) and rewrite
-`web/dev_test_users.js` with fixture credentials. Review your diff; do not publish
+For a **destructive** clean rebuild of both schools, back up the development
+database, stop local workers and run `npm run seed:fixtures:reset` from `api`.
+Only use a dedicated local GIS/GURU fixture database. This replaces institution
+data, sessions, linked accounts and legacy seed accounts in one transaction.
+Sign in again after restarting. GURU uses separate accounts; only GIS writes
+`web/dev_test_users.js`. In Main Campus, Grade 1 A, test the teacher, the
+single-ward parent and the baseline parent (same child), the student, and the
+multi-ward parent (two other children). Today's register starts empty.
+Review your diff; do not publish
 generated logins, serve a raw checkout in production or use demo credentials for real users.
 
 ## Architecture

@@ -23,6 +23,7 @@
     "fees:worker": "tsx scripts/fee-payments.ts",
     "billing:worker": "tsx scripts/billing-worker.ts --watch",
     "seed:dev-role-users": "tsx scripts/seed-dev-role-users.ts",
+    "seed:fixtures:reset": "tsx scripts/seed-dev-reset.ts --both",
     "seed:dev:reset": "tsx scripts/seed-dev-reset.ts",
     "seed:demo:refresh": "tsx scripts/seed-demo-refresh.ts",
     "build": "tsc -p tsconfig.json",

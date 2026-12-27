@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { writeFile } from 'fs/promises';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -25,10 +26,22 @@ type DevUser = {
   scenarios: string[];
 };
 
-const DEFAULT_PASSWORD = String(process.env.DEV_TEST_PASSWORD || 'Admin@123');
-const ROLE_MOBILE_BASE = Number(process.env.DEV_TEST_ROLE_MOBILE_BASE || '9390000000');
-const INSTITUTION_CODE = String(process.env.DEV_TEST_INSTITUTION_CODE || 'GIS').trim().toUpperCase();
-const INSTITUTION_NAME = String(process.env.DEV_TEST_INSTITUTION_NAME || 'Gurukul International School').trim();
+const resetBoth=process.argv.includes('--both');
+let demo=false;
+let DEFAULT_PASSWORD:string, ROLE_MOBILE_BASE:number, INSTITUTION_CODE:string, INSTITUTION_NAME:string;
+let SCENARIO_MOBILES:{parentSingle:string;parentMulti:string;teacherParent:string};
+function configure(publicDemo:boolean){
+  demo=publicDemo;
+  DEFAULT_PASSWORD=demo?randomUUID():process.env.DEV_TEST_PASSWORD||'Admin@123';
+  ROLE_MOBILE_BASE=demo?9380000000:Number(process.env.DEV_TEST_ROLE_MOBILE_BASE||9390000000);
+  INSTITUTION_CODE=demo?env.DEMO_INSTITUTION_CODE:(process.env.DEV_TEST_INSTITUTION_CODE||'GIS').trim().toUpperCase();
+  INSTITUTION_NAME=demo?process.env.DEMO_INSTITUTION_NAME||'Gurukul Genius Demo School':process.env.DEV_TEST_INSTITUTION_NAME||'Gurukul International School';
+  SCENARIO_MOBILES={
+    parentSingle:demo?'9389000101':process.env.DEV_TEST_PARENT_SINGLE_MOBILE||'9399000101',
+    parentMulti:demo?'9389000102':process.env.DEV_TEST_PARENT_MULTI_MOBILE||'9399000102',
+    teacherParent:demo?'9389000103':process.env.DEV_TEST_TEACHER_PARENT_MOBILE||'9399000103'
+  };
+}
 
 const CAMPUSES = [
   { code: 'MAIN', name: 'Main Campus' },
@@ -71,11 +84,7 @@ const SUBJECTS = [
   'Taekwondo'
 ] as const;
 
-const SCENARIO_MOBILES = {
-  parentSingle: String(process.env.DEV_TEST_PARENT_SINGLE_MOBILE || '9399000101'),
-  parentMulti: String(process.env.DEV_TEST_PARENT_MULTI_MOBILE || '9399000102'),
-  teacherParent: String(process.env.DEV_TEST_TEACHER_PARENT_MOBILE || '9399000103')
-} as const;
+
 
 function normalizeAlias(value: string): string {
   return String(value || '')
@@ -450,8 +459,8 @@ async function seedStudents(input: {
       const uniqueId = `${INSTITUTION_CODE}-${course?.course_code || 'C'}-${section.section_name}-${seq}`;
       const admission = `ADM${seq}`;
       const rollNo = `${course?.course_code || 'C'}${section.section_name}${suffix}`;
-      const firstName = `Student${seq}`;
-      const lastName = `${course?.course_code || 'C'}${section.section_name}`;
+      const firstName = ['Aanya','Arjun','Diya','Kabir','Meera','Rohan','Isha','Aditya','Nisha','Kiran'][(n-1)%10];
+      const lastName = ['Rao','Reddy','Kumar','Sharma','Nair','Patel','Das','Singh','Joshi','Gowda'][Math.floor((n-1)/10)%10];
       const fullName = `${firstName} ${lastName}`;
 
       const studentOut = await input.client.query<{ id: string }>(
@@ -462,7 +471,7 @@ async function seedStudents(input: {
          VALUES
           ($1::uuid, $2::uuid, $3, $4, $5, NULL, $6, $7,
            CASE WHEN ($8 % 2) = 0 THEN 'MALE' ELSE 'FEMALE' END,
-           DATE '2012-06-01' + (($8 % 365) * INTERVAL '1 day'),
+           CURRENT_DATE - make_interval(years => $11::int, days => ($8 % 300)),
            'O+', NULL, 'India', $9, $10, $9, TRUE, FALSE, NOW(), NOW())
          RETURNING id::text AS id`,
         [
@@ -475,7 +484,8 @@ async function seedStudents(input: {
           fullName,
           runningNo,
           `91${String(700000000 + runningNo).padStart(9, '0')}`,
-          `student${seq.toLowerCase()}@gis.local`
+          `student${seq}@${INSTITUTION_CODE.toLowerCase()}.invalid`,
+          3+COURSES.findIndex(c=>c.code===course?.course_code)
         ]
       );
       const studentId = String(studentOut.rows[0]?.id || '');
@@ -493,7 +503,7 @@ async function seedStudents(input: {
         [studentId, input.academicYearId, input.institutionId, section.campus_id, section.course_id, section.id, rollNo]
       );
 
-      const parentMobile = `98${String(10000000 + runningNo).padStart(8, '0')}`;
+      const parentMobile = `98${String((demo?20000000:10000000) + runningNo).padStart(8, '0')}`;
       await input.client.query(
         `INSERT INTO student_parents
           (student_id, parent_type, first_name, full_name, mobile_number, email, occupation, employer_name, qualification, annual_income, created_at, updated_at)
@@ -503,7 +513,7 @@ async function seedStudents(input: {
       );
 
       list.push(studentId);
-      if (specialStudentIds.length < 4) specialStudentIds.push(studentId);
+      if (course?.course_code==='G1' && section.section_name==='A' && specialStudentIds.length < 4) specialStudentIds.push(studentId);
       total += 1;
       runningNo += 1;
     }
@@ -521,6 +531,7 @@ async function seedStaffAndAssignments(input: {
   sections: SectionRow[];
   subjects: SubjectRow[];
   roleLookup: Map<string, RoleRow>;
+  mainTeacher: { accountId:string; profileId:string; mobile:string };
   teacherParentAccountId: string;
   teacherParentProfileId: string;
 }): Promise<{ totalStaff: number }> {
@@ -638,7 +649,7 @@ async function seedStaffAndAssignments(input: {
         firstName: `T${subject.subject_name.slice(0, 3)}`,
         lastName: `${campus.code}Hub`,
         employeeCode: `T-${campus.code}-${subject.subject_name.slice(0, 3).toUpperCase()}`,
-        mobile: `96${String(10000000 + seq).padStart(8, '0')}`
+        mobile: `96${String((demo?20000000:10000000) + seq).padStart(8, '0')}`
       });
       subjectMap.set(subject.id, teacherStaffId);
     }
@@ -656,14 +667,14 @@ async function seedStaffAndAssignments(input: {
         firstName: `PreP${section.section_name}`,
         lastName: `${course.course_code}`,
         employeeCode: `P-${course.course_code}-${section.section_name}-${String(prePrimaryDedicated + 1).padStart(3, '0')}`,
-        mobile: `95${String(10000000 + seq).padStart(8, '0')}`
+        mobile: `95${String((demo?20000000:10000000) + seq).padStart(8, '0')}`
       });
       const secondaryTeacherId = await createTeacher({
         campusId: section.campus_id,
         firstName: `PreS${section.section_name}`,
         lastName: `${course.course_code}`,
         employeeCode: `S-${course.course_code}-${section.section_name}-${String(prePrimaryDedicated + 1).padStart(3, '0')}`,
-        mobile: `94${String(10000000 + seq).padStart(8, '0')}`
+        mobile: `94${String((demo?20000000:10000000) + seq).padStart(8, '0')}`
       });
       prePrimaryDedicated += 1;
 
@@ -701,6 +712,8 @@ async function seedStaffAndAssignments(input: {
   }
 
   const firstCampus = input.campuses[0];
+  const mainTeacher=await createTeacher({campusId:firstCampus.id,firstName:'Anita',lastName:'Rao',
+    employeeCode:'T-G1-A',mobile:input.mainTeacher.mobile,useExistingAccount:input.mainTeacher});
   const teacherParentStaffId = await createTeacher({
     campusId: firstCampus.id,
     firstName: 'Teacher',
@@ -716,6 +729,12 @@ async function seedStaffAndAssignments(input: {
   });
   const firstSubject = input.subjects[0];
   if (gradeSection && firstSubject) {
+    await input.client.query(`INSERT INTO class_section_staff_assignments
+      (institution_id,campus_course_section_id,software_role_id,staff_id,valid_from,is_active)
+      VALUES ($1,$2,$3,$4,CURRENT_DATE-60,true)`,[input.institutionId,gradeSection.id,primaryRoleId,mainTeacher]);
+    await input.client.query(`UPDATE class_section_staff_assignments SET staff_id=$1
+      WHERE institution_id=$2 AND campus_course_section_id=$3 AND institution_subject_id=$4 AND is_active`,
+      [mainTeacher,input.institutionId,gradeSection.id,input.subjects[1].id]);
     await input.client.query(
       `INSERT INTO class_section_staff_assignments
         (institution_id, campus_course_section_id, software_role_id, institution_subject_id, staff_id, valid_from, remarks, is_active, created_at, updated_at)
@@ -745,7 +764,7 @@ async function seedAttendance(input: {
   await input.client.query(
     `WITH days AS (
        SELECT gs::date AS dt
-       FROM generate_series(CURRENT_DATE - INTERVAL '21 days', CURRENT_DATE, INTERVAL '1 day') gs
+       FROM generate_series(CURRENT_DATE - INTERVAL '21 days', CURRENT_DATE - INTERVAL '1 day', INTERVAL '1 day') gs
        WHERE EXTRACT(ISODOW FROM gs) BETWEEN 1 AND 6
      ),
      sec AS (
@@ -1059,8 +1078,6 @@ async function seedCirculars(input: {
   creatorAccountId: string;
   creatorProfileId: string;
 }): Promise<number> {
-  const findStudentForProfile = (profileId: string): string | null =>
-    input.parentProfiles.find((row) => row.profileId === profileId)?.studentId || null;
   const uniqueParentProfileAudiences = Array.from(
     new Map(
       input.parentProfiles
@@ -1129,9 +1146,9 @@ async function seedCirculars(input: {
       acknowledgedProfiles: [],
       reads: input.parentProfiles.map((row) => row.profileId),
       responses: [
-        { profileId: input.parentProfiles[0]?.profileId, studentId: findStudentForProfile(input.parentProfiles[0]?.profileId || ''), responseMode: 'CONSENT', consentValue: true, submittedAt: isoTimestampOffset(-2, 11, 20) },
-        { profileId: input.parentProfiles[1]?.profileId, studentId: findStudentForProfile(input.parentProfiles[1]?.profileId || ''), responseMode: 'CONSENT', consentValue: true, submittedAt: isoTimestampOffset(-2, 12, 5) },
-        { profileId: input.parentProfiles[2]?.profileId, studentId: findStudentForProfile(input.parentProfiles[2]?.profileId || ''), responseMode: 'CONSENT', consentValue: false, submittedAt: isoTimestampOffset(-2, 16, 0) }
+        { profileId: input.parentProfiles[0]?.profileId, studentId: input.parentProfiles[0]?.studentId, responseMode: 'CONSENT', consentValue: true, submittedAt: isoTimestampOffset(-2, 11, 20) },
+        { profileId: input.parentProfiles[1]?.profileId, studentId: input.parentProfiles[1]?.studentId, responseMode: 'CONSENT', consentValue: true, submittedAt: isoTimestampOffset(-2, 12, 5) },
+        { profileId: input.parentProfiles[2]?.profileId, studentId: input.parentProfiles[2]?.studentId, responseMode: 'CONSENT', consentValue: false, submittedAt: isoTimestampOffset(-2, 16, 0) }
       ]
     },
     {
@@ -1156,9 +1173,9 @@ async function seedCirculars(input: {
       acknowledgedProfiles: [],
       reads: input.parentProfiles.map((row) => row.profileId),
       responses: [
-        { profileId: input.parentProfiles[0]?.profileId, studentId: findStudentForProfile(input.parentProfiles[0]?.profileId || ''), responseMode: 'SINGLE_SELECT', selectedOptionCode: 'ROBOTICS', submittedAt: isoTimestampOffset(-1, 14, 30) },
-        { profileId: input.parentProfiles[1]?.profileId, studentId: findStudentForProfile(input.parentProfiles[1]?.profileId || ''), responseMode: 'SINGLE_SELECT', selectedOptionCode: 'ART', submittedAt: isoTimestampOffset(-1, 15, 0) },
-        { profileId: input.parentProfiles[2]?.profileId, studentId: findStudentForProfile(input.parentProfiles[2]?.profileId || ''), responseMode: 'SINGLE_SELECT', selectedOptionCode: 'ROBOTICS', submittedAt: isoTimestampOffset(-1, 16, 10) }
+        { profileId: input.parentProfiles[0]?.profileId, studentId: input.parentProfiles[0]?.studentId, responseMode: 'SINGLE_SELECT', selectedOptionCode: 'ROBOTICS', submittedAt: isoTimestampOffset(-1, 14, 30) },
+        { profileId: input.parentProfiles[1]?.profileId, studentId: input.parentProfiles[1]?.studentId, responseMode: 'SINGLE_SELECT', selectedOptionCode: 'ART', submittedAt: isoTimestampOffset(-1, 15, 0) },
+        { profileId: input.parentProfiles[2]?.profileId, studentId: input.parentProfiles[2]?.studentId, responseMode: 'SINGLE_SELECT', selectedOptionCode: 'ROBOTICS', submittedAt: isoTimestampOffset(-1, 16, 10) }
       ]
     },
     {
@@ -1178,8 +1195,8 @@ async function seedCirculars(input: {
       acknowledgedProfiles: [],
       reads: [input.parentProfiles[0]?.profileId, input.parentProfiles[1]?.profileId].filter(Boolean),
       responses: [
-        { profileId: input.parentProfiles[0]?.profileId, studentId: findStudentForProfile(input.parentProfiles[0]?.profileId || ''), responseMode: 'YES_NO', yesNoValue: true, submittedAt: isoTimestampOffset(-1, 18, 0) },
-        { profileId: input.parentProfiles[1]?.profileId, studentId: findStudentForProfile(input.parentProfiles[1]?.profileId || ''), responseMode: 'YES_NO', yesNoValue: false, submittedAt: isoTimestampOffset(-1, 19, 5) }
+        { profileId: input.parentProfiles[0]?.profileId, studentId: input.parentProfiles[0]?.studentId, responseMode: 'YES_NO', yesNoValue: true, submittedAt: isoTimestampOffset(-1, 18, 0) },
+        { profileId: input.parentProfiles[1]?.profileId, studentId: input.parentProfiles[1]?.studentId, responseMode: 'YES_NO', yesNoValue: false, submittedAt: isoTimestampOffset(-1, 19, 5) }
       ]
     },
     {
@@ -1459,6 +1476,46 @@ async function seedHomework(input: {
   return Number(out.rowCount || 0);
 }
 
+// Exclusive development reset: never cascade into a database containing other schools.
+async function clearFixtureDatabase(client:PoolClient){
+  if(!['localhost','127.0.0.1','[::1]'].includes(new URL(env.DATABASE_URL).hostname)
+    ||env.DEMO_INSTITUTION_CODE!=='GURU'||(process.env.DEV_TEST_INSTITUTION_CODE||'GIS')!=='GIS')
+    throw Error('Expected local GIS/GURU fixtures');
+  await client.query("SET LOCAL lock_timeout='5s'");
+  await client.query('LOCK TABLE institutions,auth_accounts IN ACCESS EXCLUSIVE MODE');
+  const unsafe=await client.query(`SELECT FROM institutions WHERE fixture_data IS NOT TRUE OR code NOT IN ('GIS','GURU')
+    UNION ALL SELECT FROM auth_profiles WHERE institution_id IS NULL LIMIT 1`);
+  if(unsafe.rowCount)throw Error('Refusing to clear unrecognized schools or profiles');
+  await client.query('CREATE TEMP TABLE old_fixture_users ON COMMIT DROP AS SELECT DISTINCT account_id FROM auth_profiles');
+  await client.query('TRUNCATE institutions CASCADE');
+  await client.query(`DELETE FROM auth_accounts WHERE id IN (SELECT account_id FROM old_fixture_users)
+    OR mobile ~ '^93000000(0[0-9]|1[0-7])$' OR mobile='9999999999'`);
+}
+
+async function validateSchool(client:PoolClient,school:string){
+  await client.query(`CREATE TEMP TABLE fixture_links ON COMMIT DROP AS
+    SELECT p.id profile_id,s.id student_id,'PARENT' role_code FROM students s
+    JOIN student_parents g ON g.student_id=s.id JOIN auth_accounts a ON a.mobile=g.mobile_number
+    JOIN auth_profiles p ON p.account_id=a.id AND p.institution_id=s.institution_id AND p.campus_id=s.campus_id
+    WHERE s.institution_id=$1 UNION ALL
+    SELECT p.id,s.id,'STUDENT' FROM students s JOIN auth_accounts a ON a.mobile=s.student_mobile
+    JOIN auth_profiles p ON p.account_id=a.id AND p.institution_id=s.institution_id AND p.campus_id=s.campus_id
+    WHERE s.institution_id=$1`,[school]);
+  const invalid=await client.query(`SELECT p.id FROM auth_profiles p JOIN auth_profile_roles pr ON pr.profile_id=p.id
+    JOIN roles r ON r.id=pr.role_id
+    LEFT JOIN fixture_links f ON f.profile_id=p.id AND f.role_code=r.role_code
+    WHERE p.institution_id=$1 AND r.role_code IN ('PARENT','STUDENT')
+    GROUP BY p.id,p.display_name HAVING count(DISTINCT f.student_id)<>CASE WHEN p.display_name='Parent Multi Ward' THEN 2 ELSE 1 END`,[school]);
+  if(invalid.rowCount)throw Error('Missing or ambiguous family links');
+  await client.query(`INSERT INTO family_communication_receipts(institution_id,campus_id,module,record_id,student_id,profile_id,read_at,acknowledged_at)
+    SELECT c.institution_id,c.campus_id,'circular',c.id,f.student_id,l.profile_id,l.read_at,a.acked_at
+    FROM circulars c JOIN circular_read_log l ON l.circular_id=c.id
+    JOIN fixture_links f ON f.profile_id=l.profile_id AND f.role_code='PARENT'
+    LEFT JOIN circular_acknowledgements a ON a.circular_id=c.id AND a.profile_id=l.profile_id
+    WHERE c.institution_id=$1 ON CONFLICT DO NOTHING`,[school]);
+  await client.query('DROP TABLE fixture_links');
+}
+
 async function run(): Promise<void> {
   if (env.NODE_ENV !== 'development' || (process.env.DEPLOY_ENV && process.env.DEPLOY_ENV!=='development')) {
     throw new Error('Blocked: development database only.');
@@ -1468,6 +1525,10 @@ async function run(): Promise<void> {
   try {
     await client.query('BEGIN');
 
+    if(resetBoth)await clearFixtureDatabase(client);
+    let helper='';
+    for(const isDemo of resetBoth?[true,false]:[process.argv.includes('--demo')]){
+    configure(isDemo);
     const existing=await client.query('SELECT fixture_data FROM institutions WHERE code=$1 FOR UPDATE',[INSTITUTION_CODE]);
     if(existing.rowCount && !existing.rows[0].fixture_data) throw new Error('Refusing to reset a non-fixture school.');
     await resetManagedInstitution(client, INSTITUTION_CODE);
@@ -1491,7 +1552,7 @@ async function run(): Promise<void> {
       `SELECT id::text AS id, role_code, role_name
        FROM roles
        WHERE is_active = TRUE
-       ORDER BY role_code ASC`
+       ORDER BY (role_code IN ('HR_ADMIN','VENDOR')),role_code ASC`
     );
     if (!roleOut.rowCount) throw new Error('No active roles found.');
     const rolesByCode = new Map(roleOut.rows.map((r) => [r.role_code, r] as const));
@@ -1500,6 +1561,7 @@ async function run(): Promise<void> {
     const baselineRoleSeed = new Map<string, { accountId: string; profileId: string }>();
     for (let idx = 0; idx < roleOut.rows.length; idx += 1) {
       const role = roleOut.rows[idx];
+      if(demo&&role.role_code.startsWith('COMPANY_'))continue;
       const mobile = String(ROLE_MOBILE_BASE + idx);
       const seeded = await upsertAccountAndProfile({
         client,
@@ -1580,7 +1642,7 @@ async function run(): Promise<void> {
       client,
       institutionId: institution.id,
       academicYearId: academicYear.id,
-      sections,
+      sections:sections.slice().sort((a,b)=>Number(b.campus_id===campuses[0].id)-Number(a.campus_id===campuses[0].id)),
       coursesById
     });
 
@@ -1614,6 +1676,12 @@ async function run(): Promise<void> {
       );
     }
 
+    const login=(role:string)=>users.find(u=>u.roleCode===role)!.mobile;
+    if(!wardFour)throw Error('Need four linked Grade 1 students');
+    await client.query(`UPDATE students SET student_mobile=$1 WHERE institution_id=$2 AND id=$3`,
+      [login('STUDENT'),institution.id,wardOne]);
+    await client.query(`INSERT INTO student_parents(student_id,parent_type,first_name,full_name,mobile_number)
+      VALUES($1,'MOTHER','Anjali','Anjali Rao',$2)`,[wardOne,login('PARENT')]);
     const staffSeed = await seedStaffAndAssignments({
       client,
       institutionId: institution.id,
@@ -1622,6 +1690,7 @@ async function run(): Promise<void> {
       sections,
       subjects,
       roleLookup: rolesByCode,
+      mainTeacher:{...baselineRoleSeed.get('TEACHER')!,mobile:login('TEACHER')},
       teacherParentAccountId: teacherParent.accountId,
       teacherParentProfileId: teacherParent.profileId
     });
@@ -1657,7 +1726,8 @@ async function run(): Promise<void> {
         { profileId: parentSingle.profileId, studentId: wardOne || '' },
         { profileId: parentMulti.profileId, studentId: wardTwo || '' },
         { profileId: parentMulti.profileId, studentId: wardThree || '' },
-        { profileId: teacherParent.profileId, studentId: wardFour || '' }
+        { profileId: teacherParent.profileId, studentId: wardFour || '' },
+        { profileId:baselineRoleSeed.get('PARENT')!.profileId, studentId:wardOne }
       ].filter((row) => row.profileId && row.studentId),
       teacherProfileId: teacherParent.profileId,
       creatorAccountId: baselineRoleSeed.get('SUPER_ADMIN')?.accountId || teacherParent.accountId,
@@ -1707,11 +1777,19 @@ async function run(): Promise<void> {
       }
     );
 
-    await client.query('COMMIT');
+    await client.query(`WITH posts AS (INSERT INTO circulars
+      (institution_id,campus_id,circular_code,title,content_text,circular_type,response_mode,requires_acknowledgement,
+        status,created_by,updated_by,issue_date,published_on)
+      VALUES ($1,$2,'NTC-LIBRARY','Library week','Bring a favourite book for the class reading circle.','INFORMATION','NONE',false,'PUBLISHED',$3,$3,current_date,now()),
+             ($1,$2,'CIR-READING','Reading journal','Please check the reading journal and acknowledge this message.','ACKNOWLEDGEMENT','ACKNOWLEDGE',true,'PUBLISHED',$3,$3,current_date,now())
+      RETURNING id,campus_id)
+      INSERT INTO circular_audience(circular_id,campus_id,audience_type,is_active) SELECT id,campus_id,'ALL',true FROM posts`,
+      [institution.id,campuses[0].id,baselineRoleSeed.get('SUPER_ADMIN')!.profileId]);
+    await validateSchool(client,institution.id);
+    console.log(INSTITUTION_CODE,{students:studentSeed.total,staff:staffSeed.totalStaff,homeworkCount,leaveCount,circularCount});
+    if(demo)continue;
 
-    const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-    const outPath = path.join(projectRoot, 'web', 'dev_test_users.js');
-    const outContent =
+    helper =
       '(function () {\n' +
       '  window.GG_DEV_TEST_USERS = ' +
       JSON.stringify(
@@ -1758,20 +1836,10 @@ async function run(): Promise<void> {
       ) +
       ';\n})();\n';
 
-    await writeFile(outPath, outContent, 'utf8');
-
-    console.log(`Seed reset complete for ${institution.code} (${institution.name})`);
-    console.log(`Campuses=${campuses.length}, Courses=${courses.length}, Sections=${sections.length}, Students=${studentSeed.total}, Staff=${staffSeed.totalStaff}, Homework=${homeworkCount}, Leaves=${leaveCount}, Circulars=${circularCount}`);
-    console.table(
-      users.map((u) => ({
-        alias: u.alias,
-        role: u.roleCode,
-        mobile: u.mobile,
-        scenarios: u.scenarios.join(','),
-        password: u.password
-      }))
-    );
-    console.log(`Generated helper data: ${outPath}`);
+    }
+    for(const table of ['students','student_parents','auth_accounts','auth_profiles','auth_profile_roles','student_academic_details'])await client.query('ANALYZE '+table);
+    await client.query('COMMIT');
+    if(helper)await writeFile(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../web/dev_test_users.js'),helper,'utf8');
   } catch (error) {
     await client.query('ROLLBACK');
     throw error;

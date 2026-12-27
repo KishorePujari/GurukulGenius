@@ -14,16 +14,8 @@ function run(): Promise<void> {
     throw new Error(`tsx binary not found at ${tsxBin}. Run npm install in api first.`);
   }
 
-  const demoInstitutionCode = String(process.env.DEMO_INSTITUTION_CODE || 'GURU').trim().toUpperCase();
-  const demoInstitutionName = String(process.env.DEMO_INSTITUTION_NAME || 'Gurukul Genius Demo School').trim();
-
-  const child = spawn(tsxBin, [seedScript], {
+  const child = spawn(tsxBin, [seedScript, '--demo'], {
     cwd: projectRoot,
-    env: {
-      ...process.env,
-      DEV_TEST_INSTITUTION_CODE: demoInstitutionCode,
-      DEV_TEST_INSTITUTION_NAME: demoInstitutionName
-    },
     stdio: 'inherit'
   });
 
