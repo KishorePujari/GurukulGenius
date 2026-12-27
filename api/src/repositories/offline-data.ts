@@ -35,15 +35,20 @@ export async function familyRegister(c:Client,school:string,campus:string,studen
     ...days.rows.map((r:{day:string;marks:string})=>({id:r.day,title:r.day,body:r.marks,date:r.day,until:null}))];
 }
 
-export async function publishedEvents(c:Client,school:string,campus:string,today:string):Promise<OfflineRow[]>{
-  const events=await c.query(`SELECT event->>'title' AS title,event->>'kind' AS kind,
+export async function publishedEvents(c:Client,school:string,campus:string,today:string,student?:string):Promise<OfflineRow[]>{
+  const events=await c.query(`SELECT event->>'title' AS title,coalesce(event->>'category',event->>'kind')||
+    coalesce(' until '||(event->>'cutoff'),'') AS kind,
     event->>'from' AS day,event->>'to' AS last,event->>'id' AS id
     FROM academic_schedules s JOIN institution_academic_years y
       ON y.id=s.academic_year_id AND y.institution_id=$1 AND y.is_active AND y.is_current
     CROSS JOIN LATERAL jsonb_array_elements(s.published->'events') event
     WHERE s.institution_id=$1 AND s.campus_id=$2 AND s.published IS NOT NULL
       AND (event->>'to')::date >= $3::date AND (event->>'from')::date <= $3::date+90
-    ORDER BY day,id LIMIT 40`,[school,campus,today]);
+      AND ($4::uuid IS NULL OR NOT (event ? 'sections') OR EXISTS(
+        SELECT FROM student_academic_details a WHERE a.institution_id=$1 AND a.campus_id=$2
+        AND a.academic_year_id=s.academic_year_id AND a.student_id=$4 AND a.is_current AND a.is_active
+        AND (event->'sections') ? a.campus_course_section_id::text))
+    ORDER BY day,id LIMIT 40`,[school,campus,today,student??null]);
   return events.rows.map((r:{id:string;title:string;day:string;last:string;kind:string})=>({id:r.id,title:r.title,body:r.kind+': '+r.day+(r.last===r.day?'':' to '+r.last),
     date:r.day,until:new Date(Date.parse(r.last+'T00:00:00+05:30')+86400000).toISOString()}));
 }

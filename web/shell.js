@@ -140,8 +140,8 @@
         { key: 'marks_entry', href: './marks_entry.html', label: 'Marks Entry', icon: '<path d="M5 2h14v20H5zM7 4v16h10V4zm2 3h6v2H9zm0 4h6v2H9zm0 4h4v2H9z" fill-rule="evenodd"/>' },
         { key: 'exam_reports', href: './exam_reports.html', label: 'Exam Reports', icon: '<path d="M5 2h14v20H5zM7 4v16h10V4zm2 3h6v2H9zm0 4h6v2H9zm0 4h4v2H9z" fill-rule="evenodd"/>' },
         { key: 'timetable', href: './timetable.html', label: 'My Timetable', icon: '<path d="M4 4h3V2h2v2h6V2h2v2h3v17H4zm2 5v10h12V9zm2 2h3v3H8zm5 0h3v3h-3zM8 15h3v2H8z" fill-rule="evenodd"/>' },
-        { key: 'academic_calendar', href: './academic_calendar.html', label: 'Academic Calendar', icon: '<path d="M4 4h3V2h2v2h6V2h2v2h3v17H4zm2 5v10h12V9zm2 2h3v3H8zm5 0h3v3h-3zM8 15h3v2H8z" fill-rule="evenodd"/>' },
-        { key: 'manage_academic_calendar', href: './manage_academic_calendar.html', label: 'Manage Academic Calendar', icon: '<path d="M4 4h3V2h2v2h6V2h2v2h3v17H4zm2 5v10h12V9zm2 2h3v3H8zm5 0h3v3h-3zM8 15h3v2H8z" fill-rule="evenodd"/>' },
+        { key: 'academic_calendar', href: './academic_calendar.html', label: 'Calendar', icon: '<path d="M4 4h3V2h2v2h6V2h2v2h3v17H4zm2 5v10h12V9zm2 2h3v3H8zm5 0h3v3h-3zM8 15h3v2H8z" fill-rule="evenodd"/>' },
+        { key: 'manage_academic_calendar', href: './manage_academic_calendar.html', label: 'Manage Calendar', icon: '<path d="M4 4h3V2h2v2h6V2h2v2h3v17H4zm2 5v10h12V9zm2 2h3v3H8zm5 0h3v3h-3zM8 15h3v2H8z" fill-rule="evenodd"/>' },
         { key: 'manage_timetable', href: './manage_timetable.html', label: 'Manage Timetable', icon: '<path d="M4 4h3V2h2v2h6V2h2v2h3v17H4zm2 5v10h12V9zm2 2h3v3H8zm5 0h3v3h-3zM8 15h3v2H8z" fill-rule="evenodd"/>' },
         { key: 'teacher_substitutions', href: './teacher_substitutions.html', label: 'Teacher Substitutions', icon: '<path d="M4 4h3V2h2v2h6V2h2v2h3v17H4zm2 5v10h12V9zm2 2h3v3H8zm5 0h3v3h-3zM8 15h3v2H8z" fill-rule="evenodd"/>' },
       ]
@@ -851,7 +851,7 @@
   function navigationFor(role){
     const gates=roleGates(role);
     const seen=new Set(),groups=new Map(),rootItems=[];
-    const root=new Set(['dashboard','homework_parent','attendance_parent','leaves_root','circulars_feed','notice_board']);
+    const root=new Set(['dashboard','homework_parent','attendance_parent','leaves_root','circulars_feed','notice_board','academic_calendar']);
     if(['DRIVER','ATTENDANT','PARENT','STUDENT'].includes(role))root.add('transport');
     if(['PARENT','STUDENT'].includes(role))root.add('fees_collections');
     const familyHomework=['PARENT','STUDENT'].includes(role);
@@ -3304,7 +3304,7 @@
       }else await loadHelper('GGData','offline-data');
       if(!current())return;
       if(roster)await window.GGRegister.refresh(false,true);
-      else await window.GGData.refresh(false,names);
+      else await window.GGData.refresh(false,names.includes('timetable')?[...names,'calendar']:names);
       if(!current())return;
       names.forEach((name,i)=>{
         if(marker(name)!==ids[i])return;

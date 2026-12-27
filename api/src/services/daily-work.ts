@@ -5,7 +5,6 @@ import {effective,working} from './schedule-rules.js';
 
 export function periodsFor(day:TeacherDay){
   const {plan,teacher,lessons}=day;
-  if(plan&&!working(plan,day.day))return [];
   const periods = plan?effective(plan,day.day).filter(x=>x.kind==='Lesson'):[];
   const result:{campusId:string;yearId:string;sectionId:string;subjectId:string;period:number;topic:string;
     start:string;end:string;room:string;phase:string;day:string;substitute:boolean}[]=[];
@@ -21,6 +20,8 @@ export function periodsFor(day:TeacherDay){
     add(slot.section,slot.subject,slot.period,lesson?.topic||'',phase,slot.start,slot.substitute,slot.end,slot.room);
   }
   for(const l of lessons){
+    if(plan&&(!working(plan,day.day,l.section)||plan.slots.some(s=>s.kind==='Lesson'&&s.section===l.section&&s.period===l.period)&&
+       !periods.some(s=>s.section===l.section&&s.period===l.period)))continue;
     if(l.state==='Missed'||periods.some(x=>x.section===l.section&&x.period===l.period))continue;
     add(l.section,l.subject,l.period,l.topic,l.state);
   }

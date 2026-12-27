@@ -4,6 +4,15 @@
 school acceptance, deployment, billing change or mobile release. No new modules
 until MVP-08 unless the pilot owner records a launch blocker here.
 
+## MVP-27: Academic Calendar, Holidays and Working Days
+
+- Migration 232 applied locally. Restart the API and notification worker with `npm run dev:all` from `api`. Rebuild mobile bundles before device testing.
+- Main menu > Calendar shows published dates. Academics > Manage Calendar uses the existing timetable permissions, draft, history and publication review. Publishing also publishes any outstanding timetable and substitution edits for that campus/year.
+- Select weekly days, alternate Saturdays, holidays, vacations, make-up timetables, emergency closures, half-day closing times or informational events. Apply campus-wide or to selected sections. A half-day omits the afternoon register and periods ending after closing.
+- Copy or import dates previews one destination draft at a time. Use exported JSON or another authorized draft. Review shifted dates, skipped conflicts and campus-specific exceptions. Weekly settings do not transfer. Calendar publication defaults to a generic campus-wide alert for teachers and families; uncheck it if inappropriate.
+- Passed: TypeScript, 27 focused tests, isolated PostgreSQL release checks (`npm run test:release -- --calendar`), offline browser harness, both calendar pages across desktop/mobile Classic/Wow Light/Dark (synthetic fixtures).
+- Pending pilot acceptance: review school dates and rollover, test actual push delivery and linked-child offline refresh on physical Android and iOS devices. No production deployment or school sign-off.
+
 ## MVP-26: Intelligent Notice Board
 
 - Migration 231 applied locally. Restart the API and notifications worker together with `npm run dev:all` from `api`. Rebuild mobile bundles for device testing. No new permission, school plan or menu entry.

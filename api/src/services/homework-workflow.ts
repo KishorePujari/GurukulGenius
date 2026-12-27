@@ -55,7 +55,7 @@ export async function workflow(token:string,d:z.infer<typeof action>){
       if(sections&&!sections.some(s=>s.sectionId===d.sectionId))deny();
       const {plan,...data}=await repo.editor(c,id,{...a,allowedCampusIds:[d.campusId]},d.sectionId,d.date,d.exclude);
       let date=d.date;
-      if(settings.workingDays)for(let n=0;n<60&&!working(plan||emptySchedule(),date);n++)date=plusDays(date,1);
+      if(settings.workingDays)for(let n=0;n<60&&!working(plan||emptySchedule(),date,d.sectionId);n++)date=plusDays(date,1);
       return {ok:true,...data,date};
     }
     const w=d.homeworkId,s=d.studentId;

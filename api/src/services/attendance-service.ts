@@ -7,7 +7,7 @@ import { load as loadSchedule } from '../repositories/timetable.js';
 import { dailyWork } from './daily-work.js';
 import { assignedSections, rosterRows, upcomingLeave } from '../repositories/offline-rosters.js';
 import { delta } from './offline-data.js';
-import { effective, working, patternDay, plusDays, type Schedule } from './schedule-rules.js';
+import { effective, applies, dayRule, plusDays, type Schedule } from './schedule-rules.js';
 import { resolveFeatureFlag } from './tenant-access-service.js';
 import { featureEnabled } from './feature-policy.js';
 import { requestedScope } from './tenant-access-service.js';
@@ -835,11 +835,11 @@ export async function listAttendancePolicies(input: {
 }
 
 export function attendanceDay(plan:Schedule,section:string,date:string,mode:AttendancePolicyMode){
-  const events=plan.events.filter(e=>e.from<=date&&e.to>=date);
+  const events=plan.events.filter(e=>applies(e,section)&&e.from<=date&&e.to>=date);
   const scheduled=mode==='EVERY_PERIOD'&&plan.slots.some(s=>s.kind==='Lesson'&&s.section===section);
   const lessons=scheduled?effective(plan,date).flatMap(s=>s.kind==='Lesson'&&s.section===section?
     [{period:s.period,teacher:s.teacher,subject:s.subject,start:s.start,end:s.end}]:[]):null;
-  return {lessons,summary:{working:working(plan,date),pattern:patternDay(plan,date),
+  return {lessons,summary:{...dayRule(plan,date,section),
     events:events.map(e=>({kind:e.kind,title:e.title})),periods:lessons?.map(l=>l.period)??null}};
 }
 
@@ -847,7 +847,7 @@ async function publishedDay(s:{institutionId:string;campusId:string;yearId:strin
   if(!s.yearId||!(await resolveFeatureFlag({...s,featureCode:'TIMETABLE'})).isEnabled)return null;
   const row=await loadSchedule(db,s,false,true);
   if(!row?.published)return null;
-  if(date<row.start||date>row.end)return {lessons:null,summary:{working:false,pattern:null,
+  if(date<row.start||date>row.end)return {lessons:null,summary:{working:false,pattern:null,cutoff:undefined,
     events:[{kind:'Closed',title:'Outside the selected academic year'}],periods:null}};
   return attendanceDay(row.published,section,date,mode);
 }
@@ -917,6 +917,9 @@ export async function getEffectiveAttendancePolicy(input: {
   });
 
   const day=await publishedDay({institutionId:scoped.institutionId,campusId:sectionCampusId,yearId},sectionId,attendanceDate,policy.attendanceMode);
+  if(day?.summary.cutoff&&policy.attendanceMode==='TWICE_DAILY'){
+    policy.attendanceMode='ONCE_DAILY';policy.requiredPeriodsPerDay=1;
+  }
   const names=await subjectNames(db,scoped.institutionId,day?.lessons?.map(l=>l.subject)??[]);
   return {
     ok: true,
@@ -1205,6 +1208,7 @@ export async function offlineRoster(token:string,input?:{institutionId:string;pr
     const plan=plans.get(key);
     if(plan&&!titles.has(key))titles.set(key,await subjectNames(db,a.tenantId,[...new Set(plan.slots.flatMap(x=>x.kind==='Lesson'?[x.subject]:[]))]));
     const names=titles.get(key);
+    const modeFor=(date:string)=>plan&&dayRule(plan,date,section.id).cutoff&&policy.attendanceMode==='TWICE_DAILY'?'ONCE_DAILY':policy.attendanceMode;
     const settings={rules:policy.rules,allowedStatuses:policy.allowedStatuses,allowLeaveMarking:policy.allowLeaveMarking,requiredPeriodsPerDay:policy.requiredPeriodsPerDay};
     const calendar=plan?attendanceDay(plan,section.id,day,policy.attendanceMode):null;
     if(staff){
@@ -1217,8 +1221,8 @@ export async function offlineRoster(token:string,input?:{institutionId:string;pr
         if(absent.some(l=>!l.section))continue;
         const periods=plan?effective(plan,date).flatMap(s=>s.kind==='Lesson'&&s.section===section.id&&s.teacher===staff?
           [{period:s.period,start:s.start,end:s.end,subject:names?.get(s.subject)}]:[]):[];
-        (upcoming[date]??=[]).push({...settings,id:section.id,periods,closed:!!plan&&(!working(plan,date)||!!scheduled&&!periods.length),
-          attendanceMode:policy.attendanceMode,afternoonStart:policy.afternoonStart,daily:policy.attendanceMode==='ONCE_DAILY',
+        (upcoming[date]??=[]).push({...settings,id:section.id,periods,closed:!!plan&&(!dayRule(plan,date,section.id).working||!!scheduled&&!periods.length),
+          attendanceMode:modeFor(date),afternoonStart:policy.afternoonStart,daily:modeFor(date)==='ONCE_DAILY',requiredPeriodsPerDay:modeFor(date)==='ONCE_DAILY'?1:policy.requiredPeriodsPerDay,
           leave:absent.filter(l=>l.section===section.id&&l.student&&membersById.has(l.student)).map(l=>l.student)});
       }
     }
@@ -1227,8 +1231,8 @@ export async function offlineRoster(token:string,input?:{institutionId:string;pr
       .map(({period,start,end})=>({period,start,end,subject:names?.get(calendar?.lessons?.find(l=>l.period===period)?.subject??'')}));
     classes.push({...settings,id:section.id,campusId:section.campusId,label:section.label,yearId:section.yearId,yearEnd:section.yearEnd,periods,
       closed:calendar?.summary.working===false || (!!calendar?.lessons&&!periods.length),
-      attendanceMode:policy.attendanceMode,afternoonStart:policy.afternoonStart,
-      daily:policy.attendanceMode==='ONCE_DAILY',taken:taken.filter(x=>x.section===section.id).map(x=>x.period),
+      attendanceMode:modeFor(day),afternoonStart:policy.afternoonStart,
+      daily:modeFor(day)==='ONCE_DAILY',requiredPeriodsPerDay:modeFor(day)==='ONCE_DAILY'?1:policy.requiredPeriodsPerDay,taken:taken.filter(x=>x.section===section.id).map(x=>x.period),
       students:members.map(({id,name,roll,leave})=>({id,name,roll,leave}))});
   }
   await writeAudit({institutionId:a.tenantId,actorAccountId:a.accountId,actorProfileId:a.profileId,
@@ -1335,6 +1339,8 @@ export async function upsertAttendanceSession(input: {
   const scheduleScope={institutionId:scoped.institutionId,campusId:sectionScope.row.campusId,yearId:sectionScope.row.academicYearId};
   const day=await publishedDay(scheduleScope,sectionScope.row.sectionId,date,effectivePolicy.attendanceMode);
   if(day&&!day.summary.working)return {ok:false,error:'Attendance is closed for this non-working day.'};
+  if(day?.summary.cutoff&&effectivePolicy.attendanceMode==='TWICE_DAILY'&&periodNo===2)
+    return {ok:false,error:'No afternoon register on a half-day.'};
   if(day?.lessons){
     const lesson=day.lessons.find(l=>l.period===periodNo);
     if(!lesson)return {ok:false,error:'No published lesson for this period.'};

@@ -1,5 +1,5 @@
 // Only the published calendar document is controlled. Never cache API requests.
-const cacheName='gg-calendar-static-v2';
+const cacheName='gg-calendar-static-v3';
 const assets=new Set(['academic_calendar.html','config.js','shell.js','session-sync.js','timetable.js',
   'styles.css','timetable.css','assets/brand/logo-mark-64.png'].map(path=>new URL(path,self.location.href).href));
 

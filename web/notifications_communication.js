@@ -285,6 +285,7 @@
     const row = thread && typeof thread === 'object' ? thread : {};
     const meta = row.metaJson && typeof row.metaJson === 'object' ? row.metaJson : {};
     const threadType = String(row.threadType || '').trim().toUpperCase();
+    if(['academic_calendar.html','timetable.html'].includes(meta.deepLink))return './'+meta.deepLink;
     if(threadType==='SYSTEM'&&/^giving\.html\?receipt=[a-f0-9-]+&school=[a-f0-9-]+&campus=[a-f0-9-]+$/.test(meta.givingReceipt))
       return './'+meta.givingReceipt;
     if (threadType === 'HOMEWORK' && meta.homeworkId) {
@@ -297,6 +298,8 @@
   }
 
   function relatedActionLabel(thread) {
+    if(thread?.metaJson?.deepLink==='academic_calendar.html')return 'Open Calendar';
+    if(thread?.metaJson?.deepLink==='timetable.html')return 'Open Timetable';
     if(thread?.metaJson?.givingReceipt)return 'Open receipt';
     const threadType = String((thread && thread.threadType) || '').trim().toUpperCase();
     if (threadType === 'HOMEWORK') return 'Open Homework';

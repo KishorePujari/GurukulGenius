@@ -19,12 +19,16 @@
   const form=(id,heading,fields,button)=>'<form id="'+id+'"><h3>'+heading+'</h3><div class="fields">'+fields+
     '<button class="pill primary">'+button+'</button></div></form>';
   const editor=dates?
+    '<details><summary>Copy or import dates</summary><div class="fields"><label>Source campus<select id="sourceCampus"></select></label><label>Source year<select id="sourceYear"></select></label>'+
+    '<button class="pill" id="copyDates">Preview from draft</button><label>Calendar file<input type="file" accept=".json" id="dateFile"></label><button class="pill" id="importDates">Preview file</button><button class="pill" id="exportDates">Export dates</button></div>'+
+    '<p>Only dates are copied. Weekly schedules stay unchanged. Check shifted dates before publishing.</p><div id="datePreview" aria-live="polite"></div></details>'+
     '<h3>Weekly working days</h3><div class="line" id="workdays"></div>'+
     '<details><summary>Alternate Saturdays</summary><label>First working Saturday<input id="firstSaturday" type="date"></label>'+
     '<button id="alternate" class="pill">Add every second Saturday</button><p>Uses the Saturday timetable. Existing holidays and overrides take priority.</p></details>'+
     '<p id="yearImpact" role="status"></p><p>Holidays and vacations close classes and attendance. Events do not change the school day. Use Working for make-up classes.</p>'+
     form('events','Calendar entry',select('Type','kind')+input('Title','title','text','maxlength="80"')+range+
-      '<label hidden>Timetable to follow<select name="pattern"></select></label>','Add dates')+
+      input('Closing time','cutoff','time')+'<label>Applies to<select id="eventScope"><option value="all">Entire campus</option><option value="selected">Selected classes or sections</option></select></label>'+
+      '<fieldset hidden id="eventSections"></fieldset><label hidden>Timetable to follow<select name="pattern"></select></label>','Add dates')+
     '<button class="pill" id="cancelEvent" hidden type="button">Cancel edit</button>':
     builder?form('slots','Weekly periods',select('Type','kind')+select('Day','day')+timeFields+
       input('Period','period','number','min="1" max="20" value="1"')+select('Section','section')+
@@ -200,19 +204,30 @@
       }
     }
   }
-  const eventLabel=e=>e.title+(e.pattern==null?'':' | '+names[e.pattern]+' timetable');
+  const eventLabel=e=>[e.category,e.title,e.cutoff&&'Closes at '+e.cutoff,
+    e.sections&&(manage?e.sections.map(id=>label('sections',id)).join(', '):'Selected classes')].filter(Boolean).join(' | ')+(e.pattern==null?'':' | '+names[e.pattern]+' timetable');
   const countLabel=(n,label)=>n+' '+label+(n===1?'':'s');
-  function dayRule(schedule,date){
-    const exception=schedule.events.find(e=>e.kind!=='Event'&&e.from<=date&&date<=e.to);
+  function dayRule(schedule,date,section){
+    const family=!manage&&['PARENT','STUDENT'].includes(shell.getActiveProfile()?.roleCode);
+    const matches=schedule.events.filter(e=>e.kind!=='Event'&&e.from<=date&&date<=e.to&&
+      (!e.sections||family||e.sections.includes(section)));
+    const exception=matches.find(e=>e.category==='Emergency')||matches.find(e=>e.sections)||matches[0];
     return {working:exception?exception.kind==='Working':(schedule.workingDays||schedule.days).includes(weekday(date)),
-      pattern:exception?.pattern??weekday(date)};
+      pattern:exception?.pattern??weekday(date),cutoff:exception?.cutoff};
   }
   function impact(){
     let open=0,closed=0,lessons=0;
-    const counts=names.map((_,i)=>plan.slots.filter(s=>s.kind==='Lesson'&&s.day===i).length);
+    const slots=plan.slots.filter(s=>s.kind==='Lesson');
     for(let date=term.start;date<=term.end;date=shift(date,1)){
-      const rule=dayRule(plan,date);
-      if(rule.working){open++;lessons+=counts[rule.pattern];}else closed++;
+      const active={...plan,events:plan.events.filter(e=>e.from<=date&&date<=e.to)};
+      const rule=dayRule(active,date);
+      if(rule.working)open++;else closed++;
+      const rules=new Map();
+      for(const slot of slots){
+        if(!rules.has(slot.section))rules.set(slot.section,dayRule(active,date,slot.section));
+        const r=rules.get(slot.section);
+        if(r.working&&r.pattern===slot.day&&(!r.cutoff||slot.end<=r.cutoff))lessons++;
+      }
     }
     return [countLabel(open,'working day'),countLabel(closed,'closed day'),countLabel(lessons,'lesson')+' across campus'].join(' | ');
   }
@@ -500,10 +515,84 @@
       });
     };
   }
+  function clashes(a,b){
+    return a.kind!=='Event'&&b.kind!=='Event'&&a.from<=b.to&&b.from<=a.to&&
+      (a.category==='Emergency')===(b.category==='Emergency')&&
+      (!a.sections&&!b.sections||a.sections?.some(id=>b.sections?.includes(id)));
+  }
+  function setupCopy(){
+    const source=el('sourceCampus'),period=el('sourceYear'),file=el('dateFile'),preview=el('datePreview');
+    fill(source,Array.from(campus.options,o=>({id:o.value,name:o.text})),campus.value);
+    fill(period,years,year.value);
+    file.value='';
+    preview.replaceChildren();
+    source.onchange=period.onchange=file.onchange=()=>preview.replaceChildren();
+    el('exportDates').onclick=()=>{
+      const payload={format:'calendar-1',institutionId:school.value,campusId:campus.value,yearId:year.value,start:term.start,events:plan.events};
+      const a=node('a');
+      a.href=URL.createObjectURL(new Blob([JSON.stringify(payload)],{type:'application/json'}));
+      a.download='calendar-'+term.start+'.json';a.click();
+      setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+    };
+    el('copyDates').onclick=()=>run(async()=>{
+      preview.replaceChildren();
+      if(source.value===campus.value&&period.value===year.value)throw Error('Choose a different campus or year.');
+      const start=years.find(y=>y.id===period.value).start;
+      const result=await api('read',{...context(),campusId:source.value,yearId:period.value,start});
+      review({campusId:source.value,yearId:period.value,start,events:result.plan.events});
+    });
+    el('importDates').onclick=()=>run(async()=>{
+      preview.replaceChildren();
+      const doc=file.files[0];
+      if(!doc||doc.size>2000000)throw Error('Choose a calendar JSON file up to 2 MB.');
+      const item=await doc.text().then(t=>{try{return JSON.parse(t);}catch{return null;}});
+      if(item?.format!=='calendar-1'||item.institutionId!==school.value||!Array.from(campus.options).some(o=>o.value===item.campusId)
+        ||!years.some(y=>y.id===item.yearId&&y.start===item.start)||!Array.isArray(item.events)||item.events.length>500)
+        throw Error('Choose a calendar exported from an accessible campus and year of this institution.');
+      review(item);
+    });
+    function review(src){
+      const rollover=src.yearId!==year.value,add=[],valid=new Set(refs.sections.map(s=>s.id));
+      const adjust=d=>{
+        if(typeof d!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(d))return '';
+        const date=(Number(d.slice(0,4))+Number(term.start.slice(0,4))-Number(src.start.slice(0,4)))+d.slice(4);
+        return date>=term.start&&date<=term.end&&Number.isFinite(+dateOf(date))&&shift(date,0)===date?date:'';
+      };
+      const signature=e=>JSON.stringify([e.kind,e.title,e.from,e.to,e.category,e.pattern,e.cutoff,[...(e.sections||[])].sort()]);
+      const seen=new Set(plan.events.map(signature));
+      for(const entry of src.events){
+        if(!entry||typeof entry.title!=='string'||!entry.title.trim()||entry.title.length>80||
+           !['Holiday','Working','Vacation','Event'].includes(entry.kind)||
+           Object.keys(entry).some(k=>!['id','title','kind','from','to','sections','category','cutoff','pattern'].includes(k))||
+           ('category' in entry&&!(entry.kind==='Holiday'?entry.category==='Emergency':entry.kind==='Event'&&['Exam','PTM','Sports','School event'].includes(entry.category)))||
+           ('pattern' in entry&&(entry.kind!=='Working'||!names.hasOwnProperty(entry.pattern)||!Number.isInteger(entry.pattern)))||
+           ('cutoff' in entry&&(entry.kind!=='Working'||typeof entry.cutoff!=='string'||!/^([01]\d|2[0-3]):[0-5]\d$/.test(entry.cutoff)||entry.cutoff==='00:00')))
+          throw Error('Check the entries in the calendar file.');
+        if(rollover&&(entry.category==='Emergency'||entry.title==='Working Saturday'))continue;
+        if('sections' in entry&&(rollover||src.campusId!==campus.value||!Array.isArray(entry.sections)||!entry.sections.length||
+          entry.sections.length>500||entry.sections.some(id=>!valid.has(id))))continue;
+        const e={...entry,id:crypto.randomUUID(),from:adjust(entry.from),to:adjust(entry.to)};
+        if(!e.from||!e.to||e.to<e.from||seen.has(signature(e))||plan.events.some(x=>clashes(e,x))||add.some(x=>clashes(e,x)))continue;
+        seen.add(signature(e));add.push(e);
+      }
+      if(plan.events.length+add.length>500)throw Error('This would exceed 500 calendar entries.');
+      message('');
+      preview.append(node('p',add.length+' to add, '+(src.events.length-add.length)+' skipped (duplicates, conflicts, out-of-year or local exceptions).'));
+      for(const e of add)preview.append(node('p',e.from+' to '+e.to+' | '+e.kind+' | '+eventLabel(e)));
+      if(!add.length)return;
+      const apply=node('button','Add to current draft','pill');
+      apply.onclick=()=>{plan.events.push(...add);changed();message('Review the dates and save your draft.');};
+      preview.append(apply);
+    }
+  }
   function editEvent(item){
     const form=el('events'),f=form.elements;
     form.dataset.edit=item?.id||'';
-    f.kind.value=item?.kind||'Holiday';
+    f.kind.value=item?.category||(item?.cutoff?'Half-day':item?.kind)||'Holiday';
+    f.cutoff.value=item?.cutoff||'';
+    el('eventScope').value=item?.sections?'selected':'all';
+    el('eventScope').onchange();
+    for(const box of el('eventSections').querySelectorAll('input'))box.checked=!!item?.sections?.includes(box.value);
     f.title.value=item?.title||'';
     f.from.value=item?.from||(today<term.start||today>term.end?term.start:today);
     f.to.value=item?.to||f.from.value;
@@ -514,6 +603,7 @@
     if(item)f.title.focus();
   }
   function changed() {
+    if(dates)el('datePreview').replaceChildren();
     if(cover)el('coverPreview').replaceChildren();
     if(builder)el('proposal').replaceChildren();
     dirty=true;
@@ -650,7 +740,7 @@
         if(plan.days.includes(6))return message('Uncheck Saturday in weekly working days first.',true);
         const entries=[];
         for(let d=first;d<=term.end&&entries.length<=500;d=shift(d,14)){
-          if(!plan.events.some(e=>e.kind!=='Event'&&e.from<=d&&d<=e.to))
+          if(!plan.events.some(e=>!e.sections&&e.kind!=='Event'&&e.from<=d&&d<=e.to))
             entries.push({id:crypto.randomUUID(),kind:'Working',title:'Working Saturday',from:d,to:d});
         }
         if(entries.length+plan.events.length>500)return message('Too many calendar entries.',true);
@@ -668,9 +758,21 @@
         el('workdays').append(day);
       });
       const f=el('events').elements;
-      f.kind.replaceChildren(...['Holiday','Vacation','Working','Event'].map(t=>new Option(t,t)));
+      f.kind.replaceChildren(...['Holiday','Vacation','Emergency','Working','Half-day','Event','Exam','PTM','Sports','School event'].map(t=>new Option(t,t)));
       f.pattern.replaceChildren(new Option('Actual weekday',''),...names.map((name,i)=>new Option(name,String(i))));
-      f.kind.onchange=()=>{f.pattern.disabled=f.pattern.parentElement.hidden=f.kind.value!=='Working';};
+      f.kind.onchange=()=>{
+        f.pattern.disabled=f.pattern.parentElement.hidden=!['Working','Half-day'].includes(f.kind.value);
+        f.cutoff.disabled=f.cutoff.parentElement.hidden=f.kind.value!=='Half-day';
+      };
+      const list=el('eventSections');
+      list.replaceChildren(node('legend','Choose sections'));
+      for(const section of refs.sections){
+        const check=node('input'),row=node('label',section.name,'tick');
+        check.type='checkbox';check.value=section.id;
+        row.prepend(check);list.append(row);
+      }
+      el('eventScope').onchange=()=>{list.hidden=el('eventScope').value==='all';};
+      setupCopy();
       el('cancelEvent').onclick=()=>editEvent(null);
       editEvent(null);
       f.from.onchange=()=>{if(f.to.value<f.from.value) f.to.value=f.from.value;};
@@ -761,7 +863,7 @@
     if (calendar) {
       const scope=context();
       const labels={term,scope:[school,campus,year].map(s=>s.selectedOptions[0].text).join(' | ')};
-      snapshot=await window.GGSync.calendar(scope,labels,since=>api('calendar',{...scope,since}));
+      snapshot=await window.GGSync.calendar(scope,labels,(since,selection)=>api('calendar',{...scope,since,selection}));
       data=snapshot.data;
     } else data=await api('read',{...context(),start});
     if (wardPending) return;
@@ -815,8 +917,17 @@
         if (id!=='cover') item.id=form.dataset.edit||crypto.randomUUID();
         if(id==='events'){
           if(item.from>item.to)return message('End date must be on or after the start date.',true);
-          if(item.kind!=='Event'&&plan.events.some(e=>e.id!==item.id&&e.kind!=='Event'&&item.from<=e.to&&item.to>=e.from))
-            return message('A closure or working override already covers these dates.',true);
+          if(el('eventScope').value==='selected'){
+            item.sections=Array.from(el('eventSections').querySelectorAll('input:checked'),x=>x.value);
+            if(!item.sections.length)return message('Choose at least one section.',true);
+          }
+          if(item.kind==='Half-day')item.kind='Working';
+          else if(['Emergency','Exam','PTM','Sports','School event'].includes(item.kind)){
+            item.category=item.kind;item.kind=item.category==='Emergency'?'Holiday':'Event';
+          }
+          if(item.from<term.start||item.to>term.end)return message('Choose dates within the academic year.',true);
+          if(plan.events.some(e=>e.id!==item.id&&clashes(item,e)))
+            return message('A closure or working override already covers these dates for this group.',true);
           if(item.pattern) item.pattern=Number(item.pattern);else delete item.pattern;
           plan.events=plan.events.filter(e=>e.id!==item.id);
           editEvent(null);
@@ -832,7 +943,7 @@
       };
     }
     async function commit(publish) {
-      const out=await api(publish?'publish':'save',{...context(),plan,settings:appliedSettings,version:data.version,notify:publish&&el('notifyPlan').checked});
+      const out=await api(publish?'publish':'save',{...context(),plan,settings:appliedSettings,version:data.version,calendar:dates,notify:publish&&el('notifyPlan').checked});
       dirty=false;
       await read();
       message((publish?'Published revision '+out.version+'. ':'Draft saved. ')+(out.notification||''));
@@ -847,7 +958,7 @@
     el('reviewPlan').onclick=()=>{
       el('publishSummary').textContent=el('ttScope').textContent+' | '+[countLabel(plan.slots.length,'period'),
         countLabel(plan.events.length,'event'),countLabel(plan.cover.length,'substitution')].join(', ')+'. '+impact()+'. This updates attendance expectations.';
-      el('notifyPlan').checked=false;
+      el('notifyPlan').checked=dates;
       dialog.returnValue='';
       dialog.showModal();
     };
@@ -944,7 +1055,7 @@
     if (busy) wardPending=true;
     else run(getOptions);
   });
-  if(key==='timetable')window.addEventListener('gg:feed-change',event=>{
+  if(calendar||key==='timetable')window.addEventListener('gg:feed-change',event=>{
     if(event.detail!=='timetable' || dirty || offlineStartup)return;
     if(busy)refreshPending=true;
     else if(school.value)void run(read);

@@ -31,6 +31,14 @@ async function review(browser,file){
     if(/^(assets\/brand\/)?[\w.-]+\.(html|js|css|png|svg|webmanifest)$/.test(name)&&fs.existsSync(path.join(web,name)))
       return route.fulfill({path:path.join(web,name)});
     if(!name.startsWith('v1/')||name.endsWith('/events'))return route.abort();
+    if(file.endsWith('academic_calendar.html')&&name.startsWith('v1/timetable/')){
+      const event={id:'e',kind:'Holiday',title:'Campus holiday',from:'2035-01-03',to:'2035-01-03'};
+      return route.fulfill({json:{ok:true,schools:[{id:'school',name:'School'}],campuses:[{id:'site',name:'Campus'},{id:'west',name:'West'}],
+        years:[{id:'year',name:'2035',start:'2035-01-01',end:'2035-12-31',current:true}],
+        version:1,publishedVersion:1,mode:'reset',events:[event],workingDays:[1,2,3,4,5],
+        plan:{days:[1,2,3,4,5],events:[event],slots:[],cover:[],unavailable:[]},history:[],issues:[],
+        refs:{sections:[{id:'section',name:'Class 2 / Sunflower'}],teachers:[],subjects:[],assignments:[]}}});
+    }
     if(file==='manage_notice_board.html'&&name==='v1/notices/lookups')
       return route.fulfill({json:{ok:true,canManage:true,schoolWide:true,institutionId:'school',
         institutions:[{id:'school',name:'School'}],campuses:[{id:'site',name:'Campus'}],
@@ -73,6 +81,20 @@ async function review(browser,file){
     if(result.initialTheme.join('/')!=='neo/dark')errors.add('Saved theme not applied');
     if(result.status!=='rendered')errors.add('Page content missing');
     if(file==='circulars_feed.html'&&await page.locator('.circular-tabs a').count()!==1)errors.add('Parent circular navigation');
+    if(file==='academic_calendar.html')await page.locator('#ttAgenda .entry').filter({hasText:'Campus holiday'}).waitFor();
+    if(file==='manage_academic_calendar.html'){
+      await page.selectOption('#events [name=kind]','Half-day');
+      await page.fill('#events [name=title]','Early closing');
+      await page.fill('#events [name=cutoff]','12:30');
+      await page.selectOption('#eventScope','selected');
+      await page.check('#eventSections input');
+      await page.click('#events button');
+      await page.getByText(/Early closing.*12:30.*Sunflower/i).first().waitFor();
+      await page.getByText('Copy or import dates').click();
+      await page.selectOption('#sourceCampus','west');
+      await page.click('#copyDates');
+      await page.locator('#datePreview').getByText(/0 to add, 1 skipped/).waitFor();
+    }
     if(file==='manage_notice_board.html'){
       await page.click('#mnAddBtn',{timeout:4000});
       await page.selectOption('#mnFormCampus','site');

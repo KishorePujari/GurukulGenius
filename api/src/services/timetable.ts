@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import {isDeepStrictEqual} from 'node:util';
-import {randomUUID} from 'node:crypto';
+import {randomUUID,createHash} from 'node:crypto';
 import {policySchema} from './teaching-policy.js';
 import {generate,generatorSchema,validateTargets} from './timetable-generator.js';
 import { db } from '../db.js';
@@ -15,13 +15,16 @@ import { scheduleSchema,checkPlan,publicationIssues,absent,effective,emptySchedu
 const uuid=z.string().uuid();
 const common=z.object({institutionId:uuid,studentId:uuid.optional(),manage:z.boolean()});
 const scope=common.extend({campusId:uuid,yearId:uuid});
-const write=scope.extend({version:z.number().int().nonnegative(),plan:scheduleSchema,settings:generatorSchema.optional(),notify:z.boolean().default(false)}).strict();
+const write=scope.extend({version:z.number().int().nonnegative(),plan:scheduleSchema,settings:generatorSchema.optional(),calendar:z.boolean().optional(),notify:z.boolean().default(false)}).strict();
 type Write=z.infer<typeof write>;
 export function allowed(actor:Pick<TenantAccessProfile,'permissions'|'disabledFeatures'>,manage:boolean) {
   return !actor.disabledFeatures.has('TIMETABLE') && actor.permissions.includes(manage?'timetable.manage':'timetable.view');
 }
 
 export function validateRefs(plan:Schedule,refs:Awaited<ReturnType<typeof repo.references>>) {
+  const sections=new Set(refs.sections.map(s=>s.id));
+  if(plan.events.some(e=>e.sections?.some(id=>!sections.has(id))))
+    throw new SetupConflict('Choose sections from this campus and academic year.');
   const teachers=new Set(refs.teachers.map(t=>t.id));
   for (const item of [...plan.unavailable,...plan.cover]) {
     if (!teachers.has(item.teacher)) throw new SetupConflict('Select an active teacher at this campus.');
@@ -91,6 +94,7 @@ export async function readPlan(s:repo.Scope,actor:TenantAccessProfile,manage:boo
     publishedSlots:row.published?.slots??[],issues:publicationIssues(plan,row,leave,others,rules),history:await repo.history(s,client)};
   const family=['STUDENT','PARENT'].includes(actor.roleCode);
   const personal=await repo.personal(client,s,actor,student);
+  const sections=family?Array.from(personal.sections) as string[]:undefined;
   const all=!family && actor.roleCode!=='TEACHER' && (actor.permissions.includes('timetable.manage') ||
     ['PRINCIPAL','VICE_PRINCIPAL','CHAIRMAN_FOUNDER'].includes(actor.roleCode));
   const end=plusDays(start,6);
@@ -99,7 +103,7 @@ export async function readPlan(s:repo.Scope,actor:TenantAccessProfile,manage:boo
     const inYear=date>=row.start && date<=row.end;
     const away=[...leave,...plan.unavailable,...outsideHours(plan,date)];
     const slots=[];
-    if (inYear) for (const slot of effective(plan,date)) {
+    if (inYear) for (const slot of effective(plan,date,sections?.[0])) {
       if (slot.kind!=='Lesson') { slots.push(slot); continue; }
       if (!all && !(family?personal.sections.has(slot.section):personal.staff.has(slot.teacher))) continue;
       slots.push({kind:slot.kind,start:slot.start,end:slot.end,room:slot.room,period:slot.period,
@@ -107,30 +111,39 @@ export async function readPlan(s:repo.Scope,actor:TenantAccessProfile,manage:boo
         subject:refs.subjects.find(x=>x.id===slot.subject)?.name,teacher:refs.teachers.find(t=>t.id===slot.teacher)?.name,
         substitute:slot.substitute,unavailable:absent(away,slot,date)});
     }
-    return {date,inYear,working:inYear && working(plan,date),slots};
+    return {date,inYear,working:inYear && (sections?.length?sections.some(id=>working(plan,date,id)):working(plan,date)||slots.length>0),slots};
   });
   const homework=family && !actor.disabledFeatures.has('HOMEWORK') && actor.permissions.includes('homework.view') && personal.sections.size?
     await repo.homework(s,Array.from(personal.sections) as string[],personal.students,start,end,client):[];
-  return {days,homework,workingDays:plan.days,events:plan.events,publishedVersion:row.publishedVersion,
+  return {days,homework,workingDays:plan.days,events:visibleEvents(plan.events,sections),publishedVersion:row.publishedVersion,
     filters:all?{sections:refs.sections,teachers:refs.teachers}:undefined,
     canMark:!family && actor.permissions.includes('attendance.manage') && !actor.disabledFeatures.has('ATTENDANCE_TAKE')};
 }
 
-export async function syncCalendar(s:repo.Scope,since:number,client:Parameters<typeof repo.load>[0]=db) {
+function visibleEvents(events:Schedule['events'],sections?:string[]){
+  if(!sections)return events;
+  return events.flatMap(e=>{
+    if(!e.sections)return [e];
+    const own=e.sections.filter(id=>sections.includes(id));
+    return own.length?[{...e,sections:own}]:[];
+  });
+}
+export async function syncCalendar(s:repo.Scope,since:number,client:Parameters<typeof repo.load>[0]=db,sections?:string[]) {
   const row=await repo.publishedCalendar(client,s,since);
   if (!row) return {mode:'reset',publishedVersion:null,workingDays:[],events:[]};
   const publishedVersion=row.version;
   if (since===publishedVersion) return {mode:'unchanged',publishedVersion};
-  const events=row.events??[];
+  const events=visibleEvents(row.events??[],sections);
   const workingDays=row.days??[];
   if (!row.previous) return {mode:'reset',publishedVersion,workingDays,events};
-  const old=new Map(row.previous.map(e=>[e.id,e]));
+  const previous=visibleEvents(row.previous,sections);
+  const old=new Map(previous.map(e=>[e.id,e]));
   const ids=new Set(events.map(e=>e.id));
-  if (old.size!==row.previous.length || ids.size!==events.length)
+  if (old.size!==previous.length || ids.size!==events.length)
     return {mode:'reset',publishedVersion,workingDays,events};
   return {mode:'delta',publishedVersion,workingDays,
     events:events.filter(e=>JSON.stringify(old.get(e.id))!==JSON.stringify(e)),
-    removed:row.previous.filter(e=>!ids.has(e.id)).map(e=>e.id)};
+    removed:previous.filter(e=>!ids.has(e.id)).map(e=>e.id)};
 }
 
 export async function timetable(token:string,action:string,body:unknown) {
@@ -179,8 +192,11 @@ export async function timetable(token:string,action:string,body:unknown) {
       !(await resolveFeatureFlag({featureCode:'TIMETABLE',institutionId:target,campusId})).isEnabled)
     throw new AccessDenied('Timetable unavailable for this campus or year.');
   if (action==='calendar') {
-    const {since}=scope.extend({manage:z.literal(false),since:z.number().int().min(0).max(2147483647).default(0)}).strict().parse(body);
-    return syncCalendar(s,since);
+    const {since,selection}=scope.extend({selection:z.string().max(64).optional(),manage:z.literal(false),since:z.number().int().min(0).max(2147483647).default(0)}).strict().parse(body);
+    if(!['PARENT','STUDENT'].includes(actor.roleCode))return syncCalendar(s,since);
+    const sections=Array.from((await repo.personal(db,s,actor,student)).sections).sort() as string[];
+    const current=createHash('sha256').update(JSON.stringify([student,sections])).digest('hex');
+    return {...await syncCalendar(s,selection===current?since:0,db,sections),selection:current};
   }
   if(action==='recommend'){
     const input=write.extend({manage:z.literal(true),from:z.string().date(),to:z.string().date()}).parse(body);
@@ -208,11 +224,11 @@ export async function timetable(token:string,action:string,body:unknown) {
   let notification='';
   if (publish && input.notify) {
     notification='Notification not queued. Check campus and communication permissions.';
-    if (actor.tenantId===target) {
+    if (actor.tenantId===target||actor.isCompanyRole) {
       try {
-        const result=await sendCommunicationMessage({token,campusId,title:'Schedule updated',
+        const result=await sendCommunicationMessage({token,campusId,title:input.calendar?'Academic calendar updated':'Schedule updated',
           body:'Check your timetable and academic calendar for changes.',notificationCode:'TIMETABLE_PUBLISHED',
-          targetRoles:['PARENT','STUDENT','TEACHER'],metaJson:{deepLink:'timetable.html'}},'publication');
+          targetRoles:['PARENT','STUDENT','TEACHER'],metaJson:{deepLink:input.calendar?'academic_calendar.html':'timetable.html'}},'publication',target);
         if (result.ok) notification='Queued for '+result.recipientCount+' recipients.';
       } catch { console.warn('timetable_notification_failed',{version}); }
     }

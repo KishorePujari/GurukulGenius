@@ -122,7 +122,7 @@ export async function execute(c:Client,s:school.Scope,a:Actor,action:z.infer<typ
     const {leave}=await school.availability(c,s,false);
     check(!leave.some(a=>a.teacher===p.teacher&&a.from<=p.day&&a.to>=p.day),'Teacher on approved leave.');
     if(!schedule)return;
-    check(working(schedule,p.day),'Not a working day on the published calendar.');
+    check(working(schedule,p.day,section),'Not a working day on the published calendar.');
     if(!pattern?.length)return;
     const slot=effective(schedule,p.day).find(v=>v.kind==='Lesson'&&v.section===section&&v.period===p.period);
     check(slot?.kind==='Lesson'&&slot.subject===subject&&slot.teacher===p.teacher,

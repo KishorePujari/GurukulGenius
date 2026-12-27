@@ -38,7 +38,7 @@ export function generate(plan:Schedule,year:Year,refs:Refs,availability:Availabi
   validateTargets(settings,refs);
   const patterns=new Set(plan.days);
   for(const e of plan.events)if(e.kind==='Working'){
-    for(let d=e.from;d<=e.to;d=plusDays(d,1))patterns.add(patternDay(plan,d));
+    for(let d=e.from;d<=e.to;d=plusDays(d,1))patterns.add(e.pattern??patternDay(plan,d));
   }
   // Share identical bells, but reserve overlapping rooms and teachers across all shifts.
   const grids=new Map([settings.periods,...Object.values(settings.custom??{})].map(times=>[JSON.stringify(times),times]));
@@ -75,9 +75,11 @@ export function generate(plan:Schedule,year:Year,refs:Refs,availability:Availabi
       inc(dayCounts,l.teacher);inc(totals,l.teacher);
       externalWeekly.set(l.teacher,Math.max(count(externalWeekly,l.teacher),count(totals,l.teacher)));
     }
-    if(!working(plan,date))continue;
-    const pattern=patternDay(plan,date);
-    const today=windows.filter(w=>w.day===pattern);
+    const patternsToday=new Set<number>();
+    if(working(plan,date))patternsToday.add(patternDay(plan,date));
+    for(const e of plan.events)if(e.kind==='Working'&&e.sections&&e.from<=date&&date<=e.to)
+      patternsToday.add(patternDay(plan,date,e.sections[0]));
+    const today=windows.filter(w=>patternsToday.has(w.day));
     if(!today.length)continue;
     const block=(x:{teacher:string;start:string;end:string})=>{
       for(const w of today)if(overlap(w,x))w.teachers.add(x.teacher);
@@ -86,8 +88,10 @@ export function generate(plan:Schedule,year:Year,refs:Refs,availability:Availabi
     for(const x of absences)if(x.from<=date&&date<=x.to)block(x);
     for(const x of outsideHours(plan,date,availability.rules))block(x);
     for(const l of commitments){
-      const k=l.teacher+pattern;
-      externalDaily.set(k,Math.max(count(externalDaily,k),count(dayCounts,l.teacher)));
+      for(const pattern of patternsToday){
+        const k=l.teacher+pattern;
+        externalDaily.set(k,Math.max(count(externalDaily,k),count(dayCounts,l.teacher)));
+      }
       for(const w of today)if(travelConflict(w,l,availability.rules?.get(l.teacher)?.travel))w.teachers.add(l.teacher);
     }
     for(const x of effective(plan,date))if(x.kind==='Lesson'&&x.substitute)block(x);

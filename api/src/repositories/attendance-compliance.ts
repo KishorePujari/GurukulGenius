@@ -12,7 +12,7 @@ export async function compliance(institutionId:string,campusIds:string[],month:{
              OR (f.scope_type='CAMPUS' AND f.scope_ref_id=s.campus_id)))
      ), lessons AS MATERIALIZED (
        SELECT p.campus_id,p.academic_year_id,slot->>'section' AS section,
-         (slot->>'day')::int AS pattern,slot->>'teacher' AS teacher,slot->>'id' AS slot
+         (slot->>'end')::time AS finish,(slot->>'day')::int AS pattern,slot->>'teacher' AS teacher,slot->>'id' AS slot
        FROM published p CROSS JOIN LATERAL jsonb_array_elements(p.published->'slots') slot
        WHERE slot->>'kind'='Lesson'
      ), cover AS (
@@ -20,7 +20,8 @@ export async function compliance(institutionId:string,campusIds:string[],month:{
        FROM published CROSS JOIN LATERAL jsonb_array_elements(published->'cover') c
      ), dates AS MATERIALIZED (
        SELECT o.campus_id,o.academic_year_id,cs.id AS section_id,o.course_id,ic.attendance_policy_id,
-         $4::date+n AS dt,d.pattern
+         $4::date+n AS dt,coalesce(x.pattern,d.pattern) AS pattern,
+         CASE WHEN x.section_id IS NULL THEN d.closes_at ELSE x.closes_at END AS closes_at
        FROM campus_course_offerings o
        JOIN campus_course_sections cs ON cs.campus_course_offering_id=o.id AND cs.campus_id=o.campus_id AND cs.is_active
        JOIN institution_courses ic ON ic.id=o.course_id AND ic.institution_id=$1
@@ -29,15 +30,17 @@ export async function compliance(institutionId:string,campusIds:string[],month:{
        LEFT JOIN published p ON p.campus_id=o.campus_id AND p.academic_year_id=y.id
        LEFT JOIN school_calendar_days d ON d.institution_id=$1 AND d.campus_id=p.campus_id
          AND d.academic_year_id=y.id AND d.school_date=$4::date+n
+       LEFT JOIN school_section_days x ON x.institution_id=$1 AND x.campus_id=d.campus_id
+         AND x.academic_year_id=y.id AND x.school_date=d.school_date AND x.section_id=cs.id
        WHERE o.institution_id=$1 AND o.campus_id=ANY($2::uuid[]) AND o.is_active AND o.is_enabled
-         AND $4::date+n BETWEEN y.start_date AND y.end_date AND coalesce(d.working,true)
+         AND $4::date+n BETWEEN y.start_date AND y.end_date AND coalesce(x.working,d.working,true)
      ), assigned AS (
-       SELECT DISTINCT d.campus_id,d.academic_year_id,d.pattern,d.section_id,d.dt,
+       SELECT DISTINCT d.campus_id,d.academic_year_id,d.pattern,d.section_id,d.dt,d.closes_at,
          p.attendance_mode,scheduled.section AS scheduled,
          CASE WHEN p.attendance_mode IN ('PERIODIC','EVERY_PERIOD') AND scheduled.section IS NOT NULL
            THEN NULL ELSE a.staff_id::text END AS staff_id,
          CASE WHEN p.attendance_mode IN ('DAILY','ONCE_DAILY') THEN 1
-           WHEN p.attendance_mode='TWICE_DAILY' THEN 2
+           WHEN p.attendance_mode='TWICE_DAILY' THEN CASE WHEN d.closes_at IS NULL THEN 2 ELSE 1 END
            WHEN p.attendance_mode IN ('PERIODIC','EVERY_PERIOD') AND scheduled.section IS NOT NULL THEN 0
            ELSE coalesce(p.required_periods_per_day,1) END AS periods
        FROM dates d LEFT JOIN class_section_staff_assignments a ON a.institution_id=$1 AND a.campus_course_section_id=d.section_id
@@ -59,7 +62,7 @@ export async function compliance(institutionId:string,campusIds:string[],month:{
        UNION ALL
        SELECT coalesce(c.teacher,l.teacher),1 FROM assigned a
        JOIN lessons l ON l.campus_id=a.campus_id AND l.academic_year_id=a.academic_year_id
-         AND l.section=a.scheduled AND l.pattern=a.pattern
+         AND l.section=a.scheduled AND l.pattern=a.pattern AND (a.closes_at IS NULL OR l.finish<=a.closes_at)
        LEFT JOIN cover c ON c.campus_id=l.campus_id AND c.academic_year_id=l.academic_year_id
          AND c.slot=l.slot AND c.dt=a.dt
        WHERE a.attendance_mode IN ('PERIODIC','EVERY_PERIOD')

@@ -285,7 +285,7 @@
       const store=await vault(resource).catch(()=>null);
       const old=await store?.read().catch(()=>null);
       let change;
-      try { change=await fetchChange(old?.data.publishedVersion||0); }
+      try { change=await fetchChange(old?.data.publishedVersion||0,old?.data.selection); }
       catch(error){
         if (error.offline && old && old.syncedAt+ttl>Date.now() && owner===identity()) return {...old,offline:true};
         if (!error.offline) await store?.save({syncedAt:0}).catch(()=>{});
@@ -293,6 +293,7 @@
       }
       if (owner!==identity()) throw new Error('Profile changed. Refresh the calendar.');
       const data=merge(old?.data,change);
+      if(change.selection)data.selection=change.selection;
       const value={scope,labels,data,syncedAt:Date.now()};
       if (store) {
         await store.save(value).catch(()=>{});

@@ -12,7 +12,8 @@ export const scheduleSchema=z.object({
   campusHours:hours.optional(),
   days:z.array(day).min(1).max(7),
   teachingHours:z.array(z.object({id,...range,teacher:id,days:z.array(day).min(1).max(7),start:time,end:time}).strict()).max(500).optional(),
-  events:z.array(z.object({id,...range,title:label,kind:z.enum(['Holiday','Vacation','Working','Event']),pattern:day.optional()}).strict()).max(500),
+  events:z.array(z.object({id,...range,title:label,kind:z.enum(['Holiday','Vacation','Working','Event']),pattern:day.optional(),sections:z.array(id).min(1).max(500).optional(),
+    cutoff:time.optional(),category:z.enum(['Emergency','Exam','PTM','Sports','School event']).optional()}).strict()).max(500),
   slots:z.array(z.discriminatedUnion('kind',[
     z.object({...slot,kind:z.literal('Lesson'),section:id,subject:id,teacher:id,room:label,period:z.number().int().min(1).max(20),
       locked:z.boolean().optional()}).strict(),
@@ -31,18 +32,28 @@ export const weekday=(date:string)=>new Date(date+'T00:00:00Z').getUTCDay();
 export const plusDays=(date:string,n:number)=>new Date(Date.parse(date+'T00:00:00Z')+n*86400000).toISOString().slice(0,10);
 const contains=(e:{from:string;to:string},d:string)=>e.from<=d && e.to>=d;
 const overlaps=(a:{start:string;end:string},b:{start:string;end:string})=>a.start<b.end && b.start<a.end;
-export function working(plan:Schedule,date:string) {
-  const special=plan.events.find(e=>e.kind!=='Event' && contains(e,date));
-  return special?special.kind==='Working':plan.days.includes(weekday(date));
+type Entry=Schedule['events'][number];
+export function applies(e:Entry,section?:string){
+  return !e.sections||!!section&&e.sections.includes(section);
 }
-export function patternDay(plan:Schedule,date:string){
-  return plan.events.find(e=>e.kind==='Working'&&contains(e,date))?.pattern??weekday(date);
+export function dayRule(plan:Schedule,date:string,section?:string){
+  const matching=plan.events.filter(e=>e.kind!=='Event'&&contains(e,date)&&applies(e,section));
+  const exception=matching.find(e=>e.category==='Emergency')??matching.find(e=>e.sections)??matching[0];
+  const day=weekday(date);
+  return {working:exception?exception.kind==='Working':plan.days.includes(day),
+    pattern:exception?.pattern??day,cutoff:exception?.cutoff};
 }
-export function effective(plan:Schedule,date:string) {
-  if (!working(plan,date)) return [];
-  const day=patternDay(plan,date);
+export const working=(plan:Schedule,date:string,section?:string)=>dayRule(plan,date,section).working;
+export const patternDay=(plan:Schedule,date:string,section?:string)=>dayRule(plan,date,section).pattern;
+export function effective(plan:Schedule,date:string,sharedSection?:string) {
+  const rules=new Map<string,ReturnType<typeof dayRule>>();
   const cover=new Map(plan.cover.filter(c=>c.date===date).map(c=>[c.slot,c.teacher]));
-  return plan.slots.filter(s=>s.day===day).map(s=>s.kind==='Lesson'?
+  return plan.slots.filter(s=>{
+    const key=s.kind==='Lesson'?s.section:sharedSection??'';
+    if(!rules.has(key))rules.set(key,dayRule(plan,date,key));
+    const rule=rules.get(key)!;
+    return rule.working&&s.day===rule.pattern&&(!rule.cutoff||s.end<=rule.cutoff);
+  }).map(s=>s.kind==='Lesson'?
     {...s,teacher:cover.get(s.id)??s.teacher,substitute:cover.has(s.id)}:s).sort((a,b)=>a.start.localeCompare(b.start));
 }
 export function absent(absences:Absence[],s:Lesson,date:string) {
@@ -99,13 +110,25 @@ export function checkPlan(plan:Schedule,year:Year) {
     }
   }
   const exceptions=plan.events.filter(e=>e.kind!=='Event').sort((a,b)=>a.from.localeCompare(b.from));
-  if (exceptions.some((e,i)=>i && e.from<=exceptions[i-1].to)) throw new SetupConflict('Working day and closure dates overlap.');
+  const through=new Map<string,string>();
+  for(const e of plan.events){
+    if(e.cutoff&&(e.kind!=='Working'||e.cutoff==='00:00'||plan.campusHours&&
+      (e.cutoff<=plan.campusHours.start||e.cutoff>plan.campusHours.end)))
+      throw new SetupConflict('Choose a half-day closing time within campus hours.');
+    if(e.category&&e.kind!==(e.category==='Emergency'?'Holiday':'Event'))
+      throw new SetupConflict('Check calendar category.');
+  }
+  for(const e of exceptions)for(const section of e.sections??['campus']){
+    const key=(e.category==='Emergency'?'emergency:':'normal:')+section;
+    if((through.get(key)??'')>=e.from)throw new SetupConflict('Working day and closure dates overlap.');
+    through.set(key,e.to);
+  }
   const coverKeys=new Set<string>();
   for (const c of plan.cover) {
     const lesson=plan.slots.find(s=>s.id===c.slot);
     const key=c.date+c.slot;
-    if (coverKeys.has(key) || c.date<year.start || c.date>year.end || !working(plan,c.date) ||
-        lesson?.kind!=='Lesson' || lesson.day!==patternDay(plan,c.date) || lesson.teacher===c.teacher) {
+    if (coverKeys.has(key) || c.date<year.start || c.date>year.end || lesson?.kind!=='Lesson' ||
+        !effective(plan,c.date).some(s=>s.id===lesson.id) || lesson.teacher===c.teacher) {
       throw new SetupConflict('Choose one different substitute per lesson on a working date.');
     }
     coverKeys.add(key);
@@ -132,10 +155,16 @@ export function publicationIssues(plan:Schedule,year:Year,leave:Absence[],others
     const occupied=new Map<string,Lesson[]>();
     if(weekday(date)===1){week.clear();localThisWeek.clear();}
     const external=new Set<string>();
+    const occupiedRooms=new Map<string,Lesson[]>();
     const unavailable=[...leave,...plan.unavailable,...outsideHours(plan,date,rules)];
     for (const schedule of [...others.filter(o=>o.start<=date && date<=o.end).map(o=>o.published),plan]) {
       for (const slot of effective(schedule,date)) {
         if (slot.kind!=='Lesson') continue;
+        if(schedule===plan){
+          const room=slot.room.toLowerCase(),bookings=occupiedRooms.get(room)??[];
+          if(bookings.some(b=>overlaps(slot,b)))issues.push(date+': room conflict for '+slot.room+'.');
+          bookings.push(slot);occupiedRooms.set(room,bookings);
+        }
         const prior=occupied.get(slot.teacher)||[];
         const count=(week.get(slot.teacher)??0)+1;
         week.set(slot.teacher,count);

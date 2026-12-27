@@ -64,7 +64,8 @@ try {
   await client.query(await readFile('sql/migrations/176_admissions_crm.sql','utf8'));
   await client.query(await readFile('sql/migrations/177_student_documents.sql','utf8'));
   await client.query(await readFile('sql/migrations/178_advanced_library.sql','utf8'));
-  await client.query(await readFile('sql/migrations/179_school_calendar.sql','utf8'));
+  // Staging has applied all migrations. Do not reinstall the superseded calendar function.
+  assert((await client.query("SELECT to_regclass('school_section_days') AS projection")).rows[0].projection);
   await client.query('SAVEPOINT security_checks');
   await client.query(`CREATE TEMP TABLE attendance_sessions(
     institution_id uuid,campus_id uuid,attendance_date date,is_active boolean,
@@ -244,6 +245,22 @@ try {
   const projection=await client.query(`SELECT working,pattern,published_version FROM school_calendar_days
     WHERE institution_id=$1 AND campus_id=$2 AND academic_year_id=$3 AND school_date=$4`,[term.institutionId,campusId,yearId,saturday]);
   assert.deepEqual(projection.rows,[{working:true,pattern:1,published_version:4}]);
+  const half={kind:'Working' as const,id:randomUUID(),title:'Early close',sections:[sectionId],from:monday,to:monday,cutoff:'09:30'};
+  const closed={kind:'Holiday' as const,id:randomUUID(),title:'Study leave',sections:[sectionId],from:'2026-04-07',to:'2026-04-07'};
+  const scopedPlan={...draft,events:[half,closed]};
+  await assert.rejects(savePlan(client,actor,{...input,version:4,plan:{...draft,events:[{...half,sections:[randomUUID()]}]}},true),SetupConflict);
+  await savePlan(client,actor,{...input,version:4,plan:scopedPlan},true);
+  assert.equal(await expected(),4);
+  assert.equal((await syncCalendar(term,0,client,[])).events?.length,0);
+  assert.equal((await syncCalendar(term,0,client,[sectionId])).events?.length,2);
+  assert.equal(attendanceDay(scopedPlan,sectionId,monday,'EVERY_PERIOD').lessons?.length,0);
+  assert.equal(attendanceDay(scopedPlan,randomUUID(),closed.from,'ONCE_DAILY').summary.working,true);
+  assert.equal((await client.query('SELECT closes_at::text FROM school_section_days WHERE institution_id=$1 AND campus_id=$2 AND academic_year_id=$3 AND section_id=$4 AND school_date=$5',
+    [term.institutionId,campusId,yearId,sectionId,monday])).rows[0].closes_at,'09:30:00');
+  const emergency={...closed,sections:undefined,id:randomUUID(),category:'Emergency' as const,from:monday,to:monday};
+  await savePlan(client,actor,{...input,version:5,plan:{...draft,events:[half,closed,emergency]}},true);
+  assert.equal(await expected(),3);
+  assert.equal(attendanceDay({...draft,events:[half,emergency]},sectionId,monday,'TWICE_DAILY').summary.working,false);
   await client.query('ROLLBACK TO SAVEPOINT calendar_test');
   console.log('Published school days, draft isolation, closures, make-up timetable and compliance passed.');
   for (const roleCode of ['PARENT','TEACHER']) {

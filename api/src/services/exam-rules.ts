@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { SetupConflict } from '../repositories/onboarding.js';
-import { working, effective, type Schedule, type Absence, type Year } from './schedule-rules.js';
+import { dayRule, effective, type Schedule, type Absence, type Year } from './schedule-rules.js';
 
 const uuid=z.string().uuid();
 const label=z.string().trim().min(1).max(80);
@@ -34,7 +34,9 @@ export function validateCalendar(exam:Definition,year:Year,calendar:Schedule|nul
   for (const p of exam.papers) {
     if (p.start>=p.end || p.date<year.start || p.date>year.end || p.pass>p.max)
       throw new SetupConflict('Check the year, times and pass marks for '+p.component+'.');
-    if (calendar && !working(calendar,p.date)) throw new SetupConflict('Non-working day: '+p.date);
+    const rule=calendar&&dayRule(calendar,p.date,exam.section);
+    if(rule?.cutoff&&p.end>rule.cutoff)throw new SetupConflict('Exam ends after half-day closing time: '+p.date);
+    if (rule && !rule.working) throw new SetupConflict('Non-working day: '+p.date);
     const clash=(a:{start:string;end:string})=>a.start<p.end && p.start<a.end;
     const resource=(a:{room:string;teacher:string})=>a.teacher===p.teacher||a.room.toLowerCase()===p.room.toLowerCase();
     if (prior.some(a=>a.date===p.date && clash(a) && (resource(a)||a.section===exam.section)))

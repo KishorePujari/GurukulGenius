@@ -1,5 +1,27 @@
 # Academic calendar and timetable
 
+## MVP-27: Calendar exceptions
+
+Calendar uses TIMETABLE and timetable.view; Manage Calendar uses timetable.manage.
+The existing timetable save/publish actions accept an optional calendar flag for
+notification routing. Events may specify section UUIDs, a Working cutoff (HH:mm),
+Holiday category Emergency or Event category Exam, PTM, Sports or School event.
+Informational events never change working status. Emergency closures take precedence,
+then section rules, campus exceptions and finally weekly days. Reject overlapping
+overrides of equal precedence for the same scope. Only fully contained lessons run.
+
+Migration 232 projects campus closing times and sparse school_section_days on
+publication, scoped by institution, campus, academic year, date and section.
+Family calendar reads filter events by linked student and return a selection
+fingerprint to echo with the next revision; a changed association resets the baseline.
+Offline upcoming events use the same student scope. Management requires connectivity.
+
+JSON export contains dates and scope, not timetable slots or people. Copy/import
+previews additions before editing the current draft. Never copy section entries
+between campuses or years. Rollover offsets calendar years from term start and
+skips emergencies, generated working Saturdays, invalid dates and conflicts.
+Each destination requires its own normal version-checked save and publication.
+
 ## MVP-15A: Employee availability
 
 Only Staff Management edits availability. Manager reads include recurring

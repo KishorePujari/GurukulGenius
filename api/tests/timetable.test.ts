@@ -259,3 +259,14 @@ test('working exceptions can reopen weekends, but not overlap vacations',()=>{
   plan.events.push({...range,id:randomUUID(),title:'Closed',kind:'Vacation'});
   assert.throws(()=>checkPlan(plan,year),/overlap/);
 });
+
+test('section half-days close shared breaks without changing the campus schedule',()=>{
+  const plan=emptySchedule(),section=randomUUID();
+  plan.slots.push({kind:'Break',id:randomUUID(),day:1,title:'Lunch',start:'12:15',end:'13:00'});
+  plan.events.push({id:randomUUID(),kind:'Working',cutoff:'12:30',title:'Early close',from:date,to:date,sections:[section]});
+  assert.equal(effective(plan,date,section).length,0);
+  assert.equal(effective(plan,date).length,1);
+  plan.events.push({id:randomUUID(),kind:'Holiday',category:'Emergency',title:'Closed',from:date,to:date});
+  assert.equal(working(plan,date,section),false);
+  assert.equal(effective(plan,date).length,0);
+});

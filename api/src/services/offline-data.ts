@@ -228,7 +228,7 @@ export async function download(token:string,input:z.infer<typeof downloadSchema>
         output.attendance=delta(await familyRegister(db,a.tenantId,campus,ward.studentId,day),input.attendance);
       if(input.calendar&&actor.permissions.includes('timetable.view')&&!actor.disabledFeatures.has('TIMETABLE')&&
         (await resolveFeatureFlag({institutionId:a.tenantId,campusId:campus,featureCode:'TIMETABLE'})).isEnabled)
-        output.calendar=delta(await publishedEvents(db,a.tenantId,campus,day),input.calendar);
+        output.calendar=delta(await publishedEvents(db,a.tenantId,campus,day,ward?.studentId),input.calendar);
       if(input.workspace)output.workspace=delta(await workspaceRows(actor,campus,day,ward?.studentId),input.workspace);
     }
   }
