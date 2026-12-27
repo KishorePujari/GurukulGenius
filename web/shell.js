@@ -4157,7 +4157,58 @@
   },true);
   window.addEventListener('scroll',()=>activeHelp?.(),true);
   window.addEventListener('resize',()=>activeHelp?.());
+  // Navigation never submits a record. Each form owns its validation and storage.
+  function wizardTabs(buttons, go, {panes, valid, label}) {
+    const strip = buttons[0].parentElement;
+    strip.classList.add('flexible-tabs');
+    strip.setAttribute('role','tablist');
+    strip.setAttribute('aria-label',label);
+    const labels = buttons.map(btn=>btn.textContent.trim());
+    buttons.forEach((btn,i)=>{
+      btn.setAttribute('role','tab');
+      const pane = panes?.[i];
+      if (pane) {
+        btn.setAttribute('aria-controls',pane.id);
+        pane.setAttribute('role','tabpanel');
+        pane.setAttribute('aria-labelledby',btn.id);
+        for (const event of ['input','change']) pane.addEventListener(event,()=>refresh(i));
+      }
+      btn.addEventListener('click',()=>go(i));
+      btn.addEventListener('keydown',event=>{
+        const n=buttons.length;
+        const to={Home:0,End:n-1,ArrowLeft:(i+n-1)%n,ArrowRight:(i+1)%n}[event.key];
+        if(!Number.isInteger(to))return;
+        event.preventDefault();
+        go(to);
+        buttons[to].focus();
+      });
+    });
+    function refresh(i,state){
+      if(!state){
+        const inputs=[...panes[i].querySelectorAll('input:not([type=hidden]),select,textarea')].filter(x=>!x.disabled);
+        const started=inputs.some(x=>['checkbox','radio'].includes(x.type)?x.checked:x.value.trim());
+        const ok=valid?.(i)??inputs.every(x=>x.validity.valid);
+        state=!started?'Not started':ok?'Complete':'In progress';
+      }
+      buttons[i].dataset.progress=state;
+      buttons[i].setAttribute('aria-label',labels[i]+': '+state);
+    }
+    return (index,states)=>{
+      buttons.forEach((btn,i)=>{
+        const active=i===index;
+        btn.tabIndex=active?0:-1;
+        btn.classList.toggle('active',active);
+        btn.setAttribute('aria-selected',String(active));
+        panes?.[i].classList.toggle('hidden',!active);
+        refresh(i,states?.[i]);
+      });
+      const box=strip.getBoundingClientRect(), tab=buttons[index].getBoundingClientRect();
+      if(tab.left<box.left||tab.right>box.right)strip.scrollLeft+=tab.left-box.left-8;
+    };
+  }
+
   window.GGShell = {
+    wizardTabs,
     helpButton,
     displayName:toTitleCaseWords,
     platformFetch,

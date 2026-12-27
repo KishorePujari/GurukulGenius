@@ -497,10 +497,24 @@
     setStudentsViewMode(target);
   }
 
+  function allocationReady(){
+    return stuCampusInput.value && stuAcademicYearInput.value && stuCourseInput.value &&
+      (stuSectionInput.options.length<=1 || stuSectionInput.value);
+  }
+  const validParentMobile=input=>!input.value||/^\d{10}$/.test(input.value.trim());
+  const showTabs = window.GGShell.wizardTabs(stepBtns,i=>setWizardStep(i+1),{
+    label:'Student registration', panes:stepPanes,
+    valid:i=>{
+      if(i===0&&!cleanText(stuFirstNameInput.value))return false;
+      if(i===4&&![stuFatherMobileInput,stuMotherMobileInput].every(validParentMobile))return false;
+      if(i===5&&!allocationReady())return false;
+      return !stepPanes[i].querySelector(':invalid');
+    }
+  });
+
   function setWizardStep(next) {
     wizardStep = Math.max(1, Math.min(8, Number(next || 1)));
-    stepPanes.forEach((pane, idx) => pane.classList.toggle('hidden', wizardStep !== idx + 1));
-    stepBtns.forEach((btn, idx) => btn.classList.toggle('active', wizardStep === idx + 1));
+    showTabs(wizardStep-1);
     window.GGShell.applyReadOnlyState(wizardPrevBtn, wizardStep === 1, 'Already at first step');
     window.GGShell.applyReadOnlyState(wizardNextBtn, wizardStep === 8, 'Already at last step');
     saveBtn.classList.toggle('hidden', wizardStep !== 8 && !(wizardStep===6&&studentIdInput.value));
@@ -1310,14 +1324,13 @@
       return;
     }
     if(saveBtn.disabled)return;
-    if(!stuCampusInput.value||!stuAcademicYearInput.value||!stuCourseInput.value||
-       (stuSectionInput.options.length>1&&!stuSectionInput.value)){
+    if(!allocationReady()){
       setWizardStep(6);
       setModalStatus('Choose the campus, academic year, class and any applicable section.',true);
       return;
     }
     for(const mobile of [stuFatherMobileInput,stuMotherMobileInput]){
-      if(mobile.value&&!/^\d{10}$/.test(mobile.value.trim())){
+      if(!validParentMobile(mobile)){
         setWizardStep(5);mobile.focus();setModalStatus('Enter a 10-digit parent mobile number.',true);return;
       }
     }
@@ -1457,7 +1470,6 @@
   saveBtn.addEventListener('click', saveStudent);
   wizardPrevBtn.addEventListener('click', () => setWizardStep(wizardStep - 1));
   wizardNextBtn.addEventListener('click', () => setWizardStep(wizardStep + 1));
-  stepBtns.forEach((btn, idx) => btn.addEventListener('click', () => setWizardStep(idx + 1)));
   [stuFirstNameInput, stuMiddleNameInput, stuLastNameInput].forEach((el) => el.addEventListener('input', autoFillFullName));
   window.addEventListener('resize', applyResponsiveViewMode);
 

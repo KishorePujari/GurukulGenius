@@ -81,7 +81,11 @@ export const draftSchema=partialCampus.extend({
   name:z.string().max(120).optional(),shortName:z.string().max(60).optional(),
   campuses:z.array(partialCampus).max(49).optional(),adminName:z.string().max(120).optional(),
   mobile:z.string().max(15).optional(),startDate:z.string().max(10).optional(),endDate:z.string().max(10).optional(),
-  ...schoolFields.pick({profile:true,template:true,boardId:true,daily:true,logo:true,importActivation:true}).partial().shape
+  ...schoolFields.pick({template:true,boardId:true,daily:true,logo:true,importActivation:true}).partial().shape,
+  profile:profileFields.extend({
+    code:z.string().max(40),primaryColor:z.string().max(7),secondaryColor:z.string().max(7),
+    accentColor:z.string().max(7),unfinishedTheme:z.string().max(32000)
+  }).partial().optional()
 }).strict();
 export type SetupDraft=z.infer<typeof draftSchema>;
 export type School = z.infer<typeof schoolSchema>;

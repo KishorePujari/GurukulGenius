@@ -417,18 +417,15 @@
     return String(academicYearInput && academicYearInput.value ? academicYearInput.value : '').trim();
   }
 
+  const showTabs = window.GGShell.wizardTabs([step1Btn,step2Btn,step3Btn],i=>setWizardStep(i+1),{
+    label:'Campus setup', panes:[step1Pane,step2Pane,step3Pane],
+    valid:i=>[validateStep1,validateStep2,validateStep3][i](false).ok
+  });
+
   function setWizardStep(nextStep) {
     const numeric = Number(nextStep);
     wizardStep = numeric < 1 ? 1 : numeric > 3 ? 3 : numeric;
-    step1Pane.classList.toggle('hidden', wizardStep !== 1);
-    step2Pane.classList.toggle('hidden', wizardStep !== 2);
-    step3Pane.classList.toggle('hidden', wizardStep !== 3);
-    step1Btn.classList.toggle('active', wizardStep === 1);
-    step2Btn.classList.toggle('active', wizardStep === 2);
-    step3Btn.classList.toggle('active', wizardStep === 3);
-    step1Btn.setAttribute('aria-selected', wizardStep === 1 ? 'true' : 'false');
-    step2Btn.setAttribute('aria-selected', wizardStep === 2 ? 'true' : 'false');
-    step3Btn.setAttribute('aria-selected', wizardStep === 3 ? 'true' : 'false');
+    showTabs(wizardStep-1);
     window.GGShell.applyReadOnlyState(wizardPrevBtn, wizardStep === 1, 'Already at first step');
     window.GGShell.applyReadOnlyState(wizardNextBtn, wizardStep === 3, 'Already at last step');
     saveBtn.classList.toggle('hidden', wizardStep !== 3);
@@ -506,67 +503,67 @@
     return { latitude: Number(lat.toFixed(7)), longitude: Number(lng.toFixed(7)) };
   }
 
-  function validateStep1() {
-    clearValidationUI();
+  function validateStep1(display=true) {
+    if(display)clearValidationUI();
     const code = String(codeInput.value || '').trim();
     const name = String(nameInput.value || '').trim();
     const receiptPrefix = String(receiptPrefixInput.value || '').trim();
     const certificatePrefix = String(certificatePrefixInput.value || '').trim();
     if (name.length<2) {
-      markInvalid(nameInput);
+      if(display)markInvalid(nameInput);
       return { ok: false, message: 'Enter a campus name with at least two characters.' };
     }
     if ((code||activeModalCampusId)&&!CODE_PATTERN.test(code)) {
-      markInvalid(codeInput);
+      if(display)markInvalid(codeInput);
       return { ok: false, message: 'Campus code must be 2-40 chars: letters, numbers, underscore or hyphen.' };
     }
     if (receiptPrefix && !PREFIX_PATTERN.test(receiptPrefix)) {
-      markInvalid(receiptPrefixInput);
+      if(display)markInvalid(receiptPrefixInput);
       return { ok: false, message: 'Receipt Prefix allows letters, numbers, underscore, hyphen (max 20).' };
     }
     if (certificatePrefix && !PREFIX_PATTERN.test(certificatePrefix)) {
-      markInvalid(certificatePrefixInput);
+      if(display)markInvalid(certificatePrefixInput);
       return { ok: false, message: 'Certificate Prefix allows letters, numbers, underscore, hyphen (max 20).' };
     }
     return { ok: true };
   }
 
-  function validateStep2() {
+  function validateStep2(display=true) {
     if(selectedCountryCode()==='IN'&&postalCodeInput.value.trim()&&!/^[1-9]\d{5}$/.test(postalCodeInput.value.trim())){
-      markInvalid(postalCodeInput);
+      if(display)markInvalid(postalCodeInput);
       return {ok:false,message:'Enter a six-digit PIN code.'};
     }
     const email = String(contactEmailInput.value || '').trim();
     const website = String(websiteUrlInput.value || '').trim();
     if (!isValidEmail(email)) {
-      markInvalid(contactEmailInput);
+      if(display)markInvalid(contactEmailInput);
       return { ok: false, message: 'Contact Email format is invalid.' };
     }
     if (!isValidUrl(website)) {
-      markInvalid(websiteUrlInput);
+      if(display)markInvalid(websiteUrlInput);
       return { ok: false, message: 'Website URL must be a valid http(s) URL.' };
     }
     if (countryOptions.length && !selectedCountryCode()) {
-      markInvalid(countryInput);
+      if(display)markInvalid(countryInput);
       return { ok: false, message: 'Select a country.' };
     }
     if (stateOptions.length && !String(stateInput.value || '').trim()) {
-      markInvalid(stateInput);
+      if(display)markInvalid(stateInput);
       return { ok: false, message: 'Select a state.' };
     }
     const latRaw = String(latitudeInput.value || '').trim();
     const lngRaw = String(longitudeInput.value || '').trim();
     if ((latRaw || lngRaw) && !parseCoords()) {
-      markInvalid(latitudeInput);
-      markInvalid(longitudeInput);
+      if(display)markInvalid(latitudeInput);
+      if(display)markInvalid(longitudeInput);
       return { ok: false, message: 'Latitude/Longitude must be valid coordinates.' };
     }
     return { ok: true };
   }
 
-  function validateStep3() {
+  function validateStep3(display=true) {
     if (coursesChanged && !selectedAcademicYearId()) {
-      if (academicYearInput) markInvalid(academicYearInput);
+      if (display && academicYearInput) markInvalid(academicYearInput);
       return { ok: false, message: 'Select an academic year.' };
     }
     return { ok: true };
@@ -1657,26 +1654,8 @@
   closeModalBtn.addEventListener('click', closeModal);
   saveBtn.addEventListener('click', saveCampus);
 
-  step1Btn.addEventListener('click', () => setWizardStep(1));
-  step2Btn.addEventListener('click', () => setWizardStep(2));
-  step3Btn.addEventListener('click', () => setWizardStep(3));
-
   wizardPrevBtn.addEventListener('click', () => setWizardStep(wizardStep - 1));
-  wizardNextBtn.addEventListener('click', async () => {
-    if (wizardStep === 1) {
-      const validation = validateStep1();
-      if (!validation.ok) return setModalStatus(validation.message, true);
-      setModalStatus('', false);
-      return setWizardStep(2);
-    }
-    if (wizardStep === 2) {
-      const validation = validateStep2();
-      if (!validation.ok) return setModalStatus(validation.message, true);
-      setModalStatus('', false);
-      return setWizardStep(3);
-    }
-    setWizardStep(3);
-  });
+  wizardNextBtn.addEventListener('click', () => setWizardStep(wizardStep + 1));
 
   centerFromCoordsBtn.addEventListener('click',showMap);
   for(const field of [latitudeInput,longitudeInput])field.addEventListener('input',updateMapLink);

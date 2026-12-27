@@ -29,7 +29,8 @@ window.attachInstitutionSetup=async function(host,profile){
             <div class="row"><button type="button" class="pill" id="prevDraft">Previous</button>
               <button type="button" class="pill" id="nextDraft">Next</button></div>
           </details>
-          <progress id="setupProgress" max="6" aria-label="Setup progress"></progress>
+          <div id="setupTabs" class="wizard-steps wizard-steps-tabs"></div>
+          <progress id="setupProgress" max="5" aria-label="Sections ready"></progress>
           <h3 id="stepTitle" tabindex="-1"></h3>
           <div class="split">
           <div>
@@ -92,7 +93,7 @@ window.attachInstitutionSetup=async function(host,profile){
               <button class="pill create" id="createSchool">Continue</button>
             </div>
             <small id="autoStatus" role="status"></small>
-            <button type="button" class="pill" id="saveDraft" hidden>Retry save</button>
+            <button type="button" class="pill" id="saveDraft" disabled>Save draft</button>
             <div role="status" id="formStatus"></div>
           </aside>
           </div>
@@ -113,6 +114,20 @@ window.attachInstitutionSetup=async function(host,profile){
   const steps=['Institution details','Branding (optional)','Campuses','Academic structure (optional)','Administrator','Review & create'];
   const screens=['details','branding','campuses','academics','admin','review'];
   const legacy=[0,0,1,1,2,3];
+  const tabs=steps.map((name,i)=>{
+    const tab=document.createElement('button');
+    tab.type='button';
+    tab.id='setupTab-'+screens[i];
+    tab.className='pill wizard-step-btn wizard-step-tab';
+    tab.textContent=name.replace(' (optional)','');
+    tab.setAttribute('aria-controls','setupPanel');
+    el('setupTabs').append(tab);
+    return tab;
+  });
+  const showTabs=shell.wizardTabs(tabs,move,{label:'Institution setup'});
+  const panel=el('identityFields').parentElement;
+  panel.id='setupPanel';
+  panel.setAttribute('role','tabpanel');
   const hints=[
     'Enter a name to create the institution now, or continue to set up campuses and invite a Super Admin.',
     'Keep the default theme or choose a logo and colours. You can change these later.',
@@ -257,7 +272,7 @@ window.attachInstitutionSetup=async function(host,profile){
     placeBoards();
     const title=el('stepTitle');
     title.replaceChildren('Step '+(step+1)+' of 6: '+steps[step],shell.helpButton(steps[step],hints[step]));
-    el('setupProgress').value=step+1;
+    panel.setAttribute('aria-labelledby',tabs[step].id);
     el('identityFields').hidden=step!==0;
     el('setupBranding').hidden=step!==1;
     el('yearSlot').hidden=step!==3;
@@ -289,6 +304,7 @@ window.attachInstitutionSetup=async function(host,profile){
     dirty=true;changes++;
     clearTimeout(timer);
     auto.textContent='Changes pending';
+    el('saveDraft').disabled=false;
     timer=setTimeout(()=>void saveDraft(),900);
   }
   function changed(){
@@ -298,9 +314,9 @@ window.attachInstitutionSetup=async function(host,profile){
     el('formStatus').textContent='';
     preview();
   }
-  function collect(){
+  function collect(draft=false){
     const data=Object.fromEntries(new FormData(form));
-    data.profile=profile.read();
+    data.profile=profile.read(draft);
     delete data.otpLoginEnabled;
     delete data.isActive;
     if(!data.campusCode)delete data.campusCode;
@@ -385,17 +401,17 @@ window.attachInstitutionSetup=async function(host,profile){
     saving=(async()=>{
       try{
         auto.textContent='Saving…';
-        const data=collect();
-        data.logo=await selectedLogo();
+        const data=collect(true);
+        data.logo=selectedLogo(data);
         const result=await api('drafts',{...data,revision,step:legacy[step],screen:screens[step]});
         revision=result.revision;
         dirty=changes!==version;
         if(!dirty)auto.textContent='Saved';
-        el('saveDraft').hidden=true;
+        el('saveDraft').disabled=!dirty;
         return true;
       }catch(err){
         auto.textContent='Not saved. '+(err instanceof SyntaxError?'Check advanced theme settings.':err.message);
-        el('saveDraft').hidden=false;
+        el('saveDraft').disabled=false;
         return false;
       }
     })();
@@ -432,9 +448,20 @@ window.attachInstitutionSetup=async function(host,profile){
     [...branches.children].forEach((node,i)=>node.querySelector('h4').textContent=step===3?sites[i+1].campusName:'Campus '+(i+2));
     el('previewCampus').textContent = [count>1?count+' campuses':fields.campusName.value,
       fields.startDate.value&&fields.endDate.value?fields.startDate.value+' to '+fields.endDate.value:''].filter(Boolean).join(' | ');
+    const issues=[0,1,2,3,4].map(i=>checkSection(i,false,step===5));
+    const remaining=issues.filter(Boolean).length;
+    el('setupProgress').value=5-remaining;
+    const started=[fields.namedItem('name').value||fields.shortName.value||template,true,
+      count>1||keys.some(k=>fields[k].value.trim()),true,fields.adminName.value||fields.mobile.value];
+    showTabs(step,[...issues.map((issue,i)=>!issue?'Complete':step===5?'Needs attention':started[i]?'In progress':'Not started'),
+      remaining?'Not ready':'Ready']);
     if(step===5){
       const review=el('setupReview');
       review.replaceChildren();
+      node('h4',review,remaining?'Check these sections before creating':'Ready to create');
+      issues.forEach((issue,i)=>{
+        if(issue)button(review,steps[i]+': '+issue.message,()=>problem(i,issue.input,issue.message));
+      });
       const line=(tag,text)=>{const node=document.createElement(tag);node.textContent=text;review.append(node);};
       line('h4',fields.namedItem('name').value+' ('+fields.shortName.value+')');
       line('p',template?.name);
@@ -465,7 +492,7 @@ window.attachInstitutionSetup=async function(host,profile){
     form.querySelectorAll('[aria-invalid]').forEach(n=>n.removeAttribute('aria-invalid'));
     profile.restore({});
     el('discardOptions').hidden=true;
-    clearTimeout(timer);auto.textContent='';el('saveDraft').hidden=true;
+    clearTimeout(timer);auto.textContent='';el('saveDraft').disabled=true;
     el('draftList').open=false;
     el('instOtp').value='false';
     step=revision=0;dirty=false;storedLogo=undefined;branches.replaceChildren();
@@ -474,7 +501,7 @@ window.attachInstitutionSetup=async function(host,profile){
     el('schoolMark').hidden = true;
     showStep();
   }
-  const selectedLogo=async()=>profile.read().logoUrl?undefined:storedLogo;
+  const selectedLogo=data=>data.profile.logoUrl?undefined:storedLogo;
   function showInvite(name, token) {
     const url = new URL('./activate_admin.html', location.href);
     url.hash = token;
@@ -555,7 +582,8 @@ window.attachInstitutionSetup=async function(host,profile){
   };
   form.noValidate=true;
   function problem(index,input,message){
-    step=index;showStep();
+    form.querySelectorAll('.step-error').forEach(n=>n.remove());
+    move(index);
     for(let p=input.parentElement;p&&p!==form;p=p.parentElement)if(p.tagName==='DETAILS')p.open=true;
     input.setAttribute('aria-invalid','true');
     const hint=document.createElement('small');
@@ -564,48 +592,53 @@ window.attachInstitutionSetup=async function(host,profile){
     input.focus();
     return false;
   }
+  function checkSection(i,minimum,review){
+    const issue=(input,message)=>({input,message});
+    const later=minimum&&step===3;
+    if(i<2){
+      const result=review?profile.validate(i):{ok:true};
+      if(!result.ok)return issue(el(i?'setupBranding':'identityFields').querySelector('.input-invalid')||fields.namedItem('name'),result.message);
+      if(!minimum&&i===0&&fields.shortName.value.trim().length<2)
+        return issue(fields.shortName,'Enter a short name with at least two characters.');
+    }
+    const selector=['#identityFields','#setupBranding','#campusFields','#yearFields','#adminFields'][i];
+    const inputs=[...el(selector.slice(1)).querySelectorAll('input,select')];
+    if(i===3)inputs.push(...form.querySelectorAll('.class-settings:not([hidden]) .section-fields input'));
+    for(const input of inputs){
+      if(input.disabled||input.type==='hidden'||(i===2&&input.closest('.campus-options')))continue;
+      if(review&&input.type==='text')input.value=input.value.trim();
+      if(minimum&&[fields.shortName,fields.template].includes(input))continue;
+      if(minimum&&i===2&&profile.canSetup()&&!keys.slice(1).some(k=>fields[k].value.trim())&&!branches.childElementCount&&
+        !fields.adminName.value&&!fields.mobile.value&&keys.slice(1).includes(input.name)&&step!==5)continue;
+      if(!input.validity.valid||(input.required&&(!input.value.trim()||input.value.trim().length<input.minLength)))
+        return issue(input,(input.closest('label')?.firstChild.textContent.trim()||'Field')+': '+(input.validationMessage||'Enter at least '+input.minLength+' characters.'));
+    }
+    if(i===2){
+      const names=new Set();
+      for(const input of [fields.campusName,...branches.querySelectorAll('[data-field=campusName]')]){
+        const name=input.value.trim().toLowerCase().replace(/\s+/g,' ');
+        if(name&&names.has(name))return issue(input,'Give each campus a different name.');
+        names.add(name);
+      }
+    }
+    if(i===3){
+      for(const row of form.querySelectorAll('.class-settings:not([hidden]) .section-fields')){
+        const code=row.querySelector('[data-key=code]'),name=row.querySelector('[data-key=name]');
+        if(!code.value.trim()&&!name.value.trim())return issue(code,'Enter a section code or name, or remove the section.');
+      }
+      const dates=fields.startDate.value&&fields.endDate.value&&fields.startDate.value<fields.endDate.value;
+      if(!dates&&(later||[selections(main),...campuses()].some(s=>s.classes.length)||fields.startDate.value||fields.endDate.value||fields.yearCode.value))
+        return issue(fields.startDate.value?fields.endDate:fields.startDate,'Enter a start date and a later end date.');
+    }
+    return null;
+  }
   function validate(minimum){
     form.querySelectorAll('.step-error').forEach(n=>n.remove());
     form.querySelectorAll('[aria-invalid]').forEach(n=>n.removeAttribute('aria-invalid'));
-    const later=minimum&&step===3;
-    const all=step===5||minimum;
-    for(const i of [0,1,2,3,4]){
-      if((!all&&i!==step)||(minimum&&i>(later?3:1)))continue;
-      if(i<2){
-        const result=profile.validate(i);
-        if(!result.ok)return problem(i,form.querySelector('.input-invalid')||fields.namedItem('name'),result.message);
-        if(!minimum&&i===0&&fields.shortName.value.trim().length<2)
-          return problem(i,fields.shortName,'Enter a short name with at least two characters.');
-      }
-      const selector=['#identityFields','#setupBranding','#campusFields','#yearFields','#adminFields'][i];
-      const inputs=[...el(selector.slice(1)).querySelectorAll('input,select')];
-      if(i===3)inputs.push(...form.querySelectorAll('.section-fields input'));
-      for(const input of inputs){
-        if(input.disabled||input.type==='hidden'||(i===2&&input.closest('.campus-options')))continue;
-        if(input.type==='text')input.value=input.value.trim();
-        if(minimum&&[fields.shortName,fields.template].includes(input))continue;
-        if(i===2&&profile.canSetup()&&!keys.slice(1).some(k=>fields[k].value.trim())&&!branches.childElementCount&&
-          !fields.adminName.value&&!fields.mobile.value&&keys.slice(1).includes(input.name)&&step!==5)continue;
-        if(!input.checkValidity()||(input.required&&input.value.length<input.minLength))
-          return problem(i,input,input.validationMessage||'Enter at least '+input.minLength+' characters.');
-      }
-      if(i===2){
-        const names=new Set();
-        for(const input of [fields.campusName,...branches.querySelectorAll('[data-field=campusName]')]){
-          const name=input.value.trim().toLowerCase().replace(/\s+/g,' ');
-          if(names.has(name))return problem(i,input,'Give each campus a different name.');
-          names.add(name);
-        }
-      }
-      if(i===3){
-        for(const row of form.querySelectorAll('.class-settings:not([hidden]) .section-fields')){
-          const code=row.querySelector('[data-key=code]'),name=row.querySelector('[data-key=name]');
-          if(!code.value.trim()&&!name.value.trim())return problem(3,code,'Enter a section code or name, or remove the section.');
-        }
-        const dates=fields.startDate.value&&fields.endDate.value&&fields.startDate.value<fields.endDate.value;
-        if(!dates&&(later||[selections(main),...campuses()].some(s=>s.classes.length)||fields.startDate.value||fields.endDate.value||fields.yearCode.value))
-          return problem(3,fields.startDate.value?fields.endDate:fields.startDate,'Enter a start date and a later end date.');
-      }
+    const last=minimum?(step===3?3:1):4;
+    for(let i=0;i<=last;i++){
+      const issue=checkSection(i,minimum,true);
+      if(issue)return problem(i,issue.input,issue.message);
     }
     return true;
   }
@@ -613,8 +646,9 @@ window.attachInstitutionSetup=async function(host,profile){
   el('later').onclick=()=>submit(true);
   form.onsubmit=e=>{e.preventDefault();void submit(false);};
   async function submit(minimum){
-    if(submitting||!validate(minimum))return;
+    if(submitting)return;
     if(!minimum&&step<5){move(step+1);return;}
+    if(!validate(minimum))return;
     submitting=true;
     const group=form.querySelector('fieldset');
     form.inert=true;
@@ -638,7 +672,7 @@ window.attachInstitutionSetup=async function(host,profile){
         await profile.saved();
         return;
       }
-      data.logo=await selectedLogo();
+      data.logo=selectedLogo(data);
       const result = await api('jobs/create',data);
       defaults();
       profile.saved();

@@ -622,11 +622,9 @@
     }
   }
 
-  function normalizeHexColor(inputEl, pickerEl, fallback) {
+  function normalizeHexColor(inputEl, pickerEl) {
     const normalized = String(inputEl?.value || '').trim().toUpperCase();
     if (!HEX_COLOR_PATTERN.test(normalized)) {
-      if (fallback) inputEl.value = fallback;
-      if (pickerEl && fallback) pickerEl.value = String(fallback).toLowerCase();
       return false;
     }
     inputEl.value = normalized;
@@ -705,12 +703,12 @@
     }
 
     const colorChecks = [
-      [primaryColorInput, primaryColorPicker, '#2B9348', 'Primary Color must be a valid hex color (#RRGGBB).'],
-      [secondaryColorInput, secondaryColorPicker, '#55A630', 'Secondary Color must be a valid hex color (#RRGGBB).'],
-      [accentColorInput, accentColorPicker, '#1A2C17', 'Accent Color must be a valid hex color (#RRGGBB).']
+      [primaryColorInput, primaryColorPicker, 'Primary Color must be a valid hex color (#RRGGBB).'],
+      [secondaryColorInput, secondaryColorPicker, 'Secondary Color must be a valid hex color (#RRGGBB).'],
+      [accentColorInput, accentColorPicker, 'Accent Color must be a valid hex color (#RRGGBB).']
     ];
-    for (const [textEl, pickerEl, fallback, msg] of colorChecks) {
-      if (!normalizeHexColor(textEl, pickerEl, fallback)) {
+    for (const [textEl, pickerEl, msg] of colorChecks) {
+      if (!normalizeHexColor(textEl, pickerEl)) {
         markInvalid(textEl);
         return { ok: false, message: msg };
       }
@@ -887,8 +885,16 @@
     }
   }
 
-  function readProfile(){
-    const themeJson = JSON.parse(String(themeJsonInput.value || '{}').trim() || '{}');
+  function readProfile(draft=false){
+    let themeJson,unfinishedTheme;
+    try{
+      themeJson=JSON.parse(themeJsonInput.value.trim()||'{}');
+      if(!themeJson||typeof themeJson!=='object'||Array.isArray(themeJson))throw new SyntaxError();
+    }catch(error){
+      if(!draft)throw error;
+      unfinishedTheme=themeJsonInput.value;
+      themeJson={};
+    }
     if (themePresetInput && String(themePresetInput.value || '').trim().toUpperCase() !== 'CUSTOM') {
       themeJson._themePreset = String(themePresetInput.value || '').trim().toUpperCase();
     } else {
@@ -905,7 +911,7 @@
       primaryColor: String(primaryColorInput.value || '').trim().toUpperCase() || undefined,
       secondaryColor: String(secondaryColorInput.value || '').trim().toUpperCase() || undefined,
       accentColor: String(accentColorInput.value || '').trim().toUpperCase() || undefined,
-      themeJson,
+      themeJson,unfinishedTheme,
       pdfWatermarkText: String(pdfWatermarkInput.value || '').trim() || undefined,
       defaultLanguage: String(defaultLanguageInput.value || '').trim() || undefined,
       timezone: String(timezoneInput.value || '').trim(),
@@ -932,7 +938,7 @@
     for(const [key,el] of Object.entries(inputs))if(values[key]!=null)el.value=values[key];
     otpInput.value=String(values.otpLoginEnabled??false);
     activeInput.value=String(values.isActive??true);
-    themeJsonInput.value=JSON.stringify(values.themeJson||{},null,2);
+    themeJsonInput.value=values.unfinishedTheme??JSON.stringify(values.themeJson||{},null,2);
     for(const [input,picker] of [[primaryColorInput,primaryColorPicker],[secondaryColorInput,secondaryColorPicker],[accentColorInput,accentColorPicker]])picker.value=input.value;
     inferPresetFromColors();
     setLogoPreview(logoUrlInput.value);

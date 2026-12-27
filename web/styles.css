@@ -3613,6 +3613,33 @@ select:focus {
   box-shadow: 0 8px 20px rgba(25, 63, 113, 0.08);
 }
 
+.dashboard-page .flexible-tabs.wizard-steps {
+  display:flex;
+  flex-wrap:nowrap;
+  max-width:100%;
+  overflow-x:auto;
+  scrollbar-width:thin;
+}
+.dashboard-page .flexible-tabs .wizard-step-tab {
+  flex:1 0 auto;
+  flex-wrap:wrap;
+  gap:3px;
+  min-width:7rem;
+  white-space:nowrap;
+}
+.flexible-tabs .wizard-step-tab::after {
+  content:attr(data-progress);
+  flex-basis:100%;
+  font-size:.75rem;
+  font-weight:500;
+  text-align:center;
+}
+.flexible-tabs .wizard-step-tab[data-progress="Complete"]::after {
+  content:"\2713  Complete";
+}
+.flexible-tabs .wizard-step-tab.has-errors::after {display:none}
+.flexible-tabs .wizard-step-tab:focus-visible {outline:2px solid currentColor;outline-offset:-4px}
+
 .wizard-steps-tabs::-webkit-scrollbar {
   height: 6px;
 }

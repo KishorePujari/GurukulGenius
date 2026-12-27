@@ -760,15 +760,13 @@
     setViewMode(target);
   }
 
+  const showTabs = window.GGShell.wizardTabs(stepBtns,i=>setWizardStep(i+1),{
+    label:'Employee registration', panes:stepPanes, valid:i=>validateStep(i+1,false).ok
+  });
+
   function setWizardStep(nextStep) {
     wizardStep = Math.max(1, Math.min(6, Number(nextStep || 1)));
-    stepPanes.forEach((pane, idx) => pane && pane.classList.toggle('hidden', wizardStep !== idx + 1));
-    stepBtns.forEach((btn, idx) => {
-      if (!btn) return;
-      const active = wizardStep === idx + 1;
-      btn.classList.toggle('active', active);
-      btn.setAttribute('aria-selected', active ? 'true' : 'false');
-    });
+    showTabs(wizardStep-1);
     if (wizardPrevBtn) window.GGShell.applyReadOnlyState(wizardPrevBtn, wizardStep === 1, 'Already at first step');
     if (wizardNextBtn) window.GGShell.applyReadOnlyState(wizardNextBtn, wizardStep === 6, 'Already at last step');
     if (saveBtn) saveBtn.classList.remove('hidden');
@@ -1567,7 +1565,7 @@
     modal.classList.add('hidden');
   }
 
-  function validateStep1() {
+  function validateStep1(display) {
     const counts = {};
     let firstInput = null;
     let firstMessage = '';
@@ -1577,7 +1575,7 @@
         firstMessage = message;
       }
       counts[1] = Number(counts[1] || 0) + 1;
-      setFieldError(input, message);
+      if(display)setFieldError(input, message);
     };
     const mobile = String(staffMobileInput.value || '').trim();
     const firstName = String(staffFirstNameInput.value || '').trim();
@@ -1620,7 +1618,7 @@
     return { ok: !firstInput, firstInput, firstMessage, counts, step: 1 };
   }
 
-  function validateStep2() {
+  function validateStep2(display) {
     const counts = {};
     let firstInput = null;
     let firstMessage = '';
@@ -1630,14 +1628,14 @@
         firstMessage = message;
       }
       counts[2] = Number(counts[2] || 0) + 1;
-      setFieldError(input, message);
+      if(display)setFieldError(input, message);
     };
     const campusId = String(staffCampusInput.value || '').trim();
     if (!campusId) add(staffCampusInput, 'Campus is required.');
     return { ok: !firstInput, firstInput, firstMessage, counts, step: 2 };
   }
 
-  function validateStep3() {
+  function validateStep3(display) {
     const counts = {};
     let firstInput = null;
     let firstMessage = '';
@@ -1647,7 +1645,7 @@
         firstMessage = message;
       }
       counts[3] = Number(counts[3] || 0) + 1;
-      setFieldError(input, message);
+      if(display)setFieldError(input, message);
     };
     const addressLine1 = String(staffAddressLine1Input.value || '').trim();
     const city = String(staffCityInput.value || '').trim();
@@ -1665,7 +1663,7 @@
     return { ok: !firstInput, firstInput, firstMessage, counts, step: 3 };
   }
 
-  function validateStep4() {
+  function validateStep4(display) {
     const counts = {};
     let firstInput = null;
     let firstMessage = '';
@@ -1675,7 +1673,7 @@
         firstMessage = message;
       }
       counts[4] = Number(counts[4] || 0) + 1;
-      setFieldError(input, message);
+      if(display)setFieldError(input, message);
     };
     const name = String(staffBankAccountNameInput.value || '').trim();
     const number = String(staffBankAccountNumberInput.value || '').trim();
@@ -1697,24 +1695,13 @@
     });
   }
 
-  function validateStep(stepNumber) {
+  function validateStep(stepNumber,display=true) {
     const step = Number(stepNumber || wizardStep);
-    if (step === 1) return validateStep1();
-    if (step === 2) return validateStep2();
-    if (step === 3) return validateStep3();
-    if (step === 4) return validateStep4();
+    if (step === 1) return validateStep1(display);
+    if (step === 2) return validateStep2(display);
+    if (step === 3) return validateStep3(display);
+    if (step === 4) return validateStep4(display);
     return { ok: true, firstInput: null, firstMessage: '', counts: {}, step };
-  }
-
-  function validateStepWithUi(stepNumber) {
-    clearAllFieldErrors();
-    const result = validateStep(stepNumber);
-    updateStepErrorBadges(result.counts || {});
-    if (!result.ok && result.firstInput) {
-      result.firstInput.focus();
-      result.firstInput.scrollIntoView({ block: 'center', behavior: 'smooth' });
-    }
-    return result;
   }
 
   function validateAllWithUi() {
@@ -1900,7 +1887,6 @@
     setStatus('Sensitive data viewed and audited.');
   }
 
-  stepBtns.forEach((btn, idx) => btn && btn.addEventListener('click', () => setWizardStep(idx + 1)));
   modal?.addEventListener('click', (event) => {
     const target = event.target;
     if (!(target instanceof Element)) return;
@@ -1911,8 +1897,6 @@
       return;
     }
     if (btn.id === 'staffWizardNextBtn') {
-      const validation = validateStepWithUi(wizardStep);
-      if (!validation.ok) return setModalStatus(validation.firstMessage || 'Please correct highlighted fields.', true);
       setModalStatus('', false);
       setWizardStep(wizardStep + 1);
       return;

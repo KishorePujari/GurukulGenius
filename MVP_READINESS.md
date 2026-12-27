@@ -222,6 +222,13 @@ Platform Settings > Institution Management > Add Institution. Company-only,
 online. Existing permissions distinguish profile management from provisioning.
 Edit retains the existing tabs and board settings.
 
+- All six Add Institution tabs are available in any order. Next and Back do
+  not require completed fields. Review links to the first issue per section.
+  Save draft or wait for Saved; resume returns to the last saved tab.
+- Campus, Employee and Student registration share tab progress and keyboard
+  navigation (arrows, Home, End). These forms retain edits while open only;
+  save before closing. No personal records are staged in browser storage.
+
 - Create now saves the institution without inviting an administrator. Leave
   the code blank to generate it. Continue for Details, Branding, Campuses,
   Academic structure, Administrator and Review.

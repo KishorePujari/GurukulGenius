@@ -34,6 +34,11 @@ test('onboarding cannot target existing tenants or override server-selected role
     assert.equal(schoolSchema.safeParse({...data,campuses:[{...branch,...campus}]}).success,false);
   const draft={requestId:data.requestId,step:1,revision:0,campuses:[{city:'A'}]};
   assert.equal(draftSchema.safeParse(draft).success,true);
+  for(const profile of [{code:'A'},{primaryColor:'#12'},{unfinishedTheme:'{'}]){
+    assert(draftSchema.safeParse({...draft,screen:'branding',profile}).success);
+    assert(!schoolSchema.safeParse({...data,profile}).success);
+  }
+  assert(!draftSchema.safeParse({...draft,profile:{institutionId:randomUUID()}}).success);
   assert.equal(draftSchema.safeParse({...draft,profileId:randomUUID()}).success,false);
   for (const invalid of [{institutionId:randomUUID()},{role:'COMPANY_CEO'},{template:'OTHER'},
     {endDate:data.startDate},{pin:'000000'},{logo:'https://example.org/image'}]) {
