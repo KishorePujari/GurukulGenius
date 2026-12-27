@@ -4,6 +4,38 @@
 school acceptance, deployment, billing change or mobile release. No new modules
 until MVP-08 unless the pilot owner records a launch blocker here.
 
+## MVP-16: Student enrollment and parent access
+
+Migration 221 applied locally and rerun with no pending changes. Adds lookup
+indexes only; existing students, admissions and account credentials are unchanged.
+Deploy the API and web assets together.
+
+1. Students > Add Student: select the campus, active year and class in Academic.
+   A single section is selected automatically. Classes without sections use the
+   campus offering directly. Review the board and roll before saving.
+2. Students > Allocate class / Change class opens the same Academic step.
+   Save there for a same-campus, same-year placement. Use Student Lifecycle
+   for transfer or promotion. Reopen stale records. Enrollment changes appear
+   in student history; admission numbers are institution-wide and rolls are
+   checked within the current class or section and academic year.
+3. Students > Edit > Parent Details: verify the parent name and mobile before
+   saving. Leave an existing masked number blank to retain it. Matching parent
+   profiles can access siblings, so do not enter a shared school contact.
+4. Students > Parent access opens User Invitations for that student only.
+   Requires student management and invitation access; issuing or revoking
+   requires invitation management. Linked families keep their login. For a
+   new parent, confirm the masked number and issue a private activation link
+   or use a configured delivery channel. No shared password or automatic SMS.
+5. Excel preview and confirmation count new placements against available
+   seats, including reserved and verified admissions. Review conflicts and
+   repeat preview if the saved data or available placements have changed.
+
+Verified: isolated database and browser intake acceptance, scoped parent
+selection and invitation, encrypted new parent numbers, sibling visibility
+after transfer, duplicate rolls/admission numbers, class-only placements,
+capacity, stale edits, TypeScript and the Students/Invitations page audit.
+Pending: pilot school review on actual devices and live delivery verification.
+
 ## MVP-15A: Employee-owned teacher availability
 
 Migration 220 applied locally. The employee_teaching_windows view exposes

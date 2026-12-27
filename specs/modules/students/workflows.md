@@ -9,7 +9,7 @@
 5. user adds parent/guardian details in the same flow
 6. user uploads required documents
 7. user saves/submits record
-8. parent account(s) auto-created or linked
+8. existing matching parent profiles see the child; use Parent access for secure activation of new accounts
 9. student becomes active
 10. audit log recorded
 

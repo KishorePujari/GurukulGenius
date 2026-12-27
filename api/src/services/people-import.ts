@@ -1,4 +1,5 @@
 import {prepare,type Plan} from './import-plan.js';
+import {sections} from '../repositories/enrollment.js';
 import {reconcile} from './import-reconciliation.js';
 import {existing,type Match} from '../repositories/import-reconciliation.js';
 import { createHmac } from 'node:crypto';
@@ -131,6 +132,18 @@ export async function processRows(client:Client,s:Scope,rows:Row[],jobId?:string
     const matches=await existing(client,s,rows,!!jobId,secret);
     const preview=validate(s.kind,rows,ctx,matches);
     preview.forEach((item,i)=>item.errors.push(...issues[i].errors));
+    // Confirmation repeats this under the same institution lock as admissions.
+    if(s.kind==='students'){
+      const remaining=new Map((await sections(client,s,true)).filter(t=>t.current)
+        .map(t=>[t.id,t.seats===null?Infinity:t.seats-t.used]));
+      for(const [i,row] of rows.entries()){
+        if(matches.has(row.line)||preview[i].errors.length)continue;
+        const id=row.section??row.offering;
+        const free=id&&remaining.get(id);
+        if(!id||!free||free<=0)preview[i].errors.push('No seats available for this class or section.');
+        else remaining.set(id,free-1);
+      }
+    }
     return {school:ctx.school,campus:ctx.campus,...await reconcile(client,s,plan,rows,preview,matches,recipients,secret,job,jobId,approved)};
   }
   const preview = validate(s.kind,rows,ctx);

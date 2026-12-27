@@ -1,5 +1,21 @@
 # Students — API Contracts Implemented
 
+## MVP-16: Placement and family access
+
+GET /v1/students/list includes revision and boardId. Student managers receive
+family names and masked phone hints. Send revision on POST /v1/students/upsert
+when editing. A profile-only request may omit placement. For enrollment, send
+academicYearId and courseId under academic, with sectionId when applicable.
+The server derives the active offering, checks capacity and normalized rolls,
+and rejects campus or year changes. Migration 221 adds lookup indexes. Current
+enrollment, student events, parent contacts and audit writes share a transaction.
+
+POST /v1/invitations/list, issue and revoke accept optional studentId alongside
+institutionId and campusId. This filter requires students.manage in addition to
+invitation permissions. Match only current parent contacts by contact index,
+including sibling representatives. Recheck the match under lock before issuing
+or revoking. Activation remains on the existing invitations endpoint.
+
 ## MVP-08: registration intake
 
 Students/upsert (new records only) accepts payload.registration = {revision,

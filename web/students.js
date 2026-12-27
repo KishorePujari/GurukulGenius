@@ -118,6 +118,7 @@
             '</section>' +
             '<section id="studentStep5Pane" class="form-section staff-wizard-step hidden">' +
               '<div class="form-section-title">Parent Details</div>' +
+              '<p class="context-meta">Verify the mobile number before saving. Matching parent accounts can see this child. Leave a saved mobile blank to keep it. Use Parent access after saving to invite new parents.</p>' +
               '<div class="admin-form-grid">' +
                 '<label>Father First Name<input id="stuFatherFirstInput" /></label>' +
                 '<label>Father Last Name<input id="stuFatherLastInput" /></label>' +
@@ -502,7 +503,7 @@
     stepBtns.forEach((btn, idx) => btn.classList.toggle('active', wizardStep === idx + 1));
     window.GGShell.applyReadOnlyState(wizardPrevBtn, wizardStep === 1, 'Already at first step');
     window.GGShell.applyReadOnlyState(wizardNextBtn, wizardStep === 8, 'Already at last step');
-    saveBtn.classList.toggle('hidden', wizardStep !== 8);
+    saveBtn.classList.toggle('hidden', wizardStep !== 8 && !(wizardStep===6&&studentIdInput.value));
   }
 
   function moveWizardNavToFooter() {
@@ -592,6 +593,9 @@
     const year=stuAcademicYearInput.value;
     const filtered = lookups.sections.filter((x) => (!year||!x.year||year===x.year)&&(!campusId || x.campusId === campusId) && (!courseId || x.courseId === courseId));
     stuSectionInput.innerHTML = `<option value="">Select Section</option>${filtered.map((x) => `<option value="${escapeHtml(x.id)}">${escapeHtml(x.name)}</option>`).join('')}`;
+    const classOnly=!!(campusId&&year&&courseId&&!filtered.length);
+    stuSectionInput.closest('label').hidden=classOnly;
+    if(filtered.length===1&&courseId&&year&&campusId)stuSectionInput.value=filtered[0].id;
   }
 
   async function loadLookups() {
@@ -615,6 +619,19 @@
     window.GGShell.applyReadOnlyState(addBtn, !canManage, 'View-only access. You can view students but cannot modify.');
   }
 
+  function placementActions(row){
+    if(!canManage||row.softDeleted||!row.isActive)return '';
+    const id=escapeHtml(row.studentId);
+    const action='<button type="button" class="pill" data-allocate="'+id+'">'+(row.courseId?'Change class':'Allocate class')+'</button>';
+    if(!window.GGShell.canOpen('invitations'))return action;
+    const query=new URLSearchParams({institutionId:institutionSelect.value,campusId:row.campusId,studentId:row.studentId});
+    return action+' <a class="pill" href="./invitations.html?'+escapeHtml(query.toString())+'">Parent access</a>';
+  }
+  for(const host of [tableBody,studentsCardList])host?.addEventListener('click',event=>{
+    const id=event.target.closest('[data-allocate]')?.dataset.allocate;
+    if(id&&canManage){openEdit(id);setWizardStep(6);}
+  });
+
   function renderTable() {
     if (!rows.length) {
       tableBody.innerHTML = '<tr><td colspan="11">No students found.</td></tr>';
@@ -630,12 +647,12 @@
       `<td>${escapeHtml(row.academicYearName || '-')}</td>` +
       `<td>${escapeHtml(row.courseName || '-')}</td>` +
       `<td>${escapeHtml(row.sectionName || '-')}</td>` +
-      `<td>${escapeHtml(row.studentMobile || '-')}</td>` +
+      `<td>${escapeHtml(row.studentMobile?'******'+row.studentMobile.slice(-4):'-')}</td>` +
       `<td>${escapeHtml(row.aadhaarMasked || '-')}</td>` +
-      `<td>${row.isActive ? 'true' : 'false'}</td>` +
+      `<td>${row.isActive ? 'Active' : 'Inactive'}</td>` +
       (isArchivedView
         ? `<td><button type="button" class="pill" data-action="restore" data-id="${escapeHtml(row.studentId)}">Restore</button></td>`
-        : `<td><button type="button" class="pill" data-action="edit" data-id="${escapeHtml(row.studentId)}">Edit</button><button type="button" class="pill" data-action="archive" data-id="${escapeHtml(row.studentId)}">Archive</button><button type="button" class="pill" data-action="sensitive" data-id="${escapeHtml(row.studentId)}">Sensitive</button></td>`) +
+        : `<td>${placementActions(row)}<button type="button" class="pill" data-action="edit" data-id="${escapeHtml(row.studentId)}">Edit</button><button type="button" class="pill" data-action="archive" data-id="${escapeHtml(row.studentId)}">Archive</button><button type="button" class="pill" data-action="sensitive" data-id="${escapeHtml(row.studentId)}">Sensitive</button></td>`) +
       '</tr>'
     )).join('');
     tableBody.querySelectorAll('button[data-action="edit"]').forEach((btn) => {
@@ -693,10 +710,10 @@
             `<span>Adm: ${escapeHtml(row.admissionNumber || '-')}</span>` +
             `<span>${escapeHtml(row.campusName || '-')} • ${escapeHtml(row.courseName || '-')} ${escapeHtml(row.sectionName || '-')}</span>` +
             `<span>Year: ${escapeHtml(row.academicYearName || '-')}</span>` +
-            `<span>Mob: ${escapeHtml(row.studentMobile || '-')}</span>` +
+            `<span>Mob: ${escapeHtml(row.studentMobile?'******'+row.studentMobile.slice(-4):'-')}</span>` +
             `<span>Aadhaar: ${escapeHtml(row.aadhaarMasked || '-')}</span>` +
           '</div>' +
-          `<div class="responsive-card-actions">${actionButtons}</div>` +
+          `<div class="responsive-card-actions">${placementActions(row)}${actionButtons}</div>` +
         '</article>'
       );
     }).join('');
@@ -1068,6 +1085,10 @@
     stuActiveInput.value = 'true';
     stuSensitiveConsentInput.value = '';
     studentIdInput.value = '';
+    stuAcademicYearInput.disabled=false;
+    stuInstitutionInput.disabled=true;
+    stuFatherMobileInput.placeholder=stuMotherMobileInput.placeholder='';
+    stuSectionInput.closest('label').hidden=false;
     setWizardStep(1);
     clearModalErrors();
     setModalStatus('');
@@ -1097,21 +1118,31 @@
     stuAdmissionNoInput.value = row.admissionNumber || '';
     stuFullNameInput.value = row.fullName || '';
     const parts = String(row.fullName || '').trim().split(/\s+/);
-    stuFirstNameInput.value = parts.shift() || '';
-    stuLastNameInput.value = parts.pop() || '';
-    stuMiddleNameInput.value = parts.join(' ');
+    stuInstitutionInput.value=institutionSelect.value;
+    stuFirstNameInput.value = row.firstName || parts.shift() || '';
+    stuLastNameInput.value = row.firstName?(row.lastName||''):(parts.pop()||'');
+    stuMiddleNameInput.value = row.firstName?(row.middleName||''):parts.join(' ');
+    for(const [type,first,last,mobile] of [['FATHER',stuFatherFirstInput,stuFatherLastInput,stuFatherMobileInput],
+      ['MOTHER',stuMotherFirstInput,stuMotherLastInput,stuMotherMobileInput]]){
+      const parent=row.family?.[type];
+      first.value=parent?.first||'';
+      last.value=parent?.last||'';
+      mobile.placeholder=parent?.mobile||'';
+    }
     stuMobileInput.value = row.studentMobile || '';
     stuEmailInput.value = row.studentEmail || '';
     stuGenderInput.value = row.gender || '';
     stuDobInput.value = row.dateOfBirth || '';
     stuCampusInput.value = row.campusId || '';
-    stuCampusInput.disabled = window.GGShell.getRoleCode()==='CAMPUS_ADMIN';
+    stuCampusInput.disabled=true;
+    stuAcademicYearInput.disabled=!!row.academicYearId;
     stuAcademicYearInput.value = row.academicYearId || '';
     campusBoards();
+    if(row.boardId)stuBoardInput.value=row.boardId;
     campusClasses();
     stuCourseInput.value = row.courseId || '';
     renderSectionOptions();
-    stuSectionInput.value = row.sectionId || '';
+    if(row.sectionId)stuSectionInput.value = row.sectionId;
     stuRollNoInput.value = row.rollNumber || '';
     stuActiveInput.value = row.isActive ? 'true' : 'false';
     modal.classList.remove('hidden');
@@ -1125,6 +1156,7 @@
 
   function payload() {
     return {
+      revision:rows.find(r=>r.studentId===studentIdInput.value)?.revision,
       studentId: cleanText(studentIdInput.value) || undefined,
       institutionId: cleanText(stuInstitutionInput.value || institutionSelect.value),
       campusId: cleanText(stuCampusInput.value || campusFilter.value) || undefined,
@@ -1278,6 +1310,17 @@
       return;
     }
     if(saveBtn.disabled)return;
+    if(!stuCampusInput.value||!stuAcademicYearInput.value||!stuCourseInput.value||
+       (stuSectionInput.options.length>1&&!stuSectionInput.value)){
+      setWizardStep(6);
+      setModalStatus('Choose the campus, academic year, class and any applicable section.',true);
+      return;
+    }
+    for(const mobile of [stuFatherMobileInput,stuMotherMobileInput]){
+      if(mobile.value&&!/^\d{10}$/.test(mobile.value.trim())){
+        setWizardStep(5);mobile.focus();setModalStatus('Enter a 10-digit parent mobile number.',true);return;
+      }
+    }
     const invalid=registration?.invalid();
     if(invalid){
       setWizardStep(Number(invalid.closest('.staff-wizard-step').id.match(/\d+/)[0]));
@@ -1286,8 +1329,14 @@
     }
     const body = { token: window.GGShell.getSessionToken(), payload: {...payload(),registration:registration?.collect()} };
     setModalStatus('Saving student...');
-    const out = await window.GGShell.postJson(window.GGShell.api('/students/upsert'), body);
+    saveBtn.disabled=true;
+    let out;
+    try{out=await window.GGShell.postJson(window.GGShell.api('/students/upsert'), body);}
+    catch{setModalStatus('Unable to confirm the save. Refresh the list before trying again.',true);return;}
+    finally{saveBtn.disabled=false;}
     if (!out.ok) {
+      if(/roll number|academic|class|section|seats/i.test(out.error))setWizardStep(6);
+      else if(/parent/i.test(out.error))setWizardStep(5);
       applyModalApiErrors(out);
       setModalStatus(out.error || 'Unable to save student', true);
       return;

@@ -51,11 +51,16 @@ const upsertSchema = z.object({
   token: z.string().min(10),
   payload: z.object({
     studentId:z.string().uuid().optional(),institutionId:z.string().uuid().optional(),
+    revision:z.string().max(64).optional(),
+    parents:z.array(z.object({parentType:z.enum(['FATHER','MOTHER']),
+      mobileNumber:z.string().trim().regex(/^(?:[0-9]{10,15})?$/).nullish()}).passthrough()).max(2)
+      .refine(rows=>new Set(rows.map(p=>p.parentType)).size===rows.length).optional(),
     campusId:z.string().uuid().optional(),
     academic:z.object({
       campusId:z.string().uuid().or(z.literal('')).optional(),
       boardId:z.string().uuid().or(z.literal('')).nullish(),
       academicYearId:z.string().uuid().or(z.literal('')).nullish(),
+      rollNumber:z.string().trim().max(40).nullish(),
       courseId:z.string().uuid().or(z.literal('')).nullish(),
       campusCourseOfferingId:z.string().uuid().or(z.literal('')).nullish(),
       sectionId:z.string().uuid().or(z.literal('')).nullish()

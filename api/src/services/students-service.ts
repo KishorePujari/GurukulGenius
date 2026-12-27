@@ -1,3 +1,4 @@
+import * as enrollment from '../repositories/enrollment.js';
 import {displayName} from './display-name.js';
 import { db } from '../db.js';
 import {catalogue,campusState,type Template} from '../repositories/registration-catalogue.js';
@@ -138,6 +139,7 @@ function canViewSensitiveStudentFields(access: { isCompanyRole: boolean; roleCod
 }
 
 type StudentPayload = {
+  revision?:string;
   registration?:unknown;
   studentId?: string;
   institutionId?: string;
@@ -443,11 +445,16 @@ export async function listStudents(input: {
   const listRes = await db.query(
     `SELECT
        s.id::text AS student_id,
+       s.updated_at::text AS revision,s.first_name,s.middle_name,s.last_name,sad.board_id,
+       CASE WHEN $${params.length+1}::boolean THEN (SELECT jsonb_object_agg(p.parent_type,
+         jsonb_build_object('first',p.first_name,'middle',p.middle_name,'last',p.last_name,
+           'mobile',CASE WHEN p.mobile_number IS NOT NULL THEN '******'||right(p.mobile_number,4) END))
+         FROM student_parents p WHERE p.student_id=s.id) END AS family,
        s.student_unique_id,
        s.admission_number,
        s.full_name,
        s.gender,
-       s.date_of_birth,
+       s.date_of_birth::text,
        s.student_mobile,
        s.student_email,
        s.whatsapp_number,
@@ -485,7 +492,7 @@ export async function listStudents(input: {
      ORDER BY s.updated_at DESC, s.created_at DESC
      LIMIT $${params.length - 1}
      OFFSET $${params.length}`,
-    params
+    [...params,studentManager(auth.access)]
   );
 
   return {
@@ -496,6 +503,8 @@ export async function listStudents(input: {
     total,
     totalPages,
     rows: listRes.rows.map((row: any) => ({
+      revision:row.revision,boardId:row.board_id,firstName:row.first_name,middleName:row.middle_name,lastName:row.last_name,
+      family:row.family,
       studentId: String(row.student_id || ''),
       studentUniqueId: String(row.student_unique_id || ''),
       admissionNumber: String(row.admission_number || ''),
@@ -576,6 +585,30 @@ export async function upsertStudent(input: {
   try {
     await client.query('BEGIN');
 
+    const site={institutionId,campusId:destination};
+    await enrollment.lock(client,site);
+    const old=studentId?await enrollment.student(client,site,studentId):null;
+    if(studentId&&!old)throw Error('Student not found for this campus. Use Student Lifecycle for transfers.');
+    if(payload.revision&&payload.revision!==old?.revision)throw Error('Student changed. Refresh and reopen the record.');
+    await enrollment.checkAdmissionNumber(client,site,studentId,cleanText(identity.admissionNumber));
+    const year=cleanText(academic.academicYearId);
+    const course=cleanText(academic.courseId),section=cleanText(academic.sectionId);
+    const offering=cleanText(academic.campusCourseOfferingId);
+    const roll=(cleanText(academic.rollNumber)||(year?cleanText(old?.roll):'')).toUpperCase();
+    let target:enrollment.Section|undefined;
+    if(year||course||section||offering||roll){
+      if(!year||!course)throw Error('Choose the academic year and class before allocating a student.');
+      if(old?.year&&old.year!==year)throw Error('Use Student Lifecycle to change academic year.');
+      const choices=(await enrollment.sections(client,site,true,undefined,year))
+        .filter(t=>t.courseId===course&&(!offering||t.offering===offering));
+      if(!section&&choices.some(t=>!t.classOnly))throw Error('Choose a section for this class.');
+      target=choices.find(t=>t.classOnly?!section:t.id===section);
+      if(!target)throw Error('Not authorized for this academic selection');
+      const same=old?.year===year&&old.courseId===course&&(old.section||'')===section;
+      if(!same&&target.seats!==null&&target.used>=target.seats)throw Error('No seats available. Choose another class or section.');
+      if(roll&&!/^[A-Z0-9][A-Z0-9./_-]{0,39}$/.test(roll)&&roll!==old?.roll?.toUpperCase())throw Error('Invalid roll number.');
+      await enrollment.checkRoll(client,site,studentId||null,target,roll);
+    }
     let resolvedStudentId = studentId;
     let entry:Submission|undefined;
     const {rows:boards}=await registrationBoards(client,institutionId,destination);
@@ -587,7 +620,7 @@ export async function upsertStudent(input: {
       if(policy.publishedRevision){
         if(boards.length>1&&!board&&policy.rules.some(f=>f.fieldKey==='academic.boardId'&&f.visible&&f.editable))
           throw Error('Select the education board.');
-        const fields=policy.rules.filter(f=>f.stage&&f.inputType!=='document'&&!["identity.bloodGroup","academic.institutionId","academic.campusId","identity.fullName","object"].includes(f.fieldKey));
+        const fields=policy.rules.filter(f=>f.stage&&f.inputType!=='document'&&!(target?.classOnly&&f.fieldKey==='academic.sectionId')&&!["identity.bloodGroup","academic.institutionId","academic.campusId","identity.fullName","object"].includes(f.fieldKey));
         const fixed:Record<string,string>={};
         for(const f of fields){
           if(f.fieldKey.startsWith('custom.')||/^(identity\.(motherTongue|nameKannada|nameTelugu)|academic\.(firstLanguage|secondLanguage|thirdLanguage|previousUdiseCode)|parents\.guardian\..+|governmentIds\.(pen|apaar|sats|childInfo|isms)|consent\.apaar)$/.test(f.fieldKey))continue;
@@ -606,23 +639,23 @@ export async function upsertStudent(input: {
       const updateRes = await client.query(
         `UPDATE students
          SET campus_id = NULLIF($1, '')::uuid,
-             admission_number = NULLIF($2, ''),
+             admission_number = COALESCE(NULLIF($2, ''),admission_number),
              first_name = $3,
-             middle_name = NULLIF($4, ''),
-             last_name = NULLIF($5, ''),
+             middle_name = COALESCE(NULLIF($4, ''),middle_name),
+             last_name = COALESCE(NULLIF($5, ''),last_name),
              full_name = $6,
-             gender = NULLIF($7, ''),
-             date_of_birth = NULLIF($8, '')::date,
-             blood_group = NULLIF($9, ''),
-             profile_photo_url = NULLIF($10, ''),
-             nationality = NULLIF($11, ''),
-             student_mobile = NULLIF($12, ''),
+             gender = COALESCE(NULLIF($7, ''),gender),
+             date_of_birth = COALESCE(NULLIF($8, '')::date,date_of_birth),
+             blood_group = COALESCE(NULLIF($9, ''),blood_group),
+             profile_photo_url = COALESCE(NULLIF($10, ''),profile_photo_url),
+             nationality = COALESCE(NULLIF($11, ''),nationality),
+             student_mobile = COALESCE(NULLIF($12, ''),student_mobile),
              import_mobile_cipher = CASE WHEN NULLIF($12,'') IS NULL THEN import_mobile_cipher END,
              import_mobile_mask = CASE WHEN NULLIF($12,'') IS NULL THEN import_mobile_mask END,
              import_mobile_lookup = CASE WHEN NULLIF($12,'') IS NULL THEN import_mobile_lookup END,
-             student_email = NULLIF($13, ''),
-             whatsapp_number = NULLIF($14, ''),
-             is_active = COALESCE($15, TRUE),
+             student_email = COALESCE(NULLIF($13, ''),student_email),
+             whatsapp_number = COALESCE(NULLIF($14, ''),whatsapp_number),
+             is_active = COALESCE($15, is_active),
              updated_by = NULLIF($16, '')::uuid,
              updated_at = NOW()
          WHERE id = $17::uuid
@@ -644,7 +677,7 @@ export async function upsertStudent(input: {
           cleanDigits(identity.studentMobile),
           cleanText(identity.studentEmail).toLowerCase(),
           cleanDigits(identity.whatsappNumber),
-          payload.isActive === undefined ? true : Boolean(payload.isActive),
+          payload.isActive ?? null,
           actorAccountId,
           resolvedStudentId,
           institutionId,auth.access.roleCode==='CAMPUS_ADMIN'?[destination]:auth.access.allowedCampusIds
@@ -732,17 +765,17 @@ export async function upsertStudent(input: {
         NOW()
       )
       ON CONFLICT (student_id) DO UPDATE
-        SET aadhaar_encrypted = EXCLUDED.aadhaar_encrypted,
-            aadhaar_masked = EXCLUDED.aadhaar_masked,
-            aadhaar_name = EXCLUDED.aadhaar_name,
-            aadhaar_verified = EXCLUDED.aadhaar_verified,
-            aadhaar_linked_mobile = EXCLUDED.aadhaar_linked_mobile,
-            pan_encrypted = EXCLUDED.pan_encrypted,
-            pan_masked = EXCLUDED.pan_masked,
-            passport_encrypted = EXCLUDED.passport_encrypted,
-            passport_masked = EXCLUDED.passport_masked,
-            voter_id_encrypted = EXCLUDED.voter_id_encrypted,
-            voter_id_masked = EXCLUDED.voter_id_masked,
+        SET aadhaar_encrypted = COALESCE(EXCLUDED.aadhaar_encrypted,student_government_ids.aadhaar_encrypted),
+            aadhaar_masked = COALESCE(EXCLUDED.aadhaar_masked,student_government_ids.aadhaar_masked),
+            aadhaar_name = COALESCE(EXCLUDED.aadhaar_name,student_government_ids.aadhaar_name),
+            aadhaar_verified = COALESCE($6,student_government_ids.aadhaar_verified),
+            aadhaar_linked_mobile = COALESCE(EXCLUDED.aadhaar_linked_mobile,student_government_ids.aadhaar_linked_mobile),
+            pan_encrypted = COALESCE(EXCLUDED.pan_encrypted,student_government_ids.pan_encrypted),
+            pan_masked = COALESCE(EXCLUDED.pan_masked,student_government_ids.pan_masked),
+            passport_encrypted = COALESCE(EXCLUDED.passport_encrypted,student_government_ids.passport_encrypted),
+            passport_masked = COALESCE(EXCLUDED.passport_masked,student_government_ids.passport_masked),
+            voter_id_encrypted = COALESCE(EXCLUDED.voter_id_encrypted,student_government_ids.voter_id_encrypted),
+            voter_id_masked = COALESCE(EXCLUDED.voter_id_masked,student_government_ids.voter_id_masked),
             updated_by = EXCLUDED.updated_by,
             updated_at = NOW()`,
       [
@@ -772,17 +805,17 @@ export async function upsertStudent(input: {
         $10, NULLIF($11, ''), NULLIF($12, ''), NULLIF($13, '')::uuid, NULLIF($13, '')::uuid, NOW(), NOW()
       )
       ON CONFLICT (student_id) DO UPDATE
-        SET religion = EXCLUDED.religion,
-            caste = EXCLUDED.caste,
-            category = EXCLUDED.category,
-            sub_caste = EXCLUDED.sub_caste,
-            minority_status = EXCLUDED.minority_status,
-            economically_weaker_section = EXCLUDED.economically_weaker_section,
-            disability_status = EXCLUDED.disability_status,
-            disability_type = EXCLUDED.disability_type,
-            rte_beneficiary = EXCLUDED.rte_beneficiary,
-            income_certificate_number = EXCLUDED.income_certificate_number,
-            caste_certificate_number = EXCLUDED.caste_certificate_number,
+        SET religion = COALESCE(EXCLUDED.religion,student_social_details.religion),
+            caste = COALESCE(EXCLUDED.caste,student_social_details.caste),
+            category = COALESCE(EXCLUDED.category,student_social_details.category),
+            sub_caste = COALESCE(EXCLUDED.sub_caste,student_social_details.sub_caste),
+            minority_status = COALESCE(EXCLUDED.minority_status,student_social_details.minority_status),
+            economically_weaker_section = COALESCE(EXCLUDED.economically_weaker_section,student_social_details.economically_weaker_section),
+            disability_status = COALESCE(EXCLUDED.disability_status,student_social_details.disability_status),
+            disability_type = COALESCE(EXCLUDED.disability_type,student_social_details.disability_type),
+            rte_beneficiary = COALESCE(EXCLUDED.rte_beneficiary,student_social_details.rte_beneficiary),
+            income_certificate_number = COALESCE(EXCLUDED.income_certificate_number,student_social_details.income_certificate_number),
+            caste_certificate_number = COALESCE(EXCLUDED.caste_certificate_number,student_social_details.caste_certificate_number),
             updated_by = EXCLUDED.updated_by,
             updated_at = NOW()`,
       [
@@ -815,20 +848,20 @@ export async function upsertStudent(input: {
         NULLIF($16, '')::uuid, NULLIF($16, '')::uuid, NOW(), NOW()
       )
       ON CONFLICT (student_id) DO UPDATE
-        SET current_address_line1 = EXCLUDED.current_address_line1,
-            current_address_line2 = EXCLUDED.current_address_line2,
-            current_city = EXCLUDED.current_city,
-            current_district = EXCLUDED.current_district,
-            current_state = EXCLUDED.current_state,
-            current_pincode = EXCLUDED.current_pincode,
-            current_country = EXCLUDED.current_country,
-            permanent_address_line1 = EXCLUDED.permanent_address_line1,
-            permanent_address_line2 = EXCLUDED.permanent_address_line2,
-            permanent_city = EXCLUDED.permanent_city,
-            permanent_district = EXCLUDED.permanent_district,
-            permanent_state = EXCLUDED.permanent_state,
-            permanent_pincode = EXCLUDED.permanent_pincode,
-            permanent_country = EXCLUDED.permanent_country,
+        SET current_address_line1 = COALESCE(EXCLUDED.current_address_line1,student_contacts.current_address_line1),
+            current_address_line2 = COALESCE(EXCLUDED.current_address_line2,student_contacts.current_address_line2),
+            current_city = COALESCE(EXCLUDED.current_city,student_contacts.current_city),
+            current_district = COALESCE(EXCLUDED.current_district,student_contacts.current_district),
+            current_state = COALESCE(EXCLUDED.current_state,student_contacts.current_state),
+            current_pincode = COALESCE(EXCLUDED.current_pincode,student_contacts.current_pincode),
+            current_country = COALESCE(EXCLUDED.current_country,student_contacts.current_country),
+            permanent_address_line1 = COALESCE(EXCLUDED.permanent_address_line1,student_contacts.permanent_address_line1),
+            permanent_address_line2 = COALESCE(EXCLUDED.permanent_address_line2,student_contacts.permanent_address_line2),
+            permanent_city = COALESCE(EXCLUDED.permanent_city,student_contacts.permanent_city),
+            permanent_district = COALESCE(EXCLUDED.permanent_district,student_contacts.permanent_district),
+            permanent_state = COALESCE(EXCLUDED.permanent_state,student_contacts.permanent_state),
+            permanent_pincode = COALESCE(EXCLUDED.permanent_pincode,student_contacts.permanent_pincode),
+            permanent_country = COALESCE(EXCLUDED.permanent_country,student_contacts.permanent_country),
             updated_by = EXCLUDED.updated_by,
             updated_at = NOW()`,
       [
@@ -851,27 +884,8 @@ export async function upsertStudent(input: {
       ]
     );
 
-    const year=cleanText(academic.academicYearId);
-    const placement=[academic.courseId,academic.campusCourseOfferingId,academic.sectionId].map(v=>cleanText(v)||null);
-    if(!year&&placement.some(Boolean))throw Error('Academic year required for enrollment');
-    const current=await client.query(`SELECT campus_id,academic_year_id FROM student_academic_details
-      WHERE student_id=$1 AND institution_id=$2 AND is_current AND is_active FOR UPDATE`,[resolvedStudentId,institutionId]);
-    if(current.rowCount&&(current.rows[0].campus_id!==destination||
-      year&&current.rows[0].academic_year_id&&current.rows[0].academic_year_id!==year))
-      throw Error('Use enrollment transfer or promotion to change campus or year');
-    if(year){
-      const valid=await client.query(`SELECT 1 FROM institution_academic_years y
-        WHERE y.id=$1 AND y.institution_id=$2
-          AND ($4::uuid IS NULL OR EXISTS (SELECT FROM institution_courses c WHERE c.id=$4 AND c.institution_id=$2))
-          AND (($4::uuid IS NULL AND $5::uuid IS NULL AND $6::uuid IS NULL) OR EXISTS (
-            SELECT FROM campus_course_offerings o JOIN institution_courses c ON c.id=o.course_id AND c.institution_id=$2
-            WHERE o.institution_id=$2 AND o.campus_id=$3 AND o.academic_year_id=y.id AND o.is_active AND o.is_enabled
-              AND c.is_active AND ($4 IS NULL OR o.course_id=$4)
-              AND ($5 IS NULL OR o.id=$5) AND ($6 IS NULL OR EXISTS (
-                SELECT FROM campus_course_sections cs WHERE cs.id=$6 AND cs.campus_course_offering_id=o.id
-                  AND cs.campus_id=$3 AND cs.is_active AND cs.course_id=o.course_id))))`,[year,institutionId,destination,...placement]);
-      if(!valid.rowCount)throw Error('Not authorized for this academic selection');
-      if(current.rowCount&&!current.rows[0].academic_year_id)
+    if(target){
+      if(old?.enrollment&&!old.year)
         await client.query(`UPDATE student_academic_details SET academic_year_id=$3
           WHERE student_id=$1 AND institution_id=$2 AND is_current AND is_active AND academic_year_id IS NULL`,
           [resolvedStudentId,institutionId,year]);
@@ -890,22 +904,22 @@ export async function upsertStudent(input: {
       ON CONFLICT (student_id, academic_year_id) DO UPDATE
         SET institution_id = EXCLUDED.institution_id,
             campus_id = EXCLUDED.campus_id,
-            board_id = EXCLUDED.board_id,
+            board_id = COALESCE(EXCLUDED.board_id,student_academic_details.board_id),
             course_id = EXCLUDED.course_id,
             campus_course_offering_id = EXCLUDED.campus_course_offering_id,
             campus_course_section_id = EXCLUDED.campus_course_section_id,
-            roll_number = EXCLUDED.roll_number,
-            stream = EXCLUDED.stream,
-            electives = EXCLUDED.electives,
-            medium_of_instruction = EXCLUDED.medium_of_instruction,
-            admission_date = EXCLUDED.admission_date,
-            admission_type = EXCLUDED.admission_type,
-            admission_category = EXCLUDED.admission_category,
-            previous_school_name = EXCLUDED.previous_school_name,
-            previous_school_board = EXCLUDED.previous_school_board,
-            tc_number = EXCLUDED.tc_number,
-            tc_date = EXCLUDED.tc_date,
-            previous_year_marks_percent = EXCLUDED.previous_year_marks_percent,
+            roll_number = COALESCE(EXCLUDED.roll_number,student_academic_details.roll_number),
+            stream = COALESCE(EXCLUDED.stream,student_academic_details.stream),
+            electives = CASE WHEN cardinality(EXCLUDED.electives)>0 THEN EXCLUDED.electives ELSE student_academic_details.electives END,
+            medium_of_instruction = COALESCE(EXCLUDED.medium_of_instruction,student_academic_details.medium_of_instruction),
+            admission_date = COALESCE(EXCLUDED.admission_date,student_academic_details.admission_date),
+            admission_type = COALESCE(EXCLUDED.admission_type,student_academic_details.admission_type),
+            admission_category = COALESCE(EXCLUDED.admission_category,student_academic_details.admission_category),
+            previous_school_name = COALESCE(EXCLUDED.previous_school_name,student_academic_details.previous_school_name),
+            previous_school_board = COALESCE(EXCLUDED.previous_school_board,student_academic_details.previous_school_board),
+            tc_number = COALESCE(EXCLUDED.tc_number,student_academic_details.tc_number),
+            tc_date = COALESCE(EXCLUDED.tc_date,student_academic_details.tc_date),
+            previous_year_marks_percent = COALESCE(EXCLUDED.previous_year_marks_percent,student_academic_details.previous_year_marks_percent),
             updated_by = EXCLUDED.updated_by,
             updated_at = NOW()
         WHERE student_academic_details.institution_id=EXCLUDED.institution_id
@@ -918,9 +932,9 @@ export async function upsertStudent(input: {
         cleanText(payload.campusId || academic.campusId),
         cleanText(academic.boardId),
         cleanText(academic.courseId),
-        cleanText(academic.campusCourseOfferingId),
+        target.offering,
         cleanText(academic.sectionId),
-        cleanText(academic.rollNumber),
+        roll,
         cleanText(academic.stream),
         toArray(academic.electives),
         cleanText(academic.mediumOfInstruction),
@@ -937,6 +951,11 @@ export async function upsertStudent(input: {
     );
 
       if(!academicWrite.rowCount)throw Error('Not authorized to overwrite historical enrollment');
+      if(!old?.enrollment||old.courseId!==course||(old.section||'')!==section||(old.roll||'')!==roll)
+        await enrollment.event(client,site,resolvedStudentId,auth.access,old?.enrollment?'Reallocated':'Enrolled',{
+          previous:old?.enrollment?{course:old.course,label:old.label,term:old.term,roll:old.roll}:null,
+          next:{course:target.course,label:target.label,term:target.term,roll,offering:target.offering,section:section||null}
+        });
     }
 
     const parentList = Array.isArray(payload.parents) ? payload.parents : [];
@@ -948,38 +967,43 @@ export async function upsertStudent(input: {
       const pLast = displayName(parent.lastName) || null;
       const pFull = fullName(pFirst, pMiddle, pLast);
       if (!Object.entries(parent).some(([key,value])=>key!=='parentType' && cleanText(value))) continue;
+      const phone=cleanDigits(parent.mobileNumber);
+      if(phone&&!pFull)throw Error('Enter the parent name with their mobile number.');
+      if(phone&&env.STUDENT_PII_SECRET.trim().length<32)throw Error('Parent contact encryption is not configured.');
       const pAadhaar = cleanDigits(parent.aadhaarNumber);
       const pPan = cleanText(parent.pan).toUpperCase();
       await client.query(
         `INSERT INTO student_parents (
-          student_id, parent_type, first_name, middle_name, last_name, full_name, mobile_number, email,
+          student_id, parent_type, first_name, middle_name, last_name, full_name, mobile_number, imported_mobile, mobile_lookup, email,
           occupation, employer_name, qualification, annual_income,
           aadhaar_encrypted, aadhaar_masked, pan_encrypted, pan_masked,
           created_by, updated_by, created_at, updated_at
         ) VALUES (
-          $1::uuid, $2, NULLIF($3, ''), NULLIF($4, ''), NULLIF($5, ''), NULLIF($6, ''), NULLIF($7, ''), NULLIF($8, ''),
+          $1::uuid, $2, NULLIF($3, ''), NULLIF($4, ''), NULLIF($5, ''), NULLIF($6, ''),
+          CASE WHEN $7<>'' THEN '******'||right($7,4) END,pgp_sym_encrypt(NULLIF($7,''),$14),
+          contact_index(NULLIF($7,'')),NULLIF($8, ''),
           NULLIF($9, ''), NULLIF($10, ''), NULLIF($11, ''), $12,
           CASE WHEN NULLIF($13, '') IS NULL THEN NULL ELSE pgp_sym_encrypt($13, $14) END, NULLIF($15, ''),
           CASE WHEN NULLIF($16, '') IS NULL THEN NULL ELSE pgp_sym_encrypt($16, $14) END, NULLIF($17, ''),
           NULLIF($18, '')::uuid, NULLIF($18, '')::uuid, NOW(), NOW()
         )
         ON CONFLICT (student_id, parent_type) DO UPDATE
-          SET first_name = EXCLUDED.first_name,
-              middle_name = EXCLUDED.middle_name,
-              last_name = EXCLUDED.last_name,
-              full_name = EXCLUDED.full_name,
+          SET first_name = COALESCE(EXCLUDED.first_name,student_parents.first_name),
+              middle_name = COALESCE(EXCLUDED.middle_name,student_parents.middle_name),
+              last_name = COALESCE(EXCLUDED.last_name,student_parents.last_name),
+              full_name = COALESCE(EXCLUDED.full_name,student_parents.full_name),
               mobile_number = COALESCE(EXCLUDED.mobile_number,student_parents.mobile_number),
-              imported_mobile = CASE WHEN EXCLUDED.mobile_number IS NULL THEN student_parents.imported_mobile END,
-              mobile_lookup = CASE WHEN EXCLUDED.mobile_number IS NULL THEN student_parents.mobile_lookup END,
-              email = EXCLUDED.email,
-              occupation = EXCLUDED.occupation,
-              employer_name = EXCLUDED.employer_name,
-              qualification = EXCLUDED.qualification,
-              annual_income = EXCLUDED.annual_income,
-              aadhaar_encrypted = EXCLUDED.aadhaar_encrypted,
-              aadhaar_masked = EXCLUDED.aadhaar_masked,
-              pan_encrypted = EXCLUDED.pan_encrypted,
-              pan_masked = EXCLUDED.pan_masked,
+              imported_mobile = COALESCE(EXCLUDED.imported_mobile,student_parents.imported_mobile),
+              mobile_lookup = COALESCE(EXCLUDED.mobile_lookup,student_parents.mobile_lookup),
+              email = COALESCE(EXCLUDED.email,student_parents.email),
+              occupation = COALESCE(EXCLUDED.occupation,student_parents.occupation),
+              employer_name = COALESCE(EXCLUDED.employer_name,student_parents.employer_name),
+              qualification = COALESCE(EXCLUDED.qualification,student_parents.qualification),
+              annual_income = COALESCE(EXCLUDED.annual_income,student_parents.annual_income),
+              aadhaar_encrypted = COALESCE(EXCLUDED.aadhaar_encrypted,student_parents.aadhaar_encrypted),
+              aadhaar_masked = COALESCE(EXCLUDED.aadhaar_masked,student_parents.aadhaar_masked),
+              pan_encrypted = COALESCE(EXCLUDED.pan_encrypted,student_parents.pan_encrypted),
+              pan_masked = COALESCE(EXCLUDED.pan_masked,student_parents.pan_masked),
               updated_by = EXCLUDED.updated_by,
               updated_at = NOW()`,
         [
@@ -989,7 +1013,7 @@ export async function upsertStudent(input: {
           pMiddle,
           pLast,
           pFull,
-          cleanDigits(parent.mobileNumber),
+          phone,
           cleanText(parent.email).toLowerCase(),
           cleanText(parent.occupation),
           cleanText(parent.employerName),
@@ -1014,13 +1038,13 @@ export async function upsertStudent(input: {
         NULLIF($9, '')::uuid, NULLIF($9, '')::uuid, NOW(), NOW()
       )
       ON CONFLICT (student_id) DO UPDATE
-        SET transport_required = EXCLUDED.transport_required,
-            route_id = EXCLUDED.route_id,
-            pickup_point = EXCLUDED.pickup_point,
-            drop_point = EXCLUDED.drop_point,
-            bus_id = EXCLUDED.bus_id,
-            rfid_card_number = EXCLUDED.rfid_card_number,
-            commute_type = EXCLUDED.commute_type,
+        SET transport_required = COALESCE($2,student_transport.transport_required),
+            route_id = COALESCE(EXCLUDED.route_id,student_transport.route_id),
+            pickup_point = COALESCE(EXCLUDED.pickup_point,student_transport.pickup_point),
+            drop_point = COALESCE(EXCLUDED.drop_point,student_transport.drop_point),
+            bus_id = COALESCE(EXCLUDED.bus_id,student_transport.bus_id),
+            rfid_card_number = COALESCE(EXCLUDED.rfid_card_number,student_transport.rfid_card_number),
+            commute_type = COALESCE(EXCLUDED.commute_type,student_transport.commute_type),
             updated_by = EXCLUDED.updated_by,
             updated_at = NOW()`,
       [
@@ -1047,11 +1071,11 @@ export async function upsertStudent(input: {
         NULLIF($7, '')::uuid, NULLIF($7, '')::uuid, NOW(), NOW()
       )
       ON CONFLICT (student_id) DO UPDATE
-        SET hostel_required = EXCLUDED.hostel_required,
-            room_number = EXCLUDED.room_number,
-            warden_staff_id = EXCLUDED.warden_staff_id,
-            mess_type = EXCLUDED.mess_type,
-            guardian_local_contact = EXCLUDED.guardian_local_contact,
+        SET hostel_required = COALESCE($2,student_hostel.hostel_required),
+            room_number = COALESCE(EXCLUDED.room_number,student_hostel.room_number),
+            warden_staff_id = COALESCE(EXCLUDED.warden_staff_id,student_hostel.warden_staff_id),
+            mess_type = COALESCE(EXCLUDED.mess_type,student_hostel.mess_type),
+            guardian_local_contact = COALESCE(EXCLUDED.guardian_local_contact,student_hostel.guardian_local_contact),
             updated_by = EXCLUDED.updated_by,
             updated_at = NOW()`,
       [
@@ -1083,11 +1107,14 @@ export async function upsertStudent(input: {
       );
     }
 
+    await enrollment.audit(client,site,auth.access,studentId?'Student_updated':'Student_created',resolvedStudentId);
     if(entry)await storeRegistration(client,{institutionId,campusId:destination},resolvedStudentId,entry);
     await client.query('COMMIT');
     return { ok: true, studentId: resolvedStudentId };
   } catch (err: any) {
     await client.query('ROLLBACK');
+    if(err?.code==='23505')return {ok:false,error:'A student with these details already exists. Review the admission number and class.'};
+    if(err?.code)return {ok:false,error:'Unable to save. Check the student details and class allocation.'};
     const msg = cleanText(err?.message || 'Failed to save student');
     if (msg.toLowerCase().includes('does not exist')) {
       return { ok: false, error: 'Student tables not found. Please run latest migrations.' };

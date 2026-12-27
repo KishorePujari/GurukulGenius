@@ -53,7 +53,7 @@ window.GGRegistration=function(root,host,revision,fields,bindings={},initial={},
     for(const [key,item] of controls){
       const {input,label,f}=item,show=active(key);
       if(label)label.style.display=show?'':'none';
-      input.disabled=!show||f.editable===false;
+      input.disabled=!show||f.editable===false||(key==='academic.sectionId'&&!!label?.hidden);
       if(!show)input.value='';
       const v=read(item);
       input.setCustomValidity(show&&f.required&&!v?'Complete this field.':'');

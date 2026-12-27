@@ -62,18 +62,24 @@ export async function admittedParent(client:Client,s:Scope,studentId:string) {
     [s.institutionId,s.campusId,false,studentId])).rows[0];
 }
 
-export async function list(s:Scope,students:boolean,search:string,page:number,status='') {
+const parentFilter=(param:5|7)=>`AND ($${param}::uuid IS NULL OR (role_code='PARENT' AND EXISTS (
+        SELECT FROM students st JOIN student_parents p ON p.student_id=st.id
+        WHERE st.id=$${param} AND st.institution_id=$1 AND st.campus_id=$2 AND st.is_active AND NOT st.soft_deleted
+          AND coalesce(p.mobile_lookup,contact_index(p.mobile_number))=candidates.lookup)))`;
+
+export async function list(s:Scope,students:boolean,search:string,page:number,status='',studentId?:string) {
   return (await db.query(roster+` SELECT source_id AS id,name,role_code AS role,'******'||right(mobile,4) AS masked,
     status,dispatch,updated_at AS version FROM candidates
     WHERE strpos(lower(name||' '||role_code),lower($4))>0 AND ($6='' OR status=$6)
+      ${parentFilter(7)}
     ORDER BY name,source_id LIMIT 26 OFFSET $5`,
-    [s.institutionId,s.campusId,students,search,(page-1)*25,status])).rows;
+    [s.institutionId,s.campusId,students,search,(page-1)*25,status,studentId])).rows;
 }
 
-export async function selected(client:Client,s:Scope,students:boolean,ids:string[]) {
+export async function selected(client:Client,s:Scope,students:boolean,ids:string[],studentId?:string) {
   await client.query('SELECT id FROM institutions WHERE id=$1 FOR UPDATE',[s.institutionId]);
-  const rows = (await client.query(roster+` SELECT * FROM candidates WHERE source_id=ANY($4::uuid[])`,
-    [s.institutionId,s.campusId,students,ids])).rows;
+  const rows = (await client.query(roster+` SELECT * FROM candidates WHERE source_id=ANY($4::uuid[]) ${parentFilter(5)}`,
+    [s.institutionId,s.campusId,students,ids,studentId])).rows;
   if (rows.length!==ids.length) throw new SetupConflict('Contacts changed. Refresh and select again.');
   return rows;
 }

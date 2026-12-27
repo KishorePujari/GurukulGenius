@@ -180,6 +180,15 @@ try{
     assert.match(blocked.error,/enrolled/);
   }
   assert.equal(savedBatch.links.length,2);
+  await post('academics/sections/upsert',{...sectionEdit,details:{code:'A',capacity:1}});
+  sheet.getRow(3).getCell(1).value='EXTRA';
+  sheet.getRow(3).getCell(6).value='EXTRA';
+  const atLimit=await post('people-import/preview',{...batch,file:await encode()});
+  assert.equal(atLimit.totals.Unchanged,1);
+  assert.match(atLimit.preview[1].errors.join(' '),/No seats/);
+  sheet.getRow(3).getCell(1).value='B3';
+  sheet.getRow(3).getCell(6).value='B3';
+  await post('academics/sections/upsert',{...sectionEdit,details:{code:'A'}});
   const studentLink=savedBatch.links.find((l:{role:string})=>l.role==='STUDENT');
   const studentCredentials={mobile:'9100000182',password:randomUUID()};
   await post('invitations/activate',{invitation:studentLink.token,...studentCredentials,existing:false});
@@ -328,6 +337,14 @@ try{
       WHERE i.institution_id=$1 AND i.campus_id=$2 AND i.plan_id=$3`,[s.institutionId,s.campusId,plan]);
     assert.deepEqual(invoices.rows,[{board_id:boardId,middle_name:'Middle',campus_course_offering_id:t.id,campus_course_section_id:null}]);
     console.log('Browser proof, review, enrollment, board persistence and invoice passed.');
+    const patchStudent=(payload:object,status=200)=>post('students/upsert',{token,payload:{...s,...payload}},status);
+    const imported=(await db.query("SELECT id FROM students WHERE institution_id=$1 AND campus_id=$2 AND admission_number='B2'",
+      [s.institutionId,s.campusId])).rows[0].id;
+    const sameClass={studentId:imported,identity:{firstName:'Child'},academic:{academicYearId:t.year,courseId:t.courseId,rollNumber:'B2'}};
+    await patchStudent(sameClass);
+    const other=(await db.query("SELECT id FROM students WHERE institution_id=$1 AND campus_id=$2 AND admission_number='B3'",
+      [s.institutionId,s.campusId])).rows[0].id;
+    assert.match((await patchStudent({...sameClass,studentId:other},400)).error,/No seats/);
     await db.query(`INSERT INTO campus_course_sections(campus_id,course_id,campus_course_offering_id,section_name,section_code,section_title,sort_order,is_active)
       SELECT campus_id,course_id,id,'Lilly','L','Lilly',1,true FROM campus_course_offerings
       WHERE institution_id=$1 AND campus_id=$2 AND id=$3`,[s.institutionId,s.campusId,t.id]);
@@ -362,6 +379,41 @@ try{
       [s.institutionId,s.campusId,result.studentId])).rowCount,1);
     console.log('Authenticated browser Add Student and board-specific validation passed.');
     const destination=randomUUID(),student=result.studentId,mode='lifecycle';
+    const editDirect={studentId:student,identity:{firstName:'Direct',admissionNumber:'DIR01'},
+      academic:{academicYearId:section.year,courseId:section.courseId,sectionId:section.id,rollNumber:'A12'}};
+    assert.match((await patchStudent({...editDirect,academic:{...editDirect.academic,sectionId:undefined}},400)).error,/section/);
+    assert.match((await patchStudent({...editDirect,academic:{...editDirect.academic,rollNumber:'b3'}},400)).error,/roll number/);
+    assert.match((await patchStudent({...editDirect,identity:{firstName:'Direct',admissionNumber:'b3'}},400)).error,/admission number/);
+    await patchStudent({...editDirect,parents:[{parentType:'FATHER',firstName:'Parent',mobileNumber:activate.mobile},
+      {parentType:'MOTHER',firstName:'Second',mobileNumber:'9100055555'}]});
+    const contacts={...s,studentId:student,page:1,search:''};
+    const familyAccess=await post('invitations/list',contacts);
+    assert.deepEqual(familyAccess.rows.map((r:any)=>r.status).sort(),['Activated','Not invited']);
+    assert.equal((await post('invitations/list',{...contacts,studentId:randomUUID()})).rows.length,0);
+    const secondContact=familyAccess.rows.find((r:any)=>r.status==='Not invited');
+    const invite={...s,studentId:student,items:[{id:secondContact.id,version:null}],channel:'MANUAL'};
+    await post('invitations/issue',{...invite,studentId:imported},409);
+    assert.equal((await post('invitations/issue',invite)).links.length,1);
+    assert.equal((await db.query(`SELECT FROM student_parents p JOIN students st ON st.id=p.student_id
+      WHERE st.institution_id=$1 AND st.campus_id=$2 AND st.id=$3 AND p.imported_mobile IS NOT NULL
+      AND p.mobile_number LIKE '******%'`,[s.institutionId,s.campusId,student])).rowCount,2);
+    await patchStudent({...editDirect,revision:'old'},400);
+    await patchStudent(editDirect);
+    const details=await db.query(`SELECT d.campus_course_offering_id,d.board_id,st.middle_name FROM student_academic_details d
+      JOIN students st ON st.id=d.student_id WHERE d.institution_id=$1 AND d.campus_id=$2 AND d.student_id=$3 AND d.is_current`,
+      [s.institutionId,s.campusId,student]);
+    assert.deepEqual(details.rows,[{campus_course_offering_id:section.offering,board_id:boardId,middle_name:'Middle'}]);
+    await page.reload();
+    await page.locator('[data-allocate="'+student+'"]:visible').first().click();
+    assert.equal(await page.inputValue('#stuSectionInput'),section.id);
+    assert.equal(await page.inputValue('#stuRollNoInput'),'A12');
+    assert.equal(await page.getAttribute('#stuFatherMobileInput','placeholder'),'******0181');
+    assert(await page.isVisible('#saveStudentBtn'));
+    await page.click('#closeStudentModalBtn');
+    await page.locator('a[href*="studentId='+student+'"]:visible').first().click();
+    await page.waitForSelector('#contacts .contact');
+    assert.equal(await page.locator('#contacts .contact').count(),2);
+    console.log('Direct allocation, duplicate protection, capacity, stale edits, encrypted sibling and parent access passed.');
     const cipher=async(campus:string)=>(await db.query('SELECT answers_cipher FROM student_registration_answers WHERE institution_id=$1 AND campus_id=$2 AND student_id=$3',
       [s.institutionId,campus,student])).rows[0]?.answers_cipher;
     const original=await cipher(s.campusId);
@@ -571,14 +623,15 @@ try{
     await choose(s.campusId);
     assert.deepEqual(await wards(),['B3']);
     await choose(destination);
-    assert.deepEqual(await wards(),['B2']);
+    assert.deepEqual(await wards(),['B2','DIR01']);
     await familyMove('B3','WEST3');
     const merged=await post('auth/login',parentCredentials);
-    assert.equal(merged.profiles.length,parentBefore.profiles.length);
+    assert.equal(merged.profiles.length,parentBefore.profiles.length-1);
+    assert(!merged.profiles.some((p:any)=>p.roleCode==='PARENT'&&p.campusId===s.campusId));
     assert(merged.profiles.some((p:{campusId:string;roleCode:string})=>p.roleCode==='TEACHER'&&p.campusId===s.campusId));
     token=merged.token;
     await choose(destination);
-    assert.deepEqual(await wards(),['B2','B3']);
+    assert.deepEqual(await wards(),['B2','B3','DIR01']);
     console.log('Original family credentials, stale session, split siblings, destination reuse and separate teacher profile passed.');
     const sendBack=async(roll:string)=>{
       token=reviewer;
@@ -609,7 +662,7 @@ try{
     assert(!finalLogin.profiles.some((p:{campusId:string;roleCode:string})=>p.roleCode==='PARENT'&&p.campusId===s.campusId));
     token=finalLogin.token;
     await choose(destination);
-    assert.deepEqual(await wards(),['B2']);
+    assert.deepEqual(await wards(),['B2','DIR01']);
     console.log('Return transfer and explicit administrative deactivation passed.');
     const campusWrite='institution/campuses/upsert';
     const newCampus={institutionId:s.institutionId,name:'east McDonald campus',district:'Bengaluru Urban'};

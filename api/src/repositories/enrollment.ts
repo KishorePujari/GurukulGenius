@@ -160,6 +160,23 @@ export async function audit(c:Client,s:Scope,a:TenantAccessProfile,kind:string,i
     VALUES($1,$2,$3,$4,'SUCCESS','STUDENTS',$5,now())`,[s.institutionId,a.accountId,a.profileId,
     'ENROLLMENT_'+kind.toUpperCase(),JSON.stringify({id,campusId:s.campusId})]);
 }
+export async function checkRoll(c:Client,s:Scope,id:string|null,t:Section,roll?:string){
+  if(!roll)return;
+  const conflict=await c.query(`SELECT FROM student_academic_details WHERE institution_id=$1 AND campus_id=$2
+    AND academic_year_id=$3 AND student_id IS DISTINCT FROM $4::uuid AND is_active AND is_current
+    AND (campus_course_section_id=$5 OR ($6 AND campus_course_section_id IS NULL AND course_id=$7))
+    AND upper(btrim(roll_number))=upper(btrim($8)) LIMIT 1`,
+    [...keys(s),t.year,id,t.id,!!t.classOnly,t.courseId,roll]);
+  if(conflict.rowCount)throw new SetupConflict('That roll number is in use.');
+}
+
+export async function checkAdmissionNumber(c:Client,s:Scope,id:string,number:string){
+  if(!number)return;
+  const conflict=await c.query(`SELECT FROM students WHERE institution_id=$1 AND id IS DISTINCT FROM $2::uuid
+    AND upper(btrim(admission_number))=upper(btrim($3)) LIMIT 1`,[s.institutionId,id||null,number]);
+  if(conflict.rowCount)throw new SetupConflict('That admission number is already in use.');
+}
+
 export async function place(c:Client,s:Scope,id:string,actor:TenantAccessProfile,sameYear:boolean,dest?:string,t?:Section,roll?:string) {
   const args=[...keys(s),id,actor.accountId];
   if (!t || dest!==s.campusId) {
@@ -175,13 +192,7 @@ export async function place(c:Client,s:Scope,id:string,actor:TenantAccessProfile
     await c.query(`UPDATE library_loans SET state='Cancelled' WHERE institution_id=$1 AND campus_id=$2
       AND borrower=$3 AND kind='Student' AND state='Waiting'`,args.slice(0,3));
   }
-  if (t) {
-    const conflict=await c.query(`SELECT FROM student_academic_details WHERE institution_id=$1 AND campus_id=$2
-      AND (campus_course_section_id=$3 OR ($5 AND campus_course_section_id IS NULL AND course_id=$6 AND academic_year_id=$7))
-      AND upper(roll_number)=upper($4) AND is_active AND is_current`,
-      [s.institutionId,dest,t.id,roll,!!t.classOnly,t.courseId,t.year]);
-    if (conflict.rowCount) throw new SetupConflict('That roll number is in use.');
-  }
+  if(t&&dest)await checkRoll(c,{...s,campusId:dest},id,t,roll);
   if (!sameYear) await c.query(`UPDATE student_academic_details SET is_current=false,updated_at=now(),updated_by=$4
     WHERE institution_id=$1 AND campus_id=$2 AND student_id=$3 AND is_active AND is_current`,args);
   if (t) {

@@ -45,11 +45,11 @@ export async function inviteAdmittedParent(client:Client,s:Scope,a:TenantAccessP
   return {status:link?'Manual':'Queued',link};
 }
 
-export async function changeInvites(s:Scope,actor:TenantAccessProfile,items:z.infer<typeof selection>,method:string) {
+export async function changeInvites(s:Scope,actor:TenantAccessProfile,items:z.infer<typeof selection>,method:string,studentId?:string) {
   if (!permitted(actor,true) || (method!=='REVOKE' && !channels().includes(method))) throw new SetupConflict('Action unavailable.');
   return transaction(async client=>{
     if (!await enabled(client,s,false)) throw new SetupConflict('Invitations unavailable.');
-    const contacts = await selected(client,s,actor.permissions.includes('invitations.student') && await enabled(client,s,true),items.map(item=>item.id));
+    const contacts = await selected(client,s,actor.permissions.includes('invitations.student') && await enabled(client,s,true),items.map(item=>item.id),studentId);
     const links = [];
     for (const contact of contacts) {
       const expected = items.find(item=>item.id===contact.source_id);

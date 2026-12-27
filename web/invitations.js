@@ -50,6 +50,14 @@
   const school = el('school'), campus = el('campus'), status = el('inviteMessage');
   let page=1, query='', rows=[], busy=false;
   const choices = new Map();
+  const target=new URLSearchParams(location.search);
+  const studentId=target.get('studentId');
+  if(studentId){
+    el('search').closest('label').hidden=true;
+    el('controls').before(Object.assign(document.createElement('p'),{
+      textContent:'Parent access for the selected student. Siblings sharing a mobile number use the same account.'
+    }));
+  }
   async function api(action,body) {
     const response = await fetch(shell.api('/invitations/'+action),{
       method:'POST',headers:{Authorization:'Bearer '+shell.getSessionToken(),'Content-Type':'application/json'},
@@ -92,7 +100,7 @@
   }
   async function load(target) {
     if (!campus.value) throw new Error('No eligible campuses.');
-    const result = await api('list',{...scope(),page:target,search:query,status:el('inviteStatus').value});
+    const result = await api('list',{...scope(),page:target,search:query,status:el('inviteStatus').value,studentId:studentId||undefined});
     rows=result.rows;
     choices.clear();
     page=target;
@@ -122,12 +130,16 @@
       el('contacts').append(line);
     }
     sync();
-    status.textContent=rows.length?'':'No matching contacts. Check mobile numbers and staff role assignments.';
+    status.textContent=rows.length?'':studentId?'No matching parents. Check the selected status and the parent name and mobile in Students.':'No matching contacts. Check mobile numbers and staff role assignments.';
   }
   async function campuses() {
     campus.replaceChildren();
     const result=await api('options',{institutionId:school.value});
-    fill(campus,result.campuses,shell.getActiveProfile()?.campusId);
+    fill(campus,result.campuses,studentId?target.get('campusId'):shell.getActiveProfile()?.campusId);
+    if(studentId){
+      campus.disabled=true;
+      if(campus.value!==target.get('campusId'))throw Error('Campus unavailable.');
+    }
     await load(1);
   }
   function showLinks(links) {
@@ -169,7 +181,7 @@
     dialog.onclose=()=>{
       if (dialog.returnValue!=='yes') return;
       run(async()=>{
-        const result=await api(action,{...scope(),items,channel:el('channel').value});
+        const result=await api(action,{...scope(),items,channel:el('channel').value,studentId:studentId||undefined});
         if (result.links.length) showLinks(result.links);
         await load(page);
         status.textContent=items.length+(action==='revoke'?' revoked.':result.links.length?' private links created.':' queued for delivery.');
@@ -191,7 +203,11 @@
     await shell.boot();
     const result=await api('schools',{});
     if (!result.schools.length) throw new Error('No eligible schools. Public demo schools cannot issue invitations.');
-    fill(school,result.schools,shell.getActiveProfile()?.tenantId);
+    fill(school,result.schools,studentId?target.get('institutionId'):shell.getActiveProfile()?.tenantId);
+    if(studentId){
+      school.disabled=true;
+      if(school.value!==target.get('institutionId'))throw Error('School unavailable.');
+    }
     await campuses();
   });
 })();

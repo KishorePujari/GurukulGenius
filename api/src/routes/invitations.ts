@@ -36,15 +36,18 @@ invitations.post('/:action',async(req,res)=>{
     if (!campusId) return res.json({ok:true,campuses:options});
     const s = scope.parse(req.body);
     if (!options.some((c:{id:string})=>c.id===campusId) || !await enabled(db,s,false)) return fail(403,'Campus unavailable.');
+    const studentId=uuid.optional().parse(req.body.studentId);
+    if(studentId&&(!actor.permissions.includes('students.manage')||actor.disabledFeatures.has('STUDENT_MANAGEMENT')||
+      ['PARENT','STUDENT','TEACHER'].includes(actor.roleCode)))return fail(403,'Student management permission required.');
     if (action==='list') {
       const page = z.number().int().min(1).max(100000).parse(req.body.page);
       const search = z.string().trim().max(100).parse(req.body.search);
       const status=z.enum(['','Pending','Linked','Activated','Not invited','Revoked','Expired']).default('').parse(req.body.status);
-      const rows = await list(s,actor.permissions.includes('invitations.student') && await enabled(db,s,true),search,page,status);
+      const rows = await list(s,actor.permissions.includes('invitations.student') && await enabled(db,s,true),search,page,status,studentId);
       return res.json({ok:true,rows:rows.slice(0,25),more:rows.length>25,canManage:permitted(actor,true),channels:channels()});
     }
     const items = selection.parse(req.body.items);
-    const links = await changeInvites(s,actor,items,action==='revoke'?'REVOKE':channel.parse(req.body.channel));
+    const links = await changeInvites(s,actor,items,action==='revoke'?'REVOKE':channel.parse(req.body.channel),studentId);
     return res.json({ok:true,links});
   } catch(error) {
     if (error instanceof z.ZodError) return fail(400,'Check the invitation details and password requirements.');
