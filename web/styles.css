@@ -10143,3 +10143,17 @@ body[data-theme='dark'] :focus-visible { outline-color: #84c8ff; }
 @media(max-width:640px){
   #hwSchool form, #hwProgress form, #hwOptions .admin-form-grid {grid-template-columns:minmax(0,1fr)}
 }
+
+.circular-tabs, #mcRoleChecks, .mc-flags {display:flex;flex-wrap:wrap;align-items:center;gap:.6rem}
+.circular-tabs {margin-bottom:1rem}
+.circular-tabs [aria-current="page"] {font-weight:700;box-shadow:inset 0 -3px currentColor}
+#mcModal [hidden], #mcPolicy[hidden], #mcStatus:disabled {display:none!important}
+#mcModal #mcRoleChecks label,#mcModal .mc-flags label {display:flex;align-items:center;gap:.45rem;min-height:44px;flex-direction:row}
+#mcModal input[type=checkbox],#mcPolicy input[type=checkbox],article[data-circular] form input:is([type=checkbox],[type=radio]) {width:1.2rem!important;height:1.2rem!important;min-height:0!important;flex:none}
+#mcModal select[multiple] {height:7rem}
+@media print {#cdTracking button {display:none}}
+@media(max-width:650px){
+  article[data-circular] > div {grid-template-columns:minmax(0,1fr)!important;overflow-wrap:anywhere}
+  article[data-circular] > div > div {min-width:0!important;text-align:start!important}
+  .circular-tabs .pill {flex:1 0 auto}
+}

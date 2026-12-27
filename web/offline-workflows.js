@@ -22,7 +22,7 @@
   const session=()=>JSON.parse(localStorage.getItem('gg_auth')||'null')?.activeProfile;
   const permission={leave:'leaves_root',ticket:'support',respond:'support',observe:'fixed_assets',compliance:'governance',amend:'governance',
     cycle:'accreditation',indicator:'accreditation',assessment:'accreditation',
-    repair:'facilities',progress:'facilities',dispatch:'facilities',notice:'notice_board',marks:'marks_entry',lesson:'planning',roll:'hostel',ride:'transport',handover:'school_store'};
+    repair:'facilities',progress:'facilities',dispatch:'facilities',circular:'circulars_feed',notice:'notice_board',marks:'marks_entry',lesson:'planning',roll:'hostel',ride:'transport',handover:'school_store'};
   let chain=Promise.resolve();
   function serial(fn){
     const expected=owner();
@@ -119,6 +119,12 @@
       if(item.op==='leave' && [...entries,...held].some(x=>x.op==='leave'&&x.studentId===item.studentId&&
         x.fromDate<=item.toDate&&x.toDate>=item.fromDate))throw Error('A saved request already covers these dates.');
       if(held.length && saved.epoch!==generation())throw Error('Review older work in Sync Center first.');
+      if(item.op==='circular'){
+        const same=entries.filter(x=>x.op==='circular'&&x.circularId===item.circularId&&
+          x.studentId===item.studentId&&x.revision===item.revision);
+        if(item.action==='read'&&same.length)return 'Saved locally. Waiting to sync.';
+        if(same.some(x=>x.action===item.action))throw Error('Already saved. Reconnect to check the recorded response.');
+      }
       if(item.op==='notice' && entries.some(x=>x.op==='notice'&&x.noticeId===item.noticeId&&x.revision===item.revision&&
          (x.action===item.action||x.action==='acknowledge')))return 'Saved locally. Waiting to sync.';
       if(entries.length+held.length>=100)throw Error('Reconnect to sync pending records first.');
@@ -445,6 +451,16 @@
 
   window.addEventListener('online',retry);
   window.addEventListener('gg:unlocked',retry);
+  async function circular(row,action,choices=[]){
+    const p=session();
+    if(!p||p.roleCode.startsWith('COMPANY_')||!row.revision_number||!shell.savedScreen?.()?.valid())
+      throw Error('Reconnect to refresh Circulars.');
+    const family=['PARENT','STUDENT'].includes(p.roleCode);
+    const studentId=family?JSON.parse(sync.identity())[6]:undefined;
+    if(family&&!studentId)throw Error('Reconnect to check student access.');
+    return enqueue({op:'circular',campusId:p.campusId||null,circularId:row.id,revision:row.revision_number,
+      studentId,action,choices},action==='ack'?'Circular acknowledgement':action==='read'?'Circular read':'Poll answer',owner());
+  }
   async function notice(row,action){
     const p=session();
     if(!p||p.tenantId!==row.institutionId||!row.revision||p.roleCode.startsWith('COMPANY_')||
@@ -461,7 +477,7 @@
       r.date<=toDate&&r.body>=fromDate))throw Error('A request already covers these dates.');
     return enqueue({op:'leave',studentId,campusId:child.campusId,fromDate,toDate,reason},'Student leave',owner());
   }
-  window.GGFlows={capture,render,retry,whenIdle:()=>chain,panel,notice,leave,routes,summary:async()=>{
+  window.GGFlows={capture,render,retry,whenIdle:()=>chain,panel,circular,notice,leave,routes,summary:async()=>{
     const record=await sync.read(queue);
     const conflicts=blocked(record).length;
     return {count:(record?.review?0:record?.body?.items?.length||0)+conflicts,conflicts,review:!!record?.review,expires:record?.syncedAt+lifetime};

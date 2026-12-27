@@ -111,7 +111,7 @@ async function roleMatrix(pilotId:string){
   const foreignNotice=(await request('notices/upsert',foreignOwner,{...boardDraft,...foreign})).noticeId;
   const sample=randomUUID(),otherSchool=randomUUID(),otherCampus=randomUUID();
   const guardian=await fixtureProfile(s,'PARENT','9100010111');
-  await fixtureProfile(s,'PARENT','9100010112');
+  const secondGuardian=await fixtureProfile(s,'PARENT','9100010112');
   const responder=await fixtureProfile(s,'PRINCIPAL','9100010113');
   const technician=(await fixtureProfile(s,'CAMPUS_ADMIN','9100010117')).activeProfile.profileId;
   const busDriver=(await fixtureProfile(s,'DRIVER','9100010118')).activeProfile.profileId;
@@ -146,6 +146,46 @@ async function roleMatrix(pilotId:string){
   }
   await db.query("INSERT INTO student_parents(student_id,parent_type,mobile_number) VALUES($1,'MOTHER','9100010111')",[sample]);
   const courseId=randomUUID();
+  await db.query("INSERT INTO student_parents(student_id,parent_type,mobile_number) VALUES($1,'FATHER','9100010112')",[sample]);
+  const parentLogin=async(mobile:string,password:string)=>(await request('auth/login','',{mobile,password})).token;
+  const first=await parentLogin('9100010111',guardian.password),secondParent=await parentLogin('9100010112',secondGuardian.password);
+  const parentsOnly={targetRoles:['PARENT']};
+  const anonymous=await circular({...parentsOnly,...poll,privatePoll:true});
+  await request('circulars/response',first,{...s,studentId:sample,circularId:anonymous,responseMode:'SINGLE_SELECT',selectedOptionId:await option(anonymous)});
+  const results=await request('circulars/'+anonymous+'/responses',boardOwner);
+  assert.deepEqual(results.rows,[]);
+  assert.equal(results.tracking.results.reduce((n:number,r:{votes:number})=>n+r.votes,0),1);
+  await request('circulars/publish',boardOwner,{...s,circularId:anonymous,withdraw:true,revision:1});
+  await request('circulars/'+anonymous,first,undefined,404);
+  const ack=await circular(parentsOnly);
+  await request('circulars/acknowledge',first,{...s,circularId:ack});
+  const familyReport=await request('circulars/'+ack+'/responses',boardOwner);
+  assert.equal(familyReport.tracking.rows.length,1);
+  assert.equal(familyReport.tracking.rows[0].done,true);
+  assert.equal(familyReport.tracking.rows[0].guardian_log.length,2);
+  assert.equal((await request('circulars/'+ack+'?studentId='+sample,secondParent)).row.ackedByMe,true);
+  assert.equal((await request('circulars/remind',boardOwner,{...s,circularId:ack})).remindedCount,0);
+  const consent=await circular({...parentsOnly,circularType:'CONSENT',responseMode:'CONSENT',requiresResponse:true});
+  const answer={...s,circularId:consent,responseMode:'CONSENT',consentValue:true,studentId:sample};
+  await request('circulars/response',first,answer);
+  await request('circulars/response',secondParent,{...answer,consentValue:false},400);
+  assert.equal((await request('circulars/'+consent,secondParent)).row.myResponse.consent_value,true);
+  assert.equal((await request('circulars/'+consent+'/responses',boardOwner)).rows[0].student_name,'Matrix Test');
+  const siblingChild=randomUUID();
+  await db.query(`INSERT INTO students(id,institution_id,campus_id,student_unique_id,first_name,full_name)
+    VALUES($1,$2,$3,$4,'Sibling','Sibling Test')`,[siblingChild,s.institutionId,s.campusId,siblingChild.slice(0,10)]);
+  await db.query("INSERT INTO student_parents(student_id,parent_type,mobile_number) VALUES($1,'MOTHER','9100010111')",[siblingChild]);
+  await request('circulars/acknowledge',first,{...s,circularId:ack,studentId:sample});
+  const byChild=await request('circulars/'+ack+'/responses',boardOwner);
+  assert.equal(byChild.tracking.rows.filter((r:{done:boolean})=>r.done).length,1);
+  assert.equal(byChild.tracking.rows.find((r:{label:string})=>r.label==='Sibling Test').read_at,null);
+  const unread=await request('circulars?bucket=pending&studentId='+siblingChild,first);
+  assert.equal(unread.rows.find((r:{circularId:string})=>r.circularId===ack).ackedByMe,false);
+  await db.query('DELETE FROM student_parents WHERE student_id=$1',[siblingChild]);
+  await db.query('DELETE FROM students WHERE institution_id=$1 AND id=$2',[s.institutionId,siblingChild]);
+  await db.query("DELETE FROM student_parents WHERE student_id=$1 AND mobile_number='9100010112'",[sample]);
+  await db.query('DELETE FROM circulars WHERE institution_id=$1 AND id=ANY($2)',[s.institutionId,[ack,consent]]);
+  console.log('Shared family receipts and conflicting consent passed');
   const matrixSubject=randomUUID();
   await db.query("INSERT INTO institution_subjects(id,institution_id,subject_name) VALUES($1,$2,'Matrix subject')",[matrixSubject,s.institutionId]);
   await db.query("INSERT INTO institution_courses(id,institution_id,course_code,course_name) VALUES($1,$2,'MATRIX','Matrix class')",[courseId,s.institutionId]);
@@ -2634,6 +2674,13 @@ async function roleMatrix(pilotId:string){
     }
     profiles.push(ctx);
   }
+  const scheduledId=await circular({sendAt:new Date(Date.now()+600000).toISOString(),targetRoles:['SUPER_ADMIN']});
+  assert.equal((await db.query("UPDATE circulars SET send_at=now() WHERE institution_id=$1 AND id=$2 AND status='DRAFT' AND approved_by IS NOT NULL",[s.institutionId,scheduledId])).rowCount,1);
+  const {processCirculars}=await import('../src/services/circular-jobs.js');
+  await processCirculars(100);
+  assert.equal((await db.query("SELECT FROM circulars WHERE institution_id=$1 AND id=$2 AND status='PUBLISHED'",[s.institutionId,scheduledId])).rowCount,1);
+  assert.equal((await db.query("SELECT FROM circular_audit_logs WHERE institution_id=$1 AND circular_id=$2 AND action='DISPATCH'",[s.institutionId,scheduledId])).rowCount,1);
+  console.log('Scheduled circular and notification dispatch passed');
   for(const [id,institution,campus] of [[otherSchool,foreign.institutionId,foreign.campusId],[otherCampus,s.institutionId,sibling]]){
     assert.equal((await db.query(`SELECT id FROM students WHERE institution_id=$1 AND campus_id=$2 AND id=$3
       AND full_name='Matrix Test' AND NOT soft_deleted AND is_active`,[institution,campus,id])).rowCount,1);

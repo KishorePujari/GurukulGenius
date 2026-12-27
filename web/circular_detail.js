@@ -57,7 +57,7 @@
   function responsesTableHtml() {
     return (
       '<div id="cdResponsesWrap" class="dash-card hidden">' +
-      '<h4>Responses</h4>' +
+      '<h4>Tracking</h4><div id="cdTracking"></div>' +
       '<div class="table-controls">' +
       '<select id="cdResponsesPageSize" class="table-page-size-select" aria-label="Page Size">' +
       '<option value="10" selected>10</option><option value="20">20</option><option value="50">50</option>' +
@@ -195,7 +195,7 @@
     const myResponse = state.row?.myResponse || null;
     const payload = {
       token: window.GGShell.getSessionToken(),
-      institutionId: state.institutionId,
+      institutionId: state.institutionId,studentId:window.GGShell.getActiveWard()?.studentId,revision:state.row.circular_revision,
       circularId,
       responseMode: mode
     };
@@ -242,7 +242,7 @@
     const mode = String(state.row?.response_mode || state.row?.responseMode || 'NONE').toUpperCase();
     const requiresResponse = Boolean(state.row?.requires_response ?? state.row?.requiresResponse);
     const respondedByMe = Boolean(state.row?.responded_by_me ?? state.row?.respondedByMe);
-    const canShow = requiresResponse && state.canResponse;
+    const canShow = requiresResponse && state.canResponse && state.row.targeted;
     if (!canShow) {
       el.responseWrap.classList.add('hidden');
       return;
@@ -313,10 +313,12 @@
       }
     }
     if (el.submitResponseBtn instanceof HTMLButtonElement) {
-      el.submitResponseBtn.disabled = respondedByMe;
-      el.submitResponseBtn.textContent = respondedByMe ? 'Response Submitted' : 'Submit Response';
+      const closed=Date.parse(state.row.due_at)<=Date.now();
+      el.submitResponseBtn.disabled = closed||respondedByMe&&(!state.row.allow_changes||state.row.sharedResponse);
+      for(const node of el.responseUi.querySelectorAll('input,select,textarea'))node.disabled=el.submitResponseBtn.disabled;
+      el.submitResponseBtn.textContent = respondedByMe ? el.submitResponseBtn.disabled?'Response Submitted':'Update response' : 'Submit Response';
     }
-    setResponseMsg(respondedByMe ? 'You already submitted your response.' : '');
+    setResponseMsg(state.row.sharedResponse?'A guardian has already responded for this student.':Date.parse(state.row.due_at)<=Date.now()?'Responses closed.':respondedByMe ? 'You already submitted your response.' : '');
   }
 
   function renderRow(row) {
@@ -360,7 +362,7 @@
             `<td>${esc(a.file_name || '-')}</td>` +
             `<td>${esc(a.file_type || a.mime_type || '-')}</td>` +
             `<td>${esc(fmtDate(a.created_at || a.createdAt))}</td>` +
-            `<td><a class="pill" href="${esc(a.file_url || '#')}" target="_blank" rel="noopener noreferrer">Open</a></td>` +
+            `<td><a class="pill" ${window.GGShell.fileAttributes(a.file_url,state.institutionId)}>Open</a></td>` +
             '</tr>'
           ).join('') +
           '</tbody></table></div>';
@@ -370,17 +372,17 @@
     const reqAck = Boolean(row.requires_acknowledgement ?? row.requiresAcknowledgement);
     const ackedByMe = Boolean(row.ackedByMe || row.acked_by_me);
     if (el.ackBtn instanceof HTMLButtonElement) {
-      const canAck = reqAck && state.canAcknowledge && !ackedByMe;
+      const canAck = reqAck && row.targeted && !(Date.parse(row.due_at)<=Date.now()) && state.canAcknowledge && !ackedByMe;
       el.ackBtn.classList.toggle('hidden', !canAck);
       el.ackBtn.disabled = !canAck;
     }
 
-    const canViewResponses = state.canAnalytics;
+    const canViewResponses = row.managing && state.canAnalytics;
     if (el.viewResponsesBtn instanceof HTMLButtonElement) {
       el.viewResponsesBtn.classList.toggle('hidden', !canViewResponses);
     }
     if (el.remindBtn instanceof HTMLButtonElement) {
-      el.remindBtn.classList.toggle('hidden', !state.canManage);
+      el.remindBtn.classList.toggle('hidden', !row.managing||row.status!=='PUBLISHED'||!state.canManage);
     }
 
     renderResponseUi();
@@ -400,6 +402,8 @@
   async function loadDetail() {
     const params = new URLSearchParams({ token: window.GGShell.getSessionToken() });
     if (state.institutionId) params.set('institutionId', state.institutionId);
+    const ward=window.GGShell.getActiveWard()?.studentId;
+    if(ward)params.set('studentId',ward);
     const out = await window.GGShell.getJson(window.GGShell.api('/circulars/' + encodeURIComponent(circularId) + '?' + params.toString()));
     if (!out.ok) throw new Error(out.error || 'Unable to load circular detail');
     renderRow(out.row || {});
@@ -417,6 +421,35 @@
     return '-';
   }
 
+  function renderTracking({rows=[],results=[],history=[]}={}){
+    const host=document.getElementById('cdTracking');
+    const pending=rows.filter(r=>!r.done).length;
+    const headings=['Student or recipient','Section','Read','Acknowledged','Responded','Status'];
+    const data=rows.map(r=>[r.label,r.section_name,fmtDate(r.read_at),fmtDate(r.acked_at),fmtDate(r.responded_at),r.done?'Complete':'Pending']);
+    host.innerHTML='<p>'+rows.length+' recipients · '+rows.filter(r=>r.read_at).length+' read · '+pending+' pending</p>'+
+      results.map(o=>'<p>'+esc(o.label)+' <progress value="'+o.votes+'" max="'+Math.max(1,rows.length,o.votes)+'"></progress> '+o.votes+'</p>').join('')+
+      '<button class="pill" id="cdDownload">Download CSV</button> <button class="pill" id="cdPrint">Print</button>'+
+      '<details><summary>Recipient progress and guardian receipts</summary><div class="table-wrap"><table><thead><tr>'+
+      headings.map(h=>'<th>'+h+'</th>').join('')+'</tr></thead><tbody>'+
+      data.map((values,i)=>'<tr>'+values.map((v,j)=>'<td>'+esc(v)+(j?'':(rows[i].guardian_log||[]).map(g=>
+        '<br><small>'+esc(g.name)+' · Read: '+esc(fmtDate(g.read))+' · Acknowledged: '+esc(fmtDate(g.ack))+'</small>').join(''))+'</td>').join('')+'</tr>').join('')+
+      '</tbody></table></div></details><details><summary>History</summary>'+history.map(h=>'<p>'+esc(fmtDate(h.created_at))+' · '+esc(h.action)+' '+esc(h.title)+' '+esc(h.message)+'</p>').join('')+'</details>';
+    document.getElementById('cdPrint').onclick=()=>{
+      const progress=host.querySelector('details');
+      const open=progress.open;
+      progress.open=true;
+      window.print();
+      progress.open=open;
+    };
+    document.getElementById('cdDownload').onclick=()=>{
+      const cell=v=>'"'+String(v??'').replace(/^\s*[=+@-]/,m=>"'"+m).replaceAll('"','""')+'"';
+      const csv=[headings,...data,[],['Option','Votes'],...results.map(o=>[o.label,o.votes])].map(r=>r.map(cell).join(',')).join('\r\n');
+      const link=document.createElement('a');
+      link.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
+      link.download='circular-progress.csv';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000);
+    };
+  }
+
   async function loadResponses() {
     if (!(el.responsesBody instanceof HTMLElement)) return;
     const params = new URLSearchParams({
@@ -428,15 +461,16 @@
     const out = await window.GGShell.getJson(window.GGShell.api('/circulars/' + encodeURIComponent(circularId) + '/responses?' + params.toString()));
     if (!out.ok) throw new Error(out.error || 'Unable to load responses');
     const rows = Array.isArray(out.rows) ? out.rows : [];
+    renderTracking(out.tracking);
     state.responsesTotalPages = Number(out.totalPages || 1);
     if (!rows.length) {
-      el.responsesBody.innerHTML = '<tr><td colspan="5">No responses yet.</td></tr>';
+      el.responsesBody.innerHTML = '<tr><td colspan="5">Individual answers are not shown here if the poll is anonymous or there are no responses.</td></tr>';
     } else {
       el.responsesBody.innerHTML = rows
         .map((r) =>
           '<tr>' +
           `<td>${esc(fmtDate(r.submitted_at || r.submittedAt))}</td>` +
-          `<td>${esc(r.responder_name || '-')}</td>` +
+          `<td>${esc(r.responder_name || '-')}${r.student_name?'<br>For '+esc(r.student_name):''}</td>` +
           `<td>${esc(r.responder_role || '-')}</td>` +
           `<td>${esc(r.response_mode || '-')}</td>` +
           `<td>${esc(responseValueText(r))}</td>` +
@@ -469,7 +503,7 @@
           const out = await window.GGShell.postJson(window.GGShell.api('/circulars/acknowledge'), {
             token: window.GGShell.getSessionToken(),
             institutionId: state.institutionId,
-            circularId
+            circularId,studentId:window.GGShell.getActiveWard()?.studentId,revision:state.row.circular_revision
           });
           if (!out.ok) throw new Error(out.error || 'Unable to acknowledge');
           await loadDetail();
@@ -555,11 +589,11 @@
     }
     try {
       window.GGShell.setBusy(true, 'Circulars', 'Loading circular detail...');
-      state.institutionId = String((window.GGShell.getActiveProfile?.() || {}).institutionId || '');
+      state.institutionId = String(q.get('institutionId')||(window.GGShell.getActiveProfile?.() || {}).institutionId || '');
       bind();
       await loadLookupsPermissions();
       await loadDetail();
-      if (openResponsesOnLoad && state.canAnalytics && el.responsesWrap instanceof HTMLElement) {
+      if (openResponsesOnLoad && state.row.managing && state.canAnalytics && el.responsesWrap instanceof HTMLElement) {
         el.responsesWrap.classList.remove('hidden');
         state.responsesPage = 1;
         await loadResponses();

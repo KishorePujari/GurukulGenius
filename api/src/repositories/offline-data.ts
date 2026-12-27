@@ -134,16 +134,19 @@ export async function assignments(c:Client,school:string,campus:string,student:s
 // Project only the recipient's published text, never poll results or audience lists.
 export async function circularFeed(c:Client,a:TenantAccessProfile,campus:string,student?:string):Promise<OfflineRow[]>{
   return (await c.query(`SELECT c.id,left(c.title,180) AS title,left(c.content_text,3800) AS body,
-    c.created_at AS date,NULL AS until FROM circulars c
+    coalesce(c.published_on,c.created_at) AS date,c.expires_at AS until,c.circular_revision AS revision_number,
+    c.due_at AS deadline,c.response_mode AS mode,c.requires_acknowledgement AS ack,c.circular_type AS category,
+    (SELECT json_agg(json_build_object('id',o.id,'label',o.option_label) ORDER BY sort_order)
+     FROM circular_response_options o WHERE o.circular_id=c.id AND o.is_active) AS options,
+    EXISTS(SELECT FROM circular_progress(c.institution_id,c.id) p WHERE p.done AND $4=ANY(p.profiles)
+      AND (p.unit_id=$5 OR p.unit_id=$4)) AS done
+    FROM circulars c
     WHERE c.institution_id=$1 AND (c.campus_id IS NULL OR c.campus_id=$2)
       AND c.is_active AND NOT c.soft_deleted AND c.status='PUBLISHED' AND c.circular_code NOT LIKE 'NTC-%'
-      AND EXISTS(SELECT FROM circular_audience ca WHERE ca.circular_id=c.id AND ca.is_active
-        AND (ca.campus_id IS NULL OR ca.campus_id=c.campus_id)
-        AND ca.course_id IS NULL AND ca.section_id IS NULL
-        AND (ca.audience_type='ALL' OR (ca.audience_type='ROLE' AND ca.role_code=$3)
-          OR (ca.audience_type='PROFILE' AND ca.profile_id=$4)
-          OR (ca.audience_type='WARD' AND ca.profile_id=$5)))
-    ORDER BY c.created_at DESC,c.id LIMIT 20`,[a.tenantId,campus,a.roleCode,a.profileId,student??null])).rows;
+      AND (c.expires_at IS NULL OR c.expires_at>now())
+      AND EXISTS(SELECT FROM circular_targets(c.institution_id,c.id) t WHERE t.role_code=$3 AND t.profile_id=$4
+        AND (t.student_id IS NULL OR t.student_id=$5))
+    ORDER BY c.pinned DESC,coalesce(c.published_on,c.created_at) DESC,c.id LIMIT 20`,[a.tenantId,campus,a.roleCode,a.profileId,student??null])).rows;
 }
 
 export async function familyLeaves(c:Client,school:string,ward:{studentId:string;campusId:string;fullName:string},day:string){

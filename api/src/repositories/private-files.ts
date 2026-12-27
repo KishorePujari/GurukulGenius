@@ -34,6 +34,8 @@ export async function fileOwner(kind:string,school:string,id:string,url:string,c
     'homework-attachments':`SELECT h.campus_id,h.section_id,h.course_id,h.status,h.assigned_by_profile_id,h.pending_approval::text FROM homework h
       JOIN homework_attachments a ON a.homework_id=h.id
       WHERE h.institution_id=$1 AND h.id=$2 AND a.file_url=$3 AND h.is_active AND a.is_active`,
+    'circular-attachments':`SELECT c.campus_id FROM circulars c JOIN circular_attachments a ON a.circular_id=c.id
+      WHERE c.institution_id=$1 AND c.id=$2 AND a.file_url=$3 AND c.is_active AND NOT c.soft_deleted AND c.circular_code NOT LIKE 'NTC-%'`,
     'notice-attachments':`SELECT c.campus_id FROM circulars c JOIN circular_attachments a ON a.circular_id=c.id
       WHERE c.institution_id=$1 AND c.id=$2 AND a.file_url=$3 AND c.is_active AND NOT c.soft_deleted AND c.circular_code LIKE 'NTC-%'`
   };

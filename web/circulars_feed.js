@@ -109,6 +109,7 @@
     if (state.institutionId) params.set('institutionId', state.institutionId);
     params.set('status', 'PUBLISHED');
     params.set('forMe', '1');
+    if(state.bucket)params.set('bucket',state.bucket);
     if (el.search instanceof HTMLInputElement && el.search.value.trim()) params.set('search', el.search.value.trim());
     params.set('page', String(state.page));
     params.set('pageSize', String(state.pageSize));
@@ -137,10 +138,11 @@
         const responseMode = String(r.responseMode || r.response_mode || '').toUpperCase();
         const isAckOnlyMode = responseMode === 'NONE' || responseMode === 'ACKNOWLEDGE' || !responseMode;
         const hasStructuredResponse = (Boolean(r.requiresResponse) || isStructuredResponseMode(responseMode)) && !isAckOnlyMode;
-        const ackBtn = Boolean(r.requiresAcknowledgement) && !Boolean(r.ackedByMe) && state.canAcknowledge && !hasStructuredResponse
+        const open=!r.dueAt||Date.parse(r.dueAt)>Date.now();
+        const ackBtn = open&&Boolean(r.requiresAcknowledgement) && !Boolean(r.ackedByMe) && state.canAcknowledge && !hasStructuredResponse
           ? `<button type="button" class="pill" data-action="ack" data-id="${esc(String(r.circularId || ''))}" data-institution-id="${esc(rowInstitutionId)}">Acknowledge</button>`
           : '';
-        const canRespondNow = hasStructuredResponse && !Boolean(r.respondedByMe);
+        const canRespondNow = open&&hasStructuredResponse && !Boolean(r.respondedByMe);
         const yesNoBtns =
           hasStructuredResponse && responseMode === 'YES_NO'
             ? `<button type="button" class="pill" ${canRespondNow ? '' : 'disabled'} data-action="yes" data-id="${esc(String(r.circularId || ''))}" data-institution-id="${esc(rowInstitutionId)}">Yes</button>
@@ -198,13 +200,13 @@
           (Boolean(r.respondedByMe)
             ? `<span class="pill">${esc(`Responded: ${responseDisplay}`)}</span>`
             : '');
-        const postedAt = fmtDate(r.createdAt);
+        const postedAt = fmtDate(r.publishedAt||r.createdAt);
         const dueAt = r.dueAt ? fmtDate(r.dueAt) : '';
         const byLine = [r.campusName || ''].filter(Boolean).join(' • ');
-        return `<article class="dash-card" style="margin-bottom:12px;">
+        return `<article class="dash-card" data-circular="${esc(r.circularId)}" style="margin-bottom:12px;">
             <div style="display:grid;grid-template-columns:1fr auto;gap:12px;align-items:start;">
               <div style="min-width:0;">
-                <h3 style="margin:0 0 6px 0;">${esc(r.title)}</h3>
+                <h3 style="margin:0 0 6px 0;">${r.privatePoll?'Anonymous poll · ':''}${r.pinned?'Pinned · ':''}${esc(r.title)}</h3>
                 ${byLine ? `<p class="hint" style="margin:0;">${esc(byLine)}</p>` : ''}
                 ${r.contentText ? `<div style="margin-top:10px; white-space:pre-wrap; line-height:1.5;">${esc(r.contentText)}</div>` : ''}
               </div>
@@ -219,7 +221,7 @@
                 ${yesNoBtns}
                 ${singleSelectBtns}
                 ${multiSelectUi}
-                ${respondBtn}
+                <a class="pill" href="./circular_detail.html?id=${encodeURIComponent(r.circularId)}&amp;institutionId=${encodeURIComponent(rowInstitutionId)}">${!open?'View closed circular':respondBtn&&!r.respondedByMe?esc(responsePromptLabel(responseMode)):'View details'}</a>
                 ${done}
               </div>
               <div style="text-align:right; min-width:180px;">
@@ -230,6 +232,10 @@
       }).join('');
     }
 
+    state.observer?.disconnect();
+    state.observer=window.CircularTools.observe(el.list,id=>window.GGShell.postJson(window.GGShell.api('/circulars/acknowledge'),{
+      token:window.GGShell.getSessionToken(),institutionId:state.rowsById[id].institutionId,circularId:id,studentId,readOnly:true,revision:state.rowsById[id].revision
+    }));
     if (el.pageMeta instanceof HTMLElement) {
       el.pageMeta.textContent = `Page ${state.page} of ${state.totalPages} • ${state.total} ${state.total===1?'circular':'circulars'}`;
     }
@@ -244,7 +250,7 @@
     const out = await window.GGShell.postJson(window.GGShell.api('/circulars/acknowledge'), {
       token: window.GGShell.getSessionToken(),
       institutionId: resolvedInstitutionId,
-      circularId
+      circularId,studentId:window.GGShell.getActiveWard()?.studentId,revision:state.rowsById[circularId]?.revision
     });
     if (!out.ok) throw new Error(out.error || 'Unable to acknowledge circular');
   }
@@ -301,7 +307,7 @@
             const out = await window.GGShell.postJson(window.GGShell.api('/circulars/response'), {
               token: window.GGShell.getSessionToken(),
               institutionId: resolvedInstitutionId,
-              circularId,
+              circularId,revision:row.revision,
               responseMode: 'YES_NO',
               studentId: window.GGShell.getActiveWard()?.studentId,
               yesNoValue: action === 'yes'
@@ -315,7 +321,7 @@
             const out = await window.GGShell.postJson(window.GGShell.api('/circulars/response'), {
               token: window.GGShell.getSessionToken(),
               institutionId: resolvedInstitutionId,
-              circularId,
+              circularId,revision:row.revision,
               responseMode: 'SINGLE_SELECT',
               studentId: window.GGShell.getActiveWard()?.studentId,
               selectedOptionId: optionId
@@ -340,7 +346,7 @@
             const out = await window.GGShell.postJson(window.GGShell.api('/circulars/response'), {
               token: window.GGShell.getSessionToken(),
               institutionId: resolvedInstitutionId,
-              circularId,
+              circularId,revision:row.revision,
               responseMode: 'MULTI_SELECT',
               studentId: window.GGShell.getActiveWard()?.studentId,
               multiSelectOptionIds: selected
@@ -365,10 +371,11 @@
       includeContextPanel: false,
       contentHtml:
         window.GGShell.templates.adminTableCard({
-          heading: 'Circular Feed',
+          heading: 'Circulars',
           filtersHtml:
             '<div class="feed-toolbar">' +
               '<label class="masters-field feed-toolbar-field feed-toolbar-search"><span>Search</span><input id="cfSearch" placeholder="Search title/content" /></label>' +
+              '<label>Show<select id="cfBucket"><option value="">All</option><option value="pending">Action required</option><option value="completed">Completed</option></select></label>' +
               '<div class="feed-toolbar-actions">' +
                 '<button id="cfLoadBtn" type="button" class="pill">Load</button>' +
                 '<button id="cfRefreshBtn" type="button" class="pill">Refresh</button>' +
@@ -391,13 +398,21 @@
       if(saved){
         const host=document.getElementById('pageContent');
         const note=document.createElement('p');
-        note.textContent=saved.record.rows.length?'Connect to respond or acknowledge.':'No circulars saved.';
+        note.textContent=saved.record.rows.length?'Connect for consent and registration.':'No circulars saved.';
         const refresh=document.createElement('button');
         refresh.className='pill';
         refresh.textContent='Refresh';
         refresh.onclick=()=>location.reload();
         host.replaceChildren(note,refresh);
+        if(window.GGShell.canOpen('manage_circulars')){
+          const draft=document.createElement('section');
+          draft.className='dash-card';
+          draft.innerHTML='<h3>Private draft</h3><label>Title<input id="mcTitle" maxlength="200"></label><label>Message<textarea id="mcContent" maxlength="10000"></textarea></label>';
+          host.append(draft);
+          await window.CircularTools.draft(draft,resolveInstitutionId(),Array.from(draft.querySelectorAll('input,textarea')));
+        }
         for(const row of saved.record.rows){
+          if(row.until&&Date.parse(row.until)<=Date.now())continue;
           const card=document.createElement('article');
           card.className='dash-card';
           const title=document.createElement('h3'),body=document.createElement('p');
@@ -405,12 +420,16 @@
           body.style.whiteSpace='pre-line';
           body.textContent=row.body;
           card.append(title,body);
+          window.CircularTools.savedActions(card,row);
           host.append(card);
         }
+        window.CircularTools.observe(host,id=>window.GGFlows.circular(saved.record.rows.find(r=>r.id===id),'read'));
         return;
       }
       window.GGShell.setBusy(true, 'Circulars', 'Loading circular feed...');
       state.institutionId = resolveInstitutionId();
+      window.CircularTools.tabs('received');
+      document.getElementById('cfBucket').onchange=e=>{state.bucket=e.target.value;state.page=1;loadRows().catch(err=>setMsg(err.message,true));};
       el.search = document.getElementById('cfSearch');
       el.loadBtn = document.getElementById('cfLoadBtn');
       el.refreshBtn = document.getElementById('cfRefreshBtn');

@@ -81,7 +81,7 @@ try {
           image:'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='}]},
         'feed:timetable':{rows:[{id:day,body:'09:00-10:00 Mathematics'}]},
         'feed:leaves':{rows:[{id:'student',title:'Reading Student',campusId:'campus',date:day,body:''}]},
-        'feed:circulars':{rows:[{id:'c1',title:'Reading event',body:'Bring <b>books</b>',date:day}]},
+        'feed:circulars':{rows:[{id:'c1',title:'Reading event',body:'Bring <b>books</b>',date:day,revision_number:3,ack:true}]},
         'feed:calendar':{rows:[{id:'c2',title:'Reading holiday',body:'School closed',date:day}]},
         'feed:homework-editor':{canCreate:true,institutions:[{id:'school',name:'School'}],
           campuses:[{id:'campus',name:'Main'}],courses:[{id:'course',name:'Grade'}],sections:[section],
@@ -97,7 +97,7 @@ try {
       }}}};
     },{screen,online});
     for(const file of ['styles.css','timetable.css'])await page.addStyleTag({content:productionAsset(file).toString()});
-    for(const name of ['shell','session-sync','offline-work','offline-register','offline-workflows','offline-data','attendance_common',screen==='academic_calendar'?'timetable':screen])
+    for(const name of ['shell','session-sync','offline-work','offline-register','offline-workflows','offline-data','attendance_common','circular_tools',screen==='academic_calendar'?'timetable':screen])
       await page.addScriptTag({content:productionAsset(name+'.js').toString()});
     if(online && online!=='outage'&&online!=='teacher'){
       const preview=page.locator('#localPreview');
@@ -192,6 +192,10 @@ try {
       await page.getByText('Reading holiday').waitFor();
     }else if(screen==='circulars_feed'){
       await page.getByText('Bring <b>books</b>').waitFor();
+      await page.getByRole('button',{name:'Acknowledge'}).click();
+      await page.waitForFunction(()=>writes['workflow-pending']?.body.items.some(i=>i.action==='ack'));
+      assert.deepEqual(await page.evaluate(()=>writes['workflow-pending'].body.items.filter(i=>i.action==='ack')
+        .map(i=>[i.op,i.circularId,i.studentId,i.revision])),[['circular','c1','student',3]]);
     }else if(screen==='attendance_leaves'){
       await page.locator('#alReason').fill('Family visit');
       await page.locator('#alRequestBtn').click();

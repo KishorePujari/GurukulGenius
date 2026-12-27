@@ -115,9 +115,96 @@
     return '';
   }
 
+  const field=name=>document.getElementById('mc'+name);
+  const selected=name=>Array.from(field(name).selectedOptions,o=>o.value);
+  const query=new URLSearchParams(location.search);
+  function choices(name,rows,ids=[]){
+    const select=field(name);
+    select.replaceChildren();
+    for(const r of rows)select.add(new Option(r.name,r.id,false,ids.includes(r.id)));
+    for(const id of ids)if(!rows.some(r=>r.id===id))select.add(new Option('Saved recipient '+(select.length+1),id,false,true));
+  }
+  function audience(row={}){
+    state.search=(state.search||0)+1;
+    const campus=el.formCampus.value;
+    const sections=row.section_ids||row.sections||[];
+    choices('Sections',(state.editor.sections||[]).filter(s=>s.campus_id===campus),sections);
+    choices('People',[],sections.length?row.learner_ids||row.learners:row.profiles||row.audience?.filter(a=>a.profile_id).map(a=>a.profile_id));
+    renderRoleChecks(row.roles||deriveTargetRoles(row));
+    field('GroupName').value=field('SearchPeople').value=field('Preset').value='';
+    field('GroupName').disabled=!campus;
+    field('Find').disabled=!campus;
+  }
+  function resetCampus(row){
+    choices('Groups',[{id:'',name:'Choose a group'},...(state.editor.groups||[]).filter(g=>g.campus_id===el.formCampus.value).map(g=>({id:g.name,name:g.name}))]);
+    audience(row);
+  }
+  function bindAudience(){
+    field('PolicySave').onclick=async()=>{
+      const policy={teacherApproval:field('Approval').checked,reminders:field('Reminder').checked};
+      try{
+        const out=await window.GGShell.postJson(window.GGShell.api('/circulars/publish'),{
+          token:window.GGShell.getSessionToken(),institutionId:state.institutionId,policy});
+        if(!out.ok)throw Error(out.error);
+        state.editor.settings={teacher_approval:policy.teacherApproval,reminders:policy.reminders};
+        setMsg('School settings saved.');
+      }catch(e){setMsg(e.message,true);}
+    };
+    el.formCampus.onchange=()=>resetCampus();
+    field('Groups').onchange=()=>audience(state.editor.groups.find(g=>g.name===field('Groups').value&&g.campus_id===el.formCampus.value));
+    field('Sections').onchange=()=>{
+      state.search++;
+      choices('People',[]);
+      if(selected('Sections').length)renderRoleChecks(['PARENT']);
+    };
+    field('Preset').onchange=event=>{
+      const key=event.target.value;
+      if(key)renderRoleChecks(state.roles.map(r=>r.roleCode).filter(role=>key==='all'||key===role||
+        key==='staff'&&!/PARENT|STUDENT|TEACHER|COMPANY/.test(role)));
+    };
+    field('Find').onclick=async()=>{
+      const seq=++state.search;
+      try{
+        const params=new URLSearchParams({token:window.GGShell.getSessionToken(),institutionId:state.institutionId,
+          campusId:el.formCampus.value,directory:field('SearchPeople').value,sections:selected('Sections').join(',')});
+        const out=await window.GGShell.getJson(window.GGShell.api('/circulars/lookups?'+params));
+        if(seq!==state.search)return;
+        if(!out.ok)throw Error(out.error);
+        choices('People',out.directory||[],selected('People'));
+        setFormMsg(out.directory?.length?'Select recipients below.':'No matches. Check your campus and section.');
+      }catch(e){setFormMsg(e.message,true);}
+    };
+    field('PrivatePoll').onchange=syncResponseModeUi;
+  }
+
+  async function extraFields(){
+    const sectionIds=selected('Sections'),people=selected('People'),roles=selectedRoleCodes();
+    if(!roles.length&&!people.length)throw Error('Choose recipients first.');
+    if(!sectionIds.length&&people.length&&roles.length)throw Error('Clear role selections to send only to individuals.');
+    if(state.editor.teacher&&!sectionIds.length)throw Error('Choose your campus and assigned section.');
+    const files=Array.from(field('Files').files);
+    if(files.length>8||files.reduce((sum,f)=>sum+f.size,0)>12*1024*1024)throw Error('Choose up to 8 files totalling 12 MB.');
+    return {revision:state.revision,sectionIds,learnerIds:sectionIds.length?people:[],targetProfileIds:sectionIds.length?[]:people,
+      groupName:field('GroupName').value.trim(),sendAt:fromDateTimeLocal(field('SendAt').value)||undefined,
+      expiresAt:fromDateTimeLocal(field('Expires').value)||undefined,pinned:field('Pin').checked,
+      privatePoll:field('PrivatePoll').checked,bothGuardians:field('Both').checked,allowChanges:field('Changes').checked,
+      files:await Promise.all(files.map(file=>new Promise((resolve,reject)=>{
+        const reader=new FileReader();
+        reader.onerror=()=>reject(Error('Cannot open attachment.'));
+        reader.onload=()=>resolve({name:file.name,data:reader.result});
+        reader.readAsDataURL(file);
+      })))};
+  }
+
   function syncResponseModeUi() {
     const type = el.formType instanceof HTMLSelectElement ? String(el.formType.value || '').toUpperCase() : 'INFORMATION';
     const mode = el.responseMode instanceof HTMLSelectElement ? el.responseMode.value : 'NONE';
+    for(const [key,visible] of [['Both',mode==='CONSENT'],['PrivatePoll',modeNeedsOptions(mode)],['Changes',isStructuredResponseMode(mode)&&!field('PrivatePoll').checked]]){
+      field(key).parentElement.hidden=!visible;
+      if(!visible)field(key).checked=false;
+    }
+    el.reqAck.closest('label').hidden=mode!=='NONE';
+    if(mode!=='NONE')el.reqAck.value=String(mode==='ACKNOWLEDGE');
     const show = type === 'POLL' || modeNeedsOptions(mode);
     if (el.responseOptionsWrap instanceof HTMLElement) el.responseOptionsWrap.classList.toggle('hidden', !show);
     if (!show && el.responseOptions instanceof HTMLTextAreaElement) el.responseOptions.value = '';
@@ -135,7 +222,7 @@
   }
 
   const state = {
-    institutionId: '',
+    tab:query.get('tab')||'sent',institutionId: '',
     campusId: '',
     page: 1,
     pageSize: 10,
@@ -212,7 +299,7 @@
       const pending = Math.max(audienceCount - ackCount, 0);
       return `${esc(`Acknowledged ${ackCount}${audienceCount ? ` / ${audienceCount}` : ''}`)}${audienceCount ? `<br/><small>${esc(`Pending ${pending}`)}</small>` : ''}`;
     }
-    return '-';
+    return 'Read '+Number(row.readCount||0)+' / '+audienceCount;
   }
 
   function deriveTargetRoles(row) {
@@ -234,11 +321,15 @@
     const out = await window.GGShell.getJson(window.GGShell.api('/circulars/lookups?' + params.toString()));
     if (!out.ok) throw new Error(out.error || 'Unable to load lookups');
     state.canManage = Boolean(out.canManage);
+    state.editor=out.editor||{};
+    field('Policy').hidden=!state.editor.admin;
+    field('Approval').checked=!!state.editor.settings?.teacher_approval;
+    field('Reminder').checked=!!state.editor.settings?.reminders;
     state.institutions = Array.isArray(out.institutions) ? out.institutions : [];
     state.campuses = Array.isArray(out.campuses) ? out.campuses : [];
     state.roles = Array.isArray(out.roles) ? out.roles : [];
     if (!state.institutionId) state.institutionId = String(out.institutionId || state.institutions[0]?.id || '');
-    fillSelect(el.institution, state.institutions, state.institutions.length > 1 ? 'All Institutions' : '', state.institutionId);
+    fillSelect(el.institution, state.institutions, '', state.institutionId);
     fillSelect(el.formInstitution, state.institutions, '', state.institutionId);
     fillSelect(el.campus, state.campuses, 'All Campuses', state.campusId);
     state.institutionId=window.GGShell.selectContext(el.institution);
@@ -246,7 +337,7 @@
     window.GGShell.selectContext(el.formInstitution);
     fillSelect(el.formCampus, state.campuses, 'All Campuses', state.campusId);
     if (el.institution instanceof HTMLSelectElement) el.institution.disabled = state.institutions.length <= 1;
-    if (el.formInstitution instanceof HTMLSelectElement) el.formInstitution.disabled = state.institutions.length <= 1;
+    if (el.formInstitution instanceof HTMLSelectElement) el.formInstitution.disabled = true;
     if (el.addBtn instanceof HTMLButtonElement) el.addBtn.disabled = !state.canManage;
   }
 
@@ -254,7 +345,8 @@
     const params = new URLSearchParams({ token: window.GGShell.getSessionToken() });
     if (state.institutionId) params.set('institutionId', state.institutionId);
     if (state.campusId) params.set('campusId', state.campusId);
-    if (el.status instanceof HTMLSelectElement && el.status.value) params.set('status', el.status.value);
+    if(['scheduled','approval','drafts'].includes(state.tab))params.set('bucket',state.tab);
+    else if(el.status.value)params.set('status',el.status.value);
     if (el.type instanceof HTMLSelectElement && el.type.value) params.set('circularType', el.type.value);
     if (el.search instanceof HTMLInputElement && el.search.value.trim()) params.set('search', el.search.value.trim());
     params.set('page', String(state.page));
@@ -273,23 +365,24 @@
     } else {
       el.body.innerHTML = state.rows.map((r) => {
         const id = String(r.circularId || '');
-        const openHref = `./circular_detail.html?id=${encodeURIComponent(id)}&from=manage`;
-        const responsesHref = `./circular_detail.html?id=${encodeURIComponent(id)}&from=manage&showResponses=1`;
-        const editBtn = state.canManage ? `<button type="button" class="pill" data-action="edit" data-id="${esc(id)}">Modify</button>` : '';
-        const publishBtn = state.canManage && String(r.status || '') !== 'PUBLISHED'
-          ? `<button type="button" class="pill" data-action="publish" data-id="${esc(id)}">Publish</button>`
+        const openHref = `./circular_detail.html?id=${encodeURIComponent(id)}&institutionId=${encodeURIComponent(r.institutionId||state.institutionId)}&from=manage`;
+        const responsesHref = `./circular_detail.html?id=${encodeURIComponent(id)}&institutionId=${encodeURIComponent(r.institutionId||state.institutionId)}&from=manage&showResponses=1`;
+        const editBtn = state.canManage && r.status==='DRAFT'&&!r.collection ? `<button type="button" class="pill" data-action="edit" data-id="${esc(id)}">Modify</button>` : '';
+        const publishBtn = state.canManage && r.status==='DRAFT'&&!r.collection&&!r.scheduled&&(!r.awaitingApproval||state.editor.leader)
+          ? `<button type="button" class="pill" data-action="publish" data-id="${esc(id)}">${r.awaitingApproval?"Approve":state.editor.teacher&&state.editor.settings.teacher_approval?"Request approval":"Publish"}</button>`
           : '';
-        const responsesBtn = `<a class="pill" href="${responsesHref}">View Responses</a>`;
+        const responsesBtn = `<a class="pill" href="${responsesHref}">Tracking</a>`;
         return '<tr>' +
           `<td>${esc(fmtDate(r.dueAt))}</td>` +
           `<td><strong>${esc(r.title)}</strong><br/><small>${esc(r.campusName || '')}</small></td>` +
           `<td>${esc(r.circularType)}</td>` +
           `<td>${esc(r.priorityLevel)}</td>` +
-          `<td>${esc(r.status)}</td>` +
+          `<td>${r.awaitingApproval?'Awaiting approval':r.scheduled?'Scheduled '+esc(fmtDate(r.sendAt)):esc(r.status)}</td>` +
           `<td>${Number(r.audienceCount || 0)}</td>` +
           `<td>${responseSummaryHtml(r)}</td>` +
           `<td>${esc(r.createdByName || '-')}</td>` +
-          `<td><a class="pill" href="${openHref}">Open</a> ${responsesBtn} ${editBtn} ${publishBtn}</td>` +
+          `<td><a class="pill" href="${openHref}">Open</a> ${responsesBtn} ${editBtn} ${publishBtn} <button class="pill" data-action="copy" data-id="${esc(id)}">Copy</button>
+          ${r.status==='ARCHIVED'||r.collection?'':'<button class="pill" data-action="withdraw" data-id="'+esc(id)+'">Withdraw</button>'}</td>` +
           '</tr>';
       }).join('');
     }
@@ -308,7 +401,7 @@
     if (el.modalTitle instanceof HTMLElement) el.modalTitle.textContent = row ? 'Modify Circular' : 'Add Circular';
     if (el.circularId instanceof HTMLInputElement) el.circularId.value = row ? String(pick(r, 'circularId', 'circular_id')) : '';
     if (el.formInstitution instanceof HTMLSelectElement) el.formInstitution.value = String(pick(r, 'institutionId', 'institution_id') || state.institutionId || '');
-    if (el.formCampus instanceof HTMLSelectElement) el.formCampus.value = String(pick(r, 'campusId', 'campus_id') || '');
+    if (el.formCampus instanceof HTMLSelectElement) el.formCampus.value = String(pick(r, 'campusId', 'campus_id') || state.campusId || '');
     if (el.title instanceof HTMLInputElement) el.title.value = String(pick(r, 'title'));
     if (el.dueAt instanceof HTMLInputElement) el.dueAt.value = toDateTimeLocal(pick(r, 'dueAt', 'due_at'));
     if (el.formType instanceof HTMLSelectElement) el.formType.value = String(pick(r, 'circularType', 'circular_type') || 'INFORMATION');
@@ -321,13 +414,27 @@
     if (el.responseOptions instanceof HTMLTextAreaElement) {
       el.responseOptions.value = optionsToText(pick(r, 'responseOptions', 'response_options') || []);
     }
+    state.revision=r.circular_revision;
+    field('SendAt').value=toDateTimeLocal(r.send_at);
+    field('Expires').value=toDateTimeLocal(r.expires_at);
+    field('Files').value='';
+    field('Existing').textContent=(r.attachments||[]).map(a=>a.file_name).join(', ');
+    for(const [key,col] of Object.entries({Pin:'pinned',PrivatePoll:'private_poll',Both:'both_guardians',Changes:'allow_changes'}))field(key).checked=!!r[col];
+    el.publishBtn.textContent=state.editor.teacher&&state.editor.settings?.teacher_approval?'Request approval':'Publish / schedule';
+    const host=document.createElement('div');
+    field('Private').replaceChildren(host);
+    if(!row)state.dispose=window.CircularTools.draft(host,state.institutionId,[el.title,el.content]).catch(()=>null);
+    resetCampus(r);
     syncResponseModeUi();
-    renderRoleChecks(deriveTargetRoles(r));
     setFormMsg('');
     el.modal.classList.remove('hidden');
   }
 
   function closeModal() {
+    state.search++;
+    state.dispose?.then(stop=>stop?.(false));
+    state.dispose=null;
+    field('Private').replaceChildren();
     if (el.modal instanceof HTMLElement) el.modal.classList.add('hidden');
   }
 
@@ -350,7 +457,7 @@
       ...(dueAtValue ? { dueAt: dueAtValue } : {}),
       requiresAcknowledgement: el.reqAck instanceof HTMLSelectElement ? el.reqAck.value === 'true' : false,
       requiresResponse: el.reqResponse instanceof HTMLSelectElement ? el.reqResponse.value === 'true' : false,
-      targetRoles: selectedRoleCodes(),
+      targetRoles: selectedRoleCodes(), ...await extraFields(),
       status: statusOverride || (el.formStatus instanceof HTMLSelectElement ? el.formStatus.value : 'DRAFT')
     };
     if (String(payload.circularType || '').toUpperCase() === 'POLL' && String(payload.responseMode || '').toUpperCase() === 'NONE') {
@@ -369,14 +476,15 @@
     if (!payload.title) throw new Error('Title is required');
     const out = await window.GGShell.postJson(window.GGShell.api('/circulars/upsert'), payload);
     if (!out.ok) throw new Error(out.error || 'Unable to save circular');
+    state.dispose?.then(stop=>stop?.(true));state.dispose=null;
     return out;
   }
 
-  async function publish(circularId) {
+  async function publish(circularId,withdraw) {
     const out = await window.GGShell.postJson(window.GGShell.api('/circulars/publish'), {
       token: window.GGShell.getSessionToken(),
       institutionId: state.institutionId,
-      circularId
+      circularId,withdraw,revision:state.rows.find(r=>r.circularId===circularId)?.revision
     });
     if (!out.ok) throw new Error(out.error || 'Unable to publish circular');
     return out;
@@ -435,21 +543,22 @@
     if (el.saveDraftBtn instanceof HTMLButtonElement) {
       el.saveDraftBtn.addEventListener('click', async () => {
         try {
+          el.publishBtn.disabled=el.saveDraftBtn.disabled=true;
           await upsert('DRAFT');
-          await loadRows();
           closeModal();
+          await loadRows();
           setMsg('Circular saved as draft.');
         } catch (err) {
           setFormMsg(err instanceof Error ? err.message : 'Unable to save draft', true);
-        }
+        } finally {el.publishBtn.disabled=el.saveDraftBtn.disabled=false;}
       });
     }
     if (el.saveBtn instanceof HTMLButtonElement) {
       el.saveBtn.addEventListener('click', async () => {
         try {
           await upsert();
-          await loadRows();
           closeModal();
+          await loadRows();
           setMsg('Circular saved.');
         } catch (err) {
           setFormMsg(err instanceof Error ? err.message : 'Unable to save circular', true);
@@ -459,14 +568,14 @@
     if (el.publishBtn instanceof HTMLButtonElement) {
       el.publishBtn.addEventListener('click', async () => {
         try {
+          el.publishBtn.disabled=el.saveDraftBtn.disabled=true;
           const out = await upsert('PUBLISHED');
-          await publish(String(out.circularId || ''));
-          await loadRows();
           closeModal();
-          setMsg('Circular published.');
+          await loadRows();
+          setMsg(out.notification||'Circular saved.');
         } catch (err) {
           setFormMsg(err instanceof Error ? err.message : 'Unable to publish circular', true);
-        }
+        } finally {el.publishBtn.disabled=el.saveDraftBtn.disabled=false;}
       });
     }
     if (el.body instanceof HTMLElement) {
@@ -476,7 +585,7 @@
         const action = btn.getAttribute('data-action') || '';
         const circularId = btn.getAttribute('data-id') || '';
         if (!circularId) return;
-        if (action === 'edit') {
+        if (action === 'edit'||action==='copy') {
           const row = state.rows.find((x) => String(x.circularId || x.circular_id || '') === circularId) || null;
           const institutionIdForDetail = String(
             pick(row || {}, 'institutionId', 'institution_id') || state.institutionId || ''
@@ -487,30 +596,21 @@
             const out = await window.GGShell.getJson(
               window.GGShell.api('/circulars/' + encodeURIComponent(circularId) + '?' + detailParams.toString())
             );
-            if (out.ok && out.row) {
-              openModal(out.row);
-            } else if (row) {
-              openModal(row);
-              setMsg((out && out.error) ? String(out.error) : 'Loaded list-level details. Full detail could not be fetched.', true);
-            } else {
-              setMsg((out && out.error) ? String(out.error) : 'Unable to load circular detail', true);
-            }
-          } catch (err) {
-            if (row) {
-              openModal(row);
-              setMsg('Only the summary is available. Try again to see the full circular.', true);
-            } else {
-              setMsg(err instanceof Error ? err.message : 'Unable to load circular detail', true);
-            }
-          }
+            if(!out.ok||!out.row)throw Error(out.error||'Unable to load circular');
+            const r=out.row;
+            openModal(action==='copy'?{title:r.title,content_text:r.content_text,circular_type:r.circular_type,
+              response_mode:r.response_mode,responseOptions:r.responseOptions,requires_acknowledgement:r.requires_acknowledgement,
+              private_poll:r.private_poll,both_guardians:r.both_guardians}:r);
+          }catch(e){setMsg(e.message,true);}
           return;
         }
-        if (action === 'publish') {
+        if (action==='publish'||action==='withdraw') {
+          if(action==='withdraw'&&!confirm('Withdraw this circular from recipients?'))return;
           btn.setAttribute('disabled', 'disabled');
           try {
-            const out = await publish(circularId);
+            const out = await publish(circularId,action==='withdraw');
             await loadRows();
-            setMsg(out.notification ? `Published. ${out.notification}` : 'Circular published.');
+            setMsg(out.notification ? out.notification : 'Circular published.');
           } catch (err) {
             setMsg(err instanceof Error ? err.message : 'Unable to publish circular', true);
           } finally {
@@ -530,9 +630,9 @@
     if (el.formType instanceof HTMLSelectElement && el.responseMode instanceof HTMLSelectElement) {
       el.formType.addEventListener('change', () => {
         const type = String(el.formType.value || '').toUpperCase();
-        if (type === 'POLL' && String(el.responseMode.value || '').toUpperCase() === 'NONE') {
-          el.responseMode.value = 'SINGLE_SELECT';
-        }
+        el.responseMode.value=({ACKNOWLEDGEMENT:'ACKNOWLEDGE',POLL:'SINGLE_SELECT',REGISTRATION:'YES_NO',CONSENT:'CONSENT',FEEDBACK:'FREE_TEXT',QUANTITY:'QUANTITY'})[type]||'NONE';
+        el.reqAck.value=String(type==='ACKNOWLEDGEMENT');
+        if(type==='CONSENT')renderRoleChecks(['PARENT']);
         syncResponseModeUi();
       });
     }
@@ -552,7 +652,7 @@
             '<label><span>Institution</span><select id="mcInstitution"></select></label>' +
             '<label><span>Campus</span><select id="mcCampus"></select></label>' +
             '<label><span>Status</span><select id="mcStatus"><option value="">All</option><option value="DRAFT">Draft</option><option value="PUBLISHED">Published</option><option value="ARCHIVED">Archived</option></select></label>' +
-            '<label><span>Type</span><select id="mcType"><option value="">All</option><option value="INFORMATION">Information</option><option value="ACKNOWLEDGEMENT">Acknowledgement</option><option value="CONSENT">Consent</option><option value="POLL">Poll</option><option value="REGISTRATION">Registration</option></select></label>' +
+            '<label><span>Type</span><select id="mcType"><option value="">All</option><option value="INFORMATION">Information</option><option value="ACKNOWLEDGEMENT">Acknowledgement</option><option value="CONSENT">Consent</option><option value="POLL">Poll</option><option value="REGISTRATION">Registration</option><option value="FEEDBACK">Feedback</option><option value="QUANTITY">Quantity</option></select></label>' +
             '<label><span>Search</span><input id="mcSearch" placeholder="Search title/content" /></label>' +
             '<button id="mcLoadBtn" type="button" class="pill">Load</button>' +
             '<select id="mcPageSize" class="table-page-size-select" aria-label="Page Size"><option value="10" selected>10</option><option value="20">20</option><option value="50">50</option></select>' +
@@ -564,6 +664,10 @@
           tableBodyId: 'mcBody',
           statusId: 'mcMsg'
         }) +
+        `<details id="mcPolicy" class="dash-card" hidden><summary>School settings</summary><div class="mc-flags">
+          <label><input id="mcApproval" type="checkbox">Require approval for teacher circulars</label>
+          <label><input id="mcReminder" type="checkbox">Remind pending recipients three hours before the deadline for new circulars</label>
+          <button class="pill" id="mcPolicySave" type="button">Save settings</button></div></details>` +
         window.GGShell.templates.adminModal({
           id: 'mcModal',
           titleId: 'mcModalTitle',
@@ -575,7 +679,7 @@
             '<label><span>Campus</span><select id="mcFormCampus"></select></label>' +
             '<label><span>Title *</span><input id="mcTitle" maxlength="200" placeholder="Circular title" /></label>' +
             '<label><span>Due At</span><input id="mcDueAt" type="datetime-local" /></label>' +
-            '<label><span>Type</span><select id="mcFormType"><option value="INFORMATION">Information</option><option value="ACKNOWLEDGEMENT">Acknowledgement</option><option value="CONSENT">Consent</option><option value="POLL">Poll</option><option value="REGISTRATION">Registration</option></select></label>' +
+            '<label><span>Type</span><select id="mcFormType"><option value="INFORMATION">Information</option><option value="ACKNOWLEDGEMENT">Acknowledgement</option><option value="CONSENT">Consent</option><option value="POLL">Poll</option><option value="REGISTRATION">Registration</option><option value="FEEDBACK">Feedback</option><option value="QUANTITY">Quantity</option></select></label>' +
             '<label><span>Priority</span><select id="mcPriority"><option value="NORMAL">Normal</option><option value="LOW">Low</option><option value="HIGH">High</option><option value="URGENT">Urgent</option></select></label>' +
             '<label><span>Response Mode</span><select id="mcResponseMode"><option value="NONE">None</option><option value="ACKNOWLEDGE">Acknowledge</option><option value="YES_NO">Yes/No</option><option value="SINGLE_SELECT">Single Select</option><option value="MULTI_SELECT">Multi Select</option><option value="FREE_TEXT">Free Text</option><option value="QUANTITY">Quantity</option><option value="CONSENT">Consent</option></select></label>' +
             '<label><span>Status</span><select id="mcFormStatus"><option value="DRAFT">Draft</option><option value="PUBLISHED">Published</option><option value="ARCHIVED">Archived</option></select></label>' +
@@ -583,6 +687,22 @@
             '<label><span>Requires Response</span><select id="mcReqResponse"><option value="false">No</option><option value="true">Yes</option></select></label>' +
             '<label id="mcResponseOptionsWrap" class="full-width hidden"><span>Poll / Answer Options *</span><textarea id="mcResponseOptions" rows="5" placeholder="One option per line&#10;Example:&#10;Yes&#10;No&#10;Need more information"></textarea></label>' +
             '<label class="full-width"><span>Message *</span><textarea id="mcContent" rows="6" placeholder="Circular content"></textarea></label>' +
+            `<div class="full-width" id="mcPrivate"></div>
+<label>Send later<input type="datetime-local" id="mcSendAt"></label>
+<label>Visible until<input type="datetime-local" id="mcExpires"></label>
+<label>Attachments<input type="file" multiple id="mcFiles" accept="application/pdf,image/jpeg,image/png,image/webp,audio/mpeg,video/mp4"><small id="mcExisting"></small></label>
+<div class="mc-flags">
+<label><input type="checkbox" id="mcPin">Pin at top</label>
+<label><input type="checkbox" id="mcBoth">Require each guardian’s consent</label>
+<label><input type="checkbox" id="mcPrivatePoll">Anonymous answers (participation tracked)</label>
+<label><input type="checkbox" id="mcChanges">Allow changes before closing</label>
+</div>
+<label>Saved audience<select id="mcGroups"></select></label>
+<label>Save audience as<input id="mcGroupName" maxlength="60"></label>
+<label>Classes and sections<select multiple id="mcSections"></select></label>
+<label>Find people by name<input id="mcSearchPeople" maxlength="100"><button class="pill" type="button" id="mcFind">Find people</button></label>
+<label class="full-width">Individual recipients (select a section to find students)<select multiple id="mcPeople"></select></label>
+<label>Choose roles<select id="mcPreset"><option value="">Custom</option><option value="all">All roles</option><option value="PARENT">Parents</option><option value="STUDENT">Students</option><option value="TEACHER">Teachers</option><option value="staff">Non-teaching staff</option><option value="clear">Clear roles</option></select></label>` +
             '<div class="full-width"><span style="font-weight:700;">Audience Roles</span><div id="mcRoleChecks" class="notification-list"></div></div>' +
             '</div>' +
             '<p id="mcFormMsg" class="msg"></p>',
@@ -640,9 +760,15 @@
     try {
       await window.GGShell.boot();
       window.GGShell.setBusy(true, 'Circulars', 'Loading circular management...');
-      state.institutionId = String((window.GGShell.getActiveProfile?.() || {}).institutionId || '');
+      state.institutionId = window.GGShell.getActiveProfile()?.institutionId||window.GGShell.getActiveProfile()?.tenantId||window.GGShell.getCurrentContext?.()?.institutionId||'';
+      window.CircularTools.tabs(state.tab);
+      el.status.value='PUBLISHED';
+      el.status.closest('label').hidden=state.tab!=='sent';
+      el.formStatus.closest('label').hidden=el.reqResponse.closest('label').hidden=el.saveBtn.hidden=true;
+      bindAudience();
       bind();
       await loadLookups();
+      if(query.has('new')&&state.canManage)openModal(null);
       await loadRows();
     } catch (err) {
       setMsg(err instanceof Error ? err.message : 'Unable to load circular management', true);

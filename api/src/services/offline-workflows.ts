@@ -1,3 +1,4 @@
+import {acknowledgeCircular,submitCircularResponse} from './circulars-service.js';
 import {createHash} from 'node:crypto';
 import {z} from 'zod';
 import {marks} from './exam-rules.js';
@@ -44,6 +45,8 @@ const operation=z.discriminatedUnion('op',[
   base.extend({op:z.literal('progress'),id:uuid,version:z.number().int().positive(),
     state:z.enum(['In progress','Completed']),note:z.string().trim().min(3).max(500)}),
   base.extend({op:z.literal('dispatch'),id:uuid,version:z.number().int().positive(),technician:uuid,due:day}),
+  base.extend({op:z.literal('circular'),campusId:uuid.nullable(),circularId:uuid,studentId:uuid.optional(),
+    revision:z.number().int().positive(),action:z.enum(['read','ack','SINGLE_SELECT','MULTI_SELECT']),choices:z.array(uuid).max(100)}),
   base.extend({op:z.literal('notice'),campusId:uuid.nullable(),noticeId:uuid,revision:uuid,action:z.enum(['read','acknowledge'])}),
   base.extend({op:z.literal('marks'),yearId:uuid,id:uuid,version:z.number().int().nonnegative(),
     paper:z.number().int().min(0).max(79),values:marks.refine(v=>Object.keys(v).length>0)}),
@@ -70,7 +73,7 @@ export function revision(item:unknown){
 }
 
 async function apply(batch:Batch,item:Batch['items'][number]){
-  if(item.op==='notice')throw new SetupConflict('Invalid operation');
+  if(item.op==='notice'||item.op==='circular')throw new SetupConflict('Invalid operation');
   const {token,institutionId,profileId,role}=batch;
   const {requestId,campusId,op,recorded,...values}=item;
   const receipt={requestId,profileId,institutionId,campusId,role,recorded,operation:op,
@@ -109,13 +112,22 @@ export async function upload(batch:Batch){
   if(!auth.ok)return {status:401,ok:false,error:'Profile unavailable'};
   const a=auth.access;
   if(a.isCompanyRole || a.profileId!==batch.profileId || a.tenantId!==batch.institutionId || a.roleCode!==batch.role ||
-     (['PARENT','STUDENT'].includes(a.roleCode)&&batch.items.some(i=>!['notice','ticket','respond','leave'].includes(i.op))))
+     (['PARENT','STUDENT'].includes(a.roleCode)&&batch.items.some(i=>!['circular','notice','ticket','respond','leave'].includes(i.op))))
     return {status:403,ok:false,error:'Access denied'};
   const accepted:string[]=[],review:string[]=[];
   const reasons:Record<string,string>={};
   for(const item of batch.items){
     try{
-      if(item.op==='notice'){
+      if(item.op==='circular'){
+        if(item.campusId!==(a.campusId||null)||item.recorded>Date.now()+60000||item.recorded<Date.now()-28800000)
+          throw new SetupConflict('Expired circular action');
+        const args={token:batch.token,institutionId:a.tenantId,circularId:item.circularId,revision:item.revision};
+        const result=item.action==='read'||item.action==='ack'
+          ?await acknowledgeCircular({...args,studentId:item.studentId,readOnly:item.action==='read'})
+          :await submitCircularResponse({...args,studentId:item.studentId,responseMode:item.action,offline:true,
+            ...(item.action==='SINGLE_SELECT'?{selectedOptionId:item.choices[0]}:{multiSelectOptionIds:item.choices})});
+        if(!result.ok)throw new SetupConflict(result.error);
+      }else if(item.op==='notice'){
         if(!a.permissions.includes('noticeboard.view') || a.disabledFeatures.has('DIGITAL_NOTICE_BOARD') ||
            item.campusId!==(a.campusId||null) || item.recorded>Date.now()+60000 || item.recorded<Date.now()-28800000 ||
            !await saveReceipt({...a,roleCodes:[a.roleCode]},a.tenantId,item.noticeId,item.revision,item.action==='acknowledge'))

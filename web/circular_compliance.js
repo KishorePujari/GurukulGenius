@@ -41,7 +41,7 @@
             '<button id="ccNextBtn" type="button" class="pill">Next</button>',
           pageMetaId: 'ccPageMeta',
           tableHeadHtml:
-            '<tr><th>Created</th><th>Title</th><th>Type</th><th>Status</th><th>Priority</th><th>Audience</th><th>Ack</th><th>Due</th><th>Actions</th></tr>',
+            '<tr><th>Created</th><th>Title</th><th>Type</th><th>Status</th><th>Priority</th><th>Audience</th><th>Ack</th><th>Follow-up</th><th>Due</th><th>Actions</th></tr>',
           tableBodyId: 'ccBody',
           statusId: 'ccMsg'
         }) +
@@ -51,7 +51,7 @@
         '    <div class="quick-stat"><span>Total Circulars</span><strong id="ccSummaryTotal">0</strong></div>' +
         '    <div class="quick-stat"><span>Published</span><strong id="ccSummaryPublished">0</strong></div>' +
         '    <div class="quick-stat"><span>Total Acknowledged</span><strong id="ccSummaryAck">0</strong></div>' +
-        '    <div class="quick-stat"><span>Audience Links</span><strong id="ccSummaryAudience">0</strong></div>' +
+        '    <div class="quick-stat"><span>Recipients</span><strong id="ccSummaryAudience">0</strong></div>' +
         '  </div>' +
         '</article>'
     });
@@ -156,11 +156,11 @@
 
     if (!(el.body instanceof HTMLElement)) return;
     if (!state.rows.length) {
-      el.body.innerHTML = '<tr><td colspan="9">No compliance records found.</td></tr>';
+      el.body.innerHTML = '<tr><td colspan="10">No compliance records found.</td></tr>';
     } else {
       el.body.innerHTML = state.rows.map((r) => {
         const circularId = String(r.circular_id || '');
-        const openHref = `./circular_detail.html?id=${encodeURIComponent(circularId)}`;
+        const openHref = `./circular_detail.html?id=${encodeURIComponent(circularId)}&institutionId=${encodeURIComponent(state.institutionId)}&showResponses=1`;
         return '<tr>' +
           `<td>${esc(fmtDate(r.created_at))}</td>` +
           `<td><strong>${esc(r.title)}</strong></td>` +
@@ -169,6 +169,7 @@
           `<td>${esc(r.priority_level)}</td>` +
           `<td>${Number(r.audience_count || 0)}</td>` +
           `<td>${Number(r.ack_count || 0)}</td>` +
+          `<td>${r.status!=='PUBLISHED'?'–':!r.pending_count?'Complete':Number(r.pending_count)+(Date.parse(r.due_at)<=Date.now()?' overdue':' pending')}</td>` +
           `<td>${esc(fmtDate(r.due_at))}</td>` +
           `<td><a class="pill" href="${openHref}">Open</a></td>` +
           '</tr>';
@@ -234,6 +235,7 @@
     bindEls();
     try {
       await window.GGShell.boot();
+      window.CircularTools.tabs('reports');
       state.institutionId = String((window.GGShell.getActiveProfile?.() || {}).institutionId || '');
       bind();
       window.GGShell.setBusy(true, 'Circulars', 'Loading circular compliance...');

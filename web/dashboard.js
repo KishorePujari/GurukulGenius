@@ -174,6 +174,7 @@
     }
 
     function taskActionHref(taskType) {
+      if(taskType==='CIRCULAR_APPROVALS')return './manage_circulars.html?tab=approval';
       if(taskType==='STUDENT_LEAVE_APPROVALS')return './attendance_leaves.html?status=PENDING';
       if(taskType==='MY_PROFILE_COMPLETION')return './personal_settings.html?source=tasks&focus=profile';
       const key = String(taskType || '').trim().toUpperCase();
@@ -502,11 +503,14 @@
         return fetch(shell.api(path+'?'+query),{cache:'no-store',headers:{Authorization:'Bearer '+shell.getSessionToken()}})
           .then(r=>r.json()).catch(()=>({ok:false}));
       };
-      const [out,leaves]=await Promise.all([read('/hr-staff/tasks'),
+      const [out,circulars,leaves]=await Promise.all([read('/hr-staff/tasks'),
+        shell.canOpen('manage_circulars')&&['COMPANY_CEO','COMPANY_ASSOCIATE','CHAIRMAN_FOUNDER','SUPER_ADMIN','CAMPUS_ADMIN','PRINCIPAL','VICE_PRINCIPAL'].includes(active.roleCode)?
+          read('/circulars',{bucket:'approval',pageSize:'5'}):null,
         shell.canOpen('attendance_leaves')?read('/attendance/leaves',{status:'PENDING',pageSize:'5'}):null]);
       if(generation!==taskGeneration||active.profileId!==shell.getActiveProfile()?.profileId)return;
       const rows=(out.ok&&Array.isArray(out.rows)?out.rows:[]).filter(row=>!row.isApprovalTask||
         shell.canOpen(row.taskType==='LEAVE_APPROVALS'?'leave_policy':'workflow_approvals'));
+      if(circulars?.ok&&circulars.total)rows.unshift({taskType:'CIRCULAR_APPROVALS',label:circulars.total+' circulars awaiting approval',priority:'HIGH',isApprovalTask:true});
       if(leaves?.ok&&leaves.canReview&&leaves.total>0)rows.unshift({taskType:'STUDENT_LEAVE_APPROVALS',
         label:leaves.total+' student leave requests',priority:'HIGH',isApprovalTask:true});
       const card=row=>{

@@ -38,6 +38,7 @@ const listQuerySchema = z.object({
   status: z.enum(['DRAFT', 'PUBLISHED', 'ARCHIVED']).optional(),
   circularType: z.string().max(40).optional(),
   search: z.string().max(200).optional(),
+  bucket:z.enum(['approval','scheduled','drafts','pending','completed']).optional(),
   forMe: z.coerce.boolean().optional(),
   page: z.coerce.number().int().min(1).optional(),
   pageSize: z.coerce.number().int().min(5).max(200).optional()
@@ -55,6 +56,7 @@ circularsRouter.get('/', async (req, res) => {
 });
 
 const lookupsQuerySchema = z.object({
+  directory:z.string().max(100).optional(),sections:z.string().max(4000).refine(v=>!v||v.split(',').every(id=>z.string().uuid().safeParse(id).success)).optional(),
   institutionId: z.string().uuid().optional(),
   campusId: z.string().uuid().optional()
 });
@@ -71,15 +73,20 @@ circularsRouter.get('/lookups', async (req, res) => {
 });
 
 const upsertSchema = z.object({
+  revision:z.number().int().positive().optional(),sectionIds:z.array(z.string().uuid()).max(100).optional(),
+  learnerIds:z.array(z.string().uuid()).max(500).optional(),groupName:z.string().trim().max(60).optional(),
+  sendAt:z.string().datetime().optional(),expiresAt:z.string().datetime().optional(),pinned:z.boolean().optional(),
+  privatePoll:z.boolean().optional(),bothGuardians:z.boolean().optional(),allowChanges:z.boolean().optional(),
+  files:z.array(z.object({name:z.string().trim().min(1).max(180),data:z.string().max(16777400)})).max(8).optional(),
   token: z.string().min(10),
   circularId: z.string().uuid().optional(),
   institutionId: z.string().uuid().optional(),
   campusId: z.string().uuid().optional(),
   title: z.string().min(3).max(200),
   contentText: z.string().max(10000).optional(),
-  circularType: z.string().max(40).optional(),
+  circularType:z.enum(['INFORMATION','ACKNOWLEDGEMENT','CONSENT','POLL','REGISTRATION','FEEDBACK','QUANTITY']).optional(),
   priorityLevel: z.string().max(20).optional(),
-  responseMode: z.string().max(30).optional(),
+  responseMode:z.enum(['NONE','ACKNOWLEDGE','YES_NO','SINGLE_SELECT','MULTI_SELECT','FREE_TEXT','QUANTITY','CONSENT']).optional(),
   dueAt: z.string().max(64).optional(),
   requiresAcknowledgement: z.boolean().optional(),
   requiresResponse: z.boolean().optional(),
@@ -108,10 +115,12 @@ circularsRouter.post('/upsert', async (req, res) => {
 });
 
 const publishSchema = z.object({
+  revision:z.number().int().positive().optional(),withdraw:z.boolean().optional(),
   token: z.string().min(10),
   institutionId: z.string().uuid().optional(),
-  circularId: z.string().uuid()
-});
+  circularId: z.string().uuid().optional(),
+  policy:z.object({teacherApproval:z.boolean(),reminders:z.boolean()}).optional()
+}).refine(v=>v.policy?!v.circularId&&!v.withdraw:!!v.circularId);
 
 circularsRouter.post('/publish', async (req, res) => {
   const parsed = publishSchema.safeParse(req.body);
@@ -147,6 +156,8 @@ circularsRouter.get('/:id', async (req, res) => {
 });
 
 const ackSchema = z.object({
+  studentId:z.string().uuid().optional(),
+  readOnly:z.boolean().optional(),revision:z.number().int().positive().optional(),
   token: z.string().min(10),
   institutionId: z.string().uuid().optional(),
   circularId: z.string().uuid(),
@@ -181,6 +192,7 @@ circularsRouter.get('/compliance/list', async (req, res) => {
 });
 
 const responseSchema = z.object({
+  revision:z.number().int().positive().optional(),
   token: z.string().min(10),
   institutionId: z.string().uuid().optional(),
   studentId: z.string().uuid().optional(),

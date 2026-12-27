@@ -145,6 +145,7 @@
       const extra=name==='notices'?{noticeVersion:row.noticeVersion,requiresAcknowledgement:row.requiresAcknowledgement,
         priorityLevel:row.priorityLevel,campusId:row.campusId,readAt:row.readAt,acknowledgedAt:row.acknowledgedAt,
         hasAttachments:row.hasAttachments}:{};
+      if(name==='circulars')for(const key of ['revision_number','deadline','mode','ack','category','options','done'])extra[key]=row[key];
       if(name==='homework'){extra.undated=row.undated===true;extra.mode=row.mode;}
       if(['notices','homework'].includes(name)){
         extra.hasAttachments=!!row.hasAttachments;

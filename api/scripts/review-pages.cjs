@@ -31,6 +31,11 @@ async function review(browser,file){
     if(/^(assets\/brand\/)?[\w.-]+\.(html|js|css|png|svg|webmanifest)$/.test(name)&&fs.existsSync(path.join(web,name)))
       return route.fulfill({path:path.join(web,name)});
     if(!name.startsWith('v1/')||name.endsWith('/events'))return route.abort();
+    if(file==='manage_circulars.html'&&name==='v1/circulars/lookups')
+      return route.fulfill({json:{ok:true,canManage:true,institutionId:'school',
+        institutions:[{id:'school',name:'School'}],campuses:[{id:'site',name:'Campus'}],
+        roles:[{roleCode:'PARENT',roleName:'Parents'}],editor:{admin:true,leader:true,settings:{teacher_approval:true},
+          sections:[{id:'class',name:'Class 2 / Sunflower',campus_id:'site'}],groups:[]}}});
     if(file==='manage_homework.html'&&name==='v1/homework/workflow')
       return route.fulfill({json:{ok:true,students:[{id:'pupil',name:'Sample student'}],groups:[],minutes:90,date:route.request().postDataJSON().date}});
     if(file==='manage_homework.html'&&name==='v1/homework/lookups')
@@ -62,6 +67,15 @@ async function review(browser,file){
       (document.querySelector('main')?.innerText.trim().length>12?'rendered':'limited'));
     if(result.initialTheme.join('/')!=='neo/dark')errors.add('Saved theme not applied');
     if(result.status!=='rendered')errors.add('Page content missing');
+    if(file==='circulars_feed.html'&&await page.locator('.circular-tabs a').count()!==1)errors.add('Parent circular navigation');
+    if(file==='manage_circulars.html'){
+      await page.click('#mcAddBtn');
+      await page.selectOption('#mcFormType','CONSENT');
+      if(!await page.isVisible('#mcBoth')||await page.inputValue('#mcResponseMode')!=='CONSENT')errors.add('Guardian controls');
+      await page.selectOption('#mcFormType','POLL');
+      await page.selectOption('#mcSections','class');
+      if(!await page.isChecked('#mcRole_PARENT')||await page.isVisible('#mcBoth')||!await page.isVisible('#mcResponseOptions'))errors.add('Poll targeting');
+    }
     if(file==='manage_homework.html'){
       await page.locator('#hwOpenCreateBtn').click({timeout:4000});
       if(await page.isChecked('#hwDeadline')||await page.isVisible('#hwModalDueAt'))errors.add('Deadline enabled by default');

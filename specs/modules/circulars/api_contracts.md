@@ -52,3 +52,6 @@ Base:
 ## Analytics
 - GET /circulars/analytics
 - GET /circulars/{id}/analytics
+
+## MVP-25 additions
+Existing /v1/circulars routes: GET list supports bucket (drafts, scheduled, approval, pending, completed). GET lookups returns authorized editor settings and optional directory results. POST upsert accepts sections, learners, groups, attachments and scheduling. POST publish accepts an ID and revision for approval/withdrawal or an administrator policy object. POST acknowledge accepts readOnly and studentId. GET :id/responses includes tracking rows, history and totals. Offline replay rechecks audience, deadline and revision.

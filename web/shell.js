@@ -571,7 +571,7 @@
 
   function fileAttributes(raw,school,image=false) {
     const value=String(raw || '');
-    const path=value.match(/\/uploads\/(?:student-photos|staff-photos|staff-documents|attendance-leave-docs|homework-answers|homework-attachments|notice-attachments)\/[a-z0-9_.-]+$/i)?.[0];
+    const path=value.match(/\/uploads\/(?:student-photos|staff-photos|staff-documents|attendance-leave-docs|homework-answers|homework-attachments|notice-attachments|circular-attachments)\/[a-z0-9_.-]+$/i)?.[0];
     const quote=s=>String(s).replaceAll('&','&amp;').replaceAll('"','&quot;').replaceAll('<','&lt;');
     if (path) return (image?'':'href="#" ')+ 'data-private-file="'+quote(path)+'" data-school="'+quote(school||state.activeProfile?.tenantId||'')+'"';
     if (!/^(https?:\/\/|\.\/?|\/[^/])/i.test(value) && !(image && /^data:image\/(png|jpeg|webp|gif);base64,/i.test(value))) return '';
@@ -858,6 +858,7 @@
     const homeworkManager=!familyHomework&&isItemAllowedByPermission({key:'manage_homework'});
     if(homeworkManager)root.add('manage_homework');
     function visible(item){
+      if(item.key==='manage_circulars'||item.key==='circular_compliance')return null;
       if((item.key==='homework_parent'&&homeworkManager)||(item.key==='manage_homework'&&familyHomework))return null;
       if(item.key==='manage_homework')item={...item,label:'Homework'};
       if(item.key==='attendance_suite'&&['PARENT','STUDENT'].includes(role))return null;
@@ -978,7 +979,7 @@
     const role = currentRoleCode();
     if(key==='registration_designer')return registrationTypes().length>0;
     if (key === 'manage_homework' && ['PARENT','STUDENT'].includes(role))return false;
-    if (key === 'manage_circulars' && (role === 'PARENT' || role === 'STUDENT')) return false;
+    if (['manage_circulars','circular_compliance'].includes(key) && (role === 'PARENT' || role === 'STUDENT')) return false;
     if(key==='giving'){
       const granted=getCurrentPermissionSet();
       if(['STUDENT','ALUMNI_USER'].includes(role)){
@@ -1348,6 +1349,7 @@
   }
 
   function renderNav(activeNavKey, roleCode) {
+    if(['manage_circulars','circular_detail','circular_compliance'].includes(activeNavKey))activeNavKey='circulars_feed';
     const {mergedGroups,rootItems,destinations}=navigationFor(roleCode);
     const shortcuts=state.pins?.map(key=>destinations.find(i=>i.key===key)).filter(Boolean)||[];
     if(shortcuts.length)mergedGroups.push({heading:'Pinned',items:shortcuts.map(({id,...item})=>item)});
@@ -2773,7 +2775,7 @@
     if(name!=='leaves_root' && (family || ['timetable','homework_parent','academic_calendar','circulars_feed'].includes(name)))
       window.addEventListener('online',async()=>{
         // The workflow listener starts replay on this same event. Don't abort its fetch.
-        if(name==='notice_board'){
+        if(name==='notice_board'||name==='circulars_feed'){
           await Promise.resolve();
           await window.GGFlows?.whenIdle?.();
         }

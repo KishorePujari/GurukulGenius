@@ -110,3 +110,6 @@ Examples:
 - trip yes/no summary
 - class photo interested/not interested
 - workshop option distribution
+
+## MVP-25 navigation
+One Circulars entry opens Received. Authorized managers also see Sent, Drafts, Approval, Scheduled and Reports. Tracking reuses the existing detail page. New circular and Copy reuse the management editor. Private title and message drafts never restore an audience automatically.

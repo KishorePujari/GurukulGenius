@@ -151,12 +151,15 @@ setInterval(support,60000);
 void admissions();
 setInterval(admissions,30000);
 import {processHomework} from '../src/services/homework-jobs.js';
+import {processCirculars} from '../src/services/circular-jobs.js';
 let homeworkBusy=false;
 async function homework(){
   if(stopped||homeworkBusy)return;
   homeworkBusy=true;
   try{await processHomework();}
   catch(e){console.error('homework_worker_failed',{code:(e as {code?:string}).code});}
+  try{await processCirculars();}
+  catch(e){console.error('circular_worker_failed',{code:(e as {code?:string}).code});}
   finally{homeworkBusy=false;}
 }
 void homework();

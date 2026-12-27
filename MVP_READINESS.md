@@ -4,6 +4,16 @@
 school acceptance, deployment, billing change or mobile release. No new modules
 until MVP-08 unless the pilot owner records a launch blocker here.
 
+## MVP-25: Circulars and family tracking
+
+- Applied migrations 229 and 230 locally. Restart the API and notification worker together (npm run dev:all). Rebuild mobile bundles before device testing.
+- **Circulars > Received** shows messages for the active audience. Managers use the same entry for Sent, Drafts, Approval, Scheduled and Reports. Use **New circular** to select recipients, save a campus group, attach files, pin or set an optional deadline, publication time and expiry. Copy resets recipients and attachments. Withdraw removes a publication without deleting its history. Linked collections retain their finance workflow.
+- School settings default to teacher approval on, automated reminders off. Teachers target assigned sections. Leaders review teacher submissions; pending reminders run three hours before a deadline when enabled at publication with enough lead time. Changes to a draft reset approval.
+- **Sent > Tracking** counts a parent audience once per targeted child. A read by either linked guardian counts; reading is not acknowledgement or consent. A guardian acknowledgement completes the family acknowledgement. First response wins unless two distinct guardian accounts must consent; that option requires two decisions, not two approvals. A negative answer is not permission. Students and staff have separate receipts. Anonymous choice polls retain participation but report only aggregate votes. Print or export progress and totals as CSV.
+- The mobile saved feed supports queued reads, acknowledgements and choice polls. Access, audience, revision and dates are checked again on replay. Private title/message drafts require recipient and file review online. Consent, registration, publishing and management remain online.
+- Automated: isolated two-guardian receipts, sibling separation, conflicting consent, anonymous vote totals, withdrawal and scheduled dispatch; offline acknowledgement queue checked for child and revision. Four Circulars routes at 390/1366 px across Classic/Wow light and dark, including parent navigation and the manager poll editor. These checks are not school acceptance.
+- [ ] Pilot: test real teacher submission and approval, scheduled push and reminder delivery, linked siblings, two-guardian consent, file access, offline replay and withdrawal on Android/iOS. Review contrast manually and measure reporting latency with a full school.
+
 ## MVP-24A: Optional deadlines and homework types
 
 - Migration 228 applied locally. Existing due dates and answer formats are preserved. No additional menu or institution setup.
@@ -866,9 +876,8 @@ Returning users unlock using device authentication within the school policy
 have read-only Homework and Attendance summaries. Do not promise all
 attachments, immediate remote revocation or guaranteed background delivery.
 Leave creation queues for up to eight hours; cancellation and review require
-connectivity. Saved Circulars are read-only text previews (20 most recent,
-up to 3,800 characters each); consent, responses and acknowledgements require
-connectivity. Verify physical recovery before signing off.
+connectivity. Saved Circulars include 20 recent messages (up to 3,800 characters
+each); see MVP-25 for supported offline actions. Verify physical recovery before signing off.
 
 | ID | Screen / symptom | Severity | Owner | Reproduction / QA ticket | Retest result |
 | --- | --- | --- | --- | --- | --- |

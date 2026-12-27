@@ -16,6 +16,7 @@ const names:Record<string,RegExp>={
   'attendance-leave-docs':new RegExp('^('+uuid+')-('+uuid+')-[0-9]+$'),
   'homework-answers':new RegExp('^('+uuid+')-'+uuid+'$'),
   'homework-attachments':new RegExp('^('+uuid+')-[0-9]+$'),
+  'circular-attachments':new RegExp('^('+uuid+')-'+uuid+'$'),
   'notice-attachments':new RegExp('^('+uuid+')-[0-9]+$')
 };
 const images:Record<string,string>={png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',gif:'image/gif',webp:'image/webp'};
@@ -27,7 +28,7 @@ export function parseFile(school:string,url:string) {
   const parts=names[kind].exec(stem);
   if (!parts || (parts[2] && parts[1]!==school)) return null;
   const id=parts[2] ? (kind==='staff-photos'?'':parts[2]) : parts[1];
-  const lesson=kind==='notice-attachments'||kind==='homework-attachments';
+  const lesson=kind==='notice-attachments'||kind==='homework-attachments'||kind==='circular-attachments';
   if(!lesson && ['mp3','mp4'].includes(ext))return null;
   return {kind,id,type:images[ext] || (lesson&&mediaTypes[ext]) || 'application/octet-stream'};
 }
@@ -46,6 +47,8 @@ export async function permitted(actor:TenantAccessProfile,school:string,file:Non
     case 'attendance-leave-docs':
       if (family) return wards.includes(row.student_id) && has('attendance.view','attendance.manage');
       return has('attendance.manage') || (has('attendance.view') && !!row.section_id && assigned(school,ownStaffId,row.student_id,row.section_id));
+    case 'circular-attachments':
+      return has('circular.view','circular.manage') && (await import('./circulars-service.js')).permitsCircular(actor,school,file.id,'detail');
     case 'notice-attachments':
       return has('noticeboard.view','noticeboard.manage') && visibleNotice(actor,school,file.id);
     case 'homework-answers':
