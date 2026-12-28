@@ -11,7 +11,8 @@ const results={};
 async function review(browser,file){
   const errors=new Set(),page=await browser.newPage({viewport:{width:390,height:844},reducedMotion:'reduce'});
   page.setDefaultTimeout(6000);
-  const role=file==='school_health.html'?'HEALTH_OFFICER':/parent|circulars_feed|circular_detail|^notice_board|homework_detail/.test(file)?'PARENT':
+  const teacherReview=file==='homework_detail.html'&&process.env.HOMEWORK_REVIEW==='teacher';
+  const role=teacherReview?'TEACHER':file==='school_health.html'?'HEALTH_OFFICER':/parent|circulars_feed|circular_detail|^notice_board|homework_detail/.test(file)?'PARENT':
     /attendance_take|manage_homework|marks_entry|sync_center|payslips/.test(file)?'TEACHER':'COMPANY_CEO';
   const profile={roleCode:role,profileId:'self',tenantId:'school',campusId:'site',name:'Sample User',tenantName:'Sample School'};
   const result=results[file]={role,states:{}};
@@ -39,6 +40,20 @@ async function review(browser,file){
         plan:{days:[1,2,3,4,5],events:[event],slots:[],cover:[],unavailable:[]},history:[],issues:[],
         refs:{sections:[{id:'section',name:'Class 2 / Sunflower'}],teachers:[],subjects:[],assignments:[]}}});
     }
+    if(file==='homework_parent.html'&&name==='v1/homework/lookups')
+      return route.fulfill({json:{ok:true,viewerType:'PARENT',institutions:[{id:'school',name:'School'}],wards:[{studentId:'child',fullName:'Student'}]}});
+    if(file==='homework_parent.html'&&name==='v1/homework')
+      return route.fulfill({json:{ok:true,rows:[
+        {homeworkId:'math',title:'Fractions in everyday life',subjectName:'Mathematics',courseName:'Class 4',sectionName:'A',mode:'TEXT',dueAt:'2030-12-27T11:30Z'},
+        {homeworkId:'reading',title:'Reading journal',subjectName:'English',mode:'CLASSROOM',submittedWards:1,dueAt:'2030-12-27T11:30Z'},
+        {homeworkId:'science',title:'Observe the night sky',subjectName:'Science',mode:'PRACTICE'}]}});
+    if(file==='homework_detail.html'&&name==='v1/homework/math')
+      return route.fulfill({json:{ok:true,viewerType:role,scopedToWards:!teacherReview,canManage:teacherReview,canEvaluate:teacherReview,
+        submissions:teacherReview?[{student_id:'child',attempt_number:1,text_answer:'Half an apple.',status:'SUBMITTED'}]:[],
+        homework:{institution_id:'school',title:'Fractions in everyday life',
+        course_name:'Class 4',section_name:'A',subject_name:'Mathematics',assigned_by:'Class teacher',assigned_at:'2030-12-23T08:30Z',
+        description:'Find three examples of fractions at home.\nExplain one of them in your own words.',estimated_time_minutes:20,max_marks:10,
+        status:'PUBLISHED',submission_mode:'TEXT',due_at:'2030-12-27T11:30Z'},tracking:{roster:[{id:'child',name:'Student'}],changes:[]}}});
     if(file==='circular_detail.html'&&name==='v1/circulars/lookups')return route.fulfill({json:{ok:true,canResponse:true}});
     if(file==='circular_detail.html'&&name==='v1/circulars/photo')
       return route.fulfill({json:{ok:true,row:{title:'Class Photo Registration',circular_type:'REGISTRATION',status:'PUBLISHED',
@@ -82,7 +97,19 @@ async function review(browser,file){
       messageTypes:[],reminderTypes:[],profile:null,studentId:'child',institutionId:'school',campusId:'site'}});
   });
   try{
-    await page.goto('https://localhost/'+file+(file==='circular_detail.html'?'?id=photo':file.startsWith('activate_')?'#'+'a'.repeat(64):''),{waitUntil:'load'});
+    await page.goto('https://localhost/'+file+(teacherReview?'?id=math':file==='homework_detail.html'?'?id=math&from=parent':file==='circular_detail.html'?'?id=photo':file.startsWith('activate_')?'#'+'a'.repeat(64):''),{waitUntil:'load'});
+    if(file==='homework_parent.html'){
+      await page.locator('#hwpFeed .news-done').waitFor();
+      if(await page.locator('#hwpFeed a').count()!==3)errors.add('Missing homework links');
+    }
+    if(teacherReview){
+      await page.locator('#hwProgress textarea[name=feedback]').waitFor();
+      await page.locator('#hwProgress input[name=marks]').fill('8');
+      if(!await page.isVisible('#hwAttachmentOpenBtn')||await page.isVisible('#hwParentView'))errors.add('Teacher controls');
+    }else if(file==='homework_detail.html'){
+      await page.locator('#hwProgress textarea[name=answer]').waitFor();
+      if(await page.isVisible('#hwAttachmentOpenBtn')||await page.isVisible('.hw-files'))errors.add('Unexpected family attachment controls');
+    }
     if(file==='circular_detail.html'){
       await page.locator('#cdResponseUi .news-done').filter({hasText:'Yes'}).waitFor();
       if(await page.isVisible('#cdSubmitResponseBtn')||await page.isVisible('#cdAudience'))errors.add('Redundant family controls');

@@ -10224,6 +10224,56 @@ body[data-theme='dark'] :focus-visible { outline-color: #84c8ff; }
 #cdResponseUi .news-done{font-size:1rem;padding:.5rem .9rem}
 #cdResponseWrap .table-controls{margin:.7rem 0 0}
 #cdSubmitResponseBtn,#cdAckBtn{background:#2156bd!important;color:white!important}
+
+/* Homework shares the communication feed's status and reading styles. */
+.hw-toolbar .hw-top,.hw-reader .hw-top,.hw-group-heading,.hw-bottom,.hw-facts{
+  display:flex;align-items:center;gap:.65rem;flex-wrap:wrap;justify-content:flex-start
+}
+.hw-top h3,.hw-bottom span{margin-inline-end:auto}
+.hw-student,.hw-byline,.hw-bottom,.hw-facts dt{color:var(--ink);font-size:.89rem;line-height:1.5}
+.hw-student strong{color:var(--text)}
+.hw-toolbar .hw-top:has(+.hidden){margin-bottom:0}
+.hw-toolbar .hwp-filters:not(.hidden){margin-top:.75rem}
+.hw-toolbar .pill,.hw-bottom .pill{min-height:44px;display:inline-flex;align-items:center;text-decoration:none}
+.hw-group{min-width:0}
+.hw-group-heading{margin:.4rem 0 .7rem}
+.hw-group-heading h3,.hw-group-heading .msg{margin:0;color:var(--text)}
+.hw-group-heading .msg{font-size:.82rem}
+.hw-group-heading:after{content:"";height:1px;background:color-mix(in srgb,var(--text) 18%,transparent);flex:1}
+.hw-assignments{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,24rem),1fr));gap:.8rem}
+#hwpFeed .hwp-card{display:flex;flex-direction:column;align-items:stretch;gap:.65rem}
+#hwpFeed .news-line{margin:0}
+.hw-class,.hw-deadline{margin-inline-start:auto}
+.hw-bottom{margin-top:auto}
+.hw-bottom span{flex:1 1 11rem}
+.hw-bottom a:after{content:"";border:solid currentColor;border-width:2px 2px 0 0;width:.36rem;height:.36rem;transform:rotate(45deg);margin-inline-start:.55rem}
+.hw-reader:has(#hwParentView:not(.hidden)){max-width:66rem;width:100%;margin-inline:auto}
+.hw-reader #hwParentSummary{display:block}
+.hw-reader .hw-top h3,.hw-toolbar .hw-top h3{margin-inline-end:auto}
+.hw-reader .hw-top{padding-bottom:.8rem;margin-bottom:1rem;border-bottom:1px solid color-mix(in srgb,var(--ink) 18%,transparent)}
+.hw-reader [hidden],.hw-reader .msg:empty,.hw-reader #hwProgress:empty{display:none!important}
+.hw-reader h2{font-size:clamp(1.35rem,3vw,2rem);line-height:1.2;margin:.45rem 0}
+.hw-reader .news-copy{font-size:1.06rem;line-height:1.65;margin:1rem 0;color:var(--text)}
+.hw-deadline{font-weight:650}
+.hw-deadline.is-today{color:var(--attention)}
+.hw-deadline.is-overdue{color:var(--urgent)}
+.hw-facts{gap:.75rem 2rem;margin:.85rem 0}
+.hw-facts dd{margin:0;font-weight:650}
+.hw-instruction{color:var(--accent);background:color-mix(in srgb,var(--accent) 8%,transparent);border-radius:.65rem;padding:.7rem .9rem;margin:.8rem 0}
+#hwProgress .dash-card{box-shadow:none}
+#hwProgress summary{padding:.35rem 0}
+#hwProgress summary span{margin-inline-start:.4rem}
+#hwProgress form{display:grid;gap:.8rem;margin-top:.85rem}
+#hwProgress form textarea{font:inherit;color:var(--text);background:transparent;border:1px solid color-mix(in srgb,var(--ink) 55%,transparent);border-radius:.65rem;padding:.75rem}
+#hwProgress form button.pill{background:#2156bd!important;color:white!important;justify-self:start}
+@media(max-width:600px){
+  .hw-reader .hw-top h3{display:none}
+  .hw-reader .hw-top button{flex:1}
+  .hw-bottom span{flex-basis:100%}
+  #hwProgress form button.pill{width:100%}
+  .hw-toolbar .hw-top{gap:.35rem}
+  .hw-toolbar .hw-top .pill{padding-inline:.6rem}
+}
 @media(max-width:720px){
   .news-search input[type=search],.news-actions{flex-basis:100%}
   .news-search :is(label,select),.news-actions button{flex:1 1 auto}

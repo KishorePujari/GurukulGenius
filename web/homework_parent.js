@@ -80,18 +80,17 @@
     activeNav: 'homework_parent',
     includeContextPanel: false,
     contentHtml:
-      '<article class="dash-card hwp-root">' +
-        '<div class="dash-card-head table-actions-head">' +
+      '<article class="dash-card news-tools hw-toolbar">' +
+        '<div class="dash-card-head hw-top">' +
           '<h3>Homework</h3>' +
           (new URLSearchParams(location.search).get('from')==='manage'?'<a class="pill" href="./manage_homework.html">Back to Homework</a>':'') +
           '<a class="pill" href="./homework_calendar.html?from=feed">Calendar</a>' +
           '<button id="hwpRefreshBtn" type="button" class="pill hwp-refresh-btn">Refresh</button>' +
         '</div>' +
-        '<section id="hwpWardBand" class="dash-card hwp-ward-band hidden"></section>' +
+        '<section id="hwpWardBand" class="hw-student hidden"></section>' +
         '<div id="hwpFilters" class="admin-filters hwp-filters"></div>' +
-        '<section id="hwpFeed" class="card-grid-view"></section>' +
-        '<p id="hwpStatusMsg" class="msg">Ready.</p>' +
-      '</article>'
+        '<p id="hwpStatusMsg" class="msg" role="status"></p>' +
+      '</article><div id="hwpFeed" class="news-list"></div>'
   });
 
   document.body.classList.add('masters-page');
@@ -198,13 +197,10 @@
       return;
     }
     el.wardBand.classList.remove('hidden');
-    el.wardBand.innerHTML = (
-      '<div class="dash-card-head"><h3>Ward Details</h3></div>' +
-      '<div class="hwp-ward-chip-wrap">' +
-        `<span class="pill hwp-ward-chip is-active"><span>${escapeHtml(activeWard.fullName || '-')}</span><small>${escapeHtml(activeWard.admissionNumber || '-')}</small></span>` +
-        `<span class="pill">${escapeHtml(activeWard.courseName || '-')} • ${escapeHtml(activeWard.sectionName || '-')}</span>` +
-      '</div>'
-    );
+    el.wardBand.innerHTML = [
+      activeWard.fullName && '<strong>'+escapeHtml(activeWard.fullName)+'</strong>',
+      ...[activeWard.courseName,activeWard.sectionName,activeWard.admissionNumber].filter(Boolean).map(escapeHtml)
+    ].filter(Boolean).join(' · ');
   }
 
   function renderFilters() {
@@ -318,7 +314,7 @@
     const filtered = Array.isArray(state.rows) ? state.rows.slice() : [];
 
     if (!filtered.length) {
-      el.feed.innerHTML = '<div class="dash-card hwp-empty"><p class="msg">No homework found for selected context.</p></div>';
+      el.feed.innerHTML = '<div class="dash-card hwp-empty"><p class="msg">No homework to show.</p></div>';
       return;
     }
 
@@ -362,21 +358,30 @@
       .map(([key, list]) => {
         const tone = dayTone(key);
         const cards = list.map((row) => {
-          return (
-            `<article class="dash-card card-grid-item hwp-card" data-saved-id="${escapeHtml(row.saved?row.id||'':'')}">` +
-              `<div class="dash-card-head hwp-card-head"><h3>${escapeHtml(row.title || '-')}</h3></div>` +
-              (row.saved ? `<p class="msg hwp-line" style="white-space:pre-line">${escapeHtml(row.body)}</p>` :
-              `<p class="msg hwp-line"><strong>${escapeHtml(row.subjectName || '-')}</strong> • ${escapeHtml(row.courseName || '-')} • ${escapeHtml(row.sectionName || '-')}</p>`) +
-              `<p class="msg hwp-line">${row.mode==='PRACTICE'?'Practice: no submission required':row.mode==='CLASSROOM'?'Classroom':row.mode?'Online submission':'Homework'} · ${row.dueAt?'Due: '+escapeHtml(dueText(row.dueAt)):'No deadline'}</p>` +
-              (row.mode!=='PRACTICE'&&!row.saved&&isParentLike()?'<p class="msg">'+(row.evaluatedWards?'Reviewed':row.submittedWards?'Submitted':row.status==='CLOSED'?'Closed':row.dueAt&&Date.parse(row.dueAt)<Date.now()?'Overdue':'Pending')+'</p>':'') +
-              (row.saved?'':`<p class="hwp-actions"><a class="pill table-action hwp-open-btn" href="./homework_detail.html?id=${encodeURIComponent(String(row.homeworkId || ''))}&from=parent">Open Details</a></p>`) +
-            '</article>'
-          );
+          const practice=row.mode==='PRACTICE';
+          const status=practice||row.saved||!isParentLike()?'':row.evaluatedWards?'Reviewed':
+            row.submittedWards?'Submitted':row.status==='CLOSED'?'Closed':row.dueAt&&Date.parse(row.dueAt)<Date.now()?'Overdue':'Pending';
+          const badge=['Submitted','Reviewed'].includes(status)?'news-done':status==='Overdue'?'news-tag danger':status==='Pending'?'news-tag':'';
+          const mode=practice?'Practice: no submission required':row.mode==='CLASSROOM'?'Classroom':row.mode?'Online submission':'Homework';
+          const group=[row.courseName,row.sectionName].filter(Boolean).join(' · ');
+          return `<article class="dash-card news-item hwp-card" data-saved-id="${escapeHtml(row.saved?row.id||'':'')}">
+            <div class="news-line">
+              <span class="news-kind">${escapeHtml(row.subjectName||'Homework')}</span>
+              ${status?`<span class="${badge}">${status}</span>`:''}
+              ${group?`<span class="hw-class">${escapeHtml(group)}</span>`:''}
+            </div>
+            <h3 dir="auto">${escapeHtml(row.title||'Homework')}</h3>
+            ${row.saved?`<p class="news-copy" dir="auto">${escapeHtml(row.body)}</p>`:''}
+            <div class="hw-bottom">
+              <span>${mode} · ${row.dueAt?'Due '+escapeHtml(dueText(row.dueAt)):'No deadline'}</span>
+              ${row.saved?'':`<a class="pill" aria-label="View details: ${escapeHtml(row.title)}" href="./homework_detail.html?id=${encodeURIComponent(String(row.homeworkId||''))}&amp;from=parent">View details</a>`}
+            </div>
+          </article>`;
         }).join('');
         return (
-          `<section class="dash-card hwp-day-section hwp-day-${escapeHtml(tone)}">` +
-            `<div class="dash-card-head hwp-day-head"><h3>${escapeHtml(niceDateHeading(key))}</h3><span class="msg">${list.length} ${list.length===1?'assignment':'assignments'}</span></div>` +
-            `<div class="card-grid-view hwp-card-grid">${cards}</div>` +
+          `<section class="hw-group hw-group-${escapeHtml(tone)}">` +
+            `<div class="hw-group-heading"><h3>${escapeHtml(niceDateHeading(key))}</h3><span class="msg">${list.length} ${list.length===1?'assignment':'assignments'}</span></div>` +
+            `<div class="hw-assignments">${cards}</div>` +
           '</section>'
         );
       }).join('');

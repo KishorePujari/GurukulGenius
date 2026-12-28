@@ -11,19 +11,19 @@
     activeNav: fromParentView ? 'homework_parent' : 'manage_homework',
     includeContextPanel: false,
     contentHtml:
-      '<article class="dash-card">' +
-        '<div class="dash-card-head table-actions-head">' +
+      '<article class="dash-card news-item hw-reader">' +
+        '<div class="dash-card-head hw-top">' +
           '<button id="hwBackBtn" type="button" class="pill">Back to Homework</button>' +
           '<button id="hwAttachmentOpenBtn" type="button" class="pill">Add Attachment</button>' +
         '</div>' +
         '<div id="hwParentView" class="hwd-parent-view hidden">' +
           '<section id="hwParentSummary" class="hwd-parent-summary"></section>' +
-          '<section class="hwd-parent-section">' +
+          '<section class="hw-files">' +
             '<h3>Attachments</h3>' +
             '<div id="hwParentAttachments" class="hwd-parent-attachments"></div>' +
           '</section>' +
         '</div>' +
-        '<div id="hwDetailHead" class="admin-form-grid masters-form-grid"></div>' +
+        '<div id="hwDetailHead"></div>' +
         '<h3 id="hwAttachmentsHeading">Attachments</h3>' +
         '<div class="table-wrap"><table class="entity-table"><thead><tr><th>Name</th><th>Type</th><th>Size</th><th>Added On</th><th>Open</th></tr></thead><tbody id="hwAttachmentBody"></tbody></table></div>' +
         '<section id="hwProgress" aria-live="polite"></section>' +
@@ -106,7 +106,7 @@
   }
 
   function escapeHtml(value) {
-    return String(value || '')
+    return String(value ?? '')
       .replace(/&/g, '&amp;')
       .replace(/</g, '&lt;')
       .replace(/>/g, '&gt;')
@@ -119,7 +119,7 @@
     if (!t) return '-';
     const d = new Date(t);
     if (Number.isNaN(d.getTime())) return t;
-    return d.toLocaleString();
+    return d.toLocaleString(undefined,{day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'});
   }
 
   function fmtSize(bytes) {
@@ -159,72 +159,40 @@
     return 'is-normal';
   }
 
-  function renderHeader(homework) {
-    if (!(el.detailHead instanceof HTMLElement)) return;
-    if (isParentReadOnlyView()) {
-      el.detailHead.innerHTML = '';
-      return;
-    }
-    el.detailHead.innerHTML =
-      `<label><span>Title</span><input readonly value="${escapeHtml(homework.title || '-')}" /></label>` +
-      `<label><span>Status</span><input readonly value="${escapeHtml(homework.status || '-')}" /></label>` +
-      `<label><span>Campus</span><input readonly value="${escapeHtml(homework.campus_name || '-')}" /></label>` +
-      `<label><span>Course</span><input readonly value="${escapeHtml(homework.course_name || '-')}" /></label>` +
-      `<label><span>Section</span><input readonly value="${escapeHtml(homework.section_name || '-')}" /></label>` +
-      `<label><span>Subject</span><input readonly value="${escapeHtml(homework.subject_name || '-')}" /></label>` +
-      `<label><span>Primary Language</span><input readonly value="${escapeHtml(homework.content_language_code || 'en-IN')}" /></label>` +
-      `<label><span>Secondary Language</span><input readonly value="${escapeHtml(homework.secondary_language_code || '-')}" /></label>` +
-      `<label><span>Academic Year</span><input readonly value="${escapeHtml(homework.academic_year_name || '-')}" /></label>` +
-      `<label><span>Due At</span><input readonly value="${homework.due_at?escapeHtml(fmtDate(homework.due_at)):"No deadline"}" /></label>` +
-      `<label><span>Assigned By</span><input readonly value="${escapeHtml(homework.assigned_by || '-')}" /></label>` +
-      `<label><span>Assigned At</span><input readonly value="${escapeHtml(fmtDate(homework.assigned_at))}" /></label>` +
-      `<label><span>Type</span><input readonly value="${escapeHtml(homework.assignment_type || '-')}" /></label>` +
-      `<label><span>Difficulty</span><input readonly value="${escapeHtml(homework.difficulty_level || '-')}" /></label>` +
-      `<label><span>Estimated Min</span><input readonly value="${escapeHtml(homework.estimated_time_minutes || '-')}" /></label>` +
-      `<label><span>Max Marks</span><input readonly value="${escapeHtml(homework.max_marks ?? '-')}" /></label>` +
-      `<label class="full-width"><span>Description</span><textarea rows="3" readonly>${escapeHtml(homework.description || '-')}</textarea></label>`;
+  function renderHeader(h) {
+    const family=isParentReadOnlyView();
+    const host=family?el.parentSummary:el.detailHead;
+    (family?el.detailHead:el.parentSummary).replaceChildren();
+    const tone=h.submission_mode==='PRACTICE'?'is-normal':dueToneClass(h.due_at);
+    const deadline=h.due_at?'Due '+fmtDate(h.due_at):'No deadline';
+    const meta=[h.course_name,h.section_name,h.campus_name,h.assigned_by&&'Assigned by '+h.assigned_by,
+      h.assigned_at&&fmtDate(h.assigned_at)].filter(Boolean);
+    const facts=[
+      ['Type',h.assignment_type],['Difficulty',h.difficulty_level],
+      ['Estimated time',h.estimated_time_minutes!=null?h.estimated_time_minutes+' min':null],
+      ['Max marks',h.max_marks],
+      ...(family?[]:[['Academic year',h.academic_year_name],['Primary language',h.content_language_code||'en-IN'],['Secondary language',h.secondary_language_code]])
+    ].filter(([,value])=>value!=null&&value!=='');
+    host.innerHTML=`
+      <div class="news-line">
+        <span class="news-kind">${escapeHtml(h.subject_name||'Homework')}</span>
+        ${h.status&&(!family||h.status==='CLOSED')?`<span>${escapeHtml(h.status)}</span>`:''}
+        <span class="hw-deadline ${tone}">${escapeHtml(deadline)}</span>
+      </div>
+      <h2 dir="auto">${escapeHtml(h.title||'Homework')}</h2>
+      <div class="hw-byline">${meta.map(escapeHtml).join(' · ')}</div>
+      ${h.description?`<p class="news-copy" dir="auto">${escapeHtml(h.description)}</p>`:''}
+      ${facts.length?`<dl class="hw-facts">${facts.map(([name,value])=>`<div><dt>${name}</dt><dd>${escapeHtml(value)}</dd></div>`).join('')}</dl>`:''}`;
   }
 
-  function renderParentCard(homework, attachments) {
-    if (!(el.parentSummary instanceof HTMLElement) || !(el.parentAttachments instanceof HTMLElement)) return;
-    const subject = escapeHtml(homework.subject_name || '-');
-    const course = escapeHtml(homework.course_name || '-');
-    const section = escapeHtml(homework.section_name || '-');
-    const dueAt = escapeHtml(fmtDate(homework.due_at));
-    const assignedBy = escapeHtml(homework.assigned_by || '-');
-    const assignedAt = escapeHtml(fmtDate(homework.assigned_at));
-    const title = escapeHtml(homework.title || '-');
-    const description = escapeHtml(homework.description || '-');
-    const dueTone = homework.submission_mode==='PRACTICE'?'is-normal':dueToneClass(homework.due_at);
-
-    el.parentSummary.innerHTML =
-      '<div class="hwd-parent-hero">' +
-        '<div class="hwd-parent-title-row">' +
-          `<h2>${title}</h2>` +
-          `<span class="pill hwd-parent-due ${dueTone}">${homework.due_at?'Due: '+dueAt:'No deadline'}</span>` +
-        '</div>' +
-        `<p class="hwd-parent-subline"><strong>${subject}</strong> • ${course} • Section ${section}</p>` +
-        '<div class="hwd-parent-meta-grid">' +
-          `<div class="hwd-parent-meta-item"><span>Assigned By</span><strong>${assignedBy}</strong></div>` +
-          `<div class="hwd-parent-meta-item"><span>Assigned At</span><strong>${assignedAt}</strong></div>` +
-        '</div>' +
-      '</div>' +
-      '<div class="hwd-parent-section">' +
-        '<h3>Description</h3>' +
-        `<p class="hwd-parent-description">${description}</p>` +
-      '</div>';
-
+  function renderParentCard(attachments) {
     const list = Array.isArray(attachments) ? attachments : [];
-    if (!list.length) {
-      el.parentAttachments.innerHTML = '<div class="hwd-parent-empty">No attachments for this homework.</div>';
-      return;
-    }
+    el.parentAttachments.parentElement.hidden=!list.length;
     el.parentAttachments.innerHTML = list.map((x) => {
       const fileName = escapeHtml(x.file_name || 'Attachment');
       const fileType = escapeHtml(x.file_type || '-');
       const addedOn = escapeHtml(fmtDate(x.created_at));
       const size = escapeHtml(fmtSize(x.file_size_bytes));
-      const provider = escapeHtml(x.storage_provider || '-');
       const rawUrl = String(x.file_url || x.file_key || '').trim();
       const url = resolveAttachmentUrl(rawUrl);
       const mime = String(x.mime_type || '').toLowerCase();
@@ -357,7 +325,7 @@
     if(history)host.innerHTML='<details><summary>Correction history</summary>'+history+'</details>';
     const practice=h.submission_mode==='PRACTICE';
     const instruction=practice?'Practice: no submission required.':classroom?'Classroom: complete the work for checking in class.':'Online submission';
-    host.insertAdjacentHTML('beforeend','<p class="msg">'+instruction+(h.status==='CLOSED'?' Closed.':'')+'</p>');
+    host.insertAdjacentHTML('beforeend','<p class="hw-instruction">'+instruction+(h.status==='CLOSED'?' Closed.':'')+'</p>');
     if(!enabled||practice)return;
     if(!rows.length){
       host.insertAdjacentHTML('beforeend','<p class="msg">'+(family?'Select the assigned child to view their work.':'No students assigned.')+'</p>');
@@ -384,7 +352,7 @@
       const form=canSubmit&&!classroom?
         (h.submission_mode!=='FILE'?'<label class="full-width">Your answer<textarea name="answer" maxlength="6000" rows="4"></textarea></label>':'')+
         (h.submission_mode!=='TEXT'?'<label>Photo or PDF<input type="file" name="upload" accept="image/jpeg,image/png,application/pdf"></label>':''):'';
-      card.innerHTML=`<summary>${esc(r.name)}: ${esc(label)}</summary>
+      card.innerHTML=`<summary>${esc(r.name)} <span class="${!last||last.status==='REJECTED'?'news-tag':'news-done'}">${esc(label)}</span></summary>
         ${list.map(t=>`<p>Attempt ${Number(t.attempt_number)} | ${esc(fmtDate(t.submitted_at))}${h.due_at&&t.is_late?' (late)':''}</p>
         <p style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(t.text_answer||'')}</p>
         ${t.submission_file_url?`<a class="pill" ${window.GGShell.fileAttributes(t.submission_file_url,state.institutionId)}>${esc(t.submission_file_name)}</a>`:''}
@@ -433,24 +401,23 @@
     state.institutionId = String((out.homework && out.homework.institution_id) || '').trim();
     renderHeader(out.homework || {});
     renderAttachments(out.attachments || []);
-    renderParentCard(out.homework || {}, out.attachments || []);
+    renderParentCard(isParentReadOnlyView()?out.attachments:[]);
     renderWork(out);
     renderSubmissions(out.submissions || []);
     renderReadTracking(out.readSummary || {}, out.readLog || []);
     const parentView = isParentReadOnlyView();
     if (el.parentView instanceof HTMLElement) el.parentView.classList.toggle('hidden', !parentView);
     if (el.detailHead instanceof HTMLElement) el.detailHead.classList.toggle('hidden', parentView);
-    if (el.status instanceof HTMLElement) el.status.classList.toggle('hidden', parentView);
     if (el.attachmentOpenBtn instanceof HTMLElement) el.attachmentOpenBtn.classList.toggle('hidden', parentView);
     if (el.submissionsHeading instanceof HTMLElement) el.submissionsHeading.classList.toggle('hidden', parentView||!!out.tracking);
     const subWrap = el.submissionBody && el.submissionBody.closest('.table-wrap');
     if (subWrap) subWrap.classList.toggle('hidden', parentView||!!out.tracking);
     if (el.attachmentBody instanceof HTMLElement) {
       const attachmentTableWrap = el.attachmentBody.closest('.table-wrap');
-      if (attachmentTableWrap) attachmentTableWrap.classList.toggle('hidden', parentView);
+      if (attachmentTableWrap) attachmentTableWrap.classList.toggle('hidden', parentView||!out.attachments?.length);
     }
     const attachmentHeading = document.getElementById('hwAttachmentsHeading');
-    if (attachmentHeading instanceof HTMLElement) attachmentHeading.classList.toggle('hidden', parentView);
+    if (attachmentHeading instanceof HTMLElement) attachmentHeading.classList.toggle('hidden', parentView||!out.attachments?.length);
     if (el.readHeading instanceof HTMLElement) el.readHeading.classList.toggle('hidden', parentView);
     if (el.readSummary instanceof HTMLElement) el.readSummary.classList.toggle('hidden', parentView);
     const readWrap = el.readBody && el.readBody.closest('.table-wrap');
@@ -460,11 +427,7 @@
     }
     window.GGShell.applyReadOnlyState(el.attachmentOpenBtn, !state.canManage, READ_ONLY_REASON);
     window.GGShell.applyReadOnlyState(el.attachmentSaveBtn, !state.canManage, READ_ONLY_REASON);
-    if (parentView) {
-      setStatus('Showing homework details for your ward.');
-      return;
-    }
-    setStatus(state.canManage ? 'Ready.' : 'View-only access.');
+    setStatus(!parentView&&!state.canManage?'View-only access.':'');
   }
 
   function openAttachmentModal() {
