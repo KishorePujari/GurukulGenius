@@ -8,6 +8,8 @@ const path=require('node:path');
       const page=await browser.newPage({viewport:{width,height:820}});
       const profile={tenantId:'school',tenantName:'School',profileId:'teacher',roleCode:'TEACHER',campusName:'Main',campusId:'main'};
       const errors=[];
+      const base=['dashboard.view','payslip.self.view','masters.view','attendance.manage'];
+      let permissions=base;
       let disabled=false,pins=['platform_health'],unavailable=false;
       page.setDefaultTimeout(4000);
       page.on('pageerror',e=>{console.error(e);errors.push(e.message);});
@@ -22,7 +24,7 @@ const path=require('node:path');
           '<link rel="stylesheet" href="styles.css"><body><script src="config.js"></script><script src="shell.js"></script><script>GGShell.mountPage({activeNav:"dashboard"});GGShell.boot().then(()=>window.ready=true)</script>'});
         if(file.endsWith('/bootstrap'))return r.fulfill({json:{ok:true,activeProfile:profile,
           profiles:disabled?[profile,{...profile,roleCode:'DRIVER',profileId:'driver'}]:[profile],navigation:{pins},
-          snapshot:{...profile,effectivePermissions:['dashboard.view','payslip.self.view','masters.view','attendance.manage'],
+          snapshot:{...profile,effectivePermissions:permissions,
             effectiveFeatureFlags:disabled?[{featureCode:'PAYROLL_MANAGEMENT',isEnabled:false}]:[]}}});
         if(file.endsWith('/navigation')){
           const body=r.request().postDataJSON();assert.equal(body.profileId,profile.profileId);
@@ -64,6 +66,42 @@ const path=require('node:path');
       const pages=await page.evaluate(()=>GGShell.dashboardLinks().map(x=>x.key));
       assert.ok(pages.includes('attendance_parent')&&pages.includes('leaves_root'));
       assert.ok(!pages.some(key=>['attendance_take','attendance_review','attendance_leaves'].includes(key)));
+      const primary={
+        PARENT:'attendance_parent',STUDENT:'attendance_parent',TEACHER:'attendance_take',
+        SECURITY:'visitor',FRONT_DESK:'admissions',DRIVER:'transport',ATTENDANT:'transport',
+        FEE_COLLECTOR:'fees_collections',LIBRARIAN:'manage_library',HR_ADMIN:'staff_settings',
+        HOSTEL_WARDEN:'hostel',HEALTH_OFFICER:'school_health',VENDOR:'school_store',TECHNICIAN:'facilities'
+      };
+      const broad=[...base,'admissions.view','visitor.view','transport.view','library.manage','hr.view',
+        'hostel.view','health.view','store.view','store.fulfil','fees.view','facilities.view','homework.view'];
+      const roles=process.env.NAV_FIXTURES?JSON.parse(process.env.NAV_FIXTURES):
+        [...Object.keys(primary),'USER','SUPER_ADMIN','CAMPUS_ADMIN','PRINCIPAL','CHAIRMAN_FOUNDER','COMPANY_CEO','COMPANY_ASSOCIATE']
+          .map(role_code=>({role_code,perms:broad.join(',')}));
+      for(const {role_code:role,perms} of roles){
+        profile.roleCode=role;
+        permissions=perms.split(',');
+        pins=['admissions','attendance_policy'];
+        await page.goto('https://localhost/dashboard.html');
+        await page.waitForFunction(()=>window.ready);
+        const keys=await page.evaluate(()=>GGShell.dashboardLinks().map(x=>x.key));
+        if(process.env.NAV_FIXTURES&&width===390)console.log(role,keys.join(','));
+        assert.equal(keys.length,new Set(keys).size,role);
+        assert.equal(await page.locator('.dash-nav .nav-parent:not(:has(a))').count(),0,role);
+        if(primary[role])assert.ok(keys.includes(primary[role]),role+': '+keys.join(','));
+        if(['PARENT','STUDENT'].includes(role)){
+          if(permissions.includes('admissions.view'))assert.equal(await page.evaluate(()=>GGShell.canOpen('admissions')),true);
+          assert.ok(!keys.some(k=>['admissions','attendance_policy','attendance_take','attendance_reports','staff_settings'].includes(k)));
+          assert.equal(await page.locator('[data-nav-parent="group::Operations"],[data-nav-parent="group::Pinned"]').count(),0);
+        }else{
+          assert.ok(!keys.includes('attendance_parent'));
+          if(role==='DRIVER')assert.equal(await page.locator('[data-nav-parent="group::My Space"] a[href="./facilities.html"]').count(),1);
+          if(primary[role])assert.equal(keys.filter(k=>k!=='dashboard')[0],primary[role],role);
+        }
+      }
+      permissions=base;
+      profile.roleCode='SECURITY';
+      await open();
+      assert.ok(!await page.evaluate(()=>GGShell.dashboardLinks().some(x=>x.key==='visitor')));
       pins=['boards_master'];
       profile.roleCode='SUPER_ADMIN';
       await open();

@@ -257,7 +257,7 @@
     'My Space':['personal_settings','my_payslips','support','surveys','alumni'],
     Academics:['class_sections','manage_homework','exams_dashboard','manage_exams','marks_entry','exam_reports','timetable','academic_calendar','manage_academic_calendar','manage_timetable','teacher_substitutions','planning','lms','library','manage_library'],
     Communication:['notifications_communication','manage_circulars','manage_notice_board'],
-    People:['students','student_lifecycle','invitations'],
+    People:['students','admissions','student_lifecycle','invitations'],
     'Human Resources':['staff_settings','staff_attendance','leave_policy','workflow_approvals','salary_settings','payroll_processing'],
     Finance:['fees_collections','finance_payroll','giving'],
     Insights:['executive','governance','accreditation','attendance_compliance','attendance_reports','circular_compliance']
@@ -481,15 +481,20 @@
     attendance_policy: ['ATTENDANCE_POLICY', 'ATTENDANCE_MANAGEMENT']
   };
 
-  const MOBILE_PROFILE_TABS = {
-    DEFAULT: ['dashboard', 'tasks', 'notifications', 'guru', 'more'],
-    TEACHER: ['dashboard', 'attendance_take', 'notifications', 'guru', 'more'],
-    PARENT: ['dashboard', 'attendance_parent', 'notifications', 'guru', 'more'],
-    STUDENT: ['dashboard', 'attendance_parent', 'notifications', 'guru', 'more'],
-    FEE_COLLECTOR: ['dashboard', 'fees_collections', 'notifications', 'guru', 'more'],
-    SECURITY: ['dashboard', 'transport', 'notifications', 'guru', 'more'],
-    DRIVER: ['dashboard', 'transport', 'notifications', 'guru', 'more'],
-    HR_ADMIN: ['dashboard', 'staff_settings', 'notifications', 'guru', 'more']
+  // Menu discovery is narrower than direct access (e.g. a family's own application).
+  const familyMenu = new Set([
+    'dashboard','homework_parent','circulars_feed','notice_board','attendance_parent',
+    'leaves_root','academic_calendar','fees_collections','transport','notifications_communication',
+    'exams_dashboard','timetable','planning','lms','library','personal_settings','support',
+    'surveys','alumni','hostel','school_health','school_store','visitor'
+  ]);
+  const primaryPage = {
+    PARENT:'attendance_parent', STUDENT:'attendance_parent', TEACHER:'attendance_take',
+    DRIVER:'transport', ATTENDANT:'transport', SECURITY:'visitor', FRONT_DESK:'admissions',
+    LIBRARIAN:'manage_library', HR_ADMIN:'staff_settings', HOSTEL_WARDEN:'hostel',
+    FEE_COLLECTOR:'fees_collections', ACCOUNTANT:'fees_collections', FINANCE_ADMIN:'fees_collections',
+    HEALTH_OFFICER:'school_health', HEALTH_ADMIN:'school_health', TECHNICIAN:'facilities',
+    STORE_MANAGER:'school_store', VENDOR:'school_store', ALUMNI_COORDINATOR:'alumni', ALUMNI_USER:'alumni'
   };
 
   let el = {};
@@ -852,19 +857,34 @@
     const gates=roleGates(role);
     const seen=new Set(),groups=new Map(),rootItems=[];
     const root=new Set(['dashboard','homework_parent','attendance_parent','leaves_root','circulars_feed','notice_board','academic_calendar']);
-    if(['DRIVER','ATTENDANT','PARENT','STUDENT'].includes(role))root.add('transport');
-    if(['PARENT','STUDENT'].includes(role))root.add('fees_collections');
-    const familyHomework=['PARENT','STUDENT'].includes(role);
-    const homeworkManager=!familyHomework&&isItemAllowedByPermission({key:'manage_homework'});
+    const family=isWardAwareRole(role);
+    const primary=primaryPage[role];
+    const selfServiceFacilities=role!=='TECHNICIAN'&&!getCurrentPermissionSet().has('facilities.manage');
+    if(family){
+      root.add('transport');
+      root.add('fees_collections');
+      root.add('notifications_communication');
+    }
+    const homeworkManager=!family&&isItemAllowedByPermission({key:'manage_homework'});
     if(homeworkManager)root.add('manage_homework');
     function visible(item){
       if(item.key==='manage_circulars'||item.key==='circular_compliance')return null;
-      if((item.key==='homework_parent'&&homeworkManager)||(item.key==='manage_homework'&&familyHomework))return null;
+      if(family&&!familyMenu.has(item.key))return null;
+      if(!family&&item.key==='attendance_parent')return null;
+      if(item.key==='homework_parent'&&(homeworkManager||role==='HR_ADMIN'))return null;
+      if(item.key==='attendance_policy'&&role==='TEACHER')return null;
       if(item.key==='manage_homework')item={...item,label:'Homework'};
-      if(item.key==='attendance_suite'&&['PARENT','STUDENT'].includes(role))return null;
       if(!item.key||seen.has(item.key)||(item.roleClass&&!gates[item.roleClass])||!isItemAllowedByPermission(item))return null;
       seen.add(item.key);
       if(!item.children){
+        if(family){
+          const label={visitor:'Student pickup',planning:'Syllabus & progress',notifications_communication:'Messages & alerts'}[item.key];
+          if(label)return {...item,label};
+        }
+        if(item.key===primary){
+          rootItems.push(item);
+          return null;
+        }
         if(role==='CAMPUS_ADMIN'){
           const label={campus_management:'My Campuses',academic_years_master:'Academic Years'}[item.key];
           if(label)return {...item,label};
@@ -879,10 +899,15 @@
       const item=visible(source);
       if(!item)continue;
       if(root.has(item.key)){rootItems.push(item);continue;}
-      const heading=menuGroup.get(item.key)||group.group;
+      const maintenance=item.key==='facilities'&&selfServiceFacilities;
+      const heading=maintenance?'My Space':menuGroup.get(item.key)||(family?'My Space':group.group);
       if(!groups.has(heading))groups.set(heading,[]);
-      groups.get(heading).push(item);
+      groups.get(heading).push(maintenance?{...item,label:'Maintenance requests'}:item);
     }
+    if(!family&&primary)rootItems.sort((a,b)=>{
+      const rank=key=>key==='dashboard'?0:key===primary?1:2;
+      return rank(a.key)-rank(b.key);
+    });
     const mergedGroups=Array.from(groups,([heading,items])=>({heading,items}));
     const destinations=[...rootItems,...mergedGroups.flatMap(g=>g.items.flatMap(i=>i.children||[i]))];
     return {mergedGroups,rootItems,destinations};
@@ -1075,7 +1100,7 @@
   function mobileTabsForRole(roleCode) {
     const role=normalizeRoleCode(roleCode);
     const allowed=new Set(navigationFor(role).destinations.map(x=>x.key));
-    const primary=(MOBILE_PROFILE_TABS[role]||MOBILE_PROFILE_TABS.DEFAULT)[1];
+    const primary=primaryPage[role];
     const tabs=allowed.has('dashboard')?['dashboard','tasks']:[];
     if(primary!=='tasks'&&allowed.has(primary))tabs.push(primary);
     if(allowed.has('notifications_communication'))tabs.push('notifications');
@@ -1122,7 +1147,8 @@
       const route = roleAwareNavHref(navItem, String(navItem.href || './dashboard.html'), currentRoleCode());
       return {
         key,
-        label: String(navItem.label || 'Open'),
+        label: ({visitor:'Gate',manage_library:'Library',staff_settings:'Staff',school_health:'Health',
+          school_store:'Store',attendance_take:'Attendance',fees_collections:'Fees'})[key] || String(navItem.label || 'Open'),
         route,
         icon: String(navItem.icon || '<path d="M4 11.5 12 5l8 6.5V20a1 1 0 0 1-1 1h-4.8v-5.3a2.2 2.2 0 0 0-4.4 0V21H5a1 1 0 0 1-1-1z"/>')
       };

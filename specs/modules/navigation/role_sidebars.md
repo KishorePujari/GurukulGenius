@@ -2,6 +2,14 @@
 
 This document defines recommended sidebar navigation for each major role.
 
+The active profile determines discovery across the sidebar, page finder, pins,
+dashboard links and mobile shortcuts. Always intersect with current grants and
+feature availability. Parents and students see daily links, Academics and My Space,
+not staff Operations or Admissions. A parent's direct application link still
+requires the usual ownership checks. Staff use their own attendance workflows
+rather than the ward view. Show the role's daily workspace after Home only when
+authorized (for example, gate for security and transport for drivers).
+
 ---
 
 # 1. Company Roles
