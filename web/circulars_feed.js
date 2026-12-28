@@ -196,37 +196,31 @@
         const responseText = String(r.myResponseDisplay || '').trim();
         const responseDisplay = responseText || fallbackResponseDisplay(r, responseMode);
         const done =
-          (Boolean(r.ackedByMe) ? '<span class="pill">Acknowledged</span> ' : '') +
+          (Boolean(r.ackedByMe) ? '<span>Acknowledged</span> ' : '') +
           (Boolean(r.respondedByMe)
-            ? `<span class="pill">${esc(`Responded: ${responseDisplay}`)}</span>`
+            ? `<span>${esc(`Responded: ${responseDisplay}`)}</span>`
             : '');
         const postedAt = fmtDate(r.publishedAt||r.createdAt);
         const dueAt = r.dueAt ? fmtDate(r.dueAt) : '';
         const byLine = [r.campusName || ''].filter(Boolean).join(' • ');
-        return `<article class="dash-card" data-circular="${esc(r.circularId)}" style="margin-bottom:12px;">
-            <div style="display:grid;grid-template-columns:1fr auto;gap:12px;align-items:start;">
-              <div style="min-width:0;">
-                <h3 style="margin:0 0 6px 0;">${r.privatePoll?'Anonymous poll · ':''}${r.pinned?'Pinned · ':''}${esc(r.title)}</h3>
-                ${byLine ? `<p class="hint" style="margin:0;">${esc(byLine)}</p>` : ''}
-                ${r.contentText ? `<div style="margin-top:10px; white-space:pre-wrap; line-height:1.5;">${esc(r.contentText)}</div>` : ''}
-              </div>
-              <div style="text-align:right; min-width:180px; align-self:start;">
-                <p class="hint" style="margin:0; font-weight:600;">Posted: ${esc(postedAt)}</p>
-              </div>
+        const pending=ackBtn||canRespondNow;
+        const kind=r.privatePoll?'Anonymous poll':responseMode.includes('SELECT')?'Poll':responseMode==='YES_NO'?'Confirmation':'Circular';
+        return `<article class="dash-card news-item" data-circular="${esc(r.circularId)}">
+            <div class="news-line">
+              <span class="news-kind">${r.pinned?'Pinned · ':''}${kind}</span>
+              ${pending?'<span class="news-tag">Action required</span>':!open?'<span>Closed</span>':''}
+              <span class="news-date">${byLine?esc(byLine)+' · ':''}${esc(postedAt)}</span>
             </div>
-            <div style="display:flex;justify-content:space-between;gap:12px;align-items:flex-end;flex-wrap:wrap;margin-top:12px;">
-              <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-start;">
+            <h3>${esc(r.title)}</h3>
+            ${r.contentText ? `<p class="news-copy">${esc(r.contentText)}</p>` : ''}
+            <div class="news-buttons">
                 ${ackBtn}
                 ${r.collection?'<a class="pill primary" href="./fees_collections.html?collection='+encodeURIComponent(r.collection.id)+'&amp;year='+encodeURIComponent(r.collection.year)+'&amp;campus='+encodeURIComponent(r.campusId)+'">Review special collection</a>':''}
-                ${yesNoBtns}
-                ${singleSelectBtns}
+                ${canRespondNow?yesNoBtns+singleSelectBtns:''}
                 ${multiSelectUi}
                 <a class="pill" href="./circular_detail.html?id=${encodeURIComponent(r.circularId)}&amp;institutionId=${encodeURIComponent(rowInstitutionId)}">${!open?'View closed circular':respondBtn&&!r.respondedByMe?esc(responsePromptLabel(responseMode)):'View details'}</a>
-                ${done}
-              </div>
-              <div style="text-align:right; min-width:180px;">
-                ${dueAt ? `<p class="hint" style="margin:0;">Due: ${esc(dueAt)}</p>` : ''}
-              </div>
+                ${done?'<span class="news-done">'+done+'</span>':''}
+                ${dueAt ? `<span class="news-date">${open?'Due':'Closed'} ${esc(dueAt)}</span>` : ''}
             </div>
           </article>`;
       }).join('');
@@ -257,7 +251,8 @@
 
   function bind() {
     if (el.loadBtn instanceof HTMLButtonElement) {
-      el.loadBtn.addEventListener('click', () => {
+      el.loadBtn.form.addEventListener('submit', event => {
+        event.preventDefault();
         state.page = 1;
         loadRows().catch((e) => setMsg(e.message || 'Unable to load circulars', true));
       });
@@ -370,24 +365,8 @@
       activeNav: 'circulars_feed',
       includeContextPanel: false,
       contentHtml:
-        window.GGShell.templates.adminTableCard({
-          heading: 'Circulars',
-          filtersHtml:
-            '<div class="feed-toolbar">' +
-              '<label class="masters-field feed-toolbar-field feed-toolbar-search"><span>Search</span><input id="cfSearch" placeholder="Search title/content" /></label>' +
-              '<label>Show<select id="cfBucket"><option value="">All</option><option value="pending">Action required</option><option value="completed">Completed</option></select></label>' +
-              '<div class="feed-toolbar-actions">' +
-                '<button id="cfLoadBtn" type="button" class="pill">Load</button>' +
-                '<button id="cfRefreshBtn" type="button" class="pill">Refresh</button>' +
-                '<button id="cfPrevBtn" type="button" class="pill">Prev</button>' +
-                '<button id="cfNextBtn" type="button" class="pill">Next</button>' +
-              '</div>' +
-            '</div>',
-          pageMetaId: 'cfPageMeta',
-          tableHeadHtml: '<tr><th style="display:none"></th></tr>',
-          tableBodyId: 'cfBody',
-          statusId: 'cfMsg'
-        })
+        window.GGShell.templates.communicationFeed('cf',
+          '<select id="cfBucket" aria-label="Show circulars"><option value="">All circulars</option><option value="pending">Action required</option><option value="completed">Completed</option></select>')
     });
 
     document.body.classList.add('masters-page');
@@ -414,7 +393,7 @@
         for(const row of saved.record.rows){
           if(row.until&&Date.parse(row.until)<=Date.now())continue;
           const card=document.createElement('article');
-          card.className='dash-card';
+          card.className='dash-card news-item';
           const title=document.createElement('h3'),body=document.createElement('p');
           title.textContent=row.title;
           body.style.whiteSpace='pre-line';
@@ -436,19 +415,6 @@
       el.prevBtn = document.getElementById('cfPrevBtn');
       el.nextBtn = document.getElementById('cfNextBtn');
       el.pageMeta = document.getElementById('cfPageMeta');
-      const tableWrap = document.getElementById('cfBody');
-      if (tableWrap instanceof HTMLElement) {
-        const parentTable = tableWrap.closest('table');
-        if (parentTable) parentTable.style.display = 'none';
-      }
-      const cardList = document.createElement('div');
-      cardList.id = 'cfList';
-      const cardHost = document.getElementById('cfPageMeta');
-      if (cardHost && cardHost.parentElement) {
-        cardHost.parentElement.insertAdjacentElement('afterend', cardList);
-      } else if (tableWrap && tableWrap.parentElement) {
-        tableWrap.parentElement.insertAdjacentElement('afterend', cardList);
-      }
       el.list = document.getElementById('cfList');
       el.msg = document.getElementById('cfMsg');
       window.addEventListener('gg:ward-changed',()=>{

@@ -205,7 +205,7 @@ try {
       assert.deepEqual(await page.evaluate(()=>writes['workflow-pending'].body.items.map(i=>[i.op,i.studentId,i.campusId])),
         [['leave','student','campus']]);
     }else if(screen==='notice_board'){
-      await page.getByText('Open notice').click();
+      await page.locator('#nbBody .news-copy').first().waitFor();
       await page.waitForFunction(()=>writes['workflow-pending']);
       await page.getByRole('button',{name:'Acknowledge'}).click();
       await page.waitForFunction(()=>writes['workflow-pending'].body.items.length===2);

@@ -11,7 +11,7 @@ const results={};
 async function review(browser,file){
   const errors=new Set(),page=await browser.newPage({viewport:{width:390,height:844},reducedMotion:'reduce'});
   page.setDefaultTimeout(6000);
-  const role=file==='school_health.html'?'HEALTH_OFFICER':/parent|circulars_feed|^notice_board|homework_detail/.test(file)?'PARENT':
+  const role=file==='school_health.html'?'HEALTH_OFFICER':/parent|circulars_feed|circular_detail|^notice_board|homework_detail/.test(file)?'PARENT':
     /attendance_take|manage_homework|marks_entry|sync_center|payslips/.test(file)?'TEACHER':'COMPANY_CEO';
   const profile={roleCode:role,profileId:'self',tenantId:'school',campusId:'site',name:'Sample User',tenantName:'Sample School'};
   const result=results[file]={role,states:{}};
@@ -39,6 +39,21 @@ async function review(browser,file){
         plan:{days:[1,2,3,4,5],events:[event],slots:[],cover:[],unavailable:[]},history:[],issues:[],
         refs:{sections:[{id:'section',name:'Class 2 / Sunflower'}],teachers:[],subjects:[],assignments:[]}}});
     }
+    if(file==='circular_detail.html'&&name==='v1/circulars/lookups')return route.fulfill({json:{ok:true,canResponse:true}});
+    if(file==='circular_detail.html'&&name==='v1/circulars/photo')
+      return route.fulfill({json:{ok:true,row:{title:'Class Photo Registration',circular_type:'REGISTRATION',status:'PUBLISHED',
+        campus_name:'Main Campus',created_by_name:'School Office',created_at:'2026-12-26T08:15Z',due_at:'2030-12-27T18:45Z',
+        content_text:'Confirm whether your child would like to join the annual class photo order.',
+        targeted:true,sharedResponse:true,respondedByMe:true,requires_response:true,response_mode:'YES_NO',myResponse:{yes_no_value:true}}}});
+    if(file==='circulars_feed.html'&&name==='v1/circulars')
+      return route.fulfill({json:{ok:true,canAcknowledge:true,total:2,totalPages:1,rows:[
+        {circularId:'one',title:'Reading journal',campusName:'Main Campus',requiresAcknowledgement:true,createdAt:'2026-12-27T10:00Z',contentText:'Please check the reading journal and acknowledge this message.'},
+        {circularId:'two',title:'Class photo registration',responseMode:'YES_NO',respondedByMe:true,myResponseDisplay:'Yes',createdAt:'2026-12-26T10:00Z'}]}});
+    if(file==='notice_board.html'&&name==='v1/notices')
+      return route.fulfill({json:{ok:true,total:1,totalPages:1,rows:[{noticeId:'one',title:'Library week',campusName:'Main Campus',
+        createdAt:'2026-12-27T10:00Z',contentText:'Bring your favourite book.'}]}});
+    if(file==='notice_board.html'&&name==='v1/notices/receipt')
+      return route.fulfill({json:{ok:true,receipt:{readAt:'2026-12-28T10:00Z'}}});
     if(file==='manage_notice_board.html'&&name==='v1/notices/lookups')
       return route.fulfill({json:{ok:true,canManage:true,schoolWide:true,institutionId:'school',
         institutions:[{id:'school',name:'School'}],campuses:[{id:'site',name:'Campus'}],
@@ -67,7 +82,11 @@ async function review(browser,file){
       messageTypes:[],reminderTypes:[],profile:null,studentId:'child',institutionId:'school',campusId:'site'}});
   });
   try{
-    await page.goto('https://localhost/'+file+(file.startsWith('activate_')?'#'+'a'.repeat(64):''),{waitUntil:'load'});
+    await page.goto('https://localhost/'+file+(file==='circular_detail.html'?'?id=photo':file.startsWith('activate_')?'#'+'a'.repeat(64):''),{waitUntil:'load'});
+    if(file==='circular_detail.html'){
+      await page.locator('#cdResponseUi .news-done').filter({hasText:'Yes'}).waitFor();
+      if(await page.isVisible('#cdSubmitResponseBtn')||await page.isVisible('#cdAudience'))errors.add('Redundant family controls');
+    }
     const destination=({'hr_settings.html':'registration_designer.html','employee_salary.html':'staff_settings.html','timetable_exams.html':'timetable.html',
       'onboarding.html':'institution_management.html','readiness.html':'institution_management.html'})[file]||file;
     if(destination!==file)await page.waitForURL('**/'+destination+'*');
@@ -81,6 +100,16 @@ async function review(browser,file){
     if(result.initialTheme.join('/')!=='neo/dark')errors.add('Saved theme not applied');
     if(result.status!=='rendered')errors.add('Page content missing');
     if(file==='circulars_feed.html'&&await page.locator('.circular-tabs a').count()!==1)errors.add('Parent circular navigation');
+    if(file==='circulars_feed.html'){
+      await page.locator('#cfList [data-action=ack]').waitFor();
+      await page.locator('#cfList .news-done').waitFor();
+      if(await page.locator('.circular-tabs').isVisible())errors.add('Redundant tab');
+    }
+    if(file==='notice_board.html'){
+      await page.getByText('Bring your favourite book.').waitFor();
+      if(await page.locator('#nbBody summary').count())errors.add('Unexpected notice toggle');
+      await page.locator('#nbBody small[data-state=done]').waitFor();
+    }
     if(file==='academic_calendar.html')await page.locator('#ttAgenda .entry').filter({hasText:'Campus holiday'}).waitFor();
     if(file==='manage_academic_calendar.html'){
       await page.selectOption('#events [name=kind]','Half-day');

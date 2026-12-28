@@ -1520,6 +1520,23 @@
         </article>
       `;
     },
+    communicationFeed(prefix,filters) {
+      const notice=prefix==='nb';
+      return `<section class="dash-card news-tools">
+        <div class="dash-card-head"><h3></h3><span id="${prefix}PageMeta" aria-live="polite"></span></div>
+        <form class="news-search" role="search">
+          <input type="search" id="${prefix}Search" placeholder="Search ${notice?'notices':'circulars'}" aria-label="Search ${notice?'notices':'circulars'}">
+          ${filters}
+          <div class="news-actions">
+            <button id="${prefix}LoadBtn" class="pill" type="submit">Search</button>
+            <button id="${prefix}RefreshBtn" class="pill" type="button">Refresh</button>
+            <button id="${prefix}PrevBtn" class="pill" type="button">Prev</button>
+            <button id="${prefix}NextBtn" class="pill" type="button">Next</button>
+          </div>
+        </form>
+        <p id="${prefix}Msg" class="msg" role="status"></p>
+      </section><div class="news-list" id="${notice?'nbBody':'cfList'}"></div>`;
+    },
     adminTableCard(opts) {
       const hasAdd = Boolean(opts && opts.addBtnId && opts.addBtnLabel);
       const addBtnHtml = hasAdd

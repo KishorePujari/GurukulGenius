@@ -94,7 +94,7 @@
   function priorityPill(priority) {
     const p = String(priority || 'NORMAL').toUpperCase();
     const klass = p === 'URGENT' ? 'danger' : (p === 'HIGH' ? 'warn' : '');
-    return `<span class="pill ${klass}">${esc(p)}</span>`;
+    return klass?`<span class="news-tag ${klass}">${esc(p[0]+p.slice(1).toLowerCase())}</span>`:'';
   }
 
   function renderAttachments(attachments) {
@@ -110,7 +110,19 @@
     }</div>`;
   }
 
+  let readObserver;
+  const readTimers=new Map();
+  function stopReading(){
+    readObserver?.disconnect();
+    for(const timer of readTimers.values())clearTimeout(timer);
+    readTimers.clear();
+  }
+  document.addEventListener('visibilitychange',()=>{
+    if(document.hidden)stopReading();
+    else el.body?.querySelectorAll('[data-notice]').forEach(node=>readObserver?.observe(node));
+  });
   function renderRows() {
+    stopReading();
     if (!(el.body instanceof HTMLElement)) return;
     if (!state.rows.length) {
       el.body.innerHTML = `
@@ -122,26 +134,42 @@
       return;
     }
     el.body.innerHTML = state.rows.map((row) => `
-      <article class="dash-card">
-        <div class="dash-card-head">
-          <h3>${row.pinned?'Pinned: ':''}${esc(row.title || '')}</h3>
+      <article class="dash-card news-item">
+        <div class="news-line">
+          <span class="news-kind">${row.pinned?'Pinned notice':'Notice'}</span>
           ${priorityPill(row.priorityLevel)}
+          <span class="news-date">${esc(row.campusName || 'All Campuses')} · Updated ${esc(fmtDate(row.updatedAt || row.createdAt))}</span>
         </div>
-        <div class="context-meta">Campus: ${esc(row.campusName || 'All Campuses')} • Updated: ${esc(fmtDate(row.updatedAt || row.createdAt))}</div>
+        <h3>${esc(row.title || '')}</h3>
         ${row.visibleUntil ? `<div class="context-meta">Visible until ${esc(fmtDate(row.visibleUntil))}</div>` : ''}
-        <details data-notice="${esc(row.noticeId)}">
-          <summary>Open notice</summary>
-          <p class="msg">${esc(row.contentText || '').replace(/\n/g, '<br/>')}</p>
+        <div data-notice="${esc(row.noticeId)}">
+          <p class="news-copy">${esc(row.contentText || '')}</p>
           ${renderAttachments(row.attachments)}
           ${row.hasAttachments&&!row.image&&!row.file?'<p>Reconnect to review attachments before acknowledging.</p>':''}
           ${row.requiresAcknowledgement&&!row.acknowledgedAt&&!row.hasAttachments?'<button type="button" class="pill">Acknowledge</button>':''}
-        </details>
+        </div>
         <small role="status">${row.acknowledgedAt?'Acknowledged':row.requiresAcknowledgement?'Acknowledgement required':row.readAt?'Read':'Unread'}</small>
       </article>
     `).join('');
-    el.body.querySelectorAll('details[data-notice]').forEach((details,i)=>{
+    const readers=new WeakMap();
+    readObserver=new IntersectionObserver((entries,observer)=>{
+      for(const {target,isIntersecting,intersectionRect} of entries){
+        clearTimeout(readTimers.get(target));
+        readTimers.delete(target);
+        if(!isIntersecting||intersectionRect.height<1||document.hidden)continue;
+        readTimers.set(target,setTimeout(()=>{
+          readTimers.delete(target);
+          if(document.hidden||!target.isConnected)return;
+          observer.unobserve(target);
+          readers.get(target)?.();
+        },900));
+      }
+    });
+    el.body.querySelectorAll('[data-notice]').forEach((details,i)=>{
       const row=state.rows[i];
       const status=details.nextElementSibling;
+      const paintStatus=()=>{status.dataset.state=row.acknowledgedAt?'done':row.requiresAcknowledgement?'pending':row.readAt?'done':'new';};
+      paintStatus();
       let button=details.querySelector('button');
       const reviewed=()=>{
           if(!row.requiresAcknowledgement||row.acknowledgedAt||button)return;
@@ -181,13 +209,15 @@
           }
           if(!out.ok||!out.receipt)throw Error();
           Object.assign(row,out.receipt);
+          paintStatus();
           status.textContent=row.acknowledgedAt?'Acknowledged':row.requiresAcknowledgement?'Read. Acknowledgement required.':'Read';
           if(row.acknowledgedAt)button?.remove();
         }catch{
           status.textContent='Could not save. Refresh the board and try again.';
         }finally{if(button)button.disabled=false;}
       }
-      details.addEventListener('toggle',()=>{if(details.open)void record('read');});
+      readers.set(details,()=>{if(!button?.disabled)void record('read');});
+      if(!document.hidden)readObserver.observe(details);
       button?.addEventListener('click',()=>record('acknowledge'));
     });
   }
@@ -280,7 +310,8 @@
       });
     }
     if (el.loadBtn instanceof HTMLButtonElement) {
-      el.loadBtn.addEventListener('click', () => {
+      el.loadBtn.form.addEventListener('submit', event => {
+        event.preventDefault();
         state.campusId = el.campus instanceof HTMLSelectElement ? el.campus.value : '';
         state.page = 1;
         loadRows().catch((e) => setMsg(e.message || 'Unable to load notices', true));
@@ -321,28 +352,10 @@
       activeNav: 'notice_board',
       includeContextPanel: false,
       contentHtml:
-        window.GGShell.templates.adminTableCard({
-          heading: 'Notice Board',
-          addBtnId: '',
-          addBtnLabel: '',
-          filtersHtml:
-            '<div class="feed-toolbar">' +
-              '<label id="nbInstitutionWrap" class="masters-field feed-toolbar-field"><span>Institution</span><select id="nbInstitution"></select></label>' +
-              '<label id="nbCampusWrap" class="masters-field feed-toolbar-field"><span>Campus</span><select id="nbCampus"></select></label>' +
-              '<label class="masters-field feed-toolbar-field feed-toolbar-search"><span>Search</span><input id="nbSearch" placeholder="Search notices" /></label>' +
-              '<div class="feed-toolbar-actions">' +
-                '<button id="nbLoadBtn" type="button" class="pill">Load</button>' +
-                '<button id="nbRefreshBtn" type="button" class="pill">Refresh</button>' +
-                '<label class="masters-field feed-toolbar-page-size"><span>No. of records</span><select id="nbPageSize" class="table-page-size-select" aria-label="Page Size"><option value="10" selected>10</option><option value="20">20</option><option value="50">50</option></select></label>' +
-                '<button id="nbPrevBtn" type="button" class="pill">Prev</button>' +
-                '<button id="nbNextBtn" type="button" class="pill">Next</button>' +
-              '</div>' +
-            '</div>',
-          pageMetaId: 'nbPageMeta',
-          tableHeadHtml: '',
-          tableBodyId: '',
-          statusId: 'nbMsg'
-        }).replace('<div class="table-wrap"><table class="entity-table"><thead></thead><tbody id=""></tbody></table></div>', '<div id="nbBody" class="stack"></div>')
+        window.GGShell.templates.communicationFeed('nb',
+          '<label id="nbInstitutionWrap">Institution <select id="nbInstitution"></select></label>'+
+          '<label id="nbCampusWrap">Campus <select id="nbCampus"></select></label>'+
+          '<label>Per page <select id="nbPageSize"><option>10</option><option>20</option><option>50</option></select></label>')
     });
   }
 

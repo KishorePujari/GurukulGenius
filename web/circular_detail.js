@@ -43,9 +43,9 @@
 
   function responseInputHtml() {
     return (
-      '<div id="cdResponseWrap" class="dash-card hidden">' +
-      '<h4>Response</h4>' +
-      '<div id="cdResponseUi"></div>' +
+      '<div id="cdResponseWrap" class="hidden">' +
+      '<h4 id="cdAnswerHeading">Response</h4>' +
+      '<div id="cdResponseUi" role="group" aria-labelledby="cdAnswerHeading"></div>' +
       '<div class="table-controls">' +
       '<button id="cdSubmitResponseBtn" type="button" class="pill">Submit Response</button>' +
       '</div>' +
@@ -80,32 +80,25 @@
       activeNav: from === 'manage' ? 'manage_circulars' : 'circulars_feed',
       includeContextPanel: false,
       contentHtml:
-        '<article class="dash-card">' +
+        '<article class="dash-card news-item circular-reader">' +
         '<div class="dash-card-head table-actions-head">' +
         '<h3>Circular Detail</h3>' +
-        '<div class="table-actions-right">' +
-        '<button id="cdBackBtn" type="button" class="pill">Back</button>' +
+        '<div class="news-buttons">' +
+        '<button id="cdBackBtn" type="button" class="pill">Back to circulars</button>' +
         '<button id="cdAckBtn" type="button" class="pill hidden">Acknowledge</button>' +
         '<button id="cdViewResponsesBtn" type="button" class="pill hidden">Responses</button>' +
         '<button id="cdRemindBtn" type="button" class="pill hidden">Send Reminder</button>' +
         '</div>' +
         '</div>' +
-        '<div class="form-grid">' +
-        '<label class="full"><span>Title</span><input id="cdTitle" readonly /></label>' +
-        '<label><span>Type</span><input id="cdType" readonly /></label>' +
-        '<label><span>Status</span><input id="cdStatus" readonly /></label>' +
-        '<label><span>Priority</span><input id="cdPriority" readonly /></label>' +
-        '<label><span>Campus</span><input id="cdCampus" readonly /></label>' +
-        '<label><span>Due At</span><input id="cdDueAt" readonly /></label>' +
-        '<label><span>Assigned By</span><input id="cdCreatedBy" readonly /></label>' +
-        '<label><span>Created At</span><input id="cdCreatedAt" readonly /></label>' +
-        '<label class="full"><span>Content</span><textarea id="cdContent" rows="6" readonly></textarea></label>' +
-        '<div class="full"><span style="font-weight:700;">Audience</span><div id="cdAudience"></div></div>' +
-        '<div class="full"><span style="font-weight:700;">Attachments</span><div id="cdAttachments"></div></div>' +
-        '</div>' +
-        '<p id="cdMsg" class="msg"></p>' +
-        '</article>' +
+        '<div class="news-line"><span id="cdType" class="news-kind"></span><span id="cdStatus"></span><span id="cdPriority" class="news-tag"></span><span id="cdDueAt" class="news-date"></span></div>' +
+        '<h2 id="cdTitle"></h2>' +
+        '<div class="cd-byline"><span id="cdCreatedBy"></span><span id="cdCampus"></span><span id="cdCreatedAt"></span></div>' +
+        '<p class="news-copy" id="cdContent"></p>' +
+        '<section hidden><h4>Attachments</h4><div id="cdAttachments"></div></section>' +
         responseInputHtml() +
+        '<section hidden><h4>Audience</h4><div id="cdAudience"></div></section>' +
+        '<p id="cdMsg" role="status" class="msg"></p>' +
+        '</article>' +
         responsesTableHtml()
     });
 
@@ -256,7 +249,7 @@
     } else if (mode === 'SINGLE_SELECT') {
       const opts = Array.isArray(state.row?.responseOptions) ? state.row.responseOptions : [];
       html =
-        '<select id="cdSingleSelect">' +
+        '<select id="cdSingleSelect" aria-label="Select an option">' +
         '<option value="">Select one option</option>' +
         opts.map((o) => `<option value="${esc(o.option_id || '')}">${esc(o.option_label || o.option_code || '')}</option>`).join('') +
         '</select>';
@@ -273,9 +266,9 @@
           .join(' ');
       }
     } else if (mode === 'FREE_TEXT') {
-      html = '<textarea id="cdFreeText" rows="4" placeholder="Enter your response"></textarea>';
+      html = '<textarea id="cdFreeText" aria-label="Your response" rows="4" placeholder="Enter your response"></textarea>';
     } else if (mode === 'QUANTITY') {
-      html = '<input id="cdQuantity" type="number" step="0.01" placeholder="Enter quantity" />';
+      html = '<input id="cdQuantity" aria-label="Quantity" type="number" step="0.01" placeholder="Enter quantity" />';
     } else if (mode === 'CONSENT') {
       html =
         '<label><input type="radio" name="cdConsent" value="YES" /> I Consent</label> ' +
@@ -312,33 +305,48 @@
         if (radio instanceof HTMLInputElement) radio.checked = true;
       }
     }
-    if (el.submitResponseBtn instanceof HTMLButtonElement) {
-      const closed=Date.parse(state.row.due_at)<=Date.now();
-      el.submitResponseBtn.disabled = closed||respondedByMe&&(!state.row.allow_changes||state.row.sharedResponse);
-      for(const node of el.responseUi.querySelectorAll('input,select,textarea'))node.disabled=el.submitResponseBtn.disabled;
-      el.submitResponseBtn.textContent = respondedByMe ? el.submitResponseBtn.disabled?'Response Submitted':'Update response' : 'Submit Response';
+    const closed=Date.parse(state.row.due_at||state.row.dueAt)<=Date.now();
+    const locked=closed||respondedByMe&&(!state.row.allow_changes||state.row.sharedResponse);
+    el.submitResponseBtn.parentElement.hidden=locked;
+    el.submitResponseBtn.disabled=locked;
+    el.submitResponseBtn.textContent=respondedByMe?'Update response':'Submit response';
+    document.getElementById('cdAnswerHeading').textContent=locked&&respondedByMe?
+      (state.row.sharedResponse?'Family response':'Your response'):'Response';
+    if(locked){
+      const answer=my?responseValueText({...my,response_mode:mode}):'-';
+      const labels=Array.from(el.responseUi.querySelectorAll('input:checked,option:checked'))
+        .filter(n=>n.value).map(n=>n.labels?.[0]?.textContent.trim()||n.textContent.trim());
+      const summary=document.createElement('span');
+      summary.className=respondedByMe?'news-done':'news-tag';
+      summary.textContent=respondedByMe?(answer!=='-'?answer:labels.join(', ')||'Submitted'):'Responses closed';
+      el.responseUi.replaceChildren(summary);
     }
-    setResponseMsg(state.row.sharedResponse?'A guardian has already responded for this student.':Date.parse(state.row.due_at)<=Date.now()?'Responses closed.':respondedByMe ? 'You already submitted your response.' : '');
+    setResponseMsg(!locked&&respondedByMe?'You can update your response.':'');
   }
 
   function renderRow(row) {
     state.row = row || null;
     if (!row) return;
-    if (el.title instanceof HTMLInputElement) el.title.value = String(row.title || '');
-    if (el.type instanceof HTMLInputElement) el.type.value = String(row.circular_type || row.circularType || '-');
-    if (el.status instanceof HTMLInputElement) el.status.value = String(row.status || '-');
-    if (el.priority instanceof HTMLInputElement) el.priority.value = String(row.priority_level || row.priorityLevel || '-');
-    if (el.campus instanceof HTMLInputElement) el.campus.value = String(row.campus_name || row.campusName || 'All Campuses');
-    if (el.dueAt instanceof HTMLInputElement) el.dueAt.value = fmtDate(row.due_at || row.dueAt);
-    if (el.createdBy instanceof HTMLInputElement) el.createdBy.value = String(row.created_by_name || row.createdByName || '-');
-    if (el.createdAt instanceof HTMLInputElement) el.createdAt.value = fmtDate(row.created_at || row.createdAt);
-    if (el.content instanceof HTMLTextAreaElement) el.content.value = String(row.content_text || row.contentText || '');
+    const readable=value=>String(value||'').replace(/_/g,' ').toLowerCase().replace(/^./,c=>c.toUpperCase());
+    el.title.textContent=row.title||'Circular';
+    el.type.textContent=readable(row.circular_type||row.circularType);
+    el.status.textContent=row.managing?readable(row.status):'';
+    const priority=readable(row.priority_level||row.priorityLevel);
+    el.priority.textContent=priority==='Normal'?'':priority;
+    el.priority.classList.toggle('danger',priority==='Urgent');
+    const due=row.due_at||row.dueAt;
+    el.dueAt.textContent=due?(Date.parse(due)<=Date.now()?'Closed ':'Due ')+fmtDate(due):'';
+    el.campus.textContent=row.campus_name||row.campusName||'All campuses';
+    el.createdBy.textContent=row.created_by_name||row.createdByName||'';
+    const sent=row.published_at||row.publishedAt||row.created_at||row.createdAt;
+    el.createdAt.textContent=sent?fmtDate(sent):'';
+    el.content.textContent=row.content_text||row.contentText||'';
 
     if (el.audience instanceof HTMLElement) {
       const audience = Array.isArray(row.audience) ? row.audience : [];
-      if (!audience.length) {
-        el.audience.innerHTML = '<p class="hint">No audience mapped.</p>';
-      } else {
+      el.audience.parentElement.hidden=!row.managing||!audience.length;
+      el.audience.replaceChildren();
+      if (!el.audience.parentElement.hidden) {
         el.audience.innerHTML = audience
           .map((a) => {
             const t = String(a.audience_type || '');
@@ -352,9 +360,9 @@
 
     if (el.attachments instanceof HTMLElement) {
       const atts = Array.isArray(row.attachments) ? row.attachments : [];
-      if (!atts.length) {
-        el.attachments.innerHTML = '<p class="hint">No attachments.</p>';
-      } else {
+      el.attachments.parentElement.hidden=!atts.length;
+      el.attachments.replaceChildren();
+      if (atts.length) {
         el.attachments.innerHTML =
           '<div class="table-wrap"><table><thead><tr><th>Name</th><th>Type</th><th>Added</th><th>Open</th></tr></thead><tbody>' +
           atts.map((a) =>
@@ -407,7 +415,7 @@
     const out = await window.GGShell.getJson(window.GGShell.api('/circulars/' + encodeURIComponent(circularId) + '?' + params.toString()));
     if (!out.ok) throw new Error(out.error || 'Unable to load circular detail');
     renderRow(out.row || {});
-    setMsg('Circular detail loaded.');
+    setMsg('');
   }
 
   function responseValueText(r) {
