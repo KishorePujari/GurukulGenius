@@ -12,7 +12,8 @@ async function review(browser,file){
   const errors=new Set(),page=await browser.newPage({viewport:{width:390,height:844},reducedMotion:'reduce'});
   page.setDefaultTimeout(6000);
   const teacherReview=file==='homework_detail.html'&&process.env.HOMEWORK_REVIEW==='teacher';
-  const role=teacherReview?'TEACHER':file==='school_health.html'?'HEALTH_OFFICER':/parent|circulars_feed|circular_detail|^notice_board|homework_detail/.test(file)?'PARENT':
+  const requester=file==='attendance_leaves.html'&&process.env.LEAVE_REVIEW!=='staff';
+  const role=requester?'PARENT':teacherReview?'TEACHER':file==='school_health.html'?'HEALTH_OFFICER':/parent|circulars_feed|circular_detail|^notice_board|homework_detail/.test(file)?'PARENT':
     /attendance_take|manage_homework|marks_entry|sync_center|payslips/.test(file)?'TEACHER':'COMPANY_CEO';
   const profile={roleCode:role,profileId:'self',tenantId:'school',campusId:'site',name:'Sample User',tenantName:'Sample School'};
   const result=results[file]={role,states:{}};
@@ -40,6 +41,20 @@ async function review(browser,file){
         plan:{days:[1,2,3,4,5],events:[event],slots:[],cover:[],unavailable:[]},history:[],issues:[],
         refs:{sections:[{id:'section',name:'Class 2 / Sunflower'}],teachers:[],subjects:[],assignments:[]}}});
     }
+    if(name==='v1/attendance/ward-summary'&&file==='attendance_parent.html'){
+      const month=url.searchParams.get('month');
+      const daily=Array.from({length:20},(_,i)=>({date:month+'-'+String(i+1).padStart(2,'0'),
+        [i===3?'absent':i===10?'leave':i===15?'late':'present']:1}));
+      const totals={present:17,absent:1,leave:1,late:1,totalMarked:20,attendancePercent:90};
+      return route.fulfill({json:{ok:true,daily,totals,student:{courseName:'Class 4',sectionName:'A',campusName:'Main Campus'},
+        peer:{sectionStrength:32,medianPercent:88,myPercentile:72},trend:{previous:[],months:(url.searchParams.get('series')||month).split(',').map(month=>({month,totals}))}}});
+    }
+    if(file==='attendance_leaves.html'&&name==='v1/attendance/wards')
+      return route.fulfill({json:{ok:true,rows:[{studentId:'child',fullName:'Student',sectionName:'Class 4 A'}]}});
+    if(file==='attendance_leaves.html'&&name==='v1/attendance/leaves')
+      return route.fulfill({json:{ok:true,canRequest:requester,canReview:!requester,canCancel:requester,rows:[
+        {leave_request_id:'one',student_name:'Student',section_name:'Class 4 A',from_date:'2026-12-28',to_date:'2026-12-29',total_days:2,reason:'Family visit',status:'PENDING'},
+        {leave_request_id:'two',student_name:'Student',section_name:'Class 4 A',from_date:'2026-11-12',to_date:'2026-11-12',total_days:1,reason:'Medical appointment',status:'APPROVED'}].filter(r=>!url.searchParams.get('status')||url.searchParams.get('status')===r.status)}});
     if(file==='homework_parent.html'&&name==='v1/homework/lookups')
       return route.fulfill({json:{ok:true,viewerType:'PARENT',institutions:[{id:'school',name:'School'}],wards:[{studentId:'child',fullName:'Student'}]}});
     if(file==='homework_parent.html'&&name==='v1/homework')
@@ -97,7 +112,22 @@ async function review(browser,file){
       messageTypes:[],reminderTypes:[],profile:null,studentId:'child',institutionId:'school',campusId:'site'}});
   });
   try{
-    await page.goto('https://localhost/'+file+(teacherReview?'?id=math':file==='homework_detail.html'?'?id=math&from=parent':file==='circular_detail.html'?'?id=photo':file.startsWith('activate_')?'#'+'a'.repeat(64):''),{waitUntil:'load'});
+    const query=requester?'?mode=requester':teacherReview?'?id=math':file==='homework_detail.html'?'?id=math&from=parent':file==='circular_detail.html'?'?id=photo':file.startsWith('activate_')?'#'+'a'.repeat(64):'';
+    await page.goto('https://localhost/'+file+query,{waitUntil:'load'});
+    if(file==='attendance_parent.html'){
+      await page.locator('#atpCalendar .atp-cal-cell.is-present').first().waitFor();
+      await page.click('#atpPercentileInfoBtn');
+      await page.locator('#atpPercentileInfoText').waitFor();
+      await page.click('#atpPercentileInfoBtn');
+    }
+    if(file==='attendance_leaves.html'){
+      await page.locator(requester?'.al-cancel':'.al-approve').waitFor();
+      if(await page.isVisible('#alRequestBtn')!==requester||await page.isVisible('.al-reject')===requester)errors.add('Leave access controls');
+      await page.selectOption('#alStatusFilter','APPROVED');
++      await page.waitForFunction(()=>document.querySelectorAll('.leave-entry').length===1);
+      await page.selectOption('#alStatusFilter','');
+      await page.waitForFunction(()=>document.querySelectorAll('.leave-entry').length===2);
+    }
     if(file==='homework_parent.html'){
       await page.locator('#hwpFeed .news-done').waitFor();
       if(await page.locator('#hwpFeed a').count()!==3)errors.add('Missing homework links');

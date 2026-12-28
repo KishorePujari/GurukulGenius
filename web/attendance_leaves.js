@@ -10,32 +10,35 @@
     activeNav: preferredMode === 'requester' ? 'leaves_root' : 'attendance_leaves',
     includeContextPanel: false,
     contentHtml:
-      '<section class="dash-card">' +
-        '<div class="dash-card-head table-actions-head">' +
-          '<div>' +
-            `<h3 id="alPageHeading">${preferredMode === 'requester' ? 'Leaves' : 'Student Leave Requests'}</h3>` +
-            `<p id="alPageSubheading" class="msg">${preferredMode === 'requester' ? 'Review previous leave requests, apply for a new leave, or cancel a pending one.' : 'Review and process student leave requests for your institution.'}</p>` +
-          '</div>' +
-          '<button id="alLoadBtn" type="button" class="pill">Load Requests</button>' +
-        '</div>' +
-        '<div class="admin-filters">' +
-          '<select id="alInstitution" aria-label="Institution"></select>' +
-          '<select id="alCampus" aria-label="Campus"></select>' +
-          '<select id="alStudent" aria-label="Student"></select>' +
-          '<input id="alFrom" aria-label="Leave start date" type="date" />' +
-          '<input id="alTo" aria-label="Leave end date" type="date" />' +
-          '<select id="alStatusFilter" aria-label="Status"><option value="">All Status</option><option value="PENDING">PENDING</option><option value="APPROVED">APPROVED</option><option value="REJECTED">REJECTED</option><option value="CANCELLED">CANCELLED</option></select>' +
-        '</div>' +
-        '<div id="alRequestCard" class="dash-card" style="margin-top:16px;">' +
-          '<div class="dash-card-head table-actions-head"><h3>Apply For Leave</h3></div>' +
-          '<div class="admin-filters">' +
-            '<input id="alReason" placeholder="Leave reason" />' +
-            '<button id="alRequestBtn" type="button" class="pill">Request Leave</button>' +
-          '</div>' +
-        '</div>' +
-        '<div class="table-wrap" style="margin-top:16px;"><table class="entity-table"><thead><tr><th>Student</th><th>Section</th><th>From</th><th>To</th><th>Days</th><th>Status</th><th>Reason</th><th>Attachment</th><th>Action</th></tr></thead><tbody id="alBody"></tbody></table></div>' +
-        '<p id="alStatus" class="msg"></p>' +
-      '</section>'
+      `<section class="dash-card news-tools leave-board">
+        <div class="dash-card-head">
+          <h3 id="alPageHeading">Leaves</h3>
+          <button id="alLoadBtn" type="button" class="pill">Refresh</button>
+        </div>
+        <p id="alPageSubheading" class="msg"></p>
+        <div class="leave-fields leave-scope">
+          <label>Institution<select id="alInstitution"></select></label>
+          <label>Campus<select id="alCampus"></select></label>
+          <label>Student<select id="alStudent"></select></label>
+        </div>
+        <section class="leave-editor">
+          <h4 id="alFormTitle">Apply for leave</h4>
+          <div class="leave-fields">
+            <label>From<input id="alFrom" type="date"></label>
+            <label>To<input id="alTo" type="date"></label>
+            <div id="alRequestCard">
+              <label>Reason<input id="alReason" placeholder="Reason for leave"></label>
+              <button id="alRequestBtn" type="button" class="pill">Request leave</button>
+            </div>
+          </div>
+        </section>
+        <p id="alStatus" class="msg" role="status"></p>
+        <div class="leave-history">
+          <h4>Requests</h4>
+          <select id="alStatusFilter" aria-label="Filter requests by status"><option value="">All statuses</option><option value="PENDING">Pending</option><option value="APPROVED">Approved</option><option value="REJECTED">Rejected</option><option value="CANCELLED">Cancelled</option></select>
+        </div>
+        <div id="alBody"></div>
+      </section>`
   });
 
   document.body.classList.add('attendance-page');
@@ -96,7 +99,7 @@
 
   function setControlVisibility(node, visible) {
     if (!(node instanceof HTMLElement)) return;
-    node.style.display = visible ? '' : 'none';
+    node.closest('label').hidden=!visible;
   }
 
   function showActionError(message) {
@@ -137,18 +140,10 @@
         el.pageHeading.textContent = 'Student Leave Requests';
       }
     }
-    if (el.pageSubheading) {
-      if (state.mode === 'requester') {
-        const activeWard = activeWardRecord();
-        const wardName = String((activeWard && (activeWard.fullName || activeWard.studentName)) || '').trim();
-        el.pageSubheading.textContent = wardName
-          ? `Review previous leave requests, apply for a new leave, or cancel a pending one for ${wardName}.`
-          : 'Review previous leave requests, apply for a new leave, or cancel a pending one.';
-      } else {
-        el.pageSubheading.textContent = 'Review and process student leave requests for your institution.';
-      }
-    }
-    if (el.requestCard) el.requestCard.style.display = state.mode === 'requester' ? '' : 'none';
+    const applying=state.mode==='requester';
+    document.getElementById('alFormTitle').textContent=applying?'Apply for leave':'Filter by date';
+    el.loadBtn.textContent=applying?'Refresh':'Load requests';
+    el.requestCard.hidden=!applying;
     syncRequesterSelectors();
   }
 
@@ -276,6 +271,37 @@
     return '-';
   }
 
+  function renderHistory(rows) {
+    const esc=C.escapeHtml;
+    const date=value=>{
+      const raw=String(value||'').slice(0,10);
+      const d=new Date(raw+'T12:00:00');
+      return Number.isNaN(+d)?raw:d.toLocaleDateString(undefined,{day:'numeric',month:'short',year:'numeric'});
+    };
+    el.body.innerHTML=rows.map(row=>{
+      const status=String(row.status||'').toUpperCase();
+      const tone=status==='APPROVED'?'news-done':status==='PENDING'?'news-tag':status==='REJECTED'?'news-tag danger':'';
+      const start=date(row.from_date),end=date(row.to_date);
+      const action=renderActionCell(row);
+      const path=String(row.attachment_path||'').trim();
+      return `<article class="leave-entry">
+        <div>
+          <div class="leave-line">
+            <strong>${esc(start===end?start:start+' to '+end)}</strong>
+            ${row.total_days?`<span>${esc(String(row.total_days))} ${Number(row.total_days)===1?'day':'days'}</span>`:''}
+            <span class="${tone}">${esc(status.slice(0,1)+status.slice(1).toLowerCase())}</span>
+          </div>
+          <div class="leave-student">${[row.student_name,row.section_name].filter(Boolean).map(esc).join(' · ')}</div>
+          ${row.reason?`<p dir="auto" class="news-copy">${esc(row.reason)}</p>`:''}
+        </div>
+        ${path||action!=='-'?`<div class="leave-actions">
+          ${path?`<a class="pill" ${window.GGShell.fileAttributes(path,institutionId())} target="_blank" rel="noopener noreferrer">${esc(row.attachment_file_name||'Download')}</a>`:''}
+          ${action==='-'?'':action}
+        </div>`:''}
+      </article>`;
+    }).join('')||'<p class="leave-empty">No leave requests found.</p>';
+  }
+
   function bindRowActions() {
     Array.from(document.querySelectorAll('.al-approve')).forEach((btn) => btn.addEventListener('click', () => submitDecision(String(btn.getAttribute('data-id') || ''), 'APPROVE')));
     Array.from(document.querySelectorAll('.al-reject')).forEach((btn) => btn.addEventListener('click', () => submitDecision(String(btn.getAttribute('data-id') || ''), 'REJECT')));
@@ -308,27 +334,7 @@
     syncChrome();
 
     const rows = Array.isArray(out.rows) ? out.rows : [];
-    el.body.innerHTML = rows.map((row) => {
-      const attachmentPath = String(row.attachment_path || '').trim();
-      const attachmentName = String(row.attachment_file_name || '').trim() || 'Download';
-      const attachmentHtml = attachmentPath
-        ? `<a class="pill" ${window.GGShell.fileAttributes(attachmentPath,institutionId())} target="_blank" rel="noopener noreferrer">${C.escapeHtml(attachmentName)}</a>`
-        : '-';
-      return (
-        '<tr>' +
-        `<td>${C.escapeHtml(row.student_name || '-')}</td>` +
-        `<td>${C.escapeHtml(row.section_name || '-')}</td>` +
-        `<td>${C.escapeHtml(row.from_date || '-')}</td>` +
-        `<td>${C.escapeHtml(row.to_date || '-')}</td>` +
-        `<td>${C.escapeHtml(row.total_days || 0)}</td>` +
-        `<td>${C.escapeHtml(row.status || '-')}</td>` +
-        `<td>${C.escapeHtml(row.reason || '-')}</td>` +
-        `<td>${attachmentHtml}</td>` +
-        `<td>${renderActionCell(row)}</td>` +
-        '</tr>'
-      );
-    }).join('') || '<tr><td colspan="9">No leave requests found.</td></tr>';
-
+    renderHistory(rows);
     bindRowActions();
     C.setStatus(el.status, '');
   }
@@ -355,17 +361,12 @@
     const saved=window.GGShell.savedScreen?.();
     if(saved && preferredMode==='requester'){
       const child=saved.record.rows.find(r=>r.id==='student');
-      for(const input of [el.institution,el.campus,el.student,el.statusFilter])input.style.display='none';
+      for(const input of [el.institution,el.campus,el.student])setControlVisibility(input,false);
+      el.statusFilter.hidden=true;
       el.pageSubheading.textContent=(child?.title||'Student')+' | Connect to cancel or check the latest status.';
       el.loadBtn.textContent='Refresh';
       el.loadBtn.onclick=()=>location.reload();
-      const history=document.createElement('section');
-      el.body.closest('table').replaceWith(history);
-      for(const row of saved.record.rows.filter(r=>r.id!=='student')){
-        const line=document.createElement('p');
-        line.textContent=row.date+' to '+row.body+' | '+row.title;
-        history.append(line);
-      }
+      renderHistory(saved.record.rows.filter(r=>r.id!=='student').map(r=>({from_date:r.date,to_date:r.body,status:r.title})));
       el.requestBtn.textContent='Save leave request';
       el.requestBtn.onclick=async()=>{
         el.requestBtn.disabled=true;

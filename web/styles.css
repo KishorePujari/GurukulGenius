@@ -9242,31 +9242,6 @@ a.pill[aria-disabled='true'] {
   border-color: rgba(73, 107, 143, 0.7);
 }
 
-.attendance-page #alRequestCard {
-  margin-top: 16px;
-  border-style: solid;
-}
-
-.attendance-page #alRequestCard .admin-filters {
-  grid-template-columns: minmax(240px, 1fr) auto;
-  margin-bottom: 0;
-}
-
-.attendance-page #alRequestCard .admin-filters .pill {
-  min-width: 150px;
-}
-
-@media (max-width: 760px) {
-  .attendance-page #alRequestCard .admin-filters {
-    grid-template-columns: 1fr;
-  }
-
-  .attendance-page #alRequestCard .admin-filters .pill {
-    width: 100%;
-    min-width: 0;
-  }
-}
-
 .users-role-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
@@ -10249,6 +10224,71 @@ body[data-theme='dark'] :focus-visible { outline-color: #84c8ff; }
 .hw-bottom a:after{content:"";border:solid currentColor;border-width:2px 2px 0 0;width:.36rem;height:.36rem;transform:rotate(45deg);margin-inline-start:.55rem}
 .hw-reader:has(#hwParentView:not(.hidden)){max-width:66rem;width:100%;margin-inline:auto}
 .hw-reader #hwParentSummary{display:block}
+
+/* Attendance and leave requests */
+.atp-root [hidden],.leave-board [hidden]{display:none!important}
+.atp-root .atp-heading{margin:0}
+.atp-root .atp-head-actions{align-items:end}
+.atp-root .atp-head-actions .atp-head-select-wrap select{min-width:0;appearance:auto;min-height:44px}
+.atp-root .atp-head-actions .pill{min-height:44px;display:inline-flex;align-items:center;text-decoration:none}
+.atp-root .atp-summary-card{padding:0}
+.atp-root .atp-summary-item{align-content:start;min-width:0}
+.atp-root .atp-summary-item span{text-transform:none;font-size:.87rem;letter-spacing:0}
+.atp-root .atp-summary-item strong{font-size:1.35rem;font-variant-numeric:tabular-nums}
+.atp-root .atp-summary-grid .atp-rate{background:color-mix(in srgb,var(--accent) 10%,transparent);border-color:color-mix(in srgb,var(--accent) 35%,transparent)}
+.atp-root .atp-rate strong{color:var(--accent)}
+.atp-root .atp-summary-chips{margin:.8rem 0 0}
+.atp-root .atp-chip{border-radius:.65rem;font-size:.85rem}
+.atp-root .atp-panel-card{margin:0;min-width:0}
+.atp-root .atp-panel-card :is(.atp-calendar,.atp-trend){border:none;background:transparent;padding:0;min-width:0}
+.atp-root .atp-bar-hit,.atp-root .atp-info{cursor:pointer}
+.atp-root #atpPercentileInfoBtn{min-width:32px;min-height:32px;font-size:.85rem}
+.atp-root .atp-label-inline{flex-wrap:wrap}
+.leave-board{--rule:color-mix(in srgb,var(--ink) 18%,transparent)}
+.leave-board h4{margin:0;font-size:1.04rem}
+.leave-fields,.leave-history,.leave-line,.leave-actions,.leave-entry{
+  display:flex;align-items:center;flex-wrap:wrap;gap:.65rem;min-width:0
+}
+.leave-fields{align-items:end}
+.leave-fields label{display:grid;gap:.35rem;min-width:0;flex:1 1 10rem;color:var(--ink);font-size:.86rem;font-weight:600}
+.leave-board :is(select,input){min-width:0;max-width:100%;min-height:44px;padding:.55rem .7rem;border-radius:.65rem;font:inherit;color:var(--text);background:transparent;border:1px solid color-mix(in srgb,var(--ink) 46%,transparent)}
+.leave-fields :is(select,input){width:100%}
+.leave-board select option{color:CanvasText;background:Canvas}
+.leave-board .pill{min-height:44px;max-width:100%;white-space:normal}
+.leave-editor{padding:1rem;border-radius:.85rem;background:color-mix(in srgb,var(--accent) 6%,transparent);margin-block:1rem}
+.leave-editor h4{margin-bottom:.8rem}
+#alRequestCard{display:flex;align-items:end;flex:2 1 22rem;flex-wrap:wrap;gap:.65rem;min-width:0}
+.leave-history,.leave-entry{justify-content:space-between}
+.leave-entry{border-top:1px solid var(--rule);padding:1rem 0}
+.leave-entry>div:first-child{flex:1 1 20rem;min-width:0}
+.leave-history{padding:.3rem 0 .75rem}
+.leave-actions:empty,.leave-student:empty{display:none}
+.leave-line>span,.leave-student,.leave-empty{font-size:.87rem}
+.leave-line,.leave-student,.leave-empty{color:var(--ink)}
+.leave-line strong{font-size:1rem;color:var(--text)}
+.leave-student{margin-top:.25rem}
+.leave-entry .news-copy{margin:.35rem 0 0;white-space:pre-wrap}
+.leave-board .al-reject{color:var(--urgent);border-color:currentColor}
+.leave-board :is(#alRequestBtn,.al-approve),.attendance-take-page #atSaveBtn:not(:disabled){
+  background:#2156bd!important;color:white!important;border-color:#2156bd!important
+}
+.attendance-take-page .at-shell .at-leave-notice{border-style:solid;border-radius:.8rem}
+@media(max-width:900px){
+  .atp-root .atp-summary-grid,.atp-root .atp-head-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .atp-root .atp-head-actions :is(.pill,label){min-width:0}
+  .atp-root .atp-summary-chips{gap:.4rem}
+  .atp-root .atp-chip{padding-inline:.55rem}
+}
+@media(max-width:600px){
+  .leave-editor{padding:.8rem}
+  .leave-editor .leave-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  #alRequestCard{grid-column:1/-1}
+  #alRequestCard>*{width:100%}
+  .leave-actions{width:100%}
+  .leave-actions .pill{flex:1}
+  .atp-root .atp-top-grid{display:flex;flex-direction:column}
+  .atp-root .atp-calendar-card{order:-1}
+}
 .hw-reader .hw-top h3,.hw-toolbar .hw-top h3{margin-inline-end:auto}
 .hw-reader .hw-top{padding-bottom:.8rem;margin-bottom:1rem;border-bottom:1px solid color-mix(in srgb,var(--ink) 18%,transparent)}
 .hw-reader [hidden],.hw-reader .msg:empty,.hw-reader #hwProgress:empty{display:none!important}

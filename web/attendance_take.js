@@ -75,7 +75,7 @@
         '</div>' +
         '<div class="at-leave-notice" id="atLeaveNoticeWrap">' +
           '<div class="dash-card-head table-actions-head">' +
-            '<h4>Leave Notice (Today)</h4>' +
+            '<h4>Approved leave for this date</h4>' +
             '<a id="atLeavesLink" class="pill" href="./attendance_leaves.html">Open Leaves</a>' +
           '</div>' +
           '<div id="atLeaveNotice" class="at-leave-list">No approved leaves for selected day.</div>' +

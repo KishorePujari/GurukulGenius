@@ -8,8 +8,8 @@
     activeNav: 'attendance_parent',
     includeContextPanel: false,
     contentHtml:
-      '<article class="dash-card atp-root">' +
-        '<div class="dash-card-head table-actions-head">' +
+      '<article class="dash-card atp-root news-tools">' +
+        '<div class="dash-card-head atp-heading">' +
           '<h3>Attendance</h3>' +
           '<div class="atp-head-actions">' +
             '<label class="atp-head-select-wrap">' +
@@ -24,11 +24,11 @@
             '<button id="atpRefreshBtn" type="button" class="pill">Refresh</button>' +
           '</div>' +
         '</div>' +
-        '<section id="atpWardBand" class="dash-card hwp-ward-band hidden"></section>' +
+        '<section id="atpWardBand" class="hw-student hidden"></section>' +
         '<section id="atpSummaryWrap" class="atp-summary-wrap"></section>' +
         '<div class="atp-top-grid">' +
           '<section class="dash-card atp-trend-card atp-panel-card">' +
-            '<div class="dash-card-head"><h3>Last 4 Weeks Progress</h3></div>' +
+            '<div class="dash-card-head"><h3>Last 4 weeks</h3></div>' +
             '<div id="atpTrendWeek" class="atp-trend"></div>' +
           '</section>' +
           '<section class="dash-card atp-calendar-card atp-panel-card">' +
@@ -37,10 +37,10 @@
           '</section>' +
         '</div>' +
         '<section class="dash-card atp-trend-card atp-panel-card">' +
-          '<div class="dash-card-head"><h3>Academic Year</h3></div>' +
+          '<div class="dash-card-head"><h3>Academic year</h3></div>' +
           '<div id="atpTrendAy" class="atp-trend"></div>' +
         '</section>' +
-        '<p id="atpStatusMsg" class="msg">Ready.</p>' +
+        '<p id="atpStatusMsg" class="msg" role="status"></p>' +
       '</article>'
   });
 
@@ -165,21 +165,15 @@
 
     const student = state.student || {};
     const campusName = String(student.campusName || ward.campusName || '').trim();
-    const classSection = `${String(student.courseName || ward.courseName || '-')} • ${String(student.sectionName || ward.sectionName || '-')}`;
-
     el.wardBand.classList.remove('hidden');
-    el.wardBand.innerHTML = (
-      '<div class="dash-card-head"><h3>Ward Details</h3></div>' +
-      '<div class="hwp-ward-chip-wrap">' +
-        `<span class="pill hwp-ward-chip is-active"><span>${escapeHtml(ward.fullName || student.fullName || '-')}</span><small>${escapeHtml(ward.admissionNumber || student.admissionNumber || '-')}</small></span>` +
-        `<span class="pill">${escapeHtml(classSection)}</span>` +
-        `${campusName ? `<span class="pill">${escapeHtml(campusName)}</span>` : ''}` +
-      '</div>'
-    );
+    const context=[student.courseName||ward.courseName,student.sectionName||ward.sectionName,
+      campusName,ward.admissionNumber||student.admissionNumber].filter(Boolean);
+    el.wardBand.innerHTML=['<strong>'+escapeHtml(ward.fullName||student.fullName||'Student')+'</strong>',
+      ...context.map(escapeHtml)].join(' · ');
   }
 
   function summaryChip(label, value, tone) {
-    return `<span class="pill atp-chip atp-chip-${tone}"><strong>${escapeHtml(String(value ?? 0))}</strong> ${escapeHtml(label)}</span>`;
+    return `<span class="atp-chip atp-chip-${tone}"><strong>${escapeHtml(String(value ?? 0))}</strong> ${escapeHtml(label)}</span>`;
   }
 
   function renderSummary() {
@@ -199,20 +193,20 @@
     ].join('');
 
     el.summaryWrap.innerHTML =
-      '<section class="dash-card atp-summary-card">' +
-        `<div class="atp-summary-chips">${chips}</div>` +
+      '<section class="atp-summary-card">' +
         '<div class="atp-summary-grid">' +
-          `<article class="atp-summary-item"><span>Attendance %</span><strong>${escapeHtml(attendancePercent.toFixed(1))}%</strong></article>` +
-          `<article class="atp-summary-item"><span>Class Avg %</span><strong>${escapeHtml(sectionMedian.toFixed(1))}%</strong></article>` +
+          `<article class="atp-summary-item atp-rate"><span>Attendance</span><strong>${totals.totalMarked?escapeHtml(attendancePercent.toFixed(1))+'%':'Not marked'}</strong></article>` +
+          `<article class="atp-summary-item"><span>Class median</span><strong>${peer.sectionStrength?escapeHtml(sectionMedian.toFixed(1))+'%':'-'}</strong></article>` +
           '<article class="atp-summary-item">' +
-            '<span class="atp-label-inline">Class Percentile ' +
+            '<span>Class percentile</span><div class="atp-label-inline">' +
+              `<strong>${peer.sectionStrength?escapeHtml(sectionPercentile.toFixed(0)):'-'}</strong>` +
               '<button type="button" class="atp-info" id="atpPercentileInfoBtn" tabindex="0" aria-label="Class percentile info" aria-expanded="false" title="Class percentile means your ward attendance rank in class for selected month. Higher is better.">i</button>' +
-            '</span>' +
-            `<strong>${escapeHtml(sectionPercentile.toFixed(0))}</strong>` +
+            '</div>' +
             '<p id="atpPercentileInfoText" class="atp-inline-help hidden">Class percentile means your ward attendance rank in class for selected month. Higher is better.</p>' +
           '</article>' +
-          `<article class="atp-summary-item"><span>Section Strength</span><strong>${escapeHtml(String(peer.sectionStrength || 0))}</strong></article>` +
+          `<article class="atp-summary-item"><span>Section size</span><strong>${escapeHtml(String(peer.sectionStrength || 0))}</strong></article>` +
         '</div>' +
+        `<div class="atp-summary-chips">${chips}</div>` +
       '</section>';
   }
 
@@ -573,7 +567,7 @@
       const row = byDate.get(key);
       const status = dayStatus(row);
       cells.push(
-        `<span class="atp-cal-cell is-${escapeHtml(status)}" title="${escapeHtml(statusLabel(status))}">${String(day)}</span>`
+        `<span class="atp-cal-cell is-${escapeHtml(status)}" role="img" aria-label="${key}: ${escapeHtml(statusLabel(status))}" title="${escapeHtml(statusLabel(status))}">${String(day)}</span>`
       );
     }
 
@@ -738,11 +732,11 @@
       panel.replaceChildren(heading);
       for(const row of saved.record.rows){
         const card=document.createElement('section');
-        card.className='dash-card';
+        card.className='dash-card news-item';
         const title=document.createElement('strong'),text=document.createElement('p');
         title.textContent=row.title;
         text.textContent=row.body;
-        text.style.whiteSpace='pre-line';
+        text.className='news-copy';
         card.append(title,text);
         panel.append(card);
       }
