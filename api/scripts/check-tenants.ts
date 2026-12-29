@@ -2916,9 +2916,23 @@ try {
     WHERE access_token_hash=$2 AND active_profile_id=$3`,
     [deviceHash,createHash('sha256').update(parent).digest('hex'),primary.profileId]);
   assert.ok((await request(readSchool,parent,linked)).offlineDays>=1);
+  const opId=randomUUID();
+  const secondaryLeave={requestId:opId,op:'leave',studentId:otherChild,campusId:b.campusId,
+    recorded:Date.now(),fromDate:'2027-02-10',toDate:'2027-02-10',reason:'Appointment'};
+  const envelope={requestId:opId,institutionId:a.institutionId,profileId:primary.profileId,
+    workspace:{profileId:linked.profileId,institutionId:b.institutionId,role:'PARENT',studentId:otherChild,campusId:b.campusId},
+    items:[secondaryLeave]};
+  const replay=(body:object,status=200)=>request('sync-telemetry/workflows',parent,body,status);
+  await replay({...envelope,items:[{...secondaryLeave,studentId:student}]},403);
+  await replay({...envelope,workspace:{...envelope.workspace,campusId:a.campusId}},403);
+  await replay({...envelope,workspace:{...envelope.workspace,role:'TEACHER'}},403);
+  await replay(envelope);
+  await replay(envelope);
+  await replay({...envelope,items:[{...secondaryLeave,reason:'Changed'}]},409);
   await db.query('UPDATE mobile_installations SET revoked_at=now() WHERE installation_hash=$1 AND institution_id=$2',
     [deviceHash,b.institutionId]);
   await request(readSchool,parent,linked,403);
+  await replay(envelope,403);
   await db.query('UPDATE mobile_installations SET revoked_at=NULL WHERE installation_hash=$1 AND institution_id=$2',
     [deviceHash,b.institutionId]);
   assert.equal((await request('auth/me/bootstrap',parent)).activeProfile.profileId,primary.profileId);

@@ -34,7 +34,7 @@
     const old=usable(copy,p)?copy:null;
     if(!current()||!force&&old&&old.day===day()&&Date.now()-old.syncedAt<15*60000)return;
     const known=(old?.groups||[]).slice(0,12).map(g=>({
-      id:g.id,homework:versions(g.homework),attendance:versions(g.attendance)
+      id:g.id,homework:versions(g.homework),attendance:versions(g.attendance),dashboard:versions(g.dashboard)
     }));
     const response=await fetch(shell.api('/sync-telemetry/school'),{method:'POST',cache:'no-store',
       signal:AbortSignal.timeout(15000),
@@ -51,6 +51,8 @@
       if(!g.id||!g.campusId||p.campusId&&g.campusId!==p.campusId)throw Error();
       const prior=old?.groups.find(x=>x.id===g.id&&x.campusId===g.campusId);
       return {id:g.id,label:g.label,campusId:g.campusId,
+        actions:data.offlineDays&&Array.isArray(g.actions)?g.actions:[],
+        dashboard:merge(g.dashboard??null,prior?.dashboard),
         homework:merge(g.homework,prior?.homework),attendance:merge(g.attendance,prior?.attendance)};
     });
     const syncedAt=Date.now(),offlineDays=data.offlineDays;
@@ -73,6 +75,7 @@
   }
   let resume,active;
   function prepare(profiles){
+    void reconcile().catch(()=>{});
     const current=guard(),identity=sync.identity(),epoch=localStorage.getItem('gg_read_epoch');
     resume=()=>current()?prepare(profiles):undefined;
     if(active?.identity===identity&&active.epoch===epoch)return active.task;
@@ -88,7 +91,7 @@
   async function provision(profiles,current){
     for(const p of profiles){
       if(!current()||!navigator.onLine||document.hidden)return;
-      if(!['TEACHER','PARENT','STUDENT'].includes(p.roleCode))continue;
+      if(!role(p)||shell.getActiveProfile()?.roleCode?.startsWith('COMPANY_'))continue;
       if(p.profileId===shell.getActiveProfile()?.profileId&&p.roleCode==='TEACHER'){
         await editor(p,current).catch(()=>{});
         if(p.campusId)continue;
@@ -116,7 +119,149 @@
     }).catch(()=>{});
     return saving;
   }
-  const role=p=>['PARENT','STUDENT','TEACHER'].includes(p.roleCode)?p.roleName||({PARENT:'Parent',STUDENT:'Student',TEACHER:'Teacher'})[p.roleCode]:null;
+  const role=p=>p.roleCode&&!p.roleCode.startsWith('COMPANY_')?
+    p.roleName||p.roleCode.toLowerCase().replaceAll('_',' ').replace(/\b\w/g,c=>c.toUpperCase()):null;
+  const family=p=>['PARENT','STUDENT'].includes(p.roleCode);
+  const resource='draft:workspace-v1';
+  const slots=Array.from({length:6},(_,i)=>'workspace'+i);
+  let serial=Promise.resolve(),retry;
+  const names={leave:'Request leave',employeeLeave:'My leave',ticket:'Ask for help',register:'Take attendance'};
+
+  // Commit before handing off. An interrupted handoff reuses the original request ID.
+  function reconcile(change){
+    const current=guard();
+    const run=serial.then(async()=>{
+      if(!current())throw Error();
+      const store=await sync.vault(resource),meta={};
+      const saved=await store.read(meta);
+      const jobs=[];
+      const persist=()=>store.save({syncedAt:Date.now(),jobs,expires:Math.max(...jobs.map(j=>j.expires))},ttl,meta,!saved);
+      for(const job of saved?.jobs||[]){
+        if(!current())throw Error();
+        const cmd={id:job.body.requestId,kind:job.kind};
+        if(job.expires<=Date.now()||change?.remove===cmd.id&&job.review){
+          if(await window.GGBackground({...cmd,op:'cancel'})!=='ok')throw Error();
+          continue;
+        }
+        const state=await window.GGBackground({...cmd,op:'status'});
+        if(state==='ok')continue;
+        job.review=['blocked','conflict','expired'].includes(state);
+        if(state==='missing'||state==='auth'||state==='unavailable')await handoff(job,false,current);
+        jobs.push(job);
+      }
+      if(!current())throw Error();
+      if(change?.body){
+        if(!change.valid())throw Error();
+        const kind=slots.find(k=>!jobs.some(j=>j.kind===k));
+        if(!kind)throw Error('full');
+        const item=change.body.items[0];
+        if(jobs.some(j=>{
+          const other=j.body.items[0];
+          if(j.scope!==change.scope||j.group!==change.group||item.op!==other.op)return false;
+          if(item.op==='ticket')return item.title===other.title&&item.message===other.message;
+          if(item.op==='register')return item.campusCourseSectionId===other.campusCourseSectionId&&
+            item.attendanceDate===other.attendanceDate&&item.periodNo===other.periodNo;
+          return item.fromDate<=other.toDate&&item.toDate>=other.fromDate;
+        }))throw Error('duplicate');
+        const job={kind,scope:change.scope,group:change.group,body:change.body,expires:Math.min(change.expires,item.recorded+ttl)};
+        jobs.push(job);
+        await persist();
+        if(!(await store.read())?.jobs.some(j=>j.body.requestId===job.body.requestId))throw Error();
+        await handoff(job,true,current);
+      }else if(saved&&JSON.stringify(jobs)!==JSON.stringify(saved.jobs)){
+        if(jobs.length)await persist();
+        else await store.remove();
+      }
+      clearTimeout(retry);
+      if(jobs.some(j=>!j.review)&&!document.hidden)retry=setTimeout(wake,15000);
+      if(current())displayed?.showJobs?.(jobs);
+      return jobs;
+    });
+    serial=run.catch(()=>{});
+    return run;
+  }
+  async function handoff(job,userSave,current){
+    if(!current()||!shell.getSessionToken())return;
+    const body=job.body,owner=shell.getActiveProfile();
+    if(owner.profileId!==body.profileId||owner.tenantId!==body.institutionId)return;
+    await window.GGBackground({op:'queue',kind:job.kind,id:body.requestId,expires:job.expires,userSave,
+      root:window.GG_CONFIG.API_ROOT,body:{...body,token:shell.getSessionToken()}});
+  }
+  function wake(){
+    if(!document.hidden)void reconcile().catch(()=>{});
+  }
+  window.addEventListener('online',wake);
+  document.addEventListener('visibilitychange',wake);
+
+  function addForm(section,op,p,group,copy,valid,message,row){
+    const form=node('form','');
+    function field(label,type,max){
+      const wrap=node('label',label),el=node(type==='select'?'select':'input','');
+      if(type!=='select')el.type=type;
+      if(max)el.maxLength=max;
+      el.required=true;
+      wrap.append(el);
+      form.append(wrap);
+      return el;
+    }
+    let values;
+    if(op==='register'){
+      const period=field('Period','number');
+      period.min=1;period.max=20;
+      const marks=row.members.map(m=>{
+        const select=field([m.roll,m.name,m.leave?'On leave':''].filter(Boolean).join(' '),'select');
+        select.add(new Option('Choose',''));
+        for(const status of ['Present','Absent','Late','Leave','Half day'])
+          select.add(new Option(status,status.toUpperCase().replace(' ','_')));
+        return {id:m.id,select};
+      });
+      values=()=>{
+        if(copy.day!==day()||row.periods.includes(+period.value))throw Error('period');
+        return {campusCourseSectionId:row.id,attendanceDate:copy.day,periodNo:+period.value,
+          entries:marks.map(m=>({studentId:m.id,status:m.select.value}))};
+      };
+    }else if(op==='ticket'){
+      const title=field('Subject','text',140),body=field('Message','text',2500);
+      values=()=>({title:title.value.trim(),message:body.value.trim(),priority:'Normal',department:'General'});
+    }else{
+      const type=op==='employeeLeave'?field('Leave type','text',40):null;
+      const from=field('From','date'),to=field('To','date'),reason=field('Reason','text',500);
+      from.onchange=()=>{to.min=from.value;if(!to.value)to.value=from.value;};
+      values=()=>{
+        const totalDays=1+(to.valueAsNumber-from.valueAsNumber)/86400000;
+        if(totalDays<1||totalDays>365)throw Error('dates');
+        return {fromDate:from.value,toDate:to.value,reason:reason.value.trim(),
+          ...(type?{leaveType:type.value.trim(),totalDays}:{})};
+      };
+    }
+    const send=node('button',op==='register'?'Save attendance':'Send request');
+    send.className='pill';
+    form.append(send);
+    form.onsubmit=async e=>{
+      e.preventDefault();
+      if(send.disabled||!valid())return;
+      send.disabled=true;
+      try{
+        const owner=shell.getActiveProfile(),requestId=crypto.randomUUID();
+        const child=family(p)?{studentId:group.id}:{};
+        const data=values();
+        if(Object.values(data).includes(''))throw Error();
+        const body={requestId,profileId:owner.profileId,institutionId:owner.tenantId,
+          workspace:{institutionId:p.tenantId,profileId:p.profileId,campusId:group.campusId,role:p.roleCode,...child},
+          items:[{op,requestId,recorded:Date.now(),campusId:group.campusId,...child,...data}]};
+        await reconcile({scope:copy.scope,group:group.id,expires:copy.expires,body,valid});
+        form.reset();
+        form.closest('details').open=false;
+        message.textContent='';
+      }catch(error){
+        message.textContent=({full:'Finish syncing earlier requests first.',duplicate:'This is already waiting to send.',
+          period:'Check the date and choose an unmarked period.',dates:'Check the leave dates.'})[error.message]||
+          'Could not save. Check the details and try again.';
+        message.scrollIntoView({block:'nearest'});
+      }finally{send.disabled=false;}
+    };
+    section.append(form);
+  }
   const label=p=>[role(p),p.tenantName,p.campusName].filter(Boolean).join(' / ');
   async function open(p,studentId,profiles=[p]){
     const request=++sequence;
@@ -157,7 +302,7 @@
       if(scope(next)===scope(shell.getActiveProfile()))return dialog.close();
       return open(next,undefined,profiles);
     });
-    picker(p.roleCode==='TEACHER'?'Campus':'Child',copy.groups.map(g=>g.label),
+    picker(family(p)?'Child':'Campus',copy.groups.map(g=>g.label),
       copy.groups.findIndex(g=>g.id===chosen),i=>open(p,copy.groups[i].id,profiles));
     dialog.append(message);
     const menu=document.createElement('nav');
@@ -166,11 +311,35 @@
     if(!groups.length)dialog.append(node('p','No available classes or students.'));
     for(const group of groups){
       dialog.append(node('h3',group.label));
-      for(const [kind,label] of [['homework','Homework'],['attendance','Attendance']]){
+      const pending=node('div','');
+      pending.setAttribute('role','status');
+      dialog.append(pending);
+      dialog.showJobs=jobs=>{
+        if(!dialog.open||!valid())return;
+        pending.replaceChildren();
+        for(const job of jobs.filter(j=>j.scope===copy.scope&&j.group===group.id)){
+          const item=job.body.items[0];
+          const summary=item.title||item.fromDate||group.attendance?.find(r=>r.id===item.campusCourseSectionId)?.title;
+          const line=node('p',[names[item.op],summary,job.review?'Needs review':'Waiting to send'].filter(Boolean).join(' / '));
+          if(job.review){
+            const discard=node('button','Discard');
+            discard.type='button';
+            discard.className='pill';
+            discard.onclick=()=>{
+              if(valid()&&confirm('Discard this unsent request?'))void reconcile({remove:item.requestId}).catch(()=>{message.textContent='Could not discard.';});
+            };
+            line.append(node('span',' '+(item.message||item.reason||'')+' '),discard);
+          }
+          pending.append(line);
+        }
+      };
+      for(const row of group.dashboard||[])if(row.id!=='actions')dialog.append(node('p',row.title+': '+row.body));
+      const forms=(group.actions||[]).filter(op=>['leave','employeeLeave','ticket'].includes(op));
+      for(const [kind,label] of [...forms.map(op=>[op,names[op]]),['homework','Homework'],['attendance','Attendance']]){
         const rows=group[kind];
-        if(!rows)continue;
+        if(!rows&&!forms.includes(kind))continue;
         const section=document.createElement('details');
-        const action=node('button',label+' ('+rows.length+')');
+        const action=node('button',rows?label+' ('+rows.length+')':label);
         action.className='pill';
         action.onclick=()=>{
           if(!valid())return dialog.close();
@@ -179,6 +348,11 @@
         };
         menu.append(action);
         section.append(node('summary',label));
+        if(!rows){
+          addForm(section,kind,p,group,copy,()=>valid()&&dialog.open,message);
+          dialog.append(section);
+          continue;
+        }
         if(!rows.length)section.append(node('p',kind==='homework'?'No recent assignments.':'No attendance recorded.'));
         if(kind==='attendance'&&rows.some(r=>r.id==='student')&&window.GGDates){
           window.GGDates.savedAttendance(section,rows);
@@ -191,6 +365,12 @@
           section.append(node('h4',row.title));
           if(kind==='homework')section.append(node('small',row.undated?'No deadline':'Due '+new Date(row.date).toLocaleString()));
           section.append(body);
+          if(kind==='attendance'&&copy.day===day()&&group.actions?.includes('register')&&row.members?.length){
+            const editor=node('details','');
+            editor.append(node('summary','Take attendance'));
+            addForm(editor,'register',p,group,copy,()=>valid()&&dialog.open,message,row);
+            section.append(editor);
+          }
         }
         dialog.append(section);
       }
@@ -202,7 +382,7 @@
       if(!valid()||!dialog.open)return dialog.close();
       proceed.disabled=true;
       try{
-        if(!await shell.continueWorkspace(p,p.roleCode==='TEACHER'?'':chosen))
+        if(!await shell.continueWorkspace(p,family(p)?chosen:''))
           message.textContent='Check your connection and finish syncing pending work before continuing.';
       }finally{proceed.disabled=false;}
     };
@@ -216,6 +396,11 @@
         if(!dialog.open||!valid())return;
         if(!refreshed&&usable(await sync.read(key(p)),p))throw Error();
         if(!refreshed)return dialog.close();
+        const updated=await sync.read(key(p));
+        const refreshedGroup=updated?.groups.find(g=>g.id===chosen&&g.campusId===groups[0]?.campusId);
+        if(!refreshedGroup||!valid())return dialog.close();
+        if(JSON.stringify(refreshedGroup)===JSON.stringify(groups[0])&&
+           [...dialog.querySelectorAll('form input,form select')].some(field=>field.value))return;
         if(!dialog.open)return;
         try{await open(p,chosen,profiles);}catch{dialog.close();}
       }catch{
@@ -246,6 +431,7 @@
     displayed=dialog;
     document.body.append(dialog);
     dialog.showModal();
+    wake();
     await remember({scope:copy.scope,chosen,expires:copy.expires});
   }
   async function restoreSelection(profiles){
@@ -257,5 +443,5 @@
       try{await open(selected,previous.chosen,profiles);}catch{if(current())await remember(null);}
     }
   }
-  window.GGSchools={prepare,open,restoreSelection};
+  window.GGSchools={prepare,open,restoreSelection,ready:async()=>!(await reconcile()).length};
 })();

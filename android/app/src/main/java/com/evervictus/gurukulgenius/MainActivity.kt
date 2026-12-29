@@ -410,7 +410,7 @@ class MainActivity : AppCompatActivity() {
         input.put("draftSession",draftSession)
         result.put("draftSession",draftSession)
         if (old != null) {
-          for (kind in listOf("attendance","homework","message","workflows")) {
+          for (kind in OfflineJob.kinds) {
             val job = vault.getString("offline:$kind",null)?.let { JSONObject(it) } ?: continue
             val body = job.optJSONObject("body") ?: continue
             if (body.optString("token") != old) continue
@@ -422,7 +422,7 @@ class MainActivity : AppCompatActivity() {
         temporary = if (secure && input.getBoolean("persist")) null else input
         check(vault.edit().remove(OfflineJob.REAUTH).putString(sessionKey,if (temporary == null) input.toString() else null).commit())
         webView.post { if (biometricUnlocked) checkAccess() }
-        if (resume) for (kind in listOf("attendance","homework","message","workflows")) {
+        if (resume) for (kind in OfflineJob.kinds) {
           val job = vault.getString("offline:$kind",null)?.let { JSONObject(it) } ?: continue
           if (job.optString("status") != "auth") continue
           val owner=org.json.JSONArray(input.getString("owner"))
@@ -654,7 +654,7 @@ class MainActivity : AppCompatActivity() {
     val now = System.currentTimeMillis()
     val lines = mutableListOf("Reconnect to verify access. No changes can be made here.")
     if (secure && vault.contains(sessionKey)) {
-      val pending = listOf("attendance","homework","message","workflows").count { kind ->
+      val pending = OfflineJob.kinds.count { kind ->
         vault.getString("offline:$kind",null)?.let { JSONObject(it).optLong("expires") > now } == true
       }
       lines.add("Waiting for upload: $pending")

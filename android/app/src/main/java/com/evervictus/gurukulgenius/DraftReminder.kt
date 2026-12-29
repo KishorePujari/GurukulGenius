@@ -19,7 +19,7 @@ class DraftReminder(app: Context, params: WorkerParameters) : Worker(app,params)
     private fun number(kind: String) = if (kind == "homework") 8620 else 8621
 
     fun cancel(context: Context, kind: String) {
-      if (kind == "attendance") return
+      if (kind !in listOf("homework","message")) return
       runCatching {
         context.getSystemService(NotificationManager::class.java).cancel(number(kind))
         WorkManager.getInstance(context).cancelUniqueWork("expiry-$kind")

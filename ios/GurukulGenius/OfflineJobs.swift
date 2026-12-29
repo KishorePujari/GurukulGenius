@@ -42,7 +42,8 @@ final class OfflineJobs: NSObject, WKScriptMessageHandlerWithReply {
     weak var shell: PushDelegate?
     static let shared = OfflineJobs()
     private let identifier = (Bundle.main.bundleIdentifier ?? "com.evervictus.gurukulgenius") + ".offline"
-    private let kinds = ["attendance", "homework", "message", "workflows"]
+    static let queueKinds = ["attendance", "homework", "message", "workflows"] + (0..<6).map { "workspace\($0)" }
+    private var kinds: [String] { Self.queueKinds }
     private var gateway: URL?
     private var registered = false
     private var active: [String: URLSessionDataTask] = [:]
@@ -187,7 +188,10 @@ final class OfflineJobs: NSObject, WKScriptMessageHandlerWithReply {
         let op = input["op"] as? String
         if op == "switchCheck" {
             for kind in kinds {
-                if let item = try read(kind), item["status"] as? String != "ok" { return "pending" }
+                if let item = try read(kind), item["status"] as? String != "ok" {
+                    if kind.hasPrefix("workspace"), (item["expires"] as? Double ?? 0) <= now { continue }
+                    return "pending"
+                }
             }
             return "ready"
         }
@@ -221,6 +225,8 @@ final class OfflineJobs: NSObject, WKScriptMessageHandlerWithReply {
             }
             return "ok"
         }
+        if kind.hasPrefix("workspace"), !matches, let old = previous, old["status"] as? String != "ok",
+           (old["expires"] as? Double ?? 0) > now { return "occupied" }
         if op == "restore", previous != nil { return "occupied" }
         guard op == "queue" || op == "restore", input["root"] as? String == root.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/")),
               let body = input["body"] as? Record, body["token"] is String, body["profileId"] is String,
@@ -229,7 +235,7 @@ final class OfflineJobs: NSObject, WKScriptMessageHandlerWithReply {
         }
         if kind == "attendance" {
             guard body["requestId"] as? String == id, body["expectedVersion"] is String else { throw Failure.invalid }
-        } else if kind == "workflows" {
+        } else if kind == "workflows" || kind.hasPrefix("workspace") {
             guard body["requestId"] as? String == id, let items = body["items"] as? [Record],
                   (1...100).contains(items.count) else { throw Failure.invalid }
         } else {
@@ -307,7 +313,7 @@ final class OfflineJobs: NSObject, WKScriptMessageHandlerWithReply {
                     continue
                 }
                 let path = kind == "attendance" ? "attendance/sessions/upsert" :
-                    (kind == "workflows" ? "sync-telemetry/workflows" : "sync-telemetry/draft")
+                    ((kind == "workflows" || kind.hasPrefix("workspace")) ? "sync-telemetry/workflows" : "sync-telemetry/draft")
                 var request = URLRequest(url: root.appendingPathComponent("v1/" + path))
                 request.httpMethod = "POST"
                 request.timeoutInterval = 25

@@ -10385,3 +10385,7 @@ dialog.school-workspace::backdrop { background:Canvas; }
 .school-workspace summary { cursor:pointer; padding-block:12px; font-weight:700; }
 .school-workspace details { border-top:1px solid currentColor; }
 .school-workspace [role=status]:empty { display:none; }
+.school-workspace form { display:grid; gap:12px; padding-block:8px 16px; }
+.school-workspace form :is(input,select,button) { min-height:44px; min-width:0; width:100%; box-sizing:border-box; }
+.school-workspace > * { flex-shrink:0; }
+.school-workspace [role=status] p { margin:4px 0; }

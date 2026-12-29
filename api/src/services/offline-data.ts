@@ -161,7 +161,7 @@ async function attachmentDelta(token:string,school:string,kind:'notice'|'homewor
 const labels:Record<string,string>={students:'Active students',library:'Issued books',fees:'Open invoices',
   routes:'Assigned routes',lessons:'Lessons today',homework:'Homework due this week'};
 
-async function workspaceRows(a:TenantAccessProfile,campus:string,day:string,student?:string):Promise<OfflineRow[]>{
+export async function workspaceRows(a:TenantAccessProfile,campus:string,day:string,student?:string):Promise<OfflineRow[]>{
   const layout=await offlineLayout(db,a);
   if(!layout)return [];
   const rows:OfflineRow[]=[];

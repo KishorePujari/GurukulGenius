@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { syncDraft } from '../services/private-drafts.js';
 import {download,downloadSchema} from '../services/offline-data.js';
-import {schoolRequest,schoolWorkspace} from '../services/school-workspace.js';
+import {schoolRequest,schoolWorkspace,schoolSubmission,submitSchoolWork} from '../services/school-workspace.js';
 import {upload,workflowBatch} from '../services/offline-workflows.js';
 import {syncHealth} from '../services/sync-telemetry-service.js';
 import {resolveTenantAccessFromToken} from '../services/tenant-access-service.js';
@@ -12,10 +12,10 @@ export const sync_telemetryRouter = Router();
 
 sync_telemetryRouter.post('/workflows',async(req,res)=>{
   res.set('Cache-Control','private, no-store');
-  const input=workflowBatch.safeParse(req.body);
+  const input=z.union([workflowBatch,schoolSubmission]).safeParse(req.body);
   if(!input.success)return res.status(400).json({ok:false,error:'Invalid offline records'});
   try{
-    const {status,...result}=await upload(input.data);
+    const {status,...result}='workspace' in input.data?await submitSchoolWork(input.data):await upload(input.data);
     return res.status(status).json(result);
   }catch{
     return res.status(503).json({ok:false,error:'Retry later'});

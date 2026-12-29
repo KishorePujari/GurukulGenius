@@ -37,7 +37,7 @@ class OfflineJob : JobService() {
           item.optLong("expires") - now in 1..(retention(item) - 120000L)
       }
     }
-    private val kinds = listOf("attendance","homework","message","workflows")
+    internal val kinds = listOf("attendance","homework","message","workflows") + (0..5).map { "workspace$it" }
     private val root = BuildConfig.API_ROOT.trimEnd('/')
     private fun number(kind: String) = 7080 + kinds.indexOf(kind)
     private fun jobs(kind: String) = listOf(number(kind),number(kind)+10)
@@ -194,7 +194,11 @@ class OfflineJob : JobService() {
       val op = input.getString("op")
       if (op == "switchCheck") {
         val busy = kinds.any { kind ->
-          prefs.getString(PREFIX + kind, null)?.let { JSONObject(it).optString("status") != "ok" } == true
+          prefs.getString(PREFIX + kind, null)?.let {
+            val job = JSONObject(it)
+            job.optString("status") != "ok" && (!kind.startsWith("workspace") ||
+              (job.optString("status") != "expired" && job.optLong("expires") > System.currentTimeMillis()))
+          } == true
         }
         return if (busy) "pending" else "ready"
       }
@@ -248,6 +252,8 @@ class OfflineJob : JobService() {
         return "ok"
       }
       // Startup recovery may only fill an empty slot, never replace a newer edit.
+      if (kind.startsWith("workspace") && previous != null && previous.optString("id") != id &&
+          previous.optString("status") !in listOf("ok","expired") && previous.optLong("expires") > System.currentTimeMillis()) return "occupied"
       if (op == "restore" && previous != null) return "occupied"
       require(op in listOf("queue","restore") && input.getString("root") == root)
       val url = URL(root)
@@ -255,7 +261,7 @@ class OfflineJob : JobService() {
       val body = input.getJSONObject("body")
       require(body.getString("token").isNotBlank() && body.getString("profileId").isNotBlank())
       if (kind == "attendance") require(body.getString("requestId") == id && body.has("expectedVersion"))
-      else if (kind == "workflows") require(body.getString("requestId") == id && body.getJSONArray("items").length() in 1..100)
+      else if (kind == "workflows" || kind.startsWith("workspace")) require(body.getString("requestId") == id && body.getJSONArray("items").length() in 1..100)
       else {
         require(body.getString("kind") == kind && body.getString("action") in listOf("save","clear"))
         require(body.getString(if (body.getString("action") == "save") "revision" else "expected") == id)
@@ -314,8 +320,8 @@ class OfflineJob : JobService() {
       }
       val path = when (kind) {
         "attendance" -> "/attendance/sessions/upsert"
-        "workflows" -> "/sync-telemetry/workflows"
-        else -> "/sync-telemetry/draft"
+        "homework", "message" -> "/sync-telemetry/draft"
+        else -> "/sync-telemetry/workflows"
       }
       trace("$kind upload started")
       val conn = URL(root + "/v1" + path).openConnection() as HttpURLConnection

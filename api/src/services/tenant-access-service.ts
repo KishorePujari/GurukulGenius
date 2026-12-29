@@ -2,6 +2,8 @@ import { attendanceBlocked, attendanceFeatures, effectiveFlag, featureEnabled, h
 import { db } from '../db.js';
 import { sharedBinding } from './feature-policy.js';
 import { getAuthContext } from './auth-service.js';
+import {AsyncLocalStorage} from 'node:async_hooks';
+import {verifyWorkspaceDevice} from '../repositories/offline-data.js';
 
 const COMPANY_ROLE_CODES = new Set(['COMPANY_CEO', 'COMPANY_ASSOCIATE']);
 const INSTITUTION_ADMIN_ROLE_CODES = new Set(['CHAIRMAN_FOUNDER', 'SUPER_ADMIN', 'CAMPUS_ADMIN']);
@@ -552,9 +554,34 @@ type AccessRequest = {
   targetCampusId?: string;
   attendanceScope?: readonly AttendanceFeature[];
 };
+// Only the validated offline operation gets a different actor. Never switch the live session.
+type Binding={profileId:string;institutionId:string};
+const acting=new AsyncLocalStorage<{token:string;owner:Binding;account:string;target:Binding & {role:string;campusId:string}}>();
+export async function runSchoolOperation<T>(token:string,owner:Binding,target:Binding & {role:string;campusId:string},fn:()=>Promise<T>){
+  const ctx=await getAuthContext({token});
+  if(acting.getStore()||!ctx.ok||ctx.requiresPasswordChange||ctx.activeProfile?.profileId!==owner.profileId||
+    ctx.activeProfile.tenantId!==owner.institutionId||COMPANY_ROLE_CODES.has(ctx.activeProfile.roleCode)||
+    COMPANY_ROLE_CODES.has(target.role)||!ctx.profiles.some(p=>p.profileId===target.profileId&&p.tenantId===target.institutionId&&
+      p.roleCode===target.role&&(!p.campusId||p.campusId===target.campusId)))return null;
+  for(const p of [owner,target]){
+    if(await verifyWorkspaceDevice(db,token,ctx.accountId,p.institutionId,p.profileId)!==true)return null;
+  }
+  return acting.run({token,owner,target,account:ctx.accountId},fn);
+}
+
 export async function resolveTenantAccessFromToken(input: AccessRequest,tripUpload?:import('../repositories/transport.js').TripScope) {
   const token = String(input.token || '').trim();
-  return resolveContextAccess(input,await getAuthContext({token},tripUpload));
+  const context=await getAuthContext({token},tripUpload);
+  const binding=acting.getStore();
+  if(!binding)return resolveContextAccess(input,context);
+  const {owner,target,account}=binding;
+  const denied={ok:false as const,error:'Workspace access changed'};
+  if(token!==binding.token||!context.ok||context.accountId!==account||context.activeProfile?.profileId!==owner.profileId||
+     context.activeProfile.tenantId!==owner.institutionId||input.targetCampusId&&input.targetCampusId!==target.campusId)return denied;
+  const profile=context.profiles.find(p=>p.profileId===target.profileId&&p.tenantId===target.institutionId&&
+    p.roleCode===target.role&&(!p.campusId||p.campusId===target.campusId));
+  if(!profile)return denied;
+  return resolveContextAccess({...input,targetCampusId:target.campusId},{...context,activeProfile:profile});
 }
 
 // Resolve identity and permissions from one session read, never across requests.

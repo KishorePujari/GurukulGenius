@@ -2657,7 +2657,7 @@
 
   function schoolProfiles(profiles,active){
     return [active,...profiles.filter(p=>p.profileId!==active.profileId &&
-      ['TEACHER','PARENT','STUDENT'].includes(p.roleCode)).map(p=>({
+      p.roleCode&&!p.roleCode.startsWith('COMPANY_')).map(p=>({
         profileId:p.profileId,tenantId:p.tenantId,tenantName:p.tenantName,roleCode:p.roleCode,
         roleName:p.roleName,campusId:p.campusId,campusName:p.campusName
       }))];
@@ -2668,6 +2668,10 @@
       if(await window.GGBackground({op:'switchCheck'})!=='ready')return false;
       const sync=window.GGSync;
       const owner=sync.identity();
+      if((await sync.read('draft:workspace-v1'))?.jobs?.length){
+        await loadHelper('GGSchools','school-workspaces');
+        if(!await window.GGSchools.ready())return false;
+      }
       await loadHelper('GGWork','offline-work');
       const work=window.GGWork;
       for(const kind of ['homework','message']){

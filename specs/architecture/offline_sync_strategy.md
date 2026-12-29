@@ -10,6 +10,17 @@ institution policy and active grant. A saved selection is only a pointer, not a
 credential. Never authorize writes from it. Recheck child membership on refresh.
 Full online activation continues through the authenticated profile selection API.
 
+For secondary submissions keep the original institution and profile in the
+native envelope. Persist each request ID before handoff, with destination
+profile, institution, campus, role and child if applicable. Six extra native
+slots share the existing scheduler but never replace unconfirmed work.
+POST /v1/sync-telemetry/workflows routes only linked destinations, verifies
+both installations and scopes tenant resolution to the single operation.
+Allow only new teacher registers, family or employee leave, and support
+tickets. Reuse domain authorization and receipts. No session selection or
+new token is issued. The deadline is the earlier of eight hours and saved
+workspace expiry. Review conflicting submissions under the original selection.
+
 ## Phase 103: expiry recovery
 
 Attendance, private saves and removals, and workflow batches use the same

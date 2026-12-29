@@ -33,6 +33,13 @@ try{
       window.advance=()=>{const t=Date.now()+16*60000;Date.now=()=>t;};
       const day=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Kolkata'}).format(new Date(now));
       window.requests=[];
+      window.jobs=new Map();
+      window.GGBackground=async cmd=>{
+        const old=jobs.get(cmd.kind);
+        if(cmd.op==='status')return old?.id===cmd.id?old.state:'missing';
+        if(cmd.op==='queue')jobs.set(cmd.kind,{...cmd,state:'pending'});
+        return 'pending';
+      };
       window.fetch=async(url,o)=>{
         const input=JSON.parse(o.body);
         requests.push(input);
@@ -41,8 +48,8 @@ try{
         const homework=requests.length===1?{order:['h','old'],changed:[item('h','Read'),item('old','Removed')]}:
           {order:['h'],changed:[item('h','Revised')]};
         return Response.json({ok:true,profileId:'b',institutionId:'second',campusId:'south',role:'PARENT',day,
-          offlineDays:2,groups:[{id:'child',campusId:'south',label:'Learner',homework,attendance:{order:['s'],changed:[item('s','Present')]}},
-            ...(requests.length===1?[{id:'sibling',campusId:'south',label:'Sibling',attendance:null,
+          offlineDays:2,groups:[{id:'child',campusId:'south',label:'Learner',homework,actions:['ticket'],attendance:{order:['s'],changed:[item('s','Present')]}},
+            ...(requests.length===1?[{id:'sibling',campusId:'south',label:'Sibling',attendance:null,actions:['ticket'],
               homework:{order:['lesson'],changed:[item('lesson','Private sibling assignment')]}}]:[])]});
       };
     },platform);
@@ -59,9 +66,24 @@ try{
     });
     assert.match(await page.textContent('dialog[open]'),/Learner/);
     assert.doesNotMatch(await page.textContent('dialog[open]'),/Private sibling assignment/);
+    const send=async title=>{
+      await page.getByRole('button',{name:'Ask for help'}).click();
+      await page.getByLabel('Subject').fill(title);
+      await page.getByLabel('Message').fill('Please call');
+      await page.getByRole('button',{name:'Send request'}).click();
+      await page.getByText(/Waiting to send/).waitFor({timeout:3000});
+    };
+    await send('First request');
     await page.getByLabel('Child').selectOption('1');
     await page.locator('dialog[open] h3',{hasText:'Sibling'}).waitFor();
     assert.doesNotMatch(await page.textContent('dialog[open]'),/Present|Removed/);
+    assert.doesNotMatch(await page.textContent('dialog[open]'),/First request/);
+    await send('Second request');
+    assert.deepEqual(await page.evaluate(()=>[...jobs.values()].map(j=>[j.body.profileId,j.body.workspace.profileId,j.body.items[0].studentId])),
+      [['a','b','child'],['a','b','sibling']]);
+    await page.evaluate(()=>{jobs.get('workspace1').state='ok';return GGSchools.ready();});
+    await page.waitForFunction(async()=>(await GGSync.read('draft:workspace-v1'))?.jobs.length===1);
+    assert.equal(await page.evaluate(async()=>(await GGSync.read('draft:workspace-v1')).jobs[0].group),'child');
     await page.waitForFunction(async()=>(await GGSync.read('feed:school:v1:selection'))?.chosen==='sibling');
     await page.evaluate(()=>window.dispatchEvent(new Event('pagehide')));
     await page.locator('dialog').waitFor({state:'detached'});

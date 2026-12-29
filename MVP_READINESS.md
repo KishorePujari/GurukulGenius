@@ -32,10 +32,19 @@ Android and iOS bundles. Open the dashboard online first to provision records.
   (simulated Android/iOS: sibling separation, restored selection, pending work,
   stale permissions, expiry bounds), node scripts/check-offline-screens.mjs,
   Android debug build and Swift parse.
+- [x] Verified non-company workspaces: scoped dashboard summaries, assigned
+  teacher attendance for today, student leave, employee leave and support
+  requests where authorized. Six independent pending submissions per device,
+  separate from original queues. Automatic native retry within eight hours
+  or the shorter workspace lifetime. Conflicts require review.
+- [x] Isolated API test: secondary parent leave, idempotent retry, changed
+  payload, wrong child/campus/role, device revocation and unchanged active
+  profile. Simulated Android/iOS: independent sibling requests and receipts.
+  Xiaomi debug update installed in place; UID and database file IDs retained.
 - [ ] Secondary profiles still use a saved workspace, not the full authenticated
-  dashboard, menu or independent native session. Other roles and new secondary
-  transactions require online selection. Per-profile native write queues and
-  revalidated background replay across profiles are not implemented.
+  dashboard, menu or independent native session. Other workflows including
+  homework publishing require the active profile. Check institution-specific
+  leave types and period settings, background scheduling and real iOS builds.
 - [ ] Verify on real Android and iOS devices: Teacher with pending attendance
   to Parent to sibling to Teacher, app lock, expired access, disconnected
   startup, API-only outage, reconnection, revocation and cross-region routing.
