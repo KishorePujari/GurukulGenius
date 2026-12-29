@@ -82,7 +82,7 @@ export async function settings(c:Client,s:Scope,a:Actor,rooms:string[]){
     LEFT JOIN LATERAL (SELECT id,sent_at,content,author FROM family_messages
       WHERE institution_id=$1 AND campus_id=$2 AND room=k.room AND $4=ANY(audience) ORDER BY id DESC LIMIT 1) last ON true
     ORDER BY x.pinned IS TRUE DESC,last.id DESC NULLS LAST,k.room`,[...keys(s),rooms,a.profileId,env.STUDENT_PII_SECRET])).rows;
-  return {prefs,states:states as {room:string;unread:number}[]};
+  return {prefs,states:states as {room:string;unread:number;muted:boolean}[]};
 }
 export async function unread(c:Client,s:Scope,a:Actor,rooms:string[]){
   return (await c.query(`SELECT count(*)::int AS count FROM family_messages m
@@ -118,9 +118,20 @@ export async function discussion(c:Client,s:Scope,room:string,replies?:boolean){
     ON CONFLICT(institution_id,campus_id,room) DO UPDATE SET replies=$4`,[...keys(s),room,replies]);
   return (await c.query('SELECT replies FROM family_discussions WHERE '+scoped+' FOR SHARE',[...keys(s),room])).rows[0]?.replies===true;
 }
+export async function alertTarget(c:Client,institution:string,profile:string,thread:string){
+  return (await c.query(`SELECT t.campus_id AS "campusId",m.room FROM communication_threads t
+    JOIN communication_inbox i ON i.institution_id=t.institution_id AND i.thread_id=t.id AND i.profile_id=$2
+    JOIN family_messages m ON m.institution_id=t.institution_id AND m.campus_id=t.campus_id
+      AND m.id=t.family_message_id AND $2=ANY(m.audience)
+    WHERE t.institution_id=$1 AND t.id=$3`,[institution,profile,thread])).rows[0] as
+    {campusId:string;room:string}|undefined;
+}
 export async function history(c:Client,s:Scope,a:Actor,room:string,teacher:string,before?:string){
   return (await c.query(`SELECT id,author=$4 AS mine,author=$5 AS teacher,pgp_sym_decrypt(content,$6) AS body,mime,sent_at AS sent,
     CASE WHEN author=$4 THEN client_id END AS "clientId",
+    (SELECT i.last_message_id FROM communication_threads t JOIN communication_inbox i
+      ON i.thread_id=t.id AND i.institution_id=t.institution_id AND i.profile_id=$4
+      WHERE t.institution_id=$1 AND t.campus_id=$2 AND t.family_message_id=m.id LIMIT 1) AS "alertId",
     (SELECT left(pgp_sym_decrypt(q.content,$6),120) FROM family_messages q WHERE ${scoped}
       AND q.id=m.reply_to AND $4=ANY(q.audience)) AS quote,
     CASE WHEN author=$4 THEN (SELECT count(*)::int FROM family_delivery WHERE ${scoped} AND id=m.id) END AS delivered,
@@ -133,6 +144,11 @@ export async function read(c:Client,s:Scope,a:Actor,room:string,ids:string[]){
   await c.query(`INSERT INTO family_reads(institution_id,campus_id,room,id,reader)
     SELECT institution_id,campus_id,room,id,$4 FROM family_messages WHERE ${scoped}
     AND $4=ANY(audience) AND author<>$4 AND id=ANY($5::bigint[]) ON CONFLICT DO NOTHING`,[...keys(s),room,a.profileId,ids]);
+  await c.query(`UPDATE communication_inbox i SET is_unread=false,unread_count=0,last_read_at=now(),updated_at=now()
+    FROM communication_threads t JOIN family_reads r ON r.institution_id=t.institution_id
+      AND r.campus_id=t.campus_id AND r.id=t.family_message_id
+    WHERE t.institution_id=$1 AND t.campus_id=$2 AND r.room=$3 AND r.reader=$4 AND r.id=ANY($5::bigint[])
+      AND i.institution_id=$1 AND i.thread_id=t.id AND i.profile_id=$4 AND i.is_unread`,[...keys(s),room,a.profileId,ids]);
 }
 export async function file(c:Client,s:Scope,a:Actor,room:string,id:string){
   return (await c.query(`SELECT mime,pgp_sym_decrypt(attachment,$6) AS data FROM family_messages
@@ -145,13 +161,12 @@ export async function post(c:Client,s:Scope,a:Actor,room:string,members:string[]
     ON CONFLICT(institution_id,campus_id,author,client_id) DO NOTHING RETURNING id`,
     [...keys(s),room,a.profileId,members,body,mime,data,env.STUDENT_PII_SECRET,clientId,reply])).rows[0]?.id;
 }
-export async function recipients(c:Client,s:Scope,ids:string[],group:boolean,locked:boolean,room:string):Promise<{id:string;preference:boolean|null}[]>{
-  return (await c.query(`SELECT p.id,n.is_enabled AS preference FROM auth_profiles p
+export async function recipients(c:Client,s:Scope,ids:string[],locked:boolean,room:string,defaultEnabled:boolean):Promise<string[]>{
+  return (await c.query(`SELECT p.id FROM auth_profiles p
     LEFT JOIN family_preferences f ON f.institution_id=$1 AND f.campus_id=$2 AND f.profile_id=p.id
-    LEFT JOIN user_notification_preferences n ON n.account_id=p.account_id AND n.profile_id=p.id AND n.notification_code='DIRECT_MESSAGE'
-    LEFT JOIN family_room_settings x ON x.institution_id=$1 AND x.campus_id=$2 AND x.profile_id=p.id AND x.room=$6
-    WHERE p.institution_id=$1 AND p.id=ANY($3::uuid[]) AND ($5 OR (x.muted IS NOT TRUE AND coalesce(CASE WHEN $4 THEN f.group_alerts ELSE f.direct_alerts END,true)))`,
-    [...keys(s),ids,group,locked,room])).rows;
+    LEFT JOIN family_room_settings x ON x.institution_id=$1 AND x.campus_id=$2 AND x.profile_id=p.id AND x.room=$5
+    WHERE p.institution_id=$1 AND p.id=ANY($3::uuid[]) AND ($4 OR (x.muted IS NOT TRUE AND coalesce(f.group_alerts,$6)))`,
+    [...keys(s),ids,locked,room,defaultEnabled])).rows.map((row:{id:string})=>row.id);
 }
 export async function audit(c:Client,s:Scope,a:Actor,action:string,id?:string){
   await c.query(`INSERT INTO audit_logs(tenant_institution_id,actor_account_id,actor_profile_id,event_code,event_status,module_code,payload_json,created_at)

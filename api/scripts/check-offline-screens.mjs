@@ -106,8 +106,10 @@ try {
       for(const key of ['fees','library','exams'])records['feed:view:'+key]={
         school:'school',studentId:'student',campus:'campus',yearId:'year',title:'Selected '+key,rows:[{title:'Example',body:'Scoped record'}]};
       window.writes={};
+      if(screen==='notifications_communication')window.GGBackground=async cmd=>cmd.op==='status'&&window.received?'ok':'pending';
       window.webkit={messageHandlers:{ggRecords:{postMessage:async raw=>{
         const q=JSON.parse(raw),k=q.resource;
+        if(q.op==='remove')delete writes[k];
         if(q.op==='put')writes[k]=JSON.parse(q.payload);
         if(q.op==='put'&&k==='workflow-pending'&&writes[k].confirmed)sessionStorage.confirmed='yes';
         const data=writes[k]||records[k],expires=Date.now()+60000;
@@ -201,6 +203,10 @@ try {
       await page.locator('#familyChat [type=submit]').click();
       await page.waitForFunction(()=>writes['workflow-pending']?.body.items.some(i=>i.op==='chat'&&i.text==='Unsent'));
       await page.getByText(/Waiting to send/).first().waitFor();
+      await page.waitForFunction(()=>!writes['family:campus:abc']);
+      await page.evaluate(()=>{window.received=true;});
+      await page.locator('#fcHistory .mine small').filter({hasText:'Sent'}).waitFor();
+      assert.equal(await page.evaluate(()=>writes['workflow-pending'].confirmed),true);
     }else if(screen==='students'){
       const lookup=page.getByPlaceholder('Search name, roll or class');
       await lookup.fill('Second');

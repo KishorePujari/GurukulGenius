@@ -26,6 +26,23 @@ import org.json.JSONObject
 import java.util.concurrent.Executor
 
 class MainActivity : AppCompatActivity() {
+  companion object {
+    private var resumed = java.lang.ref.WeakReference<MainActivity>(null)
+
+    fun foregroundMessage(fallback: () -> Unit) {
+      android.os.Handler(android.os.Looper.getMainLooper()).post {
+        val activity = resumed.get()
+        if (activity == null || !activity.biometricUnlocked || !activity.hasWindowFocus() ||
+            !activity.trusted(activity.webView.url)) {
+          fallback()
+        } else {
+          activity.webView.evaluateJavascript(
+            "Boolean(!document.hidden && window.GGShell?.getActiveProfile?.() && window.dispatchEvent(new Event('gg:foreground-message')))"
+          ) { if (it != "true") fallback() }
+        }
+      }
+    }
+  }
   private lateinit var webView: WebView
   private lateinit var swipeRefresh: SwipeRefreshLayout
   private lateinit var topProgress: LinearProgressIndicator
@@ -268,6 +285,7 @@ class MainActivity : AppCompatActivity() {
 
   override fun onResume() {
     super.onResume()
+    resumed = java.lang.ref.WeakReference(this)
     if (prompting) return
     if (!secure && vault.contains(sessionKey)) {
       clearSession()
@@ -275,6 +293,11 @@ class MainActivity : AppCompatActivity() {
     }
     if (!biometricUnlocked && secure && (vault.contains(sessionKey) || temporary != null)) promptBiometricUnlock()
     else unlock()
+  }
+
+  override fun onPause() {
+    if (resumed.get() === this) resumed.clear()
+    super.onPause()
   }
 
   private val hints by lazy { getSharedPreferences("sync_hints", MODE_PRIVATE) }
@@ -410,8 +433,28 @@ class MainActivity : AppCompatActivity() {
         result.put("supported",true).put("trip",TripLocationService.trip).put("state",TripLocationService.state)
           .put("asking",requestedTrip!=null)
       }
+      "dismissMessages" -> {
+        val page = android.net.Uri.parse(webView.url)
+        require(page.lastPathSegment == "notifications_communication.html" && page.getQueryParameter("view") == "messages")
+        val ids = input.getJSONArray("ids")
+        require(ids.length() in 1..30)
+        val manager = getSystemService(android.app.NotificationManager::class.java)
+        val keys = (0 until ids.length()).map { java.util.UUID.fromString(ids.getString(it)).toString() }
+        for (entry in manager.activeNotifications) {
+          if (keys.any { entry.tag == "gg.chat.$it" || (entry.tag == null && entry.id == it.hashCode()) })
+            manager.cancel(entry.tag, entry.id)
+        }
+        result.put("ok",true)
+      }
       "deviceHealth", "deviceSettings" -> {
         val page = android.net.Uri.parse(webView.url).lastPathSegment
+        if (page == "personal_settings.html") {
+          if (input.getString("op") == "deviceHealth")
+            return@synchronized result.put("alerts", phoneSettings.health().getString("alerts"))
+          require(input.getString("target") == "alerts")
+          phoneSettings.guide("alerts")
+          return@synchronized result.put("ok",true)
+        }
         require(page == "sync_center.html" || (page == "dashboard.html" && input.getString("op") == "deviceHealth"))
         if (input.getString("op") == "deviceHealth") return@synchronized phoneSettings.health()
         phoneSettings.guide(input.getString("target"))
@@ -777,7 +820,14 @@ class MainActivity : AppCompatActivity() {
 
   private fun captureNotificationOpen(intent: android.content.Intent?) {
     pendingDeepLink = intent?.getStringExtra("deep_link")
-    val threadId = intent?.getStringExtra("thread_id")?.trim().orEmpty()
+    val threadId = (intent?.getStringExtra("thread_id") ?: intent?.getStringExtra("threadId"))?.trim().orEmpty()
+    if (pendingDeepLink == "notifications_communication.html?view=messages") {
+      val thread = runCatching { java.util.UUID.fromString(threadId) }.getOrNull()
+      if (thread != null) pendingDeepLink += "&alertThread=$thread"
+      intent?.removeExtra("deep_link")
+      // Only the authorized chat read, not a tap, acknowledges this alert.
+      return
+    }
     val messageId = intent?.getStringExtra("message_id")?.trim().orEmpty()
     val notificationCode = intent?.getStringExtra("notification_code")?.trim().orEmpty()
     val notificationType = intent?.getStringExtra("notification_type")?.trim().orEmpty()

@@ -14,6 +14,7 @@ object PushNotificationHelper {
   const val CHANNEL_HOMEWORK = "gg_homework"
   const val CHANNEL_CIRCULAR = "gg_circular"
   const val CHANNEL_NOTICE = "gg_notice"
+  const val CHANNEL_MESSAGES = "gg_messages"
   private const val CHANNEL_NAME = "Gurukul Notifications"
   private const val CHANNEL_DESC = "General updates and approvals"
   private const val CHANNEL_HOMEWORK_NAME = "Homework Updates"
@@ -27,6 +28,7 @@ object PushNotificationHelper {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
     val mgr = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
     val channels = listOf(
+      NotificationChannel(CHANNEL_MESSAGES, "Messages", NotificationManager.IMPORTANCE_HIGH),
       NotificationChannel(CHANNEL_ID, CHANNEL_NAME, NotificationManager.IMPORTANCE_DEFAULT).apply {
         description = CHANNEL_DESC
       },
@@ -80,7 +82,8 @@ object PushNotificationHelper {
       PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
     )
 
-    val channelId = resolveChannelId(notificationType ?: notificationCode)
+    val chat = deepLink == "notifications_communication.html?view=messages" && messageId != null
+    val channelId = if (chat) CHANNEL_MESSAGES else resolveChannelId(notificationType ?: notificationCode)
     val contentText = when {
       !threadId.isNullOrBlank() -> body
       !notificationCode.isNullOrBlank() -> "$body (${notificationCode.trim()})"
@@ -97,6 +100,7 @@ object PushNotificationHelper {
       .setContentIntent(pendingIntent)
       .build()
 
-    NotificationManagerCompat.from(context).notify(notificationId, notification)
+    if (chat) NotificationManagerCompat.from(context).notify("gg.chat.$messageId", 0, notification)
+    else NotificationManagerCompat.from(context).notify(notificationId, notification)
   }
 }

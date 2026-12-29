@@ -42,11 +42,11 @@ export async function policy(c:Client,s:{institutionId:string;campusId:string|nu
 
 // Keep system alerts separate from crew conversations. Only recipients join the thread.
 export async function enqueue(c:Client,s:{institutionId:string;campusId:string|null},profiles:string[],title:string,body:string,
-  options={role:'PARENT',code:'TRANSPORT_ALERT',sender:'Transport',deepLink:'transport.html',priority:'HIGH'}) {
+  options={role:'PARENT',code:'TRANSPORT_ALERT',sender:'Transport',deepLink:'transport.html',priority:'HIGH'},familyMessageId?:string) {
   await c.query(`WITH recipients AS (SELECT unnest($3::uuid[]) AS id),
     thread AS (
-      INSERT INTO communication_threads(institution_id,campus_id,thread_type,target_scope,title,meta_json)
-      VALUES($1,$2,'SYSTEM','PROFILE',$4,$7::jsonb) RETURNING id
+      INSERT INTO communication_threads(institution_id,campus_id,thread_type,target_scope,title,meta_json,family_message_id)
+      VALUES($1,$2,'SYSTEM','PROFILE',$4,$7::jsonb,$10) RETURNING id
     ), message AS (
       INSERT INTO communication_messages(thread_id,institution_id,message_type,title,body,priority)
       SELECT id,$1,'SYSTEM',$4,$5,$9 FROM thread RETURNING id,thread_id
@@ -64,5 +64,5 @@ export async function enqueue(c:Client,s:{institutionId:string;campusId:string|n
       WHERE d.institution_id=$1 AND d.profile_id=r.id AND d.is_active AND d.platform IN ('ANDROID','IOS'))`,
     [s.institutionId,s.campusId,profiles,title,body,JSON.stringify({title,body,priority:options.priority,notificationCode:options.code,
       senderName:options.sender,threadType:'SYSTEM',messageType:'SYSTEM',metaJson:{deepLink:options.deepLink}}),
-      JSON.stringify({deepLink:options.deepLink}),options.role,options.priority]);
+      JSON.stringify({deepLink:options.deepLink}),options.role,options.priority,familyMessageId??null]);
 }

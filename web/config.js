@@ -310,6 +310,7 @@
     });
     window.addEventListener('pageshow',event=>{if(event.persisted) location.reload();});
     window.GGDevice={health:()=>command('deviceHealth'),settings:target=>command('deviceSettings',{target}),
+      dismissMessages:ids=>command('dismissMessages',{ids}),
       compatibility:()=>command('compatibility')};
     window.GGTrip=(action,scope={})=>command('tripLocation',{...scope,action});
     const diagnosticKey=()=>{

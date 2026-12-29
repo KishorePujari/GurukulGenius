@@ -4,6 +4,17 @@
 school acceptance, deployment, billing change or mobile release. No new modules
 until MVP-08 unless the pilot owner records a launch blocker here.
 
+## MVP-30B: Mandatory communication and intelligent delivery
+
+- Applied migrations 241 and 242 locally. Restart the regional API and notification worker together, then install the updated mobile builds. No manual preference reset or retroactive broadcast is needed.
+- **Personal Settings > Notifications** lists required categories without switches. Eligible parents receive private messages, homework, absence/late alerts, fee reminders and SOS alerts. Existing staff duty rules apply. High/urgent circulars bypass personal opt-outs; ordinary circulars, general announcements and class discussions remain optional unless locked by policy. Eligibility, campus access, institution blocks and feature switches still win. No new recipients or external channels.
+- **Messages** retains pin/archive and optional group mute. Old private mutes no longer suppress required alerts. Message reads clear matching new chat alerts only; a worker that sees a read receipt skips that push. Previously dispatched pushes cannot be recalled.
+- Open conversation: refresh in place. Other screens: unread badge and in-app banner. Background: generic push opens Messages after unlock. The mobile settings shortcut uses system sound/vibration controls. Existing queue retries, offline sends/reads and inbox reconciliation remain in use; OS permission, connectivity and provider expiry still affect delivery.
+- Passed locally: API typecheck, rollback fixtures (`npx tsx scripts/check-year-setup.ts`), `node scripts/check-chats.mjs`, `node scripts/check-alerts.mjs`, `node scripts/check-offline-screens.mjs`, Android debug build and iOS simulator build.
+- Xiaomi: foreground update and read without duplicate; minimized notification in about 5 seconds. The first locked test took 106 seconds. After switching Android chat pushes to system display, two test notifications posted in about one second each while locked and remained unread. These are samples, not a delivery guarantee.
+- Xiaomi: tapping the newest alert opened the correct teacher conversation after unlock without manual selection. Both replies were visible, both delivery and read receipts were recorded, and neither device notification remained. In-place update preserved the app UID and both database files.
+- Pending: physical iOS checks, another-screen banner, offline reconnect, phone settings and quiet delivery. Confirm optional group mute and institution blocks on pilot profiles.
+
 ## MVP-30A: Messages
 
 - Open **Messages** from mobile navigation or Alerts. The existing family service lists current assigned teachers and linked families only. No directory of personal numbers. One campus is selected automatically; multi-campus users can switch. Existing primary actions remain in the menu.
@@ -11,6 +22,7 @@ until MVP-08 unless the pilot owner records a launch blocker here.
 - Text drafts remain unsent until Send. Explicit offline sends and reads use the mobile encrypted workflow queue, with membership, policy and time rechecked on replay. Room list and opened history use the existing eight-hour private cache. Load the chat online first. A queued message is not a delivery confirmation. Review rejected work in Sync Center.
 - Attachments are online-only: one JPEG, PNG, PDF, supported MP4/WebM or Ogg audio per message, up to 2 MB. Voice notes use the device file picker, not an in-app recorder. Photos reuse authorized student thumbnails for teachers; other contacts use initials. Delivery means the app fetched the message or preview, not push delivery.
 - Applied migrations 239 and 240 locally. Restart the API and workers together and rebuild bundled apps before testing. From `api`: `node scripts/check-chats.mjs`, `node scripts/check-alerts.mjs`, `node scripts/check-offline-screens.mjs`, `node scripts/check-navigation.cjs`, `npm run typecheck`, `npm run test:release`. Local development only: `npx tsx scripts/check-year-setup.ts` runs rollback fixtures.
+- Xiaomi: verified the corrected build with the API disconnected. One private text changed from "Waiting to send" to "Sent" about nine seconds after reconnection without refresh, reopening or a draft warning. One server copy. After an in-place update, verified both messages in the same private chat: the authenticated test teacher's reply appeared on the left (white) and the parent's outgoing message on the right (green).
 - Pending pilot acceptance: paired physical Android and iOS devices, locked-screen retry, real push navigation, file picker and media playback, reconnect after membership change. No new staff, student or department chat permissions, standalone moderation console, or unrestricted cross-role directory.
 
 ## MVP-30: Alerts and communication

@@ -1,5 +1,11 @@
 # Phase 74: Family conversations
 
+## MVP-30B
+
+For eligible teachers and parents, private alerts are required unless blocked by school or platform policy. The legacy direct preference is ignored. Only optional class discussions support mute and group opt-out. Pin/archive remain independent. New alert threads reference the family message internally; a chat read clears only its linked recipient inbox entry. Foreground clients reconcile via the inbox stream and the native foreground signal. Delivery, reading and push acceptance are separate events.
+
+Push uses generic text. On tap, campuses and rooms accept an optional alertThread UUID. Resolve it against the authenticated recipient's inbox and audience, then recheck campus and current room membership. Never trust a room from a notification. Fall back to the list when offline or access has changed. A tap is not a read receipt. History includes the recipient's alertId for dismissing matching device notifications after reading. Android uses the Messages channel with a separate notification tag per message.
+
 ## MVP-30A
 
 Messages uses the same assignment-derived rooms, not a second directory. Search names and current previews, filter, then tap a chat. Show quoted text only to recipients in the original audience. Keep individual group parents anonymous. Teacher reply settings and optional institution-local messaging hours are checked at send time. Explicit offline text sends and reads use the existing mobile workflow queue; drafts alone never send. Private files remain online only.

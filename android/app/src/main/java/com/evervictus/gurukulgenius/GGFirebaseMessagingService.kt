@@ -46,9 +46,10 @@ class GGFirebaseMessagingService : FirebaseMessagingService() {
       ?: data["thread_type"]
       ?: notificationCode
 
-    PushNotificationHelper.createChannel(this)
-    PushNotificationHelper.show(
-      context = this,
+    fun notifyDevice() {
+      PushNotificationHelper.createChannel(applicationContext)
+      PushNotificationHelper.show(
+      context = applicationContext,
       title = title,
       body = body,
       deepLink = deepLink,
@@ -56,7 +57,11 @@ class GGFirebaseMessagingService : FirebaseMessagingService() {
       messageId = messageId,
       notificationCode = notificationCode,
       notificationType = notificationType
-    )
+      )
+    }
+    if (notificationCode == "DIRECT_MESSAGE" && deepLink == "notifications_communication.html?view=messages") {
+      MainActivity.foregroundMessage(::notifyDevice)
+    } else notifyDevice()
   }
 
   override fun onDeletedMessages() {

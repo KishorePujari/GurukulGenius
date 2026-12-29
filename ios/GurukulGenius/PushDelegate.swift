@@ -207,6 +207,15 @@ final class PushDelegate: NSObject, UIApplicationDelegate, ObservableObject,
                                 withCompletionHandler done: @escaping (UNNotificationPresentationOptions) -> Void) {
         DispatchQueue.main.async {
             self.recordHint(notification.request.content.userInfo)
+            if notification.request.content.userInfo["deep_link"] as? String == "notifications_communication.html?view=messages" {
+                guard !self.locked, let browser = self.browser, Self.trustedPage(browser.url) else {
+                    done([.banner, .sound]); return
+                }
+                browser.evaluateJavaScript("Boolean(!document.hidden && window.GGShell?.getActiveProfile?.() && window.dispatchEvent(new Event('gg:foreground-message')))") { value, _ in
+                    done((value as? Bool) == true ? [] : [.banner, .sound])
+                }
+                return
+            }
             done([])
         }
     }
@@ -611,14 +620,32 @@ final class PushDelegate: NSObject, UIApplicationDelegate, ObservableObject,
                     return
                 }
                 result = status
+            case "dismissMessages":
+                guard url.lastPathComponent == "notifications_communication.html",
+                      URLComponents(url:url,resolvingAgainstBaseURL:true)?.queryItems?.contains(URLQueryItem(name:"view",value:"messages")) == true,
+                      let ids = input["ids"] as? [String], (1...30).contains(ids.count),
+                      ids.allSatisfy({ UUID(uuidString:$0) != nil }) else { replyHandler(nil,"Invalid alerts"); return }
+                let center = UNUserNotificationCenter.current()
+                center.getDeliveredNotifications { delivered in
+                    let matches = delivered.filter {
+                        let info = $0.request.content.userInfo
+                        return info["deep_link"] as? String == "notifications_communication.html?view=messages" &&
+                            ids.contains(info["messageId"] as? String ?? "")
+                    }
+                    center.removeDeliveredNotifications(withIdentifiers:matches.map { $0.request.identifier })
+                }
+                replyHandler(#"{"ok":true}"#,nil)
+                return
             case "deviceHealth", "deviceSettings":
-                guard url.lastPathComponent == "sync_center.html" ||
+                let personal = url.lastPathComponent == "personal_settings.html"
+                guard personal || url.lastPathComponent == "sync_center.html" ||
                       (url.lastPathComponent == "dashboard.html" && input["op"] as? String == "deviceHealth") else {
                     replyHandler(nil,"Open Sync Center first")
                     return
                 }
                 if input["op"] as? String == "deviceSettings" {
                     guard let target = input["target"] as? String, ["alerts","background"].contains(target),
+                          !personal || target == "alerts",
                           let settings = URL(string: UIApplication.openSettingsURLString) else {
                         replyHandler(nil,"Unknown setting")
                         return
@@ -638,6 +665,10 @@ final class PushDelegate: NSObject, UIApplicationDelegate, ObservableObject,
                     case .notDetermined: alerts = "unrequested"
                     case .denied: alerts = "off"
                     @unknown default: alerts = "unknown"
+                    }
+                    if personal {
+                        replyHandler("{\"alerts\":\"\(alerts)\"}", nil)
+                        return
                     }
                     let refresh = UIApplication.shared.backgroundRefreshStatus
                     let context = LAContext()
@@ -810,7 +841,7 @@ final class PushDelegate: NSObject, UIApplicationDelegate, ObservableObject,
     }
 
     private func openPendingPage() {
-        guard !locked, let browser, let page = pendingPage,
+        guard !locked, browser != nil, let page = pendingPage,
               let url = URL(string: page, relativeTo: Self.webRoot), Self.trustedPage(url) else { return }
         pendingPage = nil
         loadPage(url)
@@ -824,11 +855,16 @@ final class PushDelegate: NSObject, UIApplicationDelegate, ObservableObject,
         let link = info["deep_link"] as? String ?? ""
         let thread = info["threadId"] as? String
         DispatchQueue.main.async {
-            let valid = ["transport.html","notice_board.html","circulars_feed.html","homework_parent.html","fees_collections.html"].contains(link)
+            let valid = ["transport.html","notice_board.html","circulars_feed.html","homework_parent.html","fees_collections.html","notifications_communication.html?view=messages"].contains(link)
                 || link.range(of: #"^homework_detail\.html\?id=[0-9a-fA-F-]{36}$"#, options: .regularExpression) != nil
             self.pendingPage = response.notification.request.identifier.hasPrefix("draft.") ?
                 "sync_center.html" : (valid ? link : "notifications_communication.html")
-            self.pendingThread = thread
+            if link == "notifications_communication.html?view=messages", let thread, UUID(uuidString:thread) != nil {
+                self.pendingPage = link + "&alertThread=" + thread
+                self.pendingThread = nil
+            } else {
+                self.pendingThread = thread
+            }
             self.openPendingPage()
             done()
         }

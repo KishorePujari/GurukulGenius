@@ -45,8 +45,19 @@ try{
     assert.equal(await page.locator('textarea').inputValue(),'Draft');
     await page.getByRole('button',{name:'Send',exact:true}).click();
     await page.getByText(/Delivered/).waitFor();
+    assert(await page.evaluate(()=>{
+      const incoming=document.querySelector('#fcHistory li.received');
+      const outgoing=document.querySelector('#fcHistory li.mine');
+      const list=incoming.parentElement.getBoundingClientRect();
+      const left=incoming.getBoundingClientRect(),right=outgoing.getBoundingClientRect();
+      return Math.abs(left.left-list.left)<1 && Math.abs(right.right-list.right)<1 &&
+        left.left<right.left && left.right<right.right &&
+        getComputedStyle(incoming).backgroundColor!==getComputedStyle(outgoing).backgroundColor;
+    }),'Incoming bubbles must sit left and outgoing bubbles right with distinct fills');
     assert.equal(await page.evaluate(()=>window.posted.replyTo),'1');
     await page.locator('#fcMenu').click();
+    assert(await page.locator('[data-key="muted"]').isHidden());
+    assert.equal(await page.locator('#fcDirect').count(),0);
     await page.getByRole('button',{name:'Pin',exact:true}).click();
     await page.getByRole('button',{name:'Unpin',exact:true}).waitFor();
     assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
@@ -55,6 +66,8 @@ try{
     await page.getByRole('button',{name:'Groups',exact:true}).click();
     await rooms.first().click();
     await page.getByText('Only the teacher can post.').waitFor();
+    await page.locator('#fcMenu').click();
+    assert(await page.locator('[data-key="muted"]').isVisible());
     assert(await page.locator('form').isHidden());
     assert.deepEqual(errors,[]);
     console.log(width,theme,mode,'passed');

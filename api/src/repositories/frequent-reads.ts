@@ -12,12 +12,15 @@ export const visibleInbox=`SELECT i.* FROM communication_inbox i
   JOIN communication_threads t ON t.id=i.thread_id AND t.institution_id=i.institution_id
   WHERE i.profile_id=$1 AND i.institution_id=$2 AND (t.campus_id IS NULL OR t.campus_id=ANY($3::uuid[]))`;
 
-export const inboxSql=`WITH visible AS (${visibleInbox} AND NOT i.is_archived)
+export const inboxSql=`WITH visible AS (${visibleInbox} AND NOT i.is_archived),
+     latest AS (SELECT v.last_message_id,t.family_message_id FROM visible v
+        JOIN communication_threads t ON t.id=v.thread_id AND t.institution_id=$2
+        WHERE v.is_unread AND v.unread_count>0 AND NOT v.is_muted
+        ORDER BY v.updated_at DESC,v.last_message_id DESC LIMIT 1)
      SELECT
        COUNT(*)::int AS total_threads,
-       (SELECT last_message_id FROM visible
-        WHERE is_unread AND unread_count>0 AND NOT is_muted
-        ORDER BY updated_at DESC,last_message_id DESC LIMIT 1) AS newest_unread,
+       (SELECT last_message_id FROM latest) AS newest_unread,
+       (SELECT family_message_id::text FROM latest) AS newest_chat,
        COUNT(*) FILTER (WHERE is_unread = TRUE AND unread_count > 0)::int AS unread_threads,
        COALESCE(SUM(unread_count), 0)::int AS unread_messages
      FROM visible`;

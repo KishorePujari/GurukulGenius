@@ -78,7 +78,7 @@
       reasons:Object.fromEntries(items.map(i=>[i.requestId,reasons[i.requestId]||saved.reasons?.[i.requestId]])),
       labels:Object.fromEntries(items.map(i=>[i.requestId,saved.labels?.[i.requestId]||'']))};
   }
-  async function flush(valid,selected){
+  async function flush(valid,selected,receiptOnly=false){
     const store=await sync.vault(queue),prev={};
     const saved=await store?.read(prev);
     if(!saved?.body || !valid() || (saved.review&&!selected))return;
@@ -92,8 +92,9 @@
     if(!valid())return;
     if(status==='ok'){
       await store.save(reconciled(saved,held),lifetime,prev);
-      return;
+      return body.items.filter(item=>item.op==='chat').map(item=>item.clientId);
     }
+    if(receiptOnly)return;
     if(!navigator.onLine || !valid() || !shell.api)return;
     const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),25000);
     try{
@@ -531,7 +532,8 @@
        !shell.canUse('communication.family','COMMUNICATION_DIRECT_MESSAGE')||!shell.canOpen('notifications_communication'))throw Error();
     return enqueue(item,'Messages',owner());
   }
-  window.GGFlows={chat,alertRead,capture,render,retry,whenIdle:()=>chain,panel,circular,notice,leave,homework,publishWork,employeeLeave,routes,summary:async()=>{
+  const chatReceipt=()=>serial(valid=>flush(valid,null,true)).catch(()=>null);
+  window.GGFlows={chatReceipt,chat,alertRead,capture,render,retry,whenIdle:()=>chain,panel,circular,notice,leave,homework,publishWork,employeeLeave,routes,summary:async()=>{
     const record=await sync.read(queue);
     const conflicts=blocked(record).length;
     return {count:(record?.review?0:record?.body?.items?.length||0)+conflicts,conflicts,review:!!record?.review,expires:record?.syncedAt+lifetime};

@@ -238,8 +238,22 @@
       }
     }
     if(!pane.childElementCount)add(pane,'p','No notification choices for this role.');
-    if(['PARENT','TEACHER'].includes(window.GGShell.getActiveProfile()?.roleCode)&&window.GGShell.canOpen('notifications_communication')&&window.GGShell.canUse('communication.family','COMMUNICATION_DIRECT_MESSAGE')){
-      add(pane,'a','Private and class message alerts').href='./notifications_communication.html?view=messages#preferences';
+    if(items.some(item=>item.notificationCode==='DIRECT_MESSAGE'&&item.enabled)&&
+      ['PARENT','TEACHER'].includes(window.GGShell.getActiveProfile()?.roleCode)&&window.GGShell.canOpen('notifications_communication')&&window.GGShell.canUse('communication.family.group','COMMUNICATION_DIRECT_MESSAGE')){
+      add(pane,'a','Class discussion alerts').href='./notifications_communication.html?view=messages#preferences';
+    }
+    if(window.GGDevice?.settings&&window.GG_CONFIG?.nativeApp){
+      const hint=add(pane,'p','Your phone controls notification sounds and vibration.');
+      const button=add(pane,'button','Phone notification settings');
+      button.type='button';button.className='pill';
+      button.onclick=async()=>{
+        try{if((await window.GGDevice.settings('alerts'))?.ok)return;}catch{}
+        hint.textContent='Open your phone settings and select Gurukul Genius to review notifications.';
+      };
+      window.GGDevice.health().then(state=>{
+        if(['off','unrequested'].includes(state?.alerts))hint.textContent='Allow notifications on this phone so you won’t miss school messages when the app is closed.';
+        if(['quiet','partial'].includes(state?.alerts))hint.textContent='Some alerts are quiet. Review sound and vibration in phone settings.';
+      }).catch(()=>{});
     }
   }
 

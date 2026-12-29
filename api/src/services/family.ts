@@ -43,31 +43,30 @@ function directory(a:Actor,pairs:repo.Pair[]){
   for(const [key,r] of rooms)if(!r.members.has(a.profileId))rooms.delete(key);
   return rooms;
 }
-async function alert(c:Client,s:Scope,a:Actor,r:Room,room:string){
+async function alert(c:Client,s:Scope,a:Actor,r:Room,room:string,message:string){
   for(const role of ['TEACHER','PARENT']){
     const ids=[...r.members].filter(x=>x!==a.profileId&&(x===r.teacher)===(role==='TEACHER'));
     if(!ids.length)continue;
     const rule=await policy(c,s,code,role);
     if(!rule)continue;
-    const locked=!resolvePreference(rule.catalog,{roleCode:role,institutionId:s.institutionId},
-      rule.defaults,rule.policies,rule.flags,new Map()).isEditable;
-    const audience=(await repo.recipients(c,s,ids,r.group,locked,room)).filter(x=>resolvePreference(rule.catalog,
-      {roleCode:role,institutionId:s.institutionId},rule.defaults,rule.policies,rule.flags,
-      x.preference==null?new Map():new Map([[code,x.preference]])).enabled).map(x=>x.id);
+    const decision=resolvePreference(rule.catalog,{roleCode:role,institutionId:s.institutionId,campusId:s.campusId},
+      rule.defaults,rule.policies,rule.flags,new Map(),r.group?'group':'standard');
+    if(!decision.featureEnabled||(!decision.isEditable&&!decision.enabled))continue;
+    const audience=await repo.recipients(c,s,ids,!decision.isEditable,room,decision.enabled);
     if(audience.length)await enqueue(c,s,audience,'New school message','Open Messages to read it.',
-      {role,code,sender:'School',deepLink:'notifications_communication.html?view=messages',priority:'NORMAL'});
+      {role,code,sender:'School',deepLink:'notifications_communication.html?view=messages',priority:'NORMAL'},message);
   }
 }
 export async function converse(c:Client,s:Scope,a:Actor,action:z.infer<typeof actions>,body:unknown){
   access(a,s.institutionId);
   if(!env.STUDENT_PII_SECRET)throw new SetupConflict('Private messaging is not configured.');
   const rule=['rooms','preferences','configure'].includes(action)?await policy(c,s,code,a.roleCode):null;
-  const alertsEditable=!!rule && resolvePreference(rule.catalog,{roleCode:a.roleCode,institutionId:s.institutionId},
-    rule.defaults,rule.policies,rule.flags,new Map()).isEditable;
+  const alertsEditable=a.permissions.includes('communication.family.group') && !!rule && resolvePreference(rule.catalog,{roleCode:a.roleCode,institutionId:s.institutionId},
+    rule.defaults,rule.policies,rule.flags,new Map(),'group').isEditable;
   if(action==='preferences'){
     if(!alertsEditable)deny();
-    const {direct,groups}=z.object({direct:z.boolean(),groups:z.boolean()}).parse(body);
-    await repo.preferences(c,s,a,direct,groups);
+    const {groups}=z.object({groups:z.boolean()}).parse(body);
+    await repo.preferences(c,s,a,true,groups);
     await repo.audit(c,s,a,action);
     return {};
   }
@@ -82,9 +81,12 @@ export async function converse(c:Client,s:Scope,a:Actor,action:z.infer<typeof ac
     if(z.object({countOnly:z.boolean().optional()}).parse(body).countOnly)
       return {count:await repo.unread(c,s,a,[...rooms.keys()])};
     const {prefs,states}=await repo.settings(c,s,a,[...rooms.keys()]);
-    return {prefs,alertsEditable,hours:await repo.hours(c,s.institutionId),rooms:states.map(({room,...state})=>{
+    const {alertThread}=z.object({alertThread:uuid.optional()}).parse(body);
+    const target=alertThread&&await repo.alertTarget(c,s.institutionId,a.profileId,alertThread);
+    const openRoom=target&&target.campusId===s.campusId&&rooms.has(target.room)?target.room:undefined;
+    return {openRoom,prefs:{...prefs,direct:true},alertsEditable,hours:await repo.hours(c,s.institutionId),rooms:states.map(({room,...state})=>{
       const {label,group}=rooms.get(room)!;
-      return {room,label,group,...state};
+      return {room,label,group,...state,muted:group&&alertsEditable&&!!state.muted};
     })};
   }
   const {room}=z.object({room:z.string().max(150)}).parse(body);
@@ -93,7 +95,7 @@ export async function converse(c:Client,s:Scope,a:Actor,action:z.infer<typeof ac
   const teacher=a.profileId===r.teacher;
   if(action==='configure'){
     const {pinned,muted,archived}=z.object({pinned:z.boolean(),muted:z.boolean(),archived:z.boolean()}).parse(body);
-    if(muted&&!alertsEditable)deny();
+    if(muted&&(!r.group||!alertsEditable))deny();
     await repo.configure(c,s,a,room,pinned,muted,archived);
     await repo.audit(c,s,a,action);
     return {};
@@ -132,7 +134,7 @@ export async function converse(c:Client,s:Scope,a:Actor,action:z.infer<typeof ac
     if(!prior)deny();
     return {id:prior};
   }
-  await alert(c,s,a,r,room);
+  await alert(c,s,a,r,room,message);
   await repo.audit(c,s,a,action,message);
   return {id:message};
 }
@@ -157,7 +159,12 @@ export async function family(token:string,raw:string,body:unknown){
   }
   access(a,institutionId);
   const campuses:{id:string;name:string}[]=(await options(institutionId,a)).campuses;
-  if(action==='campuses')return {campuses:campuses.filter(x=>a.roleCode!=='PARENT'||!a.campusId||x.id===a.campusId)};
+  if(action==='campuses'){
+    const allowed=campuses.filter(x=>a.roleCode!=='PARENT'||!a.campusId||x.id===a.campusId);
+    const {alertThread}=z.object({alertThread:uuid.optional()}).parse(body);
+    const target=alertThread&&await transaction(c=>repo.alertTarget(c,institutionId,a.profileId,alertThread));
+    return {campuses:allowed,alertCampus:target&&allowed.some(x=>x.id===target.campusId)?target.campusId:undefined};
+  }
   if(!campusId||!campuses.some(x=>x.id===campusId))deny();
   for(const featureCode of [feature,'COMMUNICATION_CENTER','NOTIFICATIONS_CENTER']){
     if(!(await resolveFeatureFlag({featureCode,institutionId,campusId})).isEnabled)deny();

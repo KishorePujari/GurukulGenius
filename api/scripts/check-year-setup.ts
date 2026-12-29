@@ -1,4 +1,7 @@
 import {setup} from '../src/services/year-setup.js';
+import {inboxSql} from '../src/repositories/frequent-reads.js';
+import {mobileMessage} from '../src/services/firebase-push.js';
+import {resolvePreference} from '../src/services/notifications-service.js';
 import {dailyWork} from '../src/services/daily-work.js';
 import {approvalCounts} from '../src/repositories/daily-work.js';
 import {audiencePolicy,saveOptional} from '../src/repositories/notification-eligibility.js';
@@ -742,6 +745,24 @@ try{
     const permissions=['communication.view','communication.family','communication.family.group'];
     const teacher={...parent,roleCode:'TEACHER',profileId:recipients[0],accountId:teacherAccount,permissions};
     const guardian={...parent,permissions};
+    for(const code of ['DIRECT_MESSAGE','HOMEWORK_POSTED','FEE_REMINDER','STUDENT_ABSENT_ALERT','SOS_ALERT','GENERAL_ANNOUNCEMENT','CIRCULAR_POSTED']){
+      const catalog=(await c.query('SELECT * FROM notification_catalog WHERE notification_code=$1',[code])).rows[0];
+      const context={institutionId:scope.institutionId,roleCode:'PARENT'};
+      const off=new Map([[code,false]]);
+      const optional=['GENERAL_ANNOUNCEMENT','CIRCULAR_POSTED'].includes(code);
+      assert.equal(resolvePreference(catalog,context,[],[],[],off).enabled,!optional,code);
+      const blocked={notification_code:code,role_code:'PARENT',policy_mode:'MANDATORY_OFF' as const,default_enabled_override:null};
+      assert.equal(resolvePreference(catalog,context,[],[blocked],[],off,'important').enabled,false);
+      if(code==='CIRCULAR_POSTED')assert.equal(resolvePreference(catalog,context,[],[],[],off,'important').enabled,true);
+    }
+    const deep_link='notifications_communication.html?view=messages';
+    const push=mobileMessage({channel:'PUSH',notificationId:randomUUID(),institutionId:scope.institutionId,
+      recipient:{profileId,displayName:'Sensitive Name'},title:'Sensitive Title',body:'Sensitive Body',priority:'NORMAL',
+      payloadJson:{notificationCode:'DIRECT_MESSAGE',deep_link,messageId:randomUUID(),threadId:randomUUID()}},[]);
+    assert.equal(push.android?.notification?.channelId,'gg_messages');
+    assert.equal(push.android?.notification?.tag,'gg.chat.'+push.data?.messageId);
+    assert.equal(push.data?.deep_link,deep_link);
+    assert(!JSON.stringify(push).includes('Sensitive'));
     const chat=(user:typeof guardian,op:Parameters<typeof converse>[3],args:object={}):Promise<any>=>converse(c,scope,user,op,args);
     const {rooms}=await chat(guardian,'rooms');
     const room=rooms.find((r:any)=>!r.group).room;
@@ -758,11 +779,25 @@ try{
     const count=async()=> (await c.query('SELECT count(*) FROM notification_delivery_queue WHERE institution_id=$1 AND profile_id=$2',[scope.institutionId,profileId])).rows[0].count;
     const previous=await count();
     const {id}=await chat(teacher,'send',{room,text:'Private',file});
-    assert.equal(await count(),previous);
+    assert.ok(Number(await count())>Number(previous),'legacy private opt-out cannot suppress required alerts');
+    const unreadChat=async()=> (await c.query(inboxSql,[profileId,scope.institutionId,[scope.campusId]])).rows[0].newest_chat;
+    // Transaction timestamps tie in this fixture. Check the exact linked alert as well.
+    const alertUnread=async()=> (await c.query(`SELECT i.is_unread FROM communication_inbox i JOIN communication_threads t
+      ON t.institution_id=i.institution_id AND t.id=i.thread_id WHERE i.institution_id=$1 AND t.campus_id=$2
+      AND i.profile_id=$3 AND t.family_message_id=$4`,[scope.institutionId,scope.campusId,profileId,id])).rows[0].is_unread;
+    assert.equal(await alertUnread(),true);
+    const alertThread=(await c.query('SELECT id FROM communication_threads WHERE institution_id=$1 AND campus_id=$2 AND family_message_id=$3',
+      [scope.institutionId,scope.campusId,id])).rows[0].id;
+    assert.equal((await chat(guardian,'rooms',{alertThread})).openRoom,room);
+    assert.equal((await chat(teacher,'rooms',{alertThread})).openRoom,undefined);
+    assert.equal((await chat(guardian,'rooms',{alertThread:randomUUID()})).openRoom,undefined);
+    assert.ok((await chat(guardian,'history',{room})).messages.find((m:{id:string})=>m.id===id).alertId);
+    await unreadChat();
     assert.deepEqual((await chat(guardian,'file',{room,id})).file,file);
     await chat(guardian,'read',{room,ids:[id]});
     await chat(guardian,'read',{room,ids:[id]});
     assert.equal((await chat(teacher,'history',{room})).messages[0].seen,1);
+    assert.equal(await alertUnread(),false);
     await chat(guardian,'preferences',{direct:true,groups:true});
     const clientId=randomUUID();
     const payload={room,text:'Received',replyTo:id,clientId};
@@ -772,10 +807,13 @@ try{
     await assert.rejects(chat(teacher,'send',{room:group,text:'Test',replyTo:id}),/unavailable/);
     await chat(teacher,'delivered',{room,ids:[reply.id]});
     assert.equal((await chat(guardian,'history',{room})).messages[0].delivered,1);
-    await chat(guardian,'configure',{room,pinned:true,muted:true,archived:false});
+    await assert.rejects(chat(guardian,'configure',{room,pinned:true,muted:true,archived:false}),/unavailable/);
+    await chat(guardian,'configure',{room:group,pinned:false,muted:true,archived:false});
     const priorMuted=await count();
-    await chat(teacher,'send',{room,text:'Quiet'});
+    await chat(teacher,'send',{room:group,text:'Group muted'});
     assert.equal(await count(),priorMuted);
+    await chat(guardian,'configure',{room,pinned:true,muted:false,archived:false});
+    await chat(teacher,'send',{room,text:'Quiet'});
     const recent=(await chat(guardian,'rooms')).rooms[0];
     assert.equal(recent.preview,'Quiet');
     assert.equal(recent.unread,1);

@@ -16,6 +16,7 @@ type NotificationCatalogRow = {
   audience_permissions?: string[];
   audience_features?: string[];
   employee_required?: boolean;
+  required_roles?: string[];
   notification_code: string;
   notification_name: string;
   description: string | null;
@@ -191,7 +192,7 @@ async function fetchCatalogRows(): Promise<NotificationCatalogRow[]> {
        feature_code,
        default_enabled,
        default_user_editable,
-       audience_roles, audience_permissions, audience_features, employee_required, sort_order
+       audience_roles, audience_permissions, audience_features, employee_required, required_roles, sort_order
      FROM notification_catalog
      WHERE is_active = TRUE
      ORDER BY sort_order ASC, notification_name ASC`
@@ -264,7 +265,8 @@ async function resolvePreferences(context: ActiveContext): Promise<ResolvedPrefe
 }
 
 export function resolvePreference(row:NotificationCatalogRow,context:Omit<ActiveContext,'accountId'|'profileId'>,
-  softwarePolicies:PolicyRow[],institutionPolicies:PolicyRow[],featureFlags:FeatureFlagRow[],userPrefs:Map<string,boolean>):ResolvedPreference {
+  softwarePolicies:PolicyRow[],institutionPolicies:PolicyRow[],featureFlags:FeatureFlagRow[],userPrefs:Map<string,boolean>,
+  event:'standard'|'group'|'important'='standard'):ResolvedPreference {
   let enabled = Boolean(row.default_enabled);
   let editable = Boolean(row.default_user_editable);
   let source: ResolvedPreference['source'] = 'SOFTWARE';
@@ -300,7 +302,8 @@ export function resolvePreference(row:NotificationCatalogRow,context:Omit<Active
     enabled=false;
     editable=false;
     lockReason='Disabled by policy';
-  }else if(modes.includes('MANDATORY_ON') || (employee && row.employee_required)){
+  }else if(modes.includes('MANDATORY_ON') || event==='important' ||
+    (event!=='group' && (row.required_roles?.includes(role) || (employee && row.employee_required)))){
     enabled=true;
     editable=false;
     lockReason='Required for your role';
@@ -837,12 +840,12 @@ async function resolveCommunicationRecipients(input: {
   }));
 }
 
-export async function notificationDecisions(institutionId:string,code:string,profiles:string[],campus:string|null){
+export async function notificationDecisions(institutionId:string,code:string,profiles:string[],campus:string|null,important=false){
   const policy=await audiencePolicy(institutionId,code,profiles,campus);
   if(!policy)return null;
   const {rule,rows,flags}=policy;
   return new Map(rows.map(r=>[r.id,resolvePreference(rule.catalog,{institutionId,roleCode:r.role,campusId:r.campus},
-    rule.defaults,rule.policies,flags,new Map(r.preference===null?[]:[[code,r.preference]]))]));
+    rule.defaults,rule.policies,flags,new Map(r.preference===null?[]:[[code,r.preference]]),important?'important':'standard')]));
 }
 
 export async function sendCommunicationMessageInternal(input: {
@@ -888,9 +891,10 @@ export async function sendCommunicationMessageInternal(input: {
 
   const notificationCode = input.threadType==='CIRCULAR'?'CIRCULAR_POSTED':
     input.threadType==='HOMEWORK'?'HOMEWORK_POSTED':input.threadType==='DIRECT'?'DIRECT_MESSAGE':
-    String(input.notificationCode || 'DIRECT_MESSAGE').trim().toUpperCase();
+    String(input.notificationCode || 'GENERAL_ANNOUNCEMENT').trim().toUpperCase();
   const decisions=await notificationDecisions(input.actor.institutionId,notificationCode,
-    uniqueRecipients.map(r=>r.profileId),input.campusId||null);
+    uniqueRecipients.map(r=>r.profileId),input.campusId||null,
+    notificationCode==='CIRCULAR_POSTED' && ['HIGH','URGENT'].includes(input.priority));
   const recipients=uniqueRecipients.filter(r=>decisions?.get(r.profileId)?.enabled);
   const skippedByPreference=uniqueRecipients.length-recipients.length;
 
@@ -1092,11 +1096,14 @@ async function loadCommunicationDeliveryRows(ids: string[]): Promise<Communicati
        q.status,
        q.attempt_count,
        q.payload_json,
+       (t.family_message_id IS NOT NULL AND EXISTS (
+         SELECT FROM family_reads r WHERE r.institution_id=q.institution_id AND r.campus_id=t.campus_id
+           AND r.id=t.family_message_id AND r.reader=q.profile_id)) AS chat_read,
        COALESCE(t.thread_type, 'SYSTEM') AS thread_type,
        COALESCE(tp.role_code, 'USER') AS role_code
      FROM notification_delivery_queue q
      LEFT JOIN communication_threads t
-       ON t.id = q.thread_id
+       ON t.id = q.thread_id AND t.institution_id=q.institution_id
      LEFT JOIN communication_thread_participants tp
        ON tp.thread_id = q.thread_id
       AND tp.profile_id = q.profile_id
@@ -1117,7 +1124,7 @@ async function loadCommunicationDeliveryRows(ids: string[]): Promise<Communicati
         channel,
         status: String(row.status) as CommunicationDeliveryRow['status'],
         attemptCount: Number(row.attempt_count || 0),
-        payloadJson: normalizeJsonObject(row.payload_json),
+        payloadJson: {...normalizeJsonObject(row.payload_json),chatRead:row.chat_read===true},
         threadType: String(row.thread_type || 'SYSTEM'),
         roleCode: normalizeRoleCode(String(row.role_code || 'USER'))
       } satisfies CommunicationDeliveryRow;
@@ -1205,6 +1212,10 @@ async function dispatchCommunicationDeliveryRow(
     return 'SKIPPED';
   }
 
+  if(row.payloadJson.chatRead===true){
+    await finalizeCommunicationDeliveryRow({id:row.id,status:'SKIPPED',lastError:'Message already read'});
+    return 'SKIPPED';
+  }
   const deviceTokens = pushTokensByProfile.get(row.profileId) || [];
   if (!deviceTokens.length) {
     await finalizeCommunicationDeliveryRow({
@@ -1481,6 +1492,7 @@ export async function getCommunicationInboxSummary(input: {
       unreadThreads: number;
       unreadMessages: number;
       newestUnread: string | null;
+      newestChat: string | null;
       totalThreads: number;
     }
   | { ok: false; error: string }
@@ -1501,12 +1513,14 @@ export async function getCommunicationInboxSummary(input: {
     total_threads?: number;
     unread_threads?: number;
     newest_unread?: string;
+    newest_chat?: string;
     unread_messages?: number;
   };
   return {
     ok: true,
     unreadThreads: Number(row.unread_threads || 0),
     newestUnread: row.newest_unread || null,
+    newestChat: row.newest_chat || null,
     unreadMessages: Number(row.unread_messages || 0),
     totalThreads: Number(row.total_threads || 0)
   };
@@ -1952,7 +1966,7 @@ function reminderMessageForRule(rule: ReminderRuleRow): { title: string; body: s
   return {
     title: `Reminder • ${name}`,
     body: `Reminder triggered for ${name}.`,
-    notificationCode: 'DIRECT_MESSAGE'
+    notificationCode: 'GENERAL_ANNOUNCEMENT'
   };
 }
 

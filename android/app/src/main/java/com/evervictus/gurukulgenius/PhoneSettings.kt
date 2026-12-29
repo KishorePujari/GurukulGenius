@@ -58,7 +58,7 @@ internal class PhoneSettings(private val host: AppCompatActivity, private val as
     muted = if (Build.VERSION.SDK_INT >= 26 && alerts) {
       val manager = host.getSystemService(NotificationManager::class.java)
       with(PushNotificationHelper) {
-        listOf(CHANNEL_ID,CHANNEL_HOMEWORK,CHANNEL_CIRCULAR,CHANNEL_NOTICE)
+        listOf(CHANNEL_ID,CHANNEL_HOMEWORK,CHANNEL_CIRCULAR,CHANNEL_NOTICE,CHANNEL_MESSAGES)
           .mapNotNull { manager.getNotificationChannel(it) }
           .filter { it.importance == NotificationManager.IMPORTANCE_NONE }.map { it.name.toString() }
       }

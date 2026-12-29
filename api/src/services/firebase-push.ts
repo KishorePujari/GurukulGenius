@@ -21,6 +21,10 @@ export function mobileMessage(input:ProviderSendInput,tokens:string[]):Multicast
       /^homework_detail\.html\?id=[a-f0-9-]{36}$/i.test(link)?link:'notifications_communication.html'
   };
   if (/^[A-Z_]{1,60}$/.test(code)) data.notificationCode=code;
+  if(code==='DIRECT_MESSAGE' && link==='notifications_communication.html?view=messages'){
+    data.deep_link=link;
+    data.body='You have a new school message.';
+  }
   // Invalidation only. Never use client-provided paths or record IDs as sync commands.
   const scope=code==='HOMEWORK_POSTED' || kind==='HOMEWORK'?'homework':
     ['TIMETABLE_PUBLISHED','TIMETABLE_COVER'].includes(code)?'timetable':
@@ -36,8 +40,11 @@ export function mobileMessage(input:ProviderSendInput,tokens:string[]):Multicast
   const seconds=code==='TRANSPORT_ALERT'?900:86400;
   return {
     tokens,data,
-    // Android's existing messaging service builds the visible notification.
-    android:{priority:'high',ttl:seconds*1000},
+    // Android can display background chat alerts without starting the app process.
+    android:{priority:'high',ttl:seconds*1000,
+      ...(code==='DIRECT_MESSAGE' && data.deep_link===link && link.endsWith('?view=messages') && data.messageId
+        ? {notification:{title:data.title,body:data.body,channelId:'gg_messages',tag:'gg.chat.'+data.messageId,
+          priority:'high' as const,visibility:'private' as const,defaultSound:true}} : {})},
     apns:{headers:{'apns-push-type':'alert','apns-priority':'10',
       'apns-expiration':String(Math.floor(Date.now()/1000)+seconds)},
       payload:{aps:{alert:{title:data.title,body:data.body},sound:'default',

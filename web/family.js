@@ -11,7 +11,7 @@ window.GGFamily=async function(inbox){
   card.innerHTML=`
     <label hidden>Campus<select id="fcCampus"></select></label>
     <details hidden><summary>Message alerts</summary>
-      <label><input type="checkbox" id="fcDirect"> Private messages</label>
+      <p>Private message alerts are required. Choose whether to receive class discussion alerts.</p>
       <label><input type="checkbox" id="fcGroups"> Class groups</label>
       <button class="pill" id="fcSave">Save choices</button>
     </details>
@@ -66,7 +66,9 @@ window.GGFamily=async function(inbox){
     const key=resource,quote=replyTo;
     if(!owner||!key)return;
     pending=pending.then(async()=>{
-      if(valid())await sync.write(key,{text:value,replyTo:quote},value?8*3600000:1);
+      if(!valid())return;
+      if(value)await sync.write(key,{text:value,replyTo:quote},8*3600000);
+      else await (await sync.vault(key))?.remove();
     }).catch(()=>{status.textContent='Unable to save your draft. Keep this chat open.';});
   }
   text.oninput=()=>{
@@ -75,7 +77,7 @@ window.GGFamily=async function(inbox){
   };
   document.addEventListener('visibilitychange',()=>{
     if(document.hidden&&selected)persist(text.value);
-    else if(!document.hidden)refresh();
+    else if(!document.hidden){refresh();watchReceipt();}
   });
   async function api(action,extra={}){
     if(!valid())throw Error('Please reopen Messages.');
@@ -161,7 +163,7 @@ window.GGFamily=async function(inbox){
       copy.append(make('strong',name),make('small',context),make('span',r.preview?(r.mine?'You: ':'')+r.preview:r.group?'Class group':'Private chat'));
       if(r.sent)meta.append(make('small',day(r.sent)===day(Date.now())?clock(r.sent):day(r.sent)));
       if(r.pinned)meta.append(make('small','Pinned'));
-      if(r.muted)meta.append(make('small','Muted'));
+      if(r.group&&r.muted)meta.append(make('small','Muted'));
       if(r.unread)meta.append(make('b',String(Number(r.unread))));
       b.append(avatar,copy,meta);
       b.onclick=()=>run(()=>choose(r));
@@ -206,15 +208,32 @@ window.GGFamily=async function(inbox){
     setTimeout(()=>URL.revokeObjectURL(url),60000);
   }
   let messages=[],offline=false,hours;
+  let receiptTimer;
+  // Check only the local worker receipt. A restored API tunnel does not fire "online".
+  function watchReceipt(delay=1500){
+    clearTimeout(receiptTimer);
+    if(!window.GGBackground||document.hidden||!messages.some(m=>m.queued))return;
+    receiptTimer=setTimeout(async()=>{
+      if(!valid()||!card.isConnected||document.hidden||!selected)return;
+      const ids=await window.GGFlows?.chatReceipt?.();
+      if(!valid()||!selected)return;
+      if(ids?.length){
+        for(const m of messages)if(m.queued&&ids.includes(m.clientId))m.queued=false;
+        const top=history.scrollTop;
+        bubbles();history.scrollTop=top;
+      }
+      watchReceipt(Math.min(delay*2,30000));
+    },delay);
+  }
   function options(){
     const r=current();
     for(const b of card.querySelectorAll('[data-key]')){
       const key=b.dataset.key;
-      b.hidden=offline||key==='muted'&&!editable;
+      b.hidden=offline||key==='muted'&&(!r.group||!editable);
       b.textContent=({pinned:['Pin','Unpin'],muted:['Mute','Unmute'],archived:['Archive','Unarchive']})[key][Number(!!r[key])];
       b.onclick=()=>run(async()=>{
         const r=current();
-        const state={pinned:!!r.pinned,muted:editable&&!!r.muted,archived:!!r.archived};
+        const state={pinned:!!r.pinned,muted:r.group&&editable&&!!r.muted,archived:!!r.archived};
         state[key]=!state[key];
         await api('configure',state);
         Object.assign(r,state);
@@ -234,6 +253,7 @@ window.GGFamily=async function(inbox){
     for(const m of messages){
       if(m.sent&&day(m.sent)!==last)list.append(make('li',last=day(m.sent),'fc-day'));
       const row=make('li',null,m.mine?'mine':'received');
+      if(!m.mine&&m.id)row.dataset.chatMessage=m.id;
       if(!m.mine&&current().group)row.append(make('strong',m.teacher?'Teacher':'Parent'));
       if(m.quote)row.append(make('blockquote',m.quote));
       row.append(make('p',m.body));
@@ -283,13 +303,17 @@ window.GGFamily=async function(inbox){
           messages.push({mine:true,queued:true,body:item.text,sent:item.recorded,clientId:item.clientId});
       }
     }
-    options();bubbles();
+    options();bubbles();watchReceipt();
     history.scrollTop=earlier?history.scrollHeight-height:refreshing&&!bottom?top:history.scrollHeight;
     const ids=incoming.filter(m=>!m.mine&&m.id&&!reads.has(m.id)).map(m=>m.id);
     if(ids.length&&!document.hidden&&(!refreshing||bottom)){
       await api('read',{ids});
       ids.forEach(id=>reads.add(id));
       r.unread=Math.max(0,Number(r.unread||0)-ids.length);render();
+    }
+    if(!document.hidden&&valid()&&current()===r){
+      const alerts=incoming.filter(m=>!m.mine&&m.alertId&&reads.has(m.id)).map(m=>m.alertId);
+      if(alerts.length)void window.GGDevice?.dismissMessages?.(alerts).catch(()=>{});
     }
   }
   async function choose(r){
@@ -307,18 +331,22 @@ window.GGFamily=async function(inbox){
     }
     render();
   }
-  async function load(update=false){
+  async function load(update=false,alertThread){
     const previous=current();
-    const out=await api('rooms');
+    const out=await api('rooms',{alertThread});
     if(!valid())return;
     rooms=out.rooms;
     hours=out.hours;
     editable=!!out.alertsEditable&&!out.offline;
     get('details').hidden=!editable||location.hash!=='#preferences';
-    get('#fcDirect').checked=out.prefs.direct;get('#fcGroups').checked=out.prefs.groups;
+    get('#fcGroups').checked=out.prefs.groups;
     if(selected&&!current())leave();
     if(current())options();
     render();
+    if(alertThread&&!out.offline&&out.openRoom){
+      const target=rooms.find(r=>r.room===out.openRoom);
+      if(target)await choose(target);
+    }
     if(update&&current()&&(previous?.latest!==current().latest||!document.hidden))await show(false,true);
     const receipts=rooms.filter(r=>r.unread&&r.latest&&!r.mine&&!delivered.has(r.latest))
       .slice(0,100).map(r=>({room:r.room,id:r.latest}));
@@ -368,7 +396,7 @@ window.GGFamily=async function(inbox){
         retryId=undefined;quote();persist('');form.reset();attachment();drafts.delete(resource);
         if(result.queued){
           messages.push({mine:true,queued:true,body,sent:Date.now(),clientId:payload.clientId});bubbles();
-          history.scrollTop=history.scrollHeight;
+          history.scrollTop=history.scrollHeight;watchReceipt();
         }else{await show(false,true);await load();}
       }finally{text.disabled=false;form.querySelector('[type=submit]').disabled=false;}
     });
@@ -377,7 +405,7 @@ window.GGFamily=async function(inbox){
   older.onclick=()=>run(()=>show(true));
   replies.onclick=()=>run(async()=>{await api('discussion',{replies:!open});await show();});
   get('#fcSave').onclick=()=>run(async()=>{
-    await api('preferences',{direct:get('#fcDirect').checked,groups:get('#fcGroups').checked});
+    await api('preferences',{direct:true,groups:get('#fcGroups').checked});
     status.textContent='Message alerts saved.';
   });
   let refreshTimer;
@@ -404,18 +432,26 @@ window.GGFamily=async function(inbox){
   if(saved)window.addEventListener('gg:inbox-changed',reconnect);
   inbox.after(card);
   await run(async()=>{
-    const {campuses}=await api('campuses');
+    const url=new URL(location.href);
+    const tap=url.searchParams.get('alertThread');
+    const alertThread=/^[a-f0-9-]{36}$/i.test(tap||'')?tap:undefined;
+    if(tap){
+      url.searchParams.delete('alertThread');
+      window.history.replaceState(null,'',url.href);
+    }
+    const {campuses,alertCampus}=await api('campuses',{alertThread});
     if(!campuses.length)return card.replaceChildren('No conversations available.');
     if(location.hash==='#preferences')get('details').open=true;
     for(const x of campuses)campus.add(new Option(x.name,x.id));
     campus.parentElement.hidden=campuses.length===1;
     if(campuses.some(x=>x.id===profile.campusId))campus.value=profile.campusId;
+    if(alertThread&&campuses.some(x=>x.id===alertCampus))campus.value=alertCampus;
     if(profile.roleCode==='TEACHER'&&owner&&shell.canSync?.('attendance_take')){
       const roster=await sync.read('teacher-directory').catch(()=>null);
       if(valid()&&roster?.institutionId===profile.tenantId&&roster.profileId===profile.profileId&&roster.expires>Date.now())for(const group of roster.classes||[]){
         for(const student of group.students||[])if(student.photo&&student.photoVersion)studentPhotos.set(student.id,student);
       }
     }
-    await load();
+    await load(false,alertThread);
   });
 };

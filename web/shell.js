@@ -3613,7 +3613,12 @@
     }
   }
 
-  let inboxRequest, inboxTimer, inboxProfile, previousUnread;
+  let inboxRequest, inboxTimer, inboxProfile, previousUnread, chatBannerTimer;
+  window.addEventListener('gg:foreground-message',()=>{
+    if(document.hidden||!state.sessionToken)return;
+    void refreshNotificationInboxSummary();
+    window.dispatchEvent(new Event('gg:inbox-changed'));
+  });
   let lastSummary=0;
   async function refreshNotificationInboxSummary() {
     const bell = document.getElementById('inboxBell');
@@ -3652,11 +3657,24 @@
       bell.setAttribute('aria-label',bell.title);
       const newest = out.newestUnread || null;
       if (!newest || count < previousUnread?.count) banner.hidden = true;
+      if(previousUnread?.newest!==newest)clearTimeout(chatBannerTimer);
       if (previousUnread && newest && newest !== previousUnread.newest && count >= previousUnread.count) {
-        banner.hidden = false;
-        banner.querySelector('strong').textContent = 'New notification';
-        clearTimeout(inboxTimer);
-        inboxTimer = setTimeout(() => { banner.hidden = true; }, 10000);
+        const chat=out.newestChat;
+        const show=()=>{
+          if(document.hidden||profile!==state.activeProfile?.profileId||token!==state.sessionToken)return;
+          if(chat&&Array.from(document.querySelectorAll('#familyChat.in-chat .received')).some(row=>
+            row.dataset.chatMessage===chat&&row.getClientRects().length))return;
+          banner.hidden=false;
+          banner.querySelector('strong').textContent=chat?'New school message':'New notification';
+          const link=banner.querySelector('a');
+          link.href='./notifications_communication.html'+(chat?'?view=messages':'#inboxCard');
+          link.textContent=chat?'View messages':'View inbox';
+          clearTimeout(inboxTimer);
+          inboxTimer=setTimeout(()=>{banner.hidden=true;},10000);
+        };
+        // Let the conversation refresh and acknowledge the exact incoming message first.
+        if(chat&&document.querySelector('#familyChat.in-chat'))chatBannerTimer=setTimeout(show,1200);
+        else show();
       }
       previousUnread = {count,newest};
       lastSummary=Date.now();
