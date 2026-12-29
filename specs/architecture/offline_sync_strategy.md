@@ -1,5 +1,15 @@
 # Offline Sync Strategy
 
+## MVP-29B: Saved context selection
+
+Keep the authenticated native owner and pending work unchanged while reading
+an alternate school workspace. The target profile must belong to the account;
+resolve campus, class and family scope at the API. Verify the installation in
+the destination institution (migration 238). Cap workspace reads at the shorter
+institution policy and active grant. A saved selection is only a pointer, not a
+credential. Never authorize writes from it. Recheck child membership on refresh.
+Full online activation continues through the authenticated profile selection API.
+
 ## Phase 103: expiry recovery
 
 Attendance, private saves and removals, and workflow batches use the same

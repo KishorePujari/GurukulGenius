@@ -67,6 +67,7 @@ try {
       const section={id:'section',name:'A',label:'Grade A',campusId:'campus',courseId:'course',academicYearId:'year',
         daily:true,taken:[],periods:[],students:[{id:'one',name:'First',roll:'1'},{id:'two',name:'Second',roll:'2',leave:true}]};
       const records={
+        'feed:photo:/uploads/student-photos/one.jpg':{version:'11111111-1111-4111-8111-111111111111',data:'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='},
         'feed:private:review:reading':{value:{homework:{campus_id:'campus',revision:2,status:'PUBLISHED',submission_mode:'TEXT'},
           tracking:{roster:[{id:'student',name:'Sam'}],changes:[]},canEvaluate:true,
           submissions:[{student_id:'student',submission_id:'attempt',attempt_version:'version',attempt_number:1,text_answer:'Essay'}]}},
@@ -89,7 +90,8 @@ try {
         'teacher-roster':{day:online?day:'2000-01-01',profileId:'profile',institutionId:'school',
           classes:[{...section,taken:[1],students:section.students.map(s=>({...s,leave:s.id==='one'}))}]},
         'teacher-directory':{directoryOnly:true,profileId:'profile',institutionId:'school',
-          classes:[{...section,yearEnd:day,students:section.students.map(({id,name,roll})=>({id,name,roll}))}],
+          classes:[{...section,yearEnd:day,students:section.students.map(({id,name,roll})=>({id,name,roll,
+            ...(id==='one'?{photo:'/uploads/student-photos/one.jpg',photoVersion:'11111111-1111-4111-8111-111111111111'}:{})}))}],
           days:{[day]:[{id:'section',daily:true,periods:[],leave:['two']}]}},
         'feed:homework':{rows:[{id:'reading',title:'Reading',body:'Read <b>carefully</b>',date:day,undated:true,mode:screen==='homework_detail'?'TEXT':'PRACTICE',workRevision:2,workCampus:'campus',hasAttachments:true,
           image:'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='}]},
@@ -217,6 +219,7 @@ try {
       await page.getByText('Bring <b>books</b>').waitFor();
     }else if(screen==='attendance_take'){
       await page.waitForSelector('[data-gallery-student="one"]',{state:'attached'});
+      await page.waitForFunction(()=>Array.from(document.querySelectorAll('img[data-photo-version]')).some(i=>i.src.startsWith('blob:')&&i.naturalWidth));
       await page.evaluate(()=>document.getElementById('atAllPresent').click());
       await page.locator('#atSaveBtn').click();
       await page.waitForFunction(()=>writes['attendance-pending']);

@@ -373,7 +373,7 @@
           const payload={token:window.GGShell.getSessionToken(),institutionId:state.institutionId,campusId:h.campus_id,
             studentId:r.id,homeworkId,attempt:last?.submission_id||null,...(canReview?{
               action:'review',feedback:values.get('feedback'),marks:values.get('marks')?Number(values.get('marks')):null,outcome:values.get('outcome')
-            }:{action:'submit',answer:values.get('answer')||'',file:file?await readUpload(file):undefined,filename:file?.name})};
+            }:{action:'submit',answer:values.get('answer')||'',file:file?await window.GGShell.optimizePhoto(await readUpload(file)):undefined,filename:file?.name})};
           if(offline){
             if(!canReview&&!classroom&&((!file&&!payload.answer.trim())||
                (['TEXT','BOTH'].includes(h.submission_mode)&&!payload.answer.trim())||

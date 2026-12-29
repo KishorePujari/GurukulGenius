@@ -441,6 +441,8 @@ export async function listStudents(input: {
        s.student_email,
        s.whatsapp_number,
        s.profile_photo_url,
+       (SELECT photo_version FROM storage_links WHERE institution_id=s.institution_id AND path=s.profile_photo_url
+        AND kind='student-photos' AND detached_at IS NULL) AS photo_version,
        s.is_active,
        s.soft_deleted,
        s.campus_id::text AS campus_id,
@@ -497,6 +499,7 @@ export async function listStudents(input: {
       studentEmail: String(row.student_email || ''),
       whatsappNumber: String(row.whatsapp_number || ''),
       profilePhotoUrl: String(row.profile_photo_url || ''),
+      photoVersion: row.photo_version,
       isActive: Boolean(row.is_active),
       softDeleted: Boolean(row.soft_deleted),
       campusId: String(row.campus_id || ''),

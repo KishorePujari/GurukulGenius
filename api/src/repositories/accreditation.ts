@@ -26,7 +26,7 @@ export async function indicators(c:Client,s:Scope,id:string){
 export async function reviews(c:Client,s:Scope,id:string,latest=false){
   return (await c.query(`SELECT ${latest?'DISTINCT ON (q.indicator_id)':''} q.id,q.indicator_id,q.score,q.notes,q.improvement,q.due::text,
     q.due<(now() AT TIME ZONE 'Asia/Kolkata')::date AS overdue,q.created_at,
-    q.encrypted IS NOT NULL OR q.evidence_id IS NOT NULL AS attached,q.evidence_id IS NOT NULL AS linked
+    q.encrypted IS NOT NULL OR q.managed_path IS NOT NULL OR q.evidence_id IS NOT NULL AS attached,q.evidence_id IS NOT NULL AS linked
     FROM quality_reviews q JOIN quality_indicators i ON i.id=q.indicator_id AND i.institution_id=$1
       AND i.campus_id IS NOT DISTINCT FROM $2 AND i.cycle_id=$3
     WHERE ${match} ORDER BY q.indicator_id,q.revision DESC`,[...keys(s),id])).rows as Review[];
@@ -35,12 +35,13 @@ export async function add(c:Client,s:Scope,id:string,v:{domain:string;name:strin
   await c.query(`INSERT INTO quality_indicators(institution_id,campus_id,cycle_id,domain,name,target,weight,owner)
     VALUES($1,$2,$3,$4,$5,$6,$7,$8)`,[...keys(s),id,v.domain,v.name,v.target,v.weight,v.owner]);
 }
+import {readEvidence,storeEvidence} from './managed-evidence.js';
 export async function assess(c:Client,s:Scope,actor:string,v:{indicator:string;revision:number;score:number;notes:string;
   improvement?:string;due?:string;evidenceId?:string},attachment?:{mime:string;bytes:Buffer;key:string}){
   await c.query(`INSERT INTO quality_reviews(institution_id,campus_id,indicator_id,revision,actor,score,notes,improvement,due,
-    evidence_id,mime,encrypted) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,pgp_sym_encrypt_bytea($12,$13))`,
+    evidence_id,mime,managed_path) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
     [...keys(s),v.indicator,v.revision+1,actor,v.score,v.notes,v.improvement,v.due,v.evidenceId,
-      attachment?.mime,attachment?.bytes,attachment?.key]);
+      attachment?.mime,attachment?await storeEvidence(c,s,'quality_reviews',actor,attachment.bytes,attachment.key):null]);
 }
 export async function decisions(c:Client,s:Scope,id:string){
   return (await c.query(`SELECT stage,notes,created_at FROM quality_decisions q WHERE ${match} AND cycle_id=$3
@@ -55,12 +56,12 @@ export async function advance(c:Client,s:Scope,id:string,actor:string,stage:stri
 export async function evidence(c:Client,s:Scope,id?:string,query=''){
   return (await c.query(`SELECT q.id,g.title||' / rev '||q.revision AS name FROM governance_events q
     JOIN governance_items g ON g.id=q.item_id AND g.institution_id=$1 AND g.campus_id IS NOT DISTINCT FROM $2
-    WHERE ${match} AND q.encrypted IS NOT NULL AND ($3::uuid IS NULL OR q.id=$3)
+    WHERE ${match} AND (q.encrypted IS NOT NULL OR q.managed_path IS NOT NULL) AND ($3::uuid IS NULL OR q.id=$3)
       AND strpos(lower(g.title),lower($4))>0 ORDER BY q.created_at DESC LIMIT 50`,[...keys(s),id,query])).rows;
 }
 export async function file(c:Client,s:Scope,id:string,key:string){
-  return (await c.query(`SELECT evidence_id,mime,pgp_sym_decrypt_bytea(encrypted,$4) AS bytes
-    FROM quality_reviews q WHERE ${match} AND id=$3`,[...keys(s),id,key])).rows[0];
+  return readEvidence(c,s,(await c.query(`SELECT evidence_id,managed_path,mime,pgp_sym_decrypt_bytea(encrypted,$4) AS bytes
+    FROM quality_reviews q WHERE ${match} AND id=$3`,[...keys(s),id,key])).rows[0],key);
 }
 export async function audit(c:Client,s:Scope,a:TenantAccessProfile,id:string,action:string){
   await c.query(`INSERT INTO audit_logs(tenant_institution_id,actor_account_id,actor_profile_id,event_code,event_status,module_code,payload_json,created_at)

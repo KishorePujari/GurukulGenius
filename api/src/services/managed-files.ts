@@ -9,7 +9,7 @@ import * as store from './object-store.js';
 import {mediaSignature} from './offline-media.js';
 
 function reject():never{throw new SetupConflict('Invalid or unsupported file.');}
-async function scan(bytes:Buffer){
+export async function scan(bytes:Buffer){
   const executable=process.env.FILE_SCANNER;
   if(!executable){
     if(['production','staging'].includes(process.env.DEPLOY_ENV||process.env.NODE_ENV||''))throw new SetupConflict('File checks are temporarily unavailable.');
@@ -67,9 +67,33 @@ export async function saveFile(school:string,actor:string,path:string,bytes:Buff
     return ref;
   }catch(e){throw new SetupConflict(storageMessage(e));}
 }
-export const transferFields={ticket:z.string().uuid().optional(),begin:z.number().int().positive().max(12582912).optional()};
-export type Transfer={ticket?:string;begin?:number;mimeType?:string};
+export const transferFields={ticket:z.string().uuid().optional(),begin:z.number().int().positive().max(12582912).optional(),
+  sourceHash:z.string().regex(/^[a-f0-9]{64}$/).optional(),
+  part:z.object({offset:z.number().int().nonnegative(),data:z.string().min(4).max(524288).base64()}).strict().optional()};
+export type Transfer=z.infer<z.ZodObject<typeof transferFields>>&{mimeType?:string};
+export {finishTransfer} from '../repositories/storage.js';
 export async function beginUpload(s:repo.Scope,input:Transfer,c?:Client){
+  if(input.sourceHash&&c){
+    const mime=input.mimeType||'';
+    if(!input.begin||!mime)reject();
+    const old=await repo.resume(c,s,input.sourceHash,input.begin,mime);
+    if(old)return {ok:true as const,resume:true,ticket:old.id,offset:old.received,attachmentId:old.attachment_id};
+    const dest=store.destination(),id=randomUUID();
+    await repo.reserve(c,s,{...dest,digest:'pending-'+id,institution_id:s.school,bytes:input.begin,thumb_bytes:0,mime},id);
+    await repo.stage(c,s,id,input.sourceHash,dest.provider);
+    return {ok:true as const,resume:true,ticket:id,offset:0};
+  }
+  if(input.part&&c&&input.ticket){
+    const row=await repo.activeTransfer(c,s,input.ticket);
+    if(row.attachment_id||row.received!==input.part.offset||row.received>=row.bytes)reject();
+    const bytes=Buffer.from(input.part.data,'base64'),ref=store.chunk(row,row.received/store.chunkSize);
+    if(bytes.length!==ref.bytes)reject();
+    await store.put(ref,bytes);
+    const offset=row.received+bytes.length;
+    await repo.advance(c,s,input.ticket,offset);
+    return {ok:true as const,resume:true,ticket:input.ticket,offset};
+  }
+  if(input.part||!input.begin)reject();
   const dest=store.destination();
   if(dest.provider==='LOCAL_FS'||process.env.FILE_DIRECT_UPLOAD!=='true')return {ok:true as const,direct:false};
   const id=randomUUID(),ref={...dest,digest:'pending-'+id,institution_id:s.school,bytes:input.begin!,thumb_bytes:0,mime:input.mimeType||''};
@@ -80,7 +104,16 @@ export async function beginUpload(s:repo.Scope,input:Transfer,c?:Client){
   if(c)await run(c);else await transaction(run);
   return {ok:true as const,direct:true,url,ticket:id};
 }
-export async function uploaded(s:repo.Scope,ticket:string,c:Client){
+export async function uploaded(s:repo.Scope,ticket:string,c:Client,hash?:string){
+  if(hash){
+    const row=await repo.activeTransfer(c,s,ticket);
+    if(row.attachment_id||row.source_hash!==hash||row.received!==row.bytes)reject();
+    const chunks:Buffer[]=[];
+    for(let i=0;i<Math.ceil(row.bytes/store.chunkSize);i++)chunks.push(await store.get(store.chunk(row,i)));
+    const buffer=Buffer.concat(chunks);
+    if(buffer.length!==row.bytes||createHash('sha256').update(buffer).digest('hex')!==hash)reject();
+    return {buffer,mimeType:String(row.mime)};
+  }
   const row=await repo.claim(c,s,ticket);
   const body=await store.get({...row,digest:'pending-'+ticket,provider:'S3'});
   return {buffer:body,mimeType:String(row.mime)};
@@ -93,7 +126,7 @@ export async function attachment(scope:repo.Scope,client:Client,actor:string,cam
     if(!/^https:\/\//i.test(url)||input.ticket||input.fileDataUrl)throw new SetupConflict('Use a secure external link.');
     return {fileUrl:url,fileKey:input.fileKey||url,fileName:input.fileName,fileSizeBytes:null,mimeType:input.mimeType,storageProvider:'URL'};
   }
-  const file=input.ticket?await uploaded(scope,input.ticket,client):parse(input.fileDataUrl||'');
+  const file=input.ticket?await uploaded(scope,input.ticket,client,input.sourceHash):parse(input.fileDataUrl||'');
   if(!file)reject();
   const ext=extension(file.mimeType);
   if(scope.kind==='notice'&&!['jpg','png','webp','gif','pdf','mp3','mp4'].includes(ext))reject();

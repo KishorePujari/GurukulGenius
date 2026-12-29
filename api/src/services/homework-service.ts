@@ -1482,7 +1482,7 @@ export async function getHomeworkAnalytics(input: {
   };
 }
 
-import {beginUpload,attachment,storageMessage,type Transfer} from './managed-files.js';
+import {beginUpload,finishTransfer,attachment,storageMessage,type Transfer} from './managed-files.js';
 import {transaction} from '../repositories/onboarding.js';
 export async function addHomeworkAttachment(input: Transfer & {
   token: string;
@@ -1524,7 +1524,8 @@ export async function addHomeworkAttachment(input: Transfer & {
   if (!homeworkOut.rows.length) return { ok: false as const, error: 'Not allowed to modify homework' };
 
   const scope={school:scoped.institutionId,profile:resolved.access.profileId,kind:'homework',record:homeworkId};
-    if(input.begin)return beginUpload(scope,input,client);
+    if(input.begin||input.part)return beginUpload(scope,input,client);
+    if(input.sourceHash&&(!input.ticket||input.fileUrl||input.fileDataUrl))throw Error('Invalid transfer');
     const campus=homeworkOut.rows[0].campus_id;
     const persisted=await attachment(scope,client,resolved.access.accountId,campus,input,safeFileExtFromMime,parseDataUrl);
     const out = await client.query(
@@ -1572,6 +1573,7 @@ export async function addHomeworkAttachment(input: Transfer & {
       cleanText(input.fileType) || 'GENERAL'
     ]
   );
-  return { ok: true as const, attachmentId: String(((out.rows[0] as { id?: string } | undefined) || {}).id || '') };
+  if(input.sourceHash&&input.ticket)await finishTransfer(client,scope,input.ticket,String(out.rows[0]?.id));
+    return { ok: true as const, attachmentId: String(((out.rows[0] as { id?: string } | undefined) || {}).id || '') };
   }).catch(e=>({ok:false as const,error:storageMessage(e)}));
 }

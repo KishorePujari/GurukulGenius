@@ -4,7 +4,7 @@ import {getAuthContext} from './auth-service.js';
 import {resolveProfileAccess} from './tenant-access-service.js';
 import {delta,homeworkEnabled} from './offline-data.js';
 import {assignedSections,rosterRows} from '../repositories/offline-rosters.js';
-import {assignments,auditSchoolDownload,familyRegister,teacherHomework,type OfflineRow} from '../repositories/offline-data.js';
+import {assignments,auditSchoolDownload,familyRegister,teacherHomework,verifyWorkspaceDevice,type OfflineRow} from '../repositories/offline-data.js';
 import {familyWards} from '../repositories/timetable.js';
 
 const key=z.string().uuid();
@@ -23,6 +23,8 @@ export async function schoolWorkspace(token:string,input:z.infer<typeof schoolRe
   const base=await resolveProfileAccess({},identity);
   if(!base.ok||base.access.isCompanyRole)return null;
   const a=base.access,teacher=a.roleCode==='TEACHER',school=a.tenantId;
+  const verified=await verifyWorkspaceDevice(db,token,context.accountId,school,a.profileId);
+  if(verified!==true&&verified!==null)return null;
   const day=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Kolkata'}).format(new Date());
   const wards=teacher?[]:await familyWards(school,a);
   const groups=teacher?a.allowedCampusIds.filter(id=>!a.campusId||a.campusId===id)
@@ -66,5 +68,6 @@ export async function schoolWorkspace(token:string,input:z.infer<typeof schoolRe
   }
   if(output.some(g=>g.attendance?.changed.length||g.homework?.changed.length))
     await auditSchoolDownload(db,a,output.length);
-  return {profileId:a.profileId,institutionId:school,role:a.roleCode,campusId:a.campusId??null,day,groups:output};
+  const offlineDays=verified?Math.min(context.activeProfile.offlineAccessDays,profile.offlineAccessDays,7):undefined;
+  return {profileId:a.profileId,institutionId:school,role:a.roleCode,campusId:a.campusId??null,day,groups:output,offlineDays};
 }

@@ -41,7 +41,9 @@ try{
         const homework=requests.length===1?{order:['h','old'],changed:[item('h','Read'),item('old','Removed')]}:
           {order:['h'],changed:[item('h','Revised')]};
         return Response.json({ok:true,profileId:'b',institutionId:'second',campusId:'south',role:'PARENT',day,
-          groups:[{id:'child',campusId:'south',label:'Learner',homework,attendance:{order:['s'],changed:[item('s','Present')]}}]});
+          offlineDays:2,groups:[{id:'child',campusId:'south',label:'Learner',homework,attendance:{order:['s'],changed:[item('s','Present')]}},
+            ...(requests.length===1?[{id:'sibling',campusId:'south',label:'Sibling',attendance:null,
+              homework:{order:['lesson'],changed:[item('lesson','Private sibling assignment')]}}]:[])]});
       };
     },platform);
     for(const name of ['session-sync','school-workspaces'])await page.addScriptTag({content:productionAsset(name+'.js').toString()});
@@ -51,22 +53,47 @@ try{
     await assert.rejects(page.evaluate(()=>GGSchools.open({...second,roleCode:'TEACHER'})));
     await assert.rejects(page.evaluate(()=>GGSchools.open({...second,tenantId:'first'})));
     await assert.rejects(page.evaluate(()=>GGSchools.open(second,'unlinked')));
-    await page.evaluate(()=>GGSchools.open(second,'child'));
+    await page.evaluate(async()=>{
+      await GGSync.write('attendance-pending',{item:{requestId:'original'}},60000);
+      await GGSchools.open(second,'child',[GGShell.getActiveProfile(),second]);
+    });
     assert.match(await page.textContent('dialog[open]'),/Learner/);
-    await page.evaluate(()=>document.querySelector('dialog[open]').close());
+    assert.doesNotMatch(await page.textContent('dialog[open]'),/Private sibling assignment/);
+    await page.getByLabel('Child').selectOption('1');
+    await page.locator('dialog[open] h3',{hasText:'Sibling'}).waitFor();
+    assert.doesNotMatch(await page.textContent('dialog[open]'),/Present|Removed/);
+    await page.waitForFunction(async()=>(await GGSync.read('feed:school:v1:selection'))?.chosen==='sibling');
+    await page.evaluate(()=>window.dispatchEvent(new Event('pagehide')));
     await page.locator('dialog').waitFor({state:'detached'});
+    await page.evaluate(()=>GGSchools.showChooser([GGShell.getActiveProfile(),second]));
+    await page.locator('dialog[open] h3',{hasText:'Sibling'}).waitFor({timeout:3000});
+    await page.getByLabel('School, campus or role').selectOption('0');
+    await page.locator('dialog').waitFor({state:'detached'});
+    assert.equal(await page.evaluate(async()=>(await GGSync.read('attendance-pending')).item.requestId),'original');
     await page.evaluate(()=>GGSchools.open(second));
     assert.match(await page.textContent('dialog'),/Read.*Removed.*Present/);
     assert.equal(await page.locator('dialog b').count(),0);
-    await page.evaluate(()=>document.querySelector('dialog').close());
+    await page.evaluate(async()=>{
+      document.querySelector('dialog').close();
+      await GGSchools.open(second,'sibling');
+      advance();
+    });
     await page.context().setOffline(false);
-    await page.evaluate(async()=>{advance();await GGSchools.prepare([second]);await GGSchools.open(second);});
+    await page.locator('dialog').waitFor({state:'detached',timeout:4000});
+    await assert.rejects(page.evaluate(()=>GGSchools.open(second,'sibling')));
+    await page.evaluate(()=>GGSchools.open(second));
     assert.equal(await page.evaluate(()=>requests[1].known[0].homework.length),2);
     assert.match(await page.textContent('dialog[open]'),/Revised/);
     assert.doesNotMatch(await page.textContent('dialog[open]'),/Removed/);
     await page.evaluate(()=>document.querySelector('dialog[open]').close());
     await assert.rejects(page.evaluate(()=>GGSchools.open({...second,campusId:'north'})));
     await page.evaluate(async()=>{advance();await GGSchools.prepare([second]);});
+    await assert.rejects(page.evaluate(()=>GGSchools.open(second)));
+    await page.evaluate(async()=>{
+      const key='feed:school:v1:'+JSON.stringify(['second','b','south','PARENT']);
+      await GGSync.write(key,{scope:key.slice('feed:school:v1:'.length),offlineDays:1,
+        expires:Date.now()+86400001,groups:[]},86400001);
+    });
     await assert.rejects(page.evaluate(()=>GGSchools.open(second)));
     assert.equal(await page.evaluate(()=>JSON.parse(localStorage.gg_auth).activeProfile.profileId),'a');
     console.log(platform,'school isolation, revisions, removal and denial passed');

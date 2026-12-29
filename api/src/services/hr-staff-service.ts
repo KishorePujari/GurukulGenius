@@ -613,6 +613,8 @@ export async function listStaffProfiles(input: {
        se.total_experience_years AS experience_years,
        se.employment_type,
        s.profile_photo_url,
+       (SELECT photo_version FROM storage_links WHERE institution_id=s.institution_id AND path=s.profile_photo_url
+        AND kind='staff-photos' AND detached_at IS NULL) AS photo_version,
        NULL::numeric AS location_latitude,
        NULL::numeric AS location_longitude,
        s.is_active,
@@ -685,6 +687,7 @@ export async function listStaffProfiles(input: {
       experienceYears: normalizeNum(row.experience_years),
       employmentType: row.employment_type ? String(row.employment_type) : null,
       profilePhotoUrl: row.profile_photo_url ? String(row.profile_photo_url) : null,
+      photoVersion: row.photo_version,
       locationLatitude: row.location_latitude === null || row.location_latitude === undefined ? null : Number(row.location_latitude),
       locationLongitude: row.location_longitude === null || row.location_longitude === undefined ? null : Number(row.location_longitude)
       }:{})
@@ -2756,7 +2759,9 @@ export async function getOwnStaffProfile(input: {
        sc.emergency_contact_name,
        sc.emergency_contact_relation,
        sc.emergency_contact_phone,
-       COALESCE(s.profile_photo_url, '') AS profile_photo_url
+       COALESCE(s.profile_photo_url, '') AS profile_photo_url,
+       (SELECT photo_version FROM storage_links WHERE institution_id=s.institution_id AND path=s.profile_photo_url
+        AND kind='staff-photos' AND detached_at IS NULL) AS photo_version
      FROM staff s
      JOIN staff_contacts sc ON sc.staff_id = s.id
      WHERE s.institution_id = $1::uuid
@@ -2794,6 +2799,7 @@ export async function getOwnStaffProfile(input: {
       emergencyContactRelation: String(row.emergency_contact_relation || ''),
       emergencyContactPhone: String(row.emergency_contact_phone || ''),
       profilePhotoUrl: String(row.profile_photo_url || ''),
+      photoVersion: row.photo_version,
       locationLatitude: null,
       locationLongitude: null
     }

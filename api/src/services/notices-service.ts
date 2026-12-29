@@ -714,7 +714,7 @@ export async function archiveNotice(input: {
   });
 }
 
-import {beginUpload,attachment,storageMessage,type Transfer} from './managed-files.js';
+import {beginUpload,finishTransfer,attachment,storageMessage,type Transfer} from './managed-files.js';
 export async function addNoticeAttachment(input: Transfer & {
   token: string;
   institutionId?: string;
@@ -740,7 +740,8 @@ export async function addNoticeAttachment(input: Transfer & {
   return transaction(async client=>{
     if(!await lockNotice(client,resolved.access,scoped.institutionId,noticeId))return {ok:false as const,error:'Notice not found'};
     const scope={school:scoped.institutionId,profile:resolved.access.profileId,kind:'notice',record:noticeId};
-    if(input.begin)return beginUpload(scope,input,client);
+    if(input.begin||input.part)return beginUpload(scope,input,client);
+    if(input.sourceHash&&(!input.ticket||input.fileUrl||input.fileDataUrl))throw Error('Invalid transfer');
     const campus=(await client.query('SELECT campus_id FROM circulars WHERE institution_id=$1 AND id=$2',[scope.school,noticeId])).rows[0].campus_id;
     const persisted=await attachment(scope,client,resolved.access.accountId,campus,input,safeFileExtFromMime,parseDataUrl);
     const out = await client.query(
@@ -785,6 +786,7 @@ export async function addNoticeAttachment(input: Transfer & {
       metaJson: { fileName: persisted.fileName, mimeType: persisted.mimeType }
     },client);
 
+    if(input.sourceHash&&input.ticket)await finishTransfer(client,scope,input.ticket,String(out.rows[0]?.id));
     return { ok: true as const, attachmentId: cleanText(out.rows[0]?.id) };
 
   }).catch(e=>({ok:false as const,error:storageMessage(e)}));

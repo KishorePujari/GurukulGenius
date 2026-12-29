@@ -131,6 +131,11 @@
     }
     const expires=Math.min(syncedAt+work.lifetime,Date.parse(pack.day+'T00:00:00+05:30')+86400000);
     await store.save({...pack,syncedAt,expires,signal},expires-syncedAt);
+    if(owner===sync.identity()&&epoch===localStorage.getItem('gg_read_epoch')){
+      if(typeof window.CustomEvent==='function')
+        window.dispatchEvent(new CustomEvent('gg:directory-updated',{detail:pack.classes}));
+      void shell.preparePhotos?.(pack.classes).catch(()=>{});
+    }
     return pack;
   }
 

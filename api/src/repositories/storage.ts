@@ -4,7 +4,7 @@ import type {ObjectRef} from '../services/object-store.js';
 import {SetupConflict} from './onboarding.js';
 
 export async function lookup(school:string,path:string):Promise<ObjectRef|undefined>{
-  return (await db.query(`SELECT o.* FROM storage_links l JOIN storage_objects o USING(institution_id,digest)
+  return (await db.query(`SELECT o.*,l.photo_version FROM storage_links l JOIN storage_objects o USING(institution_id,digest)
     WHERE l.institution_id=$1 AND l.path=$2`,[school,path])).rows[0];
 }
 export async function policy(c:Client,id:string,lock=false){
@@ -39,7 +39,7 @@ export async function reserve(c:Client,s:Scope,ref:ObjectRef,id:string){
   const p=await policy(c,s.school,true);
   checkLimit(p,ref.bytes,ref.mime);
   const pending=(await c.query(`SELECT count(*) FILTER(WHERE profile_id=$2)::int AS total,coalesce(sum(bytes),0)::int AS bytes
-    FROM storage_tickets WHERE institution_id=$1 AND expires>now()`,[s.school,s.profile])).rows[0];
+    FROM storage_tickets WHERE institution_id=$1 AND expires>now() AND attachment_id IS NULL`,[s.school,s.profile])).rows[0];
   if(pending.total>=8)throw new SetupConflict('Finish pending uploads or try again later.');
   checkQuota(p,pending.bytes+ref.bytes);
   await c.query(`INSERT INTO storage_tickets(id,institution_id,profile_id,kind,record_id,bytes,mime,bucket)
@@ -47,7 +47,33 @@ export async function reserve(c:Client,s:Scope,ref:ObjectRef,id:string){
 }
 export async function claim(c:Client,s:Scope,id:string){
   const ticket=(await c.query(`UPDATE storage_tickets SET expires=now() WHERE institution_id=$1 AND profile_id=$2
-    AND kind=$3 AND record_id=$4 AND id=$5 AND expires>now() RETURNING *`,[s.school,s.profile,s.kind,s.record,id])).rows[0];
+    AND kind=$3 AND record_id=$4 AND id=$5 AND expires>now() AND source_hash IS NULL RETURNING *`,[s.school,s.profile,s.kind,s.record,id])).rows[0];
   if(!ticket)throw new SetupConflict('Upload expired. Choose the file again.');
   return ticket;
+}
+
+export async function resume(c:Client,s:Scope,hash:string,size:number,mime:string){
+  await policy(c,s.school,true);
+  return (await c.query(`SELECT id,received,attachment_id FROM storage_tickets WHERE institution_id=$1
+    AND profile_id=$2 AND kind=$3 AND record_id=$4 AND source_hash=$5 AND bytes=$6 AND mime=$7
+    AND expires>now() ORDER BY expires DESC LIMIT 1`,[s.school,s.profile,s.kind,s.record,hash,size,mime])).rows[0];
+}
+export async function stage(c:Client,s:Scope,id:string,hash:string,provider:string){
+  await c.query(`UPDATE storage_tickets SET source_hash=$3,staging_provider=$4 WHERE institution_id=$1 AND id=$2`,
+    [s.school,id,hash,provider]);
+}
+export async function activeTransfer(c:Client,s:Scope,id:string){
+  const row=(await c.query(`SELECT * FROM storage_tickets WHERE institution_id=$1 AND profile_id=$2
+    AND kind=$3 AND record_id=$4 AND id=$5 AND source_hash IS NOT NULL AND expires>now() FOR UPDATE`,
+    [s.school,s.profile,s.kind,s.record,id])).rows[0];
+  if(!row)throw new SetupConflict('Upload expired. Choose the file again.');
+  return row;
+}
+export async function advance(c:Client,s:Scope,id:string,received:number){
+  await c.query(`UPDATE storage_tickets SET received=$3,expires=now()+interval '10 minutes'
+    WHERE institution_id=$1 AND id=$2`,[s.school,id,received]);
+}
+export async function finishTransfer(c:Client,s:Scope,id:string,attachment:string){
+  await c.query(`UPDATE storage_tickets SET attachment_id=$3 WHERE institution_id=$1 AND id=$2 AND source_hash IS NOT NULL`,
+    [s.school,id,attachment]);
 }

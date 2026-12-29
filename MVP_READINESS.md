@@ -4,6 +4,79 @@
 school acceptance, deployment, billing change or mobile release. No new modules
 until MVP-08 unless the pilot owner records a launch blocker here.
 
+## MVP-29B: Offline school, campus, role and child selection
+
+**Partial implementation, not full offline session switching.** Migration 238
+applied locally. Deploy migration, restart the API, then distribute updated
+Android and iOS bundles. Open the dashboard online first to provision records.
+
+- [x] Native clients use the existing school download and profile selectors.
+  Teacher, Parent and Student profiles returned for the signed-in account can
+  open a full-screen saved workspace with Homework and Attendance when granted.
+  Campus selection follows authorized profiles or available teacher groups.
+  Children are shown individually. The encrypted selection can be restored
+  on offline dashboard load, subject to the original session and access checks.
+- [x] The target school verifies identified installations and can revoke them
+  without switching the server session. New verified records use the shorter
+  school policy (maximum seven days), bounded by the active native session.
+  Legacy records without a verified device policy retain eight hours or
+  midnight, whichever comes first. No remote revocation can take effect on
+  a disconnected phone until revalidation or local expiry.
+- [x] Online events re-fetch the open workspace. Removed children and denied
+  workspaces close. Continue online requires an explicit selection, checks
+  pending work and uses normal profile selection for a different profile.
+  Switching saved views does not transfer, replay or delete the owner's queue.
+  Platform settings remain online only.
+- [x] Local checks: npm run typecheck, npm run test:release (including destination
+  device denial and preserved active profile), node scripts/check-school-workspaces.mjs
+  (simulated Android/iOS: sibling separation, restored selection, pending work,
+  stale permissions, expiry bounds), node scripts/check-offline-screens.mjs,
+  Android debug build and Swift parse.
+- [ ] Secondary profiles still use a saved workspace, not the full authenticated
+  dashboard, menu or independent native session. Other roles and new secondary
+  transactions require online selection. Per-profile native write queues and
+  revalidated background replay across profiles are not implemented.
+- [ ] Verify on real Android and iOS devices: Teacher with pending attendance
+  to Parent to sibling to Teacher, app lock, expired access, disconnected
+  startup, API-only outage, reconnection, revocation and cross-region routing.
+
+## MVP-29A: Intelligent storage and bandwidth optimization
+
+Migrations 235–237 applied locally. Deploy migrations and API before the new
+web/mobile bundles. Back up the private objects **and** database together;
+older API versions cannot read archived evidence or compressed local PDFs.
+
+- [x] Managed student and staff photos use opaque versions. Attendance roster
+  deltas include the photo reference and version, not the image. Attendance,
+  staff lists and personal settings reuse 96 px previews in the scoped native
+  database. Same version and valid context: no image request. Missing, changed,
+  expired or evicted: fetch when online and authorized. No persistent photo
+  cache for company profiles, browsers or unversioned legacy URLs.
+- [x] Teacher prefetch uses two workers, at most 48 missing previews per pass,
+  skips data saver when reported, and shares in-flight requests with visible
+  images. Academic lifetime (8 hours if unknown), access policy and disposable
+  feed budget apply. No queued work is evicted to make room for images.
+- [x] JPEG resizing before eligible uploads. Large proxied homework and notice
+  attachments support 384 KiB parts; retry the same file within the ticket
+  window to resume or reuse a completed attachment for the same profile,
+  school and record. Server verifies the complete digest. Direct signed uploads
+  keep their existing flow. This does not extend offline draft size limits.
+- [x] Local managed PDFs of at least 64 KiB use lossless compression before
+  encryption if savings exceed 5%. Quotas report logical bytes, not disk space
+  or measured bandwidth. Storage groups show unique objects including previews;
+  objects shared across categories may appear in more than one group.
+- [x] New bill, governance and quality evidence uses encrypted managed objects.
+  Existing database evidence remains readable. In api, run
+  `npx tsx scripts/archive-evidence.ts <institution-uuid>` for counts; after
+  backup, append `--apply` for up to 100 per category per run. Verify counts
+  and authorized downloads. No existing local evidence needed conversion.
+- [x] Local checks: typecheck, test:storage (fresh PostgreSQL migration replay,
+  photo revisions, interrupted transfer, PDF round trip, cross-school and
+  campus denial), check-offline-screens.mjs (mock native photo in attendance).
+- [ ] Rebuild Android/iOS. On devices test repeat visits, replacement at the
+  same URL, removal, account/campus switching, eviction, and interrupted upload.
+  Validate production object storage, restore and lifecycle rules separately.
+
 ## MVP-29: Universal Offline-First Architecture
 
 **Partial rollout, not universal parity.** Deploy the API before updating Android/iOS.

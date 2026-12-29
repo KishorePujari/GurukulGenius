@@ -52,16 +52,20 @@ export async function rosterRows(c:Client,a:TenantAccessProfile,sections:string[
   const args=[a.tenantId,a.allowedCampusIds,sections,day];
   const students=await c.query(`SELECT DISTINCT d.campus_course_section_id AS section,s.id,
     s.full_name AS name,coalesce(d.roll_number,'') AS roll,
+    l.path AS photo,l.photo_version AS "photoVersion",
     EXISTS(SELECT FROM student_leave_requests l WHERE l.institution_id=$1 AND l.student_id=s.id
       AND l.campus_course_section_id=d.campus_course_section_id AND l.is_active AND l.status='APPROVED'
       AND $4::date BETWEEN l.from_date AND l.to_date) AS "leave"
     FROM student_academic_details d JOIN students s ON s.id=d.student_id AND s.institution_id=$1
+    LEFT JOIN storage_links l ON l.institution_id=s.institution_id AND l.path=s.profile_photo_url
+      AND l.kind='student-photos' AND l.detached_at IS NULL AND s.campus_id=d.campus_id
+      AND split_part(split_part(l.path,'/',4),'.',1)=s.id::text
     WHERE d.institution_id=$1 AND d.campus_id=ANY($2::uuid[]) AND d.campus_course_section_id=ANY($3::uuid[])
       AND d.is_active AND d.is_current AND s.is_active AND NOT s.soft_deleted
     ORDER BY section,roll,s.id`,args);
   const taken=await c.query(`SELECT campus_course_section_id AS section,period_no AS period
     FROM attendance_sessions WHERE institution_id=$1 AND campus_id=ANY($2::uuid[])
     AND campus_course_section_id=ANY($3::uuid[]) AND attendance_date=$4::date`,args);
-  return {students:students.rows as {section:string;id:string;name:string;roll:string;leave:boolean}[],
+  return {students:students.rows as {section:string;id:string;name:string;roll:string;leave:boolean;photo:string|null;photoVersion:string|null}[],
     taken:taken.rows as {section:string;period:number}[]};
 }

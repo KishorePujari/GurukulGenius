@@ -258,6 +258,7 @@ homeworkRouter.post('/:id/attachments', async (req, res) => {
     fileUrl: parsed.data.fileUrl,
     fileDataUrl: parsed.data.fileDataUrl,
     begin:parsed.data.begin,ticket:parsed.data.ticket,
+    sourceHash:parsed.data.sourceHash,part:parsed.data.part,
     fileKey: parsed.data.fileKey,
     storageProvider: parsed.data.storageProvider,
     bucketName: parsed.data.bucketName,

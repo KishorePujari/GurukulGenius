@@ -196,7 +196,8 @@
       groups.replaceChildren();
       for(const item of result.groups){
         const li=document.createElement('li');
-        li.textContent=item.kind.replaceAll('-',' ')+': '+item.files+' files, '+mib(item.original)+' before optimization';
+        li.textContent=item.kind.replaceAll('-',' ')+': '+item.files+' files, '+mib(item.original)+' before optimization'+
+          (item.copies==null?'':' / '+item.copies+' unique, '+mib(item.size)+' including previews');
         groups.append(li);
       }
       for(const k of ['quota','warning','retention','upload'])policy.elements.namedItem(k).value=d[k]??'';

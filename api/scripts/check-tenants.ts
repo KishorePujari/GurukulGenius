@@ -2911,6 +2911,16 @@ try {
   await db.query("INSERT INTO student_parents(student_id,parent_type,mobile_number) VALUES($1,'MOTHER','9000000013')",[otherChild]);
   const secondary=await request(readSchool,parent,linked);
   assert.deepEqual(secondary.groups.map((g:any)=>g.id),[otherChild]);
+  const deviceHash=createHash('sha256').update(randomUUID()).digest('hex');
+  await db.query(`UPDATE auth_sessions SET installation_hash=$1,mobile_platform='Android'
+    WHERE access_token_hash=$2 AND active_profile_id=$3`,
+    [deviceHash,createHash('sha256').update(parent).digest('hex'),primary.profileId]);
+  assert.ok((await request(readSchool,parent,linked)).offlineDays>=1);
+  await db.query('UPDATE mobile_installations SET revoked_at=now() WHERE installation_hash=$1 AND institution_id=$2',
+    [deviceHash,b.institutionId]);
+  await request(readSchool,parent,linked,403);
+  await db.query('UPDATE mobile_installations SET revoked_at=NULL WHERE installation_hash=$1 AND institution_id=$2',
+    [deviceHash,b.institutionId]);
   assert.equal((await request('auth/me/bootstrap',parent)).activeProfile.profileId,primary.profileId);
   await request(readSchool,other,linked,403);
   await db.query('UPDATE auth_profiles SET is_active=false WHERE id=$1',[linked.profileId]);

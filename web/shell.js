@@ -574,21 +574,22 @@
     return `${apiRoot}${path}`;
   }
 
-  function fileAttributes(raw,school,image=false) {
+  function fileAttributes(raw,school,image=false,version='') {
     const value=String(raw || '');
     const path=value.match(/\/uploads\/(?:student-photos|staff-photos|staff-documents|attendance-leave-docs|homework-answers|homework-attachments|notice-attachments|circular-attachments)\/[a-z0-9_.-]+$/i)?.[0];
     const quote=s=>String(s).replaceAll('&','&amp;').replaceAll('"','&quot;').replaceAll('<','&lt;');
-    if (path) return (image?'':'href="#" ')+ 'data-private-file="'+quote(path)+'" data-school="'+quote(school||state.activeProfile?.tenantId||'')+'"';
+    if (path) return (image?'':'href="#" ')+ 'data-private-file="'+quote(path)+'" data-school="'+quote(school||state.activeProfile?.tenantId||'')+'"'+
+      (image&&version?' data-photo-version="'+quote(version)+'"':'');
     if (!/^(https?:\/\/|\.\/?|\/[^/])/i.test(value) && !(image && /^data:image\/(png|jpeg|webp|gif);base64,/i.test(value))) return '';
     return (image?'src':'href')+'="'+quote(value)+'"';
   }
 
-  async function readPrivate(element) {
+  async function readPrivate(element,photoVersion) {
     const token=state.sessionToken;
     const {privateFile:path,school:institutionId}=element.dataset;
     const request=direct=>fetch(api('/files/read'),{
       method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
-      body:JSON.stringify({institutionId,path,thumbnail:element.tagName==='IMG',direct}),cache:'no-store',redirect:'error'
+      body:JSON.stringify({institutionId,path,thumbnail:element.tagName==='IMG',direct,photoVersion}),cache:'no-store',redirect:'error'
     });
     let response=await request(!window.GG_CONFIG?.nativeApp);
     if(response.ok&&response.headers.get('content-type')?.startsWith('application/json')){
@@ -605,9 +606,63 @@
     return blob;
   }
 
+  const pendingPhotos=new Map();
+  async function thumbnail(img){
+    const sync=window.GGSync,p=state.activeProfile;
+    const {privateFile:path,school,photoVersion:version}=img.dataset;
+    if(!sync?.nativeRecords||!sync.identity()||!p||p.tenantId!==school||p.roleCode.startsWith('COMPANY_')||
+      !/^\/uploads\/(student|staff)-photos\//.test(path)||!/^[-a-f0-9]{36}$/.test(version))return readPrivate(img);
+    const owner=sync.identity(),epoch=localStorage.getItem('gg_read_epoch');
+    const valid=()=>owner===sync.identity()&&epoch===localStorage.getItem('gg_read_epoch')&&
+      p===state.activeProfile&&state.sessionToken;
+    const resource='feed:photo:'+path;
+    const key=JSON.stringify([owner,epoch,resource,version]);
+    if(!pendingPhotos.has(key)){
+      const task=(async()=>{
+        const previous=await sync.read(resource);
+        if(!valid())return;
+        if(previous?.version===version&&previous.expires>Date.now()&&previous.syncedAt<=Date.now()&&
+          typeof previous.data==='string'&&previous.data.length<=131072){
+          return new Blob([Uint8Array.from(atob(previous.data),c=>c.charCodeAt(0))],{type:'image/jpeg'});
+        }
+        if(!navigator.onLine||savedScreen)return;
+        const blob=await readPrivate(img,version);
+        if(!valid()||blob?.type!=='image/jpeg'||blob.size>98304)return;
+        const bytes=new Uint8Array(await blob.arrayBuffer());
+        let binary='';
+        for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192));
+        if(!valid())return;
+        const ttl=sync.academicLifetime(p);
+        if(ttl>0)await sync.write(resource,{version,data:btoa(binary),expires:Date.now()+ttl},ttl).catch(()=>{});
+        if(valid())return blob;
+      })().finally(()=>pendingPhotos.delete(key));
+      pendingPhotos.set(key,task);
+    }
+    const result=await pendingPhotos.get(key);
+    if(valid()&&path===img.dataset.privateFile&&version===img.dataset.photoVersion&&school===img.dataset.school)return result;
+  }
+
+  async function preparePhotos(classes){
+    const sync=window.GGSync;
+    if(!sync?.nativeRecords||!navigator.onLine||navigator.connection?.saveData||!canSync('attendance_take'))return;
+    const owner=sync.identity(),epoch=localStorage.getItem('gg_read_epoch'),school=state.activeProfile?.tenantId;
+    const jobs=classes.flatMap(c=>c.students.filter(s=>s.photo&&s.photoVersion));
+    let remaining=48;
+    async function worker(){
+      while(jobs.length&&remaining>0&&!document.hidden&&navigator.onLine){
+        const {photo:privateFile,photoVersion}=jobs.shift();
+        const existing=await sync.read('feed:photo:'+privateFile);
+        if(!owner||owner!==sync.identity()||epoch!==localStorage.getItem('gg_read_epoch')||!canSync('attendance_take'))return;
+        if(existing?.version===photoVersion&&existing.expires>Date.now())continue;
+        if(remaining--<=0)return;
+        await thumbnail({tagName:'IMG',dataset:{school,privateFile,photoVersion}}).catch(()=>{});
+      }
+    }
+    await Promise.all([worker(),worker()]);
+  }
   async function previewPhoto(img) {
     try {
-      const blob=await readPrivate(img);
+      const blob=await thumbnail(img);
       if (!blob || !img.isConnected || !/^image\/(png|jpeg|gif|webp)$/.test(blob.type)) return;
       const url=URL.createObjectURL(blob);
       const release=()=>URL.revokeObjectURL(url);
@@ -617,11 +672,12 @@
     } catch { /* Leave the photo placeholder in place. */ }
   }
 
-  function setPhoto(img,value,school) {
+  function setPhoto(img,value,school,version) {
     const template=document.createElement('template');
-    template.innerHTML='<img '+fileAttributes(value,school,true)+'>';
+    template.innerHTML='<img '+fileAttributes(value,school,true,version)+'>';
     const photo=template.content.firstChild;
     img.removeAttribute('data-private-file');
+    img.removeAttribute('data-photo-version');
     img.src=photo.getAttribute('src') || './assets/brand/logo-mark-64.png';
     if (photo.dataset.privateFile) {
       Object.assign(img.dataset,photo.dataset);
@@ -2092,7 +2148,51 @@
   }
 
   async function postJson(url, body) { return sendJson('POST', url, body); }
+  async function optimizePhoto(data,max=1920){
+    if(typeof data!=='string'||data.length<210000||!/^data:image\/jpeg;base64,/i.test(data))return data;
+    try{
+      const image=new Image();
+      image.src=data;
+      await image.decode();
+      if(!image.width||!image.height||image.width*image.height>25000000)return data;
+      const ratio=Math.min(1,max/Math.max(image.width,image.height));
+      const canvas=document.createElement('canvas');
+      canvas.width=Math.max(1,Math.round(image.width*ratio));
+      canvas.height=Math.max(1,Math.round(image.height*ratio));
+      canvas.getContext('2d').drawImage(image,0,0,canvas.width,canvas.height);
+      const smaller=canvas.toDataURL('image/jpeg',0.86);
+      if(smaller.startsWith('data:image/jpeg;base64,')&&smaller.length<data.length)return smaller;
+    }catch{ /* Unsupported decoders retain the original upload. */ }
+    return data;
+  }
   async function postAttachment(url,payload){
+    if(payload.fileDataUrl&&payload.mimeType){
+      const owner=readContext();
+      const data=await optimizePhoto(payload.fileDataUrl);
+      payload={...payload,fileDataUrl:data};
+      if(owner!==readContext())return {ok:false,error:'Profile changed.'};
+      if((window.GG_CONFIG?.nativeApp||!window.GG_DIRECT_UPLOAD)&&data.length>524288&&window.crypto?.subtle){
+        const {fileDataUrl,...meta}=payload;
+        const encoded=fileDataUrl.split(',')[1],bytes=Uint8Array.from(atob(encoded),c=>c.charCodeAt(0));
+        const sourceHash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),
+          b=>b.toString(16).padStart(2,'0')).join('');
+        const send=body=>owner===readContext()?postJson(url,{...meta,...body}):{ok:false,error:'Profile changed.'};
+        const start=await send({begin:bytes.length,sourceHash});
+        if(!start.ok||start.attachmentId)return start;
+        if(start.resume){
+          let offset=start.offset;
+          const ticket=start.ticket;
+          while(offset<bytes.length){
+            const part={offset,data:encoded.slice(offset/3*4,offset/3*4+524288)};
+            const result=await send({ticket,part});
+            if(!result.ok)return result;
+            if(result.offset!==Math.min(bytes.length,offset+393216))return {ok:false,error:'Retry this upload.'};
+            offset=result.offset;
+          }
+          return send({ticket,sourceHash});
+        }
+      }
+    }
     if(window.GG_CONFIG?.nativeApp||!payload.fileDataUrl||!payload.mimeType||!window.GG_DIRECT_UPLOAD)return postJson(url,payload);
     const {fileDataUrl,...meta}=payload;
     const raw=atob(fileDataUrl.split(',')[1]);
@@ -4165,22 +4265,20 @@
       });
     }
 
-    if (el.profileSelect) {
-      el.profileSelect.addEventListener('change', async () => {
+    async function switchProfile(profileId,requestedWard='',reconnecting=false) {
         if (state.suppressSelectChange) return;
-        const profileId = String(el.profileSelect.value || '').trim();
         const selected=state.profiles.find(p=>p.profileId===profileId);
         el.profileSelect.value=state.activeProfile.profileId;
         if(!selected||profileId===state.activeProfile.profileId||el.profileSelect.disabled)return;
         if(window.GGSync?.nativeRecords){
-          if(networkUnavailable||!navigator.onLine){
+          if(!reconnecting&&(networkUnavailable||!navigator.onLine)){
             try{
               await loadHelper('GGSchools','school-workspaces');
-              await window.GGSchools.open(selected);
+              await window.GGSchools.open(selected,undefined,state.profiles);
             }catch{setMessage('Go online to prepare this school.');}
             return;
           }
-          if(!await safeSchoolSwitch()){
+          if(!await safeSchoolSwitch()||window.GGWork?.hasPending()){
             setMessage('Finish syncing saved work before switching profiles.');
             return;
           }
@@ -4195,6 +4293,10 @@
         setBusy(true, 'Switching profile', 'Loading your dashboard...');
         try {
           const out = await postJson(api('/auth/profile/select'), { token: state.sessionToken, profileId });
+          if(out.offline&&!reconnecting&&window.GGSync?.nativeRecords){
+            await loadHelper('GGSchools','school-workspaces');
+            return await window.GGSchools.open(selected,undefined,state.profiles);
+          }
           if (!out.ok) return setMessage(out.error || 'Switch failed', true);
           const auth=JSON.parse(localStorage.getItem('gg_auth')||'null');
           if (!(window.GGSession?auth?.session:auth?.token===state.sessionToken) ||
@@ -4206,15 +4308,31 @@
           invalidateReads();
           if(!window.GGSync?.nativeRecords)clearLocalSnapshots();
           closeInbox();
+          if(requestedWard&&isWardAwareRole(selected.roleCode))
+            localStorage.setItem('gg_active_ward_'+selected.tenantId+'_'+profileId,requestedWard);
           await storeAuth({...auth,activeProfile:out.activeProfile});
           location.replace('./dashboard.html');
+          return true;
         } catch (_err) {
           setMessage('Failed to switch context', true);
         } finally {
           el.profileSelect.disabled=el.wardSelect.disabled=false;
           setBusy(false);
         }
-      });
+    }
+    if (el.profileSelect) {
+      el.profileSelect.addEventListener('change',()=>switchProfile(String(el.profileSelect.value||'').trim()));
+      window.GGShell.continueWorkspace=async(p,ward)=>{
+        if(!navigator.onLine||!window.GGSync?.nativeRecords)return false;
+        const selected=state.profiles.find(q=>['tenantId','campusId','profileId','roleCode'].every(k=>(p[k]??null)===(q[k]??null)));
+        if(!selected)return false;
+        if(selected.profileId!==state.activeProfile.profileId)
+          return switchProfile(selected.profileId,ward,true);
+        if(!ward||!state.wards.some(w=>w.studentId===ward)||window.GGWork?.hasPending()||!await safeSchoolSwitch())return false;
+        localStorage.setItem('gg_active_ward_'+p.tenantId+'_'+p.profileId,ward);
+        location.replace('./dashboard.html');
+        return true;
+      };
     }
 
     if (el.wardSelect) {
@@ -4225,7 +4343,7 @@
         if(window.GGSync?.nativeRecords&&(networkUnavailable||!navigator.onLine)){
           try{
             await loadHelper('GGSchools','school-workspaces');
-            await window.GGSchools.open(state.activeProfile,wardId);
+            await window.GGSchools.open(state.activeProfile,wardId,state.profiles);
           }catch{setMessage('Connect to load this child’s records.');}
           return;
         }
@@ -4623,7 +4741,7 @@
     })),
     selectContext,
     showFixedChoice,
-    fileAttributes,setPhoto,
+    fileAttributes,setPhoto,preparePhotos,
     selectTopTab,
     canOpen:key=>isItemAllowedByPermission({key}),
     async assignSectionStaff(institutionId,sectionId,refresh){
@@ -4846,7 +4964,7 @@
     recordOutcome,
     refreshNotificationInboxSummary,
     api,
-    postJson,postAttachment,
+    postJson,postAttachment,optimizePhoto,
     putJson,
     patchJson,
     getJson,

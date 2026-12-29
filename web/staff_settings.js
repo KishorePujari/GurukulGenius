@@ -704,7 +704,7 @@
         if (!entry.isIntersecting) return;
         const img = entry.target;
         const src = String(img.getAttribute('data-src') || '').trim();
-        if (src) window.GGShell.setPhoto(img,src,selectedInstitutionId());
+        if (src) window.GGShell.setPhoto(img,src,selectedInstitutionId(),img.dataset.version);
         img.removeAttribute('data-src');
         observer.unobserve(img);
       });
@@ -932,7 +932,7 @@
     });
     detailBody.innerHTML =
       '<div class="staff-detail-head">' +
-        `<img class="staff-detail-avatar" ${window.GGShell.fileAttributes(mediaUrl(row.profilePhotoUrl),selectedInstitutionId(),true)} alt="${escapeHtml(row.fullName || 'Staff')}" />` +
+        `<img class="staff-detail-avatar" ${window.GGShell.fileAttributes(mediaUrl(row.profilePhotoUrl),selectedInstitutionId(),true,row.photoVersion)} alt="${escapeHtml(row.fullName || 'Staff')}" />` +
         '<div class="staff-detail-title">' +
           `<h4>${escapeHtml(row.fullName || '-')}</h4>` +
           `<p>${escapeHtml(row.designationName || 'Designation not set')} • ${escapeHtml(row.departmentName || 'Department not set')}</p>` +
@@ -1256,7 +1256,7 @@
     galleryGrid.innerHTML = rows.map((row, idx) => (
       `<article class="staff-card" data-staff-id="${escapeHtml(row.id)}" style="animation-delay:${Math.min(idx * 42, 420)}ms">` +
         '<div class="staff-card-head">' +
-          `<img class="staff-card-avatar" src="./assets/brand/logo-mark-64.png" data-src="${escapeHtml(mediaUrl(row.profilePhotoUrl || ''))}" alt="${escapeHtml(row.fullName || 'Staff')}" loading="lazy" />` +
+          `<img class="staff-card-avatar" data-version="${escapeHtml(row.photoVersion||'')}" src="./assets/brand/logo-mark-64.png" data-src="${escapeHtml(mediaUrl(row.profilePhotoUrl || ''))}" alt="${escapeHtml(row.fullName || 'Staff')}" loading="lazy" />` +
           '<div class="staff-card-title">' +
             `<h4>${escapeHtml(row.fullName || '-')}</h4>` +
             `<p>${escapeHtml(row.designationName || 'Designation not set')}</p>` +
@@ -1574,7 +1574,7 @@
     staffSalaryPfInput.value = String(row.salaryDeductionPf || 0);
     staffSalaryOtherDeductionInput.value = String(row.salaryDeductionOther || 0);
     staffPhotoUrlInput.value = row.profilePhotoUrl || '';
-    if (staffPhotoPreview) window.GGShell.setPhoto(staffPhotoPreview,mediaUrl(row.profilePhotoUrl),selectedInstitutionId());
+    if (staffPhotoPreview) window.GGShell.setPhoto(staffPhotoPreview,mediaUrl(row.profilePhotoUrl),selectedInstitutionId(),row.photoVersion);
     updatePayComputed();
     staffActiveInput.value = row.isActive ? 'true' : 'false';
     modal.classList.remove('hidden');

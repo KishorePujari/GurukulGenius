@@ -250,8 +250,13 @@
       if (!state.image) return window.alert('Capture or pick a photo first.');
       const onDone = typeof opts.onDone === 'function' ? opts.onDone : null;
       if (onDone) {
+        let dataUrl=canvas.toDataURL('image/jpeg',0.86);
+        for(const quality of [0.78,0.70]){
+          if(dataUrl.length<109200)break;
+          dataUrl=canvas.toDataURL('image/jpeg',quality);
+        }
         await onDone({
-          dataUrl: canvas.toDataURL('image/jpeg', 0.93),
+          dataUrl,
           mimeType: 'image/jpeg',
           fileName: 'profile-photo'
         });

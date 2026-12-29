@@ -299,7 +299,7 @@
     if (!profile?.id) return;
     selfStaffId = String(profile.id || '');
     staffPhotoUrlInput.value = String(profile.profilePhotoUrl || '');
-    window.GGShell.setPhoto(staffPhotoPreview,mediaUrl(staffPhotoUrlInput.value));
+    window.GGShell.setPhoto(staffPhotoPreview,mediaUrl(staffPhotoUrlInput.value),undefined,profile.photoVersion);
     staffFirstNameInput.value = String(profile.firstName || '');
     staffMiddleNameInput.value = String(profile.middleName || '');
     staffLastNameInput.value = String(profile.lastName || '');

@@ -62,17 +62,23 @@ export async function generate(c:Client,school:string,campus:string){
     date_trunc('month',d.next_day)::date+interval '2 months - 1 day')::date FROM due d
     WHERE r.institution_id=$1 AND r.campus_id=$2 AND r.id=d.id RETURNING r.id,r.creator,r.maker`,[school,campus])).rows;
 }
+import {readEvidence,storeEvidence} from './managed-evidence.js';
 export async function attach(c:Client,s:Scope,id:string,profile:string,mime:string,bytes:Buffer,key:string){
-  const result=await c.query(`INSERT INTO book_documents(institution_id,campus_id,bill_id,creator,mime,encrypted)
-    SELECT $1,$2,id,$4,$5,pgp_sym_encrypt_bytea($6,$7) FROM expense_bills
+  const bill=await c.query(`SELECT 1 FROM expense_bills WHERE institution_id=$1 AND campus_id=$2
+    AND id=$3 AND state='Pending' FOR UPDATE`,[s.institutionId,s.campusId,id]);
+  if(!bill.rowCount)throw new SetupConflict('Attach evidence before approval.');
+  const path=await storeEvidence(c,s,'book_documents',profile,bytes,key);
+  const result=await c.query(`INSERT INTO book_documents(institution_id,campus_id,bill_id,creator,mime,managed_path)
+    SELECT $1,$2,id,$4,$5,$6 FROM expense_bills
     WHERE institution_id=$1 AND campus_id=$2 AND id=$3 AND state='Pending'`,
-    [s.institutionId,s.campusId,id,profile,mime,bytes,key]);
+    [s.institutionId,s.campusId,id,profile,mime,path]);
   if(!result.rowCount) throw new SetupConflict('Attach evidence before approval.');
 }
 export async function document(c:Client,s:Scope,id:string,key:string){
-  const row=(await c.query(`SELECT mime,pgp_sym_decrypt_bytea(encrypted,$4) AS bytes FROM book_documents
+  const row=(await c.query(`SELECT managed_path,mime,pgp_sym_decrypt_bytea(encrypted,$4) AS bytes FROM book_documents
     WHERE institution_id=$1 AND campus_id=$2 AND bill_id=$3`,[s.institutionId,s.campusId,id,key])).rows[0];
   if(!row) throw new SetupConflict('Attachment unavailable.');
+  await readEvidence(c,s,row,key);
   return {mime:row.mime,content:row.bytes.toString('base64')};
 }
 export async function yearLock(c:Client,school:string){

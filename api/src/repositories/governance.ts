@@ -45,9 +45,10 @@ export async function history(c:Client,s:Scope,id:string){
   return (await c.query(`SELECT id,revision,action,due::text,notes,mime,created_at FROM governance_events g
     WHERE ${match} AND item_id=$3 ORDER BY revision DESC`,[...keys(s),id])).rows;
 }
+import {readEvidence,storeEvidence} from './managed-evidence.js';
 export async function file(c:Client,s:Scope,id:string,key:string){
-  return (await c.query(`SELECT mime,pgp_sym_decrypt_bytea(encrypted,$4) AS bytes FROM governance_events g
-    WHERE ${match} AND id=$3 AND encrypted IS NOT NULL`,[...keys(s),id,key])).rows[0];
+  return readEvidence(c,s,(await c.query(`SELECT managed_path,mime,pgp_sym_decrypt_bytea(encrypted,$4) AS bytes FROM governance_events g
+    WHERE ${match} AND id=$3 AND (encrypted IS NOT NULL OR managed_path IS NOT NULL)`,[...keys(s),id,key])).rows[0],key);
 }
 export async function audit(c:Client,s:Scope,a:Actor,action:string,id:string){
   await c.query(`INSERT INTO audit_logs(tenant_institution_id,actor_account_id,actor_profile_id,event_code,event_status,module_code,payload_json,created_at)
@@ -62,9 +63,10 @@ export async function save(c:Client,s:Scope,a:Actor,v:Entry,action:string,state:
     WHERE ${match} AND id=$3 RETURNING id,revision`,[...keys(s),id,v.owner,v.due,state])).rows[0]:
     (await c.query(`INSERT INTO governance_items(institution_id,campus_id,kind,title,authority,owner,due)
     VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id,revision`,[...keys(s),v.kind,v.title,v.authority,v.owner,v.due])).rows[0];
-  await c.query(`INSERT INTO governance_events(institution_id,campus_id,item_id,revision,action,due,owner,actor,notes,mime,encrypted)
-    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,pgp_sym_encrypt_bytea($11,$12))`,
-    [...keys(s),row.id,row.revision,action,v.due,v.owner,a.profileId,notes,attachment?.mime,attachment?.bytes,attachment?.key]);
+  const path=attachment?await storeEvidence(c,s,'governance_events',a.profileId,attachment.bytes,attachment.key):null;
+  await c.query(`INSERT INTO governance_events(institution_id,campus_id,item_id,revision,action,due,owner,actor,notes,mime,managed_path)
+    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+    [...keys(s),row.id,row.revision,action,v.due,v.owner,a.profileId,notes,attachment?.mime,path]);
   await audit(c,s,a,action,row.id);
   return row;
 }

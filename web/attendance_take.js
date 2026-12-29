@@ -316,9 +316,26 @@
   function studentPhoto(student) {
     const srcRaw = String(student.profilePhotoUrl || student.photoUrl || student.profileImageUrl || student.photo || '').trim();
     const src = resolveMediaUrl(srcRaw);
-    if (src) return `<img ${window.GGShell.fileAttributes(src,institutionId(),true)} alt="${C.escapeHtml(student.fullName || 'Student')}" loading="lazy" />`;
+    if (src) return `<img ${window.GGShell.fileAttributes(src,institutionId(),true,student.photoVersion)} alt="${C.escapeHtml(studentInitials(student.fullName))}" loading="lazy" />`;
     return `<span>${C.escapeHtml(studentInitials(student.fullName))}</span>`;
   }
+
+  window.addEventListener('gg:directory-updated',({detail})=>{
+    const byId=new Map(detail.flatMap(group=>group.students.map(s=>[s.id,s])));
+    const changed=new Map();
+    for(const student of state.students){
+      const fresh=byId.get(student.studentId);
+      if(!fresh||fresh.photoVersion===student.photoVersion)continue;
+      Object.assign(student,{profilePhotoUrl:fresh.photo,photo:fresh.photo,photoVersion:fresh.photoVersion});
+      changed.set(student.studentId,studentPhoto(student));
+    }
+    if(!changed.size)return;
+    for(const ring of document.querySelectorAll('[data-ring-student]')){
+      const html=changed.get(ring.dataset.ringStudent);
+      const avatar=ring.querySelector('.at-avatar');
+      if(html&&avatar)avatar.innerHTML=html;
+    }
+  });
 
   function nextStatus(current) {
     const choices=STATUS_ORDER.filter(s=>window.GGAttendanceChoice.allowed(state.effectivePolicy,s));
@@ -1274,7 +1291,7 @@
       state.leaveSet=new Set(assigned.students.filter(s=>s.leave).map(s=>s.id));
       el.leaveNotice.textContent=state.leaveSet.size+' on approved leave';
       el.leavesLink.href=leaveRoute(false);
-      for(const s of assigned.students)allRows.push({studentId:s.id,sectionId:assigned.id,fullName:s.name,rollNumber:s.roll});
+      for(const s of assigned.students)allRows.push({studentId:s.id,sectionId:assigned.id,fullName:s.name,rollNumber:s.roll,photo:s.photo,photoVersion:s.photoVersion});
     }else{
       await loadApprovedLeaves();
     let page = 1;
@@ -1693,7 +1710,7 @@
       el.period.disabled=group.daily;
       localRegister.dirty=false;
       const blocked=group.closed||!numbers.includes(period)||group.taken.includes(period);
-      state.students=blocked?[]:sortedStudents(group.students.map(s=>({studentId:s.id,fullName:s.name,rollNumber:s.roll})));
+      state.students=blocked?[]:sortedStudents(group.students.map(s=>({studentId:s.id,fullName:s.name,rollNumber:s.roll,photo:s.photo,photoVersion:s.photoVersion})));
       state.studentMap=new Map(state.students.map(s=>[s.studentId,s]));
       state.entryMap.clear();
       state.leaveSet=new Set(group.students.filter(s=>s.leave).map(s=>s.id));

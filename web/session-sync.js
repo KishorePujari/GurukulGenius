@@ -143,7 +143,7 @@
     };
     // Never return legacy data unless native ownership checks and import succeeded.
     const prior=async()=>resource!=='feed:navigation-v1' && !resource.startsWith('feed:dashboard:') &&
-      !resource.startsWith('feed:school:') &&
+      !resource.startsWith('feed:school:') && !resource.startsWith('feed:photo:') &&
       window.indexedDB && localStorage.getItem(generationName) && current()
       ? vault(resource,false,true):null;
     return {

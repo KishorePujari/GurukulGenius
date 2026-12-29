@@ -1233,14 +1233,15 @@ export async function offlineRoster(token:string,input?:{institutionId:string;pr
       closed:calendar?.summary.working===false || (!!calendar?.lessons&&!periods.length),
       attendanceMode:modeFor(day),afternoonStart:policy.afternoonStart,
       daily:modeFor(day)==='ONCE_DAILY',requiredPeriodsPerDay:modeFor(day)==='ONCE_DAILY'?1:policy.requiredPeriodsPerDay,taken:taken.filter(x=>x.section===section.id).map(x=>x.period),
-      students:members.map(({id,name,roll,leave})=>({id,name,roll,leave}))});
+      students:members.map(({id,name,roll,leave,photo,photoVersion})=>({id,name,roll,leave,
+        ...(input?.directory&&photo&&photoVersion?{photo,photoVersion}:{})}))});
   }
   await writeAudit({institutionId:a.tenantId,actorAccountId:a.accountId,actorProfileId:a.profileId,
     actionCode:'ATTENDANCE_OFFLINE_DOWNLOAD',entityType:'AUTH_PROFILE',entityId:a.profileId,
     payload:{classes:classes.length,students:students.length}});
   if(input?.directory){
     const directory=classes.map(({id,campusId,label,yearId,yearEnd,students})=>({
-      id,campusId,label,yearId,yearEnd,students:students.map(({id,name,roll})=>({id,name,roll}))
+      id,campusId,label,yearId,yearEnd,students:students.map(({leave,...student})=>student)
     }));
     const daily=classes.map(({students,...settings})=>({...settings,
       leave:students.filter(s=>s.leave).map(s=>s.id)}));

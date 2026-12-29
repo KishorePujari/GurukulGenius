@@ -26,8 +26,11 @@ export async function usage(actor:TenantAccessProfile,body:unknown){
         VALUES($1,$2,$3,'STORAGE_POLICY','SUCCESS','FILES',$4,now())`,[id,actor.accountId,actor.profileId,JSON.stringify(d)]);
     }
     const p=await policy(c,id);
-    const groups=(await c.query(`SELECT kind,count(*)::int AS files,sum(original_bytes)::float8 AS original
-      FROM storage_links WHERE institution_id=$1 GROUP BY kind ORDER BY kind`,[id])).rows;
+    const groups=(await c.query(`SELECT kind,sum(files)::int AS files,count(*)::int AS copies,
+      sum(original)::float8 AS original,sum(o.bytes+o.thumb_bytes)::float8 AS size
+      FROM (SELECT institution_id,kind,digest,count(*) AS files,sum(original_bytes) AS original
+        FROM storage_links WHERE institution_id=$1 AND detached_at IS NULL GROUP BY institution_id,kind,digest) links
+      JOIN storage_objects o USING(institution_id,digest) GROUP BY kind ORDER BY kind`,[id])).rows;
     const objects=(await c.query(`SELECT provider,count(*)::int AS copies,sum(bytes+thumb_bytes)::float8 AS size
       FROM storage_objects WHERE institution_id=$1 GROUP BY provider`,[id])).rows;
     const rate=Number(process.env.FILE_COST_PER_GB_MONTH);
@@ -43,7 +46,13 @@ export async function cleanupStorage(){
   for(const t of tickets.rows)await transaction(async c=>{
     const expired=await c.query(`DELETE FROM storage_tickets WHERE institution_id=$1 AND id=$2 AND expires<now()-interval '5 minutes' RETURNING *`,
       [t.institution_id,t.id]);
-    if(expired.rowCount)await drop({...expired.rows[0],provider:'S3',digest:'pending-'+t.id});
+    if(expired.rowCount){
+      const row=expired.rows[0];
+      if(row.staging_provider){
+        const {chunk,chunkSize}=await import('../services/object-store.js');
+        for(let i=0;i<Math.ceil(row.bytes/chunkSize);i++)await drop(chunk(row,i));
+      }else await drop({...row,provider:'S3',digest:'pending-'+t.id});
+    }
   });
   const orphaned=await db.query(`SELECT o.institution_id,o.digest FROM storage_objects o LEFT JOIN storage_policies p USING(institution_id)
     WHERE o.created_at<now()-make_interval(days=>coalesce(p.retention_days,30))

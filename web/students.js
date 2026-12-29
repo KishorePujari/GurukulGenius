@@ -646,6 +646,14 @@
     if(id&&canManage){openEdit(id);setWizardStep(6);}
   });
 
+  function studentLabel(row,name){
+    const path=row.profilePhotoUrl||row.photo;
+    const school=institutionSelect.value||window.GGShell.getActiveProfile()?.tenantId;
+    if(!row.photoVersion||!/^\/uploads\/student-photos\//.test(path))return escapeHtml(name);
+    return '<span class="student-photo-label"><img alt="" width="36" height="36" loading="lazy" '+
+      window.GGShell.fileAttributes(path,school,true,row.photoVersion)+'>'+escapeHtml(name)+'</span>';
+  }
+
   function renderTable() {
     if (!rows.length) {
       tableBody.innerHTML = '<tr><td colspan="11">No students found.</td></tr>';
@@ -656,7 +664,7 @@
       '<tr>' +
       `<td>${escapeHtml(row.studentUniqueId)}</td>` +
       `<td>${escapeHtml(row.admissionNumber || '-')}</td>` +
-      `<td>${escapeHtml(row.fullName)}</td>` +
+      `<td>${studentLabel(row,row.fullName)}</td>` +
       `<td>${escapeHtml(row.campusName || '-')}</td>` +
       `<td>${escapeHtml(row.academicYearName || '-')}</td>` +
       `<td>${escapeHtml(row.courseName || '-')}</td>` +
@@ -716,7 +724,7 @@
       return (
         '<article class="responsive-card-item">' +
           '<div class="responsive-card-head">' +
-            `<strong>${escapeHtml(row.fullName || '-')}</strong>` +
+            `<strong>${studentLabel(row,row.fullName || '-')}</strong>` +
             `<span class="pill ${row.isActive ? 'staff-card-active' : 'staff-card-inactive'}">${statusLabel}</span>` +
           '</div>' +
           '<div class="responsive-card-meta">' +
@@ -792,7 +800,8 @@
     }
     rows = Array.isArray(out.rows) ? out.rows : [];
     if (institutionId===window.GGShell.getActiveProfile()?.tenantId) {
-      const recent=rows.map(r=>[r.fullName,r.rollNumber,r.campusName,r.courseName,r.sectionName].filter(Boolean).join(' | '));
+      const recent=rows.map(r=>({label:[r.fullName,r.rollNumber,r.campusName,r.courseName,r.sectionName].filter(Boolean).join(' | '),
+        photo:r.photoVersion?r.profilePhotoUrl:null,photoVersion:r.photoVersion}));
       window.GGSync.write('recent-students',{recent}).catch(()=>{});
     }
     totalPages = Number(out.totalPages || 1);
@@ -1483,7 +1492,7 @@
     grid.before(panel);
     window.addEventListener('online',()=>location.reload(),{once:true});
     const cached=saved?{recent:saved.record.classes.flatMap(c=>c.students.map(student=>
-      [student.name,student.roll,c.label].filter(Boolean).join(' / ')))}:await window.GGSync.read('recent-students');
+      ({...student,label:[student.name,student.roll,c.label].filter(Boolean).join(' / ')})))}:await window.GGSync.read('recent-students');
     if(saved&&!saved.valid()){panel.replaceChildren();return;}
     if (!cached) {panel.textContent='Offline. No recent student page available.';return;}
     const input=document.createElement('input');
@@ -1494,9 +1503,11 @@
     input.oninput=()=>{
       list.replaceChildren();
       if(saved&&!saved.valid())return;
-      for (const row of cached.recent) if (row.toLowerCase().includes(input.value.toLowerCase())) {
+      for (const row of cached.recent) {
+        const label=typeof row==='string'?row:row.label;
+        if(!label.toLowerCase().includes(input.value.toLowerCase()))continue;
         const li=document.createElement('li');
-        li.textContent=row;
+        li.innerHTML=studentLabel(row,label);
         list.append(li);
       }
     };

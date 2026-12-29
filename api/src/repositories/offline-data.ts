@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import {receiptJoin} from './notice-receipts.js';
 import type {Client} from './people-import.js';
 import type {TenantAccessProfile} from '../services/tenant-access-service.js';
@@ -181,4 +182,9 @@ export async function familyLeaves(c:Client,school:string,ward:{studentId:string
   return [{id:'student',title:ward.fullName,body:'',date:day,until:null,campusId:ward.campusId},
     ...history.rows.map((row:{id:string;status:string;last:string;date:string})=>
       ({id:row.id,title:row.status,body:row.last,date:row.date,until:null}))];
+}
+export async function verifyWorkspaceDevice(client:Client,token:string,account:string,school:string,profile:string){
+  const digest=createHash('sha256').update(token).digest('hex');
+  return (await client.query('SELECT verify_workspace_installation($1,$2,$3,$4) AS allowed',
+    [digest,account,school,profile])).rows[0]?.allowed;
 }

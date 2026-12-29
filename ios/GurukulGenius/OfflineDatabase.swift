@@ -129,11 +129,11 @@ final class OfflineDatabase {
             case "remove": _=try sql("DELETE FROM records WHERE id=?",[id])
             case "put":
                 if input["missing"] as? Bool==true && old != nil {break}
-                let academic = resource.hasPrefix("feed:dashboard:v1:") || resource.hasPrefix("feed:part:") ||
+                let academic = resource.hasPrefix("feed:dashboard:v1:") || resource.hasPrefix("feed:part:") || resource.hasPrefix("feed:photo:") ||
                     ["teacher-directory","feed:homework","feed:homework-editor","feed:attendance","feed:leaves",
                      "feed:timetable","feed:notices","feed:circulars","feed:calendar"].contains(resource)
                 let limit:Int64 = academic ? 366*86400000 :
-                    ((draft || resource=="feed:navigation-v1") ? 604800000 : 28800000)
+                    ((draft || resource=="feed:navigation-v1" || resource.hasPrefix("feed:school:v1:")) ? 604800000 : 28800000)
                 guard let payload=input["payload"] as? String,payload.utf8.count<=1800000,
                       let expiry=input["expires"] as? Int64,expiry>now,expiry<=now+limit,
                       input["revision"]==nil || input["revision"] as? String==old?.first else {throw Failure.unavailable}

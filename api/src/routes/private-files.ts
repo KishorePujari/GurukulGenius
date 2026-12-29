@@ -3,7 +3,8 @@ import {z} from 'zod';
 import {privateFile} from '../services/private-files.js';
 
 import {download,get} from '../services/object-store.js';
-const request=z.object({institutionId:z.string().uuid(),thumbnail:z.boolean().optional(),direct:z.boolean().optional(),path:z.string().max(200)}).strict();
+const request=z.object({institutionId:z.string().uuid(),thumbnail:z.boolean().optional(),direct:z.boolean().optional(),path:z.string().max(200),
+  photoVersion:z.string().uuid().optional()}).strict();
 export const readFile:RequestHandler=async(req,res)=>{
   res.set({'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; sandbox"});
   const token=/^Bearer (\S+)$/i.exec(req.get('authorization')||'')?.[1];
@@ -14,6 +15,8 @@ export const readFile:RequestHandler=async(req,res)=>{
   try {
     const file=await privateFile(token,input.data.institutionId,input.data.path);
     if (!file) return unavailable();
+    if(input.data.photoVersion&&(!input.data.thumbnail||file.ref?.photo_version!==input.data.photoVersion||
+      !file.ref.thumb_bytes))return unavailable();
     if(file.ref){
       const small=!!input.data.thumbnail&&file.ref.thumb_bytes>0;
       if(input.data.direct&&file.ref.provider!=='LOCAL_FS'&&process.env.FILE_DIRECT_DOWNLOAD==='true'){
