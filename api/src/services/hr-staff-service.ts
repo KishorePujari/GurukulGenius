@@ -5,6 +5,7 @@ import type {Submission} from '../repositories/registration-answers.js';
 import {campuses as staffCampuses} from '../repositories/people-import.js';
 import {approvalCounts} from '../repositories/daily-work.js';
 import {changeLeave} from '../repositories/employee-leave.js';
+import type {Receipt} from '../repositories/offline-workflows.js';
 import { hrFeatures } from './feature-policy.js';
 import { randomUUID } from 'node:crypto';
 import { db } from '../db.js';
@@ -2285,13 +2286,13 @@ export async function applyStaffLeaveRequest(input: {
   toDate: string;
   totalDays: number;
   reason?: string;
-}): Promise<{ ok: true } | { ok: false; error: string }> {
+},receipt?:Receipt): Promise<{ ok: true } | { ok: false; error: string }> {
   const resolved=await resolveTenantAccessFromToken({token:input.token,targetInstitutionId:input.institutionId,
     hrScope:['STAFF_MANAGEMENT','LEAVE_POLICY_MANAGEMENT']});
   if(!resolved.ok) return {ok:false,error:resolved.error};
   const scoped=scopeForInstitution(resolved.access,input.institutionId);
   if(!scoped.ok) return scoped;
-  return changeLeave(resolved.access,scoped.institutionId,input,canManage(resolved.access));
+  return changeLeave(resolved.access,scoped.institutionId,input,canManage(resolved.access),receipt);
 }
 
 export async function reviewStaffLeaveRequest(input: {

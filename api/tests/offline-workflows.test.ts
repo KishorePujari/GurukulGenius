@@ -52,9 +52,23 @@ test('offline operation allowlist, scope and payload bounds',async()=>{
   assert.equal(revision({values:{a:1,b:2}}),revision({values:{b:2,a:1}}));
 });
 
+test('offline school actions reject scope injection, edits and oversized answers',()=>{
+  const common={campusId,requestId:randomUUID(),recorded:Date.now()};
+  const submit={...common,op:'homework',studentId:randomUUID(),homeworkId:randomUUID(),revision:1,attempt:null,
+    version:null,change:{action:'submit',answer:'Answer'}};
+  const assignment={title:'Reading',courseId:randomUUID(),sectionId:randomUUID(),dueAt:null};
+  const publish={...common,op:'publishWork',assignment};
+  const leave={...common,op:'employeeLeave',leaveType:'CASUAL',totalDays:1,reason:'',fromDate:'2027-01-04',toDate:'2027-01-04'};
+  const valid=(item:unknown)=>workflowBatch.safeParse({...header,items:[item]}).success;
+  for(const item of [submit,publish,leave,{...submit,change:{action:'review',feedback:'Good',marks:null,outcome:'Reviewed'}}])assert(valid(item));
+  for(const item of [{...leave,staffId:randomUUID()},{...publish,assignment:{...assignment,homeworkId:randomUUID()}},
+    {...submit,change:{...submit.change,studentId:randomUUID()}},{...submit,change:{...submit.change,file:'a'.repeat(140001)}}])assert(!valid(item));
+});
+
 test('Postgres receipts: rollback, concurrent duplicate and altered replay',{skip:!process.env.GG_TEST_RECEIPTS},async()=>{
   try{
-    await assert.rejects(workflowTransaction(receipt,actor,async()=>{throw Error('interrupted');}),/interrupted/);
+    for(const operation of ['ride','homework','publishWork','employeeLeave'])
+      await assert.rejects(workflowTransaction({...receipt,operation},actor,async()=>{throw Error('interrupted');}),/interrupted/);
     let calls=0;
     const results=await Promise.allSettled([1,2].map(()=>workflowTransaction(receipt,actor,async()=>{calls++;})));
     assert.equal(calls,1);

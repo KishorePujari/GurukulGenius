@@ -2677,6 +2677,7 @@
   });
   // Only screens with a scoped saved renderer can bypass a live bootstrap.
   const savedRoutes=Object.freeze({
+    notifications_communication:'feed:private:inbox',personal_settings:'feed:private:employee-leave',
     fees_collections:'feed:view:fees',library:'feed:view:library',exams_dashboard:'feed:view:exams',
     students:'teacher-directory',attendance_take:'teacher-roster',attendance_parent:'feed:attendance',
     manage_homework:'feed:homework-editor',homework_parent:'feed:homework',
@@ -2701,7 +2702,10 @@
     if(!localPage())return false;
     const resource=savedRoutes[path],teacher=p.roleCode==='TEACHER';
     const accessKey=resource==='feed:homework'?'homework_parent':name;
-    if(state.permissionsLoaded&&!canSync(accessKey))return false;
+    if(resource.startsWith('feed:private:')){
+      if(!state.permissionsLoaded||p.roleCode.startsWith('COMPANY_')||!isItemAllowedByPermission({key:path}))return false;
+      if(path==='personal_settings'&&(family||!p.campusId||!getCurrentPermissionSet().has('staff.leave.self')))return false;
+    }else if(state.permissionsLoaded&&!canSync(accessKey))return false;
     if((['teacher-roster','feed:homework-editor'].includes(resource)&&!teacher)||
        (['feed:attendance','feed:leaves'].includes(resource)&&!family)||
        (['feed:homework','feed:timetable'].includes(resource)&&!teacher&&!family)||
@@ -2714,6 +2718,7 @@
     if(path==='students'&&(!teacher||!state.permissionsLoaded||!canSync('attendance_take')))return false;
     const owner=sync.identity(),epoch=localStorage.getItem('gg_read_epoch');
     let record=name==='attendance_take'?await window.GGRegister?.forToday(p):await sync.read(resource);
+    if(resource.startsWith('feed:private:')&&!record?.value)return false;
     if(!record && resource==='feed:homework' && networkUnavailable && sync.nativeRecords)
       record={missing:true,rows:[],syncedAt:Date.now(),expires:Date.now()+navLifetime};
     if(resource.startsWith('feed:view:')){
@@ -2876,7 +2881,7 @@
     const query=new URLSearchParams(location.search);
     if(query.has('institutionId') && query.get('institutionId')!==auth.activeProfile?.tenantId)return;
     const saved=await savedCopy(auth);
-    if(savedRoutes[routeName()]?.startsWith('feed:view:'))return;
+    if(/^feed:(view|private):/.test(savedRoutes[routeName()]))return;
     if(!saved || !saved.valid() || version!==contextVersion || !preview?.waiting)return;
     const {record,valid}=saved;
     let expires=record.expires;
@@ -2991,7 +2996,7 @@
       if(valid())setTimeout(recheck,Math.min(2147483647,record.expires-Date.now()+50));
     };
     setTimeout(recheck,Math.max(1,Math.min(2147483647,record.expires-Date.now()+50)));
-    if(name!=='leaves_root' && (family || ['students','timetable','homework_parent','academic_calendar','circulars_feed'].includes(name)))
+    if(name!=='leaves_root' && !['homework_detail','notifications_communication'].includes(routeName()) && (family || ['students','timetable','homework_parent','academic_calendar','circulars_feed'].includes(name)))
       window.addEventListener('online',async()=>{
         // The workflow listener starts replay on this same event. Don't abort its fetch.
         if(name==='notice_board'||name==='circulars_feed'){
@@ -3003,6 +3008,24 @@
     return true;
   }
   // Bind before the live request. Persist a display projection, never the API response.
+  function privateView(page,key){
+    const sync=window.GGSync,p=state.activeProfile;
+    const allowed=()=>page==='notifications_communication'?isItemAllowedByPermission({key:page}):canSync(page);
+    if(!sync?.nativeRecords||!p||p.roleCode.startsWith('COMPANY_')||!allowed())return;
+    const owner=sync.identity(),epoch=localStorage.getItem('gg_read_epoch');
+    if(!owner)return;
+    const valid=()=>owner===sync.identity()&&epoch===localStorage.getItem('gg_read_epoch')&&allowed();
+    const ttl=8*3600000,resource='feed:private:'+key;
+    return {valid,async save(value){
+      if(!valid())return;
+      const expires=Date.now()+ttl;
+      await sync.write(resource,{value,expires},ttl);
+    },async read(){
+      if(!valid())return;
+      const row=await sync.read(resource);
+      if(valid()&&row?.expires>Date.now()&&row.syncedAt<=Date.now())return row;
+    }};
+  }
   function familySnapshot(school,campus){
     const sync=window.GGSync,p=state.activeProfile,child=getActiveWardRecord();
     const path=routeName(),resource=savedRoutes[path];
@@ -3011,10 +3034,10 @@
       !campus||campus!==(child.campusId||p.campusId)||(p.campusId&&p.campusId!==campus))return;
     const owner=sync.identity(),epoch=localStorage.getItem('gg_read_epoch');
     if(!owner||JSON.parse(owner)[6]!==child.studentId)return;
-    return (title,rows)=>{
+    return (title,rows,yearId)=>{
       if(owner!==sync.identity()||epoch!==localStorage.getItem('gg_read_epoch')||!canSync(path))return;
       const ttl=8*3600000;
-      void sync.write(resource,{school,campus,studentId:child.studentId,title,rows,
+      void sync.write(resource,{school,campus,studentId:child.studentId,title,rows,yearId,
         expires:Date.now()+ttl},ttl).catch(()=>{});
     };
   }
@@ -4587,10 +4610,10 @@
         return out;
       }catch{return {ok:false,error:'Unable to refresh. Check the active profile and retry.'};}
     },
-    savedRoutes,savedReader,familySnapshot,
+    savedRoutes,savedReader,familySnapshot,privateView,
     denySavedView:()=>{
       const resource=savedRoutes[routeName()];
-      if(resource?.startsWith('feed:view:')&&window.GGSync?.nativeRecords)revokeOfflineReads();
+      if((/^feed:(view|private):/.test(resource)||routeName()==='homework_detail')&&window.GGSync?.nativeRecords)revokeOfflineReads();
     },
     savedScreen:()=>savedScreen,
     recoverNoticeBoard,

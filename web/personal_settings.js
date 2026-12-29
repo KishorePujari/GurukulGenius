@@ -461,14 +461,20 @@
 
   async function loadMyLeave() {
     const active = window.GGShell.getActiveProfile() || {};
+    const store=active.campusId&&window.GGShell.privateView?.('personal_settings','employee-leave');
     const q = new URLSearchParams({
       token: window.GGShell.getSessionToken(),
       institutionId: String(active.tenantId || '')
     });
     setLeaveStatus('Loading leave summary...');
     const out = await window.GGShell.getJson(window.GGShell.api('/hr-staff/self/leave-summary?' + q.toString()));
+    if(out.denied)window.GGShell.denySavedView?.();
     if (!out.ok) return setLeaveStatus(out.error || 'Unable to load leave summary', true);
     renderLeaveSummary(out);
+    if(store)void store.save({
+      balances:(out.balances||[]).map(({leave_type,balance_days,carry_forward_days,as_of_date})=>({leave_type,balance_days,carry_forward_days,as_of_date})),
+      requests:(out.requests||[]).map(({leave_type,from_date,to_date,total_days,status})=>({leave_type,from_date,to_date,total_days,status}))
+    }).catch(()=>{});
     setLeaveStatus('Loaded.');
   }
 
@@ -480,6 +486,13 @@
     if (!(leaveType && fromDate && toDate && totalDays > 0)) return setLeaveStatus('Enter leave type/date/days', true);
     const active = window.GGShell.getActiveProfile() || {};
     setLeaveStatus('Applying leave...');
+    if(window.GGShell.savedScreen?.()){
+      try{
+        setLeaveStatus(await window.GGFlows.employeeLeave(leaveType,fromDate,toDate,totalDays,cleanText(leaveReasonInput.value)));
+        leaveFromInput.value=leaveToInput.value=leaveDaysInput.value=leaveReasonInput.value='';
+      }catch(error){setLeaveStatus(error.message,true);}
+      return;
+    }
     const out = await window.GGShell.postJson(window.GGShell.api('/hr-staff/leave/requests/apply'), {
       token: window.GGShell.getSessionToken(),
       institutionId: String(active.tenantId || ''),
@@ -627,6 +640,16 @@
     await window.GGShell.boot();
     const active=window.GGShell.getActiveProfile();
     if (!active || !window.GGShell.canOpen('personal_settings')) return;
+    const saved=window.GGShell.savedScreen?.();
+    if(saved){
+      if(!saved.valid()||!window.GGShell.canUse('staff.leave.self','LEAVE_POLICY_MANAGEMENT'))return;
+      document.getElementById('pageAccessStatus').nextElementSibling.replaceChildren(personalLeaveCard);
+      personalLeaveCard.classList.remove('hidden');
+      document.getElementById('personalLeaveLoadBtn').hidden=true;
+      renderLeaveSummary(saved.record.value);
+      leaveRequestsList.querySelectorAll('button').forEach(b=>b.remove());
+      return;
+    }
     document.getElementById('personalIdentity').textContent=[
       active.name,window.GGShell.roleLabel(active),active.tenantName,active.campusName
     ].filter(Boolean).join(' | ');

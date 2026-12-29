@@ -110,6 +110,7 @@ export async function notices(c:Client,a:TenantAccessProfile,studentId?:string,y
 export async function teacherHomework(c:Client,school:string,campus:string,sections:string[],year?:YearWindow):Promise<OfflineRow[]>{
   if(!sections.length)return [];
   return (await c.query(`SELECT h.id,left(h.title,200) AS title,
+    h.revision AS "workRevision",
     left(concat_ws(' / ',k.course_name,s.section_name,t.subject_name),300)||E'\\n'||left(coalesce(h.description,''),3500) AS body,
     COALESCE(h.due_at,h.assigned_at) AS date,h.due_at IS NULL AS undated,h.submission_mode AS mode,NULL AS until,
     files.total>0 AS "hasAttachments",files.paths AS "filePaths",files.version AS "fileVersion"
@@ -133,6 +134,12 @@ export async function teacherHomework(c:Client,school:string,campus:string,secti
 
 export async function assignments(c:Client,school:string,campus:string,student:string,year?:YearWindow):Promise<OfflineRow[]>{
   return (await c.query(`SELECT h.id,left(h.title,200) AS title,left(coalesce(h.description,''),4000) AS body,
+    h.revision AS "workRevision",h.campus_id AS "workCampus",h.allow_resubmission AS "allowRetry",
+    coalesce((SELECT settings->>'completion' FROM homework_settings WHERE institution_id=h.institution_id),'TEACHER') AS completion,
+    (SELECT json_build_object('submission_id',hs.id,'attempt_version',hs.updated_at::text,
+      'attempt_number',hs.attempt_number,'status',hs.status,'submitted_at',hs.submitted_at,'is_late',hs.is_late)
+     FROM homework_submissions hs WHERE hs.homework_id=h.id AND hs.student_id=$3 AND hs.is_active
+     ORDER BY hs.attempt_number DESC LIMIT 1) AS "lastAttempt",
     files.total>0 AS "hasAttachments",files.paths AS "filePaths",files.version AS "fileVersion",
     COALESCE(h.due_at,h.assigned_at) AS date,h.due_at IS NULL AS undated,h.submission_mode AS mode,NULL AS until FROM homework h
     CROSS JOIN LATERAL (SELECT count(*) AS total,

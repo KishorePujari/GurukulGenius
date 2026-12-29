@@ -1,4 +1,5 @@
-import {transaction,SetupConflict} from './onboarding.js';
+import {SetupConflict} from './onboarding.js';
+import {workflowTransaction,type Receipt} from './offline-workflows.js';
 import {lock} from './enrollment.js';
 import {locked,audit} from './payroll.js';
 import {campuses} from './people-import.js';
@@ -7,9 +8,9 @@ import type {TenantAccessProfile} from '../services/tenant-access-service.js';
 type Request={staffId?:string;leaveType:string;fromDate:string;toDate:string;reason?:string}|
   {requestId:string;decision:'APPROVE'|'REJECT'|'CANCEL';note?:string};
 function fail(message:string):never {throw new SetupConflict(message);}
-export async function changeLeave(a:TenantAccessProfile,institution:string,input:Request,manager:boolean){
+export async function changeLeave(a:TenantAccessProfile,institution:string,input:Request,manager:boolean,receipt?:Receipt){
   try {
-    await transaction(async c=>{
+    await workflowTransaction(receipt,a,async c=>{
       const review='decision' in input;
       const self=(await c.query(`SELECT st.id FROM staff st JOIN staff_contacts sc ON sc.staff_id=st.id
         JOIN auth_accounts aa ON aa.id=$2 AND (aa.mobile=sc.mobile_primary OR sc.mobile_lookup=contact_index(aa.mobile))
@@ -25,6 +26,7 @@ export async function changeLeave(a:TenantAccessProfile,institution:string,input
       const allowed=await campuses(institution,a.allowedCampusIds,a.roleCode==='CAMPUS_ADMIN'?a.profileId:undefined,c);
       if(!campusId||!allowed.some((x:{id:string})=>x.id===campusId)) fail('Not authorized for staff leave.');
       const scope={institutionId:institution,campusId};
+      if(receipt&&(review||!personal||receipt.campusId!==campusId))fail('Employee or campus changed.');
       await lock(c,scope);
       const row=review?(await c.query(`SELECT leave_type,from_date::text,to_date::text,created_by FROM staff_leave_requests
         WHERE institution_id=$1 AND staff_id=$2 AND id=$3 AND status='PENDING' FOR UPDATE`,[institution,target,input.requestId])).rows[0]:null;
@@ -63,6 +65,7 @@ export async function changeLeave(a:TenantAccessProfile,institution:string,input
     });
     return {ok:true as const};
   } catch(e) {
+    if(receipt)throw e;
     if(!(e instanceof SetupConflict)) console.error('staff_leave_failed',{code:(e as {code?:string}).code});
     return {ok:false as const,error:e instanceof SetupConflict?e.message:'Leave could not be saved.'};
   }

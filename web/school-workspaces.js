@@ -67,8 +67,21 @@
       result.canCreate&&(result.teaching?.some(t=>t.sectionId===s.id)||result.periods?.some(x=>x.sectionId===s.id&&x.campusId===s.campusId)));
     if(current()&&out?.ok)await sync.saveEditorContext(out,owner,epoch);
   }
-  async function prepare(profiles){
-    const current=guard();
+  let resume,active;
+  function prepare(profiles){
+    const current=guard(),identity=sync.identity(),epoch=localStorage.getItem('gg_read_epoch');
+    resume=()=>current()?prepare(profiles):undefined;
+    if(active?.identity===identity&&active.epoch===epoch)return active.task;
+    const task=provision(profiles,current).finally(()=>{if(active?.task===task)active=null;});
+    active={identity,epoch,task};
+    return task;
+  }
+  function resumeVisible(){
+    if(!document.hidden&&navigator.onLine)resume?.()?.catch(()=>{});
+  }
+  window.addEventListener('online',resumeVisible);
+  document.addEventListener('visibilitychange',resumeVisible);
+  async function provision(profiles,current){
     for(const p of profiles){
       if(!current()||!navigator.onLine||document.hidden)return;
       if(!['TEACHER','PARENT','STUDENT'].includes(p.roleCode))continue;

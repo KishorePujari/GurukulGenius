@@ -7,11 +7,11 @@ until MVP-08 unless the pilot owner records a launch blocker here.
 ## MVP-29: Universal Offline-First Architecture
 
 **Partial rollout, not universal parity.** Deploy the API before updating Android/iOS.
-Local migration runner completed successfully; this change uses existing tables,
-receipts and encrypted stores. No new migration required. Older clients continue
+Local migration 234 applied: extends the receipt allowlist for homework submission,
+evaluation, publication and employee self-leave in the existing queue. Older clients continue
 to request the original short windows. This section supersedes MVP-28 feed limits.
 
-- **29A/B** [Route inventory](MVP_OFFLINE_ROUTES.md): 113 HTML files. 16 saved
+- **29A/B** [Route inventory](MVP_OFFLINE_ROUTES.md): 113 HTML files. 18 saved
   readers, 11 prepared routes, dashboard and sync center. Other pages are not
   certified offline. Run `node api/scripts/audit-offline-routes.mjs` at repo root.
   This checks client registrations and static dependency references, not all API calls.
@@ -47,9 +47,28 @@ to request the original short windows. This section supersedes MVP-28 feed limit
   receipt tests with GG_TEST_RECEIPTS=1. Android debug Kotlin compiled; Swift
   database source parsed only. Browser fixtures simulate native storage.
 
-**Open work:** complete offline homework submission/evaluation and publication,
-message history/drafts on cold offline start, employee self-service, family document
-and receipt downloads, full multi-school provisioning, large-media selection,
+- **Follow-up:** Family homework supports text, classroom completion and small
+  answers (JPEG, PNG or PDF, 140,000 encoded characters maximum, subject to the
+  shared queue budget). Teacher review uses a previously opened assignment.
+  Replay checks assignment revision, attempt and update version. A separate
+  confirmed action queues publication of new single-section work. School approval
+  rules still apply; private drafts do not publish. Server receipt time determines lateness.
+- **Private saved views:** Previously opened inbox and conversations, family text drafts
+  (never automatically sent), employee leave balances and self-application on
+  campus profiles, and previously opened family invoice receipts (50 per year
+  selection, display only). Eight-hour ceiling. Reconnect to send messages,
+  change settings, cancel leave, print official receipts or pay.
+- **Downloads:** Explicit save on homework/notice attachments requests one
+  authorized bundle up to 8 MiB. Automatic bundles retain the 4 MiB budget.
+  Dashboard provisioning retries on connectivity and visibility restoration.
+- **Verification:** 18-route browser suite including teacher review, consent to
+  publish, message drafts, leave and receipts; 113-page smoke check; TypeScript;
+  academic SQL, school-workspace, feed, media and 25 workflow tests including
+  PostgreSQL rollback for all new operation codes. Not live end-to-end writes.
+
+**Open work:** large answer uploads, scheduled or targeted publication with files,
+full employee self-service, official family document downloads, automatic
+provisioning beyond previously opened selections, secondary-school write access,
 initial sync performance under load and coverage beyond feed limits. Verify real
 device cold start, account changes, expiry, storage pressure, locked-screen retries,
 reconnection and role coverage before sign-off. Payments, final approvals, live

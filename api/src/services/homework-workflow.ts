@@ -1,7 +1,8 @@
 import {z} from 'zod';
 import * as repo from '../repositories/homework.js';
 import {familyWards} from '../repositories/timetable.js';
-import {transaction,SetupConflict} from '../repositories/onboarding.js';
+import {SetupConflict} from '../repositories/onboarding.js';
+import {workflowTransaction,type Receipt} from '../repositories/offline-workflows.js';
 import {resolveTenantAccessFromToken,requestedScope} from './tenant-access-service.js';
 import {dailyWork} from './daily-work.js';
 import {working,plusDays,emptySchedule} from './schedule-rules.js';
@@ -13,6 +14,28 @@ const uuid=z.string().uuid();
 export const publishing={mode:mode.optional(),recipients:z.array(uuid).min(1).max(500).nullable().optional(),
   group:z.string().trim().max(60).optional(),sections:z.array(uuid).max(20).optional(),
   publishAt:z.string().datetime().nullable().optional(),revision:z.number().int().positive().optional()};
+export const upsertSchema = z.object({
+  ...publishing,
+  token: z.string().min(10),
+  homeworkId: z.string().uuid().optional(),
+  institutionId: z.string().uuid().optional(),
+  campusId: z.string().uuid().optional(),
+  courseId: z.string().uuid(),
+  sectionId: z.string().uuid(),
+  subjectId: z.string().uuid().optional(),
+  academicYearId: z.string().uuid().optional(),
+  title: z.string().min(2).max(200),
+  description: z.string().max(2000).optional(),
+  contentLanguageCode: z.string().max(16).optional(),
+  secondaryLanguageCode: z.string().max(16).nullable().optional(),
+  assignmentType: z.enum(['WRITTEN', 'WORKSHEET', 'PROJECT', 'QUIZ', 'PRACTICAL', 'READING', 'CUSTOM']).optional(),
+  difficultyLevel: z.enum(['LOW', 'MEDIUM', 'HIGH']).optional(),
+  estimatedTimeMinutes: z.coerce.number().int().min(0).max(1440).optional(),
+  maxMarks: z.coerce.number().min(0).max(1000).nullable().optional(),
+  dueAt: z.string().min(10).nullish(),
+  allowResubmission: z.boolean().optional(),
+  status: z.enum(['DRAFT', 'PUBLISHED', 'CLOSED', 'ARCHIVED']).optional()
+});
 const base={institutionId:uuid,campusId:uuid};
 const target={...base,homeworkId:uuid,studentId:uuid};
 export const action=z.discriminatedUnion('action',[
@@ -26,7 +49,7 @@ export const action=z.discriminatedUnion('action',[
     feedback:z.string().trim().max(2000),marks:z.number().min(0).max(1000).nullable()})
 ]);
 function deny():never{throw new SetupConflict('Not allowed for this homework.');}
-export async function workflow(token:string,d:z.infer<typeof action>){
+export async function workflow(token:string,d:z.infer<typeof action>,offline?:{receipt:Receipt;revision:number;version:string|null}){
   const id=d.institutionId;
   const auth=await resolveTenantAccessFromToken({token,...requestedScope({...d,token}),
     linkedStudentCampus:async(actor,campus)=>(await familyWards(id,actor)).some(w=>w.campusId===campus)});
@@ -36,7 +59,7 @@ export async function workflow(token:string,d:z.infer<typeof action>){
   const manage=!family&&a.permissions.includes('homework.manage');
   if((a.tenantId!==id&&!a.isCompanyRole)||(!manage&&!a.permissions.includes('homework.view'))||
     a.disabledFeatures.has('HOMEWORK')||a.disabledFeatures.has('COMMUNICATION_HOMEWORK'))deny();
-  return transaction(async c=>{
+  return workflowTransaction(offline?.receipt,a,async c=>{
     if(d.action==='settings'){
       if(!manage||!repo.settingsAdmin(a))deny();
       await repo.configure(c,id,a,d.settings);
@@ -62,6 +85,8 @@ export async function workflow(token:string,d:z.infer<typeof action>){
     const h=await repo.lock(c,id,w,s,d.campusId);
     if(!h||h.submission_mode==='PRACTICE')deny();
     const last=await repo.attempt(c,id,w,s);
+    if(offline && (h.revision!==offline.revision || (last?.attempt_version??null)!==offline.version))
+      throw new SetupConflict('Homework or feedback changed. Review before retrying.');
     const classroom=h.submission_mode==='CLASSROOM';
     if(d.action==='submit'){
       if(!family||!(await familyWards(id,a,c)).some(r=>r.studentId===s&&r.campusId===d.campusId))deny();

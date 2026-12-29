@@ -96,7 +96,7 @@ const homeworkListQuerySchema = z.object({
   pageSize: z.coerce.number().int().min(5).max(100).optional()
 });
 
-import {action,publishing,workflow} from '../services/homework-workflow.js';
+import {action,upsertSchema,workflow} from '../services/homework-workflow.js';
 import {SetupConflict} from '../repositories/onboarding.js';
 homeworkRouter.post('/workflow',async(req,res,next)=>{
   res.set('Cache-Control','no-store');
@@ -109,28 +109,6 @@ homeworkRouter.post('/workflow',async(req,res,next)=>{
     if(e instanceof SetupConflict)return res.status(statusFromError(e.message)).json({ok:false,error:e.message});
     next(e);
   }
-});
-const upsertSchema = z.object({
-  ...publishing,
-  token: z.string().min(10),
-  homeworkId: z.string().uuid().optional(),
-  institutionId: z.string().uuid().optional(),
-  campusId: z.string().uuid().optional(),
-  courseId: z.string().uuid(),
-  sectionId: z.string().uuid(),
-  subjectId: z.string().uuid().optional(),
-  academicYearId: z.string().uuid().optional(),
-  title: z.string().min(2).max(200),
-  description: z.string().max(2000).optional(),
-  contentLanguageCode: z.string().max(16).optional(),
-  secondaryLanguageCode: z.string().max(16).nullable().optional(),
-  assignmentType: z.enum(['WRITTEN', 'WORKSHEET', 'PROJECT', 'QUIZ', 'PRACTICAL', 'READING', 'CUSTOM']).optional(),
-  difficultyLevel: z.enum(['LOW', 'MEDIUM', 'HIGH']).optional(),
-  estimatedTimeMinutes: z.coerce.number().int().min(0).max(1440).optional(),
-  maxMarks: z.coerce.number().min(0).max(1000).nullable().optional(),
-  dueAt: z.string().min(10).nullish(),
-  allowResubmission: z.boolean().optional(),
-  status: z.enum(['DRAFT', 'PUBLISHED', 'CLOSED', 'ARCHIVED']).optional()
 });
 
 homeworkRouter.post('/upsert', async (req, res) => {

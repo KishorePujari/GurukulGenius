@@ -509,10 +509,24 @@
   }
 
   async function openThread(threadId) {
+    const shell=window.GGShell,saved=shell.savedScreen?.();
+    const store=shell.privateView?.('notifications_communication','thread:'+threadId);
+    if(saved){
+      const thread=currentInboxRows.find(r=>r.threadId===threadId);
+      threadMessages.replaceChildren();
+      const copy=thread&&await store?.read().catch(()=>null);
+      if(!saved.valid())return;
+      if(!copy?.value)return setStatus(inboxStatus,'Connect to open this thread.',true);
+      renderThreadMessages(thread,copy.value);
+      setTimeout(()=>{if(!saved.valid()||Date.now()>=copy.expires)threadMessages.replaceChildren();},copy.expires-Date.now()+10);
+      return;
+    }
     const token = window.GGShell.getSessionToken();
     activeThreadId.value = threadId;
     const out = await window.GGShell.getJson(window.GGShell.api('/notifications/thread/messages?token=' + encodeURIComponent(token) + '&threadId=' + encodeURIComponent(threadId) + '&page=1&pageSize=100'));
+    if(out.denied)shell.denySavedView?.();
     if (!out.ok) return setStatus(inboxStatus, out.error || 'Unable to load thread', true);
+    void store?.save((out.rows||[]).map(({senderName,createdAt,priority,title,body})=>({senderName,createdAt,priority,title,body}))).catch(()=>{});
     renderThreadMessages(out.thread || {}, Array.isArray(out.rows) ? out.rows : []);
     if (currentInboxRows.some(row => row.threadId === threadId && row.unreadCount > 0)) {
       await markThreadReadSilently(threadId);
@@ -522,6 +536,8 @@
 
   let inboxVersion=0;
   async function loadInbox(refreshBadge=true) {
+    if(window.GGShell.savedScreen?.())return;
+    const store=window.GGShell.privateView?.('notifications_communication','inbox');
     const version=++inboxVersion;
     const token = window.GGShell.getSessionToken();
     const out = await window.GGShell.getJson(window.GGShell.api(
@@ -530,8 +546,12 @@
       + '&includeArchived=' + encodeURIComponent(String(inboxIncludeArchived.value || 'false'))
     ));
     if(version!==inboxVersion)return;
+    if(out.denied)window.GGShell.denySavedView?.();
     if (!out.ok) return setStatus(inboxStatus, out.error || 'Unable to load inbox', true);
     renderInboxRows(Array.isArray(out.rows) ? out.rows : []);
+    void store?.save(currentInboxRows.map(({threadId,title,threadType,unreadCount,updatedAt,lastMessage})=>({
+      threadId,title,threadType,unreadCount,updatedAt,lastMessage:{body:lastMessage?.body?.slice(0,120)}
+    }))).catch(()=>{});
     setStatus(inboxStatus, `Loaded ${out.total || 0} thread(s).`);
     if (refreshBadge && typeof window.GGShell.refreshNotificationInboxSummary === 'function') {
       await window.GGShell.refreshNotificationInboxSummary();
@@ -815,6 +835,17 @@
   (async function boot() {
     await window.GGShell.boot();
     if (!window.GGShell.canOpen('notifications_communication')) return;
+    const saved=window.GGShell.savedScreen?.();
+    if(saved){
+      if(!saved.valid())return;
+      document.getElementById('pageAccessStatus').nextElementSibling.replaceChildren(inboxCard);
+      inboxCard.classList.remove('hidden');
+      activeThreadId.hidden=true;
+      for(const control of [inboxMarkReadBtn,inboxLoadBtn,inboxPageSize,inboxIncludeArchived])control.disabled=true;
+      renderInboxRows(saved.record.value);
+      if(['PARENT','TEACHER'].includes(currentRoleCode()))await window.GGFamily(inboxCard);
+      return;
+    }
     renderRoleChecks(commRolesWrap, 'comm_role', ['PARENT', 'TEACHER', 'PRINCIPAL']);
     renderRoleChecks(sosRolesWrap, 'sos_role', ['PARENT', 'PRINCIPAL', 'FRONT_DESK', 'SECURITY']);
     renderRoleChecks(reminderRolesWrap, 'reminder_role', ['TEACHER']);

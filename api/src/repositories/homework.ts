@@ -126,7 +126,7 @@ export async function takeReminder(c:Client,id:string,hw:string){
       AND r.is_active AND r.scheduled_at<=now() ORDER BY r.scheduled_at LIMIT 1) RETURNING reminder_type`,[id,hw])).rows[0]?.reminder_type;
 }
 export async function attempt(c:Client,id:string,work:string,student:string){
-  return (await c.query(`SELECT hs.* FROM homework_audience r JOIN homework_submissions hs
+  return (await c.query(`SELECT hs.*,hs.updated_at::text AS attempt_version FROM homework_audience r JOIN homework_submissions hs
     ON r.homework_id=hs.homework_id AND r.student_id=hs.student_id
     WHERE r.institution_id=$1 AND r.homework_id=$2 AND r.student_id=$3 AND hs.is_active
     ORDER BY hs.attempt_number DESC LIMIT 1`,[id,work,student])).rows[0];

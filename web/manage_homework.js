@@ -1946,7 +1946,7 @@
   function audienceUI(){
     get('hwIndividual').hidden=audience.value!=='selected';
     extra.closest('label').hidden=audience.value!=='sections';
-    el.saveBtn.textContent=state.policy?.approval&&!state.approve?'Request approval':when.value?'Schedule':editing?.pendingApproval?'Approve and publish':'Publish';
+    el.saveBtn.textContent=window.GGShell.savedScreen?.()?'Queue publication':state.policy?.approval&&!state.approve?'Request approval':when.value?'Schedule':editing?.pendingApproval?'Approve and publish':'Publish';
   }
   function editorContext(reset=false,recipients,more){
     const section=el.modalSection.value, campus=el.modalCampus.value,date=(el.modalDueAt.value||getTomorrowDateTimeLocal()).slice(0,10);
@@ -2246,12 +2246,12 @@
     finally{saving=false;el.saveBtn.disabled=el.saveDraftBtn.disabled=el.closeBtn.disabled=false;}
   }
   async function persist(saveAsDraft) {
-    if(window.GGShell.savedScreen?.())return;
+    const offline=window.GGShell.savedScreen?.();
     if (window.GGShell.denyIfReadOnly(!state.canCreate, (msg) => setStatus(msg, true), READ_ONLY_REASON)) return;
     if (!(el.modalCampus && el.modalCourse && el.modalSection && el.modalTitleField && el.modalDueAt)) return;
     const isDraftSave = Boolean(saveAsDraft);
     if(!el.modalSection.value)return setModalStatus('Choose an assigned class and section.',true);
-    if (!navigator.onLine && privateDraft) return privateDraft.save();
+    if ((!navigator.onLine&&!offline||offline&&isDraftSave) && privateDraft) return privateDraft.save();
     if(audience.value==='selected'&&!selected(people).length)return setModalStatus('Select students before saving.',true);
     if(audience.value==='sections'&&!selected(extra).length)return setModalStatus('Select at least one more section.',true);
     if(deadline.checked&&!el.modalDueAt.value)return setModalStatus('Choose a due date.',true);
@@ -2290,6 +2290,19 @@
       status: computedStatus
     };
 
+    if(offline){
+      if(saveAsDraft||editing||payload.homeworkId||payload.publishAt||payload.recipients||payload.sections.length||state.pendingAttachments.length)
+        return setModalStatus('Connect for scheduling, files or specific recipients.',true);
+      if(payload.title.length<2||payload.title.length>200||payload.description.length>2000||
+        payload.dueAt&&Date.parse(payload.dueAt)<=Date.now())return setModalStatus('Check title, description and deadline.',true);
+      if(!window.confirm('Queue this homework for the whole selected section? It will be submitted for publication when connected, subject to school approval.'))return;
+      try{
+        const message=await window.GGFlows.publishWork(payload);
+        el.saveBtn.hidden=true;
+        setModalStatus('Queued for publication. '+message);
+      }catch(e){setModalStatus(e.message,true);}
+      return;
+    }
     setModalStatus(isDraftSave ? 'Saving draft...' : 'Publishing...');
     const draftAtSubmit=privateDraft;
     const staged=state.pendingAttachments.length&&(!editing||editing.status==='DRAFT');
@@ -2521,12 +2534,14 @@
       feed.href='./homework_parent.html?from=manage';
       feed.textContent='Published feed';
       el.addBtn.after(feed);
-      el.saveBtn.disabled=el.saveDraftBtn.disabled=true;
-      for(const control of [el.saveBtn,el.saveDraftBtn,attachmentDetails,attachments,
+      el.saveDraftBtn.disabled=true;
+      for(const control of [el.saveDraftBtn,attachmentDetails,attachments,
         el.loadBtn.closest('.admin-filters'),el.body.closest('.table-wrap')])control?.classList.add('hidden');
-      setStatus('Offline. Save a private draft now. Reconnect to publish or add files.');
+      setStatus('Save a private draft or queue one section for publication. Connect to add files.');
       openModal(null);
-      setModalStatus('Use Save private draft. Nothing will be published.');
+      el.saveBtn.disabled=!state.canCreate;
+      el.saveBtn.textContent='Queue publication';
+      setModalStatus('Private drafts are not shared.');
       return;
     }
     const query=new URLSearchParams(location.search);

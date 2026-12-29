@@ -548,6 +548,13 @@
       const cards=el.feed.querySelectorAll('.hwp-card');
       for(const card of cards){
         const row=state.rows.find(r=>r.id===card.dataset.savedId);
+        if(row?.workRevision){
+          const link=document.createElement('a');
+          link.className='pill';
+          link.textContent='View work';
+          link.href='./homework_detail.html?from=parent&id='+encodeURIComponent(row.id);
+          card.append(link);
+        }
         if(!row?.hasAttachments)continue;
         if(row.file){window.GGData.attachment(card,row);continue;}
         if(!row.image){card.append('Reconnect to see attachments.');continue;}

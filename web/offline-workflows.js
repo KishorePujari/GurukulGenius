@@ -20,7 +20,7 @@
   const generation=()=>localStorage.getItem('gg_read_epoch');
   const owner=()=>JSON.stringify([sync.identity(),generation()]);
   const session=()=>JSON.parse(localStorage.getItem('gg_auth')||'null')?.activeProfile;
-  const permission={leave:'leaves_root',ticket:'support',respond:'support',observe:'fixed_assets',compliance:'governance',amend:'governance',
+  const permission={publishWork:'manage_homework',employeeLeave:'personal_settings',homework:'homework_parent',leave:'leaves_root',ticket:'support',respond:'support',observe:'fixed_assets',compliance:'governance',amend:'governance',
     cycle:'accreditation',indicator:'accreditation',assessment:'accreditation',
     repair:'facilities',progress:'facilities',dispatch:'facilities',circular:'circulars_feed',notice:'notice_board',marks:'marks_entry',lesson:'planning',roll:'hostel',ride:'transport',handover:'school_store'};
   let chain=Promise.resolve();
@@ -118,7 +118,11 @@
       const saved=await store.read(prev),p=session();
       if(!valid() || expected!==owner())throw Error('Session changed.');
       const held=blocked(saved),entries=saved?.review?[]:saved?.body?.items||[];
-      if(item.op==='leave' && [...entries,...held].some(x=>x.op==='leave'&&x.studentId===item.studentId&&
+      if(item.op==='publishWork'&&[...entries,...held].some(x=>x.op===item.op&&x.assignment.sectionId===item.assignment.sectionId&&
+        x.assignment.title===item.assignment.title))throw Error('This assignment is already queued.');
+      if(item.op==='homework'&&[...held,...entries].some(x=>x.op===item.op&&x.homeworkId===item.homeworkId&&x.studentId===item.studentId))
+        throw Error('Work already saved for this student. Check Sync Center.');
+      if(['leave','employeeLeave'].includes(item.op) && [...entries,...held].some(x=>x.op===item.op&&x.studentId===item.studentId&&
         x.fromDate<=item.toDate&&x.toDate>=item.fromDate))throw Error('A saved request already covers these dates.');
       if(held.length && saved.epoch!==generation())throw Error('Review older work in Sync Center first.');
       if(item.op==='circular'){
@@ -439,7 +443,7 @@
           if(record.review)row.append(element('p',item.topic?item.topic+' / '+item.activity:
             item.lines?item.lines.map(l=>l.sku+': '+l.quantity).join(', '):
             item.entry?item.entry.code+' / '+item.entry.condition+' / '+item.entry.actual:
-            item.message||item.notes||(item.details?[item.title,item.location,item.details].join(' / '):item.note||item.mark||item.status||item.barcode||item.due)));
+            item.change?.answer||item.change?.feedback||item.change?.outcome||item.change?.filename||item.message||item.notes||(item.details?[item.title,item.location,item.details].join(' / '):item.note||item.mark||item.status||item.barcode||item.due)));
         }
         box.append(row);
       }
@@ -485,7 +489,33 @@
       r.date<=toDate&&r.body>=fromDate))throw Error('A request already covers these dates.');
     return enqueue({op:'leave',studentId,campusId:child.campusId,fromDate,toDate,reason},'Student leave',owner());
   }
-  window.GGFlows={capture,render,retry,whenIdle:()=>chain,panel,circular,notice,leave,routes,summary:async()=>{
+  function homework(payload,revision,version){
+    const {campusId,studentId,homeworkId,attempt,token,institutionId,...change}=payload;
+    const p=session(),saved=shell.savedScreen();
+    if(!saved?.valid()||!p||p.tenantId!==institutionId||p.campusId&&p.campusId!==campusId||
+       !saved.record.rows.some(r=>r.id===homeworkId&&r.workRevision===revision)||
+       !(change.action==='review'?p.roleCode==='TEACHER'&&can('manage_homework'):
+         ['PARENT','STUDENT'].includes(p.roleCode)&&studentId===JSON.parse(sync.identity())[6]&&can('homework_parent')))
+      throw Error('Reconnect to check homework access.');
+    if(change.file?.length>140000)throw Error('Reconnect to submit this file or choose a file under 100 KB.');
+    return enqueue({op:'homework',campusId,studentId,homeworkId,attempt,change,revision,version},'Homework '+change.action,owner());
+  }
+  function employeeLeave(leaveType,fromDate,toDate,totalDays,reason){
+    const saved=shell.savedScreen(),p=session();
+    if(!saved?.valid()||!p?.campusId||!shell.canUse('staff.leave.self','LEAVE_POLICY_MANAGEMENT')||
+       !saved.record.value.balances.some(b=>b.leave_type===leaveType))throw Error('Connect to check your leave balance.');
+    if(reason.length>500||totalDays>365||fromDate>toDate)throw Error('Check dates and keep the reason within 500 characters.');
+    return enqueue({op:'employeeLeave',campusId:p.campusId,leaveType,fromDate,toDate,totalDays,reason},'My leave',owner());
+  }
+  function publishWork(payload){
+    const {token,institutionId,campusId,sections,recipients,group,publishAt,status,homeworkId,revision,...assignment}=payload;
+    const p=session();
+    if(!shell.savedScreen()?.valid()||!can('manage_homework')||p?.roleCode!=='TEACHER'||institutionId!==p.tenantId||
+      !campusId||p.campusId&&p.campusId!==campusId||!assignment.courseId||!assignment.sectionId)
+      throw Error('Check your assigned campus and section.');
+    return enqueue({op:'publishWork',campusId,assignment},'Publish: '+assignment.title,owner());
+  }
+  window.GGFlows={capture,render,retry,whenIdle:()=>chain,panel,circular,notice,leave,homework,publishWork,employeeLeave,routes,summary:async()=>{
     const record=await sync.read(queue);
     const conflicts=blocked(record).length;
     return {count:(record?.review?0:record?.body?.items?.length||0)+conflicts,conflicts,review:!!record?.review,expires:record?.syncedAt+lifetime};

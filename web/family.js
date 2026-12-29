@@ -47,13 +47,19 @@ window.GGFamily=async function(inbox){
   let busy=false,rooms=[],selected='',before,open=false;
   const drafts=new Map();
   const sync=window.GGSync,owner=sync?.identity();
+  const saved=shell.savedScreen?.();
+  if(saved){
+    get('#fcRefresh').hidden=true;
+    file.closest('label').hidden=true;
+    form.querySelector('button').textContent='Save draft';
+  }
   let pending=Promise.resolve(),timer,resource;
   function persist(value){
     clearTimeout(timer);
     const key=resource;
     if(!owner||!key)return;
     pending=pending.then(async()=>{
-      if(sync.identity()===owner)await sync.write(key,{text:value},value?8*3600000:1);
+      if(sync.identity()===owner&&(!saved||saved.valid()))await sync.write(key,{text:value},value?8*3600000:1);
     }).catch(()=>{status.textContent='Local draft storage unavailable. Keep this conversation open.';});
   }
   text.oninput=()=>{
@@ -64,12 +70,28 @@ window.GGFamily=async function(inbox){
     if(document.hidden&&selected&&text.value)persist(text.value);
   });
   async function api(action,extra={}){
+    const readable=['campuses','rooms','history'].includes(action);
+    const store=readable?shell.privateView?.('notifications_communication','family:'+action+
+      (action==='campuses'?'':':'+campus.value)+(action==='history'?':'+selected:'')):null;
+    if(saved){
+      const copy=await store?.read();
+      if(!copy?.value||!saved.valid())throw Error('Connect to load this conversation.');
+      setTimeout(()=>card.remove(),Math.max(0,copy.expires-Date.now()));
+      return copy.value;
+    }
     const res=await fetch(shell.api('/family/'+action),{method:'POST',headers:{
       Authorization:'Bearer '+shell.getSessionToken(),'Content-Type':'application/json'
     },body:JSON.stringify({institutionId:profile.tenantId,campusId:campus.value||undefined,room:selected,...extra})});
+    if([401,403].includes(res.status)&&store?.valid())shell.denySavedView?.();
     if(action==='campuses'&&res.status===403)return {campuses:[]};
     const out=await res.json();
     if(!out.ok)throw new Error(out.error||'Unable to load messages.');
+    if(store&&!extra.before){
+      const value=action==='campuses'?{campuses:out.campuses.map(({id,name})=>({id,name}))}:
+        action==='rooms'?{prefs:{},rooms:out.rooms.map(({room,label,group})=>({room,label,group}))}:
+        {teacher:out.teacher,replies:out.replies,messages:out.messages.map(({mine,teacher,sent,seen,total,body})=>({mine,teacher,sent,seen,total,body}))};
+      await store.save(value).catch(()=>{});
+    }
     return out;
   }
   async function run(fn){
@@ -99,13 +121,13 @@ window.GGFamily=async function(inbox){
     const out=await api('history',{before:earlier?before:undefined});
     open=out.replies;
     section.hidden=false;
-    replies.hidden=!current.group||!out.teacher;
+    replies.hidden=!!saved||!current.group||!out.teacher;
     replies.textContent=open?'Close parent replies':'Allow parent replies';
     get('#fcAudience').textContent=current.group?
       'Shared with the teacher and all linked families in this section. '+(open?'Keep personal details private.':'Only the teacher can post.'):
       'Private conversation between this parent and teacher.';
     form.hidden=!open&&!out.teacher;
-    older.hidden=out.messages.length<30;
+    older.hidden=!!saved||out.messages.length<30;
     before=out.messages.at(-1)?.id;
     if(!earlier)list.replaceChildren();
     const height=list.scrollHeight;
@@ -125,7 +147,7 @@ window.GGFamily=async function(inbox){
     if(!list.children.length)list.textContent='No messages yet.';
     list.scrollTop=earlier?list.scrollHeight-height:list.scrollHeight;
     const ids=out.messages.filter(x=>!x.mine).map(x=>x.id);
-    if(ids.length&&!document.hidden)await api('read',{ids});
+    if(!saved&&ids.length&&!document.hidden)await api('read',{ids});
     if(!earlier&&older.hidden&&!document.hidden)room.selectedOptions[0].textContent=label(current);
   }
   const label=x=>(x.group?'Class group: ':'Private: ')+x.label;
@@ -155,6 +177,12 @@ window.GGFamily=async function(inbox){
   }
   form.onsubmit=e=>{
     e.preventDefault();
+    if(saved){
+      if(!saved.valid()||!resource)return;
+      status.textContent='Draft saved on this device. Reconnect to send.';
+      persist(text.value);
+      return;
+    }
     run(async()=>{
       const f=file.files[0],payload={text:text.value};
       if(!text.value.trim())throw new Error('Enter a message.');

@@ -8,6 +8,7 @@ import { hasAnyPermission, resolveTenantAccessFromToken, type TenantAccessProfil
 import * as hw from '../repositories/homework.js';
 import {announce} from './homework-jobs.js';
 import {SetupConflict} from '../repositories/onboarding.js';
+import {workflowTransaction,type Receipt} from '../repositories/offline-workflows.js';
 
 type HomeworkStatus = 'DRAFT' | 'PUBLISHED' | 'CLOSED' | 'ARCHIVED';
 
@@ -686,7 +687,7 @@ export async function upsertHomework(input: {
   dueAt?: string | null;
   allowResubmission?: boolean;
   status?: string;
-}): Promise<{ ok: true; homeworkId: string; ids:string[];revision:number;pendingApproval:boolean } | { ok: false; error: string }> {
+},receipt?:Receipt): Promise<{ ok: true; homeworkId: string; ids:string[];revision:number;pendingApproval:boolean } | { ok: false; error: string }> {
   const resolved = await resolveTenantAccessFromToken({ token: input.token, ...requestedScope(input) });
   if (!resolved.ok) return resolved;
   if (!canCreate(resolved.access)) return { ok: false, error: 'Not allowed to create/modify homework' };
@@ -728,7 +729,7 @@ export async function upsertHomework(input: {
   if(sections.length!==new Set(sections).size||sections.length>1&&input.recipients)
     return {ok:false,error:'Choose either multiple sections or individual students.'};
   const a=resolved.access,id=scoped.institutionId;
-  return transaction(async client=>{
+  return workflowTransaction(receipt,a,async client=>{
     const policy=await hw.settings(client,id);
     const teaching=await hw.teaching(client,id,a,await dailyWork(client,a,id,requestedCampus));
     const publishing=requested==='PUBLISHED';
@@ -875,7 +876,10 @@ export async function upsertHomework(input: {
   if(status==='PUBLISHED'&&prior!=='PUBLISHED')await announce(client,id,saved);
   }
   return {ok:true as const,homeworkId:ids[0]!,ids,revision,pendingApproval};
-  }).catch(e=>({ok:false as const,error:storageMessage(e)}));
+  }).catch(e=>{
+    if(receipt)throw e;
+    return {ok:false as const,error:storageMessage(e)};
+  });
 }
 
 export async function getHomeworkDetail(input: {
@@ -1004,6 +1008,7 @@ export async function getHomeworkDetail(input: {
     db.query(
       `SELECT
          hs.id::text AS submission_id,
+         hs.updated_at::text AS attempt_version,
          hs.student_id::text AS student_id,
          COALESCE(s.full_name, '-') AS student_name,
          COALESCE(s.admission_number, '-') AS admission_number,

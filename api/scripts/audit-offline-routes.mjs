@@ -13,6 +13,8 @@ for(const [,page,feed] of saved){
   assert(files.includes(page+'.html'),page);
   assert(cases.split('for(const screen of [')[1].split(']')[0].includes("'"+page+"'"),'Missing browser test: '+page);
   assert(read(page+'.html').includes('shell.js'),page);
+  if(['homework_detail','manage_homework','personal_settings'].includes(page))
+    for(const script of ['session-sync','offline-workflows'])assert(read(page+'.html').includes(script+'.js'),page+' missing '+script);
   pages.set(page,'Saved: '+feed);
 }
 for(const [,,page] of prepared){

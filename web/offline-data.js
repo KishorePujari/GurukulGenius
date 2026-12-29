@@ -20,7 +20,7 @@
       (family(p) && wardId(p) && shell.getActiveWard()?.studentId===wardId(p)));
   const valid=row=>!row.until || Date.parse(row.until)>Date.now();
   const chunkKey=(revision,n)=>'feed:media:'+revision+':'+n;
-  const mediaType=url=>typeof url==='string'&&url.length<=5600000&&
+  const mediaType=url=>typeof url==='string'&&url.length<=11200000&&
     /^data:(image\/(?:png|jpeg)|application\/pdf|audio\/mpeg|video\/mp4);base64,/.exec(url)?.[1];
   async function provision(rows,changed,current,syncedAt){
     if(!sync.nativeRecords)return;
@@ -28,7 +28,7 @@
     for(const row of rows){
       const media=filesById.get(row.id);
       const urls=Array.isArray(media)?media:[media];
-      if(!urls.length||urls.length>8||!urls.every(mediaType)||urls.reduce((n,url)=>n+url.length,0)>5600000)continue;
+      if(!urls.length||urls.length>8||!urls.every(mediaType)||urls.reduce((n,url)=>n+url.length,0)>11200000)continue;
       const span=512000,files=[];
       const expires=Math.min(syncedAt+lifetime,row.until?Date.parse(row.until):Infinity);
       for(const [index,url] of urls.entries()){
@@ -78,7 +78,7 @@
       });
       observer.observe(document.body,{childList:true,subtree:true});
       try{
-        if(!current()||!Number.isInteger(row.file.parts)||row.file.parts<1||row.file.parts>11)return fail();
+        if(!current()||!Number.isInteger(row.file.parts)||row.file.parts<1||row.file.parts>22)return fail();
         let url='';
         for(let i=0;i<row.file.parts;i++){
           const chunk=await sync.read(chunkKey(row.file.revision,i));
@@ -150,7 +150,10 @@
         priorityLevel:row.priorityLevel,campusId:row.campusId,readAt:row.readAt,acknowledgedAt:row.acknowledgedAt,
         hasAttachments:row.hasAttachments}:{};
       if(name==='circulars')for(const key of ['revision_number','deadline','mode','ack','category','options','done'])extra[key]=row[key];
-      if(name==='homework'){extra.undated=row.undated===true;extra.mode=row.mode;}
+      if(name==='homework'){
+        extra.undated=row.undated===true;extra.mode=row.mode;
+        for(const k of ['workRevision','workCampus','allowRetry','completion','lastAttempt'])extra[k]=row[k];
+      }
       if(['notices','homework'].includes(name)){
         extra.hasAttachments=!!row.hasAttachments;
         const old=map.get(row.id);
@@ -174,7 +177,7 @@
   }
 
   let running,started=false,reader=false;
-  async function download(owner,force,only){
+  async function download(owner,force,only,target){
     const p=shell.getActiveProfile();
     if(!p || !owner || reader)return;
     const epoch=localStorage.getItem('gg_read_epoch');
@@ -207,6 +210,7 @@
       // Only re-request a bounded set of missing attachments per refresh.
       let mediaSlots=4;
       for(const row of previous?.rows||[]){
+        if(target===row.id)continue;
         const retryMedia=sync.nativeRecords&&!navigator.connection?.saveData&&
           !(row.retryMediaAfter>Date.now())&&mediaSlots>0;
         if(row.file?.expires<=Date.now()+60000&&retryMedia){mediaSlots--;continue;}
@@ -229,14 +233,15 @@
     }
     if(!requested.length || !current())return;
     if(sync.nativeRecords&&(input.homework||input.notices)&&!navigator.connection?.saveData)input.images=input.media=input.multiple=true;
-    const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15000);
+    if(target){input.mediaTarget=target;input.images=input.media=input.multiple=true;}
+    const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),target?60000:15000);
     try{
       const res=await fetch(shell.api('/sync-telemetry/download'),{method:'POST',cache:'no-store',redirect:'error',
         headers:{Authorization:'Bearer '+shell.getSessionToken(),'Content-Type':'application/json'},
         signal:controller.signal,body:JSON.stringify(input)});
       if(!current())return;
       if([401,403].includes(res.status)){
-        const summaries=Object.values(shell.savedRoutes||{}).filter(r=>r.startsWith('feed:view:')).map(r=>r.slice(5));
+        const summaries=Object.values(shell.savedRoutes||{}).filter(r=>/^feed:(view|private):/.test(r)).map(r=>r.slice(5));
         await Promise.all([...Object.keys(feeds),'work:timetable',...summaries].map(async name=>{
           if(current())await (await sync.vault(key(name)))?.remove();
         }));
@@ -262,7 +267,7 @@
           const keep=new Set(rows.flatMap(r=>r.file?.files||[r.file]).map(f=>f?.revision));
           for(const old of previous?.rows||[])for(const file of old.file?.files||[old.file]){
             if(!file||keep.has(file.revision))continue;
-            for(let i=0;i<file.parts&&i<11;i++){
+            for(let i=0;i<file.parts&&i<22;i++){
               if(!current())return;
               await (await sync.vault(chunkKey(file.revision,i)))?.remove();
             }
@@ -274,14 +279,14 @@
       await sync.prune();
     }finally{clearTimeout(timer);}
   }
-  function refresh(force=false,only=null){
+  function refresh(force=false,only=null,target){
     const owner=sync.identity();
     if(!owner)return Promise.resolve();
     if(running?.owner===owner){
       if(!force && !only && !running.only)return running.task;
-      return running.task.catch(()=>{}).then(()=>owner===sync.identity()?refresh(force,only):undefined);
+      return running.task.catch(()=>{}).then(()=>owner===sync.identity()?refresh(force,only,target):undefined);
     }
-    const task=download(owner,force,only).finally(()=>{if(running?.task===task)running=null;});
+    const task=download(owner,force,only,target).finally(()=>{if(running?.task===task)running=null;});
     running={owner,task,only};
     return task;
   }
@@ -457,5 +462,29 @@
     check();
     return true;
   }
-  window.GGData={start,refresh,open,feeds,eligible,attachment};
+  function saveFiles(host,name,id){
+    const owner=sync.identity(),epoch=localStorage.getItem('gg_read_epoch');
+    if(!sync.nativeRecords||!owner||!host||shell.savedScreen?.()||!eligible(shell.getActiveProfile(),name))return;
+    const button=node('button','Save attachments offline (up to 8 MB)');
+    button.type='button';button.className='pill';
+    const current=()=>owner===sync.identity()&&epoch===localStorage.getItem('gg_read_epoch')&&button.isConnected;
+    button.onclick=async()=>{
+      if(!current())return;
+      button.disabled=true;
+      try{
+        if(!navigator.onLine)throw Error();
+        await refresh(true,[name],id);
+        if(!current())return;
+        const row=(await sync.read(key(name)))?.rows.find(r=>r.id===id);
+        if(!row?.file||row.file.expires<=Date.now())throw Error();
+        for(const file of row.file.files||[row.file])for(let i=0;i<file.parts;i++)
+          if(!current()||!await sync.read(chunkKey(file.revision,i)))throw Error();
+        if(current())button.textContent='Attachments saved';
+      }catch{
+        if(current()){button.disabled=false;button.textContent='Not saved. Check connection and file size, then retry.';}
+      }
+    };
+    host.append(button);
+  }
+  window.GGData={start,refresh,open,feeds,eligible,attachment,saveFiles};
 })();

@@ -181,6 +181,7 @@
           details.append(button);
       };
       if(row.file)window.GGData.attachment(details,row,reviewed);
+      if(row.attachments?.length)window.GGData?.saveFiles?.(details,'notices',row.noticeId);
       if(row.image){
         const image=document.createElement('img');
         image.alt='Notice attachment';

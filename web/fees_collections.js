@@ -481,9 +481,22 @@
         'Record payment',v=>save('collect',{...v,invoice:r.id,balance:Number(r.balance),amount:amount(v.amount)}));
       form.elements.amount.max=Number(r.balance)/100;
     } else if (op==='details') {
+      const ward=shell.getActiveWard()?.studentId;
+      const schoolId=school.value,campusId=campus.value,yearId=year.value;
+      const receiptStore=data.access.family&&ward&&r.student===ward&&campusId&&yearId
+        ?shell.privateView?.('fees_collections','receipts:'+campusId+':'+yearId):null;
       const out=await api('receipts',{invoice:r.id});
       if (pending) return;
       r=out.item||r;
+      if(receiptStore?.valid()&&ward===r.student&&ward===shell.getActiveWard()?.studentId&&schoolId===school.value&&
+         campusId===campus.value&&yearId===year.value){
+        const prior=await receiptStore.read().catch(()=>null);
+        if(!receiptStore.valid()||pending)return;
+        const previous=(prior?.value?.copies||[]).filter(x=>x.invoice!==r.id&&x.expires>Date.now());
+        const copies=out.receipts.map(x=>({invoice:r.id,plan:r.plan,receipt:x.id,amount:money(x.amount),
+          method:x.method,date:x.date,expires:Date.now()+8*3600000}));
+        void receiptStore.save({ward,schoolId,campusId,yearId,copies:copies.concat(previous).slice(0,50)}).catch(()=>{});
+      }
       modal('Invoice details','<p>'+who(r)+'</p><small>'+esc(r.id)+'</small>'+
         r.components.map(x=>'<div class="line"><span>'+esc(x.name)+'</span>'+money(x.amount)+'</div>').join('')+
         (Number(r.late)?'<p>Included late charges: '+money(r.late)+'</p>':'')+
@@ -534,7 +547,7 @@
       const s=data.summary;
       snapshot?.('Fees · '+year.selectedOptions[0].text,[
         {title:'Paid',body:money(s.paid)},{title:'Outstanding',body:money(s.outstanding)},
-        {title:'Overdue',body:money(s.overdue)},{title:'Next instalment',body:s.upcoming||'None'}]);
+        {title:'Overdue',body:money(s.overdue)},{title:'Next instalment',body:s.upcoming||'None'}],year.value);
     }
     $('feeTabs').hidden=!data.access.special;
     if (data.access.manage) tools.innerHTML=button('plan','New plan')+(data.plans.length?button('issue','Issue invoice',true):'');
@@ -585,7 +598,25 @@
   campus.onchange=year.onchange=()=>{focus=null;page=1;run(load);};
   $('feeFilters').onsubmit=e=>{e.preventDefault();page=1;q=$('feeSearch').value;run(load);};
   await shell.boot();
-  if(shell.savedReader?.())return;
+  if(shell.savedReader?.()){
+    const saved=shell.savedScreen(),r=saved?.record;
+    if(!saved?.valid()||!r.yearId)return;
+    const store=shell.privateView?.('fees_collections','receipts:'+r.campus+':'+r.yearId);
+    const copy=await store?.read().catch(()=>null),value=copy?.value;
+    if(!saved.valid()||value?.ward!==r.studentId||value.schoolId!==r.school||value.campusId!==r.campus||value.yearId!==r.yearId)return;
+    const host=document.getElementById('pageAccessStatus').nextElementSibling;
+    for(const item of value.copies){
+      if(!(item.expires>Date.now()))continue;
+      const receipt=document.createElement('details'),summary=document.createElement('summary'),body=document.createElement('p');
+      receipt.className='dash-card';
+      summary.textContent='Receipt: '+item.plan+' / '+item.amount;
+      body.textContent=[item.method,new Date(item.date).toLocaleString('en-IN'),'Receipt: '+item.receipt,'Invoice: '+item.invoice].join(' / ');
+      receipt.append(summary,body);
+      host.append(receipt);
+      setTimeout(()=>receipt.remove(),Math.max(0,item.expires-Date.now()));
+    }
+    return;
+  }
   window.addEventListener('gg:ward-changed',()=>{
     $('feeSummary').hidden=true;
     dialog.close();list.replaceChildren();tools.replaceChildren();q=$('feeSearch').value='';

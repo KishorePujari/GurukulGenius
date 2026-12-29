@@ -4,9 +4,10 @@ import {productionAsset} from '../../shared/release-web.mjs';
 
 const browser=await chromium.launch({channel:'chrome'});
 try {
-  for(const mode of [false,'reconnect',true,'refresh','outage','teacher'])for(const screen of ['fees_collections','library','exams_dashboard','students','homework_detail','homework_calendar','circular_detail','attendance_take','attendance_parent','manage_homework','homework_parent','timetable','notice_board','academic_calendar','attendance_leaves','circulars_feed']){
-    if(mode&&['fees_collections','library','exams_dashboard','students','homework_detail','homework_calendar','circular_detail'].includes(screen))continue;
-    const online=mode==='reconnect'?false:mode;
+  for(const mode of [false,'review','reconnect',true,'refresh','outage','teacher'])for(const screen of ['notifications_communication','personal_settings','fees_collections','library','exams_dashboard','students','homework_detail','homework_calendar','circular_detail','attendance_take','attendance_parent','manage_homework','homework_parent','timetable','notice_board','academic_calendar','attendance_leaves','circulars_feed']){
+    if(mode==='review'&&screen!=='homework_detail')continue;
+    if(mode&&mode!=='review'&&['notifications_communication','personal_settings','fees_collections','library','exams_dashboard','students','homework_detail','homework_calendar','circular_detail'].includes(screen))continue;
+    const online=mode==='reconnect'||mode==='review'?false:mode;
     if(mode==='reconnect'&&!['attendance_leaves','notice_board'].includes(screen))continue;
     if(online==='teacher'&&screen!=='homework_parent')continue;
     if(online==='outage' && !['notice_board','attendance_parent'].includes(screen))continue;
@@ -21,8 +22,8 @@ try {
       body:'<body data-schedule="'+screen+'" data-title="Schedule" data-page="'+screen+'" data-mode="view"></body>'}));
     await page.goto('https://school.test/'+screen+'.html'+(screen==='attendance_leaves'?'?mode=requester':screen==='homework_detail'?'?from=parent&id=reading':screen==='homework_calendar'?'?from=feed':screen==='circular_detail'?'?id=c1':''));
     await page.context().setOffline(!online);
-    await page.evaluate(({screen,online})=>{
-      const roleCode=online!=='teacher'&&['fees_collections','library','exams_dashboard','homework_detail','homework_calendar','circular_detail','homework_parent','attendance_parent','notice_board','attendance_leaves','circulars_feed'].includes(screen)?'PARENT':'TEACHER';
+    await page.evaluate(({screen,online,mode})=>{
+      const roleCode=mode!=='review'&&online!=='teacher'&&['fees_collections','library','exams_dashboard','homework_detail','homework_calendar','circular_detail','homework_parent','attendance_parent','notice_board','attendance_leaves','circulars_feed'].includes(screen)?'PARENT':'TEACHER';
       const profile={tenantId:'school',campusId:'campus',profileId:'profile',roleCode};
       const auth={session:'opaque',activeProfile:profile};
       localStorage.gg_auth=JSON.stringify(auth);
@@ -66,8 +67,19 @@ try {
       const section={id:'section',name:'A',label:'Grade A',campusId:'campus',courseId:'course',academicYearId:'year',
         daily:true,taken:[],periods:[],students:[{id:'one',name:'First',roll:'1'},{id:'two',name:'Second',roll:'2',leave:true}]};
       const records={
+        'feed:private:review:reading':{value:{homework:{campus_id:'campus',revision:2,status:'PUBLISHED',submission_mode:'TEXT'},
+          tracking:{roster:[{id:'student',name:'Sam'}],changes:[]},canEvaluate:true,
+          submissions:[{student_id:'student',submission_id:'attempt',attempt_version:'version',attempt_number:1,text_answer:'Essay'}]}},
+        'feed:private:receipts:campus:year':{value:{schoolId:'school',campusId:'campus',yearId:'year',ward:'student',
+          copies:[{plan:'Term one',receipt:'receipt1',invoice:'invoice1',amount:'500',expires:Date.now()+60000}]}},
+        'feed:private:employee-leave':{value:{balances:[{leave_type:'CASUAL',balance_days:3}],requests:[]}},
+        'feed:private:inbox':{value:[{threadId:'th',title:'Welcome back'}]},
+        'feed:private:thread:th':{value:[{body:'Private message'}]},
+        'feed:private:family:campuses':{value:{campuses:[{id:'campus',name:'School'}]}},
+        'feed:private:family:rooms:campus':{value:{prefs:{},rooms:[{room:'abc',label:'Class'}]}},
+        'feed:private:family:history:campus:abc':{value:{replies:true,messages:[{body:'Family message'}]}},
         'feed:navigation-v1':{owner:JSON.stringify([location.origin+'/v1','opaque','school','profile',roleCode,'campus',roleCode==='PARENT'?'student':'']),
-          wards:[{studentId:'student',campusId:'campus',fullName:'Sam'}],permissions:['fees.view','library.view','exams.view','students.view','dashboard.view','attendance.view','attendance.manage','homework.manage','noticeboard.view','timetable.view','circular.view'],
+          wards:[{studentId:'student',campusId:'campus',fullName:'Sam'}],permissions:['staff.leave.self','notifications.view','notifications.manage','fees.view','library.view','exams.view','students.view','dashboard.view','attendance.view','attendance.manage','homework.manage','noticeboard.view','timetable.view','circular.view'],
           flags:{},profile,pins:[]},
         'feed:attendance':{rows:[{id:'student',title:'Linked student',body:'Grade A',date:day},
           {id:day,title:day,body:'Period 1: PRESENT',date:day}]},
@@ -79,7 +91,7 @@ try {
         'teacher-directory':{directoryOnly:true,profileId:'profile',institutionId:'school',
           classes:[{...section,yearEnd:day,students:section.students.map(({id,name,roll})=>({id,name,roll}))}],
           days:{[day]:[{id:'section',daily:true,periods:[],leave:['two']}]}},
-        'feed:homework':{rows:[{id:'reading',title:'Reading',body:'Read <b>carefully</b>',date:day,undated:true,mode:'PRACTICE',hasAttachments:true,
+        'feed:homework':{rows:[{id:'reading',title:'Reading',body:'Read <b>carefully</b>',date:day,undated:true,mode:screen==='homework_detail'?'TEXT':'PRACTICE',workRevision:2,workCampus:'campus',hasAttachments:true,
           image:'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='}]},
         'feed:timetable':{rows:[{id:day,body:'09:00-10:00 Mathematics'}]},
         'feed:leaves':{rows:[{id:'student',title:'Reading Student',campusId:'campus',date:day,body:''}]},
@@ -90,7 +102,7 @@ try {
           periods:[],subjects:[],academicYears:[]}
       };
       for(const key of ['fees','library','exams'])records['feed:view:'+key]={
-        school:'school',studentId:'student',campus:'campus',title:'Selected '+key,rows:[{title:'Example',body:'Scoped record'}]};
+        school:'school',studentId:'student',campus:'campus',yearId:'year',title:'Selected '+key,rows:[{title:'Example',body:'Scoped record'}]};
       window.writes={};
       window.webkit={messageHandlers:{ggRecords:{postMessage:async raw=>{
         const q=JSON.parse(raw),k=q.resource;
@@ -99,9 +111,9 @@ try {
         const data=writes[k]||records[k],expires=Date.now()+60000;
         return data?{payload:JSON.stringify({syncedAt:Date.now(),expires,...data}),expires,revision:'rev'}:{};
       }}}};
-    },{screen,online});
+    },{screen,online,mode});
     for(const file of ['styles.css','timetable.css'])await page.addStyleTag({content:productionAsset(file).toString()});
-    for(const name of ['shell','session-sync','offline-work','offline-register','offline-workflows','offline-data','attendance_common','circular_tools',...(screen==='students'?['people_import','registration-fields']:[]),screen==='academic_calendar'?'timetable':screen==='exams_dashboard'?'exams':screen])
+    for(const name of ['shell','session-sync','offline-work','offline-register','offline-workflows','offline-data','attendance_common','circular_tools','family','photo_capture',...(screen==='students'?['people_import','registration-fields']:[]),screen==='academic_calendar'?'timetable':screen==='exams_dashboard'?'exams':screen])
       await page.addScriptTag({content:productionAsset(name+'.js').toString()});
     if(online && online!=='outage'&&online!=='teacher'){
       const preview=page.locator('#localPreview');
@@ -166,15 +178,38 @@ try {
     assert.ok(await page.locator('#mobileBottomNav').count());
     if(['library','fees_collections','exams_dashboard'].includes(screen)){
       await page.getByText('Scoped record').waitFor();
+      if(screen==='fees_collections')await page.getByText('Receipt: Term one / 500').waitFor();
       assert.equal(await page.locator('#pageAccessStatus + * button').count(),0);
       assert.equal(await page.evaluate(()=>!!GGShell.familySnapshot('other','campus')),false);
       assert.equal(await page.evaluate(()=>!!GGShell.familySnapshot('school','other')),false);
+    }else if(screen==='personal_settings'){
+      await page.locator('#personalLeaveFromInput').fill('2027-03-10');
+      await page.locator('#personalLeaveToInput').fill('2027-03-11');
+      await page.locator('#personalLeaveApplyBtn').click();
+      await page.waitForFunction(()=>writes['workflow-pending']?.body.items[0].op==='employeeLeave');
+    }else if(screen==='notifications_communication'){
+      await page.getByText('Open Thread').click();
+      await page.getByText('Private message',{exact:true}).waitFor();
+      await page.locator('#fcRoom').selectOption('abc');
+      await page.getByText('Family message').waitFor();
+      await page.locator('#familyChat textarea').fill('Unsent');
+      await page.locator('#familyChat form button').click();
+      await page.waitForFunction(()=>writes['family:campus:abc']?.text==='Unsent');
     }else if(screen==='students'){
       const lookup=page.getByPlaceholder('Search name, roll or class');
       await lookup.fill('Second');
       await page.getByText('Second / 2 / Grade A').waitFor();
       assert.equal(await page.getByText('First / 1 / Grade A').count(),0);
+    }else if(mode==='review'){
+      await page.locator('#hwProgress textarea').fill('Nice work');
+      await page.getByText('Save review').click();
+      await page.waitForFunction(()=>writes['workflow-pending']?.body.items[0].change.feedback==='Nice work');
+      assert.equal(await page.evaluate(()=>writes['workflow-pending'].body.items[0].version),'version');
     }else if(screen==='homework_detail'){
+      await page.locator('#hwProgress textarea').fill('My answer');
+      await page.getByText('Submit work').click();
+      await page.waitForFunction(()=>writes['workflow-pending']?.body.items[0].change.answer==='My answer');
+      assert.equal(await page.evaluate(()=>JSON.stringify(writes['workflow-pending']).includes('opaque')),false);
       await page.getByText('Read <b>carefully</b>').waitFor();
     }else if(screen==='homework_calendar'){
       await page.locator('.gm-grid').waitFor();
@@ -192,7 +227,7 @@ try {
     }else if(screen==='manage_homework'){
       await page.selectOption('#hwKind','PRACTICE');
       await page.locator('#hwModalTitleField').fill('Private title');
-      assert(!await page.locator('#hwSaveBtn').isVisible());
+      assert(await page.locator('#hwSaveBtn').isVisible());
       await page.getByRole('button',{name:'Save private draft'}).click();
       await page.waitForFunction(()=>Object.keys(writes).length);
       assert.equal(await page.evaluate(()=>Object.values(writes)[0].value.fields.hwModalTitleField),'Private Title');
@@ -200,11 +235,15 @@ try {
         const f=Object.values(writes)[0].value.fields;
         return [f.hwKind,f.hwDeadline,f.hwModalDueAt];
       }),['PRACTICE','false','']);
+      assert.equal(await page.evaluate(()=>writes['workflow-pending']),undefined);
+      page.once('dialog',d=>d.accept());
+      await page.locator('#hwSaveBtn').click();
+      await page.waitForFunction(()=>writes['workflow-pending']?.body.items[0].op==='publishWork');
     }else if(screen==='homework_parent'){
       await page.getByText('Read <b>carefully</b>').waitFor();
       assert.match(await page.locator('#hwpFeed').innerText(),/Practice: no submission required.*No deadline/);
       await page.waitForFunction(()=>document.querySelector('#hwpFeed img')?.naturalWidth===1);
-      assert.equal(await page.locator('#hwpFeed a').count(),0);
+      assert.equal(await page.locator('#hwpFeed a').getAttribute('href'),'./homework_detail.html?from=parent&id=reading');
       await page.locator('a[href="#savedDeadlines"]').click();
       await page.locator('#savedDeadlines .gm-detail').getByText('No saved deadline').waitFor();
     }else if(screen==='attendance_parent'){

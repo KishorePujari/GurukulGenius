@@ -17,6 +17,9 @@ import {Confirmed} from '../repositories/offline-workflows.js';
 import {requestStudentLeave} from './attendance-service.js';
 import {saveReceipt} from '../repositories/notice-receipts.js';
 import {SetupConflict} from '../repositories/onboarding.js';
+import {action as homeworkAction,workflow as homeworkWorkflow,upsertSchema} from './homework-workflow.js';
+import {upsertHomework} from './homework-service.js';
+import {applyStaffLeaveRequest} from './hr-staff-service.js';
 import {AccessDenied} from './timetable.js';
 import {resolveTenantAccessFromToken} from './tenant-access-service.js';
 
@@ -28,6 +31,19 @@ const schedule={owner:uuid,due:day,notes:z.string().trim().max(2000)};
 const title=z.string().trim().min(2).max(140),notes=z.string().trim().min(2).max(2000);
 const cycle={id:uuid,revision:z.number().int().positive()},percent=z.number().int().min(1).max(100);
 const operation=z.discriminatedUnion('op',[
+  base.extend({op:z.literal('publishWork'),assignment:upsertSchema.omit({token:true,homeworkId:true,
+    revision:true,institutionId:true,campusId:true,sections:true,recipients:true,group:true,publishAt:true,status:true})
+    .extend({dueAt:z.string().datetime().nullable()}).strict()}),
+  base.extend({op:z.literal('employeeLeave'),leaveType:z.string().trim().min(1).max(40),fromDate:day,toDate:day,
+    totalDays:z.number().int().min(1).max(365),reason:z.string().trim().max(500)}),
+  base.extend({op:z.literal('homework'),studentId:uuid,homeworkId:uuid,attempt:uuid.nullable(),
+    revision:z.number().int().positive(),version:z.string().max(80).nullable(),
+    change:z.union([
+      z.object({action:z.literal('submit'),answer:z.string().max(6000),file:z.string().max(140000).optional(),
+        filename:z.string().max(180).optional()}).strict(),
+      z.object({action:z.literal('review'),feedback:z.string().max(2000),marks:z.number().nullable(),
+        outcome:z.enum(['Reviewed','Completed','Incomplete','Resubmit'])}).strict()
+    ])}),
   base.extend({op:z.literal('leave'),studentId:uuid,fromDate:day,toDate:day,reason:z.string().trim().max(800)}),
   base.extend({op:z.literal('cycle'),name:title,framework:title,deadline:day}),
   base.extend({op:z.literal('indicator'),...cycle,name:title,domain:title,owner:uuid,target:percent,weight:percent}),
@@ -81,6 +97,26 @@ async function apply(batch:Batch,item:Batch['items'][number]){
   const body={institutionId,campusId,...values};
   if(recorded>Date.now()+60000 || recorded<Date.now()-28800000)throw new SetupConflict('Expired');
   switch(op){
+    case 'publishWork':{
+      if(role!=='TEACHER'||item.assignment.dueAt&&Date.parse(item.assignment.dueAt)<=Date.now())
+        throw new SetupConflict('Check the deadline and teacher access.');
+      const result=await upsertHomework({...item.assignment,institutionId,campusId,token,status:'PUBLISHED'},receipt);
+      if(!result.ok)throw new SetupConflict('Check assignment and access.');
+      return result;
+    }
+    case 'employeeLeave':{
+      const result=await applyStaffLeaveRequest({token,institutionId,leaveType:item.leaveType,fromDate:item.fromDate,
+        toDate:item.toDate,totalDays:item.totalDays,reason:item.reason},receipt);
+      if(!result.ok)throw new SetupConflict('Check leave access.');
+      return result;
+    }
+    case 'homework':{
+      if((item.change.action==='review' && role!=='TEACHER')||
+        (item.change.action==='submit'&&!['PARENT','STUDENT'].includes(role)))throw new AccessDenied('Role changed');
+      const data=homeworkAction.parse({...item.change,institutionId,campusId,homeworkId:item.homeworkId,
+        studentId:item.studentId,attempt:item.attempt});
+      return homeworkWorkflow(token,data,{receipt,revision:item.revision,version:item.version});
+    }
     case 'leave':{
       if(!['PARENT','STUDENT'].includes(role))throw new AccessDenied('Family access required');
       const result=await requestStudentLeave({token,institutionId,studentId:item.studentId,
@@ -112,7 +148,7 @@ export async function upload(batch:Batch){
   if(!auth.ok)return {status:401,ok:false,error:'Profile unavailable'};
   const a=auth.access;
   if(a.isCompanyRole || a.profileId!==batch.profileId || a.tenantId!==batch.institutionId || a.roleCode!==batch.role ||
-     (['PARENT','STUDENT'].includes(a.roleCode)&&batch.items.some(i=>!['circular','notice','ticket','respond','leave'].includes(i.op))))
+     (['PARENT','STUDENT'].includes(a.roleCode)&&batch.items.some(i=>!['circular','notice','ticket','respond','leave','homework'].includes(i.op))))
     return {status:403,ok:false,error:'Access denied'};
   const accepted:string[]=[],review:string[]=[];
   const reasons:Record<string,string>={};

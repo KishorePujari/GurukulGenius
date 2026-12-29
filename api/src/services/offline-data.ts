@@ -26,9 +26,11 @@ export const downloadSchema=z.object({
   role:z.string().min(1).max(80),ward:z.string().uuid().optional(),
   notices:known.optional(),homework:known.optional(),timetable:academicVersions.optional(),images:z.boolean().optional(),media:z.boolean().optional(),
   multiple:z.boolean().optional(),academic:z.literal(true).optional(),
+  mediaTarget:z.string().uuid().optional(),
   circulars:known.optional(),leaves:versions(501).optional(),
   attendance:versions(402).optional(),calendar:versions(1000).optional(),workspace:versions(32).optional()
 }).strict().refine(x=>x.notices || x.homework || x.timetable || x.attendance || x.calendar || x.workspace || x.circulars || x.leaves)
+  .refine(x=>!x.mediaTarget||x.academic&&x.media&&x.images&&Boolean(x.homework)!==Boolean(x.notices))
   .refine(x=>Object.entries({notices:20,homework:20,circulars:20,timetable:8,attendance:32,calendar:40,leaves:21})
     .every(([name,limit])=>{
       const list=x[name as 'attendance']||[];
@@ -100,9 +102,10 @@ async function academicRows(token:string,a:TenantAccessProfile,student?:string,a
 
 // Keep legacy clients within their encrypted row size limit.
 async function attachmentDelta(token:string,school:string,kind:'notice'|'homework',rows:OfflineRow[],
-  versions:z.infer<typeof known>,images=false,media=false,multiple=false){
+  versions:z.infer<typeof known>,images=false,media=false,multiple=false,target?:string){
   let slots=media?4:2;
-  let budget=media?4*1024*1024:128*1024;
+  const limit=target?8*1024*1024:media?4*1024*1024:128*1024;
+  let budget=limit;
   const paths=new Map<string,string[]>();
   const types=['image/png','image/jpeg',...(media?Object.values(mediaTypes):[])];
   const safe=rows.map(({filePaths,fileVersion,...row})=>{
@@ -116,6 +119,7 @@ async function attachmentDelta(token:string,school:string,kind:'notice'|'homewor
   });
   const result=delta(safe,versions);
   for(const row of result.changed){
+    if(target&&row.id!==target)continue;
     const files=paths.get(row.id);
     if(!files||!slots||budget<12)continue;
     if("imageRevision" in row&&versions.some(v=>v.id===row.id&&v.savedMedia&&v.savedMedia===row.imageRevision))continue;
@@ -128,7 +132,7 @@ async function attachmentDelta(token:string,school:string,kind:'notice'|'homewor
       if(authorized.ref){
         if(authorized.ref.bytes>remaining)break;
         const bytes=await get(authorized.ref);
-        if(!mediaSignature(authorized.type,bytes))break;
+        if(bytes.length>remaining||!mediaSignature(authorized.type,bytes,limit))break;
         remaining-=bytes.length;
         urls.push('data:'+authorized.type+';base64,'+bytes.toString('base64'));
         continue;
@@ -139,7 +143,7 @@ async function attachmentDelta(token:string,school:string,kind:'notice'|'homewor
         if(size<12||size>remaining)break;
         remaining-=size;
         const bytes=Buffer.alloc(size);
-        if((await file.read(bytes,0,size,0)).bytesRead!==size||!mediaSignature(authorized.type,bytes))break;
+        if((await file.read(bytes,0,size,0)).bytesRead!==size||!mediaSignature(authorized.type,bytes,limit))break;
         urls.push('data:'+authorized.type+';base64,'+bytes.toString('base64'));
       }finally{await file.close();}
     }catch{break;}
@@ -147,7 +151,7 @@ async function attachmentDelta(token:string,school:string,kind:'notice'|'homewor
     if(urls.length===files.length){
       budget=remaining;
       Object.assign(row,{[media?'media':'image']:urls.length===1?urls[0]:urls});
-    }else if(budget===(media?4*1024*1024:128*1024)){
+    }else if(budget===limit){
       Object.assign(row,{mediaDeferred:true});
     }
   }
@@ -249,12 +253,12 @@ export async function download(token:string,input:z.infer<typeof downloadSchema>
           scoped.access.tenantId===a.tenantId && homeworkEnabled(scoped.access)){
         const day=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Kolkata'}).format(new Date());
         const sections=(await assignedSections(db,scoped.access,day)).filter(s=>s.campusId===campus);
-        output.homework=await attachmentDelta(token,a.tenantId,'homework',await teacherHomework(db,a.tenantId,campus,sections.map(s=>s.id),year),input.homework,input.images,input.media,input.multiple);
+        output.homework=await attachmentDelta(token,a.tenantId,'homework',await teacherHomework(db,a.tenantId,campus,sections.map(s=>s.id),year),input.homework,input.images,input.media,input.multiple,input.mediaTarget);
       }
     }
   }
   if(input.notices && a.permissions.some(p=>p==='noticeboard.view'||p==='noticeboard.manage') && !a.disabledFeatures.has('DIGITAL_NOTICE_BOARD'))
-    output.notices=await attachmentDelta(token,a.tenantId,'notice',await notices(db,a,ward?.studentId,year),input.notices,input.images,input.media,input.multiple);
+    output.notices=await attachmentDelta(token,a.tenantId,'notice',await notices(db,a,ward?.studentId,year),input.notices,input.images,input.media,input.multiple,input.mediaTarget);
   if(input.homework && input.ward && ['PARENT','STUDENT'].includes(a.roleCode) &&
       a.permissions.includes('homework.view') && !a.disabledFeatures.has('HOMEWORK') && !a.disabledFeatures.has('COMMUNICATION_HOMEWORK')){
     if(ward && (!a.allowedCampusIds.length || a.allowedCampusIds.includes(ward.campusId))){
@@ -263,7 +267,7 @@ export async function download(token:string,input:z.infer<typeof downloadSchema>
       if(scoped.ok && scoped.access.profileId===a.profileId && scoped.access.tenantId===a.tenantId &&
         scoped.access.permissions.includes('homework.view') && !scoped.access.disabledFeatures.has('HOMEWORK') &&
         !scoped.access.disabledFeatures.has('COMMUNICATION_HOMEWORK'))
-        output.homework=await attachmentDelta(token,a.tenantId,'homework',await assignments(db,a.tenantId,ward.campusId,ward.studentId,year),input.homework,input.images,input.media,input.multiple);
+        output.homework=await attachmentDelta(token,a.tenantId,'homework',await assignments(db,a.tenantId,ward.campusId,ward.studentId,year),input.homework,input.images,input.media,input.multiple,input.mediaTarget);
     }
   }
   return output;
