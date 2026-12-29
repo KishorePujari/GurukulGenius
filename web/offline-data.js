@@ -366,7 +366,7 @@
       }
       const heading=node('h3',policy.name);
       shortcut(policy.name,heading);
-      content.append(heading,node('p','Updated '+new Date(copy.syncedAt).toLocaleString()));
+      content.append(heading);
       for(const row of records){
         if(row.until)expiry=Math.min(expiry,Date.parse(row.until));
         const card=node('details','');
@@ -441,7 +441,7 @@
       if(await window.GGRegister.openOffline(auth,activate))return true;
       if(owner!==sync.identity() || epoch!==localStorage.getItem('gg_read_epoch'))return false;
       menu.remove();
-      content.append(node('p','No current offline copies for this profile. Reconnect, open a supported page and select your class or week. Wait for "saved offline until" before disconnecting.'));
+      content.append(node('p','Connect to your school to load your records.'));
     }
     if(!window.GGShell?.savedScreen && roster?.classes?.length && window.GGRegister)menu.append(window.GGWork.button('Take attendance',async()=>{
       if(owner===sync.identity() && await window.GGRegister.openOffline(auth,activate))main.remove();

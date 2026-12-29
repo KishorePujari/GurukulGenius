@@ -2533,9 +2533,9 @@
     layer.setAttribute('aria-labelledby','updateTitle');
     layer.innerHTML='<div><h2 id="updateTitle"></h2><p></p><a class="pill primary">Update in store</a> <button class="pill"></button></div>';
     layer.querySelector('h2').textContent=update.required?'Update required':'An update is available';
-    layer.querySelector('p').textContent='Installed build '+update.build+' / Latest build '+update.latest+'. '+
-      (update.required?'Build '+update.minimum+' or newer is needed to continue. Update without uninstalling to keep saved work.':
-        'Update now or choose Later to be reminded tomorrow.');
+    layer.querySelector('p').textContent=update.required?
+      'Update the app to continue. To keep saved work, do not uninstall it.':
+      'Update now or choose Later to be reminded tomorrow.';
     const link=layer.querySelector('a'),button=layer.querySelector('button');
     link.href=update.url;
     link.rel='noreferrer';
@@ -3272,7 +3272,7 @@
         }
         if(localPage() && await openSavedScreen(auth))return;
         if(state.activeNavKey==='dashboard' && document.getElementById('roleHome') && window.GGDashboardSync){
-          void window.GGSchools?.showChooser(state.profiles).catch(()=>{});
+          void window.GGSchools?.restoreSelection(state.profiles).catch(()=>{});
           const status=document.getElementById('pageAccessStatus');
           status.hidden=true;
           status.nextElementSibling.style.display='grid';

@@ -847,8 +847,7 @@
       message('Saved calendar expired. Connect and refresh to continue.',true);
       return;
     }
-    const stamp=new Date(snapshot.syncedAt).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});
-    message((snapshot.offline || !navigator.onLine?'Offline copy. ':'')+'Last synced at '+stamp+'.');
+    message('');
     clearTimeout(expiryTimer);
     expiryTimer=setTimeout(()=>{
       if (!offlineStartup && navigator.onLine && !document.hidden) run(read);
@@ -1018,7 +1017,7 @@
     for(const id of ['previous','today','next'])el(id).hidden=true;
     const events=saved.record.rows.filter(r=>!r.until||Date.parse(r.until)>Date.now());
     el('ttRange').textContent=events.length?'Holidays and events':'No events saved.';
-    el('ttScope').textContent='Last updated '+new Date(saved.record.syncedAt).toLocaleString();
+    el('ttScope').textContent='';
     const area=el('ttAgenda');
     const grid=node('div');
     area.append(grid);

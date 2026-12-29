@@ -565,7 +565,7 @@
         image.src=row.image;
         card.append(image);
       }
-      setStatus('Last updated '+new Date(saved.record.syncedAt).toLocaleString());
+      setStatus('');
       return;
     }
     state.activeProfile = window.GGShell.getActiveProfile?.() || null;

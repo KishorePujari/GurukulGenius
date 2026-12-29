@@ -52,13 +52,13 @@
       if(!store || !valid())return;
       if(!rows.length || rows.length>500 || JSON.stringify(saved).length>180000){
         await store.remove();
-        status.textContent=rows.length?'Selection too large for offline use.':'No available offline actions for this selection.';
+        status.textContent=rows.length?'Choose fewer records to use them offline.':'';
         return;
       }
       const syncedAt=Date.now();
       await store.save({...saved,syncedAt,expires:syncedAt+lifetime},lifetime);
       await sync.prune();
-      status.textContent=names[k]+' saved offline until '+new Date(syncedAt+lifetime).toLocaleTimeString();
+      status.textContent='';
     }).catch(()=>{status.textContent='Offline copy unavailable. Check device storage.';});
   }
 
@@ -147,8 +147,7 @@
       const result=await handoff(record,'queue').catch(()=>null);
       if(!valid())throw Error('Session changed.');
       if(!result&&navigator.onLine)setTimeout(()=>{if(valid())void retry();},0);
-      return 'Saved locally until '+new Date(record.syncedAt+lifetime).toLocaleTimeString()+
-        (result==='pending'?'. Awaiting confirmation.':'. Reconnect and check Sync Center.');
+      return result==='pending'?'Saved. Waiting to send to your school.':'Saved on this device. Check Sync Center when connected.';
     });
   }
 
@@ -328,7 +327,7 @@
       const card=element('details');
       if(route)card.open=true;
       card.className='dash-card';
-      card.append(element('summary',name+' / '+pack.title),element('p','Saved '+new Date(pack.syncedAt).toLocaleString()));
+      card.append(element('summary',name+' / '+pack.title));
       content.append(card);
       shortcut?.(name,card);
       const signal=await shell.savedMarker?.(domain(k),session());
@@ -404,13 +403,19 @@
       const record=await sync.read(queue);
       if(expected!==owner() || !record?.body){box.remove();return;}
       if(!box.isConnected)anchor.after(box);
-      box.replaceChildren(element('h3',record.review?'Review conflicting records':'Pending offline records'),
-        element('p','Expires '+new Date(record.syncedAt+lifetime).toLocaleString()));
+      box.replaceChildren(element('h3',record.review?'Work to review':'Waiting to send'),
+        element('p','Connect and send before '+new Date(record.syncedAt+lifetime).toLocaleString()+'.'));
       const held=blocked(record);
       for(const item of [...(record.review?[]:record.body.items),...held]){
         const row=element('details');
         const conflict=held.includes(item);
-        row.append(element('summary',(conflict?'Needs review: ':'Pending: ')+item.op+' / '+new Date(item.recorded).toLocaleTimeString()));
+        const titles={publishWork:'Homework',employeeLeave:'Staff leave',homework:'Homework',leave:'Student leave',
+          ticket:'Support request',respond:'Support reply',observe:'Asset check',compliance:'Compliance record',
+          amend:'Compliance update',cycle:'Review cycle',indicator:'Quality indicator',assessment:'Assessment',
+          repair:'Repair request',progress:'Work update',dispatch:'Work assignment',circular:'Circular',
+          notice:'Notice',marks:'Marks',lesson:'Lesson',roll:'Hostel attendance',ride:'Bus attendance',
+          handover:'Kit distribution',issue:'Book issue',return:'Book return',renew:'Book renewal'};
+        row.append(element('summary',(conflict?'Needs review: ':'Pending: ')+(titles[item.op]||'Saved work')+' / '+new Date(item.recorded).toLocaleTimeString()));
         if(conflict){
           const explanations={access:'Your access changed.',invalid:'The entry needs correction.',expired:'The offline save period ended.'};
           row.append(element('p',explanations[record.reasons?.[item.requestId]]||'The server could not accept this version. Compare it with the latest record.'));

@@ -287,7 +287,7 @@
       period.dataset.previous=period.value;
       rows();
     };
-    main.append(node('h2','Offline classes'),node('div',pack.day+' / Updated '+new Date(pack.syncedAt).toLocaleTimeString()),
+    main.append(node('h2','Take attendance'),node('div',pack.day),
       reconnect,choose,schedule,period,search,all,message,list,save);
     document.body.replaceChildren(main);
     show();

@@ -83,7 +83,8 @@ try{
   await page.waitForFunction(()=>sessionStorage.dashboard&&document.querySelector('#rhEdit'));
   await open('offline',true);
   await page.waitForSelector('#rhGreeting');
-  assert.match(await page.textContent('#rhError'),/Last updated/);
+  assert.equal(await page.textContent('#rhError'),'');
+  assert.equal(await page.locator('#roleHome[data-saved-view]').count(),1);
   assert.equal(await page.locator('#rhEdit').count(),0);
   assert.equal(await page.locator('#roleHome a[href*="attendance_take"]').count()>0,true);
   assert.deepEqual(headers,['d1']);
@@ -97,7 +98,7 @@ try{
   await page.waitForEvent('framenavigated',{timeout:8000});
   await open('damaged',true);
   await page.waitForFunction(()=>window.beforeRollback&&!window.beforeRollback.isConnected&&
-    document.querySelector('#rhError')?.textContent.includes('Last updated'));
+    document.querySelector('#roleHome[data-saved-view]'));
   assert.match(headers[1],/^d1(,[a-f0-9]{64}){3}$/);
   assert.equal(await page.locator('#rhEdit').count(),0);
   await open('revoked',true);

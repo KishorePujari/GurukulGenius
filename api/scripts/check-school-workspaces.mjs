@@ -65,7 +65,7 @@ try{
     await page.waitForFunction(async()=>(await GGSync.read('feed:school:v1:selection'))?.chosen==='sibling');
     await page.evaluate(()=>window.dispatchEvent(new Event('pagehide')));
     await page.locator('dialog').waitFor({state:'detached'});
-    await page.evaluate(()=>GGSchools.showChooser([GGShell.getActiveProfile(),second]));
+    await page.evaluate(()=>GGSchools.restoreSelection([GGShell.getActiveProfile(),second]));
     await page.locator('dialog[open] h3',{hasText:'Sibling'}).waitFor({timeout:3000});
     await page.getByLabel('School, campus or role').selectOption('0');
     await page.locator('dialog').waitFor({state:'detached'});

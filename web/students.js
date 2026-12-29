@@ -1512,7 +1512,7 @@
       }
     };
     input.oninput();
-    if(!saved)setTimeout(()=>panel.textContent='Offline list expired.',Math.max(0,cached.syncedAt+window.GGSync.ttl-Date.now()));
+    if(!saved)setTimeout(()=>panel.textContent='Connect to load your student list.',Math.max(0,cached.syncedAt+window.GGSync.ttl-Date.now()));
   }
 
   (async function boot() {

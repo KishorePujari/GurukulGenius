@@ -195,7 +195,6 @@
         dialog.append(section);
       }
     }
-    dialog.append(node('small','Last updated '+new Date(copy.syncedAt).toLocaleString()));
     const proceed=node('button','Continue online');
     proceed.className='pill';
     proceed.hidden=!navigator.onLine||!shell.continueWorkspace;
@@ -249,9 +248,7 @@
     dialog.showModal();
     await remember({scope:copy.scope,chosen,expires:copy.expires});
   }
-  async function showChooser(profiles){
-    const host=document.getElementById('roleHome');
-    if(!host||document.getElementById('schoolChooser'))return;
+  async function restoreSelection(profiles){
     const current=guard();
     const previous=await sync.read(selection);
     if(!current())return;
@@ -259,20 +256,6 @@
     if(selected&&!displayed&&previous.expires>Date.now()&&!document.hidden){
       try{await open(selected,previous.chosen,profiles);}catch{if(current())await remember(null);}
     }
-    const bar=node('div','');
-    bar.id='schoolChooser';
-    bar.className='rh-actions';
-    for(const p of profiles){
-      if(!usable(await sync.read(key(p)),p)||!current())continue;
-      const button=node('button',[p.tenantName,p.roleName,p.campusName].filter(Boolean).join(' / '));
-      button.className='pill';
-      button.onclick=()=>open(p,undefined,profiles).catch(()=>{button.textContent='Go online to update this school.';});
-      bar.append(button);
-    }
-    if(bar.childElementCount&&current()){
-      bar.prepend(node('strong','Saved school records'));
-      host.before(bar);
-    }
   }
-  window.GGSchools={prepare,open,showChooser};
+  window.GGSchools={prepare,open,restoreSelection};
 })();

@@ -295,7 +295,7 @@ window.GGDashboard=function(root,attendance,loadAttendance){
       model={...result,data:{},periods:[]};
     }
     render();
-    if(savedView)$('rhError').textContent='Last updated '+new Date(savedAt).toLocaleString();
+    root.toggleAttribute('data-saved-view',savedView);
   }
   async function load(background=false){
     const quiet=background===true&&model&&!savedView&&shell.canOpen('dashboard');
