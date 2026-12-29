@@ -130,28 +130,7 @@
     return present + late + halfDay;
   }
 
-  function dayStatus(row) {
-    if (!row) return 'not_marked';
-    const absent = Number(row.absent || 0);
-    const leave = Number(row.leave || 0);
-    const late = Number(row.late || 0);
-    const present = Number(row.present || 0);
-    const halfDay = Number(row.halfDay || row.half_day || 0);
 
-    if (leave > 0) return 'leave';
-    if (absent > 0) return 'absent';
-    if (late > 0) return 'late';
-    if (present > 0 || halfDay > 0) return 'present';
-    return 'not_marked';
-  }
-
-  function statusLabel(status) {
-    if (status === 'present') return 'Present';
-    if (status === 'absent') return 'Absent';
-    if (status === 'late') return 'Late';
-    if (status === 'leave') return 'Leave';
-    return 'Not Marked';
-  }
 
   function renderWardBand() {
     if (!(el.wardBand instanceof HTMLElement)) return;
@@ -531,56 +510,11 @@
   }
 
   function renderCalendar() {
-    if (!(el.calendar instanceof HTMLElement)) return;
-
-    const monthValue = getMonthIso();
-    if (!monthValue) {
-      el.calendar.innerHTML = '<p class="msg">Select month.</p>';
-      return;
-    }
-
-    const [yearStr, monthStr] = monthValue.split('-');
-    const year = Number(yearStr);
-    const month = Number(monthStr);
-    if (!Number.isFinite(year) || !Number.isFinite(month)) {
-      el.calendar.innerHTML = '<p class="msg">Invalid month selected.</p>';
-      return;
-    }
-
-    const first = new Date(year, month - 1, 1);
-    const daysInMonth = new Date(year, month, 0).getDate();
-    const startWeekday = first.getDay();
-    const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-
-    const byDate = new Map();
-    (state.daily || []).forEach((row) => {
-      const key = dateKey(row.date);
-      if (key) byDate.set(key, row);
-    });
-
-    const cells = [];
-    for (let i = 0; i < startWeekday; i += 1) {
-      cells.push('<span class="atp-cal-cell is-empty"></span>');
-    }
-    for (let day = 1; day <= daysInMonth; day += 1) {
-      const key = `${yearStr}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-      const row = byDate.get(key);
-      const status = dayStatus(row);
-      cells.push(
-        `<span class="atp-cal-cell is-${escapeHtml(status)}" role="img" aria-label="${key}: ${escapeHtml(statusLabel(status))}" title="${escapeHtml(statusLabel(status))}">${String(day)}</span>`
-      );
-    }
-
-    el.calendar.innerHTML =
-      '<div class="atp-cal-legend">' +
-        '<span class="atp-legend-item"><i class="atp-legend-dot is-present"></i>Present</span>' +
-        '<span class="atp-legend-item"><i class="atp-legend-dot is-absent"></i>Absent</span>' +
-        '<span class="atp-legend-item"><i class="atp-legend-dot is-late"></i>Late</span>' +
-        '<span class="atp-legend-item"><i class="atp-legend-dot is-leave"></i>Leave</span>' +
-        '<span class="atp-legend-item"><i class="atp-legend-dot is-not_marked"></i>Not Marked</span>' +
-      '</div>' +
-      '<div class="atp-cal-weekdays">' + weekdays.map((w) => `<span>${w}</span>`).join('') + '</div>' +
-      `<div class="atp-cal-grid">${cells.join('')}</div>`;
+    const month=getMonthIso();
+    const entries=state.daily.map(row=>window.GGDates.attendanceEntry(String(row.date).slice(0,10),{
+      PRESENT:row.present,ABSENT:row.absent,LATE:row.late,LEAVE:row.leave,HALF_DAY:row.halfDay||row.half_day
+    })).filter(Boolean);
+    window.GGDates.monthView(el.calendar,entries,{month,attendance:true,empty:'No mark recorded'});
   }
 
   function getMonthIso() {
@@ -727,20 +661,11 @@
     if(saved){
       if(!saved.valid())return;
       const panel=document.querySelector('.atp-root');
-      const heading=document.createElement('h3');
-      heading.textContent='Attendance · Last 31 days';
-      panel.replaceChildren(heading);
-      for(const row of saved.record.rows){
-        const card=document.createElement('section');
-        card.className='dash-card news-item';
-        const title=document.createElement('strong'),text=document.createElement('p');
-        title.textContent=row.title;
-        text.textContent=row.body;
-        text.className='news-copy';
-        card.append(title,text);
-        panel.append(card);
-      }
-      if(saved.record.rows.length<=1)panel.append('No submitted attendance in this saved period.');
+      const head=panel.querySelector('.atp-heading');
+      head.querySelectorAll('label').forEach(label=>label.hidden=true);
+      document.getElementById('atpRefreshBtn').onclick=()=>location.reload();
+      panel.replaceChildren(head);
+      window.GGDates.savedAttendance(panel,saved.record.rows);
       return;
     }
     initMonthSelectors();

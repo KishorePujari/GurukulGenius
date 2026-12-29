@@ -147,7 +147,7 @@ export async function fetchProfiles(accountId: string, client: Pick<typeof db,'q
        ) AS role_codes
      FROM auth_profiles p
      JOIN institutions i ON i.id = p.institution_id
-     LEFT JOIN campuses c ON c.id = p.campus_id
+     LEFT JOIN campuses c ON c.id = p.campus_id AND c.institution_id=p.institution_id AND c.is_active
      LEFT JOIN auth_profile_roles pr
        ON pr.profile_id = p.id
       AND pr.is_active = TRUE
@@ -156,6 +156,8 @@ export async function fetchProfiles(accountId: string, client: Pick<typeof db,'q
       AND r.is_active = TRUE
      WHERE p.account_id = $1
        AND p.is_active = TRUE
+       AND (p.campus_id IS NULL OR c.id IS NOT NULL)
+       AND r.id IS NOT NULL
        AND (p.campus_id IS NULL OR c.setup_stage='LIVE' OR EXISTS (
          SELECT FROM auth_profile_roles ar JOIN roles admin ON admin.id=ar.role_id
          WHERE ar.profile_id=p.id AND ar.is_active AND ar.is_primary AND admin.is_active
@@ -169,7 +171,7 @@ export async function fetchProfiles(accountId: string, client: Pick<typeof db,'q
              AND allowed.role_code IN ('SUPER_ADMIN','CAMPUS_ADMIN','COMPANY_CEO','COMPANY_ASSOCIATE')
          )))
      GROUP BY p.id, p.display_name, p.institution_id, i.name, i.logo_url, i.offline_access_days, p.campus_id, c.name
-     ORDER BY MAX(CASE WHEN pr.is_primary THEN 1 ELSE 0 END) DESC, p.created_at ASC`,
+     ORDER BY p.last_selected_at DESC NULLS LAST, p.created_at ASC, p.context_parent_id NULLS FIRST, p.id`,
     [accountId,env.NODE_ENV==='production',env.DEMO_INSTITUTION_CODE]
   );
 
@@ -1418,13 +1420,20 @@ export async function selectActiveProfile(input: {
   if (!active) return { ok: false, error: 'Profile not found' };
 
   const switched=await db.query(
-    `UPDATE auth_sessions
+    `WITH changed AS (UPDATE auth_sessions
      SET active_profile_id = $2
      WHERE access_token_hash = $1
+       AND active_profile_id IS NOT DISTINCT FROM $6::uuid
        AND account_id=$3 AND id=$4 AND revoked_at IS NULL AND expires_at>now()
        AND EXISTS(SELECT FROM auth_profiles p JOIN institutions i ON i.id=p.institution_id AND i.is_active
-         WHERE p.id=$2 AND p.account_id=$3 AND p.is_active AND p.institution_id=$5)`,
-    [hashToken(token), profileId,accountId,session.sessionId,active.tenantId]
+         JOIN auth_profile_roles ar ON ar.profile_id=p.id AND ar.is_active
+         JOIN roles r ON r.id=ar.role_id AND r.is_active AND r.role_code=$7
+         WHERE p.id=$2 AND p.account_id=$3 AND p.is_active AND p.institution_id=$5
+           AND p.campus_id IS NOT DISTINCT FROM $8::uuid)
+       RETURNING active_profile_id)
+     UPDATE auth_profiles SET last_selected_at=clock_timestamp()
+       WHERE id IN (SELECT active_profile_id FROM changed) AND account_id=$3 AND institution_id=$5`,
+    [hashToken(token), profileId,accountId,session.sessionId,active.tenantId,session.activeProfileId,active.roleCode,active.campusId]
   );
   if(!switched.rowCount)return {ok:false,error:'Session or profile unavailable'};
 
@@ -1776,14 +1785,15 @@ export async function listUsersForManagement(input: {
   const campusId = String(input.campusId || '').trim();
 
   const params: Array<string | number | boolean> = [resolved.institutionId];
-  const where: string[] = ['p.institution_id = $1::uuid', 'p.is_active = TRUE'];
+  const where: string[] = ['p.institution_id = $1::uuid', 'p.is_active = TRUE','p.context_parent_id IS NULL'];
   const scope=resolved.access.campusScope;
   if(scope){
     if(campusId&&!scope.includes(campusId))return {ok:false,error:'Not allowed for campus'};
     params.push(scope.join(','));
     const allowed="string_to_array($2, ',')::uuid[]";
     where.push(`p.campus_id=ANY(${allowed}) AND NOT EXISTS (
-      SELECT FROM auth_profile_campuses m WHERE m.profile_id=p.id AND m.is_active
+      SELECT FROM managed_profile_contexts ctx JOIN auth_profile_campuses m ON m.profile_id=ctx.id
+      WHERE ctx.root_id=p.id AND ctx.institution_id=p.institution_id AND m.is_active
         AND NOT (m.campus_id=ANY(${allowed})))`);
   }
 
@@ -1803,7 +1813,8 @@ export async function listUsersForManagement(input: {
       SELECT 1
       FROM auth_profile_roles pr2
       JOIN roles r2 ON r2.id = pr2.role_id AND r2.is_active = TRUE
-      WHERE pr2.profile_id = p.id
+      JOIN managed_profile_contexts ctx ON ctx.id=pr2.profile_id
+      WHERE ctx.root_id=p.id AND ctx.institution_id=p.institution_id
         AND pr2.is_active = TRUE
         AND r2.role_code = $${params.length}
     )`);
@@ -1813,7 +1824,8 @@ export async function listUsersForManagement(input: {
     where.push(`EXISTS (
       SELECT 1
       FROM auth_profile_campuses apc2
-      WHERE apc2.profile_id = p.id
+      JOIN managed_profile_contexts ctx ON ctx.id=apc2.profile_id
+      WHERE ctx.root_id=p.id AND ctx.institution_id=p.institution_id
         AND apc2.is_active = TRUE
         AND apc2.campus_id = $${params.length}::uuid
     )`);
@@ -1855,13 +1867,14 @@ export async function listUsersForManagement(input: {
      FROM auth_profiles p
      JOIN auth_accounts a ON a.id = p.account_id
      LEFT JOIN campuses c ON c.id = p.campus_id
+     JOIN managed_profile_contexts ctx ON ctx.root_id=p.id AND ctx.institution_id=p.institution_id AND ctx.account_id=p.account_id
      LEFT JOIN auth_profile_campuses apc
-       ON apc.profile_id = p.id
+       ON apc.profile_id = ctx.id
       AND apc.is_active = TRUE
      LEFT JOIN campuses cscope
        ON cscope.id = apc.campus_id
      LEFT JOIN auth_profile_roles pr
-       ON pr.profile_id = p.id
+       ON pr.profile_id = ctx.id
       AND pr.is_active = TRUE
      LEFT JOIN roles r
        ON r.id = pr.role_id
@@ -1983,8 +1996,9 @@ export async function upsertUserForManagement(input: {
       const account=existing.rows[0];
       accountId=account.id;
       const profiles=await client.query(`SELECT p.id,p.institution_id,p.campus_id,
-        ARRAY(SELECT m.campus_id FROM auth_profile_campuses m WHERE m.profile_id=p.id AND m.is_active) AS mapped
-        FROM auth_profiles p WHERE p.account_id=$1 FOR UPDATE`,[accountId]);
+        ARRAY(SELECT m.campus_id FROM managed_profile_contexts ctx JOIN auth_profile_campuses m ON m.profile_id=ctx.id
+          WHERE ctx.root_id=p.id AND ctx.institution_id=p.institution_id AND m.is_active) AS mapped
+        FROM auth_profiles p WHERE p.account_id=$1 AND p.context_parent_id IS NULL FOR UPDATE`,[accountId]);
       const local=profiles.rows.filter((p:{institution_id:string})=>p.institution_id===resolved.institutionId);
       if(!resolved.access.isCompanyRole){
         if(accountId===resolved.access.accountId || local.length!==1)
@@ -2038,10 +2052,11 @@ export async function upsertUserForManagement(input: {
     if (!accountId) throw Error('Unable to resolve account');
 
     const existingProfile = await client.query(
-      `SELECT id::text AS id
+      `SELECT id::text AS id,campus_id,(SELECT role_id FROM auth_profile_roles ar WHERE ar.profile_id=auth_profiles.id
+          AND ar.is_primary AND ar.is_active LIMIT 1) AS primary_role
        FROM auth_profiles
        WHERE account_id = $1::uuid
-         AND institution_id = $2::uuid
+         AND institution_id = $2::uuid AND context_parent_id IS NULL
        ORDER BY created_at ASC
        LIMIT 1`,
       [accountId, resolved.institutionId]
@@ -2058,9 +2073,10 @@ export async function upsertUserForManagement(input: {
            JOIN roles r
              ON r.id = pr.role_id
             AND r.is_active = TRUE
-           WHERE pr.profile_id = $1::uuid
+           JOIN managed_profile_contexts ctx ON ctx.id=pr.profile_id
+           WHERE ctx.root_id=$1 AND ctx.institution_id=$2
              AND pr.is_active = TRUE`,
-          [profileId]
+          [profileId,resolved.institutionId]
         );
         const currentRoleCodes = uniqueSorted(
           currentRolesResult.rows.map((row: any) => normalizeRoleCode(String(row.role_code || ''))).filter(Boolean)
@@ -2121,8 +2137,13 @@ export async function upsertUserForManagement(input: {
     );
 
     const roleRows = roleResult.rows as Array<{ id: string; role_code: string }>;
+    const original=existingProfile.rows[0];
+    const primary=roleRows.find(r=>r.id===original?.primary_role)?.role_code??roleCodes[0];
+    if(original && original.primary_role!==roleRows.find(r=>r.role_code===primary)?.id){
+      await client.query('UPDATE auth_sessions SET revoked_at=now() WHERE active_profile_id=$1 AND revoked_at IS NULL',[profileId]);
+    }
     for (const roleRow of roleRows) {
-      const isPrimary = normalizeRoleCode(roleRow.role_code) === roleCodes[0];
+      const isPrimary = normalizeRoleCode(roleRow.role_code) === primary;
       await client.query(
         `INSERT INTO auth_profile_roles (profile_id, role_id, is_primary, is_active, created_at, updated_at)
          VALUES ($1::uuid, $2::uuid, $3, TRUE, NOW(), NOW())
@@ -2135,6 +2156,7 @@ export async function upsertUserForManagement(input: {
       );
     }
 
+    await client.query('SELECT split_profile_contexts($1)',[profileId]);
     await writeAudit({
       institutionId: resolved.institutionId,
       accountId: resolved.access.accountId,

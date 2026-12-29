@@ -1636,6 +1636,11 @@ async function run(): Promise<void> {
       roleIds: [teacherRole.id, parentRole.id],
       primaryRoleId: teacherRole.id
     });
+    await client.query('SELECT split_profile_contexts($1)',[teacherParent.profileId]);
+    const familyProfile=await client.query(`SELECT id FROM auth_profiles WHERE context_parent_id=$1
+      AND institution_id=$2 AND account_id=$3 AND profile_type='PARENT' AND is_active`,
+      [teacherParent.profileId,institution.id,teacherParent.accountId]);
+    const teacherAsParent={accountId:teacherParent.accountId,profileId:familyProfile.rows[0].id};
 
     const coursesById = new Map(courses.map((c) => [c.id, c] as const));
     const studentSeed = await seedStudents({
@@ -1714,7 +1719,7 @@ async function run(): Promise<void> {
       students: scenarioStudents,
       parentSingle,
       parentMulti,
-      teacherParent,
+      teacherParent:teacherAsParent,
       reviewerAccountId: baselineRoleSeed.get('PRINCIPAL')?.accountId || teacherParent.accountId
     });
     const circularCount = await seedCirculars({
@@ -1726,7 +1731,7 @@ async function run(): Promise<void> {
         { profileId: parentSingle.profileId, studentId: wardOne || '' },
         { profileId: parentMulti.profileId, studentId: wardTwo || '' },
         { profileId: parentMulti.profileId, studentId: wardThree || '' },
-        { profileId: teacherParent.profileId, studentId: wardFour || '' },
+        { profileId: teacherAsParent.profileId, studentId: wardFour || '' },
         { profileId:baselineRoleSeed.get('PARENT')!.profileId, studentId:wardOne }
       ].filter((row) => row.profileId && row.studentId),
       teacherProfileId: teacherParent.profileId,

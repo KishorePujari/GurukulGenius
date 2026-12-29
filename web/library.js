@@ -42,6 +42,7 @@
       Authorization:'Bearer '+shell.getSessionToken(),'Content-Type':'application/json'
     },body:JSON.stringify({manage,institutionId:school.value||undefined,campusId:campus.value||undefined,
       studentId:manage?undefined:shell.getActiveWard()?.studentId||undefined,...extra})});
+    if(res.status===403||res.status===401)shell.denySavedView?.();
     const out=await res.json();
     if (!out.ok) throw new Error(out.error||'Library request failed.');
     return out;
@@ -123,8 +124,11 @@
     if (!campus.value) throw new Error('No accessible campus.');
     const view=tab.value;
     $('libFormat').parentElement.hidden=view!=='Digital';
+    const snapshot=shell.familySnapshot?.(school.value,campus.value);
     data=await api('list',{q,page:number,tab:view,format:$('libFormat').value});
     if (pending) return;
+    if(!manage&&view==='Issued'&&!q&&number===1&&data.access.loans)
+      snapshot?.('Issued books · Page 1',data.items.map(x=>({title:x.title,body:'Due '+x.due})));
     tab.innerHTML=values(['Catalog','Digital',...(data.access.reading?['Reading','Recommended']:[]),
       ...(manage?['Copies','Reports']:[]),...(data.access.loans?['Issued','Waiting','Overdue','Returned','Fines']:[])]);
     tab.value=view;
@@ -359,6 +363,7 @@
   };
   $('libFilters').onsubmit=e=>{e.preventDefault();q=search.value;number=1;run(load);};
   await shell.boot();
+  if(shell.savedReader?.())return;
   window.addEventListener('gg:ward-changed',()=>{
     if (manage) return;
     dialog.close();list.replaceChildren();

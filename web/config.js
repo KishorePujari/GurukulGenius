@@ -36,6 +36,17 @@
   const ios=!!window.webkit?.messageHandlers?.ggSession;
   const packagedIOS=ios && typeof document!=='undefined' && document.currentScript?.src?.startsWith('ggasset:');
   window.GGAsset=path=>packagedIOS&&path.startsWith('./')?'ggasset://bundle/'+path.slice(2):path;
+  if (typeof document !== 'undefined' && document.head && !packagedIOS) {
+    for (const size of [16,32]) {
+      const sizes=size+'x'+size;
+      if(document.querySelector('link[rel="icon"][sizes="'+sizes+'"]'))continue;
+      const link=document.createElement('link');
+      link.rel='icon';
+      link.sizes=sizes;
+      link.href='./assets/brand/favicon-'+sizes+'.png';
+      document.head.append(link);
+    }
+  }
   var apiRoot = android ? window.GGNative.sessionGateway() : ios ? location.origin :
     trimSlash(window.GG_API_ROOT || '') ||
     (window.location.protocol==='file:' && readApiRootFromStorage()) ||

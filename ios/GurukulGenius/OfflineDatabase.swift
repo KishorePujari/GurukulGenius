@@ -129,7 +129,7 @@ final class OfflineDatabase {
             case "remove": _=try sql("DELETE FROM records WHERE id=?",[id])
             case "put":
                 if input["missing"] as? Bool==true && old != nil {break}
-                let academic = resource.hasPrefix("feed:dashboard:v1:") ||
+                let academic = resource.hasPrefix("feed:dashboard:v1:") || resource.hasPrefix("feed:part:") ||
                     ["teacher-directory","feed:homework","feed:homework-editor","feed:attendance","feed:leaves",
                      "feed:timetable","feed:notices","feed:circulars","feed:calendar"].contains(resource)
                 let limit:Int64 = academic ? 366*86400000 :

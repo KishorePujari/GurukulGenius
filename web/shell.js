@@ -743,6 +743,7 @@
   }
 
   async function hydrateWards(activeProfile) {
+    const version=contextVersion;
     state.wards = [];
     state.activeWardId = '';
     if (!isWardAwareRole(activeProfile?.roleCode)) {
@@ -767,8 +768,9 @@
         method:'POST',headers:{Authorization:'Bearer '+state.sessionToken,'Content-Type':'application/json'},
         body:JSON.stringify({institutionId}),cache:'no-store'
       }).then(response=>response.json()).catch(()=>null);
+    if(version!==contextVersion||activeProfile?.profileId!==state.activeProfile?.profileId)return;
     if (out && out.ok !== false && Array.isArray(out.wards)) {
-      state.wards = out.wards;
+      state.wards = [...new Map(out.wards.filter(row=>row?.studentId).map(row=>[row.studentId,row])).values()];
     }
     const persistedKey = `gg_active_ward_${institutionId}_${activeProfile.profileId}`;
     let persistedWardId = '';
@@ -779,16 +781,14 @@
     }
     const validIds = state.wards.map((row) => String(row.studentId || '').trim()).filter(Boolean);
     state.activeWardId = validIds.includes(persistedWardId) ? persistedWardId : (validIds[0] || '');
-    if(window.GGSession && out?.ok!==false && Array.isArray(out?.wards))
+    if(out?.ok!==false && Array.isArray(out?.wards))
       localStorage.setItem(persistedKey,state.activeWardId);
     renderWardSelect();
     emitWardChanged();
-    if (validIds.length > 1) {
-      setMessage('Use top ward switcher to see other ward details.');
-    } else if (validIds.length === 1) {
+    if (validIds.length) {
       setMessage('');
     } else {
-      setMessage('No ward linked. Contact institution admin.');
+      setMessage(out?.wards?'No child linked. Contact your school.':'Unable to load children. Please refresh.');
     }
   }
 
@@ -1632,7 +1632,7 @@
             <button id="refreshContextBtn" type="button" class="icon-action" title="Refresh"><svg viewBox="0 0 24 24"><path d="M12 5a7 7 0 1 1-6.4 9.8h2.2A5 5 0 1 0 12 7h-1.7l2.7-2.7L15.7 7z"/></svg><span>Refresh</span></button>
             ${ENABLE_UI_MODE_TOGGLE ? '<button id="uiModeToggleBtn" type="button" class="icon-action" title="Style mode"><svg viewBox="0 0 24 24"><path d="M12 3 4 7v5c0 5.2 3.4 9.9 8 11 4.6-1.1 8-5.8 8-11V7zm0 2.2L18 8v4c0 3.8-2.2 7.3-6 8.7-3.8-1.4-6-4.9-6-8.7V8z"/></svg><span>Wow</span></button>' : ''}
             <button id="themeToggleBtn" type="button" class="icon-action" title="Theme"><svg viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a1 1 0 0 1 .9 1.5 7 7 0 0 0 7.4 10.1 1 1 0 0 1 1.5.8z"/></svg><span>Dark</span></button>
-            <select id="wardSelect" class="profile-combo ward-combo hidden" aria-label="Switch ward"></select>
+            <select id="wardSelect" class="profile-combo ward-combo hidden" aria-label="Switch child" title="Switch child"></select>
             <button id="logoutBtn" type="button" class="icon-action" title="Logout"><svg viewBox="0 0 24 24"><path d="M10 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5v-2H5V6h5zm6.6 3.4L15.2 8.8 17.4 11H8v2h9.4l-2.2 2.2 1.4 1.4L21.2 12z"/></svg><span>Logout</span></button>
             <button id="userAvatarBtn" class="user-avatar" type="button" aria-label="User profile"><img src="${window.GGAsset?.('./assets/brand/logo-mark-64.png')||'./assets/brand/logo-mark-64.png'}" alt="User profile" /></button>
           </div>
@@ -2267,6 +2267,7 @@
 
     el.sidebarBrandName.textContent = brandName;
     el.sidebarBrandName.title = brandName;
+    el.sidebarLogoImg.toggleAttribute('data-product-mark',brandLogo===defaultLogo);
     el.sidebarLogoImg.src = window.GGAsset?.(brandLogo)||brandLogo;
     el.sidebarLogoImg.alt = `${brandName} logo`;
 
@@ -2326,6 +2327,10 @@
   }
 
   function renderContext(activeProfile, profiles) {
+    if(state.activeProfile?.profileId!==activeProfile?.profileId){
+      state.wards=[];
+      state.activeWardId='';
+    }
     state.activeProfile = activeProfile || null;
     state.navSections=readNavSections();
     document.getElementById('pageFinder')?.remove();
@@ -2372,7 +2377,8 @@
 
     const varies=key=>new Set(profiles.map(p=>p[key]||'')).size>1;
     const school=varies('tenantId'),role=varies('roleCode'),site=varies('campusId');
-    const labels=profiles.map(p=>[school&&p.tenantName,role&&roleLabel(p),site&&(p.campusName||'Institution-wide')]
+    el.profileSelect.title='Switch '+[school&&'school',site&&'campus',role&&'role'].filter(Boolean).join(' / ');
+    const labels=profiles.map(p=>[role&&roleLabel(p),school&&p.tenantName,site&&(p.campusName||'Institution-wide')]
       .filter(Boolean).join(' / ')||roleLabel(p));
     profiles.forEach((p,index) => {
       const opt = document.createElement('option');
@@ -2587,7 +2593,8 @@
         (campus??null)!==(p.campusId??null))return;
     const profiles=schoolProfiles(state.profiles,p);
     const lifetime=Math.min(navLifetime,Math.max(1,Number(p.offlineAccessDays)||1)*86400000);
-    await sync.write(navResource,{owner,profiles,permissions:state.activePermissions,flags:state.activeFeatureFlags,
+    const wards=state.wards.map(({studentId,fullName,studentName,campusId})=>({studentId,fullName:fullName||studentName,campusId}));
+    await sync.write(navResource,{owner,profiles,wards,permissions:state.activePermissions,flags:state.activeFeatureFlags,
       pins:state.pins?.filter(key=>!onlineAdminKeys.has(key)),profile:p,expires:Date.now()+lifetime},lifetime);
   }
 
@@ -2608,11 +2615,18 @@
     if(!valid() || !nav.profile || !Array.isArray(nav.permissions)||!nav.flags||
         !['tenantId','profileId','campusId','roleCode'].every(k=>
           (nav.profile[k]??null)===(auth.activeProfile?.[k]??null)))return false;
+    const selected=isWardAwareRole(nav.profile.roleCode)?JSON.parse(owner)[6]:'';
+    if(selected&&Array.isArray(nav.wards)&&!nav.wards.some(w=>w?.studentId===selected))return false;
     state.activePermissions=nav.permissions;
     state.activeFeatureFlags=nav.flags;
     state.pins=Array.isArray(nav.pins)?nav.pins:null;
     state.permissionsLoaded=true;
     renderContext(nav.profile,nav.profiles?.length?nav.profiles:[nav.profile]);
+    if(isWardAwareRole(nav.profile.roleCode)&&Array.isArray(nav.wards)){
+      state.wards=nav.wards;
+      state.activeWardId=selected||'';
+      renderWardSelect();
+    }
     refreshTopTabs(state.activeNavKey);
     document.getElementById('refreshContextBtn')?.addEventListener('click',event=>{
       event.stopImmediatePropagation();
@@ -2661,9 +2675,18 @@
     document.body.replaceChildren(document.createTextNode('Access changed. Reconnect to refresh your account.'));
     location.replace('./dashboard.html');
   });
-  const localPages=['attendance_take.html','attendance_parent.html','manage_homework.html','homework_parent.html',
-    'timetable.html','notice_board.html','academic_calendar.html','circulars_feed.html','attendance_leaves.html'];
-  const localPage=()=>localPages.includes(location.pathname.split('/').pop());
+  // Only screens with a scoped saved renderer can bypass a live bootstrap.
+  const savedRoutes=Object.freeze({
+    fees_collections:'feed:view:fees',library:'feed:view:library',exams_dashboard:'feed:view:exams',
+    students:'teacher-directory',attendance_take:'teacher-roster',attendance_parent:'feed:attendance',
+    manage_homework:'feed:homework-editor',homework_parent:'feed:homework',
+    homework_detail:'feed:homework',homework_calendar:'feed:homework',
+    circular_detail:'feed:circulars',circulars_feed:'feed:circulars',
+    timetable:'feed:timetable',notice_board:'feed:notices',
+    academic_calendar:'feed:calendar',attendance_leaves:'feed:leaves'
+  });
+  const routeName=()=>location.pathname.split('/').pop().replace(/\.html$/,'');
+  const localPage=()=>Object.hasOwn(savedRoutes,routeName());
   let preview=null;
   function finishPreview(){
     preview?.remove();
@@ -2674,20 +2697,31 @@
     if(!window.GGSession || !sync?.mobile || !sync.identity() || !p || auth.isDemo || auth.requiresPasswordChange)return false;
     const name=state.activeNavKey;
     const family=['PARENT','STUDENT'].includes(p.roleCode);
-    const resource=name==='attendance_take' && p.roleCode==='TEACHER'?'teacher-roster':
-      name==='manage_homework' && p.roleCode==='TEACHER'?'feed:homework-editor':
-      name==='homework_parent' && (family || p.roleCode==='TEACHER')?'feed:homework':
-      name==='attendance_parent' && family?'feed:attendance':
-      name==='leaves_root' && family?'feed:leaves':
-      name==='academic_calendar'?'feed:calendar':
-      name==='circulars_feed'?'feed:circulars':
-      name==='notice_board' && !p.roleCode.startsWith('COMPANY_')?'feed:notices':
-      name==='timetable' && (family || p.roleCode==='TEACHER')?'feed:timetable':null;
-    if(!resource)return false;
+    const path=routeName();
+    if(!localPage())return false;
+    const resource=savedRoutes[path],teacher=p.roleCode==='TEACHER';
+    const accessKey=resource==='feed:homework'?'homework_parent':name;
+    if(state.permissionsLoaded&&!canSync(accessKey))return false;
+    if((['teacher-roster','feed:homework-editor'].includes(resource)&&!teacher)||
+       (['feed:attendance','feed:leaves'].includes(resource)&&!family)||
+       (['feed:homework','feed:timetable'].includes(resource)&&!teacher&&!family)||
+       (path==='attendance_leaves'&&name!=='leaves_root')||
+       (path==='circular_detail'&&name!=='circulars_feed')||
+       (resource==='feed:notices'&&p.roleCode.startsWith('COMPANY_')))return false;
+    const requested=new URLSearchParams(location.search);
+    if([['institutionId',p.tenantId],['campusId',p.campusId],['studentId',JSON.parse(sync.identity())[6]]]
+      .some(([key,value])=>requested.has(key)&&requested.get(key)!==value))return false;
+    if(path==='students'&&(!teacher||!state.permissionsLoaded||!canSync('attendance_take')))return false;
     const owner=sync.identity(),epoch=localStorage.getItem('gg_read_epoch');
     let record=name==='attendance_take'?await window.GGRegister?.forToday(p):await sync.read(resource);
     if(!record && resource==='feed:homework' && networkUnavailable && sync.nativeRecords)
       record={missing:true,rows:[],syncedAt:Date.now(),expires:Date.now()+navLifetime};
+    if(resource.startsWith('feed:view:')){
+      const child=getActiveWardRecord();
+      if(!family||!child||record?.studentId!==child.studentId||record?.school!==p.tenantId||
+        !record?.campus||record.campus!==(child.campusId||p.campusId)||(p.campusId&&record.campus!==p.campusId))return false;
+    }
+    if(path==='students'&&(!window.GGRegister?.owns(record,p)||!record?.classes?.length))return false;
     if(name==='timetable'){
       const week=await sync.read('feed:work:timetable');
       if(week?.rows?.length && week.syncedAt>(record?.syncedAt||0) && (!p.campusId || week.campus===p.campusId)){
@@ -2698,16 +2732,151 @@
       record?.syncedAt<=Date.now() && Date.now()<record.expires;
     if(!valid() || (family && name!=='notice_board' && !JSON.parse(owner)[6]) ||
       (name==='attendance_take' && (!window.GGRegister?.owns(record,p) || !record.classes?.length)))return false;
+    if(path==='homework_detail'||path==='circular_detail'){
+      const row=record.rows.find(item=>item.id===requested.get('id'));
+      if(!row||row.until&&!(Date.parse(row.until)>Date.now()))return false;
+      record={...record,rows:[row],expires:Math.min(record.expires,row.until?Date.parse(row.until):Infinity)};
+    }
     return {record,valid};
   }
 
+  // Keep date-only school days independent of device timezone and daylight saving.
+  const dayKey=d=>d.toISOString().slice(0,10);
+  const localDay=()=>dayKey(new Date(Date.now()-new Date().getTimezoneOffset()*60000));
+  const monthLabel=d=>d.toLocaleDateString(undefined,{month:'long',year:'numeric',timeZone:'UTC'});
+  function element(tag,text,cls){
+    const n=document.createElement(tag);
+    if(cls)n.className=cls;
+    if(text)n.textContent=text;
+    return n;
+  }
+  function monthView(host,entries,{month,startMonth,preview=false,attendance=false,empty='Nothing scheduled',min,max}={}){
+    const today=localDay();
+    const start=month||startMonth||today.slice(0,7);
+    let cursor=new Date(start+'-01T00:00:00Z');
+    if(!Number.isFinite(+cursor))return;
+    const box=element('section',null,'gg-month');
+    const header=element('div',null,'gm-head'),grid=element('div',null,'gm-grid');
+    const details=element('div',null,'gm-detail');
+    details.setAttribute('aria-live','polite');
+    box.append(header,grid,details);
+    host.replaceChildren(box);
+    const button=(label,handler)=>{
+      const b=element('button',label,'pill');
+      b.type='button';
+      b.onclick=handler;
+      return b;
+    };
+    function paint(){
+      const prefix=dayKey(cursor).slice(0,7);
+      const heading=element('strong',monthLabel(cursor));
+      header.replaceChildren(heading);
+      if(!month&&!preview){
+        const change=step=>{cursor.setUTCMonth(cursor.getUTCMonth()+step);paint();};
+        const prev=button('Prev',()=>change(-1)),next=button('Next',()=>change(1));
+        prev.disabled=prefix<=(min||'1900-01');
+        next.disabled=prefix>=(max||'2200-12');
+        header.prepend(prev);
+        header.append(next);
+      }
+      grid.replaceChildren();
+      const labels=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+      for(const label of labels)grid.append(element('small',label));
+      for(let i=0;i<cursor.getUTCDay();i++)grid.append(element('span'));
+      let focus,latest;
+      const select=(cell,key,items)=>{
+        for(const old of grid.querySelectorAll('[aria-pressed=true]'))old.setAttribute('aria-pressed','false');
+        cell.setAttribute('aria-pressed','true');
+        details.replaceChildren(element('strong',new Date(key+'T00:00:00Z').toLocaleDateString(undefined,
+          {weekday:'short',day:'numeric',month:'short',timeZone:'UTC'})));
+        for(const item of items)details.append(element('p',item.text));
+        if(!items.length)details.append(element('p',empty));
+      };
+      const counts=new Map();
+      for(const d=new Date(cursor);dayKey(d).startsWith(prefix);d.setUTCDate(d.getUTCDate()+1)){
+        const key=dayKey(d);
+        const items=entries.filter(e=>e.from<=key && key<=(e.to||e.from));
+        const label=items.map(i=>i.label).join(', ')||empty;
+        const cell=element(preview?'span':'button',String(d.getUTCDate()),'gm-day');
+        if(items.length){
+          const item=items[0];
+          cell.dataset.tone=item.tone||'event';
+          cell.append(element('small',attendance?item.mark:String(items.length)));
+          counts.set(item.label,(counts.get(item.label)||0)+1);
+        }
+        cell.setAttribute('aria-label',key+': '+label);
+        if(key===today)cell.setAttribute('aria-current','date');
+        if(!preview){
+          cell.type='button';
+          cell.setAttribute('aria-pressed','false');
+          cell.onclick=()=>select(cell,key,items);
+          if(items.length)latest=cell;
+          if(key===today&&items.length)focus=cell;
+        }
+        grid.append(cell);
+      }
+      box.querySelector('.gm-counts')?.remove();
+      if(attendance)header.after(element('div',Array.from(counts,([label,n])=>label+' '+n).join('  /  ')||empty,'gm-counts'));
+      details.replaceChildren();
+      if(!preview){
+        const initial=focus||latest;
+        if(initial)initial.onclick();
+        else details.textContent=empty;
+      }
+    }
+    paint();
+  }
+  const marks={LEAVE:['Leave','Lv'],ABSENT:['Absent','A'],LATE:['Late','L'],HALF_DAY:['Half day','H'],PRESENT:['Present','P']};
+  function attendanceEntry(from,counts,body){
+    const active=Object.keys(marks).filter(k=>counts[k]>0);
+    const tone=active[0];
+    if(!tone&&!body)return null;
+    const [label,mark]=marks[tone]||['Recorded','*'];
+    return {from,tone,label,mark,text:body||active.map(k=>marks[k][0]+': '+counts[k]).join(' / ')};
+  }
+  function savedAttendance(host,rows,preview=false){
+    const child=rows.find(r=>r.id==='student');
+    const entries=rows.filter(r=>r.id!=='student').map(r=>{
+      const counts={};
+      for(const line of r.body.split('\n')){
+        const status=line.split(':').pop().trim().toUpperCase().replaceAll(' ','_');
+        counts[status]=(counts[status]||0)+1;
+      }
+      return attendanceEntry(r.date,counts,r.body);
+    }).filter(Boolean);
+    const end=child?.date||entries[0]?.from||localDay();
+    const first=new Date(end.slice(0,10)+'T00:00:00Z');
+    first.setUTCDate(first.getUTCDate()-30);
+    const calendar=element('div');
+    host.append(element('h3',child?.title||'Attendance'),element('p',child?.body),calendar);
+    monthView(calendar,entries,{attendance:true,preview,min:(child?.rangeStart||dayKey(first)).slice(0,7),max:end.slice(0,7),
+      startMonth:end.slice(0,7),empty:'No saved mark'});
+    if(!preview){
+      const history=element('details');
+      history.append(element('summary',child?.rangeStart?'History since '+child.rangeStart:'History · Last 31 days'));
+      for(const e of entries)history.append(element('strong',e.from),element('p',e.text));
+      host.append(history);
+    }
+  }
+  function dateDisclosure(host,title,entries){
+    const details=element('details',null,'gm-fold');
+    const calendar=element('div');
+    details.append(element('summary',title),calendar);
+    host.replaceChildren(details);
+    details.ontoggle=()=>{if(details.open&&!calendar.childElementCount)monthView(calendar,entries);};
+  }
+  const eventDates=rows=>rows.map(r=>({from:r.date,to:r.through||(r.until?dayKey(new Date(Date.parse(r.until)-1+330*60000)):r.date),
+    label:r.title,text:r.title+' · '+r.body}));
+  window.GGDates={monthView,attendanceEntry,savedAttendance,dateDisclosure,eventDates};
+
   async function previewScreen(auth,version){
     const sync=window.GGSync;
-    if(!sync?.nativeRecords || !navigator.onLine || window.GGBundledScreen || version!==1)return;
+    if(!sync?.nativeRecords || !navigator.onLine || window.GGBundledScreen || version!==1||['students','homework_detail','circular_detail','homework_calendar'].includes(routeName()))return;
     const name=state.activeNavKey;
     const query=new URLSearchParams(location.search);
     if(query.has('institutionId') && query.get('institutionId')!==auth.activeProfile?.tenantId)return;
     const saved=await savedCopy(auth);
+    if(savedRoutes[routeName()]?.startsWith('feed:view:'))return;
     if(!saved || !saved.valid() || version!==contextVersion || !preview?.waiting)return;
     const {record,valid}=saved;
     let expires=record.expires;
@@ -2757,8 +2926,15 @@
         const course=record.courses.find(c=>c.id===section.courseId);
         add('p',[course?.name,section.name].filter(Boolean).join(' / '));
       }
+    }else if(name==='attendance_parent'){
+      savedAttendance(card,rows,true);
     }else{
-      for(const row of rows){
+      if(name==='academic_calendar'||name==='leaves_root'){
+        const events=name==='academic_calendar'?eventDates(rows.filter(r=>!r.until||Date.parse(r.until)>Date.now())):
+          rows.filter(r=>r.id!=='student').map(r=>({from:r.date,to:r.body,label:r.title}));
+        monthView(add('div',''),events,{preview:true});
+      }
+      for(const row of rows.slice(0,12)){
         if(row.until && Date.parse(row.until)<=Date.now())continue;
         add('h3',row.title||row.id);
         if(name==='homework_parent')add('small',row.undated?'No deadline':'Due '+new Date(row.date).toLocaleString());
@@ -2815,7 +2991,7 @@
       if(valid())setTimeout(recheck,Math.min(2147483647,record.expires-Date.now()+50));
     };
     setTimeout(recheck,Math.max(1,Math.min(2147483647,record.expires-Date.now()+50)));
-    if(name!=='leaves_root' && (family || ['timetable','homework_parent','academic_calendar','circulars_feed'].includes(name)))
+    if(name!=='leaves_root' && (family || ['students','timetable','homework_parent','academic_calendar','circulars_feed'].includes(name)))
       window.addEventListener('online',async()=>{
         // The workflow listener starts replay on this same event. Don't abort its fetch.
         if(name==='notice_board'||name==='circulars_feed'){
@@ -2824,6 +3000,68 @@
         }
         if(valid())location.reload();
       },{once:true});
+    return true;
+  }
+  // Bind before the live request. Persist a display projection, never the API response.
+  function familySnapshot(school,campus){
+    const sync=window.GGSync,p=state.activeProfile,child=getActiveWardRecord();
+    const path=routeName(),resource=savedRoutes[path];
+    if(!sync?.nativeRecords||!resource?.startsWith('feed:view:')||!canSync(path)||
+      !['PARENT','STUDENT'].includes(p?.roleCode)||!child||school!==p.tenantId||
+      !campus||campus!==(child.campusId||p.campusId)||(p.campusId&&p.campusId!==campus))return;
+    const owner=sync.identity(),epoch=localStorage.getItem('gg_read_epoch');
+    if(!owner||JSON.parse(owner)[6]!==child.studentId)return;
+    return (title,rows)=>{
+      if(owner!==sync.identity()||epoch!==localStorage.getItem('gg_read_epoch')||!canSync(path))return;
+      const ttl=8*3600000;
+      void sync.write(resource,{school,campus,studentId:child.studentId,title,rows,
+        expires:Date.now()+ttl},ttl).catch(()=>{});
+    };
+  }
+
+  function savedReader(){
+    if(!savedScreen)return false;
+    const {record,valid}=savedScreen;
+    if(!valid())return true;
+    const path=routeName(),circular=path==='circular_detail';
+    const host=document.getElementById('pageAccessStatus').nextElementSibling;
+    if(savedRoutes[path]?.startsWith('feed:view:')){
+      const section=element('section',null,'dash-card');
+      section.append(element('h2',record.title),element('p','As of '+new Date(record.syncedAt).toLocaleString()+
+        ' · Connect for updates and actions.'));
+      for(const row of record.rows){
+        const item=element('article',null,'news-item');
+        item.append(element('h3',row.title),element('p',row.body,'news-copy'));
+        section.append(item);
+      }
+      if(!record.rows.length)section.append(element('p','No records in this selection.'));
+      host.replaceChildren(section);
+      return true;
+    }
+    const article=element('article',null,'dash-card news-item hw-reader');
+    const back=element('a',circular?'Back to Circulars':'Back to Homework','pill');
+    back.href=circular?'./circulars_feed.html':'./homework_parent.html';
+    article.append(back);
+    host.replaceChildren(article);
+    if(path==='homework_calendar'){
+      const calendar=element('div');
+      article.append(element('h3','Homework deadlines'),calendar);
+      monthView(calendar,record.rows.filter(r=>!r.undated).map(r=>({
+        from:new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Kolkata'}).format(new Date(r.date)),
+        label:r.title,text:r.title
+      })),{empty:'No saved deadline'});
+      return true;
+    }
+    const row=record.rows[0];
+    article.append(element('h2',row.title),element('p',row.body,'news-copy'));
+    if(circular){
+      window.CircularTools.savedActions(article,row);
+      window.CircularTools.observe(article.parentElement,id=>id===row.id&&valid()&&window.GGFlows.circular(row,'read'));
+    }else{
+      article.append(element('p',row.undated?'No deadline':'Due '+new Date(row.date).toLocaleString()));
+      if(row.file)window.GGData.attachment(article,row);
+      else if(row.hasAttachments)article.append(element('p','Reconnect to open attachments.'));
+    }
     return true;
   }
   async function recoverNoticeBoard(){
@@ -3044,7 +3282,8 @@
       if (allowed) refreshTopTabs(state.activeNavKey);
     }
     await hydrateWards(out.activeProfile || null);
-    if(version===contextVersion)await saveNavigation(out).catch(()=>{});
+    if(version!==contextVersion)return;
+    await saveNavigation(out).catch(()=>{});
     if(window.GG_CONFIG?.nativeApp && state.permissionsLoaded && !state.isDemo)
       await bindHints(out.activeProfile);
     if(state.permissionsLoaded && !state.isDemo)window.GGData?.start();
@@ -3907,11 +4146,10 @@
       el.profileSelect.addEventListener('change', async () => {
         if (state.suppressSelectChange) return;
         const profileId = String(el.profileSelect.value || '').trim();
-        if (!profileId) return;
+        const selected=state.profiles.find(p=>p.profileId===profileId);
+        el.profileSelect.value=state.activeProfile.profileId;
+        if(!selected||profileId===state.activeProfile.profileId||el.profileSelect.disabled)return;
         if(window.GGSync?.nativeRecords){
-          const selected=state.profiles.find(p=>p.profileId===profileId);
-          el.profileSelect.value=state.activeProfile.profileId;
-          if(!selected||profileId===state.activeProfile.profileId)return;
           if(networkUnavailable||!navigator.onLine){
             try{
               await loadHelper('GGSchools','school-workspaces');
@@ -3920,7 +4158,7 @@
             return;
           }
           if(!await safeSchoolSwitch()){
-            setMessage('Finish syncing saved work before switching schools.');
+            setMessage('Finish syncing saved work before switching profiles.');
             return;
           }
         }
@@ -3929,28 +4167,52 @@
           return;
         }
 
-        setBusy(true, 'Switching context', 'Updating role/kid profile...');
+        if(el.profileSelect.disabled)return;
+        el.profileSelect.disabled=el.wardSelect.disabled=true;
+        setBusy(true, 'Switching profile', 'Loading your dashboard...');
         try {
           const out = await postJson(api('/auth/profile/select'), { token: state.sessionToken, profileId });
           if (!out.ok) return setMessage(out.error || 'Switch failed', true);
+          const auth=JSON.parse(localStorage.getItem('gg_auth')||'null');
+          if (!(window.GGSession?auth?.session:auth?.token===state.sessionToken) ||
+              auth?.activeProfile?.profileId!==state.activeProfile.profileId ||
+              ['profileId','tenantId','campusId','roleCode'].some(k=>(selected[k]??null)!==(out.activeProfile?.[k]??null))) {
+            return location.replace('./dashboard.html');
+          }
+          ++contextVersion;
+          invalidateReads();
           if(!window.GGSync?.nativeRecords)clearLocalSnapshots();
           closeInbox();
-          const auth=JSON.parse(localStorage.getItem('gg_auth')||'null');
-          if ((window.GGSession?auth?.session:auth?.token===state.sessionToken) && out.activeProfile?.profileId===profileId) {
-            await storeAuth({...auth,activeProfile:out.activeProfile});
-          }
-          window.location.reload();
+          await storeAuth({...auth,activeProfile:out.activeProfile});
+          location.replace('./dashboard.html');
         } catch (_err) {
           setMessage('Failed to switch context', true);
         } finally {
+          el.profileSelect.disabled=el.wardSelect.disabled=false;
           setBusy(false);
         }
       });
     }
 
     if (el.wardSelect) {
-      el.wardSelect.addEventListener('change', () => {
+      el.wardSelect.addEventListener('change', async () => {
         const wardId = String(el.wardSelect.value || '').trim();
+        el.wardSelect.value=state.activeWardId;
+        if(!wardId||wardId===state.activeWardId||!state.wards.some(w=>w.studentId===wardId))return;
+        if(window.GGSync?.nativeRecords&&(networkUnavailable||!navigator.onLine)){
+          try{
+            await loadHelper('GGSchools','school-workspaces');
+            await window.GGSchools.open(state.activeProfile,wardId);
+          }catch{setMessage('Connect to load this child’s records.');}
+          return;
+        }
+        const version=contextVersion;
+        if(window.GGWork?.hasPending()||window.GGSync?.nativeRecords&&!await safeSchoolSwitch()){
+          setMessage('Finish syncing saved work before switching children.');
+          return;
+        }
+        if(version!==contextVersion||el.profileSelect.disabled)return;
+        el.wardSelect.value=wardId;
         state.activeWardId = wardId;
         const institutionId = String(state.activeProfile?.tenantId || '').trim();
         if (institutionId) {
@@ -3960,7 +4222,10 @@
             // ignore
           }
         }
-        emitWardChanged();
+        // Recreate the page under the new child before starting any more reads.
+        invalidateReads();
+        if(/_detail\.html$/.test(location.pathname))location.replace('./dashboard.html');
+        else location.reload();
       });
     }
 
@@ -4154,6 +4419,9 @@
     }
     setTimeout(reconcileInbox,fallbackDelay+Math.random()*2000);
     window.addEventListener('storage', event => {
+      const p=state.activeProfile;
+      if(p&&isWardAwareRole(p.roleCode)&&event.key==='gg_active_ward_'+p.tenantId+'_'+p.profileId&&
+        event.newValue!==state.activeWardId&&state.activeWardId)location.reload();
       if (event.key === 'gg_access_changed') scheduleAccessRefresh();
       if (event.key === 'gg_auth' && event.oldValue !== event.newValue) {
         const before = JSON.parse(event.oldValue || '{}');
@@ -4318,6 +4586,11 @@
         if(out?.denied)revokeOfflineReads();
         return out;
       }catch{return {ok:false,error:'Unable to refresh. Check the active profile and retry.'};}
+    },
+    savedRoutes,savedReader,familySnapshot,
+    denySavedView:()=>{
+      const resource=savedRoutes[routeName()];
+      if(resource?.startsWith('feed:view:')&&window.GGSync?.nativeRecords)revokeOfflineReads();
     },
     savedScreen:()=>savedScreen,
     recoverNoticeBoard,

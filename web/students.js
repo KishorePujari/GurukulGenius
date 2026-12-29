@@ -1478,10 +1478,13 @@
     grid.style.display='none';
     const panel=document.createElement('article');
     panel.className='dash-card';
-    panel.textContent='Offline: last student page only (30 minutes). Read only.';
+    const saved=window.GGShell.savedScreen?.();
+    panel.textContent=saved?'My students':'Recent students';
     grid.before(panel);
     window.addEventListener('online',()=>location.reload(),{once:true});
-    const cached=await window.GGSync.read('recent-students');
+    const cached=saved?{recent:saved.record.classes.flatMap(c=>c.students.map(student=>
+      [student.name,student.roll,c.label].filter(Boolean).join(' / ')))}:await window.GGSync.read('recent-students');
+    if(saved&&!saved.valid()){panel.replaceChildren();return;}
     if (!cached) {panel.textContent='Offline. No recent student page available.';return;}
     const input=document.createElement('input');
     input.placeholder='Search name, roll or class';
@@ -1490,6 +1493,7 @@
     panel.append(input,list);
     input.oninput=()=>{
       list.replaceChildren();
+      if(saved&&!saved.valid())return;
       for (const row of cached.recent) if (row.toLowerCase().includes(input.value.toLowerCase())) {
         const li=document.createElement('li');
         li.textContent=row;
@@ -1497,7 +1501,7 @@
       }
     };
     input.oninput();
-    setTimeout(()=>panel.textContent='Offline list expired.',Math.max(0,cached.syncedAt+window.GGSync.ttl-Date.now()));
+    if(!saved)setTimeout(()=>panel.textContent='Offline list expired.',Math.max(0,cached.syncedAt+window.GGSync.ttl-Date.now()));
   }
 
   (async function boot() {

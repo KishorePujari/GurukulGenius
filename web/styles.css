@@ -710,6 +710,17 @@ button::-moz-focus-inner {
   border-radius: inherit;
 }
 
+.login-hero .brand-mark, .dash-logo:has(#sidebarLogoImg[data-product-mark]) {
+  background: none;
+  box-shadow: none;
+  border-radius: 0;
+}
+
+body[data-theme="dark"] :is(.brand-mark img, #sidebarLogoImg[data-product-mark],
+  img[src$="/assets/brand/logo-mark-64.png"]:not(#sidebarLogoImg)) {
+  content: url("./assets/brand/logo-dark.png");
+}
+
 .hero-kicker {
   margin: 0;
   font-size: 11px;
@@ -10323,3 +10334,38 @@ body[data-theme='dark'] :focus-visible { outline-color: #84c8ff; }
   #nbBody .news-item{display:block}
   .news-item small{margin-top:.3rem}
 }
+
+/* Shared by live pages, saved screens and the read-only school workspace. */
+.gg-month{width:100%;max-width:42rem;margin:0 auto;min-width:0;color:var(--text)}
+.gm-head,.week-picker{display:flex;align-items:center;gap:.45rem;position:relative}
+.gm-head{justify-content:space-between;margin:.5rem 0}
+.gm-head strong{margin:auto}
+.gm-counts{font-size:.88rem;line-height:1.7;margin:.5rem 0;text-align:center}
+.gm-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:clamp(2px,.55vw,6px);text-align:center}
+.gm-grid>small{font-size:.78rem;font-weight:650;padding:.4rem 0}
+.dashboard-page .gg-month .gm-day{
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  min-width:0;width:100%;min-height:44px;height:auto;padding:3px 0;
+  border-radius:10px;border:1px solid var(--line);color:inherit;
+  background:transparent;font:inherit;font-weight:600;line-height:1.2;
+}
+.gm-day small{font-size:.72rem;font-weight:800}
+.gm-day[data-tone]{--mark:#2671ec}
+.gm-day[data-tone=PRESENT]{--mark:#009667}
+.gm-day[data-tone=ABSENT]{--mark:#e23850}
+.gm-day[data-tone=LATE]{--mark:#e79800}
+.gm-day[data-tone=HALF_DAY]{--mark:#9065db}
+.dashboard-page .gg-month .gm-day[data-tone]{
+  background:color-mix(in srgb,var(--mark) 16%,transparent);
+  border-bottom:3px solid var(--mark);
+}
+.gm-day[aria-current=date]{text-decoration:underline}
+.gg-month .gm-day:is(:focus-visible,[aria-pressed=true]){outline:2px solid currentColor;outline-offset:-2px}
+.gm-detail{margin:.7rem 0;overflow-wrap:anywhere;border-inline-start:3px solid var(--brand);padding-inline:.75rem}
+.gm-detail p,.atp-root details p{margin:.25rem 0;white-space:pre-line}
+.gm-detail:empty,.schedule .agenda>.day[hidden]{display:none}
+.gm-fold summary,.atp-root details summary{cursor:pointer;font-weight:650;padding:.8rem 0}
+.week-picker{grid-column:1/-1;overflow:auto;min-width:0;padding:.25rem}
+.week-picker button.pill{flex:none;min-height:44px}
+.week-picker button[aria-pressed=true]{outline:2px solid currentColor;outline-offset:-2px;font-weight:750}
+.schedule .agenda:has(.week-picker button:not(:first-child)[aria-pressed=true])>.day{grid-column:1/-1}

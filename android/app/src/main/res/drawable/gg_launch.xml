@@ -1,0 +1,4 @@
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+  <item android:drawable="@color/gg_launch_background"/>
+  <item><bitmap android:src="@drawable/gg_splash" android:gravity="center"/></item>
+</layer-list>

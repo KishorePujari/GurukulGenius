@@ -298,12 +298,13 @@ const path=require('node:path');
         await page.click('#atBulkMenu');
         await page.getByRole('button',{name:'Mark All Present',exact:true}).click();
       }else await page.click('#atAllPresent');
-      assert.equal(await page.locator('[data-status=PRESENT][aria-pressed=true].at-status-btn').count(),2);
+      assert.equal(await page.locator('[data-status-row="student1"] [data-status=LEAVE][aria-pressed=true]').count(),1);
+      assert.equal(await page.locator('[data-status-row="student2"] [data-status=PRESENT][aria-pressed=true]').count(),1);
       assert.ok(await page.isEnabled('#atSaveBtn'));
       if(width===390){
-        assert.equal(await page.locator('.at-card-status:visible').first().textContent(),'Present');
+        assert.deepEqual(await page.locator('.at-card-status:visible').allTextContents(),['Leave','Present']);
       }else{
-        await page.locator('.at-status-btn[data-status=LATE]').first().click();
+        await page.locator('[data-status-row="student2"] .at-status-btn[data-status=LATE]').click();
         assert.equal(await page.locator('.at-status-btn[aria-pressed=true][data-status=LATE]').count(),1);
       }
       await checkColors('attendance');

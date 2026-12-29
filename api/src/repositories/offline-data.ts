@@ -6,6 +6,14 @@ import {noticeVisibility} from './private-files.js';
 export type OfflineRow={id:string;title:string;body:string;date:string;until:string|null;
   filePaths?:string[];fileVersion?:string;hasAttachments?:boolean};
 
+export type YearWindow={id:string;start:string;end:string};
+export async function currentWindow(c:Client,school:string,today:string):Promise<YearWindow|undefined>{
+  const years=await c.query(`SELECT id,start_date::text AS start,end_date::text AS end
+    FROM institution_academic_years WHERE institution_id=$1 AND is_active AND is_current
+    AND $2::date BETWEEN start_date AND end_date AND end_date-start_date BETWEEN 0 AND 400 LIMIT 2`,[school,today]);
+  return years.rowCount===1?years.rows[0]:undefined;
+}
+
 export async function auditSchoolDownload(c:Client,a:TenantAccessProfile,groups:number){
   await c.query(`INSERT INTO audit_logs
     (tenant_institution_id,actor_account_id,actor_profile_id,event_code,event_status,module_code,payload_json,created_at)
@@ -13,8 +21,8 @@ export async function auditSchoolDownload(c:Client,a:TenantAccessProfile,groups:
     [a.tenantId,a.accountId,a.profileId,JSON.stringify({groups})]);
 }
 
-export async function familyRegister(c:Client,school:string,campus:string,student:string,today:string):Promise<OfflineRow[]>{
-  const args=[school,campus,student,today];
+export async function familyRegister(c:Client,school:string,campus:string,student:string,today:string,year?:YearWindow):Promise<OfflineRow[]>{
+  const args=[school,campus,student,today,year?.start??null];
   const child=await c.query(`SELECT s.full_name,coalesce(k.course_name||' / '||cs.section_name,'') AS section
     FROM students s
     LEFT JOIN student_academic_details d ON d.student_id=s.id AND d.institution_id=$1 AND d.campus_id=$2
@@ -29,13 +37,13 @@ export async function familyRegister(c:Client,school:string,campus:string,studen
     string_agg('Period '||s.period_no||': '||replace(e.status,'_',' '), E'\\n' ORDER BY s.period_no,s.id) AS marks
     FROM attendance_entries e JOIN attendance_sessions s ON s.id=e.session_id AND s.institution_id=$1
     WHERE e.institution_id=$1 AND e.student_id=$3 AND e.is_active AND s.campus_id=$2
-      AND s.is_active AND s.status IN ('SUBMITTED','LOCKED') AND s.attendance_date BETWEEN $4::date-30 AND $4::date
+      AND s.is_active AND s.status IN ('SUBMITTED','LOCKED') AND s.attendance_date BETWEEN coalesce($5::date,$4::date-30) AND $4::date
     GROUP BY s.attendance_date ORDER BY s.attendance_date DESC`,args);
-  return [{id:'student',title:child.rows[0].full_name,body:child.rows[0].section,date:today,until:null},
+  return [{id:'student',title:child.rows[0].full_name,body:child.rows[0].section,date:today,until:null,...(year?{rangeStart:year.start}:{})},
     ...days.rows.map((r:{day:string;marks:string})=>({id:r.day,title:r.day,body:r.marks,date:r.day,until:null}))];
 }
 
-export async function publishedEvents(c:Client,school:string,campus:string,today:string,student?:string):Promise<OfflineRow[]>{
+export async function publishedEvents(c:Client,school:string,campus:string,today:string,student?:string,year?:YearWindow):Promise<OfflineRow[]>{
   const events=await c.query(`SELECT event->>'title' AS title,coalesce(event->>'category',event->>'kind')||
     coalesce(' until '||(event->>'cutoff'),'') AS kind,
     event->>'from' AS day,event->>'to' AS last,event->>'id' AS id
@@ -43,14 +51,14 @@ export async function publishedEvents(c:Client,school:string,campus:string,today
       ON y.id=s.academic_year_id AND y.institution_id=$1 AND y.is_active AND y.is_current
     CROSS JOIN LATERAL jsonb_array_elements(s.published->'events') event
     WHERE s.institution_id=$1 AND s.campus_id=$2 AND s.published IS NOT NULL
-      AND (event->>'to')::date >= $3::date AND (event->>'from')::date <= $3::date+90
+      AND (event->>'to')::date >= coalesce($5::date,$3::date) AND (event->>'from')::date <= coalesce($6::date,$3::date+90)
       AND ($4::uuid IS NULL OR NOT (event ? 'sections') OR EXISTS(
         SELECT FROM student_academic_details a WHERE a.institution_id=$1 AND a.campus_id=$2
         AND a.academic_year_id=s.academic_year_id AND a.student_id=$4 AND a.is_current AND a.is_active
         AND (event->'sections') ? a.campus_course_section_id::text))
-    ORDER BY day,id LIMIT 40`,[school,campus,today,student??null]);
+    ORDER BY day,id LIMIT $7`,[school,campus,today,student??null,year?.start??null,year?.end??null,year?1000:40]);
   return events.rows.map((r:{id:string;title:string;day:string;last:string;kind:string})=>({id:r.id,title:r.title,body:r.kind+': '+r.day+(r.last===r.day?'':' to '+r.last),
-    date:r.day,until:new Date(Date.parse(r.last+'T00:00:00+05:30')+86400000).toISOString()}));
+    date:r.day,...(year?{through:r.last}:{}),until:year?null:new Date(Date.parse(r.last+'T00:00:00+05:30')+86400000).toISOString()}));
 }
 
 export async function dutyCount(c:Client,a:TenantAccessProfile,campus:string){
@@ -80,7 +88,7 @@ export async function assignmentsForDuty(c:Client,a:TenantAccessProfile,campus:s
 }
 
 // Even managers only receive published notices addressed to their active role.
-export async function notices(c:Client,a:TenantAccessProfile,studentId?:string):Promise<OfflineRow[]>{
+export async function notices(c:Client,a:TenantAccessProfile,studentId?:string,year?:YearWindow):Promise<OfflineRow[]>{
   const params:unknown[]=[a.tenantId,a.campusId];
   const visible=noticeVisibility({...a,permissions:['noticeboard.view'],roleCodes:[a.roleCode]},params,studentId);
   const join=receiptJoin('r',params,a,studentId);
@@ -96,10 +104,10 @@ export async function notices(c:Client,a:TenantAccessProfile,studentId?:string):
     ${join}
     WHERE c.institution_id=$1 AND c.is_active AND NOT c.soft_deleted AND c.circular_code LIKE 'NTC-%'
     AND (c.campus_id IS NULL OR c.campus_id=$2::uuid) AND ${visible}
-    ORDER BY c.pinned DESC,(c.priority_level='URGENT') DESC,coalesce(c.published_on,c.created_at) DESC,c.id LIMIT 15`,params)).rows;
+    ORDER BY c.pinned DESC,(c.priority_level='URGENT') DESC,coalesce(c.published_on,c.created_at) DESC,c.id LIMIT ${year?300:15}`,params)).rows;
 }
 
-export async function teacherHomework(c:Client,school:string,campus:string,sections:string[]):Promise<OfflineRow[]>{
+export async function teacherHomework(c:Client,school:string,campus:string,sections:string[],year?:YearWindow):Promise<OfflineRow[]>{
   if(!sections.length)return [];
   return (await c.query(`SELECT h.id,left(h.title,200) AS title,
     left(concat_ws(' / ',k.course_name,s.section_name,t.subject_name),300)||E'\\n'||left(coalesce(h.description,''),3500) AS body,
@@ -117,11 +125,13 @@ export async function teacherHomework(c:Client,school:string,campus:string,secti
     LEFT JOIN institution_subjects t ON t.id=h.subject_id AND t.institution_id=$1
     WHERE h.institution_id=$1 AND h.campus_id=$2 AND h.section_id=ANY($3::uuid[])
       AND h.is_active AND h.status='PUBLISHED'
-      AND (h.due_at BETWEEN now()-interval '1 day' AND now()+interval '7 days' OR (h.due_at IS NULL AND h.assigned_at>=now()-interval '7 days'))
-    ORDER BY COALESCE(h.due_at,h.assigned_at),h.id LIMIT 20`,[school,campus,sections])).rows;
+      AND (CASE WHEN $4::uuid IS NULL THEN (h.due_at BETWEEN now()-interval '1 day' AND now()+interval '7 days' OR (h.due_at IS NULL AND h.assigned_at>=now()-interval '7 days'))
+      ELSE (h.academic_year_id IS NULL OR h.academic_year_id=$4)
+        AND h.assigned_at >= $5::date AND h.assigned_at < $6::date+1 END)
+    ORDER BY CASE WHEN $4::uuid IS NOT NULL THEN h.assigned_at END DESC,COALESCE(h.due_at,h.assigned_at),h.id LIMIT $7`,[school,campus,sections,year?.id??null,year?.start??null,year?.end??null,year?1000:20])).rows;
 }
 
-export async function assignments(c:Client,school:string,campus:string,student:string):Promise<OfflineRow[]>{
+export async function assignments(c:Client,school:string,campus:string,student:string,year?:YearWindow):Promise<OfflineRow[]>{
   return (await c.query(`SELECT h.id,left(h.title,200) AS title,left(coalesce(h.description,''),4000) AS body,
     files.total>0 AS "hasAttachments",files.paths AS "filePaths",files.version AS "fileVersion",
     COALESCE(h.due_at,h.assigned_at) AS date,h.due_at IS NULL AS undated,h.submission_mode AS mode,NULL AS until FROM homework h
@@ -129,15 +139,17 @@ export async function assignments(c:Client,school:string,campus:string,student:s
       CASE WHEN count(*)<=8 THEN array_agg(t.file_url ORDER BY t.id) END AS paths,max(t.updated_at::text) AS version
       FROM homework_attachments t WHERE t.homework_id=h.id AND t.is_active) files
     WHERE h.institution_id=$1 AND h.campus_id=$2 AND h.is_active AND h.status='PUBLISHED'
-    AND (h.due_at BETWEEN now()-interval '1 day' AND now()+interval '7 days' OR (h.due_at IS NULL AND h.assigned_at>=now()-interval '7 days'))
+    AND (CASE WHEN $4::uuid IS NULL THEN (h.due_at BETWEEN now()-interval '1 day' AND now()+interval '7 days' OR (h.due_at IS NULL AND h.assigned_at>=now()-interval '7 days'))
+      ELSE (h.academic_year_id IS NULL OR h.academic_year_id=$4)
+        AND h.assigned_at >= $5::date AND h.assigned_at < $6::date+1 END)
     AND EXISTS(SELECT FROM student_academic_details d WHERE d.institution_id=h.institution_id
       AND d.campus_id=h.campus_id AND d.student_id=$3 AND d.is_active AND d.is_current
       AND (h.recipients IS NULL OR d.student_id=ANY(h.recipients)) AND d.course_id=h.course_id AND d.campus_course_section_id=h.section_id
       AND (h.academic_year_id IS NULL OR d.academic_year_id=h.academic_year_id))
-    ORDER BY COALESCE(h.due_at,h.assigned_at),h.id LIMIT 20`,[school,campus,student])).rows;
+    ORDER BY CASE WHEN $4::uuid IS NOT NULL THEN h.assigned_at END DESC,COALESCE(h.due_at,h.assigned_at),h.id LIMIT $7`,[school,campus,student,year?.id??null,year?.start??null,year?.end??null,year?1000:20])).rows;
 }
 // Project only the recipient's published text, never poll results or audience lists.
-export async function circularFeed(c:Client,a:TenantAccessProfile,campus:string,student?:string):Promise<OfflineRow[]>{
+export async function circularFeed(c:Client,a:TenantAccessProfile,campus:string,student?:string,year?:YearWindow):Promise<OfflineRow[]>{
   return (await c.query(`SELECT c.id,left(c.title,180) AS title,left(c.content_text,3800) AS body,
     coalesce(c.published_on,c.created_at) AS date,c.expires_at AS until,c.circular_revision AS revision_number,
     c.due_at AS deadline,c.response_mode AS mode,c.requires_acknowledgement AS ack,c.circular_type AS category,
@@ -151,13 +163,14 @@ export async function circularFeed(c:Client,a:TenantAccessProfile,campus:string,
       AND (c.expires_at IS NULL OR c.expires_at>now())
       AND EXISTS(SELECT FROM circular_targets(c.institution_id,c.id) t WHERE t.role_code=$3 AND t.profile_id=$4
         AND (t.student_id IS NULL OR t.student_id=$5))
-    ORDER BY c.pinned DESC,coalesce(c.published_on,c.created_at) DESC,c.id LIMIT 20`,[a.tenantId,campus,a.roleCode,a.profileId,student??null])).rows;
+    ORDER BY c.pinned DESC,coalesce(c.published_on,c.created_at) DESC,c.id LIMIT ${year?300:20}`,[a.tenantId,campus,a.roleCode,a.profileId,student??null])).rows;
 }
 
-export async function familyLeaves(c:Client,school:string,ward:{studentId:string;campusId:string;fullName:string},day:string){
+export async function familyLeaves(c:Client,school:string,ward:{studentId:string;campusId:string;fullName:string},day:string,year?:YearWindow){
   const history=await c.query(`SELECT id,from_date::text AS date,to_date::text AS last,status
     FROM student_leave_requests WHERE institution_id=$1 AND campus_id=$2 AND student_id=$3 AND is_active
-    ORDER BY from_date DESC,id LIMIT 20`,[school,ward.campusId,ward.studentId]);
+    AND ($4::date IS NULL OR (to_date >= $4 AND from_date <= $5::date))
+    ORDER BY from_date DESC,id LIMIT $6`,[school,ward.campusId,ward.studentId,year?.start??null,year?.end??null,year?500:20]);
   return [{id:'student',title:ward.fullName,body:'',date:day,until:null,campusId:ward.campusId},
     ...history.rows.map((row:{id:string;status:string;last:string;date:string})=>
       ({id:row.id,title:row.status,body:row.last,date:row.date,until:null}))];

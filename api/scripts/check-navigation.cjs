@@ -13,7 +13,7 @@ const path=require('node:path');
       let disabled=false,pins=['platform_health'],unavailable=false;
       page.setDefaultTimeout(4000);
       page.on('pageerror',e=>{console.error(e);errors.push(e.message);});
-      await page.addInitScript(p=>localStorage.gg_auth=JSON.stringify({token:'mock',activeProfile:p}),profile);
+      await page.addInitScript(p=>localStorage.gg_auth ||= JSON.stringify({token:'mock',activeProfile:p}),profile);
       await page.route('**/*',r=>{
         const file=new URL(r.request().url()).pathname.slice(1);
         if(['shell.js','styles.css','config.js'].includes(file))return r.fulfill({path:path.resolve(__dirname,'../../web',file)});
@@ -26,6 +26,12 @@ const path=require('node:path');
           profiles:disabled?[profile,{...profile,roleCode:'DRIVER',profileId:'driver'}]:[profile],navigation:{pins},
           snapshot:{...profile,effectivePermissions:permissions,
             effectiveFeatureFlags:disabled?[{featureCode:'PAYROLL_MANAGEMENT',isEnabled:false}]:[]}}});
+        if(file.endsWith('/auth/profile/select')){
+          assert.equal(r.request().postDataJSON().profileId,'driver');
+          Object.assign(profile,{profileId:'driver',roleCode:'DRIVER'});
+          disabled=false;
+          return r.fulfill({json:{ok:true,activeProfile:profile}});
+        }
         if(file.endsWith('/navigation')){
           const body=r.request().postDataJSON();assert.equal(body.profileId,profile.profileId);
           pins=body.pins;return r.fulfill({json:{ok:true}});
@@ -40,6 +46,22 @@ const path=require('node:path');
         if(width<760)await page.click('#mobileMenuBtn');
         else await page.hover('#mainSidebar');
       };
+      await open();
+      const logo=page.locator('#sidebarLogoImg');
+      assert.equal(await logo.getAttribute('data-product-mark'),'');
+      assert.equal(await page.locator('link[rel="icon"]').count(),2);
+      await page.evaluate(()=>document.body.dataset.theme='dark');
+      assert.match(await logo.evaluate(img=>getComputedStyle(img).content),/logo-dark\.png/);
+      await page.evaluate(()=>{
+        localStorage.gg_institution_branding=JSON.stringify({school:{name:'Custom School',logoUrl:'./school.png'}});
+      });
+      await open();
+      assert.equal(await logo.getAttribute('src'),'./school.png');
+      for(const theme of ['light','dark']){
+        await page.evaluate(t=>document.body.dataset.theme=t,theme);
+        assert.equal(await logo.evaluate(img=>getComputedStyle(img).content),'normal');
+      }
+      await page.evaluate(()=>localStorage.removeItem('gg_institution_branding'));
       await open();
       assert.equal(await page.locator('#profileSelect').isVisible(),false);
       assert.equal(await page.locator('[data-nav-parent="group::My Space"] a[href="./my_payslips.html"]').count(),1);
@@ -60,7 +82,10 @@ const path=require('node:path');
       await open();
       assert.equal(await page.locator('a[href="./my_payslips.html"]').count(),0);
       assert.deepEqual(await page.locator('#profileSelect option').allTextContents(),['Teacher','Driver']);
-      disabled=false;
+      await Promise.all([page.waitForEvent('domcontentloaded'),page.selectOption('#profileSelect','driver')]);
+      await page.waitForFunction(()=>window.ready);
+      assert.equal(await page.evaluate(()=>JSON.parse(localStorage.gg_auth).activeProfile.profileId),'driver');
+      profile.profileId='teacher';
       profile.roleCode='PARENT';
       await open();
       const pages=await page.evaluate(()=>GGShell.dashboardLinks().map(x=>x.key));

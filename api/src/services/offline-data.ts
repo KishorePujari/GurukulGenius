@@ -6,7 +6,7 @@ import {mediaSignature,mediaTypes} from './offline-media.js';
 import {z} from 'zod';
 import {db} from '../db.js';
 import {assignedSections} from '../repositories/offline-rosters.js';
-import {teacherHomework,circularFeed,familyLeaves} from '../repositories/offline-data.js';
+import {currentWindow,teacherHomework,circularFeed,familyLeaves} from '../repositories/offline-data.js';
 import {assignments,notices,familyRegister,publishedEvents,assignmentsForDuty,dutyCount,type OfflineRow} from '../repositories/offline-data.js';
 import {approvalCounts} from '../repositories/daily-work.js';
 import {eligible,offlineLayout} from './dashboard.js';
@@ -15,9 +15,9 @@ import {familyWards,options,personal,references,load,availability} from '../repo
 import {resolveTenantAccessFromToken,resolveFeatureFlag,type TenantAccessProfile} from './tenant-access-service.js';
 import {effective,plusDays,absent,emptySchedule,outsideHours,type Schedule} from './schedule-rules.js';
 
-const known=z.array(z.object({savedMedia:z.string().regex(/^[a-f0-9]{64}$/).optional(),id:z.string().uuid(),revision:z.string().regex(/^[a-f0-9]{64}$/)}).strict()).max(20);
+const known=z.array(z.object({savedMedia:z.string().regex(/^[a-f0-9]{64}$/).optional(),id:z.string().uuid(),revision:z.string().regex(/^[a-f0-9]{64}$/)}).strict()).max(1000);
 const academicVersions=z.array(z.object({id:z.union([z.string().date(),z.literal('subjects')]),
-  revision:z.string().regex(/^[a-f0-9]{64}$/)}).strict()).max(8);
+  revision:z.string().regex(/^[a-f0-9]{64}$/)}).strict()).max(402);
 const versions=(max:number)=>z.array(z.object({
   id:z.string().regex(/^[a-zA-Z0-9_-]{1,48}$/),revision:z.string().regex(/^[a-f0-9]{64}$/)
 }).strict()).max(max).refine(rows=>new Set(rows.map(r=>r.id)).size===rows.length);
@@ -25,10 +25,15 @@ export const downloadSchema=z.object({
   institutionId:z.string().uuid(),profileId:z.string().uuid(),campusId:z.string().uuid().nullable(),
   role:z.string().min(1).max(80),ward:z.string().uuid().optional(),
   notices:known.optional(),homework:known.optional(),timetable:academicVersions.optional(),images:z.boolean().optional(),media:z.boolean().optional(),
-  multiple:z.boolean().optional(),
-  circulars:known.optional(),leaves:versions(21).optional(),
-  attendance:versions(32).optional(),calendar:versions(40).optional(),workspace:versions(32).optional()
-}).strict().refine(x=>x.notices || x.homework || x.timetable || x.attendance || x.calendar || x.workspace || x.circulars || x.leaves);
+  multiple:z.boolean().optional(),academic:z.literal(true).optional(),
+  circulars:known.optional(),leaves:versions(501).optional(),
+  attendance:versions(402).optional(),calendar:versions(1000).optional(),workspace:versions(32).optional()
+}).strict().refine(x=>x.notices || x.homework || x.timetable || x.attendance || x.calendar || x.workspace || x.circulars || x.leaves)
+  .refine(x=>Object.entries({notices:20,homework:20,circulars:20,timetable:8,attendance:32,calendar:40,leaves:21})
+    .every(([name,limit])=>{
+      const list=x[name as 'attendance']||[];
+      return (x.academic||list.length<=limit)&&new Set(list.map(r=>r.id)).size===list.length;
+    }));
 
 export function delta<T extends {id:string}>(rows:T[],versions:z.infer<typeof known>){
   const prior=new Map(versions.map(v=>[v.id,v.revision]));
@@ -41,7 +46,7 @@ export function delta<T extends {id:string}>(rows:T[],versions:z.infer<typeof kn
   return {order:rows.map(r=>r.id),changed};
 }
 
-async function academicRows(token:string,a:TenantAccessProfile,student?:string):Promise<OfflineRow[]> {
+async function academicRows(token:string,a:TenantAccessProfile,student?:string,academic=false):Promise<OfflineRow[]> {
   const family=['PARENT','STUDENT'].includes(a.roleCode);
   if((!family && a.roleCode!=='TEACHER') || family!==!!student ||
     !a.permissions.includes('timetable.view') || a.disabledFeatures.has('TIMETABLE'))return [];
@@ -73,8 +78,9 @@ async function academicRows(token:string,a:TenantAccessProfile,student?:string):
   const plan:Schedule=(await load(db,s)).published??emptySchedule();
   const {leave}=await availability(db,s,false);
   const rows:OfflineRow[]=[];
-  for(let n=0;n<7;n++){
-    const date=plusDays(today,n);
+  const full=academic&&plusDays(year.start,400)>=year.end;
+  for(let n=0;n<(full?401:7);n++){
+    const date=plusDays(full?year.start:today,n);
     if(date>year.end)break;
     const unavailable=[...leave,...plan.unavailable,...outsideHours(plan,date)];
     const lines=[];
@@ -203,6 +209,8 @@ export async function download(token:string,input:z.infer<typeof downloadSchema>
   if((a.isCompanyRole && (!input.workspace||input.attendance||input.calendar||input.notices||input.homework||input.timetable||input.ward||input.circulars||input.leaves)) ||
       a.profileId!==input.profileId || a.tenantId!==input.institutionId ||
       (a.campusId||null)!==input.campusId || a.roleCode!==input.role)return null;
+  const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Kolkata'}).format(new Date());
+  const year=input.academic&&!a.isCompanyRole?await currentWindow(db,a.tenantId,today):undefined;
   const output:Record<string,ReturnType<typeof delta<OfflineRow>>>={};
   const family=['PARENT','STUDENT'].includes(a.roleCode);
   const ward=family && input.ward?(await familyWards(a.tenantId,a)).find(w=>w.studentId===input.ward):undefined;
@@ -219,20 +227,20 @@ export async function download(token:string,input:z.infer<typeof downloadSchema>
       const day=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Kolkata'}).format(new Date());
       if(input.circulars&&actor.permissions.some(p=>p==='circular.view'||p==='circular.manage')&&
         !actor.disabledFeatures.has('CIRCULARS')&&!actor.disabledFeatures.has('COMMUNICATION_CIRCULAR'))
-        output.circulars=delta(await circularFeed(db,actor,campus,ward?.studentId),input.circulars);
+        output.circulars=delta(await circularFeed(db,actor,campus,ward?.studentId,year),input.circulars);
       if(input.leaves&&ward&&actor.permissions.some(p=>p==='attendance.view'||p==='attendance.manage')&&
         !actor.disabledFeatures.has('ATTENDANCE_MANAGEMENT')&&!actor.disabledFeatures.has('ATTENDANCE_LEAVES'))
-        output.leaves=delta(await familyLeaves(db,a.tenantId,ward,day),input.leaves);
+        output.leaves=delta(await familyLeaves(db,a.tenantId,ward,day,year),input.leaves);
       if(input.attendance&&ward&&actor.permissions.some(p=>p==='attendance.view'||p==='attendance.manage')&&
         !actor.disabledFeatures.has('ATTENDANCE_MANAGEMENT')&&!actor.disabledFeatures.has('ATTENDANCE_PARENT_VIEW'))
-        output.attendance=delta(await familyRegister(db,a.tenantId,campus,ward.studentId,day),input.attendance);
+        output.attendance=delta(await familyRegister(db,a.tenantId,campus,ward.studentId,day,year),input.attendance);
       if(input.calendar&&actor.permissions.includes('timetable.view')&&!actor.disabledFeatures.has('TIMETABLE')&&
         (await resolveFeatureFlag({institutionId:a.tenantId,campusId:campus,featureCode:'TIMETABLE'})).isEnabled)
-        output.calendar=delta(await publishedEvents(db,a.tenantId,campus,day,ward?.studentId),input.calendar);
+        output.calendar=delta(await publishedEvents(db,a.tenantId,campus,day,ward?.studentId,year),input.calendar);
       if(input.workspace)output.workspace=delta(await workspaceRows(actor,campus,day,ward?.studentId),input.workspace);
     }
   }
-  if(input.timetable)output.timetable=delta(await academicRows(token,a,input.ward),input.timetable);
+  if(input.timetable)output.timetable=delta(await academicRows(token,a,input.ward,!!year),input.timetable);
   if(input.homework && a.roleCode==='TEACHER' && homeworkEnabled(a)){
     const campus=a.campusId||(a.allowedCampusIds.length===1?a.allowedCampusIds[0]:null);
     if(campus && a.allowedCampusIds.includes(campus)){
@@ -241,12 +249,12 @@ export async function download(token:string,input:z.infer<typeof downloadSchema>
           scoped.access.tenantId===a.tenantId && homeworkEnabled(scoped.access)){
         const day=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Kolkata'}).format(new Date());
         const sections=(await assignedSections(db,scoped.access,day)).filter(s=>s.campusId===campus);
-        output.homework=await attachmentDelta(token,a.tenantId,'homework',await teacherHomework(db,a.tenantId,campus,sections.map(s=>s.id)),input.homework,input.images,input.media,input.multiple);
+        output.homework=await attachmentDelta(token,a.tenantId,'homework',await teacherHomework(db,a.tenantId,campus,sections.map(s=>s.id),year),input.homework,input.images,input.media,input.multiple);
       }
     }
   }
   if(input.notices && a.permissions.some(p=>p==='noticeboard.view'||p==='noticeboard.manage') && !a.disabledFeatures.has('DIGITAL_NOTICE_BOARD'))
-    output.notices=await attachmentDelta(token,a.tenantId,'notice',await notices(db,a,ward?.studentId),input.notices,input.images,input.media,input.multiple);
+    output.notices=await attachmentDelta(token,a.tenantId,'notice',await notices(db,a,ward?.studentId,year),input.notices,input.images,input.media,input.multiple);
   if(input.homework && input.ward && ['PARENT','STUDENT'].includes(a.roleCode) &&
       a.permissions.includes('homework.view') && !a.disabledFeatures.has('HOMEWORK') && !a.disabledFeatures.has('COMMUNICATION_HOMEWORK')){
     if(ward && (!a.allowedCampusIds.length || a.allowedCampusIds.includes(ward.campusId))){
@@ -255,7 +263,7 @@ export async function download(token:string,input:z.infer<typeof downloadSchema>
       if(scoped.ok && scoped.access.profileId===a.profileId && scoped.access.tenantId===a.tenantId &&
         scoped.access.permissions.includes('homework.view') && !scoped.access.disabledFeatures.has('HOMEWORK') &&
         !scoped.access.disabledFeatures.has('COMMUNICATION_HOMEWORK'))
-        output.homework=await attachmentDelta(token,a.tenantId,'homework',await assignments(db,a.tenantId,ward.campusId,ward.studentId),input.homework,input.images,input.media,input.multiple);
+        output.homework=await attachmentDelta(token,a.tenantId,'homework',await assignments(db,a.tenantId,ward.campusId,ward.studentId,year),input.homework,input.images,input.media,input.multiple);
     }
   }
   return output;

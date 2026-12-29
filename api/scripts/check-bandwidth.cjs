@@ -27,7 +27,9 @@ const {packRows}=require('../src/middleware/row-sync.ts');
         assert.equal(url.searchParams.get('studentId'),'child');
         const months=url.searchParams.get('series').split(',');
         assert.equal(months.length,12);
-        return route.fulfill({json:{ok:true,totals:{present:1},daily:[],trend:{previous:[],months:months.map(month=>({month,totals:{present:1}}))}}});
+        const date=url.searchParams.get('month')+'-07';
+        return route.fulfill({json:{ok:true,totals:{present:1,halfDay:1},daily:[{date,present:1,halfDay:1}],
+          trend:{previous:[],months:months.map(month=>({month,totals:{present:1}}))}}});
       }
       if(file==='v1/homework'){
         assert.equal(url.searchParams.has('token'),false);
@@ -49,7 +51,8 @@ const {packRows}=require('../src/middleware/row-sync.ts');
         snapshot:{...profile,effectivePermissions:['attendance.view','notifications.view'],effectiveFeatureFlags:[]}}});
     });
     await page.goto('https://localhost/attendance_parent.html');
-    await page.locator('#atpStatusMsg').filter({hasText:'Attendance loaded'}).waitFor();
+    await page.locator('#atpCalendar .gm-day[data-tone=HALF_DAY]').click();
+    await page.locator('.gm-detail').getByText('Half day: 1 / Present: 1').waitFor();
     assert.equal(summaries,1);
     const read=()=>page.evaluate(()=>GGShell.getJson(GGShell.api('/homework?token=mock&page=1')));
     await page.evaluate(async()=>{

@@ -312,6 +312,26 @@
   function renderFeed() {
     if (!(el.feed instanceof HTMLElement)) return;
     const filtered = Array.isArray(state.rows) ? state.rows.slice() : [];
+    if(window.GGShell.savedScreen?.()){
+      const link=document.querySelector('.hw-toolbar a[href*="homework_calendar"]');
+      const host=document.createElement('section');
+      host.className='dash-card';
+      host.hidden=true;
+      el.feed.before(host);
+      link.href='#savedDeadlines';
+      host.id='savedDeadlines';
+      link.setAttribute('aria-expanded','false');
+      link.onclick=event=>{
+        event.preventDefault();
+        host.hidden=!host.hidden;
+        link.setAttribute('aria-expanded',String(!host.hidden));
+        if(!host.hidden&&!host.childElementCount){
+          window.GGDates.monthView(host,filtered.filter(r=>r.dueAt).map(r=>({
+            from:dateKey(r.dueAt),label:r.title,text:r.title+' · '+dueText(r.dueAt)
+          })),{empty:'No saved deadline'});
+        }
+      };
+    }
 
     if (!filtered.length) {
       el.feed.innerHTML = '<div class="dash-card hwp-empty"><p class="msg">No homework to show.</p></div>';

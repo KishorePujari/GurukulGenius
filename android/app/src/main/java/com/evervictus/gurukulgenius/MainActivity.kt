@@ -66,6 +66,7 @@ class MainActivity : AppCompatActivity() {
 
   @SuppressLint("SetJavaScriptEnabled")
   override fun onCreate(savedInstanceState: Bundle?) {
+    setTheme(R.style.Theme_GurukulGenius)
     super.onCreate(savedInstanceState)
     setContentView(R.layout.activity_main)
     phoneSettings = PhoneSettings(this) {

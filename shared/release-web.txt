@@ -32,6 +32,7 @@ assets/brand/apple-touch-icon.png
 assets/brand/favicon-16x16.png
 assets/brand/favicon-32x32.png
 assets/brand/guru-bot-icon.svg
+assets/brand/logo-dark.png
 assets/brand/logo-full.png
 assets/brand/logo-mark-128.png
 assets/brand/logo-mark-256.png

@@ -3,7 +3,7 @@
   "short_name": "Gurukul Genius",
   "start_url": "/index.html",
   "display": "standalone",
-  "theme_color": "#103A4A",
+  "theme_color": "#081A40",
   "background_color": "#FFFFFF",
   "icons": [
     {

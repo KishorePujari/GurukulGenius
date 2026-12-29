@@ -1,9 +1,15 @@
 R_DEF: Internal format may change without notice
 local
+color gg_launch_background
+color gg_navy
 color gg_on_surface
 color gg_primary
 color gg_primary_light
 color gg_surface
+drawable gg_foreground
+drawable gg_launch
+drawable gg_splash
+drawable gg_system_splash
 drawable ic_launcher
 drawable ic_launcher_round
 id deviceReminder
@@ -53,4 +59,5 @@ string sync_later
 string waiting_why
 string waiting_work
 style Theme.GurukulGenius
+style Theme.GurukulGenius.Launch
 xml network_security_config

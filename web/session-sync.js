@@ -178,8 +178,74 @@
     };
   }
 
+  // Immutable parts first, single revision-checked manifest last. Never join
+  // fragments across owners or use a partially evicted snapshot.
+  function academicVault(resource,store){
+    const prefix='feed:part:'+resource.slice(5)+':';
+    const owner=identity(),epoch=localStorage.getItem('gg_read_epoch');
+    const current=()=>owner===identity()&&epoch===localStorage.getItem('gg_read_epoch');
+    const part=(manifest,i)=>{
+      if(!current()||!/^[a-f0-9-]{36}$/.test(manifest.batch))throw Error('Context changed');
+      return nativeVault(prefix+manifest.batch+':'+i);
+    };
+    const clean=async manifest=>{
+      if(!manifest?.batch)return;
+      for(let i=0;current()&&i<Math.min(manifest.parts,48);i++)await part(manifest,i).remove();
+    };
+    return {
+      async read(previous){
+        const value=await store.read(previous);
+        if(!value?.batch)return value;
+        if(!Number.isInteger(value.parts)||value.parts<1||value.parts>48)return null;
+        const rows=[];
+        for(let i=0;i<value.parts;i++){
+          const chunk=await part(value,i).read();
+          if(!Array.isArray(chunk?.rows)||chunk.batch!==value.batch||!current())return null;
+          rows.push(...chunk.rows);
+        }
+        if(rows.length!==value.count)return null;
+        const {batch,parts,count,...meta}=value;
+        return {...meta,rows};
+      },
+      async remove(){
+        const old=await store.read();
+        await store.remove();
+        await clean(old);
+      },
+      async save(value,lifetime=ttl,previous,missing=false){
+        const version={};
+        const old=await store.read(version);
+        if(missing&&old)return;
+        const {rows,...meta}=value;
+        let publish=value;
+        if(Array.isArray(rows)&&encoder.encode(JSON.stringify(value)).length>900000){
+          const batch=crypto.randomUUID();
+          let parts=0,bytes=0,group=[];
+          const flush=async()=>{
+            if(parts>=48)throw Error('Storage limit reached');
+            await part({batch},parts++).save({batch,syncedAt:value.syncedAt,rows:group},lifetime);
+            bytes=0;group=[];
+          };
+          for(const row of rows){
+            const size=encoder.encode(JSON.stringify(row)).length+1;
+            if(group.length&&bytes+size>600000)await flush();
+            group.push(row);bytes+=size;
+          }
+          if(group.length)await flush();
+          publish={...meta,batch,parts,count:rows.length};
+        }
+        await store.save(publish,lifetime,previous||version,missing);
+        await clean(old).catch(()=>{});
+      }
+    };
+  }
+
   async function vault(resource,legacy=false,webOnly=false){
-    if(nativeRecords && !webOnly)return nativeVault(resource);
+    if(nativeRecords && !webOnly){
+      const store=nativeVault(resource);
+      return store&&/^feed:(homework|attendance|leaves|calendar|timetable|notices|circulars)$/.test(resource)
+        ?academicVault(resource,store):store;
+    }
     if (!window.crypto?.subtle || !window.indexedDB) return null;
     const draft=!!(!legacy && mobile && window.GGSession && (resource.startsWith('draft:') || resource==='workflow-pending' || resource==='attendance-pending') &&
       JSON.parse(localStorage.getItem('gg_auth')||'null')?.draftSession);

@@ -4,7 +4,8 @@ import {productionAsset} from '../../shared/release-web.mjs';
 
 const browser=await chromium.launch({channel:'chrome'});
 try {
-  for(const mode of [false,'reconnect',true,'refresh','outage','teacher'])for(const screen of ['attendance_take','attendance_parent','manage_homework','homework_parent','timetable','notice_board','academic_calendar','attendance_leaves','circulars_feed']){
+  for(const mode of [false,'reconnect',true,'refresh','outage','teacher'])for(const screen of ['fees_collections','library','exams_dashboard','students','homework_detail','homework_calendar','circular_detail','attendance_take','attendance_parent','manage_homework','homework_parent','timetable','notice_board','academic_calendar','attendance_leaves','circulars_feed']){
+    if(mode&&['fees_collections','library','exams_dashboard','students','homework_detail','homework_calendar','circular_detail'].includes(screen))continue;
     const online=mode==='reconnect'?false:mode;
     if(mode==='reconnect'&&!['attendance_leaves','notice_board'].includes(screen))continue;
     if(online==='teacher'&&screen!=='homework_parent')continue;
@@ -17,11 +18,11 @@ try {
     await page.route('https://school.test/**',r=>r.request().url().endsWith('/offline-data.js')
       ?r.fulfill({contentType:'application/javascript',body:productionAsset('offline-data.js')})
       :r.fulfill({contentType:'text/html',
-      body:'<body data-schedule="'+screen+'" data-title="Schedule"></body>'}));
-    await page.goto('https://school.test/'+screen+'.html'+(screen==='attendance_leaves'?'?mode=requester':''));
+      body:'<body data-schedule="'+screen+'" data-title="Schedule" data-page="'+screen+'" data-mode="view"></body>'}));
+    await page.goto('https://school.test/'+screen+'.html'+(screen==='attendance_leaves'?'?mode=requester':screen==='homework_detail'?'?from=parent&id=reading':screen==='homework_calendar'?'?from=feed':screen==='circular_detail'?'?id=c1':''));
     await page.context().setOffline(!online);
     await page.evaluate(({screen,online})=>{
-      const roleCode=online!=='teacher'&&['homework_parent','attendance_parent','notice_board','attendance_leaves','circulars_feed'].includes(screen)?'PARENT':'TEACHER';
+      const roleCode=online!=='teacher'&&['fees_collections','library','exams_dashboard','homework_detail','homework_calendar','circular_detail','homework_parent','attendance_parent','notice_board','attendance_leaves','circulars_feed'].includes(screen)?'PARENT':'TEACHER';
       const profile={tenantId:'school',campusId:'campus',profileId:'profile',roleCode};
       const auth={session:'opaque',activeProfile:profile};
       localStorage.gg_auth=JSON.stringify(auth);
@@ -66,12 +67,13 @@ try {
         daily:true,taken:[],periods:[],students:[{id:'one',name:'First',roll:'1'},{id:'two',name:'Second',roll:'2',leave:true}]};
       const records={
         'feed:navigation-v1':{owner:JSON.stringify([location.origin+'/v1','opaque','school','profile',roleCode,'campus',roleCode==='PARENT'?'student':'']),
-          permissions:['dashboard.view','attendance.view','attendance.manage','homework.manage','noticeboard.view','timetable.view','circular.view'],
+          wards:[{studentId:'student',campusId:'campus',fullName:'Sam'}],permissions:['fees.view','library.view','exams.view','students.view','dashboard.view','attendance.view','attendance.manage','homework.manage','noticeboard.view','timetable.view','circular.view'],
           flags:{},profile,pins:[]},
         'feed:attendance':{rows:[{id:'student',title:'Linked student',body:'Grade A',date:day},
           {id:day,title:day,body:'Period 1: PRESENT',date:day}]},
         'feed:notices':{rows:[{id:'notice',title:'School update',body:'Reading reminders',date:day,
           noticeVersion:'version',requiresAcknowledgement:true}]},
+        'teacher-directory':{profileId:'profile',institutionId:'school',classes:[section]},
         'teacher-roster':{day:online?day:'2000-01-01',profileId:'profile',institutionId:'school',
           classes:[{...section,taken:[1],students:section.students.map(s=>({...s,leave:s.id==='one'}))}]},
         'teacher-directory':{directoryOnly:true,profileId:'profile',institutionId:'school',
@@ -87,6 +89,8 @@ try {
           campuses:[{id:'campus',name:'Main'}],courses:[{id:'course',name:'Grade'}],sections:[section],
           periods:[],subjects:[],academicYears:[]}
       };
+      for(const key of ['fees','library','exams'])records['feed:view:'+key]={
+        school:'school',studentId:'student',campus:'campus',title:'Selected '+key,rows:[{title:'Example',body:'Scoped record'}]};
       window.writes={};
       window.webkit={messageHandlers:{ggRecords:{postMessage:async raw=>{
         const q=JSON.parse(raw),k=q.resource;
@@ -97,7 +101,7 @@ try {
       }}}};
     },{screen,online});
     for(const file of ['styles.css','timetable.css'])await page.addStyleTag({content:productionAsset(file).toString()});
-    for(const name of ['shell','session-sync','offline-work','offline-register','offline-workflows','offline-data','attendance_common','circular_tools',screen==='academic_calendar'?'timetable':screen])
+    for(const name of ['shell','session-sync','offline-work','offline-register','offline-workflows','offline-data','attendance_common','circular_tools',...(screen==='students'?['people_import','registration-fields']:[]),screen==='academic_calendar'?'timetable':screen==='exams_dashboard'?'exams':screen])
       await page.addScriptTag({content:productionAsset(name+'.js').toString()});
     if(online && online!=='outage'&&online!=='teacher'){
       const preview=page.locator('#localPreview');
@@ -128,7 +132,7 @@ try {
         await page.waitForTimeout(650);
         assert.equal(await page.evaluate(()=>calls.filter(p=>p==='/v1/homework').length),2);
         assert.deepEqual(await page.evaluate(()=>downloads.map(d=>Object.keys(d).sort())),
-          [['campusId','homework','images','institutionId','media','multiple','profileId','role','ward']]);
+          [['academic','campusId','homework','images','institutionId','media','multiple','profileId','role','ward']]);
         await page.evaluate(()=>{
           downloads.length=0;
           delete window.GGData;
@@ -146,7 +150,7 @@ try {
         await page.waitForFunction(()=>writes['feed:notices']?.signal==='a'.repeat(32),null,{timeout:9000});
         assert.equal(await page.locator('#unsaved').inputValue(),'Keep my work');
         assert.deepEqual(await page.evaluate(()=>downloads.map(d=>[d.institutionId,Object.keys(d).sort()])),
-          Array(2).fill(['school',['campusId','images','institutionId','media','multiple','notices','profileId','role','ward']]));
+          Array(2).fill(['school',['academic','campusId','images','institutionId','media','multiple','notices','profileId','role','ward']]));
       }else{
         await page.getByText('Access denied',{exact:true}).waitFor();
         assert.deepEqual(await page.evaluate(()=>calls),['/v1/auth/me/bootstrap']);
@@ -160,7 +164,23 @@ try {
     assert.equal(await page.locator('#mainSidebar.hidden').count(),0);
     assert.ok(await page.locator('#mainSidebar a').count()>0);
     assert.ok(await page.locator('#mobileBottomNav').count());
-    if(screen==='attendance_take'){
+    if(['library','fees_collections','exams_dashboard'].includes(screen)){
+      await page.getByText('Scoped record').waitFor();
+      assert.equal(await page.locator('#pageAccessStatus + * button').count(),0);
+      assert.equal(await page.evaluate(()=>!!GGShell.familySnapshot('other','campus')),false);
+      assert.equal(await page.evaluate(()=>!!GGShell.familySnapshot('school','other')),false);
+    }else if(screen==='students'){
+      const lookup=page.getByPlaceholder('Search name, roll or class');
+      await lookup.fill('Second');
+      await page.getByText('Second / 2 / Grade A').waitFor();
+      assert.equal(await page.getByText('First / 1 / Grade A').count(),0);
+    }else if(screen==='homework_detail'){
+      await page.getByText('Read <b>carefully</b>').waitFor();
+    }else if(screen==='homework_calendar'){
+      await page.locator('.gm-grid').waitFor();
+    }else if(screen==='circular_detail'){
+      await page.getByText('Bring <b>books</b>').waitFor();
+    }else if(screen==='attendance_take'){
       await page.waitForSelector('[data-gallery-student="one"]',{state:'attached'});
       await page.evaluate(()=>document.getElementById('atAllPresent').click());
       await page.locator('#atSaveBtn').click();
@@ -185,11 +205,31 @@ try {
       assert.match(await page.locator('#hwpFeed').innerText(),/Practice: no submission required.*No deadline/);
       await page.waitForFunction(()=>document.querySelector('#hwpFeed img')?.naturalWidth===1);
       assert.equal(await page.locator('#hwpFeed a').count(),0);
+      await page.locator('a[href="#savedDeadlines"]').click();
+      await page.locator('#savedDeadlines .gm-detail').getByText('No saved deadline').waitFor();
     }else if(screen==='attendance_parent'){
-      await page.getByText('Period 1: PRESENT').waitFor();
+      await page.locator('.gm-detail').getByText('Period 1: PRESENT').waitFor();
+      for(const width of [320,390,1366])for(const uiMode of ['neo','accessible'])for(const theme of ['light','dark']){
+        await page.setViewportSize({width,height:844});
+        const layout=await page.evaluate(({uiMode,theme})=>{
+          Object.assign(document.body.dataset,{uiMode,theme});
+          const g=document.querySelector('.gm-grid');
+          return [getComputedStyle(g).gridTemplateColumns.split(' ').length,g.scrollWidth<=g.clientWidth+1,
+            g.querySelector('button').getBoundingClientRect().height>=44];
+        },{uiMode,theme});
+        assert.deepEqual(layout,[7,true,true],width+' '+uiMode+' '+theme);
+      }
+      await page.locator('.gm-day:not([data-tone])').first().click();
+      await page.locator('.gm-detail').getByText('No saved mark').waitFor();
+      await page.locator('.gm-day[data-tone=PRESENT]').click();
+      await page.locator('.gm-detail').getByText('Period 1: PRESENT').waitFor();
+      await page.locator('.atp-root summary').click();
+      await page.locator('.atp-root details').getByText('Period 1: PRESENT').waitFor();
       await page.getByText('Linked student').waitFor();
     }else if(screen==='academic_calendar'){
-      await page.getByText('Reading holiday').waitFor();
+      await page.getByText('Reading holiday',{exact:true}).waitFor();
+      await page.locator('.gm-day[data-tone=event]').click();
+      await page.locator('.gm-detail').getByText(/Reading holiday/).waitFor();
     }else if(screen==='circulars_feed'){
       await page.getByText('Bring <b>books</b>').waitFor();
       await page.getByRole('button',{name:'Acknowledge'}).click();
@@ -197,6 +237,9 @@ try {
       assert.deepEqual(await page.evaluate(()=>writes['workflow-pending'].body.items.filter(i=>i.action==='ack')
         .map(i=>[i.op,i.circularId,i.studentId,i.revision])),[['circular','c1','student',3]]);
     }else if(screen==='attendance_leaves'){
+      await page.locator('#leaveCalendar summary').click();
+      await page.locator('#leaveCalendar .gm-grid').waitFor();
+      await page.selectOption('#alStatusFilter','PENDING');
       await page.locator('#alReason').fill('Family visit');
       await page.locator('#alRequestBtn').click();
       await page.waitForFunction(()=>writes['workflow-pending']?.body?.items.length===1);

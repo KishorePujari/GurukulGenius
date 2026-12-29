@@ -54,6 +54,7 @@
       Authorization:'Bearer '+shell.getSessionToken(),'Content-Type':'application/json'
     },body:JSON.stringify({institutionId:school.value||undefined,campusId:campus.value||undefined,
       yearId:year.value||undefined,studentId:shell.getActiveWard()?.studentId||undefined,...extra})});
+    if(res.status===403||res.status===401)shell.denySavedView?.();
     const out=await res.json();
     if (!out.ok) throw new Error(out.error||'Could not complete the request.');
     return out;
@@ -526,8 +527,15 @@
       list.innerHTML=data.items.map(eventCard).join('')||'No eligible collections. Check the selected student and academic year.';
       return;
     }
+    const snapshot=shell.familySnapshot?.(school.value,campus.value);
     data=await api('list',{page,q});
     if (pending) return;
+    if(data.access.family&&data.summary&&!q&&page===1){
+      const s=data.summary;
+      snapshot?.('Fees · '+year.selectedOptions[0].text,[
+        {title:'Paid',body:money(s.paid)},{title:'Outstanding',body:money(s.outstanding)},
+        {title:'Overdue',body:money(s.overdue)},{title:'Next instalment',body:s.upcoming||'None'}]);
+    }
     $('feeTabs').hidden=!data.access.special;
     if (data.access.manage) tools.innerHTML=button('plan','New plan')+(data.plans.length?button('issue','Issue invoice',true):'');
     if(data.access.manage&&data.plans.length) tools.insertAdjacentHTML('beforeend',button('bulk','Bulk invoicing'));
@@ -577,6 +585,7 @@
   campus.onchange=year.onchange=()=>{focus=null;page=1;run(load);};
   $('feeFilters').onsubmit=e=>{e.preventDefault();page=1;q=$('feeSearch').value;run(load);};
   await shell.boot();
+  if(shell.savedReader?.())return;
   window.addEventListener('gg:ward-changed',()=>{
     $('feeSummary').hidden=true;
     dialog.close();list.replaceChildren();tools.replaceChildren();q=$('feeSearch').value='';

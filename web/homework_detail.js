@@ -501,6 +501,7 @@
   }
 
   async function boot() {
+    if(window.GGShell.savedReader?.())return;
     bind();
     await loadDetail();
   }

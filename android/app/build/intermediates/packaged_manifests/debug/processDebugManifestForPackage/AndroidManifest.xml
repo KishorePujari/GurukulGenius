@@ -91,6 +91,7 @@
             android:name="com.evervictus.gurukulgenius.MainActivity"
             android:exported="true"
             android:launchMode="singleTask"
+            android:theme="@style/Theme.GurukulGenius.Launch"
             android:windowSoftInputMode="adjustResize" >
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

@@ -661,6 +661,8 @@
     <color name="error_color_material_light">#ff5722</color>
     <color name="foreground_material_dark">@android:color/white</color>
     <color name="foreground_material_light">@android:color/black</color>
+    <color name="gg_launch_background">#FFFFFF</color>
+    <color name="gg_navy">#081A40</color>
     <color name="gg_on_surface">#173B5E</color>
     <color name="gg_primary">#1F63C2</color>
     <color name="gg_primary_light">#C9DBF8</color>
@@ -6433,6 +6435,11 @@
     <item name="android:statusBarColor">@color/gg_primary</item>
     <item name="android:navigationBarColor">@color/gg_surface</item>
     <item name="android:windowBackground">@color/gg_surface</item>
+  </style>
+    <style name="Theme.GurukulGenius.Launch" parent="Theme.GurukulGenius">
+    <item name="android:windowBackground">@drawable/gg_launch</item>
+    <item name="android:windowSplashScreenBackground" ns1:targetApi="31">@color/gg_launch_background</item>
+    <item name="android:windowSplashScreenAnimatedIcon" ns1:targetApi="31">@drawable/gg_system_splash</item>
   </style>
     <style name="Theme.Material3.Dark" parent="Base.Theme.Material3.Dark"/>
     <style name="Theme.Material3.Dark.BottomSheetDialog" parent="Base.Theme.Material3.Dark.BottomSheetDialog"/>

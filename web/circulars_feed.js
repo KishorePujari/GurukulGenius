@@ -398,7 +398,21 @@
           title.textContent=row.title;
           body.style.whiteSpace='pre-line';
           body.textContent=row.body;
-          card.append(title,body);
+          const line=document.createElement('div');
+          line.className='news-line';
+          const kind=document.createElement('span');
+          kind.className='news-kind';
+          kind.textContent=row.category==='POLL'?'Poll':'Circular';
+          line.append(kind);
+          if(row.done||row.deadline){
+            const badge=document.createElement('span');
+            badge.className=row.done?'news-done':'news-tag';
+            badge.textContent=row.done?'Responded':Date.parse(row.deadline)<=Date.now()?'Closed':
+              'Due '+new Date(row.deadline).toLocaleString();
+            line.append(badge);
+          }
+          body.className='news-copy';
+          card.append(line,title,body);
           window.CircularTools.savedActions(card,row);
           host.append(card);
         }

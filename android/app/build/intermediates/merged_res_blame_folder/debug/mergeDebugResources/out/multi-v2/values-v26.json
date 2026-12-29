@@ -4,6 +4,23 @@
             "outputFile": "com.evervictus.gurukulgenius.app-mergeDebugResources-45:/values-v26/values-v26.xml",
             "map": [
                 {
+                    "source": "/Users/kp020987/Documents/Gurukul Genius/android/app/src/main/res/values-v26/icons.xml",
+                    "from": {
+                        "startLines": "1",
+                        "startColumns": "2",
+                        "startOffsets": "14",
+                        "endColumns": "77",
+                        "endOffsets": "89"
+                    },
+                    "to": {
+                        "startLines": "2",
+                        "startColumns": "4",
+                        "startOffsets": "55",
+                        "endColumns": "79",
+                        "endOffsets": "130"
+                    }
+                },
+                {
                     "source": "/Users/kp020987/.gradle/caches/8.9/transforms/c7ceb06cad513c2e720cb3c83575edf6/transformed/appcompat-1.7.0/res/values-v26/values-v26.xml",
                     "from": {
                         "startLines": "2,3,4,8,12,16",
@@ -12,6 +29,14 @@
                         "endLines": "2,3,7,11,15,16",
                         "endColumns": "74,86,12,12,12,92",
                         "endOffsets": "125,212,376,552,791,884"
+                    },
+                    "to": {
+                        "startLines": "3,4,5,9,13,17",
+                        "startColumns": "4,4,4,4,4,4",
+                        "startOffsets": "135,210,297,461,637,876",
+                        "endLines": "3,4,8,12,16,17",
+                        "endColumns": "74,86,12,12,12,92",
+                        "endOffsets": "205,292,456,632,871,964"
                     }
                 }
             ]

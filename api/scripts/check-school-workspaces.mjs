@@ -48,6 +48,13 @@ try{
     await page.evaluate(async()=>{await GGSchools.prepare([second]);await GGSchools.prepare([second]);});
     assert.equal(await page.evaluate(()=>requests.length),1);
     await page.context().setOffline(true);
+    await assert.rejects(page.evaluate(()=>GGSchools.open({...second,roleCode:'TEACHER'})));
+    await assert.rejects(page.evaluate(()=>GGSchools.open({...second,tenantId:'first'})));
+    await assert.rejects(page.evaluate(()=>GGSchools.open(second,'unlinked')));
+    await page.evaluate(()=>GGSchools.open(second,'child'));
+    assert.match(await page.textContent('dialog[open]'),/Learner/);
+    await page.evaluate(()=>document.querySelector('dialog[open]').close());
+    await page.locator('dialog').waitFor({state:'detached'});
     await page.evaluate(()=>GGSchools.open(second));
     assert.match(await page.textContent('dialog'),/Read.*Removed.*Present/);
     assert.equal(await page.locator('dialog b').count(),0);

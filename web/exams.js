@@ -41,6 +41,7 @@
     const res=await fetch(shell.api('/exams/'+action),{method:'POST',headers:{
       Authorization:'Bearer '+shell.getSessionToken(),'Content-Type':'application/json'
     },body:JSON.stringify({...context(),...values})});
+    if(res.status===403||res.status===401)shell.denySavedView?.();
     const data=await res.json();
     if (!data.ok) throw new Error(data.error||'Exam request failed.');
     return data;
@@ -91,8 +92,19 @@
   }
   async function detail() {
     body.replaceChildren();dirty=false;
+    const snapshot=shell.familySnapshot?.(school.value,campus.value);
     const data=await api('detail',{id:choice.value});
     if (pending) return;
+    if(mode==='view'){
+      const x=data.exam;
+      const rows=x.papers.map(p=>({title:p.subjectName,body:[p.date,p.start,p.end,p.component].filter(Boolean).join(' / ')}));
+      if(x.state==='Published'&&data.card){
+        const c=data.card;
+        rows.unshift({title:'Published result',body:[c.total+' / '+c.max,c.grade,c.status].join(' · ')});
+        for(const r of c.rows)rows.push({title:r.subject,body:r.value+' / '+r.max+' · '+r.grade});
+      }
+      snapshot?.(x.name+' · '+x.term,rows);
+    }
     exam=data.exam;
     if (manage&&exam.state==='Draft') return setup();
     body.innerHTML=`<article class="dash-card">
@@ -389,6 +401,7 @@
     await loadOptions();
   }
   await shell.boot();
+  if(shell.savedReader?.())return;
   window.addEventListener('gg:ward-changed',()=>{
     if (mode!=='view') return;
     body.replaceChildren();fill(choice,[]);

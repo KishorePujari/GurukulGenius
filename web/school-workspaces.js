@@ -84,10 +84,12 @@
     el.textContent=text;
     return el;
   }
-  async function open(p){
+  async function open(p,studentId){
     const current=guard(),copy=await sync.read(key(p));
     const valid=()=>current()&&usable(copy,p);
     if(!valid()||document.hidden)throw Error();
+    const groups=studentId?copy.groups.filter(g=>g.id===studentId):copy.groups;
+    if(studentId&&groups.length!==1)throw Error();
     const dialog=document.createElement('dialog');
     dialog.className='dash-card';
     dialog.style.cssText='width:min(94vw,42rem);max-height:85dvh;overflow:auto;color:inherit';
@@ -98,8 +100,8 @@
     close.className='pill';
     close.onclick=()=>dialog.close();
     dialog.append(close,title,node('p',[p.roleName,p.campusName,'Last updated '+new Date(copy.syncedAt).toLocaleString()].filter(Boolean).join(' / ')));
-    if(!copy.groups.length)dialog.append(node('p','No available classes or students.'));
-    for(const group of copy.groups){
+    if(!groups.length)dialog.append(node('p','No available classes or students.'));
+    for(const group of groups){
       dialog.append(node('h3',group.label));
       for(const [kind,label] of [['homework','Homework'],['attendance','Attendance']]){
         const rows=group[kind];
@@ -107,6 +109,11 @@
         const section=document.createElement('details');
         section.append(node('summary',label));
         if(!rows.length)section.append(node('p',kind==='homework'?'No recent assignments.':'No attendance recorded.'));
+        if(kind==='attendance'&&rows.some(r=>r.id==='student')&&window.GGDates){
+          window.GGDates.savedAttendance(section,rows);
+          dialog.append(section);
+          continue;
+        }
         for(const row of rows){
           const body=node('p',row.body);
           body.style.whiteSpace='pre-line';

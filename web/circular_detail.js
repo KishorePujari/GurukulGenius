@@ -591,6 +591,7 @@
     mount();
     bindEls();
     await window.GGShell.boot();
+    if(window.GGShell.savedReader?.())return;
     if (!circularId) {
       setMsg('Circular id is required', true);
       return;

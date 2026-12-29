@@ -115,7 +115,7 @@ async function review(browser,file){
     const query=requester?'?mode=requester':teacherReview?'?id=math':file==='homework_detail.html'?'?id=math&from=parent':file==='circular_detail.html'?'?id=photo':file.startsWith('activate_')?'#'+'a'.repeat(64):'';
     await page.goto('https://localhost/'+file+query,{waitUntil:'load'});
     if(file==='attendance_parent.html'){
-      await page.locator('#atpCalendar .atp-cal-cell.is-present').first().waitFor();
+      await page.locator('#atpCalendar .gm-day[data-tone=PRESENT]').first().waitFor();
       await page.click('#atpPercentileInfoBtn');
       await page.locator('#atpPercentileInfoText').waitFor();
       await page.click('#atpPercentileInfoBtn');

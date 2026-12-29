@@ -1362,6 +1362,8 @@ color error_color_material_dark
 color error_color_material_light
 color foreground_material_dark
 color foreground_material_light
+color gg_launch_background
+color gg_navy
 color gg_on_surface
 color gg_primary
 color gg_primary_light
@@ -2965,6 +2967,10 @@ drawable design_password_eye
 drawable design_snackbar_background
 drawable fingerprint_dialog_error
 drawable fingerprint_dialog_fp_icon
+drawable gg_foreground
+drawable gg_launch
+drawable gg_splash
+drawable gg_system_splash
 drawable googleg_disabled_color_18
 drawable googleg_standard_color_18
 drawable ic_arrow_back_black_24
@@ -4518,6 +4524,7 @@ style Theme_Design_Light_BottomSheetDialog
 style Theme_Design_Light_NoActionBar
 style Theme_Design_NoActionBar
 style Theme_GurukulGenius
+style Theme_GurukulGenius_Launch
 style Theme_Material3_Dark
 style Theme_Material3_Dark_BottomSheetDialog
 style Theme_Material3_Dark_Dialog

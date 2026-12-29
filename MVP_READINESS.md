@@ -4,6 +4,88 @@
 school acceptance, deployment, billing change or mobile release. No new modules
 until MVP-08 unless the pilot owner records a launch blocker here.
 
+## MVP-29: Universal Offline-First Architecture
+
+**Partial rollout, not universal parity.** Deploy the API before updating Android/iOS.
+Local migration runner completed successfully; this change uses existing tables,
+receipts and encrypted stores. No new migration required. Older clients continue
+to request the original short windows. This section supersedes MVP-28 feed limits.
+
+- **29A/B** [Route inventory](MVP_OFFLINE_ROUTES.md): 113 HTML files. 16 saved
+  readers, 11 prepared routes, dashboard and sync center. Other pages are not
+  certified offline. Run `node api/scripts/audit-offline-routes.mjs` at repo root.
+  This checks client registrations and static dependency references, not all API calls.
+- **29C** The native downloader opts into academic manifests. A unique active
+  current year containing today (up to 401 days) is resolved on the server. Else
+  use the legacy windows. Date-bounded family marks, leave and published events,
+  assigned published homework and personal timetable use ID/revision deltas;
+  missing IDs disappear. Limits: 1,000 assignments/events per feed, 500 leave
+  requests, 300 current visible notices/circulars each. Authentication expiry
+  is independent of storage. Device capacity and retention (up to 366 days)
+  still apply. Secondary school snapshots remain shorter, read-only projections.
+- **29D/E** Assigned roster search requires student and attendance grants.
+  Saved homework detail/calendar and recipient circular detail reuse existing
+  saved data. Family-only fees summary, selected exam schedule/published result
+  and first issued-books page require opening the corresponding selection online
+  and last at most eight hours. No account credentials, payment controls or raw
+  API replies in these projections. Saved timetable supports week selection.
+- **29F/H** Retains prepared marks, lessons, boarding, hostel, library, store,
+  facilities, support, assets, governance and accreditation. Open the relevant
+  selection online first. The durable queue survives a failed scheduler handoff;
+  review conflicts in Sync Center. Reconciliation validates scope and individual
+  receipts. Existing queue expiry still applies; do not assume indefinite retention.
+- **29G/I** Large academic feeds use separately encrypted immutable parts and
+  a versioned manifest. Incomplete reads fail closed. Disposable budget 24 MiB;
+  up to four missing media bundles requested per feed per refresh. Private files
+  still subject to authorization, format, size, coverage and expiry limits.
+- **29J** Local checks in api: `npm run typecheck`, `npm run test:pages` (113
+  visual smoke checks, not offline proofs), `npx tsx scripts/check-academic-download.ts`,
+  `node scripts/check-offline-screens.mjs`, `node scripts/check-offline-parts.mjs`,
+  `node scripts/check-offline-data.cjs`, `node scripts/check-offline-media.mjs`,
+  `node scripts/check-offline-register.cjs`, `node scripts/check-offline-workflows.cjs`.
+  Offline-data, mobile-session and workflow tests passed including local database
+  receipt tests with GG_TEST_RECEIPTS=1. Android debug Kotlin compiled; Swift
+  database source parsed only. Browser fixtures simulate native storage.
+
+**Open work:** complete offline homework submission/evaluation and publication,
+message history/drafts on cold offline start, employee self-service, family document
+and receipt downloads, full multi-school provisioning, large-media selection,
+initial sync performance under load and coverage beyond feed limits. Verify real
+device cold start, account changes, expiry, storage pressure, locked-screen retries,
+reconnection and role coverage before sign-off. Payments, final approvals, live
+tracking and platform/institution/campus configuration remain online.
+
+## MVP-28: Unified Mobile Experience and Offline UI Parity
+
+**Shared client implemented; physical device acceptance pending.** Local migration
+runner completed successfully. No new tables, migration, permissions, sync feed
+or additional API fetches required. Rebuild Android and iOS to ship the web assets.
+
+- 28A: Shared seven-column month view with date selection, text labels, status
+  letters and details. Missing records are never counted as absences.
+- 28B: Parent/student Attendance uses the calendar live, in preview and with saved
+  records. Live summaries show daily status counts. Saved marks cover the existing
+  rolling 31 days with period detail and expandable history; counts describe days
+  by displayed status, not a new attendance percentage. Leave requests retain
+  the form and history with a calendar and status filter. Teacher roll call unchanged.
+- 28C: Homework Calendar opens locally for saved deadlines; undated tasks stay in
+  the feed. Timetable offers day/week selection. Saved Academic Calendar shows
+  published events (up to 40 in the next 90 days), not inferred working days.
+  Full term rules and teacher schedule management remain on the live screen.
+- 28D/E: Saved circulars show response/deadline status with existing queued actions;
+  Notice Board retains shared cards, search and receipts. Saved family workspaces
+  use attendance calendars; other profiles remain read-only until server selection.
+  Saved previews are non-interactive until access is resolved. No fallback to another
+  child's records. Online-only approvals, payments and registration remain online.
+- 28F: Passed in api: `node scripts/check-offline-screens.mjs` (nine screens,
+  reconnect, denial, replacement and outage scenarios; saved attendance layout at
+  320, 390 and 1366 px in Classic/Wow Light/Dark), `npx tsx scripts/check-bandwidth.cjs`
+  (live mixed marks, one summary request and isolation), and
+  `node scripts/check-school-workspaces.mjs` (simulated Android/iOS isolation).
+- Pending: real Android/iOS builds and device checks for both children, month
+  boundaries, long labels, screen readers, queued work and reconnection across
+  all four modes. No pilot sign-off or production deployment.
+
 ## MVP-27: Academic Calendar, Holidays and Working Days
 
 - Migration 232 applied locally. Restart the API and notification worker with `npm run dev:all` from `api`. Rebuild mobile bundles before device testing.

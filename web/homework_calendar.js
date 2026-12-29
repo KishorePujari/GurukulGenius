@@ -289,6 +289,7 @@
   }
 
   async function boot() {
+    if(window.GGShell.savedReader?.())return;
     bind();
     if (el.month) el.month.value = new Date().toISOString().slice(0, 7);
     const ok = await loadLookups();

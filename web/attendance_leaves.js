@@ -272,6 +272,18 @@
   }
 
   function renderHistory(rows) {
+    if(preferredMode==='requester'){
+      let host=document.getElementById('leaveCalendar');
+      if(!host){
+        host=document.createElement('div');
+        host.id='leaveCalendar';
+        el.body.before(host);
+      }
+      window.GGDates.dateDisclosure(host,'Leave calendar',rows.map(r=>({
+        from:String(r.from_date).slice(0,10),to:String(r.to_date).slice(0,10),
+        label:r.status,text:'Leave · '+r.status,tone:r.status==='APPROVED'?'LEAVE':'event'
+      })));
+    }
     const esc=C.escapeHtml;
     const date=value=>{
       const raw=String(value||'').slice(0,10);
@@ -362,11 +374,12 @@
     if(saved && preferredMode==='requester'){
       const child=saved.record.rows.find(r=>r.id==='student');
       for(const input of [el.institution,el.campus,el.student])setControlVisibility(input,false);
-      el.statusFilter.hidden=true;
+      const history=saved.record.rows.filter(r=>r.id!=='student').map(r=>({from_date:r.date,to_date:r.body,status:r.title}));
+      el.statusFilter.onchange=()=>renderHistory(history.filter(r=>!el.statusFilter.value||r.status===el.statusFilter.value));
       el.pageSubheading.textContent=(child?.title||'Student')+' | Connect to cancel or check the latest status.';
       el.loadBtn.textContent='Refresh';
       el.loadBtn.onclick=()=>location.reload();
-      renderHistory(saved.record.rows.filter(r=>r.id!=='student').map(r=>({from_date:r.date,to_date:r.body,status:r.title})));
+      el.statusFilter.onchange();
       el.requestBtn.textContent='Save leave request';
       el.requestBtn.onclick=async()=>{
         el.requestBtn.disabled=true;

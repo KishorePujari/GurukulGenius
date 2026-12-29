@@ -2,14 +2,14 @@
   'use strict';
   const sync=window.GGSync, shell=window.GGShell;
   if(!sync?.mobile || !window.GGSession)return;
-  const feeds={homework:{page:'homework_parent',name:'Homework',limit:20,minutes:15},
-    attendance:{page:'attendance_parent',name:'Student and attendance',limit:32,minutes:15},
-    calendar:{page:'academic_calendar',name:'Holidays and events',limit:40,minutes:60},
-    circulars:{page:'circulars_feed',name:'Circulars',limit:20,minutes:15},
-    leaves:{page:'leaves_root',name:'Leaves',limit:21,minutes:15},
+  const feeds={homework:{page:'homework_parent',name:'Homework',limit:1000,minutes:15},
+    attendance:{page:'attendance_parent',name:'Student and attendance',limit:402,minutes:15},
+    calendar:{page:'academic_calendar',name:'Holidays and events',limit:1000,minutes:60},
+    circulars:{page:'circulars_feed',name:'Circulars',limit:300,minutes:15},
+    leaves:{page:'leaves_root',name:'Leaves',limit:501,minutes:15},
     workspace:{page:'dashboard',name:'My work',limit:32,minutes:30},
-    timetable:{page:'timetable',name:'Timetable and subjects',limit:8,minutes:30},
-    notices:{page:'notice_board',name:'Notice Board',limit:15,minutes:45}};
+    timetable:{page:'timetable',name:'Timetable and subjects',limit:402,minutes:30},
+    notices:{page:'notice_board',name:'Notice Board',limit:300,minutes:45}};
   const lifetime=8*3600000;
   const key=name=>'feed:'+name;
   const family=p=>['PARENT','STUDENT'].includes(p.roleCode);
@@ -24,8 +24,9 @@
     /^data:(image\/(?:png|jpeg)|application\/pdf|audio\/mpeg|video\/mp4);base64,/.exec(url)?.[1];
   async function provision(rows,changed,current,syncedAt){
     if(!sync.nativeRecords)return;
+    const filesById=new Map(changed.map(r=>[r.id,r.media]));
     for(const row of rows){
-      const media=changed.find(r=>r.id===row.id)?.media;
+      const media=filesById.get(row.id);
       const urls=Array.isArray(media)?media:[media];
       if(!urls.length||urls.length>8||!urls.every(mediaType)||urls.reduce((n,url)=>n+url.length,0)>5600000)continue;
       const span=512000,files=[];
@@ -138,8 +139,11 @@
     const limit=feeds[name].limit;
     if(!Array.isArray(change.order)||!Array.isArray(change.changed)||change.order.length>limit||
        change.changed.length>limit || new Set(change.order).size!==change.order.length)throw Error('Invalid manifest');
+    const ids=new Set(change.order),received=new Set();
     const map=new Map((previous?.rows||[]).map(row=>[row.id,row]));
     for(const row of change.changed){
+      if(!ids.has(row.id)||received.has(row.id))throw Error('Invalid change set');
+      received.add(row.id);
       if(typeof row.title!=='string'||typeof row.body!=='string'||row.title.length>400||row.body.length>(name==='notices'?10000:8000)||
          !/^[a-f0-9]{64}$/.test(row.revision)||!Number.isFinite(Date.parse(row.date)))throw Error('Invalid record');
       const extra=name==='notices'?{noticeVersion:row.noticeVersion,pinned:row.pinned===true,requiresAcknowledgement:row.requiresAcknowledgement,
@@ -158,6 +162,8 @@
         if(sync.nativeRecords&&typeof row.image==='string'&&row.image.length<175000&&
           /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/.test(row.image))extra.image=row.image;
       }
+      if(name==='attendance'&&row.id==='student')extra.rangeStart=row.rangeStart;
+      if(name==='calendar')extra.through=row.through;
       if(name==='leaves'&&row.id==='student')extra.campusId=row.campusId;
       map.set(row.id,{id:row.id,title:row.title,body:row.body,revision:row.revision,date:row.date,until:row.until,...extra});
     }
@@ -174,6 +180,7 @@
     const epoch=localStorage.getItem('gg_read_epoch');
     const current=()=>owner===sync.identity() && epoch===localStorage.getItem('gg_read_epoch');
     const input={institutionId:p.tenantId,profileId:p.profileId,role:p.roleCode,campusId:p.campusId||null};
+    if(sync.nativeRecords&&!p.roleCode.startsWith('COMPANY_'))input.academic=true;
     const requested=[];
     await sync.prune();
     for(const [name,policy] of Object.entries(feeds)){
@@ -197,20 +204,24 @@
       if(!navigator.onLine || (!force && (slow || (!dirty && (only || (age>=0 && age<minutes*60000))))))continue;
       if(family(p) && wardId(p))input.ward=wardId(p);
       input[name]=[];
+      // Only re-request a bounded set of missing attachments per refresh.
+      let mediaSlots=4;
       for(const row of previous?.rows||[]){
-        if(row.file?.expires<=Date.now()+60000)continue;
-        if(force&&row.hasAttachments&&sync.nativeRecords){
-          if(!row.file&&!row.image)continue;
+        const retryMedia=sync.nativeRecords&&!navigator.connection?.saveData&&
+          !(row.retryMediaAfter>Date.now())&&mediaSlots>0;
+        if(row.file?.expires<=Date.now()+60000&&retryMedia){mediaSlots--;continue;}
+        if(force&&row.hasAttachments&&retryMedia){
+          if(!row.file&&!row.image){mediaSlots--;continue;}
           if(row.file){
             let missing=false;
             for(const file of row.file.files||[row.file])for(let i=0;i<file.parts;i++){
               if(!current())return;
               if(!await sync.read(chunkKey(file.revision,i))){missing=true;break;}
             }
-            if(missing)continue;
+            if(missing){mediaSlots--;continue;}
           }
         }
-        if(sync.nativeRecords&&row.imageRevision&&!row.file&&!navigator.connection?.saveData&&!(row.retryMediaAfter>Date.now()))continue;
+        if(retryMedia&&row.imageRevision&&!row.file){mediaSlots--;continue;}
         input[name].push({id:row.id,revision:row.revision,
           ...(['notices','homework'].includes(name)&&row.file&&row.imageRevision?{savedMedia:row.imageRevision}:{})});
       }
@@ -225,7 +236,8 @@
         signal:controller.signal,body:JSON.stringify(input)});
       if(!current())return;
       if([401,403].includes(res.status)){
-        await Promise.all([...Object.keys(feeds),'work:timetable'].map(async name=>{
+        const summaries=Object.values(shell.savedRoutes||{}).filter(r=>r.startsWith('feed:view:')).map(r=>r.slice(5));
+        await Promise.all([...Object.keys(feeds),'work:timetable',...summaries].map(async name=>{
           if(current())await (await sync.vault(key(name)))?.remove();
         }));
         throw Error('Access unavailable');

@@ -1,5 +1,23 @@
 # Authentication Workflows
 
+## Switching context
+
+The shared header lists authorized school, campus and role combinations. Single choices
+are automatic. A separate selector appears for multiple linked children. Migration
+233 separates role and campus grants into profiles while keeping one management entry.
+
+Online, the server verifies the target profile against the signed-in account and
+records the selection. A successful switch reloads the dashboard. The child selection
+is scoped to the school and profile and must match a linked student.
+
+On Android and iOS, sync pending work before changing profiles. Offline navigation
+restores only a matching, unexpired encrypted context. Other saved workspaces offer
+read-only Homework and Attendance; changing active permissions requires connectivity.
+
+Regression checks from `api`: `npx tsx scripts/check-profile-contexts.ts` (local test
+database, rolled back), `node scripts/check-navigation.cjs` and
+`node scripts/check-school-workspaces.mjs`.
+
 ## Login Workflow
 
 1. User enters credentials

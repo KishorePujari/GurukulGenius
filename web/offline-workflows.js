@@ -62,7 +62,7 @@
     }).catch(()=>{status.textContent='Offline copy unavailable. Check device storage.';});
   }
 
-  function handoff(record,op){
+  async function handoff(record,op){
     const body=record.body;
     const command={kind:'workflows',id:body.requestId,op};
     if(op==='queue')Object.assign(command,{expires:record.syncedAt+lifetime,userSave:true,
@@ -84,8 +84,10 @@
     const p=session(),held=blocked(saved);
     const body=selected?{...saved.body,items:held.filter(i=>i.requestId===selected)}:saved.body;
     if(selected&&(!saved.review||!body.items.length))return;
-    if(body.profileId!==p.profileId || body.institutionId!==p.tenantId || body.role!==p.roleCode)return;
-    const status=selected?null:await handoff(saved,'status');
+    if(!p||body.profileId!==p.profileId || body.institutionId!==p.tenantId || body.role!==p.roleCode)return;
+    const ward=JSON.parse(sync.identity())[6];
+    if(['PARENT','STUDENT'].includes(p.roleCode)&&body.items.some(i=>i.studentId&&i.studentId!==ward))return;
+    const status=selected?null:await handoff(saved,'status').catch(()=>null);
     if(!valid())return;
     if(status==='ok'){
       await store.save(reconciled(saved,held),lifetime,prev);
@@ -137,7 +139,10 @@
         labels:{...(saved?.epoch===generation()?saved.labels:{}),[requestId]:label}};
       await store.save(record,lifetime,saved?prev:undefined,!saved);
       if(!valid())throw Error('Session changed.');
-      const result=await handoff(record,'queue');
+      // The durable write is authoritative even if the native scheduler is interrupted.
+      const result=await handoff(record,'queue').catch(()=>null);
+      if(!valid())throw Error('Session changed.');
+      if(!result&&navigator.onLine)setTimeout(()=>{if(valid())void retry();},0);
       return 'Saved locally until '+new Date(record.syncedAt+lifetime).toLocaleTimeString()+
         (result==='pending'?'. Awaiting confirmation.':'. Reconnect and check Sync Center.');
     });
@@ -309,6 +314,7 @@
       if(route&&routes[k]!==route)continue;
       if(k==='timetable' && shell.savedScreen)continue;
       const pack=await sync.read(key(k));
+      if(session()?.campusId&&pack?.campus!==session().campusId&&k!=='support')continue;
       if(!pack?.rows?.length || pack.expires<=Date.now() || pack.syncedAt>Date.now() || owner()!==expected)continue;
       expires=Math.min(pack.expires,expires);
       if(!route&&link&&routes[k]){

@@ -98,6 +98,7 @@ class OfflineRecords(private val context:Context) {
           val expires=req.getLong("expires")
           val limit=when {
             resource=="teacher-directory" || resource.startsWith("feed:dashboard:v1:") ||
+              resource.startsWith("feed:part:") ||
               resource in setOf("feed:homework","feed:homework-editor","feed:attendance","feed:leaves",
                 "feed:timetable","feed:notices","feed:circulars","feed:calendar") -> 366L*86400000
             draft || resource=="feed:navigation-v1" -> 604800000L

@@ -17,7 +17,11 @@
     <array><string>$(PRODUCT_BUNDLE_IDENTIFIER).offline</string></array>
     <key>UIBackgroundModes</key>
     <array><string>processing</string><string>remote-notification</string><string>location</string></array>
-    <key>UILaunchScreen</key><dict/>
+    <key>UILaunchScreen</key>
+    <dict>
+        <key>UIColorName</key><string>LaunchBackground</string>
+        <key>UIImageName</key><string>LaunchMark</string>
+    </dict>
     <key>UIApplicationSceneManifest</key>
     <dict><key>UIApplicationSupportsMultipleScenes</key><false/></dict>
     <key>UISupportedInterfaceOrientations</key>

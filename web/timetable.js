@@ -262,6 +262,34 @@
     for (const event of events) area.append(node('p',pretty(event.from)+(event.to!==event.from?' to '+pretty(event.to):'')+' | '+event.kind+': '+eventLabel(event),'entry'));
     if (!events.length) area.append(node('p','No calendar exceptions this month.'));
   }
+  function dayPicker(area){
+    if(key!=='timetable')return;
+    const cards=Array.from(area.children);
+    if(!cards.length)return;
+    const bar=node('div',undefined,'week-picker');
+    const all=node('button','Week','pill');
+    all.type='button';
+    const controls=[all];
+    function show(index){
+      cards.forEach((card,i)=>card.hidden=index>=0&&i!==index);
+      controls.forEach((control,i)=>control.setAttribute('aria-pressed',String(i===index+1)));
+    }
+    all.onclick=()=>show(-1);
+    bar.append(all);
+    cards.forEach((card,i)=>{
+      const title=card.querySelector('h3').textContent;
+      const b=node('button',title.slice(0,3)+' '+title.split('|').pop().trim().split(' ')[0],'pill');
+      b.type='button';
+      b.setAttribute('aria-label',title);
+      b.onclick=()=>show(i);
+      controls.push(b);
+      bar.append(b);
+    });
+    area.prepend(bar);
+    const active=window.matchMedia('(max-width: 760px)').matches?cards.findIndex(c=>c.classList.contains('today')):-1;
+    show(active);
+    if(active>=0)bar.scrollLeft=Math.max(0,controls[active+1].offsetLeft-bar.clientWidth/2);
+  }
   function renderWeek() {
     const area=el('ttAgenda');
     area.className='agenda';
@@ -298,6 +326,7 @@
       }
       area.append(card);
     }
+    dayPicker(area);
   }
   const describe=s=>names[s.day]+' '+s.start+' - '+s.end+' | '+(s.kind==='Lesson'?
     'P'+s.period+' | '+label('sections',s.section)+' | '+label('subjects',s.subject)+' | '+label('teachers',s.teacher)+' | '+s.room:s.title);
@@ -988,10 +1017,14 @@
     el('ttRefresh').onclick=()=>location.reload();
     for(const id of ['previous','today','next'])el(id).hidden=true;
     const events=saved.record.rows.filter(r=>!r.until||Date.parse(r.until)>Date.now());
-    el('ttRange').textContent=events.length?'Upcoming holidays and events':'No upcoming events saved.';
+    el('ttRange').textContent=events.length?'Holidays and events':'No events saved.';
     el('ttScope').textContent='Last updated '+new Date(saved.record.syncedAt).toLocaleString();
     const area=el('ttAgenda');
-    area.className='agenda';
+    const grid=node('div');
+    area.append(grid);
+    window.GGDates.monthView(grid,window.GGDates.eventDates(events),{
+      min:[today,...events.map(r=>r.date)].sort()[0].slice(0,7),max:[shift(today,90),...events.map(r=>r.through||r.date)].sort().at(-1).slice(0,7),startMonth:today.slice(0,7),empty:'No saved event'
+    });
     for(const event of events){
       const card=node('section',undefined,'day');
       card.append(node('h3',event.title),node('p',event.body,'period'));
@@ -1002,18 +1035,28 @@
   }
   if(saved && key==='timetable'){
     el('ttRefresh').onclick=()=>location.reload();
-    for(const id of ['previous','today','next'])el(id).hidden=true;
     const dates=saved.record.rows.filter(r=>r.id!=='subjects');
-    el('ttRange').textContent=dates.length?pretty(dates[0].id)+' to '+pretty(dates.at(-1).id):'No saved lessons';
     el('ttScope').textContent=saved.record.rows.find(r=>r.id==='subjects')?.body.split('\n').join(' · ')||'';
     const area=el('ttAgenda');
     area.className='agenda';
-    for(const day of dates){
-      const card=node('section',undefined,'day'+(day.id===today?' today':''));
-      card.append(node('h3',names[weekday(day.id)]+' | '+pretty(day.id)));
-      for(const line of day.body.split('\n'))card.append(node('p',line,'period'));
-      area.append(card);
+    function week(date){
+      const start=shift(date,-((weekday(date)+6)%7)),end=shift(start,6);
+      el('ttRange').textContent=dates.length?pretty(start)+' to '+pretty(end):'No saved lessons';
+      el('previous').disabled=!dates.length||dates[0].id>=start;
+      el('next').disabled=!dates.length||dates.at(-1).id<=end;
+      el('previous').onclick=()=>week(shift(start,-7));
+      el('today').onclick=()=>week(today);
+      el('next').onclick=()=>week(shift(start,7));
+      area.replaceChildren();
+      for(const day of dates.filter(d=>d.id>=start&&d.id<=end)){
+        const card=node('section',undefined,'day'+(day.id===today?' today':''));
+        card.append(node('h3',names[weekday(day.id)]+' | '+pretty(day.id)));
+        for(const line of day.body.split('\n'))card.append(node('p',line,'period'));
+        area.append(card);
+      }
+      dayPicker(area);
     }
+    week(today);
     el('ttContent').hidden=false;
     return;
   }
