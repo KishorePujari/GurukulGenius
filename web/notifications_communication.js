@@ -298,6 +298,7 @@
     const row = thread && typeof thread === 'object' ? thread : {};
     const meta = row.metaJson && typeof row.metaJson === 'object' ? row.metaJson : {};
     const threadType = String(row.threadType || '').trim().toUpperCase();
+    if(meta.deepLink==='notifications_communication.html?view=messages')return './'+meta.deepLink;
     if(['academic_calendar.html','timetable.html','exams_dashboard.html'].includes(meta.deepLink))return './'+meta.deepLink;
     if(['ATTENDANCE_REMINDER','ATTENDANCE_OVERDUE'].includes(meta.reminderRuleType))
       return isWardAwareRole()?'./attendance_parent.html':shell.canOpen('attendance_take')?'./attendance_take.html':'';
@@ -916,7 +917,7 @@
     const saved=window.GGShell.savedScreen?.();
     if(saved&&!saved.valid())return;
     if(saved)document.getElementById('pageAccessStatus').nextElementSibling.replaceChildren(inboxCard);
-    const family=['PARENT','TEACHER'].includes(currentRoleCode());
+    const family=['PARENT','TEACHER'].includes(currentRoleCode())&&shell.canUse?.('communication.family','COMMUNICATION_DIRECT_MESSAGE');
     byId('alertsLink').hidden=!messages&&!tools;
     byId('messagesLink').hidden=messages||!family;
     if(messages){
@@ -949,6 +950,24 @@
     seedPreferenceProfile();
     if (canManageReminders) await loadReminderRules();
     if (canManage) {
+      if(['SUPER_ADMIN','CHAIRMAN_FOUNDER'].includes(currentRoleCode())&&shell.canUse('notifications.policy.institution.manage','COMMUNICATION_DIRECT_MESSAGE')){
+        const box=document.createElement('form');
+        box.className='dash-card';
+        box.innerHTML='<h3>Parent messaging hours</h3><p></p><div class="admin-filters"><label>From<input type="time" required></label><label>Until<input type="time" required></label><button class="pill">Save hours</button><button class="pill" type="button">Allow all day</button></div><p role="status"></p>';
+        inboxCard.after(box);
+        const [start,end]=box.querySelectorAll('input'),hint=box.querySelector('p'),status=box.querySelector('[role=status]');
+        async function hours(schoolHours){
+          const out=await fetch(shell.api('/family/preferences'),{method:'POST',headers:{Authorization:'Bearer '+shell.getSessionToken(),'Content-Type':'application/json'},
+            body:JSON.stringify({institutionId:shell.getActiveProfile().tenantId,schoolHours})}).then(r=>r.json()).catch(()=>null);
+          if(!out?.hours){status.textContent='Could not update messaging hours.';return;}
+          hint.textContent='All campuses · '+out.hours.timezone+(out.hours.opens?'':' · All day');
+          start.value=out.hours.opens||'';end.value=out.hours.closes||'';
+          if(schoolHours!=='get')status.textContent='Messaging hours saved.';
+        }
+        box.onsubmit=e=>{e.preventDefault();void hours({opens:start.value,closes:end.value});};
+        box.querySelector('[type=button]').onclick=()=>hours(null);
+        void hours('get');
+      }
       await loadTemplates();
       await loadReports();
     }

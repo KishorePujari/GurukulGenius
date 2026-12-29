@@ -101,3 +101,7 @@ Acknowledge SOS.
 
 ### POST /v1/notifications/sos/{id}/close
 Close or cancel SOS.
+
+## Family conversations (MVP-30A)
+
+Bearer-authenticated POST under `/v1/family/`. Send institutionId and campusId for room actions. `rooms` returns current room previews, unread counts and settings; countOnly returns just the aggregate. `configure` takes room, pinned, muted and archived. `delivered` accepts room/ids or a batch of up to 100 room/id receipts. `send` accepts clientId (UUID), optional replyTo (message ID), text and optional supported file. `preferences` also accepts schoolHours ("get", null, or opens/closes HH:mm) for authorized school administrators. Offline workflow operations chat and chatRead replay through the same authorization path.

@@ -12,7 +12,7 @@ import {resolveTenantAccessFromToken,resolveFeatureFlag,type TenantAccessProfile
 import {AccessDenied} from './timetable.js';
 
 const uuid=z.string().uuid(),id=z.string().regex(/^[1-9]\d{0,17}$/);
-const actions=z.enum(['campuses','rooms','preferences','discussion','history','read','file','send']);
+const actions=z.enum(['campuses','rooms','preferences','discussion','history','read','file','send','configure','delivered']);
 const feature='COMMUNICATION_DIRECT_MESSAGE';
 const code='DIRECT_MESSAGE';
 function deny():never{throw new AccessDenied('Conversation unavailable for this profile.');}
@@ -20,11 +20,12 @@ function access(a:Actor,institutionId:string){
   if(a.tenantId!==institutionId||!['PARENT','TEACHER'].includes(a.roleCode)||!a.permissions.includes('communication.family')
     ||!communicationActions(a.permissions,a.disabledFeatures).inbox||a.disabledFeatures.has(feature))deny();
 }
-const signatures={'image/png':'89504e470d0a1a0a','image/jpeg':'ffd8ff','application/pdf':'255044462d'};
-const upload=z.object({mime:z.enum(['image/png','image/jpeg','application/pdf']),data:z.string().max(2796204)}).refine(f=>{
+const signatures={'image/png':'89504e470d0a1a0a','image/jpeg':'ffd8ff','application/pdf':'255044462d',
+  'audio/webm':'1a45dfa3','audio/ogg':'4f676753','video/webm':'1a45dfa3','audio/mp4':'66747970','video/mp4':'66747970'};
+const upload=z.object({mime:z.enum(['image/png','image/jpeg','application/pdf','audio/webm','audio/ogg','audio/mp4','video/mp4','video/webm']),data:z.string().max(2796204)}).refine(f=>{
   const bytes=Buffer.from(f.data,'base64');
-  return bytes.length<=2097152&&bytes.toString('base64')===f.data&&bytes.subarray(0,8).toString('hex').startsWith(signatures[f.mime]);
-},'Choose a JPEG, PNG or PDF up to 2 MB.');
+  return bytes.length<=2097152&&bytes.toString('base64')===f.data&&bytes.subarray(f.mime.endsWith('/mp4')?4:0,8).toString('hex').startsWith(signatures[f.mime]);
+},'Choose a supported file up to 2 MB.');
 type Room={teacher:string;group:boolean;label:string;members:Set<string>};
 function directory(a:Actor,pairs:repo.Pair[]){
   const rooms=new Map<string,Room>();
@@ -42,7 +43,7 @@ function directory(a:Actor,pairs:repo.Pair[]){
   for(const [key,r] of rooms)if(!r.members.has(a.profileId))rooms.delete(key);
   return rooms;
 }
-async function alert(c:Client,s:Scope,a:Actor,r:Room){
+async function alert(c:Client,s:Scope,a:Actor,r:Room,room:string){
   for(const role of ['TEACHER','PARENT']){
     const ids=[...r.members].filter(x=>x!==a.profileId&&(x===r.teacher)===(role==='TEACHER'));
     if(!ids.length)continue;
@@ -50,17 +51,17 @@ async function alert(c:Client,s:Scope,a:Actor,r:Room){
     if(!rule)continue;
     const locked=!resolvePreference(rule.catalog,{roleCode:role,institutionId:s.institutionId},
       rule.defaults,rule.policies,rule.flags,new Map()).isEditable;
-    const audience=(await repo.recipients(c,s,ids,r.group,locked)).filter(x=>resolvePreference(rule.catalog,
+    const audience=(await repo.recipients(c,s,ids,r.group,locked,room)).filter(x=>resolvePreference(rule.catalog,
       {roleCode:role,institutionId:s.institutionId},rule.defaults,rule.policies,rule.flags,
       x.preference==null?new Map():new Map([[code,x.preference]])).enabled).map(x=>x.id);
-    if(audience.length)await enqueue(c,s,audience,'New school message','Open Family conversations to read it.',
-      {role,code,sender:'School',deepLink:'notifications_communication.html',priority:'NORMAL'});
+    if(audience.length)await enqueue(c,s,audience,'New school message','Open Messages to read it.',
+      {role,code,sender:'School',deepLink:'notifications_communication.html?view=messages',priority:'NORMAL'});
   }
 }
 export async function converse(c:Client,s:Scope,a:Actor,action:z.infer<typeof actions>,body:unknown){
   access(a,s.institutionId);
   if(!env.STUDENT_PII_SECRET)throw new SetupConflict('Private messaging is not configured.');
-  const rule=['rooms','preferences'].includes(action)?await policy(c,s,code,a.roleCode):null;
+  const rule=['rooms','preferences','configure'].includes(action)?await policy(c,s,code,a.roleCode):null;
   const alertsEditable=!!rule && resolvePreference(rule.catalog,{roleCode:a.roleCode,institutionId:s.institutionId},
     rule.defaults,rule.policies,rule.flags,new Map()).isEditable;
   if(action==='preferences'){
@@ -71,17 +72,32 @@ export async function converse(c:Client,s:Scope,a:Actor,action:z.infer<typeof ac
     return {};
   }
   const rooms=directory(a,await repo.pairs(c,s,a));
+  if(action==='delivered'&&body&&typeof body==='object'&&'receipts' in body){
+    const {receipts}=z.object({receipts:z.array(z.object({room:z.string().max(150),id})).max(100)}).parse(body);
+    if(receipts.some(x=>!rooms.has(x.room)))deny();
+    await repo.deliverBatch(c,s,a,receipts);
+    return {};
+  }
   if(action==='rooms'){
+    if(z.object({countOnly:z.boolean().optional()}).parse(body).countOnly)
+      return {count:await repo.unread(c,s,a,[...rooms.keys()])};
     const {prefs,states}=await repo.settings(c,s,a,[...rooms.keys()]);
-    return {prefs,alertsEditable,rooms:states.map(({room,unread})=>{
+    return {prefs,alertsEditable,hours:await repo.hours(c,s.institutionId),rooms:states.map(({room,...state})=>{
       const {label,group}=rooms.get(room)!;
-      return {room,label,group,unread};
+      return {room,label,group,...state};
     })};
   }
   const {room}=z.object({room:z.string().max(150)}).parse(body);
   const r=rooms.get(room);
   if(!r)deny();
   const teacher=a.profileId===r.teacher;
+  if(action==='configure'){
+    const {pinned,muted,archived}=z.object({pinned:z.boolean(),muted:z.boolean(),archived:z.boolean()}).parse(body);
+    if(muted&&!alertsEditable)deny();
+    await repo.configure(c,s,a,room,pinned,muted,archived);
+    await repo.audit(c,s,a,action);
+    return {};
+  }
   if(action==='discussion'){
     if(!teacher||!r.group)deny();
     const {replies}=z.object({replies:z.boolean()}).parse(body);
@@ -89,9 +105,10 @@ export async function converse(c:Client,s:Scope,a:Actor,action:z.infer<typeof ac
     await repo.audit(c,s,a,action);
     return {};
   }
-  if(action==='read'){
+  if(action==='read'||action==='delivered'){
     const {ids}=z.object({ids:z.array(id).max(30)}).parse(body);
-    await repo.read(c,s,a,room,ids);
+    await repo.delivered(c,s,a,room,ids);
+    if(action==='read')await repo.read(c,s,a,room,ids);
     return {};
   }
   if(action==='file'){
@@ -107,9 +124,15 @@ export async function converse(c:Client,s:Scope,a:Actor,action:z.infer<typeof ac
     return {replies,teacher,messages:await repo.history(c,s,a,room,r.teacher,before)};
   }
   if(action!=='send'||(!teacher&&!replies))deny();
-  const input=z.object({text:z.string().trim().min(1).max(3000),file:upload.optional()}).parse(body);
-  const message=await repo.post(c,s,a,room,[...r.members],input.text,input.file?.mime,input.file?.data);
-  await alert(c,s,a,r);
+  if(!teacher&&!(await repo.hours(c,s.institutionId)).available)throw new SetupConflict('Outside school messaging hours.');
+  const input=z.object({text:z.string().trim().min(1).max(3000),file:upload.optional(),clientId:uuid.optional(),replyTo:id.optional()}).parse(body);
+  const message=await repo.post(c,s,a,room,[...r.members],input.text,input.file?.mime,input.file?.data,input.clientId,input.replyTo);
+  if(!message){
+    const prior=input.clientId&&await repo.existing(c,s,a,room,input.clientId);
+    if(!prior)deny();
+    return {id:prior};
+  }
+  await alert(c,s,a,r,room);
   await repo.audit(c,s,a,action,message);
   return {id:message};
 }
@@ -120,6 +143,18 @@ export async function family(token:string,raw:string,body:unknown){
     linkedStudentCampus:async(a,id)=>(await wards(institutionId,a)).some(w=>w.campusId===id)});
   if(!auth.ok)deny();
   const a=auth.access;
+  if(action==='preferences'&&body&&typeof body==='object'&&'schoolHours' in body){
+    if(a.tenantId!==institutionId||!['SUPER_ADMIN','CHAIRMAN_FOUNDER'].includes(a.roleCode)||
+       !a.permissions.includes('notifications.policy.institution.manage')||!communicationActions(a.permissions,a.disabledFeatures).inbox||
+       a.disabledFeatures.has(feature))deny();
+    const time=z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
+    const change=z.union([z.literal('get'),z.object({opens:time,closes:time}).strict().refine(t=>t.opens!==t.closes),z.null()]).parse(body.schoolHours);
+    return transaction(async c=>{
+      const hours=await repo.hours(c,institutionId,change==='get'?undefined:change);
+      if(change!=='get')await repo.audit(c,{institutionId,campusId:a.campusId||''},a,'hours');
+      return {hours};
+    });
+  }
   access(a,institutionId);
   const campuses:{id:string;name:string}[]=(await options(institutionId,a)).campuses;
   if(action==='campuses')return {campuses:campuses.filter(x=>a.roleCode!=='PARENT'||!a.campusId||x.id===a.campusId)};

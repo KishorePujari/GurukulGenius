@@ -4,6 +4,15 @@
 school acceptance, deployment, billing change or mobile release. No new modules
 until MVP-08 unless the pilot owner records a launch blocker here.
 
+## MVP-30A: Messages
+
+- Open **Messages** from mobile navigation or Alerts. The existing family service lists current assigned teachers and linked families only. No directory of personal numbers. One campus is selected automatically; multi-campus users can switch. Existing primary actions remain in the menu.
+- Search conversation names and latest previews. Filter unread, group, private or archived chats; pin, mute optional alerts, archive, quote an accessible message and load older messages. Mobile uses a list and a chat with a back arrow; desktop uses two panels. Teachers control class replies. School-wide parent messaging hours are optional under **Alerts > Manage** for authorized institution leadership. Emergency channels are unaffected.
+- Text drafts remain unsent until Send. Explicit offline sends and reads use the mobile encrypted workflow queue, with membership, policy and time rechecked on replay. Room list and opened history use the existing eight-hour private cache. Load the chat online first. A queued message is not a delivery confirmation. Review rejected work in Sync Center.
+- Attachments are online-only: one JPEG, PNG, PDF, supported MP4/WebM or Ogg audio per message, up to 2 MB. Voice notes use the device file picker, not an in-app recorder. Photos reuse authorized student thumbnails for teachers; other contacts use initials. Delivery means the app fetched the message or preview, not push delivery.
+- Applied migrations 239 and 240 locally. Restart the API and workers together and rebuild bundled apps before testing. From `api`: `node scripts/check-chats.mjs`, `node scripts/check-alerts.mjs`, `node scripts/check-offline-screens.mjs`, `node scripts/check-navigation.cjs`, `npm run typecheck`, `npm run test:release`. Local development only: `npx tsx scripts/check-year-setup.ts` runs rollback fixtures.
+- Pending pilot acceptance: paired physical Android and iOS devices, locked-screen retry, real push navigation, file picker and media playback, reconnect after membership change. No new staff, student or department chat permissions, standalone moderation console, or unrestricted cross-role directory.
+
 ## MVP-30: Alerts and communication
 
 - Alerts opens on Pending. Unread messages and outstanding homework submissions, circular responses and notice acknowledgements remain separate: reading is not consent. All, Read, Archived and group read actions reuse the inbox.

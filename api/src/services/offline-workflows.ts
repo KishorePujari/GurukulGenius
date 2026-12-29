@@ -32,7 +32,11 @@ const ticket={studentId:uuid.optional(),message:z.string().trim().min(1).max(250
 const schedule={owner:uuid,due:day,notes:z.string().trim().max(2000)};
 const title=z.string().trim().min(2).max(140),notes=z.string().trim().min(2).max(2000);
 const cycle={id:uuid,revision:z.number().int().positive()},percent=z.number().int().min(1).max(100);
+import {family} from './family.js';
+const messageId=z.string().regex(/^[1-9]\d{0,17}$/);
 const operation=z.discriminatedUnion('op',[
+  base.extend({op:z.literal('chat'),room:z.string().max(150),clientId:uuid,text:z.string().trim().min(1).max(3000),replyTo:messageId.optional()}),
+  base.extend({op:z.literal('chatRead'),room:z.string().max(150),ids:z.array(messageId).min(1).max(30)}),
   base.extend({op:z.literal('alertRead'),campusId:uuid.nullable(),
     items:z.array(z.object({threadId:uuid,messageId:uuid.nullable()}).strict()).min(1).max(100)}),
   base.extend({op:z.literal('publishWork'),assignment:upsertSchema.omit({token:true,homeworkId:true,
@@ -100,6 +104,10 @@ async function apply(batch:Batch,item:Batch['items'][number]){
     digest:revision(item)};
   const body={institutionId,campusId,...values};
   if(recorded>Date.now()+60000 || recorded<Date.now()-28800000)throw new SetupConflict('Expired');
+  if(op==='chat'||op==='chatRead'){
+    await family(token,op==='chat'?'send':'read',body);
+    return;
+  }
   switch(op){
     case 'publishWork':{
       if(role!=='TEACHER'||item.assignment.dueAt&&Date.parse(item.assignment.dueAt)<=Date.now())
@@ -152,7 +160,7 @@ export async function upload(batch:Batch){
   if(!auth.ok)return {status:401,ok:false,error:'Profile unavailable'};
   const a=auth.access;
   if(a.isCompanyRole || a.profileId!==batch.profileId || a.tenantId!==batch.institutionId || a.roleCode!==batch.role ||
-     (['PARENT','STUDENT'].includes(a.roleCode)&&batch.items.some(i=>!['alertRead','circular','notice','ticket','respond','leave','homework'].includes(i.op))))
+     (['PARENT','STUDENT'].includes(a.roleCode)&&batch.items.some(i=>!['chat','chatRead','alertRead','circular','notice','ticket','respond','leave','homework'].includes(i.op))))
     return {status:403,ok:false,error:'Access denied'};
   const accepted:string[]=[],review:string[]=[];
   const reasons:Record<string,string>={};

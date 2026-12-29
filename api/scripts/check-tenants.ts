@@ -978,19 +978,28 @@ async function roleMatrix(pilotId:string){
       const file={mime:'application/pdf',data:Buffer.from('%PDF-1.4\nFixture\n%%EOF').toString('base64')};
       const send={...s,room,file,text:'Class update'};
       const {id}=await assertAction('family/send',send,true);
+      await assertAction('family/configure',{...s,room,pinned:true,muted:false,archived:false},true);
+      await assertAction('family/delivered',{...s,receipts:[{room,id}]},true);
       const log=await assertAction('family/history',{...s,room},true);
       assert(log.messages.some((m:{id:string})=>m.id===id));
       assert.deepEqual((await assertAction('family/file',{...s,room,id},true)).file,file);
       await assertAction('family/read',{...s,room,ids:[id]},true);
       await assertAction('family/discussion',{...s,room:group,replies:true},role==='TEACHER');
       await request('family/file',token,{...s,room:group,id},403);
+      const item={op:'chat',campusId:s.campusId,room,clientId:randomUUID(),requestId:randomUUID(),recorded:Date.now(),text:'Offline reply',replyTo:id};
+      const replay={...identity,role,requestId:randomUUID(),items:[item]};
+      for(let n=0;n<2;n++)assert.deepEqual((await request(telemetry+'workflows',token,replay)).accepted,[item.requestId]);
+      const after=await request('family/history',token,{...s,room});
+      assert.equal(after.messages.filter((m:any)=>m.clientId===item.clientId).length,1);
+      if(role==='PARENT')await request(telemetry+'workflows',token,{...replay,items:[{...item,room:group,clientId:randomUUID(),replyTo:undefined}]},409);
       await db.query('DELETE FROM class_section_staff_assignments WHERE institution_id=$1 AND staff_id=$2',[s.institutionId,staff]);
+      await request(telemetry+'workflows',token,{...replay,items:[{...item,clientId:randomUUID()}]},409);
       await request('family/file',token,{...s,room,id},403);
       await db.query('DELETE FROM staff WHERE institution_id=$1 AND id=$2',[s.institutionId,staff]);
       if(role==='PARENT')await db.query('DELETE FROM student_academic_details WHERE institution_id=$1 AND student_id=$2',[s.institutionId,child]);
     }
     await assertAction('family/preferences',{...s,direct:true,groups:true},chat&&conversations.alertsEditable);
-    for(const op of ['discussion','history','file','read','send']){
+    for(const op of ['discussion','history','file','read','send','configure','delivered']){
       const path='family/'+op,body={...s,room:randomUUID()};
       if(!chat)await assertAction(path,body,false);
       else await request(path,token,body,403);

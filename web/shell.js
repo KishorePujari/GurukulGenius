@@ -1158,7 +1158,9 @@
     const allowed=new Set(navigationFor(role).destinations.map(x=>x.key));
     const primary=primaryPage[role];
     const tabs=allowed.has('dashboard')?['dashboard','tasks']:[];
-    if(primary!=='tasks'&&allowed.has(primary))tabs.push(primary);
+    if(allowed.has('notifications_communication')&&['TEACHER','PARENT'].includes(role)&&
+       window.GGShell?.canUse('communication.family','COMMUNICATION_DIRECT_MESSAGE'))tabs.push('messages');
+    else if(primary!=='tasks'&&allowed.has(primary))tabs.push(primary);
     if(allowed.has('notifications_communication'))tabs.push('notifications');
     if(tabs.length<4&&botAvailable())tabs.push('guru');
     return [...tabs,'more'];
@@ -1166,6 +1168,8 @@
 
   function mobileTabMeta(tabKey) {
     const key = String(tabKey || '').trim();
+    if(key==='messages')return {key,label:'Messages',route:'./notifications_communication.html?view=messages',
+      icon:'<path d="M3 3h18v14H8l-5 4V3zm4 5v2h10V8H7zm0 4v2h7v-2H7z" fill-rule="evenodd"/>'};
     if (key === 'tasks') {
       return {
         key,
@@ -1318,7 +1322,7 @@
       const meta = mobileTabMeta(tabKey);
       const isMore = meta.key === 'more';
       const isGuru = meta.key === 'guru';
-      const current = activeKey==='notifications_communication'?'notifications':
+      const current = activeKey==='notifications_communication'?(new URLSearchParams(location.search).get('view')==='messages'?'messages':'notifications'):
         activeKey==='dashboard'&&location.hash==='#tasks'?'tasks':activeKey;
       const isActive = !isMore && meta.key === current;
       const cls = ['mobile-bottom-btn'];
@@ -1330,11 +1334,30 @@
           : ` data-mobile-route="${escapeAttr(meta.route)}"`;
       const labelAttr = escapeAttr(({notifications:'Alerts',attendance_take:'Roll call',attendance_parent:'Attendance',
         staff_settings:'Staff',fees_collections:'Fees'})[meta.key]||meta.label);
-      return `<button type="button" class="${cls.join(' ')}" title="${labelAttr}" aria-label="${labelAttr}"${isActive?' aria-current="page"':''}${attr}>${iconSvg(meta.icon)}<span>${labelAttr}</span></button>`;
+      const badge=['messages','notifications'].includes(meta.key)?`<b data-badge="${meta.key}"></b>`:'';
+      return `<button type="button" class="${cls.join(' ')}" title="${labelAttr}" aria-label="${labelAttr}"${isActive?' aria-current="page"':''}${attr}>${iconSvg(meta.icon)}<span>${labelAttr}</span>${badge}</button>`;
     }).join('');
     return `<div id="mobileBottomNav" class="mobile-bottom-nav-shell"><nav class="mobile-bottom-nav" aria-label="Mobile quick navigation">${html}</nav></div>`;
   }
 
+  function mobileBadge(key,count){
+    const b=document.querySelector('#mobileBottomNav [data-badge="'+key+'"]');
+    if(!b)return;
+    b.textContent=count>99?'99+':count?String(count):'';
+    b.parentNode.setAttribute('aria-label',b.parentNode.title+(count?', '+count+' unread':''));
+  }
+  window.addEventListener('gg:inbox-count',e=>mobileBadge('notifications',e.detail.count));
+  window.addEventListener('gg:chat-count',e=>mobileBadge('messages',e.detail.count));
+  window.addEventListener('gg:inbox-changed',async()=>{
+    if(!document.querySelector('[data-badge="messages"]')||document.hidden||
+       (state.activeNavKey==='notifications_communication'&&new URLSearchParams(location.search).get('view')==='messages'))return;
+    const p=state.activeProfile,token=state.sessionToken;
+    const campusId=p?.campusId||getActiveWardRecord()?.campusId;
+    if(!campusId||!token)return;
+    const out=await fetch(api('/family/rooms'),{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
+      body:JSON.stringify({institutionId:p.tenantId,campusId,countOnly:true})}).then(r=>r.json()).catch(()=>null);
+    if(out?.ok&&p===state.activeProfile&&token===state.sessionToken)mobileBadge('messages',out.count);
+  });
   function openPageFinder(){
     const profile=state.activeProfile,version=contextVersion;
     if(!profile||!state.permissionsLoaded)return;
@@ -2816,7 +2839,8 @@
     const family=['PARENT','STUDENT'].includes(p.roleCode);
     const path=routeName();
     if(!localPage())return false;
-    const resource=savedRoutes[path],teacher=p.roleCode==='TEACHER';
+    const resource=path==='notifications_communication'&&new URLSearchParams(location.search).get('view')==='messages'
+      ?'feed:private:family:campuses':savedRoutes[path],teacher=p.roleCode==='TEACHER';
     const accessKey=resource==='feed:homework'?'homework_parent':name;
     if(resource.startsWith('feed:private:')){
       if(!state.permissionsLoaded||p.roleCode.startsWith('COMPANY_')||!isItemAllowedByPermission({key:path}))return false;

@@ -46,6 +46,24 @@ class MainActivity : AppCompatActivity() {
     BiometricManager.Authenticators.BIOMETRIC_STRONG else BiometricManager.Authenticators.BIOMETRIC_WEAK) or
     BiometricManager.Authenticators.DEVICE_CREDENTIAL
   private var pendingDeepLink: String? = null
+  private var attachmentCallback: android.webkit.ValueCallback<Array<android.net.Uri>>? = null
+  private var attachmentPage: String? = null
+  private var pickedAttachment: android.net.Uri? = null
+  private val chatTypes = arrayOf("image/jpeg","image/png","application/pdf","video/mp4","video/webm","audio/mp4","audio/webm","audio/ogg")
+  private fun finishAttachment(uri: android.net.Uri?) {
+    val callback = attachmentCallback ?: return
+    val allowed = uri != null && biometricUnlocked && trusted(webView.url) && webView.url == attachmentPage && accessAllowed()
+    attachmentCallback = null
+    pickedAttachment = null
+    attachmentPage = null
+    callback.onReceiveValue(if (allowed && uri != null) arrayOf(uri) else null)
+  }
+  private val chatPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    if (uri == null || uri.scheme != "content" || runCatching { contentResolver.getType(uri) !in chatTypes }.getOrDefault(true)) {
+      finishAttachment(null)
+    } else if (biometricUnlocked) finishAttachment(uri)
+    else pickedAttachment = uri
+  }
   private var locationRequest: Pair<String, GeolocationPermissions.Callback>? = null
   private fun transportOrigin(origin: String): Boolean {
     val page = webView.url ?: return false
@@ -89,6 +107,19 @@ class MainActivity : AppCompatActivity() {
 
 
     webView.webChromeClient = object : WebChromeClient() {
+      override fun onShowFileChooser(view: WebView, callback: android.webkit.ValueCallback<Array<android.net.Uri>>,
+                                     params: WebChromeClient.FileChooserParams): Boolean {
+        val url = view.url ?: return false
+        val page = android.net.Uri.parse(url)
+        if (!biometricUnlocked || !trusted(url) || !accessAllowed() || attachmentCallback != null ||
+            page.lastPathSegment != "notifications_communication.html" || page.getQueryParameter("view") != "messages" ||
+            params.mode != WebChromeClient.FileChooserParams.MODE_OPEN) return false
+        attachmentCallback = callback
+        attachmentPage = url
+        val types = chatTypes.filter { it in params.acceptTypes }.toTypedArray()
+        runCatching { chatPicker.launch(types.ifEmpty { chatTypes }) }.onFailure { finishAttachment(null) }
+        return true
+      }
       override fun onGeolocationPermissionsShowPrompt(origin: String, callback: GeolocationPermissions.Callback) {
         if (!transportOrigin(origin) || locationRequest != null) {
           callback.invoke(origin, false, false)
@@ -311,6 +342,7 @@ class MainActivity : AppCompatActivity() {
     }
     if (!biometricUnlocked) OfflineJob.resumePending(applicationContext)
     biometricUnlocked = true
+    pickedAttachment?.let { finishAttachment(it) }
     if (!started) {
       started = true
       webView.loadUrl(BuildConfig.WEB_BASE_URL)
@@ -868,6 +900,7 @@ class MainActivity : AppCompatActivity() {
   }
 
   override fun onDestroy() {
+    finishAttachment(null)
     storage.execute { records.close() }
     storage.shutdown()
     stopHttp()

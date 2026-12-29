@@ -23,6 +23,7 @@
   const permission={alertRead:'notifications_communication',publishWork:'manage_homework',employeeLeave:'personal_settings',homework:'homework_parent',leave:'leaves_root',ticket:'support',respond:'support',observe:'fixed_assets',compliance:'governance',amend:'governance',
     cycle:'accreditation',indicator:'accreditation',assessment:'accreditation',
     repair:'facilities',progress:'facilities',dispatch:'facilities',circular:'circulars_feed',notice:'notice_board',marks:'marks_entry',lesson:'planning',roll:'hostel',ride:'transport',handover:'school_store'};
+  Object.assign(permission,{chat:'notifications_communication',chatRead:'notifications_communication'});
   let chain=Promise.resolve();
   function serial(fn){
     const expected=owner();
@@ -409,7 +410,7 @@
       for(const item of [...(record.review?[]:record.body.items),...held]){
         const row=element('details');
         const conflict=held.includes(item);
-        const titles={alertRead:'Alerts',publishWork:'Homework',employeeLeave:'Staff leave',homework:'Homework',leave:'Student leave',
+        const titles={chat:'Message',chatRead:'Message read',alertRead:'Alerts',publishWork:'Homework',employeeLeave:'Staff leave',homework:'Homework',leave:'Student leave',
           ticket:'Support request',respond:'Support reply',observe:'Asset check',compliance:'Compliance record',
           amend:'Compliance update',cycle:'Review cycle',indicator:'Quality indicator',assessment:'Assessment',
           repair:'Repair request',progress:'Work update',dispatch:'Work assignment',circular:'Circular',
@@ -525,7 +526,12 @@
     if(!p||p.roleCode.startsWith('COMPANY_')||!shell.canOpen('notifications_communication')||!items.length||items.length>100)throw Error();
     return enqueue({op:'alertRead',campusId:p.campusId||null,items},'Alerts',owner());
   }
-  window.GGFlows={alertRead,capture,render,retry,whenIdle:()=>chain,panel,circular,notice,leave,homework,publishWork,employeeLeave,routes,summary:async()=>{
+  function chat(item){
+    if(!['chat','chatRead'].includes(item.op)||!['PARENT','TEACHER'].includes(session()?.roleCode)||
+       !shell.canUse('communication.family','COMMUNICATION_DIRECT_MESSAGE')||!shell.canOpen('notifications_communication'))throw Error();
+    return enqueue(item,'Messages',owner());
+  }
+  window.GGFlows={chat,alertRead,capture,render,retry,whenIdle:()=>chain,panel,circular,notice,leave,homework,publishWork,employeeLeave,routes,summary:async()=>{
     const record=await sync.read(queue);
     const conflicts=blocked(record).length;
     return {count:(record?.review?0:record?.body?.items?.length||0)+conflicts,conflicts,review:!!record?.review,expires:record?.syncedAt+lifetime};

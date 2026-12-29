@@ -1,5 +1,11 @@
 # Phase 74: Family conversations
 
+## MVP-30A
+
+Messages uses the same assignment-derived rooms, not a second directory. Search names and current previews, filter, then tap a chat. Show quoted text only to recipients in the original audience. Keep individual group parents anonymous. Teacher reply settings and optional institution-local messaging hours are checked at send time. Explicit offline text sends and reads use the existing mobile workflow queue; drafts alone never send. Private files remain online only.
+
+Migrations 239/240 add sender-scoped unique client IDs, same-room replies, delivery records, per-profile room settings, content-free inbox invalidations and optional school hours. Room settings never grant membership. Delivery records indicate receipt by the client, not proof of reading.
+
 Unsent text is cached in the session vault for up to eight hours after editing. Restore only after authorized history loads. Files must be reattached after reload. Sending is explicit.
 Notifications & Communication hosts a campus selector, private student/guardian/assigned teacher rooms and one group per section and teacher. No free-form recipient lookup. Require inbox access, direct messaging and communication.family; groups additionally require communication.family.group. Teacher opens discussion explicitly; default is teacher-only. Parents see anonymous parent labels in groups. Use private rooms for personal matters.
 

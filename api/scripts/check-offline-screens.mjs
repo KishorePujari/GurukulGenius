@@ -80,7 +80,7 @@ try {
         'feed:private:family:rooms:campus':{value:{prefs:{},rooms:[{room:'abc',label:'Class'}]}},
         'feed:private:family:history:campus:abc':{value:{replies:true,messages:[{body:'Family message'}]}},
         'feed:navigation-v1':{owner:JSON.stringify([location.origin+'/v1','opaque','school','profile',roleCode,'campus',roleCode==='PARENT'?'student':'']),
-          wards:[{studentId:'student',campusId:'campus',fullName:'Sam'}],permissions:['staff.leave.self','notifications.view','notifications.manage','fees.view','library.view','exams.view','students.view','dashboard.view','attendance.view','attendance.manage','homework.manage','noticeboard.view','timetable.view','circular.view'],
+          wards:[{studentId:'student',campusId:'campus',fullName:'Sam'}],permissions:['communication.family','staff.leave.self','notifications.view','notifications.manage','fees.view','library.view','exams.view','students.view','dashboard.view','attendance.view','attendance.manage','homework.manage','noticeboard.view','timetable.view','circular.view'],
           flags:{},profile,pins:[]},
         'feed:attendance':{rows:[{id:'student',title:'Linked student',body:'Grade A',date:day},
           {id:day,title:day,body:'Period 1: PRESENT',date:day}]},
@@ -194,11 +194,13 @@ try {
       await page.getByText('Private message',{exact:true}).waitFor();
       await page.waitForFunction(()=>writes['workflow-pending']?.body.items[0].op==='alertRead');
       await page.evaluate(()=>window.GGFamily(document.getElementById('inboxCard')));
-      await page.locator('#fcRoom').selectOption('abc');
+      await page.locator('.fc-room').click();
       await page.getByText('Family message').waitFor();
       await page.locator('#familyChat textarea').fill('Unsent');
-      await page.locator('#familyChat form button').click();
       await page.waitForFunction(()=>writes['family:campus:abc']?.text==='Unsent');
+      await page.locator('#familyChat [type=submit]').click();
+      await page.waitForFunction(()=>writes['workflow-pending']?.body.items.some(i=>i.op==='chat'&&i.text==='Unsent'));
+      await page.getByText(/Waiting to send/).first().waitFor();
     }else if(screen==='students'){
       const lookup=page.getByPlaceholder('Search name, roll or class');
       await lookup.fill('Second');
