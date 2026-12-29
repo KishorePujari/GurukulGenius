@@ -42,7 +42,7 @@ export async function processCirculars(limit=20){
               const result=await sendCommunicationMessageInternal({actor:{accountId:a.accountId,profileId:a.profileId,institutionId:school,
                 roleCode:a.roleCode,actorName:'Notice Board'},title:'New notice',body:'Open Notice Board to read the announcement.',
                 threadType:'ANNOUNCEMENT',messageType:'TEXT',priority:job.priority_level,targetRoles:[],targetProfileIds:ids,
-                notificationCode:'NOTICE_PUBLISHED',metaJson:{page:'./notice_board.html',deepLink:'notice_board.html'}},c);
+                notificationCode:'NOTICE_PUBLISHED',metaJson:{noticeId:id,page:'./notice_board.html',deepLink:'notice_board.html'}},c);
               if(result.ok)delivered=result.recipientCount;
               else if(!/No matching recipients|filtered by notification/.test(result.error))throw Error('Notice delivery failed');
             }

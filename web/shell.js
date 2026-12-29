@@ -934,7 +934,7 @@
       seen.add(item.key);
       if(!item.children){
         if(family){
-          const label={visitor:'Student pickup',planning:'Syllabus & progress',notifications_communication:'Messages & alerts'}[item.key];
+          const label={visitor:'Student pickup',planning:'Syllabus & progress',notifications_communication:'Alerts'}[item.key];
           if(label)return {...item,label};
         }
         if(item.key===primary){
@@ -1177,7 +1177,7 @@
     if (key === 'notifications') {
       return {
         key,
-        label: 'Notifications',
+        label: 'Alerts',
         route: './notifications_communication.html',
         icon: '<path d="M12 22a2.5 2.5 0 0 0 2.4-2h-4.8A2.5 2.5 0 0 0 12 22zm7-6V11a7 7 0 1 0-14 0v5L3 18v1h18v-1z"/>'
       };
@@ -1232,7 +1232,7 @@
           </button>
           <button id="notificationsTabBtn" class="dashboard-tab-btn" type="button" role="tab" aria-selected="false">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22a2.5 2.5 0 0 0 2.4-2h-4.8A2.5 2.5 0 0 0 12 22zm7-6V11a7 7 0 1 0-14 0v5L3 18v1h18v-1z"/></svg>
-            <span class="wide-tab-label">Notifications</span><span class="compact-tab-label">Alerts</span>
+            <span>Alerts</span>
           </button>
           <button id="profileTabBtn" class="dashboard-tab-btn" type="button" role="tab" aria-selected="false">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12a5 5 0 1 0-5-5 5 5 0 0 0 5 5zm0 2c-4.3 0-8 2.1-8 4.5V21h16v-2.5c0-2.4-3.7-4.5-8-4.5z"/></svg>
@@ -1290,7 +1290,7 @@
       tasks.onclick=()=>location.assign('./dashboard.html#tasks');
     }
     notifications.onclick=()=>{
-      if (key!=='notifications_communication') location.assign('./notifications_communication.html');
+      if (key!=='notifications_communication'||new URLSearchParams(location.search).has('view')) location.assign('./notifications_communication.html');
     };
     profile.onclick=()=>{
       if (key!=='personal_settings') location.assign('./personal_settings.html');
@@ -2661,6 +2661,18 @@
         profileId:p.profileId,tenantId:p.tenantId,tenantName:p.tenantName,roleCode:p.roleCode,
         roleName:p.roleName,campusId:p.campusId,campusName:p.campusName
       }))];
+  }
+
+  // Wi-Fi connectivity alone says nothing about gateway reachability.
+  async function savedSwitchNeeded(){
+    if(networkUnavailable||!navigator.onLine)return true;
+    const controller=new AbortController();
+    const timer=setTimeout(()=>controller.abort(),3000);
+    try{
+      const response=await fetch(api('/health'),{cache:'no-store',credentials:'omit',signal:controller.signal});
+      return response.status===408||response.status>=500;
+    }catch{return true;}
+    finally{clearTimeout(timer);}
   }
 
   async function safeSchoolSwitch(){
@@ -4275,7 +4287,10 @@
         el.profileSelect.value=state.activeProfile.profileId;
         if(!selected||profileId===state.activeProfile.profileId||el.profileSelect.disabled)return;
         if(window.GGSync?.nativeRecords){
-          if(!reconnecting&&(networkUnavailable||!navigator.onLine)){
+          const owner=window.GGSync.identity(),version=contextVersion;
+          const offline=!reconnecting&&await savedSwitchNeeded();
+          if(!owner||owner!==window.GGSync.identity()||version!==contextVersion||el.profileSelect.disabled)return;
+          if(offline){
             try{
               await loadHelper('GGSchools','school-workspaces');
               await window.GGSchools.open(selected,undefined,state.profiles);
@@ -4297,7 +4312,7 @@
         setBusy(true, 'Switching profile', 'Loading your dashboard...');
         try {
           const out = await postJson(api('/auth/profile/select'), { token: state.sessionToken, profileId });
-          if(out.offline&&!reconnecting&&window.GGSync?.nativeRecords){
+          if((out.offline||out.retryable&&!out.conflict)&&!reconnecting&&window.GGSync?.nativeRecords){
             await loadHelper('GGSchools','school-workspaces');
             return await window.GGSchools.open(selected,undefined,state.profiles);
           }
@@ -4344,14 +4359,16 @@
         const wardId = String(el.wardSelect.value || '').trim();
         el.wardSelect.value=state.activeWardId;
         if(!wardId||wardId===state.activeWardId||!state.wards.some(w=>w.studentId===wardId))return;
-        if(window.GGSync?.nativeRecords&&(networkUnavailable||!navigator.onLine)){
+        const version=contextVersion;
+        const offline=window.GGSync?.nativeRecords&&await savedSwitchNeeded();
+        if(version!==contextVersion||el.wardSelect.disabled)return;
+        if(offline){
           try{
             await loadHelper('GGSchools','school-workspaces');
             await window.GGSchools.open(state.activeProfile,wardId,state.profiles);
           }catch{setMessage('Connect to load this child’s records.');}
           return;
         }
-        const version=contextVersion;
         if(window.GGWork?.hasPending()||window.GGSync?.nativeRecords&&!await safeSchoolSwitch()){
           setMessage('Finish syncing saved work before switching children.');
           return;

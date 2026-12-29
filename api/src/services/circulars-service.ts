@@ -1163,6 +1163,7 @@ export async function remindCircular(input: {
     messageType: 'CIRCULAR',
     priority: 'HIGH',
     notificationCode: 'CIRCULAR_REMINDER',
+    metaJson:{circularId},
     campusId: recipients.campusId,
     targetProfileIds: targetProfiles
   }, 'publication', scoped.institutionId);

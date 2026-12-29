@@ -21,6 +21,23 @@ tickets. Reuse domain authorization and receipts. No session selection or
 new token is issued. The deadline is the earlier of eight hours and saved
 workspace expiry. Review conflicting submissions under the original selection.
 
+### Xiaomi synthetic retry check
+
+From android, build with `./gradlew :app:assembleDebug -PGG_SYNC_LAB=true -PAPI_ROOT=http://localhost:39171`.
+This replaces the debug APK output, not the installed school app. Verify the
+application ID ends in .synclab before installing it. The lab has separate
+storage, no Google services configuration and only generates synthetic data.
+Rebuild normally without GG_SYNC_LAB before distributing the regular debug APK.
+
+From api, run `node scripts/sync-lab.mjs` (loopback port 39172, five minutes).
+Leave device port 39171 unforwarded. Open GG Sync Lab once. After it minimizes
+and both slots report connection failure, run `adb reverse tcp:39171 tcp:39172`.
+Expect one Parent receipt and Teacher 503 followed by confirmation of the same
+request. Check GGSync logs for both receipt=ok; do not reopen the lab or
+trigger a worker. Remove the test route with `adb reverse --remove tcp:39171`.
+This covers native delivery only; use the isolated API release tests for
+authorization and database idempotency. Do not route the school app to the lab.
+
 ## Phase 103: expiry recovery
 
 Attendance, private saves and removals, and workflow batches use the same

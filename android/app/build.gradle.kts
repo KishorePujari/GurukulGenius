@@ -11,7 +11,8 @@ plugins {
   id("org.jetbrains.kotlin.kapt")
 }
 
-if (file("google-services.json").isFile || file("src/staging/google-services.json").isFile) {
+val syncLab = providers.gradleProperty("GG_SYNC_LAB").orNull == "true"
+if (!syncLab && (file("google-services.json").isFile || file("src/staging/google-services.json").isFile)) {
   apply(plugin = "com.google.gms.google-services")
 }
 
@@ -50,6 +51,11 @@ android {
       )
     }
     debug {
+      if (syncLab) {
+        require(apiRootFromProp.get() == "http://localhost:39171")
+        applicationIdSuffix = ".synclab"
+        manifestPlaceholders["launcherName"] = "GG Sync Lab"
+      }
       buildConfigField("boolean", "DEBUG_WEBVIEW", "true")
     }
     create("staging") {
@@ -77,6 +83,10 @@ android {
   // Never merge the legacy src/main/assets/web snapshot into any variant.
   sourceSets.getByName("main").assets.setSrcDirs(emptyList<String>())
   sourceSets.getByName("debug").assets.setSrcDirs(listOf(layout.buildDirectory.dir("generated/debugAssets")))
+  if (syncLab) {
+    sourceSets.getByName("debug").java.srcDir("src/syncLab/java")
+    sourceSets.getByName("debug").manifest.srcFile("src/syncLab/AndroidManifest.xml")
+  }
   sourceSets.getByName("release").assets.setSrcDirs(listOf(layout.buildDirectory.dir("generated/releaseAssets")))
   sourceSets.getByName("staging").apply {
     assets.setSrcDirs(listOf(layout.buildDirectory.dir("generated/releaseAssets")))

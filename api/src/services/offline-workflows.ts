@@ -22,6 +22,8 @@ import {upsertHomework} from './homework-service.js';
 import {applyStaffLeaveRequest} from './hr-staff-service.js';
 import {AccessDenied} from './timetable.js';
 import {resolveTenantAccessFromToken} from './tenant-access-service.js';
+import {readAlerts} from '../repositories/alerts.js';
+import {communicationActions} from './feature-policy.js';
 
 const uuid=z.string().uuid(),day=z.string().date();
 const base=z.object({requestId:uuid,campusId:uuid,recorded:z.number().int().positive()}).strict();
@@ -31,6 +33,8 @@ const schedule={owner:uuid,due:day,notes:z.string().trim().max(2000)};
 const title=z.string().trim().min(2).max(140),notes=z.string().trim().min(2).max(2000);
 const cycle={id:uuid,revision:z.number().int().positive()},percent=z.number().int().min(1).max(100);
 const operation=z.discriminatedUnion('op',[
+  base.extend({op:z.literal('alertRead'),campusId:uuid.nullable(),
+    items:z.array(z.object({threadId:uuid,messageId:uuid.nullable()}).strict()).min(1).max(100)}),
   base.extend({op:z.literal('publishWork'),assignment:upsertSchema.omit({token:true,homeworkId:true,
     revision:true,institutionId:true,campusId:true,sections:true,recipients:true,group:true,publishAt:true,status:true})
     .extend({dueAt:z.string().datetime().nullable()}).strict()}),
@@ -89,7 +93,7 @@ export function revision(item:unknown){
 }
 
 async function apply(batch:Batch,item:Batch['items'][number]){
-  if(item.op==='notice'||item.op==='circular')throw new SetupConflict('Invalid operation');
+  if(item.op==='notice'||item.op==='circular'||item.op==='alertRead')throw new SetupConflict('Invalid operation');
   const {token,institutionId,profileId,role}=batch;
   const {requestId,campusId,op,recorded,...values}=item;
   const receipt={requestId,profileId,institutionId,campusId,role,recorded,operation:op,
@@ -148,13 +152,17 @@ export async function upload(batch:Batch){
   if(!auth.ok)return {status:401,ok:false,error:'Profile unavailable'};
   const a=auth.access;
   if(a.isCompanyRole || a.profileId!==batch.profileId || a.tenantId!==batch.institutionId || a.roleCode!==batch.role ||
-     (['PARENT','STUDENT'].includes(a.roleCode)&&batch.items.some(i=>!['circular','notice','ticket','respond','leave','homework'].includes(i.op))))
+     (['PARENT','STUDENT'].includes(a.roleCode)&&batch.items.some(i=>!['alertRead','circular','notice','ticket','respond','leave','homework'].includes(i.op))))
     return {status:403,ok:false,error:'Access denied'};
   const accepted:string[]=[],review:string[]=[];
   const reasons:Record<string,string>={};
   for(const item of batch.items){
     try{
-      if(item.op==='circular'){
+      if(item.op==='alertRead'){
+        if(item.campusId!==(a.campusId||null)||item.recorded>Date.now()+60000||item.recorded<Date.now()-28800000||
+           !communicationActions(a.permissions,a.disabledFeatures).inbox)throw new AccessDenied('Alerts unavailable');
+        await readAlerts(a,item.items);
+      }else if(item.op==='circular'){
         if(item.campusId!==(a.campusId||null)||item.recorded>Date.now()+60000||item.recorded<Date.now()-28800000)
           throw new SetupConflict('Expired circular action');
         const args={token:batch.token,institutionId:a.tenantId,circularId:item.circularId,revision:item.revision};

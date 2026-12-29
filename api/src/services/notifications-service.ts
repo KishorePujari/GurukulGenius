@@ -1,9 +1,10 @@
 import { communicationActions, featureEnabled } from './feature-policy.js';
 import {inboxSql,visibleInbox} from '../repositories/frequent-reads.js';
+import {alertPage,readAlerts,type AlertFilter,type SeenAlert} from '../repositories/alerts.js';
 import { db } from '../db.js';
 import { audiencePolicy, saveOptional, sosRecipients, validTargets } from '../repositories/notification-eligibility.js';
 import { transaction } from '../repositories/onboarding.js';
-import { authenticatedAccess } from './tenant-access-service.js';
+import { authenticatedAccess,type TenantAccessProfile } from './tenant-access-service.js';
 import {changeScopes} from './mobile-changes.js';
 import { sendViaProvider } from './notification-providers-service.js';
 import {detachDevice} from '../repositories/push-devices.js';
@@ -698,6 +699,7 @@ async function resolveAccessForToken(token: string, targetCampusId?: string | nu
       context: ActiveContext;
       activeProfile: ActiveProfileView;
       actions: ReturnType<typeof communicationActions>;
+      actor: TenantAccessProfile;
       allowedCampusIds: string[];
       wholeSchool:boolean;
       permissions: string[];
@@ -714,6 +716,7 @@ async function resolveAccessForToken(token: string, targetCampusId?: string | nu
       roleCode:normalizeRoleCode(activeProfile.roleCode),institutionId:targetInstitutionId||activeProfile.tenantId},
     activeProfile,
     actions: communicationActions(access.access.permissions, access.access.disabledFeatures),
+    actor:access.access,
     allowedCampusIds: access.access.allowedCampusIds,
     wholeSchool:access.access.isCompanyRole||['SUPER_ADMIN','CHAIRMAN_FOUNDER'].includes(access.access.roleCode),
     permissions: access.access.permissions,
@@ -1360,6 +1363,7 @@ export async function sendCommunicationMessage(input: {
 
 export async function listCommunicationInbox(input: {
   token: string;
+  filter?:AlertFilter;
   page?: number;
   pageSize?: number;
   includeArchived?: boolean;
@@ -1404,11 +1408,12 @@ export async function listCommunicationInbox(input: {
   const includeArchived = Boolean(input.includeArchived);
 
   const scope=[access.context.profileId,access.context.institutionId,access.allowedCampusIds,includeArchived];
-  const countResult = await db.query(`SELECT COUNT(*)::int AS total
+  const pageRows=input.filter?await alertPage(access.actor,input.filter,pageSize,offset):null;
+  const countResult = pageRows?{rows:pageRows}:await db.query(`SELECT COUNT(*)::int AS total
     FROM (${visibleInbox}) v WHERE $4::boolean OR NOT v.is_archived`,scope);
   const total = Number(countResult.rows[0]?.total || 0);
 
-  const result = await db.query(
+  const result = pageRows?{rows:pageRows}:await db.query(
     `SELECT
        i.thread_id::text AS thread_id,
        i.updated_at,
@@ -1449,6 +1454,7 @@ export async function listCommunicationInbox(input: {
       unreadCount: Number(row.unread_count || 0),
       isUnread: Boolean(row.is_unread),
       isArchived: Boolean(row.is_archived),
+      ...(input.filter?{action:row.action||null,deadline:row.due_at,units:row.units||[]}:{}),
       lastMessage: row.message_id
         ? {
             messageId: String(row.message_id),
@@ -1612,6 +1618,14 @@ export async function getCommunicationThreadMessages(input: {
       senderName: String(row.sender_name || 'System')
     }))
   };
+}
+
+export async function markAlertsRead(token:string,items:SeenAlert[]|null){
+  const auth=await authenticatedAccess({token});
+  if(!auth.ok||!communicationActions(auth.access.permissions,auth.access.disabledFeatures).inbox)
+    return {ok:false as const,error:'Not allowed to view communication inbox'};
+  const result=await readAlerts(auth.access,items);
+  return {ok:true as const,count:result.rowCount};
 }
 
 export async function markCommunicationThreadRead(input: {

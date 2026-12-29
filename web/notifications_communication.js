@@ -15,8 +15,11 @@
     'FRONT_DESK', 'SECURITY', 'STUDENT'
   ];
 
-  window.GGShell.mountPage({
-    title: 'Notifications & Communication',
+  const shell=window.GGShell;
+  const view=new URLSearchParams(location.search).get('view');
+  const messages=view==='messages', tools=view==='manage';
+  shell.mountPage({
+    title: tools?'Communication':messages?'Messages':'Alerts',
     activeNav: 'notifications_communication',
     includeContextPanel: false,
     contentHtml:
@@ -70,17 +73,29 @@
         '<p id="reminderStatus" class="msg"></p>' +
       '</article>' +
 
-      '<article id="inboxCard" class="dash-card">' +
-        '<div class="dash-card-head"><h3>Inbox</h3><div><button id="inboxLoadBtn" type="button" class="pill">Load Inbox</button><button id="inboxMarkReadBtn" type="button" class="pill">Mark Thread Read</button></div></div>' +
-        '<div class="admin-filters">' +
-          '<select id="inboxPageSize" aria-label="Records per page"><option value="20" selected>20</option><option value="50">50</option></select>' +
-          '<select id="inboxIncludeArchived" aria-label="Include archived conversations"><option value="false">Active Threads</option><option value="true">Include Archived</option></select>' +
-          '<input id="activeThreadId" readonly placeholder="Selected Thread ID" />' +
-        '</div>' +
-        '<div class="table-wrap"><table class="entity-table"><thead><tr><th>Thread</th><th>Type</th><th>Unread</th><th>Last Update</th><th>Last Message</th><th>Action</th></tr></thead><tbody id="inboxTableBody"></tbody></table></div>' +
-        '<div id="threadMessages" class="notification-list"></div>' +
-        '<p id="inboxStatus" class="msg"></p>' +
-      '</article>' +
+      `<article id="inboxCard" class="dash-card alert-centre">
+        <div class="dash-card-head">
+          <h3>${messages?'Messages':tools?'Communication':'Alerts'}</h3>
+          <nav aria-label="Communication views">
+            <a href="./notifications_communication.html" id="alertsLink" hidden>Alerts</a>
+            <a href="?view=messages" id="messagesLink" hidden>Messages</a>
+            <a href="?view=manage" id="manageLink" hidden>Manage</a>
+          </nav>
+        </div>
+        <div id="alertControls" hidden>
+          <div role="group" aria-label="Filter alerts">
+            <button class="pill" data-filter="pending" aria-pressed="true">Pending</button>
+            <button class="pill" data-filter="all" aria-pressed="false">All</button>
+            <button class="pill" data-filter="read" aria-pressed="false">Read</button>
+          </div>
+          <button class="pill" id="readAll" hidden>Mark all as read</button>
+        </div>
+        <p id="inboxStatus" role="status"></p>
+        <div id="threadMessages" tabindex="-1"></div>
+        <div id="alertRows"></div>
+        <button class="pill" id="olderAlerts" hidden>Show more</button>
+        <button class="pill" id="archiveAlerts" hidden>Archived</button>
+      </article>` +
 
       '<article id="templateCard" class="dash-card" hidden>' +
         '<div class="dash-card-head"><h3>Templates Manager</h3><div><button id="templateSaveBtn" type="button" class="pill">Save Template</button><button id="templateLoadBtn" type="button" class="pill">Load</button><button id="templatePreviewBtn" type="button" class="pill">Preview</button></div></div>' +
@@ -118,7 +133,7 @@
         '<p id="reportStatusText" class="msg"></p>' +
       '</article>' +
 
-      '<article id="prefCard" class="dash-card">' +
+      '<article id="prefCard" class="dash-card" hidden>' +
         '<div class="dash-card-head"><h3>Recipient Preferences</h3><button id="prefSaveBtn" type="button" class="pill">Save Preferences</button></div>' +
         '<div class="admin-filters">' +
           '<input id="prefProfileIdInput" placeholder="Profile ID" />' +
@@ -172,12 +187,10 @@
   const reminderTableBody = document.getElementById('reminderTableBody');
   const reminderStatus = document.getElementById('reminderStatus');
 
-  const inboxLoadBtn = document.getElementById('inboxLoadBtn');
-  const inboxMarkReadBtn = document.getElementById('inboxMarkReadBtn');
-  const inboxPageSize = document.getElementById('inboxPageSize');
-  const inboxIncludeArchived = document.getElementById('inboxIncludeArchived');
-  const activeThreadId = document.getElementById('activeThreadId');
-  const inboxTableBody = document.getElementById('inboxTableBody');
+  const byId=id=>document.getElementById(id);
+  const list=byId('alertRows'),readAll=byId('readAll'),older=byId('olderAlerts');
+  let filter='pending',page=1,version=0,loaded=false;
+  const archived=byId('archiveAlerts');
   const threadMessages = document.getElementById('threadMessages');
   const inboxStatus = document.getElementById('inboxStatus');
   const templateSaveBtn = document.getElementById('templateSaveBtn');
@@ -285,7 +298,12 @@
     const row = thread && typeof thread === 'object' ? thread : {};
     const meta = row.metaJson && typeof row.metaJson === 'object' ? row.metaJson : {};
     const threadType = String(row.threadType || '').trim().toUpperCase();
-    if(['academic_calendar.html','timetable.html'].includes(meta.deepLink))return './'+meta.deepLink;
+    if(['academic_calendar.html','timetable.html','exams_dashboard.html'].includes(meta.deepLink))return './'+meta.deepLink;
+    if(['ATTENDANCE_REMINDER','ATTENDANCE_OVERDUE'].includes(meta.reminderRuleType))
+      return isWardAwareRole()?'./attendance_parent.html':shell.canOpen('attendance_take')?'./attendance_take.html':'';
+    if(threadType==='CIRCULAR'&&meta.circularId)
+      return './circular_detail.html?id='+encodeURIComponent(meta.circularId)+'&institutionId='+encodeURIComponent(shell.getActiveProfile().tenantId);
+    if(threadType==='ANNOUNCEMENT'&&meta.noticeId)return './notice_board.html?noticeId='+encodeURIComponent(meta.noticeId);
     if(threadType==='SYSTEM'&&/^giving\.html\?receipt=[a-f0-9-]+&school=[a-f0-9-]+&campus=[a-f0-9-]+$/.test(meta.givingReceipt))
       return './'+meta.givingReceipt;
     if (threadType === 'HOMEWORK' && meta.homeworkId) {
@@ -293,52 +311,28 @@
       return `./homework_detail.html?id=${encodeURIComponent(String(meta.homeworkId))}${fromParent}`;
     }
     if (threadType === 'CIRCULAR') return './circulars_feed.html';
-    if (threadType === 'ANNOUNCEMENT') return './notice_board.html';
     return '';
-  }
-
-  function relatedActionLabel(thread) {
-    if(thread?.metaJson?.deepLink==='academic_calendar.html')return 'Open Calendar';
-    if(thread?.metaJson?.deepLink==='timetable.html')return 'Open Timetable';
-    if(thread?.metaJson?.givingReceipt)return 'Open receipt';
-    const threadType = String((thread && thread.threadType) || '').trim().toUpperCase();
-    if (threadType === 'HOMEWORK') return 'Open Homework';
-    if (threadType === 'CIRCULAR') return 'Open Circulars';
-    if (threadType === 'ANNOUNCEMENT') return 'Open Notice Board';
-    return 'Open Related';
   }
 
   function applyViewMode(status = {}) {
     canManage = Boolean(status.canManage);
     canManageReminders = Boolean(status.canManageReminders);
-    commComposeCard.hidden = !status.canSend;
-    sosCard.hidden = !status.canSendSos;
-    reminderCard.hidden = !canManageReminders;
-    templateCard.hidden = reportCard.hidden = !canManage;
-    if (inboxCard) inboxCard.classList.toggle('dash-card-primary', !canManage);
-    if (prefCard) prefCard.hidden = !canManage;
+    const available=status.canSend||status.canSendSos||canManageReminders||canManage;
+    byId('manageLink').hidden=tools||!available;
+    commComposeCard.hidden=!tools||!status.canSend;
+    sosCard.hidden=!tools||!status.canSendSos;
+    reminderCard.hidden=!tools||!canManageReminders;
+    templateCard.hidden=reportCard.hidden=prefCard.hidden=!tools||!canManage;
+    if(tools&&status.ok&&!available)setStatus(inboxStatus,'Communication tools are not available for this role.',true);
   }
 
-  async function markThreadReadSilently(threadId) {
-    const token = window.GGShell.getSessionToken();
-    const cleanThreadId = String(threadId || '').trim();
-    if (!cleanThreadId) return;
-    try {
-      await window.GGShell.patchJson(window.GGShell.api('/notifications/thread/read'), {
-        token,
-        threadId: cleanThreadId
-      });
-    } catch (_err) {
-      // best effort only
-    }
-  }
 
   async function loadStatus() {
     applyViewMode();
     const token = window.GGShell.getSessionToken();
     const out = await window.GGShell.getJson(window.GGShell.api('/notifications/status?token=' + encodeURIComponent(token)));
     if (!out.ok) {
-      setStatus(inboxStatus, out.error || 'Communication unavailable', true);
+      if(tools)setStatus(inboxStatus,'Could not load communication tools.',true);
       return false;
     }
     for (const [select, allowed] of [[commThreadType, out.messageTypes], [commMessageType, out.messageTypes],
@@ -373,7 +367,7 @@
       });
       if (!out.ok) return setStatus(commStatus, out.error || 'Unable to send communication', true);
       void privateDraft?.finish();
-      setStatus(commStatus, `Sent to ${out.recipientCount} recipient(s). Thread: ${out.threadId}. Skipped by policy: ${out.skippedByPreference || 0}.`);
+      setStatus(commStatus, `Sent to ${out.recipientCount} recipient(s).`+(out.skippedByPreference?` Skipped by preference: ${out.skippedByPreference}.`:''));
       await loadInbox();
     } finally {
       window.GGShell.setBusy(false);
@@ -466,110 +460,216 @@
     await loadInbox();
   }
 
-  function renderInboxRows(rows) {
-    currentInboxRows = Array.isArray(rows) ? rows : [];
-    if (!rows.length) {
-      inboxTableBody.innerHTML = '<tr><td colspan="6">No inbox threads found.</td></tr>';
-      return;
+  const unread=row=>row.isUnread||Number(row.unreadCount)>0;
+  const matches=row=>filter==='archived'?row.isArchived:!row.isArchived&&
+    (filter==='all'||(filter==='read'?!unread(row):unread(row)||row.action));
+  function renderInboxRows(){
+    const rows=currentInboxRows.filter(matches);
+    const children=shell.getWards?.()||[];
+    const today=new Date(),yesterday=new Date();
+    yesterday.setDate(today.getDate()-1);
+    let last='';
+    list.replaceChildren();
+    for(const row of rows){
+      const date=new Date(row.lastMessage?.createdAt||row.updatedAt);
+      const valid=Number.isFinite(+date);
+      const group=!valid?'Earlier':date.toDateString()===today.toDateString()?'Today':
+        date.toDateString()===yesterday.toDateString()?'Yesterday':date.toLocaleDateString(undefined,{day:'numeric',month:'short',year:'numeric'});
+      if(group!==last){
+        const heading=document.createElement('h4');
+        heading.textContent=last=group;
+        list.append(heading);
+      }
+      const button=document.createElement('button');
+      button.type='button';
+      button.className='alert-entry';
+      button.dataset.unread=String(!!unread(row));
+      const meta=row.metaJson||{};
+      const child=children.length>1?children.filter(c=>row.units?.includes(c.studentId)||c.studentId===meta.studentId).map(c=>c.fullName).join(', '):'';
+      const due=row.deadline||meta.dueAt;
+      const hints=[unread(row)?'Unread':'',row.lastMessage?.priority==='HIGH'?'Important':'',child,
+        row.action==='Homework'?'Homework pending':row.action,
+        due&&Number.isFinite(Date.parse(due))?'Due '+new Date(due).toLocaleDateString(undefined,{day:'numeric',month:'short'}):''].filter(Boolean);
+      button.innerHTML='<span><strong>'+escapeHtml(row.title||row.lastMessage?.title||'School update')+'</strong>'+
+        '<span class="alert-preview">'+escapeHtml(row.lastMessage?.body)+'</span>'+
+        (hints.length?'<small>'+escapeHtml(hints.join(' · '))+'</small>':'')+'</span>'+
+        '<time>'+(valid?date.toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'}):'')+'</time><span aria-hidden="true">›</span>';
+      button.onclick=()=>openAlert(row,button);
+      list.append(button);
     }
-    inboxTableBody.innerHTML = rows.map((row) => {
-      const msg = row.lastMessage && row.lastMessage.body ? row.lastMessage.body : '';
-      const route = resolveThreadRoute(row);
-      const relatedAction = route
-        ? `<button type="button" class="pill" data-action="open-related" data-route="${escapeHtml(route)}" data-thread-id="${escapeHtml(String(row.threadId || ''))}">${escapeHtml(relatedActionLabel(row))}</button>`
-        : '';
-      return '<tr>' +
-        `<td>${escapeHtml(row.title || '')}</td>` +
-        `<td>${escapeHtml(row.threadType || '')}</td>` +
-        `<td>${escapeHtml(String(row.unreadCount || 0))}</td>` +
-        `<td>${escapeHtml(String(row.updatedAt || ''))}</td>` +
-        `<td>${escapeHtml(msg).slice(0, 120)}</td>` +
-        `<td><div class="feed-toolbar-actions"><button type="button" class="pill" data-action="open-thread" data-thread-id="${escapeHtml(row.threadId)}">Open Thread</button>${relatedAction}</div></td>` +
-      '</tr>';
-    }).join('');
-  }
-
-  function renderThreadMessages(thread, rows) {
-    if (!rows.length) {
-      threadMessages.innerHTML = '<p class="msg">No messages in selected thread.</p>';
-      return;
-    }
-    const cards = rows.map((row) => (
-      `<div class="notification-item">` +
-        `<div><strong>${escapeHtml(row.senderName || 'System')}</strong> <span class="context-meta">${escapeHtml(row.createdAt || '')} • ${escapeHtml(row.priority || '')}</span></div>` +
-        `<div>${escapeHtml(row.title || '')}</div>` +
-        `<div class="context-meta">${escapeHtml(row.body || '')}</div>` +
-      `</div>`
-    )).join('');
-    const route = resolveThreadRoute(thread);
-    const action = route
-      ? `<button type="button" class="pill" data-action="open-related" data-route="${escapeHtml(route)}" data-thread-id="${escapeHtml(String(thread.threadId || ''))}">${escapeHtml(relatedActionLabel(thread))}</button>`
-      : '';
-    threadMessages.innerHTML = `<div class="dash-card-head"><h3>${escapeHtml(thread.title || 'Thread')}</h3><div class="feed-toolbar-actions"><span class="pill">${escapeHtml(thread.threadType || '')}</span>${action}</div></div>${cards}`;
-  }
-
-  async function openThread(threadId) {
-    const shell=window.GGShell,saved=shell.savedScreen?.();
-    const store=shell.privateView?.('notifications_communication','thread:'+threadId);
-    if(saved){
-      const thread=currentInboxRows.find(r=>r.threadId===threadId);
-      threadMessages.replaceChildren();
-      const copy=thread&&await store?.read().catch(()=>null);
-      if(!saved.valid())return;
-      if(!copy?.value)return setStatus(inboxStatus,'Connect to open this thread.',true);
-      renderThreadMessages(thread,copy.value);
-      setTimeout(()=>{if(!saved.valid()||Date.now()>=copy.expires)threadMessages.replaceChildren();},copy.expires-Date.now()+10);
-      return;
-    }
-    const token = window.GGShell.getSessionToken();
-    activeThreadId.value = threadId;
-    const out = await window.GGShell.getJson(window.GGShell.api('/notifications/thread/messages?token=' + encodeURIComponent(token) + '&threadId=' + encodeURIComponent(threadId) + '&page=1&pageSize=100'));
-    if(out.denied)shell.denySavedView?.();
-    if (!out.ok) return setStatus(inboxStatus, out.error || 'Unable to load thread', true);
-    void store?.save((out.rows||[]).map(({senderName,createdAt,priority,title,body})=>({senderName,createdAt,priority,title,body}))).catch(()=>{});
-    renderThreadMessages(out.thread || {}, Array.isArray(out.rows) ? out.rows : []);
-    if (currentInboxRows.some(row => row.threadId === threadId && row.unreadCount > 0)) {
-      await markThreadReadSilently(threadId);
-      await loadInbox();
+    readAll.hidden=filter==='archived'||!rows.some(unread);
+    readAll.textContent=shell.savedScreen?.()||!navigator.onLine?'Mark saved as read':'Mark all as read';
+    archived.hidden=!!shell.savedScreen?.()||!['all','archived'].includes(filter);
+    archived.textContent=filter==='archived'?'Back to all':'Archived';
+    if(!rows.length){
+      const empty=document.createElement('p');
+      empty.textContent=filter==='pending'?'You’re all caught up.':filter==='read'?'No read alerts yet.':'No alerts here.';
+      list.append(empty);
     }
   }
 
-  let inboxVersion=0;
-  async function loadInbox(refreshBadge=true) {
-    if(window.GGShell.savedScreen?.())return;
-    const store=window.GGShell.privateView?.('notifications_communication','inbox');
-    const version=++inboxVersion;
-    const token = window.GGShell.getSessionToken();
-    const out = await window.GGShell.getJson(window.GGShell.api(
-      '/notifications/inbox?token=' + encodeURIComponent(token)
-      + '&page=1&pageSize=' + encodeURIComponent(String(inboxPageSize.value || '20'))
-      + '&includeArchived=' + encodeURIComponent(String(inboxIncludeArchived.value || 'false'))
-    ));
-    if(version!==inboxVersion)return;
-    if(out.denied)window.GGShell.denySavedView?.();
-    if (!out.ok) return setStatus(inboxStatus, out.error || 'Unable to load inbox', true);
-    renderInboxRows(Array.isArray(out.rows) ? out.rows : []);
-    void store?.save(currentInboxRows.map(({threadId,title,threadType,unreadCount,updatedAt,lastMessage})=>({
-      threadId,title,threadType,unreadCount,updatedAt,lastMessage:{body:lastMessage?.body?.slice(0,120)}
-    }))).catch(()=>{});
-    setStatus(inboxStatus, `Loaded ${out.total || 0} thread(s).`);
-    if (refreshBadge && typeof window.GGShell.refreshNotificationInboxSummary === 'function') {
-      await window.GGShell.refreshNotificationInboxSummary();
-    }
-  }
-
-  async function markCurrentThreadRead() {
-    const token = window.GGShell.getSessionToken();
-    const threadId = String(activeThreadId.value || '').trim();
-    if (!threadId) return setStatus(inboxStatus, 'Select a thread first.', true);
-    const out = await window.GGShell.patchJson(window.GGShell.api('/notifications/thread/read'), {
-      token,
-      threadId
+  async function cacheRows(snapshot=false){
+    if(!snapshot&&(filter==='archived'||!complete&&filter!=='all'))return;
+    const store=shell.privateView?.('notifications_communication','inbox');
+    if(!store)return;
+    const rows=currentInboxRows.slice(0,100).map(row=>{
+      const m=row.metaJson||{},last=row.lastMessage||{};
+      const metaJson=Object.fromEntries(['homeworkId','noticeId','circularId','studentId','deepLink','dueAt','reminderRuleType','givingReceipt']
+        .filter(key=>typeof m[key]==='string').map(key=>[key,m[key]]));
+      return {...row,metaJson,lastMessage:{messageId:last.messageId,body:last.body?.slice(0,500),
+        truncated:!!last.truncated||last.body?.length>500,createdAt:last.createdAt,priority:last.priority}};
     });
-    if (!out.ok) return setStatus(inboxStatus, out.error || 'Unable to mark read', true);
-    setStatus(inboxStatus, 'Thread marked as read.');
-    await loadInbox();
+    await store.save(rows).catch(()=>{});
   }
+
+  async function markRead(rows,all=false){
+    const items=rows.filter(unread).map(r=>({threadId:r.threadId,messageId:r.lastMessage?.messageId||null}));
+    if(!items.length)return true;
+    const saved=shell.savedScreen?.();
+    if(saved&&!saved.valid())return false;
+    const token=shell.getSessionToken();
+    const owner=window.GGSync?.identity?.();
+    let queued=false;
+    const out=saved||!navigator.onLine?{offline:true}:await shell.patchJson(shell.api('/notifications/thread/read'),
+      {token,...(all?{all:true}:{items})});
+    if(owner!==window.GGSync?.identity?.()||token!==shell.getSessionToken()||saved&&!saved.valid())return false;
+    if(!out.ok){
+      if((out.offline||out.retryable)&&window.GGFlows?.alertRead&&items.length<=100){
+        try{await window.GGFlows.alertRead(items);queued=true;}catch{}
+      }
+      if(!queued){setStatus(inboxStatus,'Could not update read status. Please try again.',true);return false;}
+    }
+    if(owner!==window.GGSync?.identity?.()||token!==shell.getSessionToken()||saved&&!saved.valid())return false;
+    ++version;
+    older.disabled=false;
+    for(const row of rows){row.unreadCount=0;row.isUnread=false;}
+    renderInboxRows();
+    if(saved){
+      const store=await window.GGSync.vault('feed:private:inbox');
+      const record=saved.record;
+      await store.save({...record,value:currentInboxRows},record.expires-record.syncedAt).catch(()=>{});
+    }else await cacheRows();
+    if(!queued)void shell.refreshNotificationInboxSummary?.();
+    return true;
+  }
+
+  let opening=false;
+  async function openAlert(row,button){
+    if(opening)return;
+    opening=true;
+    try{
+      const saved=shell.savedScreen?.();
+      if(saved&&!saved.valid())return;
+      const route=resolveThreadRoute(row);
+      if(route){
+        await markRead([row]);
+        if(!saved||saved.valid())location.assign(route);
+        return;
+      }
+      const store=shell.privateView?.('notifications_communication','thread:'+row.threadId);
+      const out=saved?null:await shell.getJson(shell.api('/notifications/thread/messages?token='+encodeURIComponent(shell.getSessionToken())+'&threadId='+encodeURIComponent(row.threadId)+'&page=1&pageSize=100'));
+      if(out?.denied){shell.denySavedView?.();return;}
+      let history=out?.rows;
+      if(out?.ok)void store?.save(history.map(({senderName,createdAt,title,body})=>({senderName,createdAt,title,body,version:row.lastMessage?.messageId}))).catch(()=>{});
+      else if(saved||out?.offline){
+        history=(await store?.read().catch(()=>null))?.value;
+        if(row.lastMessage?.messageId&&history?.[0]?.version!==row.lastMessage.messageId)history=null;
+        if(!history?.length&&row.lastMessage?.body)history=[row.lastMessage];
+      }
+      if(!button.isConnected||saved&&!saved.valid())return;
+      if(!history?.length){
+        setStatus(inboxStatus,'Connect to read the full message.',true);
+        return;
+      }
+      threadMessages.innerHTML='<div class="dash-card-head"><h4>'+escapeHtml(row.title)+'</h4><button class="pill">Back to alerts</button></div>'+
+        history.map(m=>'<p><strong>'+escapeHtml(m.senderName||'School')+'</strong> '+escapeHtml(m.createdAt?new Date(m.createdAt).toLocaleString():'')+
+          '<br>'+escapeHtml(m.title)+'</p><p>'+escapeHtml(m.body)+'</p>').join('');
+      threadMessages.querySelector('button').onclick=()=>{
+        threadMessages.replaceChildren();list.hidden=false;byId('alertControls').hidden=false;
+        renderInboxRows();
+        if(!older.hidden&&filter==='pending')void loadInbox(false);
+        document.querySelector('[data-filter][aria-pressed=true]')?.focus();
+      };
+      list.hidden=true;
+      byId('alertControls').hidden=true;
+      threadMessages.focus();
+      if(history[0].truncated)setStatus(inboxStatus,'Connect to read the full message.');
+      else await markRead([row]);
+    }finally{opening=false;}
+  }
+
+  let complete=false;
+  async function loadInbox(refreshBadge=true,more=false){
+    if(tools||messages||!loaded)return;
+    const saved=shell.savedScreen?.();
+    if(saved){
+      if(saved.valid()){currentInboxRows=saved.record.value;renderInboxRows();}
+      return;
+    }
+    const request=++version,next=more?page+1:1;
+    older.disabled=true;
+    const snapshot=!more&&filter!=='archived'&&shell.privateView?.('notifications_communication','inbox');
+    const query=new URLSearchParams({token:shell.getSessionToken(),filter:snapshot?'all':filter,page:next,pageSize:50});
+    if(snapshot){
+      const recent=await shell.getJson(shell.api('/notifications/inbox?'+query));
+      if(request!==version||!snapshot.valid())return;
+      if(recent.ok){
+        currentInboxRows=recent.rows;
+        complete=recent.totalPages<=1;
+        await cacheRows(true);
+        if(request!==version)return;
+        if(complete||filter==='all'){
+          page=1;
+          older.disabled=false;
+          older.hidden=complete;
+          setStatus(inboxStatus,'');
+          renderInboxRows();
+          return;
+        }
+      }else if(recent.denied){
+        currentInboxRows=[];complete=false;
+        list.replaceChildren();threadMessages.replaceChildren();shell.denySavedView?.();return;
+      }
+      query.set('filter',filter);
+    }
+    complete=false;
+    const out=await shell.getJson(shell.api('/notifications/inbox?'+query));
+    if(request!==version)return;
+    older.disabled=false;
+    if(!out.ok){
+      if(out.denied){list.replaceChildren();threadMessages.replaceChildren();shell.denySavedView?.();}
+      else if(out.offline&&filter!=='archived'){
+        const copy=await shell.privateView?.('notifications_communication','inbox')?.read().catch(()=>null);
+        if(copy&&request===version){currentInboxRows=copy.value;renderInboxRows();return;}
+      }
+      return setStatus(inboxStatus,'Could not refresh alerts. Try again when connected.',true);
+    }
+    page=next;
+    currentInboxRows=more?[...new Map([...currentInboxRows,...out.rows].map(r=>[r.threadId,r])).values()]:out.rows;
+    older.hidden=page>=out.totalPages;
+    setStatus(inboxStatus,'');
+    renderInboxRows();
+    await cacheRows();
+    if(refreshBadge)void shell.refreshNotificationInboxSummary?.();
+  }
+  function chooseFilter(next){
+    ++version;
+    filter=next;
+    for(const b of document.querySelectorAll('[data-filter]'))b.setAttribute('aria-pressed',String(b.dataset.filter===filter));
+    older.hidden=true;
+    archived.hidden=true;
+    list.replaceChildren();
+    if(complete&&next!=='archived')return renderInboxRows();
+    void loadInbox(false);
+  }
+  for(const b of document.querySelectorAll('[data-filter]'))b.onclick=()=>chooseFilter(b.dataset.filter);
+  archived.onclick=()=>chooseFilter(filter==='archived'?'all':'archived');
+  older.onclick=()=>loadInbox(false,true);
+  readAll.onclick=async()=>{
+    readAll.disabled=true;
+    try{if(await markRead(currentInboxRows,true))await loadInbox(false);}
+    finally{readAll.disabled=false;}
+  };
 
   function parseJson(input, fallback) {
     try {
@@ -766,38 +866,6 @@
       setStatus(reminderStatus, `Loaded rule ${reminderRuleCode.value} for edit.`);
     });
 
-    inboxTableBody.addEventListener('click', async (event) => {
-      const btn = event.target.closest('button[data-action="open-thread"]');
-      if (btn) {
-        const threadId = String(btn.getAttribute('data-thread-id') || '').trim();
-        if (!threadId) return;
-        openThread(threadId);
-        return;
-      }
-      const relatedBtn = event.target.closest('button[data-action="open-related"]');
-      if (!relatedBtn) return;
-      const route = String(relatedBtn.getAttribute('data-route') || '').trim();
-      const threadId = String(relatedBtn.getAttribute('data-thread-id') || '').trim();
-      if (!route) return;
-      await markThreadReadSilently(threadId);
-      if (window.GGShell && typeof window.GGShell.refreshNotificationInboxSummary === 'function') {
-        await window.GGShell.refreshNotificationInboxSummary();
-      }
-      window.location.href = route;
-    });
-
-    threadMessages.addEventListener('click', async (event) => {
-      const btn = event.target.closest('button[data-action="open-related"]');
-      if (!btn) return;
-      const route = String(btn.getAttribute('data-route') || '').trim();
-      const threadId = String(btn.getAttribute('data-thread-id') || '').trim();
-      if (!route) return;
-      await markThreadReadSilently(threadId);
-      if (window.GGShell && typeof window.GGShell.refreshNotificationInboxSummary === 'function') {
-        await window.GGShell.refreshNotificationInboxSummary();
-      }
-      window.location.href = route;
-    });
 
     templateTableBody.addEventListener('click', (event) => {
       const btn = event.target.closest('button[data-action="template-edit"]');
@@ -820,9 +888,19 @@
   reminderLoadBtn.addEventListener('click', loadReminderRules);
   reminderSaveBtn.addEventListener('click', saveReminderRule);
   reminderRunNowBtn.addEventListener('click', runReminderRulesNow);
-  inboxLoadBtn.addEventListener('click', loadInbox);
-  window.addEventListener('gg:inbox-changed',()=>{if (!document.hidden) void loadInbox(false);});
-  inboxMarkReadBtn.addEventListener('click', markCurrentThreadRead);
+  let lastCount,refreshTimer;
+  const refresh=()=>{
+    clearTimeout(refreshTimer);
+    refreshTimer=setTimeout(()=>{if(!document.hidden&&!opening)void loadInbox(false);},150);
+  };
+  window.addEventListener('gg:inbox-count',({detail})=>{
+    if(lastCount!==undefined&&lastCount!==detail.count)refresh();
+    lastCount=detail.count;
+  });
+  window.addEventListener('gg:inbox-changed',refresh);
+  window.addEventListener('online',refresh);
+  window.addEventListener('pageshow',e=>{if(e.persisted)refresh();});
+  document.addEventListener('visibilitychange',refresh);
   templateSaveBtn.addEventListener('click', saveTemplate);
   templateLoadBtn.addEventListener('click', loadTemplates);
   templatePreviewBtn.addEventListener('click', previewTemplate);
@@ -836,40 +914,43 @@
     await window.GGShell.boot();
     if (!window.GGShell.canOpen('notifications_communication')) return;
     const saved=window.GGShell.savedScreen?.();
-    if(saved){
-      if(!saved.valid())return;
-      document.getElementById('pageAccessStatus').nextElementSibling.replaceChildren(inboxCard);
-      inboxCard.classList.remove('hidden');
-      activeThreadId.hidden=true;
-      for(const control of [inboxMarkReadBtn,inboxLoadBtn,inboxPageSize,inboxIncludeArchived])control.disabled=true;
-      renderInboxRows(saved.record.value);
-      if(['PARENT','TEACHER'].includes(currentRoleCode()))await window.GGFamily(inboxCard);
+    if(saved&&!saved.valid())return;
+    if(saved)document.getElementById('pageAccessStatus').nextElementSibling.replaceChildren(inboxCard);
+    const family=['PARENT','TEACHER'].includes(currentRoleCode());
+    byId('alertsLink').hidden=!messages&&!tools;
+    byId('messagesLink').hidden=messages||!family;
+    if(messages){
+      if(family)await window.GGFamily(inboxCard);
+      if(!byId('familyChat'))setStatus(inboxStatus,'No conversations available.');
       return;
     }
+    if(!tools){
+      loaded=true;
+      byId('alertControls').hidden=false;
+      if(!saved)void loadStatus();
+      await loadInbox(false);
+      return;
+    }
+    if(saved)return setStatus(inboxStatus,'Connect to manage communication.');
+    inboxCard.parentNode.prepend(inboxCard);
+    if(!await loadStatus())return;
     renderRoleChecks(commRolesWrap, 'comm_role', ['PARENT', 'TEACHER', 'PRINCIPAL']);
     renderRoleChecks(sosRolesWrap, 'sos_role', ['PARENT', 'PRINCIPAL', 'FRONT_DESK', 'SECURITY']);
     renderRoleChecks(reminderRolesWrap, 'reminder_role', ['TEACHER']);
-
     const campuses = await loadCampuses();
     fillCampusSelect(commCampusSelect, campuses);
     fillCampusSelect(sosCampusSelect, campuses);
     fillCampusSelect(reminderCampusSelect, campuses);
 
-    if (!await loadStatus()) return;
-    if (['PARENT','TEACHER'].includes(currentRoleCode())) window.GGFamily(inboxCard);
-    if (!commSendBtn.disabled) privateDraft=window.GGWork.draft('message',commStatus,null,[
+    if (!commComposeCard.hidden&&!commSendBtn.disabled) privateDraft=window.GGWork.draft('message',commStatus,null,[
       commTitle,commBody,commPriority,commThreadType,commMessageType,commCampusSelect,
       commNotificationCode,commTargetProfileIds,...commRolesWrap.querySelectorAll('input[name="comm_role"]')
     ]);
-    await loadInbox(false);
     seedPreferenceProfile();
     if (canManageReminders) await loadReminderRules();
     if (canManage) {
       await loadTemplates();
       await loadReports();
-    }
-    if (!canManage) {
-      setStatus(inboxStatus, `Loaded ${currentInboxRows.length} thread(s). Tap Open Homework to jump into the assignment.`, false);
     }
   })();
 })();

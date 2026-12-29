@@ -165,7 +165,9 @@
         },900));
       }
     });
+    const target=new URLSearchParams(location.search).get('noticeId');
     el.body.querySelectorAll('[data-notice]').forEach((details,i)=>{
+      if(target===details.dataset.notice)details.scrollIntoView({block:'center'});
       const row=state.rows[i];
       const status=details.nextElementSibling;
       const paintStatus=()=>{status.dataset.state=row.acknowledgedAt?'done':row.requiresAcknowledgement?'pending':row.readAt?'done':'new';};

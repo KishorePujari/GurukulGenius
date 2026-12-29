@@ -10,9 +10,11 @@ Online, the server verifies the target profile against the signed-in account and
 records the selection. A successful switch reloads the dashboard. The child selection
 is scoped to the school and profile and must match a linked student.
 
-On Android and iOS, sync pending work before changing profiles. Offline navigation
-restores only a matching, unexpired encrypted context. Other saved workspaces offer
-read-only Homework and Attendance; changing active permissions requires connectivity.
+On Android and iOS, check gateway availability before requiring a live switch.
+An outage opens a matching, unexpired encrypted workspace, not a new session.
+An explicit authorization denial must not be treated as an outage. Saved roles
+can queue authorized attendance, leave and support requests. Sync pending work
+before changing the live profile; changing active permissions requires connectivity.
 
 Regression checks from `api`: `npx tsx scripts/check-profile-contexts.ts` (local test
 database, rolled back), `node scripts/check-navigation.cjs` and

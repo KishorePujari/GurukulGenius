@@ -14,6 +14,7 @@ import {
   listResolvedNotificationPreferences,
   listSoftwareNotificationPolicies,
   markCommunicationThreadRead,
+  markAlertsRead,
   registerNotificationDeviceToken,
   unregisterDevice,
   runReminderRulesNow,
@@ -201,6 +202,7 @@ notificationsRouter.put('/software/policies', async (req, res) => {
 });
 
 const inboxQuerySchema = z.object({
+  filter:z.enum(['pending','all','read','archived']).optional(),
   page: z.coerce.number().int().min(1).optional(),
   pageSize: z.coerce.number().int().min(5).max(100).optional(),
   includeArchived: z.union([z.literal('true'), z.literal('false')]).optional()
@@ -215,6 +217,7 @@ notificationsRouter.get('/inbox', async (req, res) => {
 
   const out = await listCommunicationInbox({
     token,
+    filter:parsed.data.filter,
     page: parsed.data.page,
     pageSize: parsed.data.pageSize,
     includeArchived: parsed.data.includeArchived === 'true'
@@ -255,15 +258,17 @@ notificationsRouter.get('/thread/messages', async (req, res) => {
   return res.json(out);
 });
 
-const markReadSchema = z.object({
+const markReadSchema = z.union([z.object({
   token: z.string().min(10),
   threadId: z.string().uuid()
-});
+}).strict(),z.object({token:z.string().min(10),all:z.literal(true)}).strict(),
+  z.object({token:z.string().min(10),items:z.array(z.object({threadId:z.string().uuid(),messageId:z.string().uuid().nullable()}).strict()).min(1).max(100)}).strict()]);
 
 notificationsRouter.patch('/thread/read', async (req, res) => {
   const parsed = markReadSchema.safeParse(req.body);
   if (!parsed.success) return sendZodValidationError(res, parsed.error, 'body');
-  const out = await markCommunicationThreadRead(parsed.data);
+  const out = 'threadId' in parsed.data?await markCommunicationThreadRead(parsed.data):
+    await markAlertsRead(parsed.data.token,'items' in parsed.data?parsed.data.items:null);
   if (!out.ok) return res.status(statusFromAccessError(out.error, 400)).json(out);
   return res.json(out);
 });

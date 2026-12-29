@@ -10389,3 +10389,46 @@ dialog.school-workspace::backdrop { background:Canvas; }
 .school-workspace form :is(input,select,button) { min-height:44px; min-width:0; width:100%; box-sizing:border-box; }
 .school-workspace > * { flex-shrink:0; }
 .school-workspace [role=status] p { margin:4px 0; }
+
+/* The inbox is a reading list, not an administration form. */
+body[data-active-nav="notifications_communication"] .dash-card[hidden],
+.alert-centre [hidden], .alert-centre #inboxStatus:empty,
+.alert-centre #threadMessages:not(:empty) ~ button { display:none !important; }
+.alert-centre {
+  grid-column:1/-1;
+  min-width:0;
+  overflow-wrap:anywhere;
+  --alert-line:color-mix(in srgb,currentColor 15%,transparent);
+}
+.alert-centre :is(.dash-card-head,nav,#alertControls,[role=group]) {
+  display:flex; flex-wrap:wrap; align-items:center; gap:8px;
+}
+.alert-centre :is(.dash-card-head,#alertControls) { justify-content:space-between; }
+.alert-centre nav a { padding:10px 6px; color:inherit; text-underline-offset:4px; }
+.alert-centre #alertControls button { min-height:44px; width:auto; }
+.alert-centre #alertControls [aria-pressed=true] { background:#2058bc; border-color:#2058bc; color:white; }
+.alert-centre #alertRows h4 { margin:18px 0 4px; font-size:.9rem; }
+.alert-centre #alertRows .alert-entry {
+  width:100%; min-height:64px; padding:14px 6px; height:auto;
+  display:grid; grid-template-columns:minmax(0,1fr) auto auto; gap:10px;
+  text-align:start; font:inherit; line-height:1.45; white-space:normal;
+  cursor:pointer; color:inherit; background:none; border:none; border-radius:0;
+  border-top:1px solid var(--alert-line); box-shadow:none; align-items:start;
+}
+.alert-entry[data-unread=true] strong::before {
+  content:""; display:inline-block; width:9px; height:9px; margin-inline-end:8px;
+  background:#4082f4; border-radius:50%;
+}
+.alert-entry :is(time,small) { display:block; font-size:.82rem; padding-top:3px; }
+.alert-entry small { font-weight:650; }
+.alert-preview { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+.alert-centre #alertRows .alert-entry:is(:hover,:focus-visible) { background:color-mix(in srgb,#4082f4 9%,transparent); }
+.alert-centre :focus-visible { outline:2px solid currentColor; outline-offset:2px; }
+.alert-centre #threadMessages p { white-space:pre-wrap; }
+@media(max-width:520px) {
+  .alert-centre #alertControls [role=group] { width:100%; gap:4px; }
+  .alert-centre #alertControls [data-filter] { flex:1; min-width:0; padding-inline:6px; }
+  .alert-centre #alertControls #readAll { margin-inline-start:auto; }
+  .alert-centre #alertRows .alert-entry { grid-template-columns:minmax(0,1fr) auto; padding-inline:0; }
+  .alert-entry > [aria-hidden] { display:none; }
+}

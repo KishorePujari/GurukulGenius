@@ -593,9 +593,19 @@ async function roleMatrix(pilotId:string){
         assert.equal(list.total,visible.length);
         assert.equal(summary.totalThreads,visible.length);
         assert.deepEqual(list.rows.map((r:{threadId:string})=>r.threadId).sort(),visible.sort());
+        const alerts=await request(prefix+'/inbox?filter=all',token);
+        assert.deepEqual(alerts.rows.map((r:{threadId:string})=>r.threadId).sort(),visible.sort());
+        const stale=await request(prefix+'/thread/read',token,{items:[
+          {threadId:own,messageId:randomUUID()},{threadId:revoked,messageId:null},{threadId:elsewhere,messageId:null},
+          ...allCampuses?[]:[{threadId:neighbor,messageId:null}]]},200,'PATCH');
+        assert.equal(stale.count,0);
       }
       await check('GET','/thread/messages?threadId='+own,inbox);
       await check('PATCH','/thread/read',inbox,{threadId:own});
+      if(inbox){
+        assert(!(await request(prefix+'/inbox?filter=pending',token)).rows.some((r:any)=>r.threadId===own));
+        assert((await request(prefix+'/inbox?filter=read',token)).rows.some((r:any)=>r.threadId===own));
+      }
       for(const threadId of [revoked,elsewhere,randomUUID(),...allCampuses?[]:[neighbor]]){
         await request(prefix+'/thread/messages?threadId='+threadId,token,undefined,403);
         await request(prefix+'/thread/read',token,{threadId},403,'PATCH');

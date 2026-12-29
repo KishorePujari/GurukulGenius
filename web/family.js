@@ -211,7 +211,8 @@ window.GGFamily=async function(inbox){
   await run(async()=>{
     const {campuses}=await api('campuses');
     if(!campuses.length)return;
-    inbox.before(card);
+    inbox.after(card);
+    if(location.hash==='#preferences')get('details').open=true;
     for(const x of campuses)campus.add(new Option(x.name,x.id));
     campus.parentElement.hidden=campuses.length===1;
     if(campuses.some(x=>x.id===profile.campusId))campus.value=profile.campusId;

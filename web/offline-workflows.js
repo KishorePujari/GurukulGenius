@@ -20,7 +20,7 @@
   const generation=()=>localStorage.getItem('gg_read_epoch');
   const owner=()=>JSON.stringify([sync.identity(),generation()]);
   const session=()=>JSON.parse(localStorage.getItem('gg_auth')||'null')?.activeProfile;
-  const permission={publishWork:'manage_homework',employeeLeave:'personal_settings',homework:'homework_parent',leave:'leaves_root',ticket:'support',respond:'support',observe:'fixed_assets',compliance:'governance',amend:'governance',
+  const permission={alertRead:'notifications_communication',publishWork:'manage_homework',employeeLeave:'personal_settings',homework:'homework_parent',leave:'leaves_root',ticket:'support',respond:'support',observe:'fixed_assets',compliance:'governance',amend:'governance',
     cycle:'accreditation',indicator:'accreditation',assessment:'accreditation',
     repair:'facilities',progress:'facilities',dispatch:'facilities',circular:'circulars_feed',notice:'notice_board',marks:'marks_entry',lesson:'planning',roll:'hostel',ride:'transport',handover:'school_store'};
   let chain=Promise.resolve();
@@ -409,7 +409,7 @@
       for(const item of [...(record.review?[]:record.body.items),...held]){
         const row=element('details');
         const conflict=held.includes(item);
-        const titles={publishWork:'Homework',employeeLeave:'Staff leave',homework:'Homework',leave:'Student leave',
+        const titles={alertRead:'Alerts',publishWork:'Homework',employeeLeave:'Staff leave',homework:'Homework',leave:'Student leave',
           ticket:'Support request',respond:'Support reply',observe:'Asset check',compliance:'Compliance record',
           amend:'Compliance update',cycle:'Review cycle',indicator:'Quality indicator',assessment:'Assessment',
           repair:'Repair request',progress:'Work update',dispatch:'Work assignment',circular:'Circular',
@@ -520,7 +520,12 @@
       throw Error('Check your assigned campus and section.');
     return enqueue({op:'publishWork',campusId,assignment},'Publish: '+assignment.title,owner());
   }
-  window.GGFlows={capture,render,retry,whenIdle:()=>chain,panel,circular,notice,leave,homework,publishWork,employeeLeave,routes,summary:async()=>{
+  function alertRead(items){
+    const p=session();
+    if(!p||p.roleCode.startsWith('COMPANY_')||!shell.canOpen('notifications_communication')||!items.length||items.length>100)throw Error();
+    return enqueue({op:'alertRead',campusId:p.campusId||null,items},'Alerts',owner());
+  }
+  window.GGFlows={alertRead,capture,render,retry,whenIdle:()=>chain,panel,circular,notice,leave,homework,publishWork,employeeLeave,routes,summary:async()=>{
     const record=await sync.read(queue);
     const conflicts=blocked(record).length;
     return {count:(record?.review?0:record?.body?.items?.length||0)+conflicts,conflicts,review:!!record?.review,expires:record?.syncedAt+lifetime};

@@ -20,8 +20,10 @@ Base: `/v1/notifications`
 
 ### Inbox/thread
 - `GET /inbox`
+  - Optional `filter=pending|all|read|archived` applies before pagination. Filtered rows include action, deadline and matching units. Without a filter the existing includeArchived contract is unchanged.
 - `GET /thread/messages`
 - `PATCH /thread/read`
+  - Supply token and one of threadId (legacy), all:true (active inbox only), or items (1-100 threadId and nullable messageId pairs). Batch reads match the latest message and current access. Offline alertRead replays only explicit pairs, never a wildcard.
 - `POST /thread/send`
 
 ### Delivery and operations

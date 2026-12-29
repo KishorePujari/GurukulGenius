@@ -238,6 +238,9 @@
       }
     }
     if(!pane.childElementCount)add(pane,'p','No notification choices for this role.');
+    if(['PARENT','TEACHER'].includes(window.GGShell.getActiveProfile()?.roleCode)&&window.GGShell.canOpen('notifications_communication')){
+      add(pane,'a','Private and class message alerts').href='./notifications_communication.html?view=messages#preferences';
+    }
   }
 
   async function loadPage() {

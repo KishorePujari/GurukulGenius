@@ -74,7 +74,7 @@ try {
         'feed:private:receipts:campus:year':{value:{schoolId:'school',campusId:'campus',yearId:'year',ward:'student',
           copies:[{plan:'Term one',receipt:'receipt1',invoice:'invoice1',amount:'500',expires:Date.now()+60000}]}},
         'feed:private:employee-leave':{value:{balances:[{leave_type:'CASUAL',balance_days:3}],requests:[]}},
-        'feed:private:inbox':{value:[{threadId:'th',title:'Welcome back'}]},
+        'feed:private:inbox':{value:[{threadId:'th',unreadCount:1,title:'Welcome back'}]},
         'feed:private:thread:th':{value:[{body:'Private message'}]},
         'feed:private:family:campuses':{value:{campuses:[{id:'campus',name:'School'}]}},
         'feed:private:family:rooms:campus':{value:{prefs:{},rooms:[{room:'abc',label:'Class'}]}},
@@ -190,8 +190,10 @@ try {
       await page.locator('#personalLeaveApplyBtn').click();
       await page.waitForFunction(()=>writes['workflow-pending']?.body.items[0].op==='employeeLeave');
     }else if(screen==='notifications_communication'){
-      await page.getByText('Open Thread').click();
+      await page.getByText('Welcome back',{exact:true}).click();
       await page.getByText('Private message',{exact:true}).waitFor();
+      await page.waitForFunction(()=>writes['workflow-pending']?.body.items[0].op==='alertRead');
+      await page.evaluate(()=>window.GGFamily(document.getElementById('inboxCard')));
       await page.locator('#fcRoom').selectOption('abc');
       await page.getByText('Family message').waitFor();
       await page.locator('#familyChat textarea').fill('Unsent');

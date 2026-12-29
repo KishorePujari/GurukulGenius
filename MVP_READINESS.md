@@ -4,7 +4,25 @@
 school acceptance, deployment, billing change or mobile release. No new modules
 until MVP-08 unless the pilot owner records a launch blocker here.
 
+## MVP-30: Alerts and communication
+
+- Alerts opens on Pending. Unread messages and outstanding homework submissions, circular responses and notice acknowledgements remain separate: reading is not consent. All, Read, Archived and group read actions reuse the inbox.
+- Messages opens existing family conversations. Manage exposes only permitted online tools. Personal Settings links to campus message choices.
+- Mobile saves recent active alerts in the existing private eight-hour workspace. Offline reads queue specific message versions, not future alerts. Full history requires a previously opened conversation or a connection.
+- No schema change. Migration runner completed. Restart API and notification workers together and rebuild mobile bundles before device acceptance.
+- From `api`: `node scripts/check-alerts.mjs` (Chrome fixtures), `node scripts/check-offline-screens.mjs`, `node scripts/check-dashboard-tabs.cjs`, `node scripts/check-navigation.cjs`, `npm run test:release` (disposable database).
+- Still to verify on Android and iOS: real push to a locked phone, multiple children, opening linked work, and reconnecting after reading offline while a newer message arrives. Check that the new message remains unread.
+
 ## MVP-29B: Offline school, campus, role and child selection
+
+- [x] Navigation regression: unavailable gateway with Wi-Fi still connected
+  opens the saved role. A 403 does not trigger offline fallback.
+- [x] Separate Xiaomi Sync Lab, synthetic native queue only: Parent acknowledged
+  at 10.9 s; Teacher received 503 and retried the identical request at 32.2 s.
+  This tests transport, not a school database commit. No manual worker trigger.
+- [ ] Extended recovery after process death: without the temporary save service
+  Android killed the lab for low memory. Both retries persisted but delivery
+  was only observed after reopening. Do not claim unattended recovery here.
 
 **Partial implementation, not full offline session switching.** Migration 238
 applied locally. Deploy migration, restart the API, then distribute updated
