@@ -121,6 +121,17 @@ const path=require('node:path');
     assert.equal(items[7].yearId,'year');
     assert.equal(items[7].lines[0].quantity,1);
     assert(!JSON.stringify(items).includes('Learner'));
+    await page.evaluate(async()=>{
+      const bridge=window.GGBackground;
+      window.GGBackground=async command=>{
+        if(command.op==='status')return 'missing';
+        if(command.op==='restore')window.restored=command;
+        return 'pending';
+      };
+      await GGFlows.retry();
+      window.GGBackground=bridge;
+    });
+    assert(await page.evaluate(()=>restored.id===jobs.at(-1).id&&restored.expires===jobs.at(-1).expires&&!restored.userSave));
     await page.context().setOffline(false);
     await page.waitForFunction(async()=>(await GGSync.read('workflow-pending'))?.review);
     assert.equal(await page.evaluate(async()=>(await GGSync.read('workflow-pending')).body.items.length),1);

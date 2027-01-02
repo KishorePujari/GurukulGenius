@@ -36,6 +36,36 @@ until MVP-08 unless the pilot owner records a launch blocker here.
 - From `api`: `node scripts/check-alerts.mjs` (Chrome fixtures), `node scripts/check-offline-screens.mjs`, `node scripts/check-dashboard-tabs.cjs`, `node scripts/check-navigation.cjs`, `npm run test:release` (disposable database).
 - Still to verify on Android and iOS: real push to a locked phone, multiple children, opening linked work, and reconnecting after reading offline while a newer message arrives. Check that the new message remains unread.
 
+## MVP-32A: Unified cross-role transaction recovery (device acceptance pending)
+
+- [x] Applied migration 244 locally and on disposable PostgreSQL. Deploy
+  migration and API together before updated mobile bundles. Scope encrypted
+  drafts by institution, profile, role, campus and kind. Legacy rows without
+  a unique role remain encrypted and unassigned; review before reassignment.
+- [x] Shared homework/communication draft controls use the verified workspace
+  outbox for authorized switched staff. Save/clear only, no publication,
+  attachments or chat dispatch. Check both installations, destination access,
+  campus, request ID, age and revision. Mutation and receipt commit together.
+  Existing primary draft endpoint remains supported.
+- [x] Encrypted overflow and isolated dispatch for existing workspace actions;
+  receipt-ordered draft edits, interrupted batch restoration and independent
+  primary draft/attendance recovery. Six native slots, at most 100 workspace
+  entries subject to storage limits. Replay within eight hours and grant;
+  switched local save retained at most seven days within the grant.
+- [x] Typecheck, PostgreSQL release tests, browser UI suite and targeted Android
+  and iOS bridge simulations: denial, replay after clear, conflict, queue
+  overflow, consecutive edits and missing native job recovery. Android debug
+  build passed; Swift worker syntax checked, not an iOS build.
+- [ ] On physical Android and iOS, provision updated grants online, switch
+  Parent to Teacher with API down, save private work, lock, restore service
+  and verify one Teacher backup, no Parent copy, no publication. Repeat with
+  a pending Parent action, revoked access and conflicts. Prior Xiaomi evidence
+  was a primary-role backup only. No new device result is implied.
+- [ ] Pending overflow and dependent edits require shared queue reconciliation
+  to enter native slots. A killed app may need resume. Only provisioned actions
+  are eligible; primary-only administrative selections are not made available
+  to switched profiles. Payment execution and platform settings remain live.
+
 ## MVP-32: Shared controls and incremental family records (acceptance pending)
 
 - [x] [Screen inventory](MVP_OFFLINE_ROUTES.md): 113 HTML routes. 18 saved

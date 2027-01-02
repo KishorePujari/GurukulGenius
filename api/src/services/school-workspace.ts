@@ -2,6 +2,8 @@ import {z} from 'zod';
 import {db} from '../db.js';
 import {getAuthContext} from './auth-service.js';
 import {communicationActions} from './feature-policy.js';
+import {canDraft,storeDraft} from './private-drafts.js';
+import {draftVersions} from '../repositories/private-drafts.js';
 import {alertPage} from '../repositories/alerts.js';
 import {resolveProfileAccess,resolveTenantAccessFromToken,runSchoolOperation,type TenantAccessProfile} from './tenant-access-service.js';
 import {currentWindow} from '../repositories/offline-data.js';
@@ -47,6 +49,7 @@ function actions(a:TenantAccessProfile){
   const has=(permission:string)=>a.permissions.includes(permission);
   const enabled=(...codes:string[])=>codes.every(code=>!a.disabledFeatures.has(code));
   const result:string[]=[];
+  if(!family&&(canDraft(a,'homework')||canDraft(a,'message')))result.push('privateDraft');
   if(communicationActions(a.permissions,a.disabledFeatures).inbox)result.push('alertRead');
   if(family&&homeworkEnabled(a))result.push('homework');
   if((has('dashboard.view')||has('dashboard.manage'))&&enabled('DASHBOARD'))result.push('dashboardLayout');
@@ -61,6 +64,11 @@ function actions(a:TenantAccessProfile){
   return result;
 }
 
+const draftChange=z.object({op:z.literal('privateDraft'),requestId:key,campusId:key,recorded:z.number().int(),
+  kind:z.enum(['homework','message']),action:z.enum(['save','clear']),expected:key.nullable(),
+  revision:key.optional(),fields:z.record(z.string().max(120),z.string().max(24000)).optional()
+}).strict().refine(d=>d.action==='clear'?!!d.expected&&!d.fields&&!d.revision:
+  !!d.revision&&d.revision!==d.expected&&!!d.fields&&JSON.stringify(d.fields).length<=50000);
 const personal=z.object({op:z.literal('dashboardLayout'),requestId:key,campusId:key,studentId:key.optional(),
   recorded:z.number().int(),revision:z.string().max(36),layout:layout.nullable()}).strict();
 const register=z.object({op:z.literal('register'),requestId:key,campusId:key,recorded:z.number().int(),
@@ -86,16 +94,22 @@ export async function submitSchoolWork(input:z.infer<typeof schoolSubmission>){
     if(['PARENT','STUDENT'].includes(w.role)){
       if(!w.studentId||!(await familyWards(w.institutionId,a)).some(x=>x.studentId===w.studentId&&x.campusId===w.campusId))return denied;
     }else if(w.studentId||!a.allowedCampusIds.includes(w.campusId))return denied;
-    const edit=personal.safeParse(items[0]);
+    const edit=z.union([personal,draftChange]).safeParse(items[0]);
     if(edit.success){
       const item=edit.data;
       if(!allowed.includes(item.op)||item.requestId!==requestId||item.campusId!==w.campusId||
-         item.studentId!==w.studentId||item.recorded>Date.now()+60000||item.recorded<Date.now()-28800000)return denied;
+         ('studentId' in item?item.studentId:undefined)!==w.studentId||item.recorded>Date.now()+60000||item.recorded<Date.now()-28800000)return denied;
+      if(item.op==='privateDraft'&&(!canDraft(a,item.kind)||w.studentId))return denied;
       const actor={...a,campusId:w.campusId,allowedCampusIds:[w.campusId]};
       try{
-        await workflowTransaction({...w,operation:item.op,recorded:item.recorded,requestId,digest:revision(item)},actor,
-          c=>landing(c,actor,'personal',{institutionId:w.institutionId,profileId:w.profileId,campusId:w.campusId,
-            studentId:w.studentId,layout:item.layout,revision:item.revision}));
+        const digest=item.op==='privateDraft'?revision({item,role:w.role}):revision(item);
+        await workflowTransaction({...w,operation:item.op,recorded:item.recorded,requestId,digest},actor,async c=>{
+          if(item.op==='privateDraft'){
+            const saved=await storeDraft(c,{...item,institutionId:w.institutionId,profileId:w.profileId},actor);
+            if(!saved.ok)throw new SetupConflict('Draft changed');
+          }else await landing(c,actor,'personal',{institutionId:w.institutionId,profileId:w.profileId,campusId:w.campusId,
+            studentId:w.studentId,layout:item.layout,revision:item.revision});
+        });
       }catch(error){
         if(error instanceof SetupConflict)return {status:409,ok:false};
         if(error instanceof AccessDenied)return denied;
@@ -255,6 +269,11 @@ export async function schoolWorkspace(token:string,input:z.infer<typeof schoolRe
           }
           if(noticeRows)feeds.notices=await attachmentDelta(token,school,'notice',noticeRows,prior?.notices||[],true,true,true,requested?.name==='notices'?requested.id:undefined);
           const context:Record<string,unknown>={permissions:actor.permissions,disabled:[...actor.disabledFeatures]};
+          if(allowed.includes('privateDraft')){
+            const versions=await draftVersions(db,school,campusId,actor.profileId,actor.roleCode);
+            context.drafts=Object.fromEntries((['homework','message'] as const)
+              .filter(kind=>canDraft(actor,kind)).map(kind=>[kind,versions[kind]??null]));
+          }
           if(allowed.includes('employeeLeave')){
             const leave=await getOwnLeaveSummary({token,institutionId:school});
             if(leave.ok)context.leave={balances:leave.balances,requests:leave.requests.map(({leave_type,from_date,to_date,total_days,status})=>

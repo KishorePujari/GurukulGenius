@@ -3053,6 +3053,33 @@ try {
     workspace:{profileId:linked.profileId,institutionId:b.institutionId,role:'PARENT',studentId:otherChild,campusId:b.campusId},
     items:[secondaryLeave]};
   const replay=(body:object,status=200)=>request('sync-telemetry/workflows',parent,body,status);
+  const visitingTeacher=randomUUID();
+  await db.query(`INSERT INTO auth_profiles(id,account_id,institution_id,campus_id,display_name,profile_type,is_default)
+    SELECT $1,account_id,$2,$3,'Visiting teacher','STAFF',false FROM auth_profiles WHERE id=$4`,
+    [visitingTeacher,b.institutionId,b.campusId,primary.profileId]);
+  await db.query(`INSERT INTO auth_profile_roles(profile_id,role_id,is_primary,is_active)
+    SELECT $1,id,true,true FROM roles WHERE role_code='TEACHER'`,[visitingTeacher]);
+  const draftId=randomUUID();
+  const draftItem={op:'privateDraft',kind:'homework',action:'save',campusId:b.campusId,requestId:draftId,
+    recorded:Date.now(),revision:randomUUID(),expected:null,fields:{hwModalTitleField:'Private recovery'}};
+  const backup={...envelope,requestId:draftId,workspace:{institutionId:b.institutionId,profileId:visitingTeacher,
+    campusId:b.campusId,role:'TEACHER'},items:[draftItem]};
+  await replay(backup);
+  await replay(backup);
+  assert.equal((await db.query('SELECT profile_id FROM private_school_drafts WHERE institution_id=$1 AND revision=$2',
+    [b.institutionId,draftItem.revision])).rows[0]?.profile_id,visitingTeacher);
+  await replay({...backup,items:[{...draftItem,fields:{other:'changed'}}]},409);
+  await replay({...backup,workspace:envelope.workspace},403);
+  await replay({...backup,workspace:{...backup.workspace,campusId:a.campusId}},403);
+  const staleId=randomUUID();
+  await replay({...backup,requestId:staleId,items:[{...draftItem,requestId:staleId,revision:randomUUID()}]},409);
+  const clearId=randomUUID();
+  const clearDraft={...backup,requestId:clearId,items:[{...draftItem,requestId:clearId,action:'clear',
+    revision:undefined,fields:undefined,expected:draftItem.revision}]};
+  await replay(clearDraft);
+  await replay(backup);
+  assert.equal((await db.query('SELECT FROM private_school_drafts WHERE institution_id=$1 AND profile_id=$2',
+    [b.institutionId,visitingTeacher])).rowCount,0);
   const receiptId=randomUUID();
   const seen={op:'alertRead',campusId:b.campusId,studentId:otherChild,requestId:receiptId,recorded:Date.now(),
     items:[alertId,unrelated].map(threadId=>({threadId,messageId:null}))};
@@ -3084,6 +3111,7 @@ try {
     [deviceHash,b.institutionId]);
   await request(readSchool,parent,linked,403);
   await replay(envelope,403);
+  await replay(backup,403);
   await request(readSchool,parent,{...linked,extended:true},403);
   await db.query('UPDATE mobile_installations SET revoked_at=NULL WHERE installation_hash=$1 AND institution_id=$2',
     [deviceHash,b.institutionId]);

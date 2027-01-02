@@ -251,10 +251,11 @@ class OfflineJob : JobService() {
         }
         return "ok"
       }
-      // Startup recovery may only fill an empty slot, never replace a newer edit.
+      // Restore may reuse a completed receipt, never a pending or disputed edit.
       if (kind.startsWith("workspace") && previous != null && previous.optString("id") != id &&
           previous.optString("status") !in listOf("ok","expired") && previous.optLong("expires") > System.currentTimeMillis()) return "occupied"
-      if (op == "restore" && previous != null) return "occupied"
+      if (op == "restore" && previous != null &&
+          (previous.optString("id") == id || previous.optString("status") != "ok")) return "occupied"
       require(op in listOf("queue","restore") && input.getString("root") == root)
       val url = URL(root)
       require(url.protocol == "https" || (BuildConfig.DEBUG && url.host in listOf("10.0.2.2","localhost")))

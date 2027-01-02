@@ -66,7 +66,7 @@
   async function handoff(record,op){
     const body=record.body;
     const command={kind:'workflows',id:body.requestId,op};
-    if(op==='queue')Object.assign(command,{expires:record.syncedAt+lifetime,userSave:true,
+    if(op==='queue'||op==='restore')Object.assign(command,{expires:record.syncedAt+lifetime,userSave:op==='queue',
       root:window.GG_CONFIG.API_ROOT,body:{...body,token:shell.getSessionToken()}});
     return window.GGBackground?.(command);
   }
@@ -95,6 +95,12 @@
       return body.items.filter(item=>item.op==='chat').map(item=>item.clientId);
     }
     if(receiptOnly)return;
+    if(!selected&&status==='missing'&&saved.syncedAt<=Date.now()&&saved.syncedAt+lifetime>Date.now()){
+      const latest=await store.read();
+      if(!valid()||latest?.review||latest?.body?.requestId!==body.requestId)return;
+      await handoff(saved,'restore').catch(()=>null);
+      if(!valid())return;
+    }
     if(!navigator.onLine || !valid() || !shell.api)return;
     const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),25000);
     try{

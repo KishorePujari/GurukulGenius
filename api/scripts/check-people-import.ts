@@ -367,13 +367,16 @@ try {
   assert.equal((await saveRegister(client,record))?.replay,true);
   assert.equal(await saveRegister(client,{...record,requestId:randomUUID()}),null);
   assert.ok(await saveRegister(client,{...record,requestId:randomUUID(),expectedVersion:firstSave?.row.version}));
-  const d={...scope,profileId:actor.profileId,kind:'message',action:'save',revision:randomUUID(),fields:{body:'Private'}} as const;
+  const d={...scope,role:'TEACHER',profileId:actor.profileId,kind:'message',action:'save',revision:randomUUID(),fields:{body:'Private'}} as const;
   const key=randomUUID();
   assert.ok((await privateDraft(client,d,actor.accountId,key)).ok);
   assert.ok((await privateDraft(client,d,actor.accountId,key)).ok);
   assert.equal((await privateDraft(client,{...d,revision:randomUUID()},actor.accountId,key)).ok,false);
   assert.deepEqual((await privateDraft(client,{...d,action:'read'},actor.accountId,key)).draft.fields,d.fields);
   assert.equal((await privateDraft(client,{...d,action:'read',profileId:randomUUID()},actor.accountId,key)).draft,null);
+  assert.equal((await privateDraft(client,{...d,action:'read',role:'PARENT'},actor.accountId,key)).draft,null);
+  assert.ok((await privateDraft(client,{...d,campusId:undefined,revision:randomUUID()},actor.accountId,key)).ok);
+  assert.equal((await privateDraft(client,{...d,action:'read'},actor.accountId,key)).draft.revision,d.revision);
   await client.query('ROLLBACK TO offline');
   const view:Command={...exam,mode:'view',studentId:studentIds[0]};
   assert.equal((await execute(client,viewer,view,'detail')).card,undefined);

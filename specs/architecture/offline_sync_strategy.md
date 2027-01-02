@@ -286,12 +286,23 @@ The most recent student directory page is searchable for 30 minutes without
 contact details, photos, or government IDs.
 
 New homework and communication forms support one private draft per profile,
-institution and kind. Save explicitly. Files are not included. Reconnecting
+institution, campus (including institution-wide), role and kind. Files are not included. Reconnecting
 on the relevant screen backs up the draft, never publishes or dispatches it.
 POST /v1/sync-telemetry/draft rechecks profile and permissions. Revision
 conflicts preserve the local copy. Server storage requires pgcrypto and a
 stable STUDENT_PII_SECRET of at least 32 characters. Do not rotate this key
 without migrating existing encrypted data.
+
+Switched staff profiles use the same form and the verified workspace outbox.
+The workspace context carries only authorized draft revisions. A privateDraft
+save or clear uses the original installation owner plus the destination
+profile, role and campus. Never submit a draft as a publication or chat.
+Apply the encrypted mutation and its idempotency receipt in one transaction.
+Only coalesce edits not yet dispatched; serialize later edits behind the
+in-flight revision. The workspace replay deadline is eight hours or earlier
+grant expiry. A private local save may remain for up to seven days within
+the grant. Resume and foreground reconciliation promote queued changes into
+the six native slots. Do not assume a suspended WebView can promote overflow.
 
 Local writes require WebCrypto and IndexedDB outside demo mode. Browsers
 keep the key in the current tab. Android and iOS WebViews instead retain

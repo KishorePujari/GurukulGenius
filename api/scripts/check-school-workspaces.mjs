@@ -85,6 +85,11 @@ try{
     await page.evaluate(()=>{jobs.get('workspace1').state='ok';return GGSchools.ready();});
     await page.waitForFunction(async()=>(await GGSync.read('draft:workspace-v1'))?.jobs.length===1);
     assert.equal(await page.evaluate(async()=>(await GGSync.read('draft:workspace-v1')).jobs[0].group),'child');
+    for(let n=0;n<6;n++)await send('Overflow '+n);
+    assert.equal(await page.evaluate(async()=>(await GGSync.read('draft:workspace-v1')).jobs.filter(j=>!j.kind).length),1);
+    await page.evaluate(()=>{jobs.get('workspace2').state='ok';return GGSchools.ready();});
+    assert.equal(await page.evaluate(()=>jobs.get('workspace2').body.items[0].title),'Overflow 5');
+    await page.evaluate(()=>{for(const job of jobs.values())job.state='ok';return GGSchools.ready();});
     await page.waitForFunction(async()=>(await GGSync.read('feed:school:v1:selection'))?.chosen==='sibling');
     await page.evaluate(()=>window.dispatchEvent(new Event('pagehide')));
     await page.evaluate(()=>GGSchools.restoreSelection([GGShell.getActiveProfile(),second]));
@@ -155,6 +160,8 @@ try{
         return 'ok';
       };
       window.GGBackground=async cmd=>{
+        if(cmd.op==='status'&&cmd.id===window.completedDraft)return 'ok';
+        if(cmd.op==='queue'&&cmd.body.items[0].op==='privateDraft')window.draftJob=cmd;
         if(cmd.op==='queue'&&cmd.body.items[0].op==='chat')window.queuedLength=cmd.body.items[0].file.data.length;
         const assignment=cmd.body?.items?.[0]?.assignment;
         if(cmd.op==='queue'&&assignment?.attachments)window.deliveredAssignment=assignment;
@@ -165,13 +172,13 @@ try{
       const visiting={tenantId:'three',profileId:'third',campusId:'south',roleCode:'TEACHER'};
       const teaching=JSON.stringify(['three','third','south','TEACHER']);
       sessionStorage['feed:school:v1:'+teaching]=JSON.stringify({...times,day,scope:teaching,offlineDays:1,
-        groups:[{id:'south',campusId:'south',label:'South',actions:['publishWork','register','homework'],
+        groups:[{id:'south',campusId:'south',label:'South',actions:['publishWork','register','homework','privateDraft'],
           homework:[{id:'classwork',title:'Writing',workRevision:3,workCampus:'south',mode:'CLASSROOM',undated:true,
             editor:{profileId:'third',courseId:'course',sectionId:'section',academicYearId:'year',maxMarks:10},
             review:{roster:[{id:'one',name:'Ravi'},{id:'two',name:'Kiran'}],submissions:[
               {student_id:'one',submission_id:'attempt',attempt_version:'version',attempt_number:1,
                 submission_file_url:'/uploads/homework-answers/answer.png',submission_file_name:'answer.png'}]}}],
-          context:[{context:{permissions:['dashboard.view','attendance.manage','homework.manage'],disabled:['FEES_MANAGEMENT']}}],
+          context:[{context:{drafts:{homework:'server-version'},permissions:['dashboard.view','attendance.manage','homework.manage'],disabled:['FEES_MANAGEMENT']}}],
           attendance:[{policy:{id:'section',name:'A',label:'Grade A',campusId:'south',courseId:'course',academicYearId:'year',
             daily:true,taken:[],periods:[]},members:[{id:'one',name:'Ravi',roll:'1'},{id:'two',name:'Kiran',roll:'2',leave:true}]}],
           classes:[{id:'section',courseId:'course',yearId:'year',title:'Grade 2',
@@ -306,10 +313,31 @@ try{
     await app.locator('#hwPeople').selectOption('two');
     await app.getByRole('button',{name:'Save private draft'}).click();
     await app.getByText(/Private draft saved on this device/).waitFor();
+    const draft=await app.evaluate(()=>window.draftJob.body);
+    assert.equal(draft.profileId,'first');
+    assert.equal(draft.workspace.profileId,'third');
+    assert.equal(draft.workspace.role,'TEACHER');
+    assert.equal(draft.workspace.campusId,'south');
+    assert.equal(draft.items[0].expected,'server-version');
+    assert.equal(draft.items[0].fields.hwModalTitleField,'Practice');
+    assert.equal(draft.items[0].action,'save');
+    assert.equal(draft.items[0].requestId,draft.requestId);
     assert.equal(await app.evaluate(()=>Object.keys(sessionStorage).filter(k=>k.startsWith('draft:school:')&&k.includes('third')).length),1);
     await app.locator('#hwModalTitleField').fill('Changed');
     await app.getByRole('button',{name:'Restore draft'}).click();
     await app.waitForFunction(()=>document.getElementById('hwModalTitleField').value==='Practice');
+    await app.locator('#hwModalTitleField').fill('Practice Revised');
+    await app.getByRole('button',{name:'Save private draft'}).click();
+    await app.waitForFunction(()=>JSON.parse(sessionStorage['draft:workspace-v1']).jobs.some(j=>
+      !j.kind&&j.body.items[0].fields?.hwModalTitleField==='Practice Revised'));
+    assert.equal(await app.evaluate(()=>draftJob.id),draft.requestId);
+    await app.evaluate(async()=>{window.completedDraft=draftJob.id;await GGSchools.ready();});
+    const revised=await app.evaluate(()=>window.draftJob.body.items[0]);
+    assert.equal(revised.fields.hwModalTitleField,'Practice Revised');
+    assert.equal(revised.expected,draft.items[0].revision);
+    assert.notEqual(revised.requestId,draft.requestId);
+    await app.evaluate(async()=>{window.completedDraft=draftJob.id;await GGSchools.ready();});
+    await app.locator('#hwModalTitleField').fill('Practice');
     await app.locator('#hwPeople').selectOption('two');
     await app.locator('#hwSaveBtn').click();
     await app.waitForFunction(()=>JSON.parse(sessionStorage['draft:workspace-v1']).jobs.some(j=>j.body.items[0].op==='publishWork'));

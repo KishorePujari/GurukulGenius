@@ -183,17 +183,22 @@
     const owner=sync.identity();
     if (!owner || !sync.mobile || !window.GGBackground) return;
     for (const kind of ['homework','message','attendance']) {
+      if(sync.identity()!==owner)return;
+      try{await recoverKind(kind,owner);}
+      catch{trace('recovery-deferred');}
+    }
+  }
+  async function recoverKind(kind,owner){
       const scope=kind==='attendance'?null:draftScope(kind),key=scope?draftKey(scope):attendance;
-      if (!permitted(key)) continue;
+      if (!permitted(key)) return;
       const record=await sync.read(key);
       if (sync.identity()!==owner) return;
-      if (!record || !job(scope,record) || record.conflict || record.error) continue;
+      if (!record || !job(scope,record) || record.conflict || record.error) return;
       const status=await background(scope,record,'status');
-      if (!['missing','auth'].includes(status)) continue;
+      if (!['missing','auth'].includes(status)) return;
       const latest=await sync.read(key);
       if (sync.identity()===owner && latest && !latest.conflict && !latest.error &&
           job(scope,latest)?.id===job(scope,record)?.id) await background(scope,latest,status==='auth'?'queue':'restore');
-    }
   }
   async function reconcile(scope){
     if (!sync.mobile || !window.GGBackground) return;
@@ -281,9 +286,10 @@
     const store=async value=>{
       if (!valid()) return;
       if(local){
-        const remaining=Math.min(draftLifetime,selected.record.expires-Date.now());
-        if(remaining<=0)return;
-        if(value)await sync.write(resource,{value},remaining);
+        const expires=Math.min(selected.record.expires,(value?.recorded??Date.now())+
+          (value?.action==='save'?draftLifetime:lifetime));
+        if(expires<=Date.now())throw Error('Access expired');
+        if(value)await sync.write(resource,{value,expires},expires-Date.now());
         else await (await sync.vault(resource)).remove();
         current=value;
         return;
@@ -301,7 +307,20 @@
     async function flush(handoff){
       if (!valid()) return;
       if(local){
-        msg.textContent=current?'Private draft saved on this device. Attachments excluded.':'Private drafts exclude attachments.';
+        if(!current?.action||current.queued){
+          msg.textContent=current?.fields?'Private draft available.':'Private drafts exclude attachments.';
+          return;
+        }
+        const {action,expected,revision,fields,requestId,recorded}=current;
+        try{
+          await local.queue('privateDraft',{kind,action,expected,revision,fields,requestId,recorded});
+        }catch{
+          msg.textContent='Saved on this device only. Check your access and pending work.';
+          return;
+        }
+        if(!valid())return;
+        await store({...current,queued:true});
+        msg.textContent=action==='save'?'Private draft saved on this device. Backup queued. Not published.':'Private draft removal queued.';
         return;
       }
       if (current?.action) {
@@ -328,9 +347,10 @@
     }
     function refresh(){
       return run(async()=>{
-        if(selected?.verified===false){
+        if(local||selected?.verified===false){
           current=(await sync.read(resource))?.value;
-          if(current)msg.textContent='Private draft available.';
+          if(local&&current?.requestId&&!current.queued)await flush();
+          else if(current?.fields)msg.textContent='Private draft available.';
           return;
         }
         if(!local)await reconcile(scope);
@@ -349,12 +369,15 @@
       trace('private-save');
       const values=capture();
       const revision=crypto.randomUUID();
-      const makeDraft=()=>({action:'save',revision,expected:(current?.action?current.expected:current?.revision)||null,fields:values});
+      const makeDraft=()=>({action:'save',revision,...(local?{requestId:crypto.randomUUID(),recorded:Date.now()}:{}),expected:local?
+        (current?.queued?(current.revision||null):current?.expected??local.draftRevision(kind)??null):
+        (current?.action?current.expected:current?.revision)||null,fields:values});
       // A WebView can be paused as soon as the user leaves. Hand off in the tap
       // while the revision is known, before any IndexedDB read or network wait.
       const immediate=!local && !busy && sync.mobile && window.GGNative?.supportsOfflineJobs?.()?makeDraft():null;
       const handoff=immediate?background(scope,{value:immediate,syncedAt:Date.now()},'queue',true):false;
       return run(async()=>{
+        if(local&&current?.queued&&JSON.stringify(current.fields)===JSON.stringify(values))return;
         await store(immediate||makeDraft());
         used=true;
         await flush(handoff);
@@ -365,9 +388,15 @@
         const saved=await sync.read(resource);
         if (!valid()) return;
         if(local){
-          await store(null);
+          const expected=current?.queued?current.revision:current?.expected;
+          if(expected){
+            await store({action:'clear',expected,requestId:crypto.randomUUID(),recorded:Date.now()});
+            await flush();
+          }else{
+            await store(null);
+            msg.textContent='Private draft discarded.';
+          }
           used=false;
-          msg.textContent='Private draft discarded.';
           return;
         }
         if (saved?.conflict || saved?.error) {

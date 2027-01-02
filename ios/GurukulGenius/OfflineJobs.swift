@@ -275,7 +275,7 @@ final class OfflineJobs: NSObject, WKScriptMessageHandlerWithReply {
         }
         if kind.hasPrefix("workspace"), !matches, let old = previous, old["status"] as? String != "ok",
            (old["expires"] as? Double ?? 0) > now { return "occupied" }
-        if op == "restore", previous != nil { return "occupied" }
+        if op == "restore", let old = previous, matches || old["status"] as? String != "ok" { return "occupied" }
         guard op == "queue" || op == "restore", input["root"] as? String == root.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/")),
               let body = input["body"] as? Record, body["token"] is String, body["profileId"] is String,
               let expires = input["expires"] as? Double, expires > now else {

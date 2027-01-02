@@ -223,7 +223,7 @@
   const resource='draft:workspace-v1';
   const slots=Array.from({length:6},(_,i)=>'workspace'+i);
   let serial=Promise.resolve(),retry;
-  const names={homework:'Homework submission',dashboardLayout:'Dashboard preferences',leave:'Request leave',employeeLeave:'My leave',ticket:'Ask for help',register:'Take attendance',
+  const names={privateDraft:'Private draft',homework:'Homework submission',dashboardLayout:'Dashboard preferences',leave:'Request leave',employeeLeave:'My leave',ticket:'Ask for help',register:'Take attendance',
     publishWork:'Publish homework',chat:'Message',chatRead:'Read receipt',alertRead:'Alerts',circular:'Circular response',notice:'Notice acknowledgement'};
 
   const partKey=(job,i)=>'draft:outgoing:'+JSON.stringify([job.scope,job.group,job.body.requestId,i]);
@@ -245,24 +245,34 @@
     else item.change={...item.change,file:undefined};
   }
   // Commit before handing off. An interrupted handoff reuses the original request ID.
+  function sameDraft(a,b){
+    const x=a.body.items[0],y=b.body.items[0];
+    return x.op==='privateDraft'&&y.op===x.op&&x.kind===y.kind&&a.scope===b.scope&&
+      a.group===b.group&&a.body.workspace.campusId===b.body.workspace.campusId;
+  }
   function reconcile(change){
     const current=guard();
     const run=serial.then(async()=>{
       if(!current())throw Error();
       const store=await sync.vault(resource),meta={};
       const saved=await store.read(meta);
-      const jobs=[];
+      const before=JSON.stringify(saved?.jobs);
+      const jobs=[],dispatch=[];
       const finished=[];
       const persist=()=>store.save({syncedAt:Date.now(),jobs,expires:Math.max(...jobs.map(j=>j.expires))},ttl,meta,!saved);
       for(const job of saved?.jobs||[]){
         if(!current())throw Error();
         const cmd={id:job.body.requestId,kind:job.kind};
         if(job.expires<=Date.now()||change?.remove===cmd.id&&job.review){
-          if(await window.GGBackground({...cmd,op:'cancel'})!=='ok')throw Error();
+          if(job.kind&&await window.GGBackground({...cmd,op:'cancel'})!=='ok')throw Error();
+          if(job.body.items[0].op==='privateDraft'){
+            for(const next of saved.jobs)if(!next.kind&&sameDraft(job,next))next.review=true;
+          }
           finished.push(job);
           continue;
         }
-        const state=await window.GGBackground({...cmd,op:'status'});
+        if(!job.kind){jobs.push(job);continue;}
+        const state=await Promise.resolve().then(()=>window.GGBackground({...cmd,op:'status'})).catch(()=>'unavailable');
         if(state==='ok'){
           finished.push(job);
           if(job.body.items[0].op==='chat')sent.add(cmd.id);
@@ -273,8 +283,7 @@
         if(state==='missing'||state==='auth'||state==='unavailable'){
           try{await handoff(job,false,current);}
           catch(error){
-            if(error.message!=='missing-part')throw error;
-            job.review=true;
+            if(error.message==='missing-part')job.review=true;
           }
         }
         jobs.push(job);
@@ -282,14 +291,30 @@
       if(!current())throw Error();
       if(change?.body){
         if(!change.valid())throw Error();
-        const kind=slots.find(k=>!jobs.some(j=>j.kind===k));
-        if(!kind)throw Error('full');
         const item=change.body.items[0];
+        if(item.recorded+ttl<=Date.now()||item.recorded>Date.now()+60000)throw Error('expired');
+        if(jobs.some(j=>sameDraft(j,change)&&j.body.requestId===item.requestId))return jobs;
+        if(item.op==='privateDraft'){
+          const prior=jobs.filter(j=>sameDraft(j,change));
+          if(prior.some(j=>j.review))throw Error('pending');
+          const last=prior.at(-1);
+          if(last){
+            const prev=last.body.items[0];
+            if(last.kind)item.expected=prev.revision||null;
+            else{
+              // Only replace a version that has never been handed to the OS.
+              item.expected=prev.expected;
+              jobs.splice(jobs.indexOf(last),1);
+            }
+          }
+        }
+        if(jobs.length>=100)throw Error('full');
         if(item.op==='dashboardLayout'&&jobs.some(j=>j.scope===change.scope&&j.body.workspace.campusId===item.campusId&&
           j.body.items[0].op===item.op))throw Error('pending');
         if(jobs.some(j=>{
           const other=j.body.items[0];
           if(j.scope!==change.scope||j.group!==change.group||item.op!==other.op)return false;
+          if(item.op==='privateDraft')return false;
           if(item.op==='chatRead')return item.room===other.room&&item.ids.every(id=>other.ids.includes(id));
           if(item.op==='alertRead')return item.items.every(r=>other.items.some(o=>o.threadId===r.threadId&&o.messageId===r.messageId));
           if(item.op==='chat')return item.requestId===other.requestId;
@@ -305,17 +330,29 @@
             item.attendanceDate===other.attendanceDate&&item.periodNo===other.periodNo;
           return item.fromDate<=other.toDate&&item.toDate>=other.fromDate;
         }))throw Error('duplicate');
-        const job={kind,scope:change.scope,group:change.group,body:change.body,expires:Math.min(change.expires,item.recorded+ttl)};
+        const job={kind:null,scope:change.scope,group:change.group,body:change.body,expires:Math.min(change.expires,item.recorded+ttl)};
         await stageFile(job,()=>current()&&change.valid());
         if(!current()||!change.valid())throw Error();
         jobs.push(job);
-        await persist();
-        if(!(await store.read())?.jobs.some(j=>j.body.requestId===job.body.requestId))throw Error();
-        // The encrypted outbox is committed. A failed handoff is retried by wake().
-        await handoff(job,true,current).catch(()=>{});
-      }else if(saved&&JSON.stringify(jobs)!==JSON.stringify(saved.jobs)){
+      }
+      for(const job of jobs){
+        if(job.kind||job.review||jobs.some(other=>other.kind&&sameDraft(other,job)))continue;
+        const slot=slots.find(k=>!jobs.some(j=>j.kind===k));
+        if(!slot)break;
+        job.kind=slot;
+        dispatch.push(job);
+      }
+      if(change?.body||dispatch.length||saved&&JSON.stringify(jobs)!==before){
+        if(!current()||change?.body&&!change.valid())throw Error();
         if(jobs.length)await persist();
         else await store.remove();
+      }
+      if(dispatch.length){
+        const committed=await store.read();
+        for(const job of dispatch){
+          if(!current()||!committed?.jobs.some(j=>j.kind===job.kind&&j.body.requestId===job.body.requestId))throw Error();
+          await handoff(job,true,current).catch(()=>{});
+        }
       }
       for(const job of finished)for(let i=0;current()&&i<job.parts;i++)
         await (await sync.vault(partKey(job,i)))?.remove().catch(()=>{});
@@ -357,11 +394,12 @@
 
   const sent=new Set();
   function submit(p,group,copy,valid,op,data){
-    const owner=ownerProfile(),requestId=op==='chat'?data.clientId:crypto.randomUUID();
+    const owner=ownerProfile(),requestId=op==='chat'?data.clientId:op==='privateDraft'?data.requestId:crypto.randomUUID();
+    const recorded=op==='privateDraft'?data.recorded:Date.now();
     const child=family(p)?{studentId:group.id}:{};
     const body={requestId,profileId:owner.profileId,institutionId:owner.tenantId,
       workspace:{institutionId:p.tenantId,profileId:p.profileId,campusId:group.campusId,role:p.roleCode,...child},
-      items:[{...data,op,requestId,recorded:Date.now(),campusId:group.campusId,...(op.startsWith('chat')?{}:child)}]};
+      items:[{...data,op,requestId,recorded,campusId:group.campusId,...(op.startsWith('chat')?{}:child)}]};
     return reconcile({scope:copy.scope,group:group.id,expires:copy.expires,body,valid});
   }
   const ownerProfile=()=>shell.workspaceOwner?.()||shell.getActiveProfile();
@@ -414,7 +452,7 @@
       if(!access()||!destination.actions?.includes(op))throw Error('Refresh your access.');
       try{await submit(p,destination,copy,access,op,data);}
       catch(e){
-        if(e.message==='pending')throw Error('Wait for your previous dashboard change to sync.');
+        if(e.message==='pending')throw Error('Review your previous change first.');
         if(e.message==='duplicate'&&op==='homework')throw Error('An answer is already waiting to send.');
         if(e.message==='duplicate'&&!['notice','chatRead','alertRead'].includes(op))throw Error('Already waiting to send.');
         if(e.message!=='duplicate')throw Error('Unable to save. Check pending work and try again.');
@@ -422,6 +460,7 @@
       return 'Waiting to send';
     };
     const transport={queue,scope:JSON.stringify([copy.scope,chosen,destination?.campusId]),
+      draftRevision:kind=>access()?destination.context?.[0]?.context?.drafts?.[kind]:undefined,
       answer:data=>answerFile(p,copy.groups.find(g=>g.id===chosen&&g.campusId===destination.campusId),data,access,Math.min(limit,copy.expires)),
       download:(room,id)=>historyPage(p,copy.groups.find(g=>g.id===chosen),room,undefined,access,Math.min(limit,copy.expires),id),
       history:(room,before)=>historyPage(p,copy.groups.find(g=>g.id===chosen),room,before,access,Math.min(limit,copy.expires)),
