@@ -312,18 +312,17 @@
   function renderFeed() {
     if (!(el.feed instanceof HTMLElement)) return;
     const filtered = Array.isArray(state.rows) ? state.rows.slice() : [];
-    if(window.GGShell.savedScreen?.()){
-      const link=document.querySelector('.hw-toolbar a[href*="homework_calendar"]');
-      const host=document.createElement('section');
+    if(window.GGShell.collection?.()||window.GGShell.savedScreen?.()){
+      const link=document.querySelector('.hw-toolbar a[href*="homework_calendar"],.hw-toolbar a[href="#savedDeadlines"]');
+      const prior=document.getElementById('savedDeadlines');
+      const host=prior||document.createElement('section');
       host.className='dash-card';
-      host.hidden=true;
+      if(!prior)host.hidden=true;
+      host.replaceChildren();
       el.feed.before(host);
       link.href='#savedDeadlines';
       host.id='savedDeadlines';
-      link.setAttribute('aria-expanded','false');
-      link.onclick=event=>{
-        event.preventDefault();
-        host.hidden=!host.hidden;
+      const updateCalendar=()=>{
         link.setAttribute('aria-expanded',String(!host.hidden));
         if(!host.hidden&&!host.childElementCount){
           window.GGDates.monthView(host,filtered.filter(r=>r.dueAt).map(r=>({
@@ -331,6 +330,12 @@
           })),{empty:'No saved deadline'});
         }
       };
+      link.onclick=event=>{
+        event.preventDefault();
+        host.hidden=!host.hidden;
+        updateCalendar();
+      };
+      updateCalendar();
     }
 
     if (!filtered.length) {
@@ -379,7 +384,7 @@
         const tone = dayTone(key);
         const cards = list.map((row) => {
           const practice=row.mode==='PRACTICE';
-          const status=practice||row.saved||!isParentLike()?'':row.evaluatedWards?'Reviewed':
+          const status=practice||row.saved&&!row.workRevision||!isParentLike()?'':row.evaluatedWards?'Reviewed':
             row.submittedWards?'Submitted':row.status==='CLOSED'?'Closed':row.dueAt&&Date.parse(row.dueAt)<Date.now()?'Overdue':'Pending';
           const badge=['Submitted','Reviewed'].includes(status)?'news-done':status==='Overdue'?'news-tag danger':status==='Pending'?'news-tag':'';
           const mode=practice?'Practice: no submission required':row.mode==='CLASSROOM'?'Classroom':row.mode?'Online submission':'Homework';
@@ -407,6 +412,30 @@
       }).join('');
 
     el.feed.innerHTML = sections;
+    const cards=el.feed.querySelectorAll('.hwp-card');
+    for(const card of cards){
+      const row=state.rows.find(r=>r.id===card.dataset.savedId);
+      if(row?.workRevision){
+        const link=document.createElement('a');
+        link.className='pill';
+        link.textContent='View work';
+        link.href='./homework_detail.html?from=parent&id='+encodeURIComponent(row.id);
+        card.append(link);
+      }
+      if(!row?.hasAttachments)continue;
+      if(row.file){window.GGData.attachment(card,row);continue;}
+      if(!row.image){
+        window.GGData.saveFiles(card,'homework',row.id);
+        continue;
+      }
+      const image=document.createElement('img');
+      image.alt='Homework attachment';
+      image.style.maxWidth='100%';
+      image.onerror=()=>image.replaceWith('Reconnect to see the attachment.');
+      image.src=row.image;
+      card.append(image);
+    }
+
   }
 
   let loadVersion=0;
@@ -534,38 +563,21 @@
   }
 
   async function boot() {
-    const saved=window.GGShell.savedScreen?.();
-    if(saved){
+    const source=window.GGShell.collection?.(),saved=window.GGShell.savedScreen?.();
+    if(source||saved){
+      state.viewerType=window.GGShell.getRoleCode();
       el.filters.hidden=true;
-      el.refreshBtn.onclick=()=>location.reload();
-      if(saved.record.missing){
-        el.feed.replaceChildren();
-        setStatus('Go online once to download homework.');
-        return;
-      }
-      state.rows=saved.record.rows.map(r=>({...r,saved:true,dueAt:r.undated?null:r.date}));
-      renderFeed();
-      const cards=el.feed.querySelectorAll('.hwp-card');
-      for(const card of cards){
-        const row=state.rows.find(r=>r.id===card.dataset.savedId);
-        if(row?.workRevision){
-          const link=document.createElement('a');
-          link.className='pill';
-          link.textContent='View work';
-          link.href='./homework_detail.html?from=parent&id='+encodeURIComponent(row.id);
-          card.append(link);
-        }
-        if(!row?.hasAttachments)continue;
-        if(row.file){window.GGData.attachment(card,row);continue;}
-        if(!row.image){card.append('Reconnect to see attachments.');continue;}
-        const image=document.createElement('img');
-        image.alt='Homework attachment';
-        image.style.maxWidth='100%';
-        image.onerror=()=>image.replaceWith('Reconnect to see the attachment.');
-        image.src=row.image;
-        card.append(image);
-      }
-      setStatus('');
+      renderWardBand();
+      const update=()=>{
+        const rows=source?source.rows():saved.valid()?saved.record.rows:[];
+        state.rows=rows.map(r=>({...r,saved:true,dueAt:r.undated?null:r.date,
+          submittedWards:!!r.lastAttempt,evaluatedWards:r.lastAttempt?.status==='EVALUATED'}));
+        renderFeed();
+        setStatus(saved?.record.missing?'Go online once to download homework.':'');
+      };
+      el.refreshBtn.onclick=()=>source?source.refresh().catch(()=>setStatus('Unable to refresh homework.',true)):location.reload();
+      source?.subscribe(update);
+      update();
       return;
     }
     state.activeProfile = window.GGShell.getActiveProfile?.() || null;
@@ -589,5 +601,5 @@
     await loadRows();
   }
 
-  window.GGShell.boot().then(boot).finally(()=>window.GGShell.finishPreview?.());
+  window.GGShell.boot().then(boot);
 })();

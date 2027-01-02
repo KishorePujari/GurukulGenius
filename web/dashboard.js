@@ -102,7 +102,8 @@
     const dashboardPane = document.getElementById('dashboardTabPane');
     const tasksPane = document.getElementById('tasksTabPane');
     const tasksLoadBtn = document.getElementById('tasksLoadBtn');
-    if(['SUPER_ADMIN','CAMPUS_ADMIN'].includes(window.GGShell.getRoleCode())&&navigator.onLine){
+    const selected=window.GGShell.savedScreen?.();
+    if(!selected?.transport&&['SUPER_ADMIN','CAMPUS_ADMIN'].includes(window.GGShell.getRoleCode())&&navigator.onLine){
       const refreshSetup=()=>window.mountCampusSetup?.(document.getElementById('setupNext'),
         window.GGShell.getActiveProfile()?.tenantId,document.getElementById('setupWork'));
       refreshSetup();
@@ -491,12 +492,48 @@
 
     let taskGeneration=0;
     async function loadTasks() {
+      // Switched workspaces own their pending list and review actions.
+      if(selected?.transport)return;
       const generation=++taskGeneration;
       const shell=window.GGShell;
       const active=shell.getActiveProfile();
       const family=['PARENT','STUDENT','VENDOR','ALUMNI_USER'].includes(active.roleCode);
       tasksListWrap.replaceChildren();
       setTasksStatus('Loading tasks...');
+      if(shell.networkUnavailable()){
+        const sync=window.GGSync,owner=sync?.identity(),epoch=localStorage.getItem('gg_read_epoch');
+        const valid=()=>!!owner&&owner===sync.identity()&&generation===taskGeneration&&
+          epoch===localStorage.getItem('gg_read_epoch')&&active===shell.getActiveProfile()&&!shell.workspaceOwner?.();
+        const work=await window.GGFlows?.selections(null,valid)||[];
+        if(!valid())return;
+        let expires=Infinity;
+        const rows=[],links=new Set();
+        const add=(path,label,until)=>{
+          if(links.has(path)||!(until>Date.now()))return;
+          links.add(path);
+          expires=Math.min(expires,until);
+          rows.push({label,path});
+        };
+        for(const {path,pack} of work)add(path,pack.title||path.replaceAll('_',' '),pack.expires);
+        for(const [page,key,label,permission=page] of [
+          ['timetable','feed:work:timetable','Timetable'],['timetable','feed:timetable','Timetable'],
+          ['homework_parent','feed:homework','Homework'],['manage_homework','feed:homework-editor','Manage homework'],
+          ['attendance_take','teacher-roster','Take attendance'],['students','teacher-directory','My students'],
+          ['attendance_parent','feed:attendance','Attendance'],['attendance_leaves','feed:leaves','Leaves','leaves_root'],
+          ['academic_calendar','feed:calendar','Calendar'],['circulars_feed','feed:circulars','Circulars'],
+          ['notice_board','feed:notices','Notice Board']]){
+          if(!valid())return;
+          if(!shell.canSync(permission))continue;
+          const record=await sync.read(key);
+          if(record?.syncedAt<=Date.now())add(page,label,record.expires);
+        }
+        if(!valid())return;
+        showTasks(rows,false);
+        if(Number.isFinite(expires))setTimeout(()=>{
+          if(generation===taskGeneration)tasksListWrap.replaceChildren();
+        },Math.min(2147483647,expires-Date.now()+1));
+        return;
+      }
       if(family){setTasksStatus('');return;}
       const read=async(path,filters={})=>{
         const query=new URLSearchParams({institutionId:active.tenantId,...filters});
@@ -513,8 +550,12 @@
       if(circulars?.ok&&circulars.total)rows.unshift({taskType:'CIRCULAR_APPROVALS',label:circulars.total+' circulars awaiting approval',priority:'HIGH',isApprovalTask:true});
       if(leaves?.ok&&leaves.canReview&&leaves.total>0)rows.unshift({taskType:'STUDENT_LEAVE_APPROVALS',
         label:leaves.total+' student leave requests',priority:'HIGH',isApprovalTask:true});
+      showTasks(rows,!out.ok||!!(leaves&&!leaves.ok));
+    }
+    function showTasks(rows,failed){
       const card=row=>{
-          const href = taskActionHref(row.taskType);
+          const href = row.path&&/^[a-z_]+$/.test(row.path)&&window.GGShell.networkUnavailable()
+            ?'./'+row.path+'.html':taskActionHref(row.taskType);
           const taskType = String(row.taskType || '');
           const isDone = Boolean(row.done);
           const isSnoozed = Date.parse(row.snoozedUntil)>Date.now();
@@ -536,7 +577,6 @@
         (pending.length?'<h3>My tasks</h3>'+pending.map(card).join(''):'')+
         (later.length?'<details><summary>Done or snoozed ('+later.length+')</summary>'+later.map(card).join('')+'</details>':'');
       bindTaskActions();
-      const failed=!out.ok||(leaves&&!leaves.ok);
       setTasksStatus(failed?'Some tasks could not be loaded. Refresh to retry.':pending.length||approvals.length?'':'No pending tasks.',!!failed);
     }
 
@@ -564,7 +604,7 @@
     function showSelectedTab() {
       const tasks = location.hash === '#tasks';
       setTab(tasks ? 'tasks' : 'dashboard');
-      if (tasks&&!window.GGShell.networkUnavailable()) void loadTasks();
+      if(tasks)void loadTasks();
     }
     dashboardTabBtn.addEventListener('click', () => { location.hash = 'dashboard'; });
     tasksTabBtn.addEventListener('click', () => { location.hash = 'tasks'; });
@@ -572,10 +612,12 @@
     showSelectedTab();
     if(window.GGShell.networkUnavailable()){
       tasksLoadBtn.onclick=()=>location.reload();
-      void window.GGData?.open({activeProfile:window.GGShell.getActiveProfile(),token:window.GGShell.getSessionToken()},
-        ()=>{},tasksListWrap).catch(()=>{});
     }else tasksLoadBtn.addEventListener('click', loadTasks);
 
+    if(selected?.transport){
+      if(selected.valid())window.GGDashboard(document.getElementById('roleHome'),null,null,selected.projection,selected.record.syncedAt);
+      return;
+    }
     bindAttendanceEvents();
     window.GGDashboard(document.getElementById('roleHome'),dashSubAttendancePane,campusId=>{
       attendanceState.institutionId=window.GGShell.getActiveProfile().tenantId;

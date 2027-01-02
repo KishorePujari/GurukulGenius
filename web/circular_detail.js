@@ -407,13 +407,48 @@
     state.canAnalytics = Boolean(out.canAnalytics);
   }
 
-  async function loadDetail() {
+  let localRow,dirty=false;
+  function paintRecord(){
+    const saved=window.GGShell.savedScreen();
+    const row=saved.record.rows[0];
+    if(!saved.valid()||!row||row.id!==circularId)return;
+    if(dirty){
+      if(localRow?.revision_number!==row.revision_number||row.done){
+        el.submitResponseBtn.disabled=true;
+        setResponseMsg('The circular changed. Check the latest response before submitting.',true);
+      }
+      return;
+    }
+    localRow=row;
+    state.canResponse=state.canAcknowledge=true;
+    renderRow({title:row.title,contentText:row.body,circularType:row.category,campusName:row.campusName,
+      publishedAt:row.date,due_at:row.deadline,targeted:true,circular_revision:row.revision_number,
+      requiresAcknowledgement:row.ack,ackedByMe:row.done,respondedByMe:row.done,
+      responseMode:row.mode,requiresResponse:!!row.mode&&!['ACKNOWLEDGE','NONE'].includes(row.mode),
+      responseOptions:(row.options||[]).map(o=>({option_id:o.id,option_label:o.label}))});
+  }
+  async function queueAnswer(action,choices=[]){
+    const saved=window.GGShell.savedScreen();
+    const row=saved.record.rows[0];
+    if(!saved.valid()||!row||row.id!==circularId||row.done||row.revision_number!==state.row.circular_revision||
+      Date.parse(row.deadline)<=Date.now())throw Error('Check the latest circular before responding.');
+    await window.GGFlows.circular(row,action,choices);
+    dirty=true;
+    el.ackBtn.classList.add('hidden');
+    el.submitResponseBtn.disabled=true;
+    setMsg('Response saved. Waiting for confirmation.');
+  }
+  async function loadDetail(background=false) {
     const params = new URLSearchParams({ token: window.GGShell.getSessionToken() });
     if (state.institutionId) params.set('institutionId', state.institutionId);
     const ward=window.GGShell.getActiveWard()?.studentId;
     if(ward)params.set('studentId',ward);
     const out = await window.GGShell.getJson(window.GGShell.api('/circulars/' + encodeURIComponent(circularId) + '?' + params.toString()));
-    if (!out.ok) throw new Error(out.error || 'Unable to load circular detail');
+    if(background&&(!window.GGShell.savedScreen()?.valid()||dirty))return;
+    if (!out.ok) {
+      if(out.denied)window.GGShell.invalidateLocalAccess(out.error);
+      throw new Error(out.error || 'Unable to load circular detail');
+    }
     renderRow(out.row || {});
     setMsg('');
   }
@@ -508,6 +543,7 @@
       el.ackBtn.addEventListener('click', async () => {
         el.ackBtn.disabled = true;
         try {
+          if(localRow)return await queueAnswer('ack');
           const out = await window.GGShell.postJson(window.GGShell.api('/circulars/acknowledge'), {
             token: window.GGShell.getSessionToken(),
             institutionId: state.institutionId,
@@ -528,6 +564,9 @@
         if (el.submitResponseBtn.disabled) return;
         try {
           const payload = readResponsePayload();
+          if(localRow?.category==='POLL'&&['SINGLE_SELECT','MULTI_SELECT'].includes(payload.responseMode)&&!state.row.myResponse)
+            return await queueAnswer(payload.responseMode,payload.multiSelectOptionIds||[payload.selectedOptionId]);
+          if(localRow&&!window.GGShell.savedScreen()?.verified)throw Error('Connect to your school to confirm this response.');
           const out = await window.GGShell.postJson(window.GGShell.api('/circulars/response'), payload);
           if (!out.ok) throw new Error(out.error || 'Unable to submit response');
           await loadDetail();
@@ -591,7 +630,21 @@
     mount();
     bindEls();
     await window.GGShell.boot();
-    if(window.GGShell.savedReader?.())return;
+    const shell=window.GGShell,saved=shell.savedScreen?.();
+    if(saved){
+      state.institutionId=shell.getActiveProfile().tenantId;
+      bind();
+      paintRecord();
+      if(!localRow)return setMsg('This circular is no longer available.',true);
+      el.responseUi.addEventListener('input',()=>{dirty=true;});
+      shell.collection?.()?.subscribe(paintRecord);
+      el.content.dataset.circular=circularId;
+      window.CircularTools.observe(el.content.parentElement,async id=>{
+        if(saved.valid()&&id===circularId&&saved.record.rows[0])await window.GGFlows.circular(saved.record.rows[0],'read');
+      });
+      if(!saved.transport)shell.onVerified?.(()=>loadDetail(true));
+      return;
+    }
     if (!circularId) {
       setMsg('Circular id is required', true);
       return;

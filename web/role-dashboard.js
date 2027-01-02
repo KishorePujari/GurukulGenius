@@ -1,4 +1,4 @@
-window.GGDashboard=function(root,attendance,loadAttendance){
+window.GGDashboard=function(root,attendance,loadAttendance,projection,syncedAt){
   'use strict';
   const shell=window.GGShell;
   const names={lessons:"Today's lessons",homework:'Homework due',students:'Active students',library:'Books on loan',
@@ -34,10 +34,12 @@ window.GGDashboard=function(root,attendance,loadAttendance){
     return take+add;
   }
   function updateContext(){
+    if(projection&&!root.isConnected)return;
     if(!model||!$('rhGreeting')||document.hidden)return;
     const time=now();
     if(dateKey.format(time)!==loadedDay){
       if(dialog?.open)dialog.addEventListener('close',()=>{if(model)updateContext();},{once:true});
+      else if(projection)location.reload();
       else load();
       return;
     }
@@ -79,7 +81,7 @@ window.GGDashboard=function(root,attendance,loadAttendance){
       if(library?.overdue>0)suggest('library',library.overdue+' overdue '+(library.overdue===1?'loan':'loans'));
       if(lessons?.count>0)suggest('lessons',lessons.completed+' of '+lessons.count+' lessons completed');
       const count=$('metric-inbox')?.textContent;
-      if(parseInt(count,10)>0)suggest('inbox',count+' unread '+(count==='1'?'notification':'notifications'));
+      if(parseInt(count,10)>0)suggest('inbox',count+' unread '+(projection?'message':'notification')+(count==='1'?'':'s'));
       if(insights.length){title='For your attention';actions=insights.slice(0,3).join('');}
       else if(['PARENT','STUDENT'].includes(shell.getActiveProfile().roleCode)&&!model.studentId&&
         model.current.widgets.some(k=>['homework','fees'].includes(k))){
@@ -95,7 +97,7 @@ window.GGDashboard=function(root,attendance,loadAttendance){
         else title='';
       }
     }
-    if(title)actions+='<a class="rh-today" href="#tasks">Open tasks</a>';
+    if(title&&!projection)actions+='<a class="rh-today" href="#tasks">Open tasks</a>';
     focus.hidden=!title;
     focus.dataset.art=art;
     $('rhFocusTitle').textContent=title;
@@ -126,19 +128,21 @@ window.GGDashboard=function(root,attendance,loadAttendance){
   }
   function metric(key,prefix='metric'){
     const item=links.get(targets[key]);
-    if(!item)return '';
+    if(!item&&!projection)return '';
     const data=model.data[key];
-    let value=data?.count,detail='Open '+item.label;
+    let value=data?.count,detail=item?'Open '+item.label:'';
     if(key==='inbox'){
-      value=unread??($('inboxBell')?.hidden?undefined:$('inboxBell')?.querySelector('b')?.textContent);
-      detail='Open inbox';
+      if(projection&&projection.messageCount==null)return '';
+      value=projection?projection.messageCount:unread??($('inboxBell')?.hidden?undefined:$('inboxBell')?.querySelector('b')?.textContent);
+      detail=projection?'Open messages':'Open inbox';
     }else if(!data)return '';
     else if(key==='routes')detail=data.active+' in progress';
     else if(key==='lessons')detail=data.completed+' completed';
     else if(key==='fees'||key==='library')detail=data.overdue+' overdue';
     else if(key==='homework')detail=data.next?'Next due '+dueDate.format(new Date(data.next)):'Next seven days';
-    return `<a class="dash-card rh-metric" href="${esc(item.href)}"><span>${esc(names[key])}</span>
-      <strong id="${prefix}-${key}">${esc(value??'–')}</strong><span>${esc(detail)}</span></a>`;
+    const tag=item?'a':'article';
+    return `<${tag} class="dash-card rh-metric" ${item?'href="'+esc(item.href)+'"':''}><span>${esc(names[key])}</span>
+      <strong id="${prefix}-${key}">${esc(value??'–')}</strong><span>${esc(detail)}</span></${tag}>`;
   }
   function render(){
     const actions=model.current.actions.map(link).join('');
@@ -146,7 +150,8 @@ window.GGDashboard=function(root,attendance,loadAttendance){
       const title=[p.start,'Period '+p.period,lessonName(p)].filter(Boolean).join(' · ');
       return '<div class="work-line"><strong>'+esc(title)+'</strong><span id="rhPhase'+i+'">'+esc(p.phase)+'</span>'+sessionLinks(p)+'</div>';
     }).join('');
-    $('dailyActions').innerHTML=(actions?'<div class="rh-actions">'+actions+'</div>':'')+
+    const daily=$('dailyActions')||document.createElement('section');
+    daily.innerHTML=(actions?'<div class="rh-actions">'+actions+'</div>':'')+
       (periods?'<h3>Today’s lessons</h3>'+periods:'')+
       '<div class="rh-grid">'+model.current.widgets.filter(k=>['fees','homework','routes','library'].includes(k))
         .map(k=>metric(k,'daily')).join('')+'</div>';
@@ -156,6 +161,11 @@ window.GGDashboard=function(root,attendance,loadAttendance){
       '<a class="pill" href="'+esc(a.getAttribute('href'))+'">'+esc(a.querySelector('.nav-label')?.textContent||a.textContent.trim())+'</a>').join('');
     const cards=model.current.widgets.map(key=>{
       if(key==='shortcuts')return pinned?'<article class="dash-card rh-wide"><h3>Pinned pages</h3><div class="rh-row">'+pinned+'</div></article>':'';
+      if(key==='attendance'&&projection&&model.data.attendance){
+        const a=model.data.attendance;
+        return '<details class="dash-card rh-wide"><summary>Attendance insights · '+esc(a.month)+'</summary>'+
+          '<p>'+esc(a.marked)+' of '+esc(a.expected)+' expected entries recorded · '+esc(a.sessions)+' sessions</p></details>';
+      }
       if(key==='attendance')return links.has('attendance_compliance')?
         '<article class="dash-card rh-wide rh-row"><h3>Attendance insights</h3>'+button('rhAttendance','Show analytics')+'</article>':'';
       return metric(key);
@@ -177,8 +187,18 @@ window.GGDashboard=function(root,attendance,loadAttendance){
       <p id="rhError" role="status"></p></article>
       <div class="rh-grid">${cards}</div>`;
     updateContext();
+    if(projection&&periods){
+      const work=document.createElement('article');
+      work.className='dash-card';
+      work.innerHTML='<h3>Today’s lessons</h3>'+periods;
+      root.append(work);
+    }
     if(savedView){
-      for(const id of ['rhCampus','rhEdit','rhAssign','rhOptions','rhAttendance'])$(id)?.remove();
+      for(const id of ['rhCampus','rhAssign','rhAttendance'])$(id)?.remove();
+      $('rhOptions').onclick=e=>shell.mobileActions(e.currentTarget,'Dashboard options',[
+        ...(projection?.personalize?[['rhEdit','Personalize']]:[]),['rhRefresh','Refresh']]);
+      if(projection?.personalize)$('rhEdit').onclick=()=>editor();
+      else $('rhEdit')?.remove();
       $('rhRefresh').onclick=()=>shell.networkUnavailable()?location.reload():load();
       return;
     }
@@ -223,7 +243,7 @@ window.GGDashboard=function(root,attendance,loadAttendance){
         '<p>Choose widgets and up to eight quick actions. Use the arrows to change their order.</p>'}
       <div id="rhChoices"></div>
       <footer><p role="status" id="rhFeedback"></p><div class="rh-row">${button('rhReset',manage?'Remove override':'Restore defaults')}${button('rhSave',manage?'Save assignment':'Save dashboard')}</div></footer>`;
-    document.body.append(d);
+    (projection?root:document.body).append(d);
     d.onclose=()=>d.remove();
     $('rhClose').onclick=()=>d.close();
     let pool,layout;
@@ -239,7 +259,7 @@ window.GGDashboard=function(root,attendance,loadAttendance){
     }
     function select(){
       let initial=model.current;
-      pool={...model.available,actions:model.available.actions.filter(k=>links.has(k))};
+      pool={...model.available,actions:model.available.actions.filter(k=>links.has(k)||projection&&model.current.actions.includes(k))};
       if(manage){
         const role=config.roles.find(r=>r.code===$('rhRole').value);
         pool=role.pool;
@@ -276,6 +296,16 @@ window.GGDashboard=function(root,attendance,loadAttendance){
       const controls=[...d.querySelectorAll('input,button,select')].filter(el=>!el.disabled);
       controls.forEach(el=>el.disabled=true);
       try{
+        if(projection){
+          if(value&&!value.widgets.length&&!value.actions.length)throw Error('Choose a widget or quick action.');
+          await projection.personalize(value);
+          if(!d.isConnected)return;
+          d.close();
+          model.current=value||model.defaults;
+          render();
+          $('rhError').textContent='Dashboard saved. Waiting to sync.';
+          return;
+        }
         await api(manage?'assign':'personal',{...fields,layout:value});
         if(!d.isConnected)return;
         d.close();await load();
@@ -288,7 +318,7 @@ window.GGDashboard=function(root,attendance,loadAttendance){
   }
   function display(result,savedAt){
     savedView=!!savedAt;
-    offset=Date.parse(result.serverTime)-(savedAt||Date.now())||0;
+    offset=projection?0:Date.parse(result.serverTime)-(savedAt||Date.now())||0;
     loadedDay=dateKey.format(now());
     model=result;
     if(savedView&&dateKey.format(new Date(result.serverTime))!==loadedDay){
@@ -360,6 +390,12 @@ window.GGDashboard=function(root,attendance,loadAttendance){
       root.innerHTML='<article class="dash-card"><p role="status">'+esc(error.message)+'</p>'+button('rhRetry','Retry')+'</article>';
       $('rhRetry').onclick=()=>{campus=undefined;shell.networkUnavailable()?location.reload():load();};
     }
+  }
+  if(projection){
+    names.inbox='Unread messages';
+    links=new Map(shell.dashboardLinks().map(x=>[x.key,x]));
+    display(projection,syncedAt);
+    return;
   }
   if(!shell.networkUnavailable())$('tasksLoadBtn').addEventListener('click',load);
   if(window.GGSync?.nativeRecords){

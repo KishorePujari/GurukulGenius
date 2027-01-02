@@ -1,4 +1,5 @@
 import BackgroundTasks
+import CryptoKit
 import Security
 import WebKit
 import UserNotifications
@@ -76,34 +77,79 @@ final class OfflineJobs: NSObject, WKScriptMessageHandlerWithReply {
          kSecAttrAccount as String: kind]
     }
 
-    func read(_ kind: String) throws -> Record? {
+    // Raw JSON is the legacy inline format. Binary references cannot be supplied by the WebView.
+    private func stored(_ kind: String) throws -> Data? {
         var q = query(kind)
         q[kSecReturnData as String] = true
         var result: CFTypeRef?
         let code = SecItemCopyMatching(q as CFDictionary, &result)
         if code == errSecItemNotFound { return nil }
         guard code == errSecSuccess, let data = result as? Data else { throw Failure.storage }
+        return data
+    }
+
+    private func fileURL(_ ref: Data) throws -> URL {
+        guard ref.count == 69, ref.first == 1,
+              let name = String(data: ref.suffix(36), encoding: .utf8), UUID(uuidString: name) != nil
+        else { throw Failure.storage }
+        let manager = FileManager.default
+        var dir = try manager.url(for: .applicationSupportDirectory, in: .userDomainMask,
+                                  appropriateFor: nil, create: true).appendingPathComponent("PendingUploads", isDirectory: true)
+        try manager.createDirectory(at: dir, withIntermediateDirectories: true)
+        var flags = URLResourceValues()
+        flags.isExcludedFromBackup = true
+        try dir.setResourceValues(flags)
+        return dir.appendingPathComponent(name)
+    }
+
+    func read(_ kind: String) throws -> Record? {
+        guard var data = try stored(kind) else { return nil }
+        if data.first == 1 {
+            let url = try fileURL(data)
+            let key = SymmetricKey(data: data.dropFirst().prefix(32))
+            let box = try AES.GCM.SealedBox(combined: Data(contentsOf: url))
+            data = try AES.GCM.open(box, using: key, authenticating: Data((identifier + kind).utf8))
+        }
         return try JSONSerialization.jsonObject(with: data) as? Record
     }
 
     func save(_ kind: String, _ value: Record?) throws {
+        let old = kind.hasPrefix("workspace") ? try stored(kind) : nil
+        let previous = old.flatMap { try? fileURL($0) }
+        var next: URL?
+        var committed = false
+        defer {
+            if let obsolete = committed ? previous : next { try? FileManager.default.removeItem(at: obsolete) }
+        }
         var q = query(kind)
         guard let value else {
             cancelReminder(kind)
             let status = SecItemDelete(q as CFDictionary)
             guard status == errSecSuccess || status == errSecItemNotFound else { throw Failure.storage }
+            committed = true
             return
         }
         if value["status"] as? String == "ok" { cancelReminder(kind) }
-        let data = try JSONSerialization.data(withJSONObject: value)
+        var data = try JSONSerialization.data(withJSONObject: value, options: .withoutEscapingSlashes)
+        if kind.hasPrefix("workspace"), data.count > 4096 {
+            let key = SymmetricKey(size: .bits256)
+            let ref = Data([1]) + key.withUnsafeBytes { Data($0) } + Data(UUID().uuidString.utf8)
+            let url = try fileURL(ref)
+            let box = try AES.GCM.seal(data, using: key, authenticating: Data((identifier + kind).utf8))
+            guard let bytes = box.combined else { throw Failure.storage }
+            next = url
+            try bytes.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            data = ref
+        }
         let attrs = [kSecValueData as String: data]
         let status = SecItemUpdate(q as CFDictionary, attrs as CFDictionary)
-        if status == errSecSuccess { return }
+        if status == errSecSuccess { committed = true; return }
         guard status == errSecItemNotFound else { throw Failure.storage }
         q[kSecAttrAccessible as String] = kind == "session" ?
             kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly : kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         q[kSecValueData as String] = data
         guard SecItemAdd(q as CFDictionary, nil) == errSecSuccess else { throw Failure.storage }
+        committed = true
     }
 
     private func cancelReminder(_ kind: String) {
@@ -161,8 +207,10 @@ final class OfflineJobs: NSObject, WKScriptMessageHandlerWithReply {
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage,
                                replyHandler: @escaping @MainActor @Sendable (Any?, String?) -> Void) {
         guard shell?.allowsBridge(message) == true, let root = gateway,
-              let text = message.body as? String, text.utf8.count < 1_000_000,
-              var input = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? Record else {
+              let text = message.body as? String, text.utf8.count < 12_000_000,
+              var input = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? Record,
+              text.utf8.count < 1_000_000 || ((input["kind"] as? String)?.hasPrefix("workspace") == true &&
+                ["chat","homework","publishWork"].contains(((input["body"] as? Record)?["items"] as? [Record])?.first?["op"] as? String ?? "")) else {
             replyHandler("unavailable", nil)
             return
         }
@@ -318,7 +366,7 @@ final class OfflineJobs: NSObject, WKScriptMessageHandlerWithReply {
                 request.httpMethod = "POST"
                 request.timeoutInterval = 25
                 request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-                request.httpBody = try JSONSerialization.data(withJSONObject: body)
+                request.httpBody = try JSONSerialization.data(withJSONObject: body, options: .withoutEscapingSlashes)
                 let attempt = runID
                 let job = session.dataTask(with: request) { [weak self] data, response, error in
                     let code = (response as? HTTPURLResponse)?.statusCode ?? 0

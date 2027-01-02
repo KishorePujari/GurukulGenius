@@ -5,7 +5,7 @@ import type {TenantAccessProfile} from '../services/tenant-access-service.js';
 import {noticeVisibility} from './private-files.js';
 
 export type OfflineRow={id:string;title:string;body:string;date:string;until:string|null;
-  filePaths?:string[];fileVersion?:string;hasAttachments?:boolean};
+  filePaths?:string[];fileVersion?:string;hasAttachments?:boolean;undated?:boolean};
 
 export type YearWindow={id:string;start:string;end:string};
 export async function currentWindow(c:Client,school:string,today:string):Promise<YearWindow|undefined>{
@@ -108,10 +108,19 @@ export async function notices(c:Client,a:TenantAccessProfile,studentId?:string,y
     ORDER BY c.pinned DESC,(c.priority_level='URGENT') DESC,coalesce(c.published_on,c.created_at) DESC,c.id LIMIT ${year?300:15}`,params)).rows;
 }
 
-export async function teacherHomework(c:Client,school:string,campus:string,sections:string[],year?:YearWindow):Promise<OfflineRow[]>{
+export async function teacherHomework(c:Client,school:string,campus:string,sections:string[],year?:YearWindow,actor?:TenantAccessProfile):Promise<OfflineRow[]>{
   if(!sections.length)return [];
-  return (await c.query(`SELECT h.id,left(h.title,200) AS title,
-    h.revision AS "workRevision",
+  const owner=actor?.roleCode==='TEACHER'&&actor.tenantId===school&&actor.permissions.includes('homework.manage')&&
+    actor.allowedCampusIds.includes(campus)&&(!actor.campusId||actor.campusId===campus)?actor.profileId:null;
+  const rows:Array<OfflineRow & {workRevision:number;mode:string;editor?:object;review?:object}>=(await c.query(`SELECT h.id,left(h.title,200) AS title,
+    h.revision AS "workRevision",h.campus_id AS "workCampus",h.allow_resubmission AS "allowRetry",
+    k.course_name AS "courseName",s.section_name AS "sectionName",t.subject_name AS "subjectName",
+    CASE WHEN h.assigned_by_profile_id=$8 AND length(coalesce(h.description,''))<=2000 THEN
+      json_build_object('profileId',$8::uuid,'courseId',h.course_id,'sectionId',h.section_id,
+        'subjectId',h.subject_id,'academicYearId',o.academic_year_id,'description',h.description,
+        'contentLanguageCode',h.content_language_code,'secondaryLanguageCode',h.secondary_language_code,
+        'assignmentType',h.assignment_type,'difficultyLevel',h.difficulty_level,'estimatedTimeMinutes',h.estimated_time_minutes,
+        'maxMarks',h.max_marks,'recipients',h.recipients) END AS editor,
     left(concat_ws(' / ',k.course_name,s.section_name,t.subject_name),300)||E'\\n'||left(coalesce(h.description,''),3500) AS body,
     COALESCE(h.due_at,h.assigned_at) AS date,h.due_at IS NULL AS undated,h.submission_mode AS mode,NULL AS until,
     files.total>0 AS "hasAttachments",files.paths AS "filePaths",files.version AS "fileVersion"
@@ -130,11 +139,39 @@ export async function teacherHomework(c:Client,school:string,campus:string,secti
       AND (CASE WHEN $4::uuid IS NULL THEN (h.due_at BETWEEN now()-interval '1 day' AND now()+interval '7 days' OR (h.due_at IS NULL AND h.assigned_at>=now()-interval '7 days'))
       ELSE (h.academic_year_id IS NULL OR h.academic_year_id=$4)
         AND h.assigned_at >= $5::date AND h.assigned_at < $6::date+1 END)
-    ORDER BY CASE WHEN $4::uuid IS NOT NULL THEN h.assigned_at END DESC,COALESCE(h.due_at,h.assigned_at),h.id LIMIT $7`,[school,campus,sections,year?.id??null,year?.start??null,year?.end??null,year?1000:20])).rows;
+    ORDER BY CASE WHEN $4::uuid IS NOT NULL THEN h.assigned_at END DESC,COALESCE(h.due_at,h.assigned_at),h.id LIMIT $7`,[school,campus,sections,year?.id??null,year?.start??null,year?.end??null,year?1000:20,owner])).rows;
+  const recent=rows.filter(r=>r.editor&&r.mode!=='PRACTICE').slice(0,5);
+  if(!owner||!recent.length)return rows;
+  // Keep complete rosters only. Never interpret a truncated attempt list as missing work.
+  const attempts=await c.query(`SELECT a.homework_id,a.student_id,a.full_name,hs.id AS submission_id,
+      hs.updated_at::text AS attempt_version,hs.status,hs.attempt_number,hs.text_answer,hs.submitted_at,
+      hs.is_late,hs.submission_file_name,hs.submission_file_url,ev.outcome,ev.marks_obtained,ev.feedback_text
+    FROM homework_audience a JOIN homework h ON h.id=a.homework_id AND h.institution_id=a.institution_id
+    LEFT JOIN LATERAL (SELECT * FROM homework_submissions s WHERE s.homework_id=h.id
+      AND s.student_id=a.student_id AND s.is_active ORDER BY s.attempt_number DESC LIMIT 1) hs ON TRUE
+    LEFT JOIN LATERAL (SELECT outcome,marks_obtained,feedback_text FROM homework_evaluations e
+      WHERE e.submission_id=hs.id AND e.is_active ORDER BY evaluated_at DESC LIMIT 1) ev ON TRUE
+    WHERE a.institution_id=$1 AND a.campus_id=$2 AND h.campus_id=$2 AND h.assigned_by_profile_id=$3
+      AND h.status='PUBLISHED' AND (h.id,h.revision) IN (SELECT * FROM unnest($4::uuid[],$5::int[]))
+    ORDER BY a.homework_id,a.full_name,a.student_id LIMIT 501`,
+    [school,campus,owner,recent.map(r=>r.id),recent.map(r=>r.workRevision)]);
+  let budget=240000;
+  const entries:Record<string,unknown>[]=attempts.rows;
+  if(entries.length<=500)for(const row of recent){
+    const students=entries.filter(s=>s.homework_id===row.id);
+    const review={roster:students.map(s=>({id:s.student_id,name:s.full_name})),
+      submissions:students.filter(s=>s.submission_id).map(({full_name,homework_id,...attempt})=>attempt)};
+    const bytes=Buffer.byteLength(JSON.stringify(review));
+    if(students.length&&bytes<=budget){row.review=review;budget-=bytes;}
+  }
+  return rows;
 }
 
 export async function assignments(c:Client,school:string,campus:string,student:string,year?:YearWindow):Promise<OfflineRow[]>{
   return (await c.query(`SELECT h.id,left(h.title,200) AS title,left(coalesce(h.description,''),4000) AS body,
+    (SELECT t.subject_name FROM institution_subjects t WHERE t.id=h.subject_id AND t.institution_id=$1) AS "subjectName",
+    (SELECT k.course_name FROM institution_courses k WHERE k.id=h.course_id AND k.institution_id=$1) AS "courseName",
+    (SELECT s.section_name FROM campus_course_sections s WHERE s.id=h.section_id AND s.campus_id=$2) AS "sectionName",
     h.revision AS "workRevision",h.campus_id AS "workCampus",h.allow_resubmission AS "allowRetry",
     coalesce((SELECT settings->>'completion' FROM homework_settings WHERE institution_id=h.institution_id),'TEACHER') AS completion,
     (SELECT json_build_object('submission_id',hs.id,'attempt_version',hs.updated_at::text,
@@ -160,6 +197,9 @@ export async function assignments(c:Client,school:string,campus:string,student:s
 export async function circularFeed(c:Client,a:TenantAccessProfile,campus:string,student?:string,year?:YearWindow):Promise<OfflineRow[]>{
   return (await c.query(`SELECT c.id,left(c.title,180) AS title,left(c.content_text,3800) AS body,
     coalesce(c.published_on,c.created_at) AS date,c.expires_at AS until,c.circular_revision AS revision_number,
+    c.pinned,c.private_poll AS "privatePoll",c.campus_id AS "campusId",
+    (SELECT json_build_object('id',x.plan_id,'year',x.year_id) FROM fee_special_collections x
+      WHERE x.circular_id=c.id AND x.institution_id=c.institution_id AND x.campus_id=c.campus_id) AS collection,
     c.due_at AS deadline,c.response_mode AS mode,c.requires_acknowledgement AS ack,c.circular_type AS category,
     (SELECT json_agg(json_build_object('id',o.id,'label',o.option_label) ORDER BY sort_order)
      FROM circular_response_options o WHERE o.circular_id=c.id AND o.is_active) AS options,
@@ -183,6 +223,19 @@ export async function familyLeaves(c:Client,school:string,ward:{studentId:string
     ...history.rows.map((row:{id:string;status:string;last:string;date:string})=>
       ({id:row.id,title:row.status,body:row.last,date:row.date,until:null}))];
 }
+export async function teacherAnswerPath(c:Client,a:TenantAccessProfile,answer:{
+  campusId:string;homeworkId:string;studentId:string;submissionId:string;version:string;revision:number
+}):Promise<string|null>{
+  const result=await c.query(`SELECT s.submission_file_url FROM homework h
+    JOIN homework_audience r ON r.homework_id=h.id AND r.institution_id=h.institution_id AND r.campus_id=h.campus_id
+    JOIN homework_submissions s ON s.homework_id=h.id AND s.student_id=r.student_id AND s.is_active
+    WHERE h.institution_id=$1 AND h.campus_id=$2 AND h.assigned_by_profile_id=$3 AND h.id=$4
+      AND h.is_active AND h.status IN ('PUBLISHED','CLOSED') AND h.revision=$5
+      AND r.student_id=$6 AND s.id=$7 AND s.updated_at::text=$8`,
+    [a.tenantId,answer.campusId,a.profileId,answer.homeworkId,answer.revision,answer.studentId,answer.submissionId,answer.version]);
+  return result.rows[0]?.submission_file_url??null;
+}
+
 export async function verifyWorkspaceDevice(client:Client,token:string,account:string,school:string,profile:string){
   const digest=createHash('sha256').update(token).digest('hex');
   return (await client.query('SELECT verify_workspace_installation($1,$2,$3,$4) AS allowed',

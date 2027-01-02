@@ -61,11 +61,11 @@ const path=require('node:path');
     assert.deepEqual(result.request.versions,['A','B','C'].map(id=>({id,revision:'a'.repeat(64)})));
     assert(!JSON.stringify(result.request).includes('Student One'));
     await page.context().setOffline(true);
-    assert(await page.evaluate(()=>GGRegister.openOffline(auth,()=>{})));
     for(const i of [0,1]){
-      await page.getByLabel('Class and section').selectOption(String(i));
-      await page.getByText('Mark unmarked present').click();
-      await page.getByText('Save attendance').click();
+      await page.evaluate(async i=>{
+        const pack=await GGRegister.forToday(auth.activeProfile),section=pack.classes[i];
+        await GGRegister.enqueue(pack,section,1,section.students.map(()=>({value:'PRESENT'})),()=>GGRegister.matches(pack,auth.activeProfile));
+      },i);
       await page.waitForFunction(n=>jobs.length===n,i+1);
     }
     const jobs=await page.evaluate(()=>window.jobs);

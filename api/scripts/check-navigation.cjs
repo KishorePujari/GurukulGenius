@@ -84,7 +84,7 @@ const path=require('node:path');
       assert.deepEqual(await page.locator('#profileSelect option').allTextContents(),['Teacher','Driver']);
       await page.evaluate(()=>{
         window.GGSync={nativeRecords:true,identity:()=>'fixture'};
-        window.GGSchools={open:p=>{window.savedRole=p.roleCode;}};
+        window.GGSchools={select:p=>{window.savedRole=p.roleCode;}};
         window.GGBackground=async()=> 'pending';
       });
       await page.route('**/v1/health',r=>r.fulfill({status:503}));

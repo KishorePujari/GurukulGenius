@@ -894,7 +894,7 @@
       snapshot=await window.GGSync.calendar(scope,labels,(since,selection)=>api('calendar',{...scope,since,selection}));
       data=snapshot.data;
     } else data=await api('read',{...context(),start});
-    if (wardPending) return;
+    if (wardPending || (saved && !saved.valid())) return;
     el('ttScope').textContent=[school,campus,year].map(s=>s.selectedOptions[0].text).join(' | ');
     el('revision').textContent=data.publishedVersion?'Published v'+data.publishedVersion:'Not published';
     message('');
@@ -1012,33 +1012,78 @@
   year.onchange=()=>{resetAnchor();run(read);};
   await shell.boot();
   const saved=shell.savedScreen?.();
-  if(saved && calendar){
-    el('ttRefresh').onclick=()=>location.reload();
-    for(const id of ['previous','today','next'])el(id).hidden=true;
-    const events=saved.record.rows.filter(r=>!r.until||Date.parse(r.until)>Date.now());
-    el('ttRange').textContent=events.length?'Holidays and events':'No events saved.';
-    el('ttScope').textContent='';
-    const area=el('ttAgenda');
-    const grid=node('div');
-    area.append(grid);
-    window.GGDates.monthView(grid,window.GGDates.eventDates(events),{
-      min:[today,...events.map(r=>r.date)].sort()[0].slice(0,7),max:[shift(today,90),...events.map(r=>r.through||r.date)].sort().at(-1).slice(0,7),startMonth:today.slice(0,7),empty:'No saved event'
-    });
-    for(const event of events){
-      const card=node('section',undefined,'day');
-      card.append(node('h3',event.title),node('p',event.body,'period'));
-      area.append(card);
+  const source=shell.collection?.();
+  const rows=()=>source?source.rows():saved?.valid()?saved.record.rows:[];
+  async function loadSchedule(){
+    const {schools}=await api('schools',{manage});
+    if(saved&&!saved.valid())return;
+    options(school,schools,targetSchool||shell.getActiveProfile()?.tenantId);
+    if(targetSchool&&school.value!==targetSchool){
+      school.value='';
+      throw Error('The selected institution is unavailable.');
     }
+    if (!schools.length) throw new Error('No accessible institution.');
+    await getOptions();
+  }
+  let fullYear=false;
+  if(saved&&!saved.transport&&!manage){
+    const buttons=['previous','today','next','ttRefresh'].map(el);
+    const actions=buttons.map(button=>button.onclick);
+    const more=node('button','View full year','pill');
+    more.hidden=true;
+    el('ttRefresh').after(more);
+    shell.onVerified?.(()=>{more.hidden=!saved.valid();});
+    more.onclick=()=>run(async()=>{
+      if(!saved.valid()||!saved.verified||!navigator.onLine)throw Error('Connect to load the full year.');
+      try{
+        await loadSchedule();
+        if(!saved.valid()||!data?.publishedVersion)return;
+        fullYear=true;
+        buttons.forEach((button,i)=>{button.hidden=false;button.onclick=actions[i];});
+        more.remove();
+      }finally{
+        if(!fullYear&&saved.valid()){
+          for(const field of [school,campus,year])field.parentElement.hidden=true;
+          el('ttContent').hidden=false;
+        }
+      }
+    });
+  }
+  if(saved && calendar){
+    el('ttRefresh').onclick=()=>source?source.refresh():location.reload();
+    for(const id of ['previous','today','next'])el(id).hidden=true;
+    function draw(){
+      const events=rows().filter(r=>!r.until||Date.parse(r.until)>Date.now());
+      el('ttRange').textContent=events.length?'Holidays and events':'No events saved.';
+      el('ttScope').textContent='';
+      const area=el('ttAgenda');
+      const grid=node('div');
+      area.replaceChildren(grid);
+      window.GGDates.monthView(grid,window.GGDates.eventDates(events),{
+        min:[today,...events.map(r=>r.date)].sort()[0].slice(0,7),max:[shift(today,90),...events.map(r=>r.through||r.date)].sort().at(-1).slice(0,7),startMonth:today.slice(0,7),empty:'No saved event'
+      });
+      for(const event of events){
+        const card=node('section',undefined,'day');
+        card.append(node('h3',event.title),node('p',event.body,'period'));
+        area.append(card);
+      }
+    }
+    source?.subscribe(()=>{if(!fullYear)draw();});
+    draw();
     el('ttContent').hidden=false;
     return;
   }
   if(saved && key==='timetable'){
-    el('ttRefresh').onclick=()=>location.reload();
-    const dates=saved.record.rows.filter(r=>r.id!=='subjects');
-    el('ttScope').textContent=saved.record.rows.find(r=>r.id==='subjects')?.body.split('\n').join(' · ')||'';
+    el('ttRefresh').onclick=()=>source?source.refresh():location.reload();
     const area=el('ttAgenda');
     area.className='agenda';
+    let selected=today;
+    source?.subscribe(()=>{if(!fullYear)week(selected);});
     function week(date){
+      selected=date;
+      const records=rows();
+      const dates=records.filter(r=>r.id!=='subjects');
+      el('ttScope').textContent=records.find(r=>r.id==='subjects')?.body.split('\n').join(' · ')||'';
       const start=shift(date,-((weekday(date)+6)%7)),end=shift(start,6);
       el('ttRange').textContent=dates.length?pretty(start)+' to '+pretty(end):'No saved lessons';
       el('previous').disabled=!dates.length||dates[0].id>=start;
@@ -1102,15 +1147,5 @@
     if(busy)refreshPending=true;
     else if(school.value)void run(read);
   });
-  await run(async()=>{
-    const {schools}=await api('schools',{manage});
-    options(school,schools,targetSchool||shell.getActiveProfile()?.tenantId);
-    if(targetSchool&&school.value!==targetSchool){
-      school.value='';
-      throw Error('The selected institution is unavailable.');
-    }
-    if (!schools.length) throw new Error('No accessible institution.');
-    await getOptions();
-  });
-  shell.finishPreview?.();
+  await run(loadSchedule);
 })();

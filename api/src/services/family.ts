@@ -22,10 +22,12 @@ function access(a:Actor,institutionId:string){
 }
 const signatures={'image/png':'89504e470d0a1a0a','image/jpeg':'ffd8ff','application/pdf':'255044462d',
   'audio/webm':'1a45dfa3','audio/ogg':'4f676753','video/webm':'1a45dfa3','audio/mp4':'66747970','video/mp4':'66747970'};
-const upload=z.object({mime:z.enum(['image/png','image/jpeg','application/pdf','audio/webm','audio/ogg','audio/mp4','video/mp4','video/webm']),data:z.string().max(2796204)}).refine(f=>{
+import {scan} from './managed-files.js';
+const upload=z.object({mime:z.enum(['image/png','image/jpeg','application/pdf','audio/webm','audio/ogg','audio/mp4','video/mp4','video/webm']),data:z.string().max(11184812)}).refine(f=>{
   const bytes=Buffer.from(f.data,'base64');
-  return bytes.length<=2097152&&bytes.toString('base64')===f.data&&bytes.subarray(f.mime.endsWith('/mp4')?4:0,8).toString('hex').startsWith(signatures[f.mime]);
-},'Choose a supported file up to 2 MB.');
+  return bytes.length<=8388608&&bytes.toString('base64')===f.data&&bytes.subarray(f.mime.endsWith('/mp4')?4:0,8).toString('hex').startsWith(signatures[f.mime]);
+},'Choose a supported file up to 8 MB.');
+export const queuedChatFile=upload;
 type Room={teacher:string;group:boolean;label:string;members:Set<string>};
 function directory(a:Actor,pairs:repo.Pair[]){
   const rooms=new Map<string,Room>();
@@ -57,7 +59,7 @@ async function alert(c:Client,s:Scope,a:Actor,r:Room,room:string,message:string)
       {role,code,sender:'School',deepLink:'notifications_communication.html?view=messages',priority:'NORMAL'},message);
   }
 }
-export async function converse(c:Client,s:Scope,a:Actor,action:z.infer<typeof actions>,body:unknown){
+export async function converse(c:Client,s:Scope,a:Actor,action:z.infer<typeof actions>,body:unknown,child?:string){
   access(a,s.institutionId);
   if(!env.STUDENT_PII_SECRET)throw new SetupConflict('Private messaging is not configured.');
   const rule=['rooms','preferences','configure'].includes(action)?await policy(c,s,code,a.roleCode):null;
@@ -70,7 +72,13 @@ export async function converse(c:Client,s:Scope,a:Actor,action:z.infer<typeof ac
     await repo.audit(c,s,a,action);
     return {};
   }
-  const rooms=directory(a,await repo.pairs(c,s,a));
+  const pairs=await repo.pairs(c,s,a);
+  const rooms=directory(a,pairs);
+  if(child){
+    // Filter destinations, not the audience of an authorized group send.
+    const linked=directory(a,pairs.filter(p=>p.student===child&&p.parent===a.profileId));
+    for(const key of rooms.keys())if(!linked.has(key))rooms.delete(key);
+  }
   if(action==='delivered'&&body&&typeof body==='object'&&'receipts' in body){
     const {receipts}=z.object({receipts:z.array(z.object({room:z.string().max(150),id})).max(100)}).parse(body);
     if(receipts.some(x=>!rooms.has(x.room)))deny();
@@ -128,6 +136,7 @@ export async function converse(c:Client,s:Scope,a:Actor,action:z.infer<typeof ac
   if(action!=='send'||(!teacher&&!replies))deny();
   if(!teacher&&!(await repo.hours(c,s.institutionId)).available)throw new SetupConflict('Outside school messaging hours.');
   const input=z.object({text:z.string().trim().min(1).max(3000),file:upload.optional(),clientId:uuid.optional(),replyTo:id.optional()}).parse(body);
+  if(input.file)await scan(Buffer.from(input.file.data,'base64'));
   const message=await repo.post(c,s,a,room,[...r.members],input.text,input.file?.mime,input.file?.data,input.clientId,input.replyTo);
   if(!message){
     const prior=input.clientId&&await repo.existing(c,s,a,room,input.clientId);
@@ -138,7 +147,7 @@ export async function converse(c:Client,s:Scope,a:Actor,action:z.infer<typeof ac
   await repo.audit(c,s,a,action,message);
   return {id:message};
 }
-export async function family(token:string,raw:string,body:unknown){
+export async function family(token:string,raw:string,body:unknown,child?:string){
   const action=actions.parse(raw);
   const {institutionId,campusId}=z.object({institutionId:uuid,campusId:uuid.optional()}).parse(body);
   const auth=await resolveTenantAccessFromToken({token,targetInstitutionId:institutionId,targetCampusId:campusId,
@@ -158,6 +167,12 @@ export async function family(token:string,raw:string,body:unknown){
     });
   }
   access(a,institutionId);
+  if(a.roleCode==='PARENT'){
+    const {studentId}=z.object({studentId:uuid.optional()}).parse(body);
+    if(child&&studentId&&child!==studentId)deny();
+    child=child||studentId;
+    if(child&&!(await wards(institutionId,a)).some(w=>w.studentId===child&&(!campusId||w.campusId===campusId)))deny();
+  }
   const campuses:{id:string;name:string}[]=(await options(institutionId,a)).campuses;
   if(action==='campuses'){
     const allowed=campuses.filter(x=>a.roleCode!=='PARENT'||!a.campusId||x.id===a.campusId);
@@ -169,5 +184,5 @@ export async function family(token:string,raw:string,body:unknown){
   for(const featureCode of [feature,'COMMUNICATION_CENTER','NOTIFICATIONS_CENTER']){
     if(!(await resolveFeatureFlag({featureCode,institutionId,campusId})).isEnabled)deny();
   }
-  return transaction(c=>converse(c,{institutionId,campusId},a,action,body));
+  return transaction(c=>converse(c,{institutionId,campusId},a,action,body,child));
 }

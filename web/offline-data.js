@@ -21,8 +21,8 @@
   const valid=row=>!row.until || Date.parse(row.until)>Date.now();
   const chunkKey=(revision,n)=>'feed:media:'+revision+':'+n;
   const mediaType=url=>typeof url==='string'&&url.length<=11200000&&
-    /^data:(image\/(?:png|jpeg)|application\/pdf|audio\/mpeg|video\/mp4);base64,/.exec(url)?.[1];
-  async function provision(rows,changed,current,syncedAt){
+    /^data:(image\/(?:png|jpeg)|application\/pdf|audio\/(?:mpeg|mp4|ogg|webm)|video\/(?:mp4|webm));base64,/.exec(url)?.[1];
+  async function provision(rows,changed,current,syncedAt,namespace=''){
     if(!sync.nativeRecords)return;
     const filesById=new Map(changed.map(r=>[r.id,r.media]));
     for(const row of rows){
@@ -32,7 +32,7 @@
       const span=512000,files=[];
       const expires=Math.min(syncedAt+lifetime,row.until?Date.parse(row.until):Infinity);
       for(const [index,url] of urls.entries()){
-        const revision=row.revision+':'+index,parts=Math.ceil(url.length/span);
+        const revision=namespace+row.revision+':'+index,parts=Math.ceil(url.length/span);
         for(let i=0;i<parts;i++){
           if(!current())return;
           const store=await sync.vault(chunkKey(revision,i));
@@ -45,17 +45,98 @@
     }
   }
 
-  function attachment(host,row,ready=()=>{},label='Open saved attachment'){
+  // A feed is bound once per screen. Only committed native records may reach
+  // observers. An alternate selection must never read the owner's vault.
+  const pages={homework_parent:'homework',homework_detail:'homework',notice_board:'notices',
+    circulars_feed:'circulars',circular_detail:'circulars',attendance_parent:'attendance',
+    homework_calendar:'homework',timetable:'timetable',academic_calendar:'calendar',attendance_leaves:'leaves'};
+  function sourceFor(page,p){
+    if(!sync.nativeRecords||!p||!Object.hasOwn(pages,page)||p.roleCode.startsWith('COMPANY_'))return;
+    if(['homework_parent','attendance_parent'].includes(page)&&!family(p))return;
+    if(page==='attendance_leaves'&&(!family(p)||new URLSearchParams(location.search).get('mode')!=='requester'))return;
+    if(['homework_calendar','timetable','academic_calendar'].includes(page)&&!family(p)&&p.roleCode!=='TEACHER')return;
+    if(page==='homework_detail'&&!family(p)&&p.roleCode!=='TEACHER')return;
+    if(page==='circular_detail'&&new URLSearchParams(location.search).get('from')==='manage')return;
+    if(page==='notice_board'&&!p.campusId)return;
+    if(pages[page]==='circulars'&&!family(p)&&!p.campusId)return;
+    return pages[page];
+  }
+  async function collection(name,selection=shell.savedScreen?.()){
+    const p=shell.getActiveProfile(),owner=sync.identity(),epoch=localStorage.getItem('gg_read_epoch');
+    if(!owner||!Object.hasOwn(feeds,name)||!shell.canOpen(feeds[name].page))return;
+    const [, ,school,profile,role,campus,child]=JSON.parse(owner);
+    const current=()=>owner===sync.identity()&&epoch===localStorage.getItem('gg_read_epoch')&&
+      p===shell.getActiveProfile()&&shell.canOpen(feeds[name].page)&&
+      (selection?selection.valid():!shell.workspaceOwner?.()&&school===p.tenantId&&profile===p.profileId&&
+        role===p.roleCode&&(campus??null)===(p.campusId??null)&&eligible(p,name)&&
+        (!family(p)||!!child&&child===shell.getActiveWard()?.studentId));
+    if(!current())return;
+    const read=async()=>{
+      if(!current())return;
+      const record=selection?selection.record:await sync.read(key(name));
+      if(!current()||!(record?.syncedAt<=Date.now()&&Date.now()<record.expires)||!Array.isArray(record.rows))return;
+      return record;
+    };
+    let record=await read();
+    if(!record||!current())return;
+    const listeners=new Set();
+    let revision=0,timer;
+    const available=()=>current()&&record&&Date.now()<record.expires;
+    const notify=()=>{for(const listener of listeners)listener();};
+    const expire=()=>{
+      clearTimeout(timer);
+      if(!available())return notify();
+      timer=setTimeout(expire,Math.min(2147483647,record.expires-Date.now()+1));
+    };
+    expire();
+    if(selection?.transport){
+      selection.transport.refreshCollection=group=>{
+        if(!available()||!Array.isArray(group[name])||group.id!==selection.groupId||group.campusId!==selection.campusId)return false;
+        const id=location.pathname.endsWith('_detail.html')?new URLSearchParams(location.search).get('id'):null;
+        const rows=group[name].filter(row=>(!id||row.id===id)&&valid(row));
+        if(id&&!rows.length)return false;
+        if(JSON.stringify(rows)!==JSON.stringify(record.rows)){
+          record.rows=rows;
+          notify();
+        }
+        return true;
+      };
+    }
+    if(!selection)window.addEventListener('gg:committed',async event=>{
+      if(event.detail!==name||!current())return;
+      const generation=++revision;
+      const next=await read().catch(()=>null);
+      if(generation!==revision||!current())return;
+      record=next;
+      if(record)expire();
+      notify();
+    });
+    return {name,valid:()=>!!available(),rows:()=>available()?record.rows.filter(valid):[],
+      subscribe(fn){listeners.add(fn);return ()=>listeners.delete(fn);},
+      refresh:async()=>!current()?undefined:selection?window.GGSchools?.refresh?.():refresh(true,[name])};
+  }
+  const committed=name=>window.dispatchEvent(new CustomEvent('gg:committed',{detail:name}));
+  async function intact(row,current){
+    if(!row?.file||!valid(row)||!current())return false;
+    const files=row.file.files||[row.file];
+    if(!files.length||files.length>8)return false;
+    for(const file of files){
+      if(!(file.expires>Date.now())||!Number.isInteger(file.parts)||file.parts<1||file.parts>22)return false;
+      for(let i=0;i<file.parts;i++)if(!current()||!(await sync.read(chunkKey(file.revision,i)).catch(()=>null))?.data)return false;
+    }
+    return current()&&row.file.expires>Date.now();
+  }
+  function attachment(host,row,ready=()=>{},label='Open saved attachment',access){
     if(!row.file||!sync.nativeRecords)return;
     if(row.file.files){
       const seen=new Set(),files=row.file.files;
       files.forEach((file,index)=>attachment(host,{...row,file},()=>{
         seen.add(index);
         if(seen.size===files.length)ready();
-      },'Open attachment '+(index+1)+' of '+files.length));
+      },'Open attachment '+(index+1)+' of '+files.length,access));
       return;
     }
-    const saved=shell.savedScreen();
+    const saved=access||shell.savedScreen();
     const current=()=>host.isConnected&&saved?.valid()&&valid(row)&&Date.now()<row.file.expires;
     const open=node('button',label);
     open.type='button';open.className='pill';host.append(open);
@@ -70,6 +151,9 @@
         if(player){player.pause();player.removeAttribute('src');player.load();}
         if(task){void task.destroy().catch(()=>{});task=null;}
         view.replaceChildren(node('p','Reconnect to review this attachment.'));
+        const name=shell.collection?.()?.name;
+        if(!access&&view.isConnected&&['homework','notices'].includes(name)&&saved?.valid()&&valid(row))
+          saveFiles(view,name,row.id,ready);
       };
       const expiry=setTimeout(fail,Math.max(0,row.file.expires-Date.now()));
       const observer=new MutationObserver(()=>{
@@ -88,7 +172,7 @@
         const type=mediaType(url);
         if(!type)return fail();
         if(type==='application/pdf'){
-          if(!window.GGPdf&&!window.GGBundledScreen){
+          if(!window.GGPdf){
             await new Promise((resolve,reject)=>{
               const script=document.createElement('script');
               script.onload=resolve;script.onerror=reject;
@@ -149,10 +233,15 @@
       const extra=name==='notices'?{noticeVersion:row.noticeVersion,pinned:row.pinned===true,requiresAcknowledgement:row.requiresAcknowledgement,
         priorityLevel:row.priorityLevel,campusId:row.campusId,readAt:row.readAt,acknowledgedAt:row.acknowledgedAt,
         hasAttachments:row.hasAttachments}:{};
-      if(name==='circulars')for(const key of ['revision_number','deadline','mode','ack','category','options','done'])extra[key]=row[key];
+      if(name==='circulars')for(const key of ['revision_number','deadline','mode','ack','category','options','done','pinned','privatePoll','collection','campusId'])extra[key]=row[key];
       if(name==='homework'){
+        if(sync.nativeRecords&&row.editor?.profileId===shell.getActiveProfile()?.profileId&&
+          shell.getActiveProfile()?.roleCode==='TEACHER'&&shell.canSync('manage_homework')){
+          extra.editor=row.editor;
+          extra.review=row.review;
+        }
         extra.undated=row.undated===true;extra.mode=row.mode;
-        for(const k of ['workRevision','workCampus','allowRetry','completion','lastAttempt'])extra[k]=row[k];
+        for(const k of ['workRevision','workCampus','allowRetry','completion','lastAttempt','subjectName','courseName','sectionName'])extra[k]=row[k];
       }
       if(['notices','homework'].includes(name)){
         extra.hasAttachments=!!row.hasAttachments;
@@ -176,10 +265,12 @@
     }).filter(valid);
   }
 
-  let running,started=false,reader=false;
+  let running,started=false;
   async function download(owner,force,only,target){
     const p=shell.getActiveProfile();
-    if(!p || !owner || reader)return;
+    if(!p || !owner ||shell.workspaceOwner?.())return;
+    const [,,school,profile,role,campus]=JSON.parse(owner);
+    if(school!==p.tenantId||profile!==p.profileId||role!==p.roleCode||(campus??null)!==(p.campusId??null))return;
     const epoch=localStorage.getItem('gg_read_epoch');
     const current=()=>owner===sync.identity() && epoch===localStorage.getItem('gg_read_epoch');
     const input={institutionId:p.tenantId,profileId:p.profileId,role:p.roleCode,campusId:p.campusId||null};
@@ -241,6 +332,7 @@
         signal:controller.signal,body:JSON.stringify(input)});
       if(!current())return;
       if([401,403].includes(res.status)){
+        shell.invalidateLocalAccess?.();
         const summaries=Object.values(shell.savedRoutes||{}).filter(r=>/^feed:(view|private):/.test(r)).map(r=>r.slice(5));
         await Promise.all([...Object.keys(feeds),'work:timetable',...summaries].map(async name=>{
           if(current())await (await sync.vault(key(name)))?.remove();
@@ -258,7 +350,7 @@
           const dates=out.feeds[name].order;
           if(saved && (!dates.length || saved.rows.some(r=>dates.includes(r.label))))await manual.remove();
         }
-        if(!out.feeds[name] || !eligible(p,name)){await store.remove();continue;}
+        if(!out.feeds[name] || !eligible(p,name)){await store.remove();if(current())committed(name);continue;}
         const rows=merge(name,previous,out.feeds[name]);
         const syncedAt=Date.now();
         const expires=syncedAt+(name==='workspace'?3600000:sync.academicLifetime?.(p,syncedAt)??lifetime);
@@ -275,6 +367,7 @@
         }
         if(!current())return;
         await store.save({rows,syncedAt,expires,signal},expires-syncedAt);
+        if(current())committed(name);
       }
       await sync.prune();
     }finally{clearTimeout(timer);}
@@ -292,7 +385,7 @@
   }
   function start(){
     const auto=(event)=>{
-      if(document.hidden || reader)return;
+      if(document.hidden)return;
       const checkRoster=event?.type==='gg:unlocked'||event?.type==='online'||
         (!event&&location.pathname.endsWith('/dashboard.html'));
       void refresh(checkRoster).catch(()=>{});
@@ -313,178 +406,34 @@
     el.textContent=text;
     return el;
   }
-  async function open(auth,activate,host){
-    const owner=sync.identity();
-    const epoch=localStorage.getItem('gg_read_epoch');
-    if(!owner || !auth?.token || auth.isDemo || auth.requiresPasswordChange)return false;
-    const main=node('main','');
-    main.id='savedClasses';
-    const back=window.GGWork.button('Reconnect',()=>location.replace('./dashboard.html'));
-    const content=node('section','');
-    const menu=node('nav','');
-    menu.setAttribute('aria-label',host?'Quick actions':'Offline menu');
-    main.className='dash-main';
-    main.append(node('h2','Dashboard'));
-    if(host)main.append(menu,content);
-    else main.append(node('p','Offline. Queued changes need a connection to sync.'),menu,back,content);
-    const path=(window.GGPreparedRoute||location.pathname.split('/').pop()).replace(/\.html$/,'');
-    const route=Object.values(window.GGFlows?.routes||{}).includes(path)?path:null;
-    const linked=new Set();
-    const link=(title,page)=>{
-      if(host && !shell.canSync(page==='academic_planning'?'planning':page))return;
-      if(linked.has(page))return;
-      linked.add(page);
-      menu.append(window.GGWork.button(title,()=>location.assign('./'+page+'.html')));
-    };
-    const shortcut=(title,target)=>menu.append(window.GGWork.button(title,()=>{
-      if(owner!==sync.identity() || epoch!==localStorage.getItem('gg_read_epoch') || Date.now()>=expiry)return;
-      if(target.tagName==='DETAILS')target.open=true;
-      target.scrollIntoView({block:'start'});
-      target.tabIndex=-1;
-      target.focus({preventScroll:true});
-    }));
-    let expiry=await window.GGFlows?.render(content,route?null:shortcut,route,shell.savedScreen?link:null)??Infinity;
-    if(route){
-      main.querySelector('h2').textContent=({marks_entry:'Draft marks',academic_planning:'Lesson planning',
-        transport:'Bus boarding',hostel:'Hostel attendance',manage_library:'Library',school_store:'Kit distribution',facilities:'Facilities',
-        fixed_assets:'Physical verification',support:'Support tickets',governance:'Campus compliance',accreditation:'Accreditation'})[route];
-      link('Dashboard','dashboard');
-      if(!content.childElementCount)content.append(node('p','No saved selection. Open this page online to prepare it for offline use.'));
-    }
-    let linkedWeek=false;
-    for(const [name,policy] of Object.entries(route?{}:feeds)){
-      if(host&&!shell.canSync(policy.page))continue;
-      const copy=await sync.read(key(name));
-      if(!copy || copy.expires<=Date.now() || copy.syncedAt>Date.now())continue;
-      const records=copy.rows.filter(valid);
-      if(!records.length)continue;
-      expiry=Math.min(expiry,copy.expires);
-      if(window.GGShell?.savedScreen && ['timetable','homework','notices','attendance','calendar','circulars'].includes(name)){
-        if(name==='timetable')linkedWeek=true;
-        link(policy.name,policy.page);
-        continue;
-      }
-      const heading=node('h3',policy.name);
-      shortcut(policy.name,heading);
-      content.append(heading);
-      for(const row of records){
-        if(row.until)expiry=Math.min(expiry,Date.parse(row.until));
-        const card=node('details','');
-        card.className='dash-card';
-        if(['workspace','calendar','attendance','leaves','circulars'].includes(name)){
-          const text=node('p',row.body);
-          text.style.whiteSpace='pre-line';
-          card.append(node('summary',row.title),text);
-          if(name==='workspace'||row.id==='student')card.open=true;
-          content.append(card);
-          continue;
-        }
-        if(name==='timetable'){
-          const text=node('p',row.body);
-          text.style.whiteSpace='pre-line';
-          card.append(node('summary',row.title),text);
-          content.append(card);
-          continue;
-        }
-        card.append(node('summary',row.title),node('p',(name==='homework'&&!row.undated?'Due ':'Posted ')+new Date(row.date).toLocaleString()),
-          node('p',row.body));
-        content.append(card);
-      }
-    }
-    if(!route && window.GGShell?.savedScreen && !linkedWeek && ['TEACHER','PARENT','STUDENT'].includes(auth.activeProfile?.roleCode)){
-      const week=await sync.read('feed:work:timetable');
-      if(week?.rows?.length && week.expires>Date.now()){
-        link('Timetable','timetable');
-        expiry=Math.min(expiry,week.expires);
-      }
-    }
-    const roster=!route&&auth.activeProfile?.roleCode==='TEACHER' && (!host||shell.canSync('attendance_take')) &&
-      await (window.GGRegister?.forToday?.(auth.activeProfile)??sync.read('teacher-roster'));
-    if(owner!==sync.identity() || epoch!==localStorage.getItem('gg_read_epoch'))return false;
-    if(roster?.classes?.length && roster.expires>Date.now() && window.GGRegister?.matches(roster,auth.activeProfile)){
-      expiry=Math.min(expiry,roster.expires);
-      const directory=node('details',''),query=node('input',''),list=node('ul','');
-      directory.className='dash-card';
-      query.type='search';
-      query.placeholder='Name, roll or class';
-      query.setAttribute('aria-label','Search assigned students');
-      const matches=node('p','');
-      matches.setAttribute('role','status');
-      const search=()=>{
-        if(!directory.isConnected||owner!==sync.identity()||Date.now()>=expiry ||
-          epoch!==localStorage.getItem('gg_read_epoch'))return;
-        const term=query.value.trim().toLowerCase();
-        list.replaceChildren();
-        let count=0;
-        for(const section of roster.classes)for(const student of section.students){
-          const label=[student.name,student.roll,section.label].filter(Boolean).join(' · ');
-          if(!label.toLowerCase().includes(term))continue;
-          if(++count<=40)list.append(node('li',label));
-        }
-        matches.textContent=count>40?'Showing 40 of '+count+'. Narrow your search.':count+' matches';
-      };
-      query.addEventListener('input',search);
-      directory.addEventListener('toggle',search);
-      directory.append(node('summary','My students'),query,matches,list);
-      content.append(directory);
-      shortcut('My students',directory);
-    }
-    if(!route && window.GGShell?.savedScreen && auth.activeProfile?.roleCode==='TEACHER'){
-      const editor=await sync.read('feed:homework-editor');
-      if(editor?.expires>Date.now()){link('Add Homework','manage_homework');expiry=Math.min(expiry,editor.expires);}
-      if(roster?.classes?.length){link('Take attendance','attendance_take');expiry=Math.min(expiry,roster.expires);}
-    }
-    if(owner!==sync.identity() || epoch!==localStorage.getItem('gg_read_epoch'))return false;
-    if(!content.childElementCount && !menu.childElementCount){
-      if(host)return false;
-      if(!window.GGRegister)return false;
-      if(await window.GGRegister.openOffline(auth,activate))return true;
-      if(owner!==sync.identity() || epoch!==localStorage.getItem('gg_read_epoch'))return false;
-      menu.remove();
-      content.append(node('p','Connect to your school to load your records.'));
-    }
-    if(!window.GGShell?.savedScreen && roster?.classes?.length && window.GGRegister)menu.append(window.GGWork.button('Take attendance',async()=>{
-      if(owner===sync.identity() && await window.GGRegister.openOffline(auth,activate))main.remove();
-    }));
-    reader=true;
-    activate();
-    if(host){
-      main.className='dash-card';
-      host.replaceChildren(main);
-    }else document.body.replaceChildren(main);
-    const check=()=>{
-      if(owner!==sync.identity() || epoch!==localStorage.getItem('gg_read_epoch') || Date.now()>=expiry)
-        main.replaceChildren(node('p','Reconnect to update saved items.'),back);
-    };
-    if(Number.isFinite(expiry))setTimeout(check,Math.max(1,Math.min(2147483647,expiry-Date.now()+50)));
-    for(const event of ['gg:unlocked','storage','pageshow','gg:reads-revoked','gg:ward-changed'])window.addEventListener(event,check);
-    document.addEventListener('visibilitychange',check);
-    check();
-    return true;
-  }
-  function saveFiles(host,name,id){
+  function saveFiles(host,name,id,ready){
     const owner=sync.identity(),epoch=localStorage.getItem('gg_read_epoch');
-    if(!sync.nativeRecords||!owner||!host||shell.savedScreen?.()||!eligible(shell.getActiveProfile(),name))return;
-    const button=node('button','Save attachments offline (up to 8 MB)');
+    const saved=shell.savedScreen?.();
+    if(!sync.nativeRecords||!owner||!host||!['homework','notices'].includes(name)||
+       (saved?.transport?!saved.transport.recover:!eligible(shell.getActiveProfile(),name)))return;
+    const button=node('button','Download attachments');
     button.type='button';button.className='pill';
-    const current=()=>owner===sync.identity()&&epoch===localStorage.getItem('gg_read_epoch')&&button.isConnected;
+    const current=()=>owner===sync.identity()&&epoch===localStorage.getItem('gg_read_epoch')&&button.isConnected&&
+      (!saved||saved.valid()&&(saved.verified||saved.transport));
     button.onclick=async()=>{
       if(!current())return;
       button.disabled=true;
       try{
         if(!navigator.onLine)throw Error();
-        await refresh(true,[name],id);
+        if(saved?.transport)await saved.transport.recover(name,id);
+        else await refresh(true,[name],id);
         if(!current())return;
-        const row=(await sync.read(key(name)))?.rows.find(r=>r.id===id);
-        if(!row?.file||row.file.expires<=Date.now())throw Error();
-        for(const file of row.file.files||[row.file])for(let i=0;i<file.parts;i++)
-          if(!current()||!await sync.read(chunkKey(file.revision,i)))throw Error();
-        if(current())button.textContent='Attachments saved';
+        const row=(saved?.transport?saved.record:await sync.read(key(name)))?.rows.find(r=>r.id===id);
+        if(!await intact(row,current))throw Error();
+        if(current()){
+          button.textContent='Attachments saved';
+          attachment(host,row,ready,'Open saved attachment',{valid:current});
+        }
       }catch{
         if(current()){button.disabled=false;button.textContent='Not saved. Check connection and file size, then retry.';}
       }
     };
     host.append(button);
   }
-  window.GGData={start,refresh,open,feeds,eligible,attachment,saveFiles};
+  window.GGData={sourceFor,collection,start,refresh,feeds,eligible,attachment,saveFiles,provision,intact};
 })();

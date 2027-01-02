@@ -157,7 +157,7 @@ class MainActivity : AppCompatActivity() {
                               result: android.webkit.JsPromptResult): Boolean {
         if (message in setOf("gg:session","gg:device","gg:offline","gg:http","gg:records") &&
             (!biometricUnlocked || !trusted(url) || !trusted(view.url) || !accessAllowed() ||
-             (defaultValue?.length ?: 0) > (if(message=="gg:http") 13000000 else 4000000))) {
+             (defaultValue?.length ?: 0) > (if(message=="gg:http" || message=="gg:offline") 13000000 else 4000000))) {
           result.confirm(if (message=="gg:device") "" else "unavailable")
           return true
         }

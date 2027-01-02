@@ -28,6 +28,26 @@
         <div class="tools">${button('dismiss','Back')}<button class="pill primary" id="save">Save</button></div>
       </form></dialog>
     </section>`});
+  const select=(key,label,values)=>'<label>'+label+'<select name="'+key+'" required><option value="">Choose</option>'+options(values)+'</select></label>';
+  function ticketFields(op,t,departments){
+    const messageLabel={create:'Describe the issue',resolve:'Resolution shared with requester',rate:'Comments (optional)',reply:'Message'}[op]||'Reason';
+    let html=t?'<p>#'+esc(t.number)+' / '+esc(t.title)+'</p>':'<label>Subject<input name="title" required maxlength="140"></label>';
+    if(op==='create'||op==='route')html+=select('department','Department',departments.filter(d=>d!==t?.department));
+    if(op==='create')html+='<label>Priority<select name="priority">'+options(['Normal','Urgent'])+'</select></label><small>Normal: 72 hours. Urgent: 24 hours. Do not use for emergencies.</small>';
+    if(op==='rate')html+=select('rating','Satisfaction (1 = very dissatisfied, 5 = very satisfied)',[1,2,3,4,5]);
+    if(op!=='claim')html+='<label>'+messageLabel+'<textarea maxlength="2500" name="message" '+(op==='rate'?'':'required')+'></textarea></label>'+
+      '<small>Shared with the requester and authorized staff. Do not include passwords or payment details.</small>';
+    return html;
+  }
+  const standardDepartments=['Academics','Finance','Transport','Facilities','General'];
+  if(window.GGFlows)window.GGFlows.editTicket=(form,row)=>{
+    form.innerHTML=ticketFields('create',null,row.departments||standardDepartments);
+    return ()=>{
+      const values=Object.fromEntries(new FormData(form));
+      if(!values.message.trim()||!values.title.trim())throw Error('Enter a subject and describe the issue.');
+      return {...values,op:'ticket',studentId:row.studentId};
+    };
+  };
   await shell.boot();
   const dialog=$('enrollDialog'),form=$('ticketForm');
   let generation=0,page=0,family=false,studentId,data,submit,busy=false;
@@ -91,16 +111,15 @@
     if(!dialog.open)dialog.showModal();
     dialog.scrollTop=0;
   }
-  const select=(key,label,values)=>'<label>'+label+'<select name="'+key+'" required><option value="">Choose</option>'+options(values)+'</select></label>';
   function editor(op,t){
-    const messageLabel={create:'Describe the issue',resolve:'Resolution shared with requester',rate:'Comments (optional)',reply:'Message'}[op]||'Reason';
-    let html=t?'<p>#'+esc(t.number)+' / '+esc(t.title)+'</p>':'<label>Subject<input name="title" required maxlength="140"></label>';
-    if(op==='create'||op==='route')html+=select('department','Department',data.departments.filter(d=>d!==t?.department));
-    if(op==='create')html+='<label>Priority<select name="priority">'+options(['Normal','Urgent'])+'</select></label><small>Normal: 72 hours. Urgent: 24 hours. Do not use for emergencies.</small>';
-    if(op==='rate')html+=select('rating','Satisfaction (1 = very dissatisfied, 5 = very satisfied)',[1,2,3,4,5]);
-    if(op!=='claim')html+='<label>'+messageLabel+'<textarea maxlength="2500" name="message" '+(op==='rate'?'':'required')+'></textarea></label>'+
-      '<small>Shared with the requester and authorized staff. Do not include passwords or payment details.</small>';
+    const html=ticketFields(op,t,data.departments);
     modal(labels[op],html,op==='create'?'Submit ticket':labels[op],async v=>{
+      if(shell.savedScreen()?.transport){
+        if(op!=='create')throw Error('Connect to update a ticket.');
+        $('count').textContent=await shell.savedScreen().transport.queue('ticket',v);
+        dialog.close();
+        return;
+      }
       await api(op,{...v,id:t?.id,revision:t?.revision,rating:v.rating?Number(v.rating):undefined});
       page=0;$('status').value='All';
       if(op==='create')$('view').value='Mine';
@@ -110,7 +129,7 @@
   function prepare(ticket,controls=[]){
     if(!window.GGSync?.nativeRecords||!data)return;
     const rows=[];
-    if(!data.demo&&data.access.create)rows.push({op:'ticket',studentId,label:'New support ticket'});
+    if(!data.demo&&data.access.create)rows.push({op:'ticket',studentId,departments:data.departments,label:'New support ticket'});
     const actions=controls.filter(x=>['reply','escalate','reopen'].includes(x));
     if(!data.demo&&actions.length)rows.push({op:'respond',studentId,id:ticket.id,revision:ticket.revision,
       actions,label:'#'+ticket.number+' / '+ticket.department});
@@ -148,6 +167,13 @@
     if(!family||studentId===shell.getActiveWard()?.studentId)return;
     generation++;busy=false;run(()=>load(true));
   });
+  if(shell.savedScreen()?.transport){
+    data={departments:standardDepartments};
+    $('addTicket').innerHTML=button('create','New ticket',true);
+    $('status').closest('.tools').hidden=true;
+    for(const el of document.querySelectorAll('#support [data-op]'))if(['prev','next','refresh'].includes(el.dataset.op))el.remove();
+    return;
+  }
   await run(async()=>{
     const out=await api('schools');family=out.family;
     fill('school',out.schools,shell.getActiveProfile()?.tenantId);

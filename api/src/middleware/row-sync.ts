@@ -43,6 +43,7 @@ export function packRows(body:Record<string,unknown>,header:string){
 }
 
 const mobileFields:Record<string,string>={
+  'family/rooms':'rooms','family/history':'messages',
   'homework':'rows','homework/lookups':'sections','timetable/read':'days'
 };
 
@@ -65,7 +66,7 @@ export const rowSync:RequestHandler=(req,res,next)=>{
   const header=req.get('X-GG-Rows');
   const path=req.path.slice(1).replace(/\/$/,'');
   if(header?.startsWith('v2') && Object.hasOwn(mobileFields,path) &&
-     req.method===(path==='timetable/read'?'POST':'GET')){
+     req.method===(path==='timetable/read'||path.startsWith('family/')?'POST':'GET')){
     const send=res.json.bind(res);
     res.json=body=>send(res.statusCode===200 && body?mobilePatch(body,mobileFields[path],header):body);
     return next();

@@ -5,36 +5,12 @@ const path=require('node:path');
 (async()=>{
   const browser=await chromium.launch({channel:'chrome'});
   try {
-    for(const saved of [false,true]){
-      const page=await browser.newPage({viewport:{width:360,height:740}});
-      await page.route('http://localhost/**',route=>route.fulfill({body:'<body></body>',contentType:'text/html'}));
-      await page.goto('http://localhost/');
-      await page.evaluate(saved=>{
-        window.GGSession={};
-        window.GGRegister={openOffline:async()=>false};
-        window.GGSync={mobile:true,identity:()=> 'teacher',read:async key=>{
-          if(saved && key==='feed:work:timetable')return {title:'Week',syncedAt:Date.now(),
-            expires:Date.now()+60000,rows:[{label:'Monday',periods:['Math']}]};
-        }};
-      },saved);
-      for(const file of ['offline-work','offline-workflows','offline-data'])
-        await page.addScriptTag({path:path.resolve(__dirname,'../../web',file+'.js')});
-      assert(await page.evaluate(()=>GGData.open({token:'test',activeProfile:{roleCode:'TEACHER'}},()=>{})));
-      const menu=page.getByRole('navigation');
-      if(saved){
-        assert.equal(await menu.getByRole('button').count(),1);
-        await menu.getByText('Timetable').click({timeout:2000});
-        assert(await page.getByText('Math').isVisible());
-        await page.evaluate(()=>{GGSync.identity=()=> 'other';window.dispatchEvent(new Event('gg:unlocked'));});
-        assert.equal(await page.getByText('Math').count(),0);
-      }else{
-        assert.equal(await menu.count(),0);
-        assert(await page.getByText(/No current offline copies/).isVisible());
-      }
-      assert(await page.getByRole('button',{name:'Reconnect'}).isVisible());
-      await page.close();
+    const fs=require('node:fs');
+    for(const file of ['shell','offline-register','offline-data','dashboard']){
+      const source=fs.readFileSync(path.resolve(__dirname,'../../web/'+file+'.js'),'utf8');
+      assert.doesNotMatch(source,/savedClasses|openOffline|GGData\?*\.open\(|savedReader/);
     }
-    console.log('Offline menu: empty, saved timetable and profile switch passed');
+    assert(!fs.readFileSync(path.resolve(__dirname,'../../shared/release-web.txt'),'utf8').includes('offline-reader.js'));
     const login=require('node:fs').readFileSync(path.resolve(__dirname,'../../web/index.html'),'utf8')
       .replace(/<script[^>]*><\/script>/g,'');
     for(const mode of ['first','missing','saved','manual']){

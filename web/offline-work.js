@@ -18,7 +18,7 @@
   }
 
   function draftScope(kind,institutionId){
-    const profile=shell.getActiveProfile();
+    const profile=shell.workspaceOwner?.()||shell.getActiveProfile();
     const scope={kind,institutionId:institutionId||profile.tenantId,profileId:profile.profileId,campusId:profile.campusId||undefined};
     if(scope.institutionId!==profile.tenantId) delete scope.campusId;
     return scope;
@@ -253,7 +253,9 @@
     const owner=sync.identity();
     if (!owner || !crypto.subtle || !window.indexedDB) return;
     const scope=draftScope(kind,institutionId);
-    const resource=draftKey(scope);
+    const selected=shell.savedScreen?.();
+    const local=selected?.transport;
+    const resource=local?'draft:school:'+JSON.stringify([local.scope,kind]):draftKey(scope);
     const bar=document.createElement('div');
     bar.style.cssText='display:flex;gap:.5rem;flex-wrap:wrap;align-items:center;grid-column:1/-1';
     const msg=document.createElement('span');
@@ -278,6 +280,14 @@
     };
     const store=async value=>{
       if (!valid()) return;
+      if(local){
+        const remaining=Math.min(draftLifetime,selected.record.expires-Date.now());
+        if(remaining<=0)return;
+        if(value)await sync.write(resource,{value},remaining);
+        else await (await sync.vault(resource)).remove();
+        current=value;
+        return;
+      }
       const prior=await sync.read(resource);
       if (!valid()) return;
       // Reading a draft (including an empty response) is not a successful upload.
@@ -290,6 +300,10 @@
     const request=payload=>shell.postJson(shell.api('/sync-telemetry/draft'),{...scope,...payload,token:shell.getSessionToken()});
     async function flush(handoff){
       if (!valid()) return;
+      if(local){
+        msg.textContent=current?'Private draft saved on this device. Attachments excluded.':'Private drafts exclude attachments.';
+        return;
+      }
       if (current?.action) {
         msg.textContent=sync.mobile?(current.action==='save'?'Saved privately on this device for up to 7 days. Not sent or published.':'Removal pending for up to 8 hours.'):
           'Local only (this tab, up to 8 hours). Not sent or published.';
@@ -314,9 +328,14 @@
     }
     function refresh(){
       return run(async()=>{
-        await reconcile(scope);
+        if(selected?.verified===false){
+          current=(await sync.read(resource))?.value;
+          if(current)msg.textContent='Private draft available.';
+          return;
+        }
+        if(!local)await reconcile(scope);
         current=(await sync.read(resource))?.value;
-        if (!current?.action && navigator.onLine && valid()) {
+        if (!local && !current?.action && navigator.onLine && valid()) {
           const out=await request({action:'read'});
           if(out?.ok) await store(out.draft);
           else {msg.textContent=out?.error||'Backup unavailable';return;}
@@ -333,7 +352,7 @@
       const makeDraft=()=>({action:'save',revision,expected:(current?.action?current.expected:current?.revision)||null,fields:values});
       // A WebView can be paused as soon as the user leaves. Hand off in the tap
       // while the revision is known, before any IndexedDB read or network wait.
-      const immediate=!busy && sync.mobile && window.GGNative?.supportsOfflineJobs?.()?makeDraft():null;
+      const immediate=!local && !busy && sync.mobile && window.GGNative?.supportsOfflineJobs?.()?makeDraft():null;
       const handoff=immediate?background(scope,{value:immediate,syncedAt:Date.now()},'queue',true):false;
       return run(async()=>{
         await store(immediate||makeDraft());
@@ -345,6 +364,12 @@
       return run(async()=>{
         const saved=await sync.read(resource);
         if (!valid()) return;
+        if(local){
+          await store(null);
+          used=false;
+          msg.textContent='Private draft discarded.';
+          return;
+        }
         if (saved?.conflict || saved?.error) {
           await background(scope,saved,'cancel');
           await sync.write(resource,{},0);
@@ -384,8 +409,10 @@
     if (sync.mobile) window.addEventListener('online',online);
     else window.addEventListener('gg:web-retry',updated);
     document.addEventListener('visibilitychange',resume);
+    const unsubscribe=selected?.verified===false?shell.onVerified?.(refresh):null;
     refresh();
     return {save,autosave:()=>{if(!busy&&(used||!current))return save();},finish:()=>used?discard():undefined,dispose(){
+      unsubscribe?.();
       window.removeEventListener('online',online);
       window.removeEventListener('gg:web-retry',updated);
       document.removeEventListener('visibilitychange',resume);

@@ -205,7 +205,31 @@ Important modules like **attendance must support multiple UI modes**.
 
 # 8 Offline First Design
 
-Mobile clients must support **offline workflows** where possible.
+Before mobile navigation, storage or sync changes, read the agreed mobile
+contract in specs/architecture/offline_sync_strategy.md and the MVP-29B
+evidence in MVP_READINESS.md. Update evidence there; do not treat a saved
+workspace, fixture test or APK build as full offline role switching.
+
+MVP-31: one application, not separate online and offline versions.
+
+- Use the same bundled pages, controllers, menus, forms and validation regardless
+  of connectivity. Do not create an offline page, preview or fallback renderer.
+  Put storage, networking and retries behind shared data services. For feeds,
+  extend GGData.collection and subscribe to committed changes.
+- After initial authorized provisioning, read the encrypted database first even
+  when online. On startup, resume, push or reconnection reconcile scoped deltas
+  (including deletions); never fetch whole lists on each screen open. Commit
+  changes before advancing revisions or notifying subscribers.
+- Bind records, media, pending writes and callbacks to the verified account,
+  institution, campus, profile, role and applicable child. Reject stale results,
+  expired grants and revoked access. Never replay under a different identity.
+  Revalidate permissions and ownership on the server for every replay.
+- Persist supported writes before delivery, send promptly when reachable and
+  retry idempotently. Keep first sign-in, payments, platform settings and
+  other server-authoritative actions online. Never simulate acceptance.
+- Verify cold start, API outage with Wi-Fi up, reconnect, role/child switches,
+  denial and removal using the normal controls. Document remaining exceptions
+  and distinguish bridge simulations from physical-device verification.
 
 Offline support required for:
 

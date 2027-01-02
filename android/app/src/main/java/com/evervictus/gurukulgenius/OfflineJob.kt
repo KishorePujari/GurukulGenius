@@ -269,7 +269,9 @@ class OfflineJob : JobService() {
       if (previous != null && previous.optString("id") == id && previous.has("expires"))
         input.put("expires",minOf(input.getLong("expires"),previous.getLong("expires")))
       require(input.getLong("expires") - System.currentTimeMillis() in 1..retention(input))
-      require(input.toString().length < 1000000)
+      val attachment = kind.startsWith("workspace") &&
+        body.optJSONArray("items")?.optJSONObject(0)?.optString("op") in setOf("chat","homework","publishWork")
+      require(input.toString().length < if (attachment) 23000000 else 1000000)
       if (previous != null && previous.optString("id") == id && previous.has("status") &&
           !(previous.optString("status") == "auth" && previous.optJSONObject("body")?.optString("token") != body.getString("token")))
         return previous.getString("status")
@@ -334,7 +336,8 @@ class OfflineJob : JobService() {
         conn.doOutput = true
         conn.setRequestProperty("Content-Type","application/json")
         if (run.stopped || DeviceStore.prefs(context).getString(PREFIX + kind,null) != raw) return false
-        conn.outputStream.use { it.write(item.getJSONObject("body").toString().toByteArray()) }
+        val json = item.getJSONObject("body").toString()
+        conn.outputStream.use { it.write((if (kind.startsWith("workspace")) json.replace("\\/", "/") else json).toByteArray()) }
         val code = conn.responseCode
         trace("$kind HTTP $code")
         val stream = if (code in 200..299) conn.inputStream else conn.errorStream

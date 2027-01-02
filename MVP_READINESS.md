@@ -13,14 +13,16 @@ until MVP-08 unless the pilot owner records a launch blocker here.
 - Passed locally: API typecheck, rollback fixtures (`npx tsx scripts/check-year-setup.ts`), `node scripts/check-chats.mjs`, `node scripts/check-alerts.mjs`, `node scripts/check-offline-screens.mjs`, Android debug build and iOS simulator build.
 - Xiaomi: foreground update and read without duplicate; minimized notification in about 5 seconds. The first locked test took 106 seconds. After switching Android chat pushes to system display, two test notifications posted in about one second each while locked and remained unread. These are samples, not a delivery guarantee.
 - Xiaomi: tapping the newest alert opened the correct teacher conversation after unlock without manual selection. Both replies were visible, both delivery and read receipts were recorded, and neither device notification remained. In-place update preserved the app UID and both database files.
-- Pending: physical iOS checks, another-screen banner, offline reconnect, phone settings and quiet delivery. Confirm optional group mute and institution blocks on pilot profiles.
+- Xiaomi on Homework: one teacher reply showed an in-app banner and both counts went from 0 to 1. During a test API outage (Wi-Fi remained connected) counts stayed at 1. Restoring the API showed another banner and both counts reached 2 on the same page. Both replies stayed unread until the chat opened, then both counts cleared and receipts were recorded.
+- Shared fallback: from api run `node scripts/check-inbox-reconnect.mjs` with Chrome and Playwright WebKit installed. Chromium and WebKit passed simulated offline/online, API failure/recovery and count clearing at 360, 390, 768 and 1366 px with streaming disabled. The shared fallback fix postdates the Xiaomi test.
+- Pending: physical iOS and other Android manufacturers, device network loss and reconnect, phone settings and quiet delivery. Confirm optional group mute and institution blocks on pilot profiles.
 
 ## MVP-30A: Messages
 
 - Open **Messages** from mobile navigation or Alerts. The existing family service lists current assigned teachers and linked families only. No directory of personal numbers. One campus is selected automatically; multi-campus users can switch. Existing primary actions remain in the menu.
 - Search conversation names and latest previews. Filter unread, group, private or archived chats; pin, mute optional alerts, archive, quote an accessible message and load older messages. Mobile uses a list and a chat with a back arrow; desktop uses two panels. Teachers control class replies. School-wide parent messaging hours are optional under **Alerts > Manage** for authorized institution leadership. Emergency channels are unaffected.
 - Text drafts remain unsent until Send. Explicit offline sends and reads use the mobile encrypted workflow queue, with membership, policy and time rechecked on replay. Room list and opened history use the existing eight-hour private cache. Load the chat online first. A queued message is not a delivery confirmation. Review rejected work in Sync Center.
-- Attachments are online-only: one JPEG, PNG, PDF, supported MP4/WebM or Ogg audio per message, up to 2 MB. Voice notes use the device file picker, not an in-app recorder. Photos reuse authorized student thumbnails for teachers; other contacts use initials. Delivery means the app fetched the message or preview, not push delivery.
+- Messages: one JPEG, PNG, PDF, supported MP4/WebM or Ogg audio per message, up to 8 MiB. Installed mobile apps can queue attachments for an authorized saved conversation; web requires a connection. Voice notes use the device file picker, not an in-app recorder. Photos reuse authorized student thumbnails for teachers; other contacts use initials. Delivery means the app fetched the message or preview, not push delivery.
 - Applied migrations 239 and 240 locally. Restart the API and workers together and rebuild bundled apps before testing. From `api`: `node scripts/check-chats.mjs`, `node scripts/check-alerts.mjs`, `node scripts/check-offline-screens.mjs`, `node scripts/check-navigation.cjs`, `npm run typecheck`, `npm run test:release`. Local development only: `npx tsx scripts/check-year-setup.ts` runs rollback fixtures.
 - Xiaomi: verified the corrected build with the API disconnected. One private text changed from "Waiting to send" to "Sent" about nine seconds after reconnection without refresh, reopening or a draft warning. One server copy. After an in-place update, verified both messages in the same private chat: the authenticated test teacher's reply appeared on the left (white) and the parent's outgoing message on the right (green).
 - Pending pilot acceptance: paired physical Android and iOS devices, locked-screen retry, real push navigation, file picker and media playback, reconnect after membership change. No new staff, student or department chat permissions, standalone moderation console, or unrestricted cross-role directory.
@@ -34,7 +36,187 @@ until MVP-08 unless the pilot owner records a launch blocker here.
 - From `api`: `node scripts/check-alerts.mjs` (Chrome fixtures), `node scripts/check-offline-screens.mjs`, `node scripts/check-dashboard-tabs.cjs`, `node scripts/check-navigation.cjs`, `npm run test:release` (disposable database).
 - Still to verify on Android and iOS: real push to a locked phone, multiple children, opening linked work, and reconnecting after reading offline while a newer message arrives. Check that the new message remains unread.
 
+## MVP-32: Removing separate offline interfaces (partial)
+
+- [x] [Screen inventory](MVP_OFFLINE_ROUTES.md): 113 HTML routes. 18 saved
+  routes, 11 pages with scoped actions, Dashboard and Sync Center. The other
+  82 are outside those registries, not necessarily eligible for local use.
+  This is a static audit, not 113 end-to-end tests. Regenerate with
+  `node api/scripts/audit-offline-routes.mjs` from the repository root.
+- [x] Removed the standalone reader asset, alternate register and generic
+  family summary screen. Use the existing pages for student lookup, tasks,
+  fee summaries, library loans and exams. Keep switched-profile pending jobs
+  and review actions on the Tasks tab. First authentication, payments and
+  privileged platform configuration remain online.
+- [x] Selected work stays inside each of the 11 page containers. Draft marks
+  share score controls and new support tickets share the normal field builder.
+  Check profile, role, school, campus, child where applicable, read epoch,
+  expiry and change markers before using saved work. Queueing is not server
+  acceptance. Do not use stored transport events as live safety information.
+- [x] Switched Alerts use the existing inbox, scoped revision feed and queued
+  receipts. Up to 50 non-archived threads, 500 characters per message; family
+  projections require explicit child metadata. Pending reads apply only to
+  the matching message. Recheck grants and scope on replay. Deploy the API
+  before updating mobile bundles. Local migration runner completed with no
+  pending migrations; no schema change required.
+- [x] API typecheck, disposable PostgreSQL release suite (including sibling
+  isolation and unchanged alert revisions), page checks, browser simulations
+  of both mobile bridges, saved screen checks and queued workflow replay.
+  Workflow harness mounts page markup with bootstrap stubbed; not a device test.
+- [ ] Full control parity: selected-action pages still restrict controls and
+  use queue-specific editors for some actions (planning, transport, hostel,
+  library administration, distribution, facilities, asset verification,
+  support replies, governance and accreditation). Marks have draft entry,
+  not approval. Replace these editors through the domain controllers, verify
+  validation and unsaved input across reconnect, and retire the mount hook.
+- [ ] Fee, library and exam summaries are bounded snapshots, not full record
+  deltas. Verify provisioning and deletion per role for remaining eligible
+  pages; retain intentional online-only restrictions. Test cold startup,
+  switches, revocation and locked background recovery on real Android and
+  iOS devices before sign-off.
+
+## MVP-31: Unified local-first data architecture (in progress)
+
+- [x] Audited existing route coverage and reused the encrypted native records,
+  workspace grants, revision protocol and transaction queues. No new schema or
+  migration required. Deploy the API projections before rebuilding both apps.
+- [x] Provisioned family Homework, campus Notice Board and eligible Circulars
+  feeds use normal page controls with a shared scoped collection reader.
+  Primary feeds subscribe to committed changes instead of replacing a preview.
+  Background verification compares the profile and effective access; a denial
+  removes the displayed records. Switched contexts use their workspace reader.
+- [x] Project homework class/section/subject and circular metadata into synced
+  records. Reuse queued receipts, acknowledgements and supported poll answers.
+  Other responses still require live authorization in the correct profile.
+- [x] Remove the temporary preview handoff for provisioned screens. Start
+  the normal teacher homework editor and attendance register from scoped
+  records. Reuse private drafts, publication and attendance queues. Refresh
+  management lookups outside the editor and guard unsaved register edits.
+- [x] Use the existing family attendance calendar, leave history, homework
+  calendar, homework and circular detail controls with saved records. Refresh
+  subscribed collections in place and remove details when records disappear.
+  Full-year schedule selection and class comparison need verified connectivity.
+- [x] Use the same Messages conversation UI before and after verification.
+  Scope saved history pages by workspace, campus, room and cursor. Support
+  row changes for the room list and latest history on compatible clients.
+  Validate the supplied child against linked students on the server.
+- [x] Chrome simulated storage: normal controls before bootstrap and denial
+  cleanup on 12 routes, in-place homework replacement, private draft,
+  register, chat and conflict replay checks. Chat layout: 360 and 1366 px,
+  both design modes, light and dark. TypeScript and release checks passed.
+- [x] Manage Homework: use the existing list, filters, pagination and editor
+  for provisioned teacher-owned published assignments. Retain recipients,
+  homework ID and original revision. Reuse publication replay, including
+  attachments, approval policy and atomic owner/campus/revision checks.
+  Creating a new copy is still a separate action. Draft, closed and archived
+  edits and changing publication scope are not offline operations.
+- [x] Grading: provision the roster and latest attempts for up to five
+  eligible assignments per feed (500 roster entries and 240,000 JSON bytes
+  across review sets; omit oversized sets rather than truncate). The normal
+  detail form queues marks, feedback and outcomes per student and checks
+  attempt ID/version and assignment revision on replay. Primary teachers can
+  also use unexpired review snapshots from details opened online.
+- [x] Messages: follow decreasing cursors beyond four 30-message pages,
+  yielding every four pages. Pause background paging when hidden, offline
+  or saving data. Earlier pages remain available on demand within the
+  encrypted storage lifetime and device budget. Prefetch sends no read
+  receipts. Changed cursor boundaries can require additional downloads.
+- [x] Reuse normal chat and homework controls for saved files. Recheck
+  encrypted chunks on open; missing/expired copies require connectivity
+  and fresh authorization. Homework and notices support targeted recovery
+  in the selected workspace. The 8 MB supported-media budget and eight-hour
+  media expiry still apply. No permanent or unbounded offline archive.
+- [x] Switched teacher answer files: request by campus, assignment revision,
+  student, submission and attempt version, never by an arbitrary client path.
+  Require verified installations, effective teacher access, assignment
+  ownership and private-file authorization. First download requires a
+  connection. Deploy the updated API before rebuilding both mobile bundles.
+- [x] Browser simulations: check-chats.mjs (181 messages, expired image
+  replacement and offline reuse), check-offline-media.mjs (PDF recovery,
+  missing chunks and context changes), check-school-workspaces.mjs (Android
+  and iOS adapters, switched teacher opens an answer twice with one request).
+  check-tenants.ts tests a real PDF response and refuses unverified device,
+  wrong campus, wrong student and stale assignment revision. The API fixture
+  uses an active teacher; the switched browser fixture mocks the response.
+- [x] Release fixture: teacher versus non-owner projection, other-campus
+  grading denial, duplicate and stale grades, edit with attachment replay
+  and missing/stale revisions. Browser checks cover editing, marks, two
+  separate grades under a switched teacher, older chat pages and reopening
+  an image offline without a second download. No schema change. Deploy API
+  before bundled clients and allow initial provisioning while connected.
+- [ ] Verify native storage pressure on long histories, unsupported files,
+  cross-school answer retrieval on devices, first provisioning, real background
+  replay, schedule and leave details and other server-only actions. Library,
+  exams and fee readers still use saved snapshots. A provisioned subset does
+  not prove full parity or delta-only traffic.
+- [ ] Verify on physical Android and iOS: start with and without connectivity,
+  compare normal controls, switch roles/schools/campuses/children during sync,
+  replay pending actions exactly once, remove access and check for stale data.
+  Measure request payloads after provisioning, including unchanged files.
+
+Regression checks from api/: node scripts/audit-offline-routes.mjs,
+node scripts/check-school-workspaces.mjs, node scripts/check-offline-screens.mjs,
+node scripts/check-offline-workflows.cjs and node scripts/check-chats.mjs.
+Browser bridge fixtures do not establish hardware or full role coverage.
+
 ## MVP-29B: Offline school, campus, role and child selection
+
+**OPEN: full offline parity.** [Agreed contract](specs/architecture/offline_sync_strategy.md#mobile-offline-contract-agreed-target-not-implementation-status).
+Record build, platform, scenario and observed result for each gate. Keep
+simulation results separate from Android and iOS device evidence.
+
+- [ ] Same bundled pages, authorized menus and dashboard after switching
+  Teacher -> Parent -> another child -> Teacher, including school/campus
+  changes. Repeat after cold unlock, both offline and with API unreachable.
+- [ ] Leave work pending in two roles. Reconnect without reopening or manual
+  refresh. Verify one server commit per action in the original scope, correct
+  receipts and no data, files or badges crossing contexts.
+- [ ] Measure repeat login and switches: no full roster or unchanged media
+  downloads. Verify additions, edits and removals including lost access.
+- [ ] Verify expired, denied and revoked access cannot expose saved records
+  or submit pending work under a different identity.
+
+### Shared-screen cutover
+
+- [x] Removed the alternate role-switch dialog, dashboard, menu builder and
+  transaction forms. Verified profiles use the bundled shell, role navigation,
+  dashboard and normal page controllers. The existing school delta includes
+  campus permissions, disabled features, editor options, attendance policy and
+  employee leave context. Deploy the API before both app bundles and provision
+  online. No database schema change.
+- [x] Chrome, simulated Android/iOS record bridges, minified assets:
+  `node scripts/check-school-workspaces.mjs` passed. Includes the real
+  dashboard, targeted and scheduled Homework editor, two files, private
+  draft restore, rejection of a wrong-school link, and Take Attendance with
+  approved leave preserved. Alternate-profile private drafts are device-only,
+  scoped to the selected profile and campus and bounded by access expiry.
+  Publications and registers use the separate authorized transaction queue.
+- [x] `node scripts/check-offline-screens.mjs` and disposable PostgreSQL
+  `npm run test:release` passed. API role and campus tests do not demonstrate
+  every role's user interface or physical device delivery.
+- [ ] Full parity remains open. Verify every role against its online menu,
+  dashboard and actions. See MVP-32 for current primary-profile limitations.
+  Alternate-profile screens without an authorized local adapter, including
+  archived alerts and unprovisioned history, need connectivity.
+  Employee settings and support are limited to saved leave and ticket creation.
+  Verify cold startup, revocation, reconnect and locked delivery on both
+  platforms before pilot acceptance.
+
+### Partial implementation and evidence
+
+- [x] Shared Android/iOS release assets, Chrome with simulated native bridges
+  (`node scripts/check-school-workspaces.mjs` from api): offline Teacher ->
+  Parent at a second school -> sibling at another campus -> bundled Homework
+  feed -> Teacher. Original authenticated profile retained. Stale campus
+  pointer blocked. Separate synthetic child requests and receipts passed.
+- [x] Extended school projection: scoped calendar, timetable, notices,
+  circulars and leave history with revision lists and authoritative removal.
+  `npm run test:release` on disposable PostgreSQL passed, including unchanged
+  second-school leave deltas, device denial, idempotent replay and unrelated
+  child/campus denial. Local migration runner exited 0, nothing pending;
+  disposable migrations through 242. No new schema. Deploy API before clients.
+- [x] Typecheck, navigation and offline screen suites passed. Browser fixtures
+  are not native builds or physical-device evidence.
 
 - [x] Navigation regression: unavailable gateway with Wi-Fi still connected
   opens the saved role. A 403 does not trigger offline fallback.
@@ -51,7 +233,7 @@ Android and iOS bundles. Open the dashboard online first to provision records.
 
 - [x] Native clients use the existing school download and profile selectors.
   Teacher, Parent and Student profiles returned for the signed-in account can
-  open a full-screen saved workspace with Homework and Attendance when granted.
+  open bundled Homework and Attendance pages when granted.
   Campus selection follows authorized profiles or available teacher groups.
   Children are shown individually. The encrypted selection can be restored
   on offline dashboard load, subject to the original session and access checks.
@@ -62,8 +244,8 @@ Android and iOS bundles. Open the dashboard online first to provision records.
   midnight, whichever comes first. No remote revocation can take effect on
   a disconnected phone until revalidation or local expiry.
 - [x] Online events re-fetch the open workspace. Removed children and denied
-  workspaces close. Continue online requires an explicit selection, checks
-  pending work and uses normal profile selection for a different profile.
+  workspaces close. Pages requiring a connection can resume through normal
+  server profile selection after access and pending-work checks.
   Switching saved views does not transfer, replay or delete the owner's queue.
   Platform settings remain online only.
 - [x] Local checks: npm run typecheck, npm run test:release (including destination
@@ -80,10 +262,55 @@ Android and iOS bundles. Open the dashboard online first to provision records.
   payload, wrong child/campus/role, device revocation and unchanged active
   profile. Simulated Android/iOS: independent sibling requests and receipts.
   Xiaomi debug update installed in place; UID and database file IDs retained.
-- [ ] Secondary profiles still use a saved workspace, not the full authenticated
-  dashboard, menu or independent native session. Other workflows including
-  homework publishing require the active profile. Check institution-specific
-  leave types and period settings, background scheduling and real iOS builds.
+- [x] Verified secondary profiles use the shared dashboard renderer for the
+  assigned layout, greeting, supported shortcuts, lessons, scoped metrics and
+  unread messages. Shared readers include Homework, family Attendance, Calendar,
+  Timetable, Messages, Circulars and Notice Board. Deploy API before rebuilding
+  both mobile bundles. Migration 243 applied locally for dashboard receipts.
+- [x] Chrome release-asset fixtures (simulated Android and iOS bridges):
+  child-specific 2 MiB chat PDF reassembled at bridge handoff, older saved
+  messages opened, a 220 KB child homework PDF and poll choice queued, teacher
+  publication targeting one student without deadline queued, dashboard edit
+  queued and child-specific counts rendered,
+  unchanged homework media retained across a text revision. Queueing in these
+  fixtures does not prove delivery. API tests include denied parent publication
+  and wrong-child circular and history requests. TypeScript, offline screens,
+  Android debug Kotlin compilation and Swift syntax checks passed. Disposable
+  PostgreSQL release run: 17,178 role decisions, 8,744 campus-denial cases.
+- [x] Secondary school: authorized rooms use cursor pages beyond the initial
+  previews. Personal dashboard layout supports reorder, reset and selection
+  with revision checking. Authorized attendance widgets show campus totals.
+  Teacher targeting uses assigned class rosters and rechecks current enrollment.
+- [x] MVP-29B: queued messages and student answers support one file up to
+  8 MiB. Teachers can attach up to eight files (8 MiB combined) to a new
+  assignment, target students or choose up to 20 additional assigned sections
+  in the same course, campus and academic year, and optionally schedule it.
+  Reconnect before the scheduled time and within the queue lifetime.
+  Missed schedules require review. School approval still applies.
+  Primary workspace uploads appear in Sync Center; alternate roles show their
+  own pending work. Transfers retry as a single request, not byte ranges.
+- [x] Simulated Android/iOS release assets: two attachments including a
+  2,500,000-byte PDF, schedule and extra section reached the native bridge.
+  Disposable PostgreSQL: invalid files, past schedule, unauthorized section
+  rollback, two authorized scheduled copies with file links, exact replay
+  and changed-request rejection. Release suite, offline screens, typecheck,
+  Android debug Kotlin and iOS simulator build passed. Local migration runner
+  completed; reused migration 243 and earlier tables, no schema change.
+  Deploy updated API before rolling out both mobile bundles.
+- [ ] Verify native delivery and receipts for chat, notices, circular reads,
+  acknowledgements, polls and assigned-section publications with/without due
+  dates. Consent, registration and payments require a connection. History
+  backfill requires foreground time and space in the shared 24 MiB feed budget.
+  Test interrupted backfill, storage pressure, new replies during paging and
+  native large-file retries. Older uncached pages and media need connectivity.
+  Automatic chat media downloads cover four recent files within a size budget.
+  On real Android and iOS hardware verify an 8 MiB send, locked-screen retry,
+  offline role changes, revocation, approval and scheduled delivery. Larger
+  homework files and school-wide dashboard assignment still need online access.
+- [ ] Verify dashboard reset, layout conflicts, campus attendance totals, multi-campus
+  staff selection, school-specific periods/leave types, grant expiry, repeat
+  login traffic and unattended recovery on both platforms. Alternate profile
+  feeds remain bounded projections, not complete academic-year datasets.
 - [ ] Verify on real Android and iOS devices: Teacher with pending attendance
   to Parent to sibling to Teacher, app lock, expired access, disconnected
   startup, API-only outage, reconnection, revocation and cross-region routing.

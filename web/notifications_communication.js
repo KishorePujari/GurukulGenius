@@ -536,7 +536,11 @@
     if(owner!==window.GGSync?.identity?.()||token!==shell.getSessionToken()||saved&&!saved.valid())return false;
     if(!out.ok){
       if((out.offline||out.retryable)&&window.GGFlows?.alertRead&&items.length<=100){
-        try{await window.GGFlows.alertRead(items);queued=true;}catch{}
+        try{
+          if(saved?.transport)await saved.transport.queue('alertRead',{items});
+          else await window.GGFlows.alertRead(items);
+          queued=true;
+        }catch{}
       }
       if(!queued){setStatus(inboxStatus,'Could not update read status. Please try again.',true);return false;}
     }
@@ -545,6 +549,7 @@
     older.disabled=false;
     for(const row of rows){row.unreadCount=0;row.isUnread=false;}
     renderInboxRows();
+    if(saved?.transport)return true;
     if(saved){
       const store=await window.GGSync.vault('feed:private:inbox');
       const record=saved.record;
@@ -567,7 +572,7 @@
         if(!saved||saved.valid())location.assign(route);
         return;
       }
-      const store=shell.privateView?.('notifications_communication','thread:'+row.threadId);
+      const store=saved?.transport?null:shell.privateView?.('notifications_communication','thread:'+row.threadId);
       const out=saved?null:await shell.getJson(shell.api('/notifications/thread/messages?token='+encodeURIComponent(shell.getSessionToken())+'&threadId='+encodeURIComponent(row.threadId)+'&page=1&pageSize=100'));
       if(out?.denied){shell.denySavedView?.();return;}
       let history=out?.rows;
@@ -604,7 +609,13 @@
     if(tools||messages||!loaded)return;
     const saved=shell.savedScreen?.();
     if(saved){
-      if(saved.valid()){currentInboxRows=saved.record.value;renderInboxRows();}
+      if(saved.valid()){
+        const seen=saved.transport?(await saved.transport.pending()).filter(i=>i.op==='alertRead').flatMap(i=>i.items):[];
+        if(!saved.valid())return;
+        currentInboxRows=saved.record.value.map(row=>seen.some(i=>i.threadId===row.threadId&&
+          i.messageId===(row.lastMessage?.messageId||null))?{...row,isUnread:false,unreadCount:0}:{...row});
+        renderInboxRows();
+      }
       return;
     }
     const request=++version,next=more?page+1:1;
@@ -927,6 +938,15 @@
     }
     if(!tools){
       loaded=true;
+      if(saved?.transport)saved.transport.refreshCollection=group=>{
+        if(!saved.valid()||!group.actions.includes('alertRead')||!Array.isArray(group.alerts))return false;
+        saved.record.value=group.alerts;
+        threadMessages.replaceChildren();
+        list.hidden=false;
+        byId('alertControls').hidden=false;
+        void loadInbox(false);
+        return true;
+      };
       byId('alertControls').hidden=false;
       if(!saved)void loadStatus();
       await loadInbox(false);

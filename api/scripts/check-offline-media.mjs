@@ -53,4 +53,25 @@ try{
     assert.equal(await page.evaluate(()=>window.reviewed),n===2);
   }
   console.log('Multiple PDFs, missing chunks, expiry and changed context passed');
+  await page.context().setOffline(false);
+  await page.evaluate(()=>{
+    const host=document.querySelector('main');
+    host.replaceChildren();
+    const row={id:'assignment',file:{revision:'hash',parts:1,expires:Date.now()-1000}};
+    const saved={valid:()=>true,record:{rows:[row]},transport:{recover:async(name,id)=>{
+      if(name!=='homework'||id!==row.id)throw Error();
+      row.file={...row.file,expires:Date.now()+60000};
+    }}};
+    GGSync.identity=()=>'owner';
+    GGShell.savedScreen=()=>saved;
+    GGShell.collection=()=>({name:'homework'});
+    GGData.attachment(host,row);
+  });
+  await page.getByText('Open saved attachment').click();
+  await page.getByText('Download attachments').click();
+  await page.getByText('Attachments saved').waitFor();
+  await page.context().setOffline(true);
+  await page.getByText('Open saved attachment').click();
+  await page.getByText('Page 1 of 2').waitFor();
+  console.log('Switched workspace expired PDF recovery and offline reopen passed');
 }finally{await browser.close();}

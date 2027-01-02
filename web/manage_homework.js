@@ -1772,7 +1772,7 @@
     }
     el.body.innerHTML = state.rows.map((row) => {
       const due = toDateTimeLocal(row.dueAt).replace('T', ' ') || 'No deadline';
-      const sub = row.mode==='PRACTICE'?'Not required':state.scopedToWards
+      const sub = row.mode==='PRACTICE'?'Not required':row.local&&row.submissionCount==null?'-':state.scopedToWards
         ? `${Number(row.evaluatedWards || 0)}/${Number(row.submittedWards || 0)}/${Number(row.applicableWards || 0)}`
         : `${Number(row.evaluatedCount || 0)} / ${Number(row.submissionCount || 0)}`;
       const editBtn = state.canCreate&&row.canEdit!==false
@@ -1800,7 +1800,7 @@
   }
 
 
-  async function loadLookups() {
+  async function loadLookups(refresh=false) {
     const requested = institutionId() || activeInstitutionId();
     const saved=window.GGShell.savedScreen?.();
     const owner=window.GGSync?.identity(),epoch=localStorage.getItem('gg_read_epoch');
@@ -1809,7 +1809,7 @@
       institutionId: requested || undefined
     });
     const p=window.GGShell.getActiveProfile();
-    const out = saved?.record || (window.GGSync?.nativeRecords && p?.roleCode==='TEACHER' && requested===p.tenantId?
+    const out = (!refresh&&saved?.record) || (window.GGSync?.nativeRecords && p?.roleCode==='TEACHER' && requested===p.tenantId?
       await window.GGShell.mobileRead('homework/lookups',params,'sections',(s,result)=>result.canCreate &&
         (!p.campusId || s.campusId===p.campusId) && (result.teaching?.some(t=>t.sectionId===s.id)||result.periods?.some(x=>x.sectionId===s.id && x.campusId===s.campusId))):
       await window.GGShell.getJson(window.GGShell.api('/homework/lookups?'+params)));
@@ -1819,7 +1819,9 @@
       return false;
     }
 
-    if(!saved && window.GGSession)await window.GGSync.saveEditorContext(out,owner,epoch).catch(()=>{});
+    if(refresh&&(!saved?.valid()||saved.transport))return false;
+    if((!saved||refresh) && window.GGSession)await window.GGSync.saveEditorContext(out,owner,epoch).catch(()=>{});
+    if(refresh&&(!saved.valid()||!el.modal.classList.contains('hidden')))return false;
     state.canCreate = Boolean(out.canCreate ?? out.canManage);
     state.periods=out.periods||[];
     state.policy=out.settings||{mode:'CLASSROOM',minutes:90};
@@ -1872,10 +1874,37 @@
     return true;
   }
 
-  async function loadRows() {
+  let assignments;
+  function localPage(scope){
+    if(!scope.valid()||!window.GGShell.canSync('manage_homework'))return;
+    const profile=window.GGShell.getActiveProfile();
+    const search=el.search.value.trim().toLowerCase();
+    const matches=(assignments?.rows()||[]).filter(r=>{
+      const e=r.editor;
+      return e&&e.profileId===profile.profileId&&r.workCampus&&(!profile.campusId||r.workCampus===profile.campusId)&&
+        (!scope.transport||r.workCampus===scope.campusId)&&state.sections.some(s=>s.id===e.sectionId&&s.campusId===r.workCampus)&&
+        (!el.campus.value||r.workCampus===el.campus.value)&&(!el.course.value||e.courseId===el.course.value)&&
+        (!el.section.value||e.sectionId===el.section.value)&&(!el.subject.value||e.subjectId===el.subject.value)&&
+        (!el.status.value||el.status.value==='PUBLISHED')&&
+        (!el.dueFrom.value||!r.undated&&toDateTimeLocal(r.date).slice(0,10)>=el.dueFrom.value)&&
+        (!el.dueTo.value||!r.undated&&toDateTimeLocal(r.date).slice(0,10)<=el.dueTo.value)&&
+        (r.title+' '+(e.description||'')).toLowerCase().includes(search);
+    });
+    const pageSize=Number(el.pageSize.value)||10,totalPages=Math.max(1,Math.ceil(matches.length/pageSize));
+    const page=Math.min(state.page,totalPages);
+    const rows=matches.slice((page-1)*pageSize,page*pageSize).map(r=>({
+      ...r.editor,homeworkId:r.id,revision:r.workRevision,campusId:r.workCampus,mode:r.mode,title:r.title,
+      subjectName:r.subjectName,courseName:r.courseName,sectionName:r.sectionName,status:'PUBLISHED',
+      allowResubmission:r.allowRetry,dueAt:r.undated?null:r.date,assignedBy:'Me',local:true,
+      submissionCount:r.review?.submissions.length,evaluatedCount:r.review?.submissions.filter(s=>s.outcome).length
+    }));
+    return {rows,total:matches.length,totalPages,page,canCreate:scope.record.canCreate,viewerType:'GENERAL'};
+  }
+  async function loadRows(local=false) {
+    const scope=window.GGShell.savedScreen?.();
     setStatus('Loading...');
     state.pageSize = Number((el.pageSize && el.pageSize.value) || 10);
-    const out = await window.GGShell.getJson(window.GGShell.api(`/homework?${buildQuery({
+    let out = scope&&(local===true||!scope.verified||!navigator.onLine)?localPage(scope):await window.GGShell.getJson(window.GGShell.api(`/homework?${buildQuery({
       token: token(),
       institutionId: institutionId() || undefined,
       campusId: campusId() || undefined,
@@ -1891,6 +1920,9 @@
       pageSize: state.pageSize
     })}`));
 
+    if(scope&&!scope.valid())return;
+    if(scope&&out?.denied)return window.GGShell.invalidateLocalAccess(out.error);
+    if(scope&&(out?.offline||out?.retryable))out=localPage(scope);
     if (!out || out.ok === false) {
       setStatus((out && out.error) || 'Unable to load homework', true);
       return;
@@ -1946,7 +1978,7 @@
   function audienceUI(){
     get('hwIndividual').hidden=audience.value!=='selected';
     extra.closest('label').hidden=audience.value!=='sections';
-    el.saveBtn.textContent=window.GGShell.savedScreen?.()?'Queue publication':state.policy?.approval&&!state.approve?'Request approval':when.value?'Schedule':editing?.pendingApproval?'Approve and publish':'Publish';
+    el.saveBtn.textContent=state.policy?.approval&&!state.approve?'Request approval':when.value?'Schedule':editing?.pendingApproval?'Approve and publish':editing?.status==='PUBLISHED'?'Save changes':'Publish';
   }
   function editorContext(reset=false,recipients,more){
     const section=el.modalSection.value, campus=el.modalCampus.value,date=(el.modalDueAt.value||getTomorrowDateTimeLocal()).slice(0,10);
@@ -1978,7 +2010,29 @@
     else get('hwGroupName').disabled=false;
     audienceUI();
     hint.textContent='';
-    if(!section||!date||!navigator.onLine||window.GGShell.savedScreen?.())return;
+    if(!section||!date)return;
+    const saved=window.GGShell.savedScreen?.();
+    if(saved&&(!saved.verified||!navigator.onLine)){
+      const profile=window.GGShell.getActiveProfile();
+      if(saved.transport){
+        if(!saved.valid()||saved.campusId!==campus)return;
+        const row=saved.record.classes.find(c=>c.id===section);
+        people.replaceChildren(...(row?.students||[]).map(s=>new Option(s.name,s.id)));
+        choose(people,chosen);
+        for(const [i,g] of (row?.groups||[]).entries())group.add(new Option(g.name,String(i)));
+        group.onchange=()=>choose(people,row?.groups?.[group.value]?.students||[]);
+        return;
+      }
+      void window.GGSync.read('teacher-directory').then(roster=>{
+        if(version!==contextVersion||!saved.valid()||roster?.institutionId!==profile.tenantId||
+          roster.profileId!==profile.profileId||!(roster.expires>Date.now()))return;
+        const students=roster.classes?.find(s=>s.id===section&&s.campusId===campus)?.students||[];
+        people.replaceChildren(...students.map(s=>new Option(s.name,s.id)));
+        choose(people,chosen);
+      }).catch(()=>{});
+      return;
+    }
+    if(!navigator.onLine)return;
     call({action:'editor',campusId:campus,sectionId:section,date,exclude:editing?.homeworkId}).then(out=>{
       if(version!==contextVersion)return;
       if(!out?.ok){hint.textContent=out?.error||'Unable to load class details.';return;}
@@ -2000,6 +2054,8 @@
   }
   function resetOptions(row){
     editing=row||null;
+    el.saveBtn.hidden=false;
+    el.saveDraftBtn.hidden=!!row?.local;
     deadline.checked=!!row?.dueAt;
     dirtyDate=deadline.checked;
     setType(row?.mode||state.policy.mode||'CLASSROOM');
@@ -2185,7 +2241,7 @@
     }
     if (el.modalType) el.modalType.value = String(row?.assignmentType || 'WRITTEN');
     if (el.modalDifficulty) el.modalDifficulty.value = String(row?.difficultyLevel || 'MEDIUM');
-    if (el.modalEstimated) el.modalEstimated.value = String(Number(row?.estimatedTimeMinutes || 30));
+    if (el.modalEstimated) el.modalEstimated.value = String(Number(row?.estimatedTimeMinutes ?? 30));
     if (el.modalMaxMarks) el.modalMaxMarks.value = row && row.maxMarks != null ? String(row.maxMarks) : '';
     if (el.modalDueAt) el.modalDueAt.value = row?.dueAt ? toDateTimeLocal(row.dueAt) : '';
     if (el.modalAllowResubmission) el.modalAllowResubmission.value = String(Boolean(row?.allowResubmission));
@@ -2246,13 +2302,15 @@
     finally{saving=false;el.saveBtn.disabled=el.saveDraftBtn.disabled=el.closeBtn.disabled=false;}
   }
   async function persist(saveAsDraft) {
-    const offline=window.GGShell.savedScreen?.();
+    const scope=window.GGShell.savedScreen?.();
+    if(scope&&!scope.valid())return setModalStatus('Refresh your access before saving.',true);
+    const offline=scope&&(!scope.verified||!navigator.onLine||(!saveAsDraft&&(!editing||editing.local)))?scope:null;
     if (window.GGShell.denyIfReadOnly(!state.canCreate, (msg) => setStatus(msg, true), READ_ONLY_REASON)) return;
     if (!(el.modalCampus && el.modalCourse && el.modalSection && el.modalTitleField && el.modalDueAt)) return;
     const isDraftSave = Boolean(saveAsDraft);
     if(!el.modalSection.value)return setModalStatus('Choose an assigned class and section.',true);
     if ((!navigator.onLine&&!offline||offline&&isDraftSave) && privateDraft) return privateDraft.save();
-    if(audience.value==='selected'&&!selected(people).length)return setModalStatus('Select students before saving.',true);
+    if(audience.value==='selected'&&!editing?.recipients?.length&&!selected(people).length)return setModalStatus('Select students before saving.',true);
     if(audience.value==='sections'&&!selected(extra).length)return setModalStatus('Select at least one more section.',true);
     if(deadline.checked&&!el.modalDueAt.value)return setModalStatus('Choose a due date.',true);
     const computedStatus = isDraftSave
@@ -2273,7 +2331,7 @@
       title: el.modalTitleField.value.trim()||el.modalDescription.value.trim().split('\n')[0].slice(0,80),
       revision:editing?.revision,mode:kind.value==='ONLINE'?mode.value:kind.value,
       publishAt:!isDraftSave&&when.value?new Date(when.value).toISOString():null,
-      recipients:audience.value==='selected'?selected(people):null,
+      recipients:editing&&editing.status!=='DRAFT'?editing.recipients:audience.value==='selected'?selected(people):null,
       group:audience.value==='selected'?get('hwGroupName').value.trim():undefined,
       sections:audience.value==='sections'?selected(extra):[],
       description: el.modalDescription ? String(el.modalDescription.value || '').trim() : '',
@@ -2291,11 +2349,22 @@
     };
 
     if(offline){
-      if(saveAsDraft||editing||payload.homeworkId||payload.publishAt||payload.recipients||payload.sections.length||state.pendingAttachments.length)
-        return setModalStatus('Connect for scheduling, files or specific recipients.',true);
+      if(saveAsDraft||editing&&(editing.status!=='PUBLISHED'||!payload.homeworkId||editing.homeworkId!==payload.homeworkId||
+        editing.campusId!==payload.campusId||editing.sectionId!==payload.sectionId||!editing.revision))
+        return setModalStatus('Only published assignments in the original class can be updated here.',true);
+      if(payload.sections.length>20)return setModalStatus('Select up to 20 additional sections.',true);
+      if(payload.publishAt&&(Date.parse(payload.publishAt)<=Date.now()||payload.dueAt&&Date.parse(payload.publishAt)>=Date.parse(payload.dueAt)))
+        return setModalStatus('Choose a future time before the deadline.',true);
+      if(state.pendingAttachments.length){
+        try{window.GGSchools.checkFiles(state.pendingAttachments.map(f=>({size:f.sizeBytes,name:f.fileName})));}
+        catch{return setModalStatus(window.GGSchools.fileHint,true);}
+        payload.attachments=state.pendingAttachments.map(({fileName,fileType,dataUrl})=>({fileName,fileType,fileDataUrl:dataUrl}));
+      }
+      if(payload.recipients&&!payload.recipients.length)return setModalStatus('Select at least one student.',true);
       if(payload.title.length<2||payload.title.length>200||payload.description.length>2000||
         payload.dueAt&&Date.parse(payload.dueAt)<=Date.now())return setModalStatus('Check title, description and deadline.',true);
-      if(!window.confirm('Queue this homework for the whole selected section? It will be submitted for publication when connected, subject to school approval.'))return;
+      const target=payload.recipients?payload.recipients.length+' selected student(s)':payload.sections.length?(1+payload.sections.length)+' sections':'the whole selected section';
+      if(!window.confirm(editing?'Save changes to this assignment for '+target+'?':'Queue this homework for '+target+'? It will be submitted for publication when connected, subject to school approval.'))return;
       try{
         const message=await window.GGFlows.publishWork(payload);
         el.saveBtn.hidden=true;
@@ -2526,22 +2595,40 @@
     bind();
     bindWorkflow();
     const ok = await loadLookups();
-    window.GGShell.finishPreview?.();
     if (!ok) return;
     if(window.GGShell.savedScreen?.()){
+      const saved=window.GGShell.savedScreen();
+      const query=new URLSearchParams(location.search);
+      assignments=await window.GGData?.collection('homework',saved.transport?saved:null);
+      if(!saved.valid())return;
+      assignments?.subscribe(()=>{
+        if(!assignments.valid())return window.GGShell.invalidateLocalAccess();
+        if(el.modal.classList.contains('hidden'))void loadRows(true);
+      });
+      await loadRows(true);
+      el.saveDraftBtn.disabled=!state.canCreate;
       const feed=document.createElement('a');
       feed.className='pill';
       feed.href='./homework_parent.html?from=manage';
       feed.textContent='Published feed';
       el.addBtn.after(feed);
-      el.saveDraftBtn.disabled=true;
-      for(const control of [el.saveDraftBtn,attachmentDetails,attachments,
-        el.loadBtn.closest('.admin-filters'),el.body.closest('.table-wrap')])control?.classList.add('hidden');
-      setStatus('Save a private draft or queue one section for publication. Connect to add files.');
-      openModal(null);
-      el.saveBtn.disabled=!state.canCreate;
-      el.saveBtn.textContent='Queue publication';
-      setModalStatus('Private drafts are not shared.');
+      let loading=false;
+      async function refreshManagement(){
+        if(loading||!saved.verified||!saved.valid()||!el.modal.classList.contains('hidden'))return;
+        loading=true;
+        try{
+          if(!await loadLookups(true)||!saved.valid())return;
+          feed.remove();
+          await loadRows();
+        }finally{loading=false;}
+      }
+      window.GGShell.onVerified?.(refreshManagement);
+      el.closeBtn.addEventListener('click',()=>void refreshManagement());
+      if(state.canCreate&&(query.get('new')==='1'||query.has('period'))){
+        openModal(null,query.get('period'));
+        el.saveBtn.disabled=false;
+        el.saveBtn.textContent='Publish';
+      }
       return;
     }
     const query=new URLSearchParams(location.search);

@@ -639,6 +639,7 @@
 
     renderSections();
     if(preferredInstitutionId)await chooseRegister(new URLSearchParams());
+    return true;
   }
 
   async function ensureCapabilityEnabled(requestedInstitution) {
@@ -1666,8 +1667,9 @@
       return;
     }
     owner=sync.identity();
-    const valid=()=>saved.valid() && window.GGRegister.matches(pack,window.GGShell.getActiveProfile());
-    const pending=await sync.read(outbox);
+    let changedRoster=false;
+    const valid=()=>!changedRoster&&saved.valid() && window.GGRegister.matches(pack,window.GGShell.getActiveProfile());
+    const pending=saved.transport?{item:{payload:{registers:(await saved.transport.pending()).filter(i=>i.op==='register')}}}:await sync.read(outbox);
     if(!valid())return;
     for(const r of pending?.item?.payload?.registers||[]){
       if(r.attendanceDate===pack.day)pack.classes.find(c=>c.id===r.campusCourseSectionId)?.taken.push(r.periodNo);
@@ -1737,14 +1739,72 @@
         localRegister.dirty=false;
         select(true);
         C.setStatus(el.status,message);
-        if(navigator.onLine)void window.GGWork.retry().catch(()=>{});
+        if(!saved.transport&&navigator.onLine)void window.GGWork.retry().catch(()=>{});
       }catch(error){C.setStatus(el.status,error.message||'Keep this screen open and retry.',true);}
       finally{busy=false;shell.inert=false;}
     }
     localRegister={valid,select,save,dirty:false};
+    if(!saved.transport){
+      // Keep today's marks in place. An amended register must be reviewed
+      // against the new roster, not replayed against removed students.
+      const review=document.createElement('button');
+      review.type='button';
+      review.className='pill';
+      review.textContent='Review sessions and other dates';
+      review.hidden=true;
+      el.status.after(review);
+      review.onclick=async()=>{
+        if(!localRegister||!saved.valid()||busy||!navigator.onLine)return;
+        if(localRegister.dirty&&!confirm('Discard unsaved marks and review sessions?'))return;
+        const schedule=new URLSearchParams({institutionId:pack.institutionId,section:sectionId(),period:el.period.value});
+        review.disabled=true;
+        try{
+          if(!await ensureCapabilityEnabled(pack.institutionId)||!saved.valid())return;
+          if(!await loadContext()||!saved.valid())return;
+          el.section.removeEventListener('change',select);
+          el.period.removeEventListener('change',select);
+          localRegister=null;
+          review.remove();
+          el.date.disabled=false;
+          for(const field of [el.loadBtn,el.loadSessionBtn,el.sessionSelect,el.leavesLink,historyBtn])field.classList.remove('hidden');
+          await chooseRegister(schedule);
+        }finally{review.disabled=false;}
+      };
+      window.GGShell.onVerified?.(async()=>{
+        if(!localRegister||!valid())return;
+        review.hidden=false;
+        await window.GGRegister.refresh(true);
+        if(valid())void retry();
+      });
+      window.addEventListener('gg:directory-updated',event=>{
+        if(!localRegister||!valid())return;
+        const classes=event.detail;
+        if(!Array.isArray(classes)||!window.GGRegister.owns({...pack,classes},window.GGShell.getActiveProfile()))return;
+        const next=classes.find(c=>c.id===group?.id);
+        if(!classes.length||group&&!next)return window.GGShell.invalidateLocalAccess('Class access changed.');
+        if(localRegister.dirty||busy){
+          if(group&&JSON.stringify([group.students,group.taken,group.closed,group.periods])!==
+             JSON.stringify([next.students,next.taken,next.closed,next.periods])){
+            changedRoster=true;
+            el.saveBtn.disabled=true;
+            C.setStatus(el.status,'Attendance changed. Review the register before saving.',true);
+          }
+          return;
+        }
+        for(const c of classes){
+          const old=pack.classes.find(prev=>prev.id===c.id);
+          c.taken=[...new Set([...c.taken,...old?.taken||[]])];
+        }
+        pack.classes=state.lookups.sections=classes;
+        el.section.replaceChildren(...classes.map(c=>new Option(c.label,c.id)));
+        if(group)el.section.value=group.id;
+        else if(classes.length>1)el.section.prepend(new Option('Choose your class','',true,true));
+        select();
+      });
+    }
     el.section.addEventListener('change',select);
     el.period.addEventListener('change',select);
-    window.addEventListener('online',()=>{if(valid())void window.GGWork.retry().catch(()=>{});});
+    window.addEventListener('online',()=>{if(!saved.transport&&valid())void window.GGWork.retry().catch(()=>{});});
     select();
   }
 
@@ -1780,7 +1840,7 @@
     });
     await retry();
     await chooseRegister(new URLSearchParams(location.search));
-  })().finally(()=>window.GGShell.finishPreview?.());
+  })();
 
   async function chooseRegister(schedule){
     const lesson = state.lookups.currentLesson;

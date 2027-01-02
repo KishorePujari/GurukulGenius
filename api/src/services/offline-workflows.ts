@@ -32,22 +32,36 @@ const ticket={studentId:uuid.optional(),message:z.string().trim().min(1).max(250
 const schedule={owner:uuid,due:day,notes:z.string().trim().max(2000)};
 const title=z.string().trim().min(2).max(140),notes=z.string().trim().min(2).max(2000);
 const cycle={id:uuid,revision:z.number().int().positive()},percent=z.number().int().min(1).max(100);
-import {family} from './family.js';
+import {family,queuedChatFile} from './family.js';
 const messageId=z.string().regex(/^[1-9]\d{0,17}$/);
+const maxBytes=8*1024*1024;
+function fileBytes(url:string){
+  const comma=url.indexOf(',');
+  if(comma<0||comma>120||!/^data:[\w.+/-]+;base64,$/.test(url.slice(0,comma+1)))return Infinity;
+  const encoded=url.slice(comma+1),bytes=Buffer.from(encoded,'base64');
+  return bytes.length&&bytes.toString('base64')===encoded?bytes.length:Infinity;
+}
+const publicationFiles=z.array(z.object({
+  fileName:z.string().trim().min(1).max(180).regex(/^[^/\\\x00-\x1f]+$/),
+  fileDataUrl:z.string().max(11185000),
+  fileType:z.enum(['IMAGE','PDF','GENERAL','VIDEO','AUDIO','DOCUMENT']).optional()
+}).strict()).max(8).refine(files=>files.reduce((sum,f)=>sum+fileBytes(f.fileDataUrl),0)<=maxBytes);
 const operation=z.discriminatedUnion('op',[
-  base.extend({op:z.literal('chat'),room:z.string().max(150),clientId:uuid,text:z.string().trim().min(1).max(3000),replyTo:messageId.optional()}),
-  base.extend({op:z.literal('chatRead'),room:z.string().max(150),ids:z.array(messageId).min(1).max(30)}),
-  base.extend({op:z.literal('alertRead'),campusId:uuid.nullable(),
+  base.extend({op:z.literal('chat'),studentId:uuid.optional(),room:z.string().max(150),clientId:uuid,text:z.string().trim().min(1).max(3000),
+    replyTo:messageId.optional(),file:queuedChatFile.optional()}),
+  base.extend({op:z.literal('chatRead'),studentId:uuid.optional(),room:z.string().max(150),ids:z.array(messageId).min(1).max(30)}),
+  base.extend({op:z.literal('alertRead'),campusId:uuid.nullable(),studentId:uuid.optional(),
     items:z.array(z.object({threadId:uuid,messageId:uuid.nullable()}).strict()).min(1).max(100)}),
-  base.extend({op:z.literal('publishWork'),assignment:upsertSchema.omit({token:true,homeworkId:true,
-    revision:true,institutionId:true,campusId:true,sections:true,recipients:true,group:true,publishAt:true,status:true})
-    .extend({dueAt:z.string().datetime().nullable()}).strict()}),
+  base.extend({op:z.literal('publishWork'),assignment:upsertSchema.omit({token:true,
+    institutionId:true,campusId:true,group:true,status:true})
+    .extend({attachments:publicationFiles.optional(),dueAt:z.string().datetime().nullable()}).strict()
+    .refine(a=>a.homeworkId?!!a.revision&&!a.sections?.length&&!a.publishAt:a.revision===undefined)}),
   base.extend({op:z.literal('employeeLeave'),leaveType:z.string().trim().min(1).max(40),fromDate:day,toDate:day,
     totalDays:z.number().int().min(1).max(365),reason:z.string().trim().max(500)}),
   base.extend({op:z.literal('homework'),studentId:uuid,homeworkId:uuid,attempt:uuid.nullable(),
     revision:z.number().int().positive(),version:z.string().max(80).nullable(),
     change:z.union([
-      z.object({action:z.literal('submit'),answer:z.string().max(6000),file:z.string().max(140000).optional(),
+      z.object({action:z.literal('submit'),answer:z.string().max(6000),file:z.string().max(11185000).refine(url=>fileBytes(url)<=maxBytes).optional(),
         filename:z.string().max(180).optional()}).strict(),
       z.object({action:z.literal('review'),feedback:z.string().max(2000),marks:z.number().nullable(),
         outcome:z.enum(['Reviewed','Completed','Incomplete','Resubmit'])}).strict()
@@ -96,7 +110,7 @@ export function revision(item:unknown){
   return createHash('sha256').update(canonical).digest('hex');
 }
 
-async function apply(batch:Batch,item:Batch['items'][number]){
+async function apply(batch:Batch,item:Batch['items'][number],child?:string){
   if(item.op==='notice'||item.op==='circular'||item.op==='alertRead')throw new SetupConflict('Invalid operation');
   const {token,institutionId,profileId,role}=batch;
   const {requestId,campusId,op,recorded,...values}=item;
@@ -105,7 +119,7 @@ async function apply(batch:Batch,item:Batch['items'][number]){
   const body={institutionId,campusId,...values};
   if(recorded>Date.now()+60000 || recorded<Date.now()-28800000)throw new SetupConflict('Expired');
   if(op==='chat'||op==='chatRead'){
-    await family(token,op==='chat'?'send':'read',body);
+    await family(token,op==='chat'?'send':'read',body,child);
     return;
   }
   switch(op){
@@ -155,10 +169,11 @@ async function apply(batch:Batch,item:Batch['items'][number]){
   }
 }
 
-export async function upload(batch:Batch){
+export async function upload(batch:Batch,workspace?:{campusId:string;studentId?:string}){
   const auth=await resolveTenantAccessFromToken({token:batch.token});
   if(!auth.ok)return {status:401,ok:false,error:'Profile unavailable'};
-  const a=auth.access;
+  // Only submitSchoolWork passes a workspace, after verifying campus and ward.
+  const a=workspace?{...auth.access,campusId:workspace.campusId}:auth.access;
   if(a.isCompanyRole || a.profileId!==batch.profileId || a.tenantId!==batch.institutionId || a.roleCode!==batch.role ||
      (['PARENT','STUDENT'].includes(a.roleCode)&&batch.items.some(i=>!['chat','chatRead','alertRead','circular','notice','ticket','respond','leave','homework'].includes(i.op))))
     return {status:403,ok:false,error:'Access denied'};
@@ -169,7 +184,8 @@ export async function upload(batch:Batch){
       if(item.op==='alertRead'){
         if(item.campusId!==(a.campusId||null)||item.recorded>Date.now()+60000||item.recorded<Date.now()-28800000||
            !communicationActions(a.permissions,a.disabledFeatures).inbox)throw new AccessDenied('Alerts unavailable');
-        await readAlerts(a,item.items);
+        if(item.studentId!==workspace?.studentId)throw new AccessDenied('Wrong student');
+        await readAlerts(workspace?{...a,allowedCampusIds:[workspace.campusId]}:a,item.items,workspace?.studentId);
       }else if(item.op==='circular'){
         if(item.campusId!==(a.campusId||null)||item.recorded>Date.now()+60000||item.recorded<Date.now()-28800000)
           throw new SetupConflict('Expired circular action');
@@ -184,7 +200,7 @@ export async function upload(batch:Batch){
            item.campusId!==(a.campusId||null) || item.recorded>Date.now()+60000 || item.recorded<Date.now()-28800000 ||
            !await saveReceipt({...a,roleCodes:[a.roleCode]},a.tenantId,item.noticeId,item.revision,item.action==='acknowledge',item.studentId))
           throw new SetupConflict('Notice changed or expired');
-      }else await apply(batch,item);
+      }else await apply(batch,item,workspace?.studentId);
     }
     catch(error){
       if(error instanceof SetupConflict || error instanceof AccessDenied || error instanceof z.ZodError ||

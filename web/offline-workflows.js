@@ -42,7 +42,7 @@
        p.tenantId!==school || !campus || (p.campusId && p.campusId!==campus && !familySupport) ||
        (!['timetable','support'].includes(k) && ['PARENT','STUDENT'].includes(p.roleCode)))return;
     if(familySupport&&rows.some(r=>!r.studentId||r.studentId!==JSON.parse(sync.identity())[6]))return;
-    const saved={title,campus,rows,technicians,signal:shell.marker?.(domain(k))||''};
+    const saved={title,school,profileId:p.profileId,role:p.roleCode,campus,rows,technicians,signal:shell.marker?.(domain(k))||''};
     const status=document.getElementById('offlinePrepared')||element('small');
     status.id='offlinePrepared';
     status.dataset.domain=domain(k);
@@ -120,8 +120,10 @@
       const saved=await store.read(prev),p=session();
       if(!valid() || expected!==owner())throw Error('Session changed.');
       const held=blocked(saved),entries=saved?.review?[]:saved?.body?.items||[];
-      if(item.op==='publishWork'&&[...entries,...held].some(x=>x.op===item.op&&x.assignment.sectionId===item.assignment.sectionId&&
-        x.assignment.title===item.assignment.title))throw Error('This assignment is already queued.');
+      if(item.op==='publishWork'&&[...entries,...held].some(x=>x.op===item.op&&
+        (item.assignment.homeworkId?item.assignment.homeworkId===x.assignment.homeworkId:
+          !x.assignment.homeworkId&&x.assignment.sectionId===item.assignment.sectionId&&x.assignment.title===item.assignment.title)))
+        throw Error('This assignment is already queued.');
       if(item.op==='homework'&&[...held,...entries].some(x=>x.op===item.op&&x.homeworkId===item.homeworkId&&x.studentId===item.studentId))
         throw Error('Work already saved for this student. Check Sync Center.');
       if(['leave','employeeLeave'].includes(item.op) && [...entries,...held].some(x=>x.op===item.op&&x.studentId===item.studentId&&
@@ -206,15 +208,14 @@
     const text=(label,maxLength)=>field(container,label,null,{minLength:3,maxLength,pattern:'.*\\S.*\\S.*\\S.*'});
     const entry=(label,maxLength)=>field(container,label,null,{maxLength,pattern:'.*\\S.*'});
     if(op==='ticket'||op==='respond'){
-      const action=op==='respond'?field(container,'Action',r.actions):null;
-      const title=!action&&entry('Subject',140);
-      const department=!action&&field(container,'Department',['Academics','Finance','Transport','Facilities','General']);
-      const priority=!action&&field(container,'Priority',['Normal','Urgent']);
-      const message=entry('Message',2500);
+      let read;
+      if(op==='ticket')read=window.GGFlows.editTicket(container,r);
+      else{
+        const action=field(container,'Action',r.actions),message=entry('Message',2500);
+        read=()=>({op,studentId:r.studentId,message:message.value.trim(),id:r.id,revision:r.revision,action:action.value});
+      }
       container.append(element('p','Not sent until connected. Contact staff directly for urgent issues.'));
-      return ()=>({op,studentId:r.studentId,message:message.value.trim(),...(action?
-        {id:r.id,revision:r.revision,action:action.value}:
-        {title:title.value.trim(),department:department.value,priority:priority.value})});
+      return read;
     }
     if(op==='observe'){
       const stock=r.kind==='Stock';
@@ -256,24 +257,7 @@
       const note=text('Update to '+r.state+' / Notes',500);
       return ()=>({op,id:r.id,version:r.version,state:r.state,note:note.value.trim()});
     }
-    if(op==='marks'){
-      const fields=r.students.map(s=>{
-        const status=field(container,s.name,s.value===undefined?['Score','Absent','Exempt','Pending']:['Score','Absent','Exempt']);
-        const score=field(container,'Score / '+r.max,null,{type:'number',min:0,max:r.max,step:'any',required:false});
-        if(typeof s.value==='number')score.value=s.value;
-        else status.value=s.value||'Pending';
-        status.onchange=()=>{score.disabled=status.value!=='Score';score.required=!score.disabled;};
-        status.onchange();
-        return {s,status,score};
-      });
-      return ()=>{
-        const values={};
-        for(const {s,status,score} of fields)if(status.value!=='Pending')
-          values[s.id]=status.value==='Score'?score.valueAsNumber:status.value;
-        if(!Object.keys(values).length)throw Error('Enter marks or select a status.');
-        return {op,id:r.id,yearId:r.yearId,version:r.version,paper:r.paper,values};
-      };
-    }
+    if(op==='marks')return window.GGFlows.editMarks(container,r);
     if(op==='lesson'){
       const teacher=field(container,'Teacher',r.teachers);
       const day=field(container,'Teaching date',null,{type:'date',min:r.start,max:r.end});
@@ -310,58 +294,87 @@
   const routes={marks_entry:'marks_entry',planning:'academic_planning',transport:'transport',hostel:'hostel',
     manage_library:'manage_library',library_issue:'manage_library',school_store:'school_store',facilities:'facilities',
     fixed_assets:'fixed_assets',support:'support',governance:'governance',accreditation:'accreditation'};
-  async function render(content,shortcut,route,link){
+  const targets={marks_entry:'exBody',academic_planning:'bookContent',transport:'busRows',hostel:'bookContent',
+    manage_library:'libItems',school_store:'cards',facilities:'facCards',fixed_assets:'assetRows',
+    support:'tickets',governance:'govRows',accreditation:'qaReport'};
+
+  async function selections(route,current){
     await chain;
-    const expected=owner();
-    let expires=Infinity;
-    for(const [k,name] of Object.entries(names)){
-      if(shell.savedScreen && !can(k))continue;
-      if(route&&routes[k]!==route)continue;
-      if(k==='timetable' && shell.savedScreen)continue;
+    const p=shell.getActiveProfile(),result=[];
+    if(!current()||!p||p.roleCode.startsWith('COMPANY_')||shell.workspaceOwner?.())return result;
+    const family=['PARENT','STUDENT'].includes(p.roleCode);
+    const query=new URLSearchParams(location.search),child=family?shell.getActiveWard?.():null;
+    if(family&&(!child?.studentId||child.studentId!==JSON.parse(sync.identity())[6]))return result;
+    for(const [k,path] of Object.entries(routes)){
+      if(route&&path!==route||!can(k)||family&&k!=='support')continue;
       const pack=await sync.read(key(k));
-      if(session()?.campusId&&pack?.campus!==session().campusId&&k!=='support')continue;
-      if(!pack?.rows?.length || pack.expires<=Date.now() || pack.syncedAt>Date.now() || owner()!==expected)continue;
-      expires=Math.min(pack.expires,expires);
-      if(!route&&link&&routes[k]){
-        link(name,routes[k]);
-        continue;
-      }
-      const card=element('details');
-      if(route)card.open=true;
+      if(!current()||!pack?.rows?.length||!pack.campus||!(pack.syncedAt<=Date.now()&&Date.now()<pack.expires&&
+         pack.expires<=pack.syncedAt+lifetime)||pack.school&&pack.school!==p.tenantId||
+         pack.profileId&&pack.profileId!==p.profileId||pack.role&&pack.role!==p.roleCode)continue;
+      const campus=child?.campusId||p.campusId;
+      if(campus&&pack.campus!==campus||family&&pack.rows.some(r=>r.studentId!==child.studentId))continue;
+      if(route&&[['institutionId',p.tenantId],['campusId',pack.campus],['studentId',child?.studentId]]
+        .some(([name,value])=>query.has(name)&&query.get(name)!==value))continue;
+      const signal=await shell.savedMarker?.(domain(k),p);
+      if(current()&&(!signal||signal===pack.signal))result.push({k,path,pack});
+    }
+    return result;
+  }
+
+  async function mount(host,route){
+    const content=Object.hasOwn(targets,route)&&host.querySelector('#'+targets[route]);
+    if(!content||!sync.identity())return false;
+    const expected=owner(),current=()=>owner()===expected&&content.isConnected&&!shell.workspaceOwner?.();
+    const sets=await selections(route,current);
+    if(!current())return false;
+    const root=content.closest('section.schedule');
+    if(!root)return false;
+    for(const control of root.querySelectorAll('button,input,select,textarea,form')) {
+      control.disabled=true;
+      (control.closest('label')||control).hidden=true;
+    }
+    content.hidden=false;
+    content.classList.add('workflow-actions');
+    content.replaceChildren();
+    if(!sets.length)content.append(element('p','Connect to load this selection.'));
+    for(const {k,pack} of sets){
+      const card=element('article');
       card.className='dash-card';
-      card.append(element('summary',name+' / '+pack.title));
+      card.append(element('h3',pack.title||names[k]));
       content.append(card);
-      shortcut?.(name,card);
-      const signal=await shell.savedMarker?.(domain(k),session());
-      if(owner()!==expected)return 0;
-      if(signal && pack.signal!==signal){
-        card.append(element('p','This selection has changed. Reconnect and open it again before using it offline.'));
-        continue;
-      }
-      if(k==='timetable'){
-        for(const r of pack.rows)card.append(element('h4',r.label),element('p',r.periods.join(' | ')||'No periods'));
-        continue;
-      }
-      card.append(element('p',k==='transport'?'Not live. Follow school safety procedures and contact dispatch directly.':
-        'Not confirmed until synced. Reconnect for approvals or changes.'));
+      let stale=false;
+      const usable=()=>!stale&&current()&&can(k)&&Date.now()<pack.expires&&pack.syncedAt<=Date.now();
+      const check=event=>{
+        if(event?.detail===domain(k)||!usable()){
+          stale=true;
+          card.replaceChildren(element('p','Reconnect to update this selection.'));
+        }
+      };
+      for(const event of ['storage','gg:unlocked','gg:reads-revoked','gg:ward-changed','gg:feed-change','pageshow'])
+        window.addEventListener(event,check);
+      document.addEventListener('visibilitychange',check);
+      setTimeout(check,Math.max(1,pack.expires-Date.now()+1));
+      if(k==='transport')card.append(element('p','Not live. Follow school safety procedures and contact dispatch directly.'));
       for(const r of pack.rows){
         const row=element('details'),summary=element('summary',r.label);
         row.append(summary);
         card.append(row);
         row.ontoggle=()=>{
-          if(!row.open || row.childElementCount>1)return;
+          if(!usable()||!row.open || row.childElementCount>1)return;
           const form=element('form'),msg=element('p');
           msg.setAttribute('role','status');
-          const submit=element('button',r.op==='marks'?'Queue draft marks':'Queue '+name.toLowerCase());
+          const submit=element('button',r.op==='marks'?'Save draft marks':'Save');
           submit.className='pill';
           const build=editor(form,['dispatch','amend','compliance'].includes(r.op)?{...r,technicians:pack.technicians}:r);
           form.append(submit,msg);
           row.append(form);
           form.onsubmit=async event=>{
             event.preventDefault();
-            if(submit.disabled || owner()!==expected || Date.now()>=pack.expires)return;
+            if(submit.disabled||!usable())return;
             submit.disabled=true;
             try{
+              const signal=await shell.savedMarker?.(domain(k),session());
+              if(!usable()||signal&&signal!==pack.signal)return check({detail:domain(k)});
               const item=build();
               const description=[pack.title,r.label,item.op==='marks'?r.students.filter(s=>Object.hasOwn(item.values,s.id))
                 .map(s=>s.name+': '+item.values[s.id]).join('; '):''].filter(Boolean).join(' / ');
@@ -393,7 +406,7 @@
         };
       }
     }
-    return expires;
+    return true;
   }
 
   async function panel(anchor){
@@ -469,6 +482,13 @@
   window.addEventListener('online',retry);
   window.addEventListener('gg:unlocked',retry);
   async function circular(row,action,choices=[]){
+    const saved=shell.savedScreen?.();
+    const source=shell.collection?.();
+    if(source&&!source.rows().includes(row))throw Error('Refresh Circulars.');
+    if(saved?.transport){
+      if(!saved.valid()||!saved.record.rows.includes(row)||!row?.revision_number)throw Error('Refresh Circulars.');
+      return saved.transport.queue('circular',{circularId:row.id,revision:row.revision_number,action,choices});
+    }
     const p=session();
     if(!p||p.roleCode.startsWith('COMPANY_')||!row.revision_number||!shell.savedScreen?.()?.valid())
       throw Error('Reconnect to refresh Circulars.');
@@ -479,6 +499,12 @@
       studentId,action,choices},action==='ack'?'Circular acknowledgement':action==='read'?'Circular read':'Poll answer',owner());
   }
   async function notice(row,action){
+    const saved=shell.savedScreen?.();
+    if(saved?.transport){
+      if(!saved.valid()||!saved.record.rows.some(r=>r.id===row.noticeId&&r.noticeVersion===row.revision&&
+        (!r.until||Date.parse(r.until)>Date.now())))throw Error('Notice unavailable');
+      return saved.transport.queue('notice',{noticeId:row.noticeId,revision:row.revision,action});
+    }
     const p=session();
     if(!p||p.tenantId!==row.institutionId||!row.revision||p.roleCode.startsWith('COMPANY_')||
        (row.visibleUntil&&Date.parse(row.visibleUntil)<=Date.now()))throw Error('Notice unavailable');
@@ -488,38 +514,75 @@
       action==='read'?'Notice read':'Notice acknowledgement',owner());
   }
   function leave(fromDate,toDate,reason){
-    const saved=shell.savedScreen(),studentId=JSON.parse(sync.identity())[6];
+    const saved=shell.savedScreen(),studentId=saved?.transport?saved.groupId:JSON.parse(sync.identity())[6];
     const child=saved?.record.rows.find(r=>r.id==='student');
     if(!studentId||!child?.campusId||!saved.valid()||!can('leaves_root'))throw Error('Reconnect to check student access.');
     if(!fromDate||!toDate||fromDate>toDate)throw Error('Choose a valid start and end date.');
     if(saved.record.rows.some(r=>['PENDING','APPROVED'].includes(r.title)&&r.id!=='student'&&
       r.date<=toDate&&r.body>=fromDate))throw Error('A request already covers these dates.');
+    if(saved.transport){
+      if(child.campusId!==saved.campusId)throw Error('Check student access.');
+      return saved.transport.queue('leave',{fromDate,toDate,reason});
+    }
     return enqueue({op:'leave',studentId,campusId:child.campusId,fromDate,toDate,reason},'Student leave',owner());
   }
   function homework(payload,revision,version){
     const {campusId,studentId,homeworkId,attempt,token,institutionId,...change}=payload;
     const p=session(),saved=shell.savedScreen();
+    if(saved?.transport){
+      const profile=shell.getActiveProfile(),review=change.action==='review';
+      if(!saved.valid()||institutionId!==profile?.tenantId||campusId!==saved.campusId||
+         (review?profile.roleCode!=='TEACHER'||!can('manage_homework')||
+           !saved.record.rows.some(r=>r.id===homeworkId&&r.editor?.profileId===profile.profileId&&r.review?.roster.some(s=>s.id===studentId)):
+           change.action!=='submit'||studentId!==saved.groupId)||
+         !saved.record.rows.some(r=>r.id===homeworkId&&r.workRevision===revision&&r.workCampus===campusId))
+        throw Error('Reconnect to check homework access.');
+      if(change.file?.length>11185000)throw Error('Choose a file up to 8 MB.');
+      return saved.transport.queue('homework',{homeworkId,attempt,change,revision,version,...(review?{studentId}:{})});
+    }
     if(!saved?.valid()||!p||p.tenantId!==institutionId||p.campusId&&p.campusId!==campusId||
        !saved.record.rows.some(r=>r.id===homeworkId&&r.workRevision===revision)||
        !(change.action==='review'?p.roleCode==='TEACHER'&&can('manage_homework'):
          ['PARENT','STUDENT'].includes(p.roleCode)&&studentId===JSON.parse(sync.identity())[6]&&can('homework_parent')))
       throw Error('Reconnect to check homework access.');
-    if(change.file?.length>140000)throw Error('Reconnect to submit this file or choose a file under 100 KB.');
+    if(change.file?.length>11185000)throw Error('Choose a file up to 8 MB.');
+    if(change.file?.length>140000)return window.GGSchools.queueOwned('homework',{homeworkId,attempt,change,revision,version},campusId,studentId);
     return enqueue({op:'homework',campusId,studentId,homeworkId,attempt,change,revision,version},'Homework '+change.action,owner());
   }
   function employeeLeave(leaveType,fromDate,toDate,totalDays,reason){
-    const saved=shell.savedScreen(),p=session();
+    const saved=shell.savedScreen(),p=saved?.transport?shell.getActiveProfile():session();
     if(!saved?.valid()||!p?.campusId||!shell.canUse('staff.leave.self','LEAVE_POLICY_MANAGEMENT')||
        !saved.record.value.balances.some(b=>b.leave_type===leaveType))throw Error('Connect to check your leave balance.');
     if(reason.length>500||totalDays>365||fromDate>toDate)throw Error('Check dates and keep the reason within 500 characters.');
+    if(saved.transport)return saved.transport.queue('employeeLeave',{leaveType,fromDate,toDate,totalDays,reason});
     return enqueue({op:'employeeLeave',campusId:p.campusId,leaveType,fromDate,toDate,totalDays,reason},'My leave',owner());
   }
   function publishWork(payload){
     const {token,institutionId,campusId,sections,recipients,group,publishAt,status,homeworkId,revision,...assignment}=payload;
-    const p=session();
-    if(!shell.savedScreen()?.valid()||!can('manage_homework')||p?.roleCode!=='TEACHER'||institutionId!==p.tenantId||
+    const saved=shell.savedScreen(),p=saved?.transport?shell.getActiveProfile():session();
+    if(!saved?.valid()||!can('manage_homework')||p?.roleCode!=='TEACHER'||institutionId!==p.tenantId||
       !campusId||p.campusId&&p.campusId!==campusId||!assignment.courseId||!assignment.sectionId)
       throw Error('Check your assigned campus and section.');
+    if(homeworkId||revision!==undefined){
+      if(!homeworkId||!Number.isInteger(revision)||revision<1||status!=='PUBLISHED'||sections?.length||publishAt)
+        throw Error('Reopen this assignment before editing.');
+      Object.assign(assignment,{homeworkId,revision});
+    }
+    if(recipients!==null&&recipients!==undefined){
+      if(!Array.isArray(recipients)||!recipients.length||recipients.length>500)throw Error('Check the selected students.');
+      assignment.recipients=recipients;
+    }
+    if(sections?.length)assignment.sections=sections;
+    if(publishAt)assignment.publishAt=publishAt;
+    if(saved.transport){
+      const primary=saved.record.classes.find(c=>c.id===assignment.sectionId&&c.courseId===assignment.courseId);
+      if(!primary||campusId!==saved.campusId||sections?.some(id=>!saved.record.classes.some(c=>
+        c.id===id&&c.courseId===primary.courseId&&c.yearId===primary.yearId))||
+        recipients?.some(id=>!primary.students?.some(s=>s.id===id)))throw Error('Check the class and recipients.');
+      return saved.transport.queue('publishWork',{assignment});
+    }
+    if(assignment.attachments?.length||publishAt||sections?.length)
+      return window.GGSchools.queueOwned('publishWork',{assignment},campusId);
     return enqueue({op:'publishWork',campusId,assignment},'Publish: '+assignment.title,owner());
   }
   function alertRead(items){
@@ -530,10 +593,16 @@
   function chat(item){
     if(!['chat','chatRead'].includes(item.op)||!['PARENT','TEACHER'].includes(session()?.roleCode)||
        !shell.canUse('communication.family','COMMUNICATION_DIRECT_MESSAGE')||!shell.canOpen('notifications_communication'))throw Error();
+    if(session().roleCode==='PARENT'){
+      const studentId=JSON.parse(sync.identity())[6];
+      const recipient=item.room.split(':')[2];
+      if(!studentId||recipient&&studentId!==recipient)throw Error('Select the child for this conversation.');
+      item={...item,studentId};
+    }
     return enqueue(item,'Messages',owner());
   }
   const chatReceipt=()=>serial(valid=>flush(valid,null,true)).catch(()=>null);
-  window.GGFlows={chatReceipt,chat,alertRead,capture,render,retry,whenIdle:()=>chain,panel,circular,notice,leave,homework,publishWork,employeeLeave,routes,summary:async()=>{
+  window.GGFlows={chatReceipt,chat,alertRead,capture,mount,selections,retry,whenIdle:()=>chain,panel,circular,notice,leave,homework,publishWork,employeeLeave,routes,summary:async()=>{
     const record=await sync.read(queue);
     const conflicts=blocked(record).length;
     return {count:(record?.review?0:record?.body?.items?.length||0)+conflicts,conflicts,review:!!record?.review,expires:record?.syncedAt+lifetime};

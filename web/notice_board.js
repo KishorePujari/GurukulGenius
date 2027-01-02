@@ -183,7 +183,8 @@
           details.append(button);
       };
       if(row.file)window.GGData.attachment(details,row,reviewed);
-      if(row.attachments?.length)window.GGData?.saveFiles?.(details,'notices',row.noticeId);
+      if(row.attachments?.length||row.hasAttachments&&!row.image&&!row.file)
+        window.GGData?.saveFiles?.(details,'notices',row.noticeId,reviewed);
       if(row.image){
         const image=document.createElement('img');
         image.alt='Notice attachment';
@@ -194,6 +195,8 @@
         details.append(image);
       }
       async function record(action){
+        const source=window.GGShell.collection?.();
+        if(source&&!source.rows().some(r=>r.id===row.noticeId&&r.noticeVersion===row.revision))return;
         if(!details.isConnected||row.acknowledgedAt||(action==='read'&&row.readAt))return;
         if(action==='acknowledge'&&row.file&&Date.now()>=row.file.expires){
           button?.remove();status.textContent='Reconnect to review the attachment again.';return;
@@ -240,25 +243,24 @@
   }
   async function loadRows() {
     const request=++version;
-    const saved=window.GGShell.savedScreen?.();
-    if(saved){
-      if(!saved.valid())return;
+    const source=window.GGShell.collection?.(),saved=window.GGShell.savedScreen?.();
+    let out;
+    if(source||saved){
+      if(!saved.valid()){
+        state.rows=[];
+        renderRows();
+        return;
+      }
       const search=el.search.value.trim().toLowerCase();
-      const rows=saved.record.rows.filter(r=>r.noticeVersion&&(!r.until||Date.parse(r.until)>Date.now())&&
+      const rows=(source?source.rows():saved.record.rows).filter(r=>r.noticeVersion&&(!r.until||Date.parse(r.until)>Date.now())&&
         (r.title+' '+r.body).toLowerCase().includes(search));
       state.totalPages=Math.max(1,Math.ceil(rows.length/state.pageSize));
       state.page=Math.min(state.page,state.totalPages);
-      state.rows=rows.slice((state.page-1)*state.pageSize,state.page*state.pageSize).map(r=>({
+      out={total:rows.length,totalPages:state.totalPages,rows:rows.slice((state.page-1)*state.pageSize,state.page*state.pageSize).map(r=>({
         ...r,studentId:selectedChild(),institutionId:state.institutionId,noticeId:r.id,revision:r.noticeVersion,
         contentText:r.body,visibleUntil:r.until,createdAt:r.date,campusName:r.campusId?'Your campus':'All Campuses'
-      }));
-      renderRows();
-      el.pageMeta.textContent='Page '+state.page+' of '+state.totalPages+' / '+rows.length+' saved notices';
-      el.prevBtn.disabled=state.page===1;
-      el.nextBtn.disabled=state.page===state.totalPages;
-      watchExpiry(request,rows);
-      return;
-    }
+      }))};
+    }else{
     const params = new URLSearchParams({
       token: window.GGShell.getSessionToken(),
       status: 'PUBLISHED',board:'1',
@@ -270,11 +272,13 @@
     if (el.search instanceof HTMLInputElement && el.search.value.trim()) params.set('search', el.search.value.trim());
     const studentId=selectedChild();
     if(studentId)params.set('studentId',studentId);
-    const out = await window.GGShell.getJson(window.GGShell.api('/notices?' + params.toString()));
+    out = await window.GGShell.getJson(window.GGShell.api('/notices?' + params.toString()));
     if(request!==version)return;
     if(out.offline&&await window.GGShell.recoverNoticeBoard?.())return loadRows();
     if(out.denied)el.body.replaceChildren();
     if (!out.ok) throw new Error(out.error || 'Unable to load notices');
+    }
+    const studentId=selectedChild();
     state.rows = Array.isArray(out.rows) ? out.rows.map(r=>({...r,studentId})) : [];
     watchExpiry(request,state.rows);
     state.total = Number(out.total || 0);
@@ -295,7 +299,9 @@
       state.page=1;
       void loadRows().catch(()=>setMsg('Refresh to check for notices.',true));
     });
-    window.addEventListener('gg:feed-change',event=>{
+    const source=window.GGShell.collection?.();
+    source?.subscribe(()=>void loadRows());
+    if(!source)window.addEventListener('gg:feed-change',event=>{
       if(event.detail==='notices')void loadRows().catch(()=>setMsg('Refresh to check for notices.',true));
     });
     if (el.institution instanceof HTMLSelectElement) {
@@ -322,6 +328,7 @@
     }
     if (el.refreshBtn instanceof HTMLButtonElement) {
       el.refreshBtn.addEventListener('click', () => {
+        if(source)return source.refresh().catch(()=>setMsg('Refresh to check for notices.',true));
         if(window.GGShell.savedScreen?.())return location.reload();
         loadRows().catch((e) => setMsg(e.message || 'Unable to load notices', true));
       });

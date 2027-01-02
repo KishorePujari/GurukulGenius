@@ -372,13 +372,21 @@
     el.reason.maxLength=800;
     const saved=window.GGShell.savedScreen?.();
     if(saved && preferredMode==='requester'){
+      const source=window.GGShell.collection?.();
       const child=saved.record.rows.find(r=>r.id==='student');
       for(const input of [el.institution,el.campus,el.student])setControlVisibility(input,false);
-      const history=saved.record.rows.filter(r=>r.id!=='student').map(r=>({from_date:r.date,to_date:r.body,status:r.title}));
-      el.statusFilter.onchange=()=>renderHistory(history.filter(r=>!el.statusFilter.value||r.status===el.statusFilter.value));
+      const history=()=>(source?source.rows():saved.valid()?saved.record.rows:[]).filter(r=>r.id!=='student').map(r=>({from_date:r.date,to_date:r.body,status:r.title}));
+      el.statusFilter.onchange=()=>renderHistory(history().filter(r=>!el.statusFilter.value||r.status===el.statusFilter.value));
       el.pageSubheading.textContent=(child?.title||'Student')+' | Connect to cancel or check the latest status.';
       el.loadBtn.textContent='Refresh';
-      el.loadBtn.onclick=()=>location.reload();
+      el.loadBtn.onclick=()=>source?source.refresh():location.reload();
+      source?.subscribe(el.statusFilter.onchange);
+      if(!saved.transport)window.GGShell.onVerified?.(async()=>{
+        await loadContext();
+        if(!saved.valid())return;
+        el.statusFilter.onchange=loadRequests;
+        el.loadBtn.onclick=loadRequests;
+      });
       el.statusFilter.onchange();
       el.requestBtn.textContent='Save leave request';
       el.requestBtn.onclick=async()=>{

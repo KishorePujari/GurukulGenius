@@ -1,0 +1,5 @@
+ALTER TABLE offline_workflow_receipts DROP CONSTRAINT offline_operation_allowed,
+  ADD CONSTRAINT offline_operation_allowed CHECK (operation IN
+    ('marks','lesson','ride','roll','issue','return','renew','handover','repair','progress','dispatch',
+     'ticket','respond','observe','compliance','amend','cycle','indicator','assessment','leave',
+     'homework','publishWork','employeeLeave','dashboardLayout'));

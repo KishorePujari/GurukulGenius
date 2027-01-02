@@ -147,7 +147,7 @@
     el.wardBand.classList.remove('hidden');
     const context=[student.courseName||ward.courseName,student.sectionName||ward.sectionName,
       campusName,ward.admissionNumber||student.admissionNumber].filter(Boolean);
-    el.wardBand.innerHTML=['<strong>'+escapeHtml(ward.fullName||student.fullName||'Student')+'</strong>',
+    el.wardBand.innerHTML=['<strong>'+escapeHtml(student.fullName||ward.fullName||'Student')+'</strong>',
       ...context.map(escapeHtml)].join(' · ');
   }
 
@@ -183,7 +183,7 @@
             '</div>' +
             '<p id="atpPercentileInfoText" class="atp-inline-help hidden">Class percentile means your ward attendance rank in class for selected month. Higher is better.</p>' +
           '</article>' +
-          `<article class="atp-summary-item"><span>Section size</span><strong>${escapeHtml(String(peer.sectionStrength || 0))}</strong></article>` +
+          `<article class="atp-summary-item"><span>Section size</span><strong>${escapeHtml(String(peer.sectionStrength || '-'))}</strong></article>` +
         '</div>' +
         `<div class="atp-summary-chips">${chips}</div>` +
       '</section>';
@@ -513,7 +513,7 @@
     const month=getMonthIso();
     const entries=state.daily.map(row=>window.GGDates.attendanceEntry(String(row.date).slice(0,10),{
       PRESENT:row.present,ABSENT:row.absent,LATE:row.late,LEAVE:row.leave,HALF_DAY:row.halfDay||row.half_day
-    })).filter(Boolean);
+    },row.body)).filter(Boolean);
     window.GGDates.monthView(el.calendar,entries,{month,attendance:true,empty:'No mark recorded'});
   }
 
@@ -564,8 +564,45 @@
     renderWeeklyTrend();
     renderCalendar();
   }
-  let summaryVersion=0;
-  async function loadSummary() {
+  let summaryVersion=0,source;
+  function localSummary(rows){
+    const child=rows.find(r=>r.id==='student');
+    if(!child)return {ok:false,error:'Attendance is unavailable.'};
+    const days=rows.filter(r=>r!==child).map(r=>{
+      const day={date:r.date,present:0,absent:0,late:0,leave:0,halfDay:0,body:r.body};
+      for(const line of r.body.split('\n')){
+        const key=line.split(':').pop().trim().toLowerCase().replace(/half[ _]day/,'halfDay');
+        if(['present','absent','late','leave','halfDay'].includes(key))day[key]++;
+      }
+      return day;
+    });
+    const month=getMonthIso();
+    const dailyFor=m=>days.filter(d=>d.date.startsWith(m+'-'));
+    const totalsFor=m=>{
+      const totals={present:0,absent:0,late:0,leave:0,halfDay:0,totalMarked:0};
+      for(const d of dailyFor(m))for(const k of ['present','absent','late','leave','halfDay']){
+        totals[k]+=d[k];
+        totals.totalMarked+=d[k];
+      }
+      totals.attendancePercent=totals.totalMarked?100*presentLikeCount(totals)/totals.totalMarked:0;
+      return totals;
+    };
+    const history=document.getElementById('atpHistory');
+    history.replaceChildren();
+    const title=document.createElement('summary');
+    title.textContent='Attendance history';
+    history.append(title);
+    for(const d of days){
+      const line=document.createElement('p');
+      line.textContent=d.date+' · '+d.body;
+      history.append(line);
+    }
+    return {student:{fullName:child.title,courseName:child.body},daily:dailyFor(month),totals:totalsFor(month),
+      trend:{previous:dailyFor(previousMonthIso(month)),months:trendMonths().map(m=>({month:m,totals:totalsFor(m)}))}};
+  }
+  async function loadSummary(comparison=false) {
+    const scope=window.GGShell.savedScreen?.();
+    const compare=comparison===true&&scope?.verified&&scope.valid()&&navigator.onLine;
     const version=++summaryVersion;
     const activeWard = window.GGShell.getActiveWard?.() || null;
     const studentId = String(activeWard?.studentId || state.wardId || '').trim();
@@ -578,7 +615,7 @@
     state.wardId = studentId;
     setStatus('Loading attendance...');
 
-    const out = await window.GGShell.getJson(
+    const out = source&&!compare?localSummary(source.rows()):await window.GGShell.getJson(
       window.GGShell.api(`/attendance/ward-summary?${C.buildQuery({
         token: C.token(),
         institutionId: state.institutionId || undefined,
@@ -588,8 +625,9 @@
       })}`)
     );
 
-    if(version!==summaryVersion)return;
+    if(version!==summaryVersion||scope&&!scope.valid())return;
     if (!out || out.ok === false) {
+      if(compare)return setStatus('Class comparison is unavailable right now.',true);
       clearSummary();
       setStatus((out && out.error) || 'Unable to load attendance summary.', true);
       return;
@@ -657,20 +695,30 @@
   (async function boot() {
     await window.GGShell.boot();
     document.getElementById('atpLeaves').hidden=!window.GGShell.canOpen?.('leaves_root');
+    source=window.GGShell.collection?.();
     const saved=window.GGShell.savedScreen?.();
-    if(saved){
-      if(!saved.valid())return;
-      const panel=document.querySelector('.atp-root');
-      const head=panel.querySelector('.atp-heading');
-      head.querySelectorAll('label').forEach(label=>label.hidden=true);
-      document.getElementById('atpRefreshBtn').onclick=()=>location.reload();
-      panel.replaceChildren(head);
-      window.GGDates.savedAttendance(panel,saved.record.rows);
-      return;
-    }
+    if(!source&&saved)source={rows:()=>saved.valid()?saved.record.rows:[]};
     initMonthSelectors();
     setMonthIso(C.getMonthIso());
     bind();
+    if(source){
+      state.institutionId=window.GGShell.getActiveProfile()?.tenantId;
+      const compare=document.createElement('button');
+      compare.type='button';
+      compare.className='pill';
+      compare.textContent='Compare with class';
+      compare.hidden=true;
+      compare.onclick=()=>navigator.onLine?loadSummary(true):setStatus('Connect to compare with the class.',true);
+      el.refreshBtn?.after(compare);
+      window.GGShell.onVerified?.(()=>{if(saved?.valid())compare.hidden=false;});
+      const history=document.createElement('details');
+      history.id='atpHistory';
+      document.querySelector('.atp-root').append(history);
+      source.subscribe?.(loadSummary);
+      el.refreshBtn?.addEventListener('click',()=>source.refresh?.());
+      await loadSummary();
+      return;
+    }
     const ok = await loadContext();
     if (!ok) return;
     await loadSummary();

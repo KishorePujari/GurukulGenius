@@ -207,11 +207,13 @@
       byId('connection').hidden=navigator.onLine;
       if(target==='all')await window.GGFlows?.retry();
       const extra=await window.GGFlows?.summary();
+      const uploads=await window.GGSchools?.ownedJobs()||[];
       if(!valid())return;
       window.dispatchEvent(new Event('gg:workflow-render'));
       const conflicts=extra?.conflicts??(extra?.review?extra.count:0);
-      const ready=items.filter(i=>i.pending&&!i.review).length+(extra?.count||0)-conflicts;
-      const blocked=items.filter(i=>i.review).length+conflicts;
+      const waiting=uploads.filter(j=>!j.review).length;
+      const ready=waiting+items.filter(i=>i.pending&&!i.review).length+(extra?.count||0)-conflicts;
+      const blocked=uploads.length-waiting+items.filter(i=>i.review).length+conflicts;
       summary.textContent=[ready && ready+' awaiting sync',blocked && blocked+(blocked===1?' needs review':' need review')]
         .filter(Boolean).join(' · ')||'No uploads waiting';
       const note=byId('scopeNote');
@@ -225,7 +227,20 @@
         section.append(node('h2','Saved work'),...rows.map(row));
         groups.append(section);
       }
-      const expiry=Math.min(extra?.count?extra.expires:Infinity,...items.flatMap(i=>i.pending && i.expires-Date.now()>86400000
+      if(uploads.length){
+        const section=node('section',null,'sync-group');
+        section.append(node('h2','Outgoing'));
+        for(const job of uploads){
+          const entry=node('p',job.label+(job.review?' · Needs review':' · Waiting to send'));
+          if(job.review)entry.append(work.button('Discard',async()=>{
+            if(!valid()||!confirm('Discard this unsent request?'))return;
+            try{await job.discard();}finally{refresh();}
+          }));
+          section.append(entry);
+        }
+        groups.append(section);
+      }
+      const expiry=Math.min(uploads.length?Date.now()+15000:Infinity,...uploads.map(j=>j.expires),extra?.count?extra.expires:Infinity,...items.flatMap(i=>i.pending && i.expires-Date.now()>86400000
         ? [i.expires-86400000] : [i.expires]).filter(Number.isFinite));
       if (Number.isFinite(expiry)) timer=setTimeout(()=>refresh(),Math.max(50,expiry-Date.now()+1));
     } catch {

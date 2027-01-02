@@ -48,7 +48,7 @@ export function delta<T extends {id:string}>(rows:T[],versions:z.infer<typeof kn
   return {order:rows.map(r=>r.id),changed};
 }
 
-async function academicRows(token:string,a:TenantAccessProfile,student?:string,academic=false):Promise<OfflineRow[]> {
+export async function academicRows(token:string,a:TenantAccessProfile,student?:string,academic=false):Promise<OfflineRow[]> {
   const family=['PARENT','STUDENT'].includes(a.roleCode);
   if((!family && a.roleCode!=='TEACHER') || family!==!!student ||
     !a.permissions.includes('timetable.view') || a.disabledFeatures.has('TIMETABLE'))return [];
@@ -101,7 +101,27 @@ async function academicRows(token:string,a:TenantAccessProfile,student?:string,a
 }
 
 // Keep legacy clients within their encrypted row size limit.
-async function attachmentDelta(token:string,school:string,kind:'notice'|'homework',rows:OfflineRow[],
+export async function authorizedMedia(token:string,school:string,path:string,limit:number){
+  const authorized=await privateFile(token,school,path);
+  if(!authorized)return null;
+  let bytes:Buffer;
+  if(authorized.ref){
+    if(authorized.ref.bytes>limit)return null;
+    bytes=await get(authorized.ref);
+  }else{
+    const file=await open(authorized.filename,'r');
+    try{
+      const size=(await file.stat()).size;
+      if(size<12||size>limit)return null;
+      bytes=Buffer.alloc(size);
+      if((await file.read(bytes,0,size,0)).bytesRead!==size)return null;
+    }finally{await file.close();}
+  }
+  if(!mediaSignature(authorized.type,bytes,limit))return null;
+  return {size:bytes.length,media:'data:'+authorized.type+';base64,'+bytes.toString('base64')};
+}
+
+export async function attachmentDelta(token:string,school:string,kind:'notice'|'homework',rows:OfflineRow[],
   versions:z.infer<typeof known>,images=false,media=false,multiple=false,target?:string){
   let slots=media?4:2;
   const limit=target?8*1024*1024:media?4*1024*1024:128*1024;
@@ -127,25 +147,10 @@ async function attachmentDelta(token:string,school:string,kind:'notice'|'homewor
     let remaining=budget;
     const urls:string[]=[];
     for(const path of files)try{
-      const authorized=await privateFile(token,school,path);
-      if(!authorized)break;
-      if(authorized.ref){
-        if(authorized.ref.bytes>remaining)break;
-        const bytes=await get(authorized.ref);
-        if(bytes.length>remaining||!mediaSignature(authorized.type,bytes,limit))break;
-        remaining-=bytes.length;
-        urls.push('data:'+authorized.type+';base64,'+bytes.toString('base64'));
-        continue;
-      }
-      const file=await open(authorized.filename,'r');
-      try{
-        const size=(await file.stat()).size;
-        if(size<12||size>remaining)break;
-        remaining-=size;
-        const bytes=Buffer.alloc(size);
-        if((await file.read(bytes,0,size,0)).bytesRead!==size||!mediaSignature(authorized.type,bytes,limit))break;
-        urls.push('data:'+authorized.type+';base64,'+bytes.toString('base64'));
-      }finally{await file.close();}
+      const file=await authorizedMedia(token,school,path,remaining);
+      if(!file)break;
+      remaining-=file.size;
+      urls.push(file.media);
     }catch{break;}
     // Never allow a partial bundle to be mistaken for a complete notice.
     if(urls.length===files.length){
@@ -229,18 +234,11 @@ export async function download(token:string,input:z.infer<typeof downloadSchema>
         scoped.access.tenantId!==a.tenantId)return null;
       const actor={...scoped.access,campusId:campus};
       const day=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Kolkata'}).format(new Date());
-      if(input.circulars&&actor.permissions.some(p=>p==='circular.view'||p==='circular.manage')&&
-        !actor.disabledFeatures.has('CIRCULARS')&&!actor.disabledFeatures.has('COMMUNICATION_CIRCULAR'))
-        output.circulars=delta(await circularFeed(db,actor,campus,ward?.studentId,year),input.circulars);
-      if(input.leaves&&ward&&actor.permissions.some(p=>p==='attendance.view'||p==='attendance.manage')&&
-        !actor.disabledFeatures.has('ATTENDANCE_MANAGEMENT')&&!actor.disabledFeatures.has('ATTENDANCE_LEAVES'))
-        output.leaves=delta(await familyLeaves(db,a.tenantId,ward,day,year),input.leaves);
+      const extra=await campusFeeds(actor,campus,ward,day,year,input);
+      Object.assign(output,extra);
       if(input.attendance&&ward&&actor.permissions.some(p=>p==='attendance.view'||p==='attendance.manage')&&
         !actor.disabledFeatures.has('ATTENDANCE_MANAGEMENT')&&!actor.disabledFeatures.has('ATTENDANCE_PARENT_VIEW'))
         output.attendance=delta(await familyRegister(db,a.tenantId,campus,ward.studentId,day,year),input.attendance);
-      if(input.calendar&&actor.permissions.includes('timetable.view')&&!actor.disabledFeatures.has('TIMETABLE')&&
-        (await resolveFeatureFlag({institutionId:a.tenantId,campusId:campus,featureCode:'TIMETABLE'})).isEnabled)
-        output.calendar=delta(await publishedEvents(db,a.tenantId,campus,day,ward?.studentId,year),input.calendar);
       if(input.workspace)output.workspace=delta(await workspaceRows(actor,campus,day,ward?.studentId),input.workspace);
     }
   }
@@ -253,7 +251,7 @@ export async function download(token:string,input:z.infer<typeof downloadSchema>
           scoped.access.tenantId===a.tenantId && homeworkEnabled(scoped.access)){
         const day=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Kolkata'}).format(new Date());
         const sections=(await assignedSections(db,scoped.access,day)).filter(s=>s.campusId===campus);
-        output.homework=await attachmentDelta(token,a.tenantId,'homework',await teacherHomework(db,a.tenantId,campus,sections.map(s=>s.id),year),input.homework,input.images,input.media,input.multiple,input.mediaTarget);
+        output.homework=await attachmentDelta(token,a.tenantId,'homework',await teacherHomework(db,a.tenantId,campus,sections.map(s=>s.id),year,scoped.access),input.homework,input.images,input.media,input.multiple,input.mediaTarget);
       }
     }
   }
@@ -270,5 +268,24 @@ export async function download(token:string,input:z.infer<typeof downloadSchema>
         output.homework=await attachmentDelta(token,a.tenantId,'homework',await assignments(db,a.tenantId,ward.campusId,ward.studentId,year),input.homework,input.images,input.media,input.multiple,input.mediaTarget);
     }
   }
+  return output;
+}
+
+// Both callers have already resolved the target campus and linked child.
+export async function campusFeeds(actor:TenantAccessProfile,campus:string,
+  ward:{studentId:string;campusId:string;fullName:string}|undefined,day:string,
+  year:Awaited<ReturnType<typeof currentWindow>>|undefined,
+  input:Pick<z.infer<typeof downloadSchema>,'circulars'|'leaves'|'calendar'>){
+  const output:Record<string,ReturnType<typeof delta<OfflineRow>>>={};
+  const school=actor.tenantId;
+  if(input.circulars&&actor.permissions.some(p=>p==='circular.view'||p==='circular.manage')&&
+    !actor.disabledFeatures.has('CIRCULARS')&&!actor.disabledFeatures.has('COMMUNICATION_CIRCULAR'))
+    output.circulars=delta(await circularFeed(db,actor,campus,ward?.studentId,year),input.circulars);
+  if(input.leaves&&ward&&actor.permissions.some(p=>p==='attendance.view'||p==='attendance.manage')&&
+    !actor.disabledFeatures.has('ATTENDANCE_MANAGEMENT')&&!actor.disabledFeatures.has('ATTENDANCE_LEAVES'))
+    output.leaves=delta(await familyLeaves(db,school,ward,day,year),input.leaves);
+  if(input.calendar&&actor.permissions.includes('timetable.view')&&!actor.disabledFeatures.has('TIMETABLE')&&
+    (await resolveFeatureFlag({institutionId:school,campusId:campus,featureCode:'TIMETABLE'})).isEnabled)
+    output.calendar=delta(await publishedEvents(db,school,campus,day,ward?.studentId,year),input.calendar);
   return output;
 }

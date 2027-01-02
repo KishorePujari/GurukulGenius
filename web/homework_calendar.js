@@ -63,6 +63,23 @@
     return window.GGShell.getActiveProfile ? (window.GGShell.getActiveProfile() || {}) : {};
   }
 
+  let source;
+  function monthlyRecords(month){
+    const days=new Map();
+    const date=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Kolkata'});
+    let total=0;
+    for(const row of source.rows()){
+      if(!Number.isFinite(Date.parse(row.date)))continue;
+      const dueDate=date.format(new Date(row.date));
+      if(!dueDate.startsWith(month+'-'))continue;
+      const day=days.get(dueDate)||{dueDate,totalCount:0,publishedCount:0,closedCount:0,draftCount:0,archivedCount:0};
+      day.totalCount++;
+      day.publishedCount++;
+      total++;
+      days.set(dueDate,day);
+    }
+    return {ok:true,month,rows:[...days.values()].sort((a,b)=>a.dueDate.localeCompare(b.dueDate)),totals:{total,published:total}};
+  }
   function isCompanyRole() {
     const role = String(activeProfile().roleCode || '').trim().toUpperCase();
     return COMPANY_ROLES.has(role);
@@ -252,7 +269,7 @@
   async function loadCalendar() {
     const month = String((el.month && el.month.value) || new Date().toISOString().slice(0, 7)).trim();
     setStatus('Loading calendar...');
-    const out = await window.GGShell.getJson(window.GGShell.api(`/homework/calendar?${buildQuery({
+    const out = source?monthlyRecords(month):await window.GGShell.getJson(window.GGShell.api(`/homework/calendar?${buildQuery({
       token: window.GGShell.getSessionToken(),
       institutionId: (el.institution && el.institution.value) || undefined,
       campusId: (el.campus && el.campus.value) || undefined,
@@ -289,11 +306,16 @@
   }
 
   async function boot() {
-    if(window.GGShell.savedReader?.())return;
+    const saved=window.GGShell.savedScreen?.();
+    source=window.GGShell.collection?.()||(saved&&{rows:()=>saved.valid()?saved.record.rows:[]});
     bind();
     if (el.month) el.month.value = new Date().toISOString().slice(0, 7);
-    const ok = await loadLookups();
-    if (!ok) return;
+    if(source){
+      for(const field of [el.institution,el.campus,el.course,el.section,el.subject])field.closest('label').hidden=true;
+      source.subscribe?.(loadCalendar);
+      el.month.onchange=loadCalendar;
+      el.refreshBtn.addEventListener('click',()=>source.refresh?.());
+    }else if(!await loadLookups())return;
     await loadCalendar();
   }
 

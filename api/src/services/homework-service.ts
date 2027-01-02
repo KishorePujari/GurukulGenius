@@ -667,6 +667,7 @@ export async function listHomework(input: {
 }
 
 export async function upsertHomework(input: {
+  attachments?:Array<{fileName:string;fileDataUrl:string;fileType?:string}>;
   sections?:string[];recipients?:string[]|null;group?:string;mode?:string;publishAt?:string|null;revision?:number;
   token: string;
   homeworkId?: string;
@@ -760,7 +761,7 @@ export async function upsertHomework(input: {
   if (edit) {
     const currentParams:unknown[]=[homeworkId,scoped.institutionId];
     const currentOut = await client.query(
-      `SELECT id::text AS id,revision,recipients,section_id,submission_mode,pending_approval,assigned_by_profile_id,COALESCE(status, 'DRAFT') AS status,
+      `SELECT id::text AS id,campus_id,revision,recipients,section_id,submission_mode,pending_approval,assigned_by_profile_id,COALESCE(status, 'DRAFT') AS status,
         EXISTS (SELECT FROM homework_revisions r WHERE r.institution_id=h.institution_id
           AND r.homework_id=h.id AND r.previous->>'status' IN ('PUBLISHED','CLOSED','ARCHIVED')) AS previously_released
        FROM homework h
@@ -773,6 +774,8 @@ export async function upsertHomework(input: {
     );
     const old=currentOut.rows[0];
     if(!old)throw new SetupConflict('Not allowed to modify homework');
+    if(receipt&&(old.status!=='PUBLISHED'||old.campus_id!==requestedCampus||old.assigned_by_profile_id!==a.profileId||
+      old.section_id!==sectionId||old.revision!==input.revision))throw new SetupConflict('Reopen this assignment before editing.');
     if(input.revision!=null&&old.revision!==input.revision)throw new SetupConflict('Homework changed. Reopen it before saving.');
     if(old.pending_approval&&old.assigned_by_profile_id!==a.profileId&&!hw.leadership(a))throw new SetupConflict('Not allowed to approve homework.');
     prior=old.status;
@@ -866,6 +869,10 @@ export async function upsertHomework(input: {
     ]
   );
     saved=created.rows[0].id;
+  }
+  if(receipt&&!ids.length&&input.attachments?.length){
+    const scope={school:id,profile:a.profileId,kind:'homework',record:saved};
+    for(const file of input.attachments)await persistAttachment(client,scope,a.accountId,campusId,file);
   }
   const v=await hw.finalize(client,id,saved,mode,students,when,pendingApproval,!!edit);
   if(!ids.length)revision=v;
@@ -1525,9 +1532,16 @@ export async function addHomeworkAttachment(input: Transfer & {
 
   const scope={school:scoped.institutionId,profile:resolved.access.profileId,kind:'homework',record:homeworkId};
     if(input.begin||input.part)return beginUpload(scope,input,client);
+    return persistAttachment(client,scope,resolved.access.accountId,homeworkOut.rows[0].campus_id,input);
+  }).catch(e=>({ok:false as const,error:storageMessage(e)}));
+}
+
+async function persistAttachment(client:import('../repositories/people-import.js').Client,
+  scope:import('../repositories/storage.js').Scope, accountId:string, campus:string|null,
+  input:Omit<Parameters<typeof addHomeworkAttachment>[0],'token'|'institutionId'|'homeworkId'>){
+    const homeworkId=scope.record;
     if(input.sourceHash&&(!input.ticket||input.fileUrl||input.fileDataUrl))throw Error('Invalid transfer');
-    const campus=homeworkOut.rows[0].campus_id;
-    const persisted=await attachment(scope,client,resolved.access.accountId,campus,input,safeFileExtFromMime,parseDataUrl);
+    const persisted=await attachment(scope,client,accountId,campus,input,safeFileExtFromMime,parseDataUrl);
     const out = await client.query(
     `INSERT INTO homework_attachments (
        homework_id,
@@ -1575,5 +1589,4 @@ export async function addHomeworkAttachment(input: Transfer & {
   );
   if(input.sourceHash&&input.ticket)await finishTransfer(client,scope,input.ticket,String(out.rows[0]?.id));
     return { ok: true as const, attachmentId: String(((out.rows[0] as { id?: string } | undefined) || {}).id || '') };
-  }).catch(e=>({ok:false as const,error:storageMessage(e)}));
 }

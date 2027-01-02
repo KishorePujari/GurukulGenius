@@ -73,4 +73,48 @@ try{
     console.log(width,theme,mode,'passed');
     await page.close();
   }
+  const page=await browser.newPage();
+  page.setDefaultTimeout(5000);
+  await page.route('https://school.test/**',r=>r.fulfill({contentType:'text/html',body:'<div id="inboxCard"></div>'}));
+  await page.goto('https://school.test/notifications_communication.html?view=messages');
+  await page.evaluate(()=>{
+    const cache=new Map();
+    window.expireMedia=()=>{for(const entry of cache.values())if(entry.value?.file)entry.value.file.expires=0;};
+    window.GGSession={};
+    window.GGSync={mobile:true,nativeRecords:true,identity:()=>JSON.stringify(['api','session','school','teacher','TEACHER','campus','']),
+      incremental:(_,key,field,request)=>request(),read:async k=>cache.get(k),
+      vault:async k=>({save:async v=>cache.set(k,v)})};
+    window.GGShell={getActiveProfile:()=>({profileId:'teacher',tenantId:'school',roleCode:'TEACHER'}),
+      canUse:()=>true,api:p=>p,getSessionToken:()=>'',privateView:(_,key)=>({
+        read:async()=>cache.get(key),save:async value=>cache.set(key,{value,expires:Date.now()+60000})})};
+    window.requests=[];
+    window.fetch=async(url,{body})=>{
+      const {before}=JSON.parse(body);
+      requests.push(url);
+      if(url.endsWith('/file'))return Response.json({ok:true,file:{mime:'image/png',
+        data:'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='}});
+      return Response.json({ok:true,campuses:[{id:'campus',name:'School'}],prefs:{},
+        rooms:[{room:'room',label:'Teacher',latest:'181',unread:0}],teacher:true,replies:true,
+        messages:before&&Number(before)<=31?[{id:'1',body:'Earlier reply',sent:new Date()}]:
+          Array.from({length:30},(_,i)=>({id:String((before?Number(before)-1:181)-i),body:'Message '+i,mine:true,sent:new Date(),mime:i||before?null:'image/png'}))});
+    };
+  });
+  for(const name of ['offline-data','family'])await page.addScriptTag({content:productionAsset(name+'.js').toString()});
+  await page.evaluate(()=>GGFamily(document.querySelector('#inboxCard')));
+  await page.locator('.fc-room').click();
+  await page.waitForFunction(()=>requests.filter(x=>x.endsWith('/history')).length===7);
+  assert.equal(await page.evaluate(()=>requests.includes('/family/read')),false);
+  await page.getByText('Open PNG').click();
+  await page.locator('#fcHistory img').waitFor({state:'attached'});
+  await page.evaluate(()=>{expireMedia();document.querySelector('#fcHistory img').remove();});
+  await page.getByText('Open PNG').click();
+  await page.locator('#fcHistory img').waitFor({state:'attached'});
+  await page.context().setOffline(true);
+  await page.evaluate(()=>{window.GGFlows={chat:async()=>{}};});
+  for(let i=0;i<6;i++)await page.locator('#fcOlder').click();
+  await page.getByText('Earlier reply').waitFor();
+  await page.getByText('Open PNG').click();
+  await page.locator('#fcHistory img').waitFor({state:'attached'});
+  assert.equal(await page.evaluate(()=>requests.filter(x=>x.endsWith('/file')).length),2);
+  console.log('Earlier messages and encrypted media adapter reuse passed');
 }finally{await browser.close();}

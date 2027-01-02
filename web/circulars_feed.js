@@ -10,6 +10,29 @@
       .replace(/'/g, '&#39;');
   }
 
+  let source,expiry;
+  const queuedResponses=new Set();
+  function listRecords(){
+    const search=el.search.value.trim().toLowerCase();
+    const records=source.rows();
+    clearTimeout(expiry);
+    const end=Math.min(...records.flatMap(r=>[Date.parse(r.until),Date.parse(r.deadline)]).filter(t=>t>Date.now()));
+    if(Number.isFinite(end))expiry=setTimeout(loadRows,Math.min(2147483647,end-Date.now()+10));
+    const matched=records.filter(r=>{
+      if(!(r.title+' '+r.body).toLowerCase().includes(search))return false;
+      if(state.bucket==='completed')return r.done;
+      return !state.bucket||!r.done&&(r.ack||isStructuredResponseMode(r.mode))&&(!r.deadline||Date.parse(r.deadline)>Date.now());
+    });
+    const totalPages=Math.max(1,Math.ceil(matched.length/state.pageSize));
+    state.page=Math.min(state.page,totalPages);
+    const rows=matched.slice((state.page-1)*state.pageSize,state.page*state.pageSize).map(r=>({
+      ...r,localRecord:r,circularId:r.id,revision:r.revision_number,contentText:r.body,publishedAt:r.date,
+      dueAt:r.deadline,responseMode:r.mode,requiresAcknowledgement:r.ack,
+      ackedByMe:r.done&&r.ack&&!isStructuredResponseMode(r.mode),respondedByMe:r.done&&isStructuredResponseMode(r.mode),
+      responseOptions:(r.options||[]).map(o=>({optionId:o.id,optionLabel:o.label}))
+    }));
+    return {ok:true,rows,totalPages,total:matched.length,canAcknowledge:true,canResponse:true};
+  }
   function fmtDate(v) {
     const raw = String(v || '').trim();
     if (!raw) return '-';
@@ -113,7 +136,7 @@
     if (el.search instanceof HTMLInputElement && el.search.value.trim()) params.set('search', el.search.value.trim());
     params.set('page', String(state.page));
     params.set('pageSize', String(state.pageSize));
-    const out = await window.GGShell.getJson(window.GGShell.api('/circulars?' + params.toString()));
+    const out = source?listRecords():await window.GGShell.getJson(window.GGShell.api('/circulars?' + params.toString()));
     if (studentId!==window.GGShell.getActiveWard()?.studentId) return;
     if (!out.ok) throw new Error(out.error || 'Unable to load circulars');
     state.institutionId = resolveInstitutionId(out.institutionId || out.contextInstitutionId);
@@ -139,10 +162,11 @@
         const isAckOnlyMode = responseMode === 'NONE' || responseMode === 'ACKNOWLEDGE' || !responseMode;
         const hasStructuredResponse = (Boolean(r.requiresResponse) || isStructuredResponseMode(responseMode)) && !isAckOnlyMode;
         const open=!r.dueAt||Date.parse(r.dueAt)>Date.now();
-        const ackBtn = open&&Boolean(r.requiresAcknowledgement) && !Boolean(r.ackedByMe) && state.canAcknowledge && !hasStructuredResponse
+        const waiting=queuedResponses.has(r.circularId+':'+r.revision)&&!r.done;
+        const ackBtn = !waiting&&open&&Boolean(r.requiresAcknowledgement) && !Boolean(r.ackedByMe) && state.canAcknowledge && !hasStructuredResponse
           ? `<button type="button" class="pill" data-action="ack" data-id="${esc(String(r.circularId || ''))}" data-institution-id="${esc(rowInstitutionId)}">Acknowledge</button>`
           : '';
-        const canRespondNow = open&&hasStructuredResponse && !Boolean(r.respondedByMe);
+        const canRespondNow = !waiting&&open&&hasStructuredResponse && !Boolean(r.respondedByMe);
         const yesNoBtns =
           hasStructuredResponse && responseMode === 'YES_NO'
             ? `<button type="button" class="pill" ${canRespondNow ? '' : 'disabled'} data-action="yes" data-id="${esc(String(r.circularId || ''))}" data-institution-id="${esc(rowInstitutionId)}">Yes</button>
@@ -214,7 +238,7 @@
             <h3>${esc(r.title)}</h3>
             ${r.contentText ? `<p class="news-copy">${esc(r.contentText)}</p>` : ''}
             <div class="news-buttons">
-                ${ackBtn}
+                ${waiting?'<span>Waiting to send</span>':ackBtn}
                 ${r.collection?'<a class="pill primary" href="./fees_collections.html?collection='+encodeURIComponent(r.collection.id)+'&amp;year='+encodeURIComponent(r.collection.year)+'&amp;campus='+encodeURIComponent(r.campusId)+'">Review special collection</a>':''}
                 ${canRespondNow?yesNoBtns+singleSelectBtns:''}
                 ${multiSelectUi}
@@ -227,7 +251,7 @@
     }
 
     state.observer?.disconnect();
-    state.observer=window.CircularTools.observe(el.list,id=>window.GGShell.postJson(window.GGShell.api('/circulars/acknowledge'),{
+    state.observer=window.CircularTools.observe(el.list,id=>source?window.GGFlows.circular(state.rowsById[id].localRecord,'read'):window.GGShell.postJson(window.GGShell.api('/circulars/acknowledge'),{
       token:window.GGShell.getSessionToken(),institutionId:state.rowsById[id].institutionId,circularId:id,studentId,readOnly:true,revision:state.rowsById[id].revision
     }));
     if (el.pageMeta instanceof HTMLElement) {
@@ -259,6 +283,7 @@
     }
     if (el.refreshBtn instanceof HTMLButtonElement) {
       el.refreshBtn.addEventListener('click', () => {
+        if(source)return source.refresh().catch(()=>setMsg('Unable to refresh circulars.',true));
         loadRows().catch((e) => setMsg(e.message || 'Unable to load circulars', true));
       });
     }
@@ -294,6 +319,24 @@
         if (!circularId) return;
         if(action!=='multi-toggle')btnAny.setAttribute('disabled', 'disabled');
         try {
+          const queuedAction=action==='ack'||(row.category==='POLL'&&['single-select','multi-submit'].includes(action));
+          if(source&&action!=='multi-toggle'&&!queuedAction){
+            if(!source.valid?.()||window.GGShell.savedScreen()?.transport||!navigator.onLine)
+              throw Error('Connect to your school to submit this response.');
+            if(!source.rows().includes(row.localRecord))throw Error('Please refresh this circular.');
+          }
+          if(source&&queuedAction){
+            const record=row.localRecord;
+            if(!source.rows().includes(record)||record.done||record.deadline&&Date.parse(record.deadline)<=Date.now())
+              throw Error('Please refresh this circular.');
+            const choices=action==='single-select'?[btnAny.dataset.optionId]:state.multiDraftById[circularId]||[];
+            if(action!=='ack'&&(!choices.length||record.category!=='POLL'||!choices.every(id=>record.options?.some(o=>o.id===id))))
+              throw Error('Select an option.');
+            await window.GGFlows.circular(record,action==='ack'?'ack':record.mode,action==='ack'?[]:choices);
+            queuedResponses.add(circularId+':'+row.revision);
+            await loadRows();
+            return;
+          }
           if (action === 'ack') {
             await acknowledge(circularId, institutionId);
           } else if (action === 'yes' || action === 'no') {
@@ -348,7 +391,8 @@
             });
             if (!out.ok) throw new Error(out.error || 'Unable to submit response');
           }
-          await loadRows();
+          if(source)await source.refresh();
+          else await loadRows();
           setMsg('Response saved.');
         } catch (err) {
           setMsg(err instanceof Error ? err.message : 'Unable to acknowledge circular', true);
@@ -374,15 +418,9 @@
     try {
       await window.GGShell.boot();
       const saved=window.GGShell.savedScreen?.();
+      source=window.GGShell.collection?.()||(saved&&{rows:()=>saved.valid()?saved.record.rows.filter(r=>!r.until||Date.parse(r.until)>Date.now()):[],refresh:async()=>location.reload()});
       if(saved){
         const host=document.getElementById('pageContent');
-        const note=document.createElement('p');
-        note.textContent=saved.record.rows.length?'Connect for consent and registration.':'No circulars saved.';
-        const refresh=document.createElement('button');
-        refresh.className='pill';
-        refresh.textContent='Refresh';
-        refresh.onclick=()=>location.reload();
-        host.replaceChildren(note,refresh);
         if(window.GGShell.canOpen('manage_circulars')){
           const draft=document.createElement('section');
           draft.className='dash-card';
@@ -390,34 +428,6 @@
           host.append(draft);
           await window.CircularTools.draft(draft,resolveInstitutionId(),Array.from(draft.querySelectorAll('input,textarea')));
         }
-        for(const row of saved.record.rows){
-          if(row.until&&Date.parse(row.until)<=Date.now())continue;
-          const card=document.createElement('article');
-          card.className='dash-card news-item';
-          const title=document.createElement('h3'),body=document.createElement('p');
-          title.textContent=row.title;
-          body.style.whiteSpace='pre-line';
-          body.textContent=row.body;
-          const line=document.createElement('div');
-          line.className='news-line';
-          const kind=document.createElement('span');
-          kind.className='news-kind';
-          kind.textContent=row.category==='POLL'?'Poll':'Circular';
-          line.append(kind);
-          if(row.done||row.deadline){
-            const badge=document.createElement('span');
-            badge.className=row.done?'news-done':'news-tag';
-            badge.textContent=row.done?'Responded':Date.parse(row.deadline)<=Date.now()?'Closed':
-              'Due '+new Date(row.deadline).toLocaleString();
-            line.append(badge);
-          }
-          body.className='news-copy';
-          card.append(line,title,body);
-          window.CircularTools.savedActions(card,row);
-          host.append(card);
-        }
-        window.CircularTools.observe(host,id=>window.GGFlows.circular(saved.record.rows.find(r=>r.id===id),'read'));
-        return;
       }
       window.GGShell.setBusy(true, 'Circulars', 'Loading circular feed...');
       state.institutionId = resolveInstitutionId();
@@ -438,6 +448,7 @@
         loadRows().catch(e=>setMsg(e.message,true));
       });
       bind();
+      source?.subscribe?.(()=>{state.multiDraftById={};void loadRows();});
       await loadRows();
     } catch (err) {
       setMsg(err instanceof Error ? err.message : 'Unable to load circular feed', true);

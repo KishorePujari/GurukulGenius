@@ -4,21 +4,29 @@ import type {TenantAccessProfile} from '../services/tenant-access-service.js';
 
 export type AlertFilter='pending'|'all'|'read'|'archived';
 export type SeenAlert={threadId:string;messageId:string|null};
+type InboxRow={
+  thread_id:string;thread_title:string;thread_type:string;meta_json:Record<string,unknown>|null;
+  updated_at:string;unread_count:number;is_unread:boolean;is_archived:boolean;units:string[]|null;
+  action:string|null;due_at:string|null;message_id:string|null;message_body:string;priority:string;
+  message_created_at:string;total:number;
+};
 
 // Read receipts never acknowledge consent or complete an assignment.
-export async function readAlerts(a:TenantAccessProfile,items:SeenAlert[]|null){
+export async function readAlerts(a:TenantAccessProfile,items:SeenAlert[]|null,child?:string){
   return db.query(`UPDATE communication_inbox dest SET unread_count=0,is_unread=false,last_read_at=now()
     FROM (${visibleInbox}) v
     WHERE dest.id=v.id AND dest.institution_id=$2 AND dest.profile_id=$1
       AND (dest.is_unread OR dest.unread_count>0)
       AND dest.last_message_id IS NOT DISTINCT FROM v.last_message_id
+      AND ($5::text IS NULL OR EXISTS (SELECT FROM communication_threads t
+        WHERE t.id=v.thread_id AND t.institution_id=$2 AND t.meta_json->>'studentId'=$5))
       AND (CASE WHEN $4::jsonb IS NULL THEN NOT dest.is_archived ELSE EXISTS (
         SELECT FROM jsonb_to_recordset($4) AS x("threadId" uuid,"messageId" uuid)
         WHERE x."threadId"=dest.thread_id AND x."messageId" IS NOT DISTINCT FROM dest.last_message_id) END)`,
-    [a.profileId,a.tenantId,a.allowedCampusIds,items?JSON.stringify(items):null]);
+    [a.profileId,a.tenantId,a.allowedCampusIds,items?JSON.stringify(items):null,child??null]);
 }
 
-export async function alertPage(a:TenantAccessProfile,filter:AlertFilter,limit:number,offset:number){
+export async function alertPage(a:TenantAccessProfile,filter:AlertFilter,limit:number,offset:number,child?:string):Promise<InboxRow[]>{
   const enabled=(permission:string,feature:string)=>a.permissions.some(p=>p===permission+'.view'||p===permission+'.manage')&&
     !a.disabledFeatures.has(feature);
   const sql=`WITH visible AS MATERIALIZED (
@@ -26,6 +34,7 @@ export async function alertPage(a:TenantAccessProfile,filter:AlertFilter,limit:n
       t.meta_json->>'homeworkId' AS work, coalesce(t.meta_json->>'circularId',t.meta_json->>'noticeId') AS publication
     FROM (${visibleInbox}) i JOIN communication_threads t ON t.id=i.thread_id AND t.institution_id=$2
     WHERE i.is_archived=($4='archived')
+      AND ($11::text IS NULL OR t.meta_json->>'studentId'=$11)
   ), publications AS MATERIALIZED (
     SELECT DISTINCT c.id,c.institution_id,c.requires_response,c.requires_acknowledgement,c.due_at,c.circular_code
     FROM visible v JOIN circulars c ON c.id=CASE WHEN v.publication ~* '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' THEN v.publication::uuid END
@@ -66,5 +75,5 @@ export async function alertPage(a:TenantAccessProfile,filter:AlertFilter,limit:n
   return (await db.query(sql,[a.profileId,a.tenantId,a.allowedCampusIds,filter,limit,offset,
     enabled('circular','CIRCULARS')&&!a.disabledFeatures.has('COMMUNICATION_CIRCULAR'),
     enabled('noticeboard','DIGITAL_NOTICE_BOARD'),
-    enabled('homework','HOMEWORK')&&!a.disabledFeatures.has('COMMUNICATION_HOMEWORK'),a.roleCode])).rows;
+    enabled('homework','HOMEWORK')&&!a.disabledFeatures.has('COMMUNICATION_HOMEWORK'),a.roleCode,child??null])).rows;
 }

@@ -2,7 +2,11 @@ window.GGFamily=async function(inbox){
   'use strict';
   const shell=window.GGShell,profile=shell.getActiveProfile(),sync=window.GGSync;
   const owner=sync?.identity(),saved=shell.savedScreen?.();
-  const valid=()=>owner===sync?.identity()&&profile.profileId===shell.getActiveProfile()?.profileId&&
+  const transport=saved?.transport;
+  const child=owner&&profile.roleCode==='PARENT'?JSON.parse(owner)[6]:undefined;
+  const epoch=localStorage.getItem('gg_read_epoch');
+  const connected=()=>!transport&&(!saved||saved.verified)&&navigator.onLine;
+  const valid=()=>epoch===localStorage.getItem('gg_read_epoch')&&owner===sync?.identity()&&profile.profileId===shell.getActiveProfile()?.profileId&&
     (!saved||saved.valid())&&shell.canUse('communication.family','COMMUNICATION_DIRECT_MESSAGE');
   if(!valid())return;
   const card=document.createElement('article');
@@ -79,22 +83,69 @@ window.GGFamily=async function(inbox){
     if(document.hidden&&selected)persist(text.value);
     else if(!document.hidden){refresh();watchReceipt();}
   });
-  async function api(action,extra={}){
+  function historyKey(room,before){
+    return 'family:history:'+campus.value+':'+room+(before?':before:'+before:'');
+  }
+  async function api(action,extra={},prefetch=false){
     if(!valid())throw Error('Please reopen Messages.');
+    if(transport){
+      const rows=saved.record.rows;
+      if(action==='campuses')return {campuses:[{id:saved.campusId,name:profile.campusName||profile.tenantName}]};
+      if(action==='rooms')return {rooms:rows.map(r=>({...r.room})),prefs:{groups:false},offline:true};
+      const chat=rows.find(r=>r.room.room===selected);
+      if(!chat||campus.value!==saved.campusId)throw Error('Conversation unavailable.');
+      if(action==='history'){
+        const paged=extra.before||chat.hasHistory===false;
+        const messages=paged?await transport.history(selected,extra.before):chat.messages;
+        return {offline:true,messages,more:messages.length===(paged?30:10),teacher:profile.roleCode==='TEACHER',
+          replies:!chat.room.group||!!chat.room.replies};
+      }
+      if(action==='send'||action==='read'){
+        await transport.queue(action==='send'?'chat':'chatRead',{room:selected,...extra});
+        return {queued:true};
+      }
+      throw Error('Connect to continue.');
+    }
     const readable=['campuses','rooms','history'].includes(action);
-    const store=readable?shell.privateView('notifications_communication','family:'+action+
-      (action==='campuses'?'':':'+campus.value)+(action==='history'?':'+selected:'')):null;
-    const payload={institutionId:profile.tenantId,campusId:campus.value||undefined,room:selected,...extra};
-    const res=saved||!navigator.onLine?null:await fetch(shell.api('/family/'+action),{method:'POST',headers:{
-      Authorization:'Bearer '+shell.getSessionToken(),'Content-Type':'application/json'
-    },body:JSON.stringify(payload),cache:'no-store'}).catch(()=>null);
-    if(!valid())throw Error('Please reopen Messages.');
-    if(!res||res.status>=500||res.status===408){
-      if(store&&!extra.before){
+    const store=readable?shell.privateView('notifications_communication',action==='history'?
+      historyKey(selected,extra.before):'family:'+action+(action==='campuses'?'':':'+campus.value)):null;
+    const boundCampus=campus.value,boundRoom=selected;
+    const currentRequest=()=>valid()&&boundCampus===campus.value&&boundRoom===selected;
+    const payload={institutionId:profile.tenantId,campusId:campus.value||undefined,room:selected,...extra,
+      ...(child?{studentId:child}:{})};
+    const request=async header=>{
+      const response=await fetch(shell.api('/family/'+action),{method:'POST',headers:{
+        Authorization:'Bearer '+shell.getSessionToken(),'Content-Type':'application/json',
+        ...(header?{'X-GG-Rows':header}:{})
+      },body:JSON.stringify(payload),cache:'no-store',redirect:'error'}).catch(()=>null);
+      if(!response||response.status>=500||response.status===408)return {ok:false,offline:true};
+      if([401,403].includes(response.status))return {ok:false,denied:true};
+      return response.json();
+    };
+    const field=action==='rooms'?'rooms':action==='history'?'messages':null;
+    if(store&&extra.before){
+      const cached=await store.read().catch(()=>null);
+      if(!currentRequest())throw Error('Please reopen Messages.');
+      if(cached?.value&&connected())return cached.value;
+    }
+    const result=!connected()?null:field&&sync?.nativeRecords&&!extra.before?
+      await sync.incremental('family/'+action,JSON.stringify([campus.value,action==='history'?selected:null,child]),
+        field,request,()=>true):await request();
+    if(!currentRequest())throw Error('Please reopen Messages.');
+    if(!result||result.offline){
+      if(prefetch)throw Error('History unavailable.');
+      if(store){
         const copy=await store.read();
-        if(!copy?.value||!valid())throw Error('Connect to load this chat.');
+        if(!copy?.value||!currentRequest())throw Error('Connect to load this chat.');
         setTimeout(()=>card.remove(),Math.max(0,copy.expires-Date.now()));
         return {...copy.value,offline:true};
+      }
+      if(action==='send'&&extra.file&&window.GGSchools){
+        const child=profile.roleCode==='PARENT'?JSON.parse(owner)[6]:undefined;
+        if(child&&selected.split(':')[2]&&selected.split(':')[2]!==child)
+          throw Error('Switch to the child for this conversation first.');
+        await window.GGSchools.queueOwned('chat',{room:selected,...extra},campus.value,child,valid);
+        return {queued:true};
       }
       if((action==='send'&&!extra.file||action==='read')&&window.GGFlows?.chat){
         await window.GGFlows.chat({op:action==='send'?'chat':'chatRead',campusId:campus.value,room:selected,...extra});
@@ -102,13 +153,16 @@ window.GGFamily=async function(inbox){
       }
       throw Error('Connect to continue.');
     }
-    if([401,403].includes(res.status)){
+    if(result.denied){
       if(readable){card.replaceChildren('This conversation is no longer available.');shell.denySavedView?.();}
       throw Error('You no longer have access to this action.');
     }
-    const out=await res.json();
+    const out=result;
     if(!out.ok)throw Error(out.error==='Outside school messaging hours.'?'Please send during school messaging hours.':'Could not complete that action. Check your selection and try again.');
-    if(store&&!extra.before)await store.save(out).catch(()=>{});
+    if(store){
+      const {openRoom,alertCampus,...snapshot}=out;
+      await store.save(snapshot).catch(()=>{});
+    }
     return out;
   }
   async function run(fn){
@@ -197,7 +251,31 @@ window.GGFamily=async function(inbox){
   }
   get('#fcBack').onclick=()=>run(leave);
   async function download(id,target){
-    const {file:f}=await api('file',{id});
+    const room=selected,site=campus.value;
+    const current=()=>valid()&&room===selected&&site===campus.value&&target.isConnected;
+    const store=sync?.nativeRecords&&window.GGData&&shell.privateView('notifications_communication',
+      'chat-file:'+JSON.stringify([transport?.scope||'',site,room,id]));
+    const copy=await store?.read().catch(()=>null);
+    if(!current())return;
+    const display=row=>{
+      const host=document.createElement('div');
+      target.after(host);
+      window.GGData.attachment(host,row,()=>{},'Open saved file',{valid:current});
+      host.querySelector('button')?.click();
+    };
+    for(const row of [copy?.value,transport?.file(room,id)]){
+      if(row&&await window.GGData.intact(row,current))return display(row);
+    }
+    if(!current())return;
+    const f=transport?await transport.download(room,id):(await api('file',{id})).file;
+    if(!current())return;
+    if(store&&f?.data){
+      const row={id,revision:crypto.randomUUID()};
+      await window.GGData.provision([row],[{id,media:'data:'+f.mime+';base64,'+f.data}],current,Date.now()).catch(()=>{});
+      if(!current())return;
+      if(row.file)await store.save(row).catch(()=>{});
+      if(!current())return;
+    }
     const url=URL.createObjectURL(new Blob([Uint8Array.from(atob(f.data),x=>x.charCodeAt(0))],{type:f.mime}));
     if(/^(video|audio|image)\//.test(f.mime)){
       const media=make(f.mime.startsWith('image')?'img':f.mime.split('/')[0]);
@@ -215,10 +293,11 @@ window.GGFamily=async function(inbox){
     if(!window.GGBackground||document.hidden||!messages.some(m=>m.queued))return;
     receiptTimer=setTimeout(async()=>{
       if(!valid()||!card.isConnected||document.hidden||!selected)return;
-      const ids=await window.GGFlows?.chatReceipt?.();
+      const ids=transport?transport.receipts():await window.GGFlows?.chatReceipt?.();
       if(!valid()||!selected)return;
-      if(ids?.length){
-        for(const m of messages)if(m.queued&&ids.includes(m.clientId))m.queued=false;
+      const receipts=transport?ids:[...ids||[],...window.GGSchools?.receipts()||[]];
+      if(receipts?.length){
+        for(const m of messages)if(m.queued&&receipts.includes(m.clientId))m.queued=false;
         const top=history.scrollTop;
         bubbles();history.scrollTop=top;
       }
@@ -258,8 +337,8 @@ window.GGFamily=async function(inbox){
       if(m.quote)row.append(make('blockquote',m.quote));
       row.append(make('p',m.body));
       if(m.mime){
-        const button=make('button',offline?'Connect to open attachment':'Open '+m.mime.split('/')[1].toUpperCase(),'pill');
-        button.disabled=offline;button.onclick=()=>run(()=>download(m.id,button));row.append(button);
+        const button=make('button','Open '+m.mime.split('/')[1].toUpperCase(),'pill');
+        button.onclick=()=>run(()=>download(m.id,button));row.append(button);
       }
       const footer=make('div',null,'fc-line');
       const receipt=m.queued?'Waiting to send':m.seen?'Read'+(m.total>1?' by '+m.seen+' of '+m.total:''):
@@ -270,13 +349,28 @@ window.GGFamily=async function(inbox){
       }
       row.append(footer);list.append(row);
     }
-    if(!messages.length)list.append(make('li','No messages yet.','fc-day'));
+    if(!messages.length)list.append(make('li',transport&&current()?.latest?'Connect to view earlier messages.':'No messages yet.','fc-day'));
+  }
+  let prefetching;
+  async function earlierPages(room,site,cursor){
+    if(prefetching||!sync?.nativeRecords||transport||navigator.connection?.saveData)return;
+    prefetching=true;
+    try{
+      for(let n=1;connected()&&valid()&&room===selected&&site===campus.value&&!document.hidden&&!navigator.connection?.saveData;n++){
+        const page=await api('history',{before:cursor},true);
+        const next=page.messages.at(-1)?.id;
+        if(page.messages.length!==30||!/^[1-9]\d{0,17}$/.test(next)||BigInt(next)>=BigInt(cursor))return;
+        cursor=next;
+        if(n%4===0)await new Promise(done=>setTimeout(done,250));
+      }
+    }finally{prefetching=false;}
   }
   async function show(earlier=false,refreshing=false){
     const r=current();
     if(!r)return;
     const out=await api('history',{before:earlier?before:undefined});
     if(!valid()||current()!==r)return;
+    if(earlier&&out.messages.some(m=>messages.some(existing=>existing.id===m.id)))throw Error('Check the latest messages before loading more.');
     const height=history.scrollHeight,top=history.scrollTop;
     const bottom=height-top-history.clientHeight<50;
     offline=!!out.offline;open=out.replies;
@@ -287,39 +381,41 @@ window.GGFamily=async function(inbox){
     get('#fcAudience').textContent=r.group?(open?'Shared with all linked families. Keep personal details private.':'Only the teacher can post.'):'Private chat';
     if(!out.teacher&&hours?.opens)get('#fcAudience').textContent+=' · Messaging hours: '+hours.opens+' to '+hours.closes+' ('+hours.timezone+')';
     form.hidden=!open&&!out.teacher;
-    get('#fcMic').hidden=get('#fcAttach').hidden=offline;
+    get('#fcMic').hidden=get('#fcAttach').hidden=offline&&!transport&&!window.GGSchools;
     const incoming=out.messages.slice().reverse();
     const start=refreshing&&incoming.length&&incoming[0].id?messages.findIndex(m=>m.id===incoming[0].id):-1;
     if(start<=0){
-      older.hidden=offline||out.messages.length<30;
+      older.hidden=transport?!out.more:out.messages.length<30;
       before=out.messages.at(-1)?.id;
     }
     messages=earlier?[...incoming,...messages]:start>0?[...messages.slice(0,start),...incoming]:incoming;
     if(!earlier&&owner){
-      const queued=await sync.read('workflow-pending').catch(()=>null);
+      const queued=transport?{body:{items:await transport.pending()}}:await sync.read('workflow-pending').catch(()=>null);
+      const outgoing=transport?[]:await window.GGSchools?.ownedJobs().catch(()=>[])||[];
       if(!valid())return;
-      if(!queued?.review)for(const item of queued?.body?.items||[]){
+      for(const item of [...(queued?.review?[]:queued?.body?.items||[]),...outgoing.map(j=>j.chat).filter(Boolean)]){
         if(item.op==='chat'&&item.campusId===campus.value&&item.room===selected&&!messages.some(m=>m.clientId===item.clientId))
           messages.push({mine:true,queued:true,body:item.text,sent:item.recorded,clientId:item.clientId});
       }
     }
     options();bubbles();watchReceipt();
+    if(!out.offline&&!older.hidden&&before&&!refreshing)void earlierPages(selected,campus.value,before).catch(()=>{});
     history.scrollTop=earlier?history.scrollHeight-height:refreshing&&!bottom?top:history.scrollHeight;
     const ids=incoming.filter(m=>!m.mine&&m.id&&!reads.has(m.id)).map(m=>m.id);
-    if(ids.length&&!document.hidden&&(!refreshing||bottom)){
+    if(ids.length&&(!transport||r.unread)&&!document.hidden&&(!refreshing||bottom)){
       await api('read',{ids});
       ids.forEach(id=>reads.add(id));
       r.unread=Math.max(0,Number(r.unread||0)-ids.length);render();
     }
     if(!document.hidden&&valid()&&current()===r){
       const alerts=incoming.filter(m=>!m.mine&&m.alertId&&reads.has(m.id)).map(m=>m.alertId);
-      if(alerts.length)void window.GGDevice?.dismissMessages?.(alerts).catch(()=>{});
+      if(!transport&&alerts.length)void window.GGDevice?.dismissMessages?.(alerts).catch(()=>{});
     }
   }
   async function choose(r){
     leave();selected=r.room;
     await show();
-    resource='family:'+campus.value+':'+selected;
+    resource='family:'+(transport?transport.scope+':':'')+campus.value+':'+selected;
     await pending;
     const draft=drafts.get(resource)||(owner&&await sync.read(resource).catch(()=>null));
     if(draft&&valid()&&!form.hidden){
@@ -333,9 +429,10 @@ window.GGFamily=async function(inbox){
   }
   async function load(update=false,alertThread){
     const previous=current();
-    const out=await api('rooms',{alertThread});
+    const out=await api('rooms',{alertThread:alertThread||target});
+    if(!out.offline){alertThread=alertThread||target;target=undefined;}
     if(!valid())return;
-    rooms=out.rooms;
+    rooms=out.rooms.filter(r=>!child||transport||!r.room.split(':')[2]||r.room.split(':')[2]===child);
     hours=out.hours;
     editable=!!out.alertsEditable&&!out.offline;
     get('details').hidden=!editable||location.hash!=='#preferences';
@@ -365,7 +462,7 @@ window.GGFamily=async function(inbox){
       const smaller=await new Promise(resolve=>canvas.toBlob(resolve,f.type,.82));
       if(smaller&&smaller.size<f.size)f=smaller;
     }
-    if(f.size>2097152)throw Error('Choose a file up to 2 MB.');
+    if(f.size>8388608)throw Error('Choose a file up to 8 MB.');
     const data=await new Promise((resolve,reject)=>{
       const reader=new FileReader();
       reader.onload=()=>resolve(reader.result.split(',')[1]);
@@ -409,32 +506,63 @@ window.GGFamily=async function(inbox){
     status.textContent='Message alerts saved.';
   });
   let refreshTimer;
+  if(transport)transport.refreshChats=async rows=>{
+    if(!valid())return;
+    saved.record.rows=rows;
+    if(busy)return refresh();
+    await run(()=>load(true));
+  };
   function refresh(){
     clearTimeout(refreshTimer);
-    if(!saved&&!document.hidden&&card.isConnected)refreshTimer=setTimeout(()=>{
+    if((!saved||saved.verified||transport)&&!document.hidden&&card.isConnected)refreshTimer=setTimeout(()=>{
       if(busy)return refresh();
       void run(()=>load(true));
     },450);
   }
   window.addEventListener('gg:inbox-changed',refresh);
   async function reconnect(){
+    if(transport)return;
     if(!valid()||document.hidden||!navigator.onLine)return;
+    if(saved?.verified)return refresh();
     if(saved){
       if(busy||file.files.length)return;
       if(resource)persist(text.value);
       await pending;
       await window.GGFlows?.whenIdle();
-      if(valid())await shell.recoverDashboard?.();
+      if(valid()&&saved.verified===undefined)await shell.recoverDashboard?.();
     }else refresh();
   }
   window.addEventListener('online',reconnect);
+  function resumeHistory(){
+    if(!transport&&valid()&&selected&&before&&!older.hidden&&!document.hidden&&connected())
+      void earlierPages(selected,campus.value,before).catch(()=>{});
+  }
+  window.addEventListener('online',resumeHistory);
+  document.addEventListener('visibilitychange',resumeHistory);
   window.addEventListener('gg:unlocked',reconnect);
   if(saved)window.addEventListener('gg:inbox-changed',reconnect);
   inbox.after(card);
+  let target;
+  shell.onVerified?.(async()=>{
+    if(!saved||transport||!valid())return;
+    if(busy)return refresh();
+    await run(async()=>{
+      const {campuses,alertCampus}=await api('campuses',{alertThread:target});
+      if(!valid())return;
+      const next=alertCampus||campus.value;
+      if(!campuses.some(c=>c.id===next))return card.replaceChildren('Select an available campus.');
+      campus.replaceChildren(...campuses.map(c=>new Option(c.name,c.id)));
+      campus.value=next;
+      campus.parentElement.hidden=campuses.length===1;
+      await load(true,target);
+      target=undefined;
+    });
+  });
   await run(async()=>{
     const url=new URL(location.href);
     const tap=url.searchParams.get('alertThread');
     const alertThread=/^[a-f0-9-]{36}$/i.test(tap||'')?tap:undefined;
+    if(!connected())target=alertThread;
     if(tap){
       url.searchParams.delete('alertThread');
       window.history.replaceState(null,'',url.href);
@@ -446,7 +574,7 @@ window.GGFamily=async function(inbox){
     campus.parentElement.hidden=campuses.length===1;
     if(campuses.some(x=>x.id===profile.campusId))campus.value=profile.campusId;
     if(alertThread&&campuses.some(x=>x.id===alertCampus))campus.value=alertCampus;
-    if(profile.roleCode==='TEACHER'&&owner&&shell.canSync?.('attendance_take')){
+    if(!transport&&profile.roleCode==='TEACHER'&&owner&&shell.canSync?.('attendance_take')){
       const roster=await sync.read('teacher-directory').catch(()=>null);
       if(valid()&&roster?.institutionId===profile.tenantId&&roster.profileId===profile.profileId&&roster.expires>Date.now())for(const group of roster.classes||[]){
         for(const student of group.students||[])if(student.photo&&student.photoVersion)studentPhotos.set(student.id,student);

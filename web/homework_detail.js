@@ -355,7 +355,7 @@
       card.innerHTML=`<summary>${esc(r.name)} <span class="${!last||last.status==='REJECTED'?'news-tag':'news-done'}">${esc(label)}</span></summary>
         ${list.map(t=>`<p>Attempt ${Number(t.attempt_number)} | ${esc(fmtDate(t.submitted_at))}${h.due_at&&t.is_late?' (late)':''}</p>
         <p style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(t.text_answer||'')}</p>
-        ${t.submission_file_url?`<a class="pill" ${window.GGShell.fileAttributes(t.submission_file_url,state.institutionId)}>${esc(t.submission_file_name)}</a>`:''}
+        ${t.submission_file_url?`<a class="pill" data-submission-id="${esc(t.submission_id)}" ${window.GGShell.fileAttributes(t.submission_file_url,state.institutionId)}>${esc(t.submission_file_name)}</a>`:''}
         <p>${esc(t.outcome||'')} ${esc(t.marks_obtained??'')} ${esc(t.feedback_text||'')}</p>`).join('')}
         ${canSubmit||canReview?`<form class="admin-form-grid masters-form-grid">
         ${review}${form}<span class="msg full-width" role="status">${canSubmit&&h.due_at&&Date.now()>Date.parse(h.due_at)?'This will be marked late. ':''}${canSubmit&&h.submission_mode==='BOTH'?'Include text and a file.':''}</span>
@@ -395,15 +395,19 @@
 
   const reviewStore=()=>window.GGShell.getActiveProfile?.()?.roleCode==='TEACHER'&&
     window.GGShell.privateView?.('manage_homework','review:'+homeworkId);
-  async function loadDetail() {
+  let dirty=false;
+  async function loadDetail(background=false) {
     if (!homeworkId) {
       setStatus('Missing homework id in URL.', true);
       return;
     }
-    setStatus('Loading...');
+    if(!background)setStatus('Loading...');
     const store=reviewStore();
     const out = await window.GGShell.getJson(window.GGShell.api(`/homework/${encodeURIComponent(homeworkId)}?token=${encodeURIComponent(window.GGShell.getSessionToken())}${params.get("institutionId")?"&institutionId="+encodeURIComponent(params.get("institutionId")):""}`));
+    if(background&&!window.GGShell.savedScreen()?.valid())return;
     if (!out || out.ok === false) {
+      if(background&&(out?.offline||out?.retryable))return;
+      if(background)return window.GGShell.invalidateLocalAccess(out?.error);
       if(out?.denied)window.GGShell.denySavedView?.();
       setStatus((out && out.error) || 'Unable to load homework detail.', true);
       return;
@@ -418,14 +422,24 @@
       void store.save({
         homework:pick(out.homework,'campus_id revision submission_mode status allow_resubmission max_marks due_at'),
         tracking:{changes:[],roster:out.tracking.roster.map(r=>pick(r,'id name'))},canEvaluate:true,
-        submissions:(out.submissions||[]).map(s=>pick(s,'submission_id student_id attempt_version attempt_number status submitted_at is_late text_answer outcome marks_obtained feedback_text'))
+        submissions:(out.submissions||[]).map(s=>pick(s,'submission_id student_id attempt_version attempt_number status submitted_at is_late text_answer outcome marks_obtained feedback_text submission_file_url submission_file_name'))
       }).catch(()=>{});
     }else if(store)void store.save(null).catch(()=>{});
+    if(!background||!dirty){
+      const saved=window.GGShell.savedScreen?.();
+      const match=saved?.record.rows.find(r=>r.id===homeworkId&&r.workRevision===out.homework.revision);
+      renderDetail(out,match?saved.record:undefined);
+      if(match?.file)window.GGData.attachment(document.getElementById('hwProgress'),match);
+    }
+  }
+
+  function renderDetail(out,record){
     renderHeader(out.homework || {});
     renderAttachments(out.attachments || []);
     renderParentCard(isParentReadOnlyView()?out.attachments:[]);
-    renderWork(out);
-    if(out.attachments?.length)window.GGData?.saveFiles?.(document.getElementById('hwProgress'),'homework',homeworkId);
+    renderWork(out,record);
+    if(out.attachments?.length&&!window.GGShell.savedScreen?.()?.record.rows.find(r=>r.id===homeworkId&&r.file?.expires>Date.now()))
+      window.GGData?.saveFiles?.(document.getElementById('hwProgress'),'homework',homeworkId);
     renderSubmissions(out.submissions || []);
     renderReadTracking(out.readSummary || {}, out.readLog || []);
     const parentView = isParentReadOnlyView();
@@ -524,30 +538,63 @@
   }
 
   async function boot() {
-    if(window.GGShell.savedReader?.()){
-      const shell=window.GGShell,saved=shell.savedScreen(),row=saved?.record.rows[0];
-      if(!saved?.valid()||!row?.workRevision||!window.GGFlows?.homework)return;
+    const shell=window.GGShell,saved=shell.savedScreen?.();
+    if(saved){
+      bind();
+      const holder=document.getElementById('hwProgress');
+      holder.addEventListener('input',()=>{dirty=true;});
+      holder.addEventListener('submit',()=>{dirty=true;});
       const profile=shell.getActiveProfile(),ward=shell.getActiveWard?.();
       state.institutionId=profile.tenantId;
-      const holder=document.createElement('section');
-      holder.id='hwProgress';
-      document.querySelector('.hw-reader')?.append(holder);
-      if(profile.roleCode==='TEACHER'){
-        const store=reviewStore();
-        const snapshot=store&&await store.read().catch(()=>null);
-        if(!saved.valid())return;
-        if(snapshot?.value?.homework.revision!==row.workRevision){
-          holder.textContent='Connect to load the latest work for review.';return;
+      state.viewerType=profile.roleCode;
+      state.scopedToWards=['PARENT','STUDENT'].includes(profile.roleCode);
+      let last;
+      async function paint(){
+        const row=saved.record.rows[0];
+        if(!saved.valid()||!row||row.id!==homeworkId)return;
+        if(last&&last.revision===row.revision&&last.workRevision===row.workRevision&&
+           (dirty||last.file?.expires===row.file?.expires))return;
+        if(dirty){
+          holder.querySelectorAll('button[type=submit],form button').forEach(b=>b.disabled=true);
+          setStatus('Homework changed. Check the latest instructions before submitting.',true);
+          return;
         }
-        renderWork(snapshot.value,snapshot);
-        setTimeout(()=>holder.remove(),Math.max(0,snapshot.expires-Date.now()));
-      }else if(row.workCampus&&ward?.studentId&&ward.studentId===JSON.parse(window.GGSync.identity())[6]){
-        const student={id:ward.studentId,name:ward.studentName||'My work'};
-        renderWork({homework:{status:'PUBLISHED',campus_id:row.workCampus,revision:row.workRevision,
-          submission_mode:row.mode,allow_resubmission:row.allowRetry,due_at:row.undated?null:row.date},
-          scopedToWards:true,viewerType:profile.roleCode,completion:row.completion,tracking:{roster:[student],changes:[]},
-          submissions:row.lastAttempt?[{...row.lastAttempt,student_id:student.id}]:[]},saved.record);
+        last=row;
+        const work={homework:{title:row.title,description:row.body,course_name:row.courseName,
+          section_name:row.sectionName,subject_name:row.subjectName,status:'PUBLISHED',campus_id:row.workCampus,
+          revision:row.workRevision,submission_mode:row.mode,allow_resubmission:row.allowRetry,due_at:row.undated?null:row.date},
+          scopedToWards:state.scopedToWards,viewerType:profile.roleCode,completion:row.completion};
+        let expiry=saved.record;
+        if(profile.roleCode==='TEACHER'&&row.editor?.profileId===profile.profileId&&row.review&&
+           shell.canSync('manage_homework')&&(!saved.transport||saved.campusId===row.workCampus)){
+          work.homework.max_marks=row.editor.maxMarks;
+          work.homework.description=row.editor.description||'';
+          work.canEvaluate=true;
+          work.tracking={changes:[],roster:row.review.roster};
+          work.submissions=row.review.submissions;
+        }else if(profile.roleCode==='TEACHER'&&!saved.transport&&row.workRevision){
+          const snapshot=await reviewStore()?.read().catch(()=>null);
+          if(!saved.valid()||last!==row||dirty)return;
+          if(snapshot?.value?.homework?.revision===row.workRevision){
+            Object.assign(work,{...snapshot.value,homework:{...work.homework,...snapshot.value.homework}});
+            expiry=snapshot;
+            setTimeout(()=>{if(last===row&&expiry===snapshot)holder.replaceChildren();},Math.max(0,snapshot.expires-Date.now()));
+          }
+        }else if(state.scopedToWards&&row.workRevision&&row.workCampus&&ward?.studentId&&
+            ward.studentId===(saved.transport?saved.groupId:JSON.parse(window.GGSync.identity())[6])){
+          work.tracking={roster:[{id:ward.studentId,name:ward.studentName||'My work'}],changes:[]};
+          work.submissions=row.lastAttempt?[{...row.lastAttempt,student_id:ward.studentId}]:[];
+        }
+        renderDetail(work,expiry);
+        if(row.file)window.GGData.attachment(holder,row);
+        else if(row.hasAttachments){
+          if(saved.verified||saved.transport)window.GGData.saveFiles(holder,'homework',homeworkId);
+          else holder.append(document.createTextNode('Connect to open attachments.'));
+        }
       }
+      shell.collection?.()?.subscribe(paint);
+      await paint();
+      if(!saved.transport) shell.onVerified?.(()=>loadDetail(true));
       return;
     }
     bind();

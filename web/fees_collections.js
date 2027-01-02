@@ -543,12 +543,8 @@
     const snapshot=shell.familySnapshot?.(school.value,campus.value);
     data=await api('list',{page,q});
     if (pending) return;
-    if(data.access.family&&data.summary&&!q&&page===1){
-      const s=data.summary;
-      snapshot?.('Fees · '+year.selectedOptions[0].text,[
-        {title:'Paid',body:money(s.paid)},{title:'Outstanding',body:money(s.outstanding)},
-        {title:'Overdue',body:money(s.overdue)},{title:'Next instalment',body:s.upcoming||'None'}],year.value);
-    }
+    if(data.access.family&&data.summary&&!q&&page===1)
+      snapshot?.('Fees · '+year.selectedOptions[0].text,summaryRows(data),year.value);
     $('feeTabs').hidden=!data.access.special;
     if (data.access.manage) tools.innerHTML=button('plan','New plan')+(data.plans.length?button('issue','Issue invoice',true):'');
     if(data.access.manage&&data.plans.length) tools.insertAdjacentHTML('beforeend',button('bulk','Bulk invoicing'));
@@ -562,13 +558,7 @@
       link.onclick=()=>{year.value=due.id;q=$('feeSearch').value='';year.onchange();};
       tools.append(link);
     }
-    if (data.summary) {
-      const s=data.summary;
-      $('feeSummary').innerHTML=[['Net fees',money(s.total)],['Paid',money(s.paid)],['Outstanding',money(s.outstanding)],['Available credit',money(data.credit||0)],
-        ['Overdue',money(s.overdue)],['Next instalment',s.upcoming?(s.upcoming_amount?money(s.upcoming_amount)+' / ':'')+s.upcoming:'None']].map(([label,v])=>
-          '<div class="day"><small>'+label+'</small><strong>'+esc(v)+'</strong></div>').join('');
-      $('feeSummary').hidden=false;
-    }
+    if(data.summary)renderSummary(summaryRows(data));
     $('feePage').textContent='Page '+page+' | '+data.items.length+' invoices';
     document.querySelector('[data-fee=prev]').disabled=page===1;
     document.querySelector('[data-fee=next]').disabled=!data.more;
@@ -598,13 +588,27 @@
   campus.onchange=year.onchange=()=>{focus=null;page=1;run(load);};
   $('feeFilters').onsubmit=e=>{e.preventDefault();page=1;q=$('feeSearch').value;run(load);};
   await shell.boot();
-  if(shell.savedReader?.()){
-    const saved=shell.savedScreen(),r=saved?.record;
+  function summaryRows({summary:s,credit}){
+    return [['Net fees',money(s.total)],['Paid',money(s.paid)],['Outstanding',money(s.outstanding)],['Available credit',money(credit||0)],
+      ['Overdue',money(s.overdue)],['Next instalment',s.upcoming?(s.upcoming_amount?money(s.upcoming_amount)+' / ':'')+s.upcoming:'None']]
+      .map(([title,body])=>({title,body}));
+  }
+  function renderSummary(rows){
+    $('feeSummary').innerHTML=rows.map(({title,body})=>'<div class="day"><small>'+esc(title)+'</small><strong>'+esc(body)+'</strong></div>').join('');
+    $('feeSummary').hidden=false;
+  }
+  if(shell.savedScreen?.()){
+    const saved=shell.savedScreen(),r=shell.familyView();
+    if(!r)return;
+    $('feeFilters').hidden=true;
+    status.textContent=r.title+' · '+new Date(r.syncedAt).toLocaleString()+'. Connect to make payments.';
+    renderSummary(r.rows);
+    list.hidden=true;
     if(!saved?.valid()||!r.yearId)return;
     const store=shell.privateView?.('fees_collections','receipts:'+r.campus+':'+r.yearId);
     const copy=await store?.read().catch(()=>null),value=copy?.value;
     if(!saved.valid()||value?.ward!==r.studentId||value.schoolId!==r.school||value.campusId!==r.campus||value.yearId!==r.yearId)return;
-    const host=document.getElementById('pageAccessStatus').nextElementSibling;
+    const host=list;
     for(const item of value.copies){
       if(!(item.expires>Date.now()))continue;
       const receipt=document.createElement('details'),summary=document.createElement('summary'),body=document.createElement('p');
@@ -612,6 +616,7 @@
       summary.textContent='Receipt: '+item.plan+' / '+item.amount;
       body.textContent=[item.method,new Date(item.date).toLocaleString('en-IN'),'Receipt: '+item.receipt,'Invoice: '+item.invoice].join(' / ');
       receipt.append(summary,body);
+      host.hidden=false;
       host.append(receipt);
       setTimeout(()=>receipt.remove(),Math.max(0,item.expires-Date.now()));
     }

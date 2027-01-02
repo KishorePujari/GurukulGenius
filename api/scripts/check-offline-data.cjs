@@ -90,14 +90,16 @@ const path=require('node:path');
         localStorage.gg_auth=JSON.stringify(auth);
         await GGSync.write('feed:homework',{rows:[row],expires:Date.now()+60000});
       });
-      await page.addScriptTag({path:path.resolve(__dirname,'../../web/offline-reader.js')});
-      await page.getByText('Math <img src=x>').waitFor({timeout:3000});
-      assert.equal(await page.locator('img').count(),0);
+      assert.equal(await page.evaluate(async()=>{
+        GGShell.canOpen=()=>true;
+        window.source=await GGData.collection('homework');
+        return source.rows()[0].title;
+      }),'Math <img src=x>');
       await page.evaluate(()=>{
         localStorage.gg_read_epoch=crypto.randomUUID();
         window.dispatchEvent(new Event('gg:reads-revoked'));
       });
-      assert.equal(await page.locator('details').count(),0);
+      assert.equal(await page.evaluate(()=>source.rows().length),0);
       assert.equal(await page.evaluate(()=>GGSync.read('feed:homework')),null);
       assert.equal(await page.evaluate(async()=>(await GGSync.read('attendance-pending')).id),'pending');
       await page.evaluate(async()=>{
@@ -107,17 +109,12 @@ const path=require('node:path');
         await GGSync.write('teacher-roster',{day,profileId:'teacher',institutionId:'school',syncedAt:Date.now(),
           expires:Date.now()+60000,classes:[{label:'Class A',students:[{name:'First learner',roll:'R01'},
             {name:'Second learner',roll:'R02'}]}]});
-        await GGData.open({...auth,activeProfile:teacher,token:'secret'},()=>{});
-      });
-      await page.getByRole('button',{name:'My students'}).click({timeout:3000});
-      await page.getByLabel('Search assigned students').fill('R02');
-      assert.deepEqual(await page.locator('li').allTextContents(),['Second learner · R02 · Class A']);
-      await page.evaluate(()=>{
+        if(!(await GGSync.read('teacher-roster'))?.classes?.length)throw Error('Missing directory');
         localStorage.gg_auth=JSON.stringify(auth);
         window.dispatchEvent(new Event('gg:unlocked'));
       });
-      assert.equal(await page.locator('li').count(),0);
-      console.log(platform,'feed delta, expiry budget, isolation, revocation and text-only reader passed');
+      assert.equal(await page.evaluate(()=>GGSync.read('teacher-roster')),null);
+      console.log(platform,'feed delta, expiry budget, isolation and revocation passed');
       await page.close();
     }
   }finally{await browser.close();}

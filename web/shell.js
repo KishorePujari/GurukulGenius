@@ -708,8 +708,63 @@
     if (!link) return;
     event.preventDefault();
     try {
+      const path=link.dataset.privateFile;
+      const screen=savedScreen;
+      const answer=routeName()==='homework_detail'&&path.startsWith('/uploads/homework-answers/')&&
+        state.activeProfile?.roleCode==='TEACHER'&&link.dataset.school===state.activeProfile.tenantId;
+      const switched=screen?.transport;
+      const work=answer&&screen?.record.rows[0];
+      const attempt=work?.review?.submissions.find(s=>s.submission_id===link.dataset.submissionId&&s.submission_file_url===path);
+      if(switched&&(!attempt||work.id!==new URLSearchParams(location.search).get('id')||
+          work.editor?.profileId!==state.activeProfile.profileId||work.workCampus!==screen.campusId))throw Error();
+      const request=attempt&&{homeworkId:work.id,campusId:work.workCampus,revision:work.workRevision,
+        studentId:attempt.student_id,submissionId:attempt.submission_id,version:attempt.attempt_version};
+      const store=answer&&window.GGData&&privateView('manage_homework','answer:'+
+        (request?JSON.stringify([switched?.scope,request]):path));
+      const current=()=>store.valid()&&link.isConnected&&(!screen||screen.valid()&&screen===savedScreen&&
+        (!work||work===screen.record.rows[0]));
+      if(store){
+        const copy=await store.read().catch(()=>null);
+        if(!current())return;
+        let row=copy?.value;
+        if(!await window.GGData.intact(row,current)){
+          if(!current())return;
+          row=null;
+          if(switched){
+            const media=await switched.answer(request);
+            if(!current())return;
+            row={id:work.id,revision:crypto.randomUUID()};
+            await window.GGData.provision([row],[{id:work.id,media}],current,Date.now());
+            if(!row.file||!current())throw Error();
+            await store.save(row);
+          }
+        }
+        if(!current())return;
+        if(row){
+          const host=document.createElement('div');
+          link.after(host);
+          window.GGData.attachment(host,row,()=>{},'Open saved answer',{valid:current});
+          host.querySelector('button')?.click();
+          return;
+        }
+      }
+      if(screen?.transport)throw Error('Requires the selected school session.');
       const blob=await readPrivate(link);
       if (!blob) return;
+      if(store&&blob.size<=8388608&&current()){
+        const row={id:path,revision:crypto.randomUUID()};
+        try{
+          const url=await new Promise((resolve,reject)=>{
+            const reader=new FileReader();
+            reader.onload=()=>resolve(reader.result);
+            reader.onerror=reject;
+            reader.readAsDataURL(blob);
+          });
+          await window.GGData.provision([row],[{id:path,media:url}],current,Date.now());
+          if(row.file&&current())await store.save(row);
+        }catch{ /* Storage pressure must not prevent an authorized download. */ }
+      }
+      if(store&&!current())return;
       const download=document.createElement('a');
       download.href=URL.createObjectURL(blob);
       download.download='attachment.'+link.dataset.privateFile.split('.').pop();
@@ -1046,6 +1101,7 @@
   }
 
   function isItemAllowedByPermission(item) {
+    if(workspace&&!workspace.context)return !!item?.children||workspace.routes.has(item?.key);
     if (!item) return true;
     if (!state.permissionsLoaded) return false;
     if (onlineAdminKeys.has(item.key) && (state.isDemo || networkUnavailable || !navigator.onLine)) return false;
@@ -1154,6 +1210,7 @@
   }
 
   function mobileTabsForRole(roleCode) {
+
     const role=normalizeRoleCode(roleCode);
     const allowed=new Set(navigationFor(role).destinations.map(x=>x.key));
     const primary=primaryPage[role];
@@ -1348,7 +1405,9 @@
   }
   window.addEventListener('gg:inbox-count',e=>mobileBadge('notifications',e.detail.count));
   window.addEventListener('gg:chat-count',e=>mobileBadge('messages',e.detail.count));
+  let chatBadgeRequest=0;
   window.addEventListener('gg:inbox-changed',async()=>{
+    const request=++chatBadgeRequest;
     if(!document.querySelector('[data-badge="messages"]')||document.hidden||
        (state.activeNavKey==='notifications_communication'&&new URLSearchParams(location.search).get('view')==='messages'))return;
     const p=state.activeProfile,token=state.sessionToken;
@@ -1356,7 +1415,7 @@
     if(!campusId||!token)return;
     const out=await fetch(api('/family/rooms'),{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
       body:JSON.stringify({institutionId:p.tenantId,campusId,countOnly:true})}).then(r=>r.json()).catch(()=>null);
-    if(out?.ok&&p===state.activeProfile&&token===state.sessionToken)mobileBadge('messages',out.count);
+    if(out?.ok&&request===chatBadgeRequest&&p===state.activeProfile&&token===state.sessionToken)mobileBadge('messages',out.count);
   });
   function openPageFinder(){
     const profile=state.activeProfile,version=contextVersion;
@@ -2636,7 +2695,7 @@
             if(!valid)return {ok:false,offline:true,error:'Unable to verify the update.'};
             if(response.status===426&&payload.update.required)return payload;
           }
-          return response.ok ? payload : {ok:false,denied:[401,403].includes(response.status),error:payload.error||'Unable to verify access.'};
+          return response.ok ? payload : {ok:false,unauthorized:response.status===401,denied:[401,403].includes(response.status),error:payload.error||'Unable to verify access.'};
         } catch (error) {
           return {ok:false,offline:error instanceof TypeError||error?.name==='TimeoutError',error:'Unable to reach the server.'};
         }
@@ -2647,7 +2706,227 @@
   }
   let contextVersion = 0;
   let networkUnavailable=false;
-  let savedScreen=null;
+  let workspace=null;
+  function mountWorkspace(profile,profiles,groups,chosen,routes,copy,valid,transport,projection){
+    closeInbox();
+    inboxRequest?.abort();
+    const owner=workspace?.owner||state.activeProfile;
+    const group=groups.find(g=>g.id===chosen);
+    if(!valid()||!group)throw Error();
+    const context=group.context?.[0]?.context;
+    workspace={owner,routes,context};
+    networkUnavailable=true;
+    state.activePermissions=context?.permissions?.map(normalizePermissionCode)|| (routes.has('notifications_communication')?['communication.family']:[]);
+    state.activeFeatureFlags={...Object.fromEntries((context?.disabled||[]).map(k=>[k,false])),BOT_ASSISTANT:false};
+    state.pins=[];
+    state.permissionsLoaded=true;
+    savedScreen=null;
+    const status=document.getElementById('pageAccessStatus');
+    status.hidden=true;
+    const host=status.nextElementSibling;
+    host.style.display='grid';
+    const readers={homework_parent:['homework','#hwpFeed'],attendance_parent:['attendance','.atp-root'],
+      circulars_feed:['circulars','#cfBucket'],notice_board:['notices','#nbPageSize'],
+      ...(new URLSearchParams(location.search).get('view')==='messages'?{notifications_communication:['chats','#inboxCard']}:{}),
+      academic_calendar:['calendar','#ttAgenda'],timetable:['timetable','#ttAgenda']};
+    for(const id of ['inboxBell','inboxAlert'])document.getElementById(id).hidden=true;
+    renderContext(profile,profiles);
+    state.wards=isWardAwareRole(profile.roleCode)?groups.map(g=>({studentId:g.id,campusId:g.campusId,fullName:g.label})):[];
+    state.activeWardId=state.wards.length?chosen:'';
+    renderWardSelect();
+    setBusy(false);
+    const family=isWardAwareRole(profile.roleCode);
+    if(!family&&!profile.campusId&&groups.length>1){
+      const picker=document.createElement('select');
+      picker.setAttribute('aria-label','Switch campus');
+      picker.replaceChildren(...groups.map(g=>new Option(g.label,g.id,false,g.id===chosen)));
+      picker.onchange=()=>window.GGSchools.select(profile,picker.value,profiles);
+      el.profileSelect.after(picker);
+    }
+    const path=routeName(),params=new URLSearchParams(location.search);
+    const key=({homework_calendar:'homework_parent',homework_detail:profile.roleCode==='TEACHER'&&params.get('from')!=='parent'?'manage_homework':'homework_parent',circular_detail:'circulars_feed',attendance_leaves:'leaves_root'})[path]||path;
+    const matches=[['institutionId',profile.tenantId],['campusId',group.campusId],['studentId',family?chosen:null]]
+      .every(([k,v])=>!params.has(k)||params.get(k)===v);
+    const record={syncedAt:copy.syncedAt,expires:copy.expires};
+    let ready=false;
+    if(matches&&key===state.activeNavKey&&routes.has(key)&&isItemAllowedByPermission({key})&&valid()){
+      if(path==='dashboard'&&host.querySelector('#roleHome')){
+        projection??={current:{actions:[...routes].filter(k=>k!=='dashboard'),widgets:[]},data:{},periods:[],campuses:[],
+          canManage:false,student:family?group.label:undefined,serverTime:copy.day+'T12:00:00+05:30'};
+        ready=true;
+      }else if(path==='manage_homework'&&group.actions.includes('publishWork')&&group.classes?.length){
+        record.rows=group.homework||[];
+        const classes=group.classes;
+        const distinct=field=>[...new Set(classes.map(c=>c[field]))].map(id=>({id,name:classes.find(c=>c[field]===id).title}));
+        Object.assign(record,{courses:distinct('courseId'),academicYears:distinct('yearId'),
+          sections:classes.map(c=>({id:c.id,name:c.title,campusId:group.campusId,academicYearId:c.yearId,courseId:c.courseId})),
+          ...context?.editor,classes,canCreate:true,canEvaluate:false,viewerType:profile.roleCode,
+          institutions:[{id:profile.tenantId,name:profile.tenantName}],campuses:[{id:group.campusId,name:group.label}]});
+        ready=true;
+      }else if(path==='students'&&profile.roleCode==='TEACHER'){
+        record.classes=group.attendance.filter(r=>r.members?.length).map(r=>({label:r.title,students:r.members}));
+        ready=record.classes.length>0;
+      }else if(path==='attendance_take'&&group.actions.includes('register')){
+        Object.assign(record,{profileId:profile.profileId,institutionId:profile.tenantId,day:copy.day,
+          classes:(group.attendance||[]).filter(r=>r.policy?.campusId===group.campusId&&r.members?.length)
+            .map(r=>({...r.policy,students:r.members}))});
+        ready=record.classes.length>0&&window.GGRegister?.matches(record,profile);
+      }else if(path==='personal_settings'&&context?.leave&&group.actions.includes('employeeLeave')){
+        record.value=context.leave;
+        ready=true;
+      }else if(path==='support'&&group.actions.includes('ticket')){
+        ready=true;
+      }else if(path==='notifications_communication'&&!['messages','manage'].includes(params.get('view'))&&
+        group.actions.includes('alertRead')&&Array.isArray(group.alerts)){
+        record.value=group.alerts;
+        ready=true;
+      }else{
+        const detail=path==='homework_detail'||path==='circular_detail';
+        const source=({homework_calendar:['homework'],homework_detail:['homework','#hwParentView'],circular_detail:['circulars'],
+          attendance_leaves:['leaves']})[path]||readers[path];
+        if(source&&(!source[1]||host.querySelector(source[1]))&&Array.isArray(group[source[0]])){
+          record.rows=group[source[0]].filter(r=>(!detail||r.id===params.get('id'))&&(!r.until||Date.parse(r.until)>Date.now()));
+          ready=true;
+        }
+      }
+    }
+    if(ready)savedScreen={valid,transport,campusId:group.campusId,groupId:chosen,record,projection};
+    else{
+      host.replaceChildren();
+      status.hidden=false;
+      status.textContent=matches?'Connect to your school to load this page. ':'This link is for a different selection. ';
+      const back=element('a','Dashboard','pill');
+      back.href='./dashboard.html';
+      status.append(back);
+    }
+    return host;
+  }
+
+  let savedScreen=null,collection=null;
+  const localListeners=new Set();
+  function onVerified(fn){
+    localListeners.add(fn);
+    if(savedScreen?.verified && savedScreen.valid())void Promise.resolve().then(fn).catch(()=>{});
+    return ()=>localListeners.delete(fn);
+  }
+  function invalidateLocalAccess(message){
+    revokeOfflineReads();
+    if(collection||savedScreen){
+      state.permissionsLoaded=false;
+      const back=document.createElement('a');
+      back.href='./dashboard.html';
+      back.textContent='Return to Dashboard';
+      const reason=document.createElement('p');
+      reason.setAttribute('role','alert');
+      reason.textContent=message||'Connect to refresh your access.';
+      document.body.replaceChildren(reason,back);
+    }
+  }
+  // Resolve the normal controller as soon as a verified local scope is available.
+  // Security checks and scoped deltas continue without remounting that controller.
+  async function startCollection(auth,version,name){
+    const page=routeName(),query=new URLSearchParams(location.search);
+    const teacher=auth.activeProfile?.roleCode==='TEACHER';
+    const messages=page==='notifications_communication'&&query.get('view')==='messages';
+    const register=teacher&&page==='attendance_take';
+    const editor=teacher&&page==='manage_homework';
+    if(!name&&!messages&&!register&&!editor)return false;
+    const saved=await savedCopy(auth);
+    if(!saved?.valid()||saved.record.missing||version!==contextVersion)return false;
+    if(register&&(saved.record.directoryOnly||query.has('date')&&query.get('date')!==saved.record.day||
+      query.has('section')&&!saved.record.classes.some(c=>c.id===query.get('section'))))return false;
+    if(!await restoreNavigation(auth,version)||version!==contextVersion||!saved.valid())return false;
+    if(name){
+      collection=await window.GGData.collection(name);
+      if(!collection?.valid()||version!==contextVersion)return false;
+    }
+    const status=document.getElementById('pageAccessStatus');
+    status.hidden=true;
+    status.nextElementSibling.style.display='grid';
+    savedScreen={...saved,valid:collection?.valid||saved.valid,verified:false};
+    const active=savedScreen;
+    const check=()=>{
+      if(active!==savedScreen)return;
+      if(!active.valid()){
+        document.body.replaceChildren(element('a','Return to Dashboard','pill'));
+        document.body.firstChild.href='./dashboard.html';
+        return;
+      }
+      setTimeout(check,Math.min(2147483647,Math.max(1000,active.record.expires-Date.now()+1)));
+    };
+    if(!collection)check();
+    else if(page==='homework_detail'||page==='circular_detail'){
+      const id=query.get('id');
+      const update=()=>{
+        const row=collection.rows().find(r=>r.id===id);
+        active.record.rows=row?[row]:[];
+        if(!row){
+          const back=element('a','Return to Dashboard','pill');
+          back.href='./dashboard.html';
+          status.nextElementSibling.replaceChildren(element('p','This item is no longer available.'),back);
+        }
+      };
+      update();
+      collection.subscribe(update);
+      check();
+    }
+    setBusy(false);
+    return true;
+  }
+  async function verifyCollection(auth,version){
+    const active=savedScreen;
+    const current=()=>version===contextVersion&&active===savedScreen&&active.valid();
+    let busy=false,retry,delay=5000;
+    function retryLater(){
+      if(!current()||document.hidden||!navigator.onLine)return;
+      retry=setTimeout(verify,delay);
+      delay=Math.min(delay*2,120000);
+    }
+    async function verify(){
+      if(!current()||busy||document.hidden||!navigator.onLine)return;
+      clearTimeout(retry);
+      busy=true;
+      try{
+        let out=await bootstrap(state.sessionToken);
+        if(!current())return;
+        if(out.unauthorized&&window.GGSession?.renew&&await window.GGSession.renew()){
+          if(!current())return;
+          out=await bootstrap(state.sessionToken);
+        }
+        if(!current())return;
+        if(out.offline&&out.error!=='Unable to verify the update.')return retryLater();
+        const snap=out.snapshot,p=auth.activeProfile;
+        if(!out.ok||out.update?.required||out.requiresPasswordChange||
+          !['tenantId','profileId','roleCode','campusId'].every(k=>(out.activeProfile?.[k]??null)===(p[k]??null))||
+          snap?.tenantId!==p.tenantId||snap.profileId!==p.profileId||!Array.isArray(snap.effectivePermissions)||
+          readPolicy(snap.effectivePermissions.map(normalizePermissionCode).filter(Boolean),normalizeFeatureFlags(snap.effectiveFeatureFlags))!==
+            readPolicy(state.activePermissions,state.activeFeatureFlags)){
+          invalidateLocalAccess(out.error||'Access changed. Reopen your dashboard.');
+          if(out.update?.required)location.replace('./dashboard.html');
+          return;
+        }
+        await applyCompatibility(out.compatibility,version);
+        if(!current())return;
+        networkUnavailable=false;
+        await bindHints(state.activeProfile);
+        if(!current())return;
+        if(collection)await collection.refresh();
+        if(!current())return;
+        active.verified=true;
+        await Promise.all([...localListeners].map(fn=>fn()));
+        if(!current())return;
+        delay=5000;
+        void window.GGFlows?.retry();
+        startInbox();
+      }catch{ retryLater(); }
+      finally{busy=false;}
+    }
+    window.addEventListener('online',verify);
+    document.addEventListener('visibilitychange',verify);
+    window.addEventListener('gg:unlocked',verify);
+    window.addEventListener('gg:access-verified',verify);
+    await verify();
+  }
   const navResource='feed:navigation-v1';
   const navLifetime=7*86400000;
   function refreshPlatformNav(){
@@ -2795,6 +3074,7 @@
     return JSON.stringify([[...permissions].sort(),Object.keys(flags).sort().map(k=>[k,flags[k].enabled])]);
   }
   if(window.GGSession)window.addEventListener('gg:access-verified',async()=>{
+    if(savedScreen?.verified!==undefined&&!workspace)return;
     if(!savedScreen && !window.GGBundledScreen && !networkUnavailable){
       if(state.sessionToken)await loadContext();
       return;
@@ -2827,11 +3107,6 @@
   });
   const routeName=()=>location.pathname.split('/').pop().replace(/\.html$/,'');
   const localPage=()=>Object.hasOwn(savedRoutes,routeName());
-  let preview=null;
-  function finishPreview(){
-    preview?.remove();
-    preview=null;
-  }
   async function savedCopy(auth){
     const sync=window.GGSync,p=auth.activeProfile;
     if(!window.GGSession || !sync?.mobile || !sync.identity() || !p || auth.isDemo || auth.requiresPasswordChange)return false;
@@ -2843,7 +3118,9 @@
       ?'feed:private:family:campuses':savedRoutes[path],teacher=p.roleCode==='TEACHER';
     const accessKey=resource==='feed:homework'?'homework_parent':name;
     if(resource.startsWith('feed:private:')){
-      if(!state.permissionsLoaded||p.roleCode.startsWith('COMPANY_')||!isItemAllowedByPermission({key:path}))return false;
+      if(!state.permissionsLoaded && resource==='feed:private:family:campuses'){
+        if(!['PARENT','TEACHER'].includes(p.roleCode))return false;
+      }else if(!state.permissionsLoaded||p.roleCode.startsWith('COMPANY_')||!isItemAllowedByPermission({key:path}))return false;
       if(path==='personal_settings'&&(family||!p.campusId||!getCurrentPermissionSet().has('staff.leave.self')))return false;
     }else if(state.permissionsLoaded&&!canSync(accessKey))return false;
     if((['teacher-roster','feed:homework-editor'].includes(resource)&&!teacher)||
@@ -3014,96 +3291,6 @@
     label:r.title,text:r.title+' · '+r.body}));
   window.GGDates={monthView,attendanceEntry,savedAttendance,dateDisclosure,eventDates};
 
-  async function previewScreen(auth,version){
-    const sync=window.GGSync;
-    if(!sync?.nativeRecords || !navigator.onLine || window.GGBundledScreen || version!==1||['students','homework_detail','circular_detail','homework_calendar'].includes(routeName()))return;
-    const name=state.activeNavKey;
-    const query=new URLSearchParams(location.search);
-    if(query.has('institutionId') && query.get('institutionId')!==auth.activeProfile?.tenantId)return;
-    const saved=await savedCopy(auth);
-    if(/^feed:(view|private):/.test(savedRoutes[routeName()]))return;
-    if(!saved || !saved.valid() || version!==contextVersion || !preview?.waiting)return;
-    const {record,valid}=saved;
-    let expires=record.expires;
-    let stamp=record.syncedAt;
-    let rows=record.rows;
-    if(name==='homework_parent'&&['PARENT','STUDENT'].includes(auth.activeProfile.roleCode)){
-      const baseline=await sync.read('feed:baseline:homework');
-      const params=new URLSearchParams(baseline?.query||'');
-      if(baseline?.parts?.length && baseline.syncedAt>stamp && baseline.syncedAt<=Date.now() &&
-          params.get('studentId')===JSON.parse(sync.identity()||'[]')[6] &&
-          params.get('institutionId')===auth.activeProfile.tenantId){
-        stamp=baseline.syncedAt;
-        expires=Math.min(expires,stamp+sync.ttl);
-        rows=baseline.parts.slice(0,20).map(([,r])=>({title:r.title,body:r.description,date:r.dueAt||r.assignedAt,undated:!r.dueAt,mode:r.mode}));
-      }
-    }
-    const card=document.createElement('section');
-    card.id='localPreview';
-    card.className='dash-card';
-    const add=(tag,text)=>{
-      const item=document.createElement(tag);
-      item.textContent=text;
-      card.append(item);
-      return item;
-    };
-    if(name!=='attendance_take')add('p','Saved '+new Date(stamp).toLocaleTimeString()+' · Checking for updates…').setAttribute('role','status');
-    if(name==='attendance_take'){
-      if(query.has('date') && query.get('date')!==record.day)return;
-      const section=query.has('section')?record.classes.find(c=>c.id===query.get('section')):
-        window.GGAttendanceChoice?.current(record.classes).group;
-      if(!section && query.has('section'))return;
-      if(section){
-        add('h3',section.label+' · '+record.day);
-        for(const s of section.students)add('p',[s.roll,s.name,s.leave?'Approved leave':''].filter(Boolean).join(' · '));
-      }else for(const c of record.classes)add('p',c.label+' · '+c.students.length+' students');
-    }else if(name==='manage_homework'){
-      add('h3','Add Homework');
-      const scope={kind:'homework',institutionId:auth.activeProfile.tenantId,profileId:auth.activeProfile.profileId,
-        campusId:auth.activeProfile.campusId||undefined};
-      const draft=await sync.read(window.GGWork.draftKey(scope));
-      const fields=draft?.value?.fields;
-      if(fields && draft.value.action!=='clear'){
-        add('strong',fields.hwModalTitleField||'Private draft');
-        add('p',fields.hwModalDescription||'');
-      }
-      for(const section of record.sections){
-        const course=record.courses.find(c=>c.id===section.courseId);
-        add('p',[course?.name,section.name].filter(Boolean).join(' / '));
-      }
-    }else if(name==='attendance_parent'){
-      savedAttendance(card,rows,true);
-    }else{
-      if(name==='academic_calendar'||name==='leaves_root'){
-        const events=name==='academic_calendar'?eventDates(rows.filter(r=>!r.until||Date.parse(r.until)>Date.now())):
-          rows.filter(r=>r.id!=='student').map(r=>({from:r.date,to:r.body,label:r.title}));
-        monthView(add('div',''),events,{preview:true});
-      }
-      for(const row of rows.slice(0,12)){
-        if(row.until && Date.parse(row.until)<=Date.now())continue;
-        add('h3',row.title||row.id);
-        if(name==='homework_parent')add('small',row.undated?'No deadline':'Due '+new Date(row.date).toLocaleString());
-        add('p',row.body).style.whiteSpace='pre-line';
-      }
-    }
-    if(!valid() || expires<=Date.now() || version!==contextVersion || !preview?.waiting || card.childElementCount<2)return;
-    const status=document.getElementById('pageAccessStatus');
-    const check=()=>{if(!valid() || expires<=Date.now())finishPreview();};
-    const events=['gg:reads-revoked','gg:ward-changed','storage','gg:unlocked'];
-    window.addEventListener('pagehide',finishPreview,{once:true});
-    const timer=setTimeout(finishPreview,Math.min(2147483647,expires-Date.now()));
-    for(const event of events)window.addEventListener(event,check);
-    document.addEventListener('visibilitychange',check);
-    preview={remove(){
-      clearTimeout(timer);
-      window.removeEventListener('pagehide',finishPreview);
-      for(const event of events)window.removeEventListener(event,check);
-      document.removeEventListener('visibilitychange',check);
-      card.remove();
-    }};
-    status.before(card);
-    setBusy(false);
-  }
   async function openSavedScreen(auth){
     const saved=await savedCopy(auth);
     if(!saved)return false;
@@ -3182,51 +3369,14 @@
     };
   }
 
-  function savedReader(){
-    if(!savedScreen)return false;
+  // The page controller owns rendering. Never replace its root with a saved viewer.
+  function familyView(){
+    if(!savedScreen||!savedRoutes[routeName()]?.startsWith('feed:view:'))return;
     const {record,valid}=savedScreen;
-    if(!valid())return true;
-    const path=routeName(),circular=path==='circular_detail';
-    const host=document.getElementById('pageAccessStatus').nextElementSibling;
-    if(savedRoutes[path]?.startsWith('feed:view:')){
-      const section=element('section',null,'dash-card');
-      section.append(element('h2',record.title),element('p','As of '+new Date(record.syncedAt).toLocaleString()+
-        ' · Connect for updates and actions.'));
-      for(const row of record.rows){
-        const item=element('article',null,'news-item');
-        item.append(element('h3',row.title),element('p',row.body,'news-copy'));
-        section.append(item);
-      }
-      if(!record.rows.length)section.append(element('p','No records in this selection.'));
-      host.replaceChildren(section);
-      return true;
-    }
-    const article=element('article',null,'dash-card news-item hw-reader');
-    const back=element('a',circular?'Back to Circulars':'Back to Homework','pill');
-    back.href=circular?'./circulars_feed.html':'./homework_parent.html';
-    article.append(back);
-    host.replaceChildren(article);
-    if(path==='homework_calendar'){
-      const calendar=element('div');
-      article.append(element('h3','Homework deadlines'),calendar);
-      monthView(calendar,record.rows.filter(r=>!r.undated).map(r=>({
-        from:new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Kolkata'}).format(new Date(r.date)),
-        label:r.title,text:r.title
-      })),{empty:'No saved deadline'});
-      return true;
-    }
-    const row=record.rows[0];
-    article.append(element('h2',row.title),element('p',row.body,'news-copy'));
-    if(circular){
-      window.CircularTools.savedActions(article,row);
-      window.CircularTools.observe(article.parentElement,id=>id===row.id&&valid()&&window.GGFlows.circular(row,'read'));
-    }else{
-      article.append(element('p',row.undated?'No deadline':'Due '+new Date(row.date).toLocaleString()));
-      if(row.file)window.GGData.attachment(article,row);
-      else if(row.hasAttachments)article.append(element('p','Reconnect to open attachments.'));
-    }
-    return true;
+    if(!valid()||!Array.isArray(record.rows))return;
+    return record;
   }
+
   async function recoverNoticeBoard(){
     if(state.activeNavKey!=='notice_board'||!window.GGSession||savedScreen)return false;
     const auth=await window.GGSession.read();
@@ -3236,7 +3386,7 @@
   if (window.GGSession) window.addEventListener('gg:renewed',event=>{state.sessionToken=event.detail.token;});
   const storeAuth=value=>window.GGSession?window.GGSession.update(value):localStorage.setItem('gg_auth',JSON.stringify(value));
   async function loadContext() {
-    finishPreview();
+    if(workspace||collection)return location.reload();
     invalidateReads();
     const version = ++contextVersion;
     const authRaw = localStorage.getItem('gg_auth');
@@ -3266,19 +3416,55 @@
     }
 
     if(window.GGSession && !window.GGSync)await loadHelper('GGSync','session-sync').catch(()=>{});
+    if(window.GGSync?.nativeRecords&&!auth.isDemo&&!auth.requiresPasswordChange&&auth.activeProfile?.roleCode&&
+       !auth.activeProfile.roleCode.startsWith('COMPANY_')){
+      const saved=await window.GGSync.read('feed:school:v1:selection');
+      if(version!==contextVersion)return;
+      if(saved?.expires>Date.now()){
+        await loadHelper('GGSchools','school-workspaces');
+        await loadHelper('GGData','offline-data');
+        const nav=await window.GGSync.read(navResource);
+        if(version!==contextVersion)return;
+        if(!platformPage()&&nav?.owner===window.GGSync.identity()&&nav.syncedAt<=Date.now()&&nav.expires>Date.now()&&
+           nav.expires<=nav.syncedAt+navLifetime&&Array.isArray(nav.profiles)){
+          state.activeProfile=auth.activeProfile;
+          if(await window.GGSchools.restoreSelection(nav.profiles,nav.expires)){
+            if(savedScreen){
+              const resource=savedRoutes[routeName()];
+              if(['homework_parent','notice_board','circulars_feed','attendance_parent','homework_detail','circular_detail','homework_calendar','timetable','academic_calendar','attendance_leaves'].includes(routeName()))
+                collection=await window.GGData.collection(resource.slice(5),savedScreen);
+              return;
+            }
+            return new Promise(()=>{});
+          }
+        }
+        // Never fall through to the owner's page for a stale destination.
+        if(version!==contextVersion)return;
+        const status=document.getElementById('pageAccessStatus');
+        status.hidden=false;
+        status.textContent='This selection is no longer available. ';
+        const back=element('button','Return to '+roleLabel(auth.activeProfile),'pill');
+        back.onclick=()=>window.GGSchools.select(auth.activeProfile,null,[auth.activeProfile]);
+        status.append(back);
+        setBusy(false);
+        return new Promise(()=>{});
+      }
+    }
     if(!platformPage() && window.GGSync?.nativeRecords && version===1 && localPage()){
-      preview={waiting:true,remove(){}};
-      void previewScreen(auth,version).catch(()=>{});
+      const name=window.GGData?.sourceFor?.(routeName(),auth.activeProfile);
+      if(await startCollection(auth,version,name)){
+        networkUnavailable=!navigator.onLine;
+        void verifyCollection(auth,version);
+        return;
+      }
+
     }
     let out = window.GGBundledScreen?{ok:false,offline:true}:await bootstrap(state.sessionToken);
-    if(version===contextVersion && (!out.ok || out.update?.required || out.requiresPasswordChange))finishPreview();
     if (!out.ok && !out.update && !out.offline && window.GGSession && !auth.isDemo && !auth.requiresPasswordChange) {
       try { if (await window.GGSession.renew()) out=await bootstrap(state.sessionToken); }
       catch {out={ok:false,error:'Reconnect to verify your session.'};}
     }
     if (version !== contextVersion) return;
-    if(out.ok && preview && ['tenantId','profileId','campusId','roleCode'].some(k=>
-      (auth.activeProfile?.[k]??null)!==(out.activeProfile?.[k]??null)))finishPreview();
     networkUnavailable=out.offline===true;
     if(out.update?.required){
       revokeOfflineReads();
@@ -3312,7 +3498,24 @@
         }
         if(localPage() && await openSavedScreen(auth))return;
         if(state.activeNavKey==='dashboard' && document.getElementById('roleHome') && window.GGDashboardSync){
-          void window.GGSchools?.restoreSelection(state.profiles).catch(()=>{});
+          const profile=state.activeProfile;
+          const sites=await window.GGSchools?.campusChoices?.(profile);
+          if(version!==contextVersion)return;
+          if(sites?.length>1){
+            const campus=document.createElement('select');
+            campus.className='profile-combo';
+            campus.setAttribute('aria-label','Switch campus');
+            campus.add(new Option('All campuses',''));
+            for(const site of sites)campus.add(new Option(site.label,site.id));
+            campus.onchange=async()=>{
+              const id=campus.value;
+              campus.value='';
+              if(!id||version!==contextVersion)return;
+              try{await window.GGSchools.select(profile,id,state.profiles);}
+              catch{setMessage('Connect to refresh campus access.');}
+            };
+            el.profileSelect.after(campus);
+          }
           const status=document.getElementById('pageAccessStatus');
           status.hidden=true;
           status.nextElementSibling.style.display='grid';
@@ -3321,9 +3524,9 @@
         if(state.activeNavKey==='sync_center')return;
         const status=document.getElementById('pageAccessStatus');
         const path=location.pathname.split('/').pop().replace(/\.html$/,'');
-        const supported=path==='dashboard'||Object.values(window.GGFlows?.routes||{}).includes(path);
         const host=status.nextElementSibling;
-        if(supported && await window.GGData?.open(auth,()=>setBusy(false),host)){
+        if(Object.values(window.GGFlows?.routes||{}).includes(path)&&
+           await window.GGFlows.mount(host,path)&&version===contextVersion){
           status.hidden=true;
           host.style.display='grid';
         }else{
@@ -3433,7 +3636,6 @@
       };
       const key = aliases[pageKey] || (NAV_PERMISSION_RULES[pageKey] ? pageKey : state.activeNavKey);
       const allowed = pageAllowed();
-      if(!allowed)finishPreview();
       if (!allowed && ['academic_calendar','students','attendance_take','manage_homework','notifications_communication'].includes(key)) {
         if(window.GGSession)revokeOfflineReads();
         else clearLocalSnapshots();
@@ -3452,7 +3654,7 @@
     if(state.permissionsLoaded && !state.isDemo)window.GGData?.start();
     if(state.permissionsLoaded && !state.isDemo && window.GGSync?.nativeRecords && state.activeNavKey==='dashboard' && window.GGSchools){
       const profiles=schoolProfiles(state.profiles,state.activeProfile);
-      void window.GGSchools.prepare(profiles).catch(()=>{});
+      void window.GGSchools.prepare(profiles,version===1).catch(()=>{});
     }
     if (!state.isDemo && state.permissionsLoaded && window.GG_CONFIG?.nativeApp &&
         location.pathname.endsWith('/dashboard.html')) {
@@ -3512,8 +3714,8 @@
     closeInbox();
     void connectInbox();
     // A successful subscription reconciles on "ready". Bound the wait for older proxies.
-    if(streamController)initialBadge=setTimeout(()=>void refreshNotificationInboxSummary(),1800);
-    else if(!document.hidden && navigator.onLine)void refreshNotificationInboxSummary();
+    if(streamController)initialBadge=setTimeout(()=>void refreshNotificationInboxSummary(true),1800);
+    else if(!document.hidden && navigator.onLine)void refreshNotificationInboxSummary(true);
   }
   function closeInbox() {
     clearTimeout(initialBadge);
@@ -3587,6 +3789,7 @@
 
   let handlingTap = false;
   async function consumeNotificationTap() {
+    if(workspace)return;
     const bridge = window.GGNative;
     if (handlingTap || !bridge?.getPendingNotificationOpen || !state.sessionToken ||
         !isItemAllowedByPermission({key:'notifications_communication'})) return;
@@ -3620,7 +3823,7 @@
     window.dispatchEvent(new Event('gg:inbox-changed'));
   });
   let lastSummary=0;
-  async function refreshNotificationInboxSummary() {
+  async function refreshNotificationInboxSummary(reconcile=false) {
     const bell = document.getElementById('inboxBell');
     const banner = document.getElementById('inboxAlert');
     if (!bell || !banner) return;
@@ -3678,6 +3881,8 @@
       }
       previousUnread = {count,newest};
       lastSummary=Date.now();
+      // Without push or streaming, even muted conversations can have new messages.
+      if(reconcile===true&&!document.hidden)window.dispatchEvent(new Event('gg:inbox-changed'));
     } catch (_) {
       // Keep the last known count when connectivity drops.
     }
@@ -3817,6 +4022,7 @@
   document.addEventListener('visibilitychange',scheduleHints);
 
   async function registerNativePushToken(activeProfile) {
+    if(workspace)return;
     if (pushRegistrationState.inFlight) return;
     const token = String(state.sessionToken || '').trim();
     const pushToken = getNativePushToken();
@@ -4327,15 +4533,16 @@
         if (state.suppressSelectChange) return;
         const selected=state.profiles.find(p=>p.profileId===profileId);
         el.profileSelect.value=state.activeProfile.profileId;
-        if(!selected||profileId===state.activeProfile.profileId||el.profileSelect.disabled)return;
+        const owner=workspace?.owner||state.activeProfile;
+        if(!selected||profileId===(reconnecting?owner:state.activeProfile).profileId||el.profileSelect.disabled)return;
         if(window.GGSync?.nativeRecords){
           const owner=window.GGSync.identity(),version=contextVersion;
-          const offline=!reconnecting&&await savedSwitchNeeded();
+          const offline=!reconnecting&&(workspace||await savedSwitchNeeded());
           if(!owner||owner!==window.GGSync.identity()||version!==contextVersion||el.profileSelect.disabled)return;
           if(offline){
             try{
               await loadHelper('GGSchools','school-workspaces');
-              await window.GGSchools.open(selected,undefined,state.profiles);
+              await window.GGSchools.select(selected,requestedWard,state.profiles);
             }catch{setMessage('Go online to prepare this school.');}
             return;
           }
@@ -4356,12 +4563,12 @@
           const out = await postJson(api('/auth/profile/select'), { token: state.sessionToken, profileId });
           if((out.offline||out.retryable&&!out.conflict)&&!reconnecting&&window.GGSync?.nativeRecords){
             await loadHelper('GGSchools','school-workspaces');
-            return await window.GGSchools.open(selected,undefined,state.profiles);
+            return await window.GGSchools.select(selected,requestedWard,state.profiles);
           }
           if (!out.ok) return setMessage(out.error || 'Switch failed', true);
           const auth=JSON.parse(localStorage.getItem('gg_auth')||'null');
           if (!(window.GGSession?auth?.session:auth?.token===state.sessionToken) ||
-              auth?.activeProfile?.profileId!==state.activeProfile.profileId ||
+              auth?.activeProfile?.profileId!==owner.profileId ||
               ['profileId','tenantId','campusId','roleCode'].some(k=>(selected[k]??null)!==(out.activeProfile?.[k]??null))) {
             return location.replace('./dashboard.html');
           }
@@ -4372,7 +4579,7 @@
           if(requestedWard&&isWardAwareRole(selected.roleCode))
             localStorage.setItem('gg_active_ward_'+selected.tenantId+'_'+profileId,requestedWard);
           await storeAuth({...auth,activeProfile:out.activeProfile});
-          location.replace('./dashboard.html');
+          location.replace(reconnecting?location.href:'./dashboard.html');
           return true;
         } catch (_err) {
           setMessage('Failed to switch context', true);
@@ -4387,7 +4594,7 @@
         if(!navigator.onLine||!window.GGSync?.nativeRecords)return false;
         const selected=state.profiles.find(q=>['tenantId','campusId','profileId','roleCode'].every(k=>(p[k]??null)===(q[k]??null)));
         if(!selected)return false;
-        if(selected.profileId!==state.activeProfile.profileId)
+        if(selected.profileId!==(workspace?.owner||state.activeProfile).profileId)
           return switchProfile(selected.profileId,ward,true);
         if(!ward||!state.wards.some(w=>w.studentId===ward)||window.GGWork?.hasPending()||!await safeSchoolSwitch())return false;
         localStorage.setItem('gg_active_ward_'+p.tenantId+'_'+p.profileId,ward);
@@ -4402,12 +4609,12 @@
         el.wardSelect.value=state.activeWardId;
         if(!wardId||wardId===state.activeWardId||!state.wards.some(w=>w.studentId===wardId))return;
         const version=contextVersion;
-        const offline=window.GGSync?.nativeRecords&&await savedSwitchNeeded();
+        const offline=workspace||window.GGSync?.nativeRecords&&await savedSwitchNeeded();
         if(version!==contextVersion||el.wardSelect.disabled)return;
         if(offline){
           try{
             await loadHelper('GGSchools','school-workspaces');
-            await window.GGSchools.open(state.activeProfile,wardId,state.profiles);
+            await window.GGSchools.select(state.activeProfile,wardId,state.profiles);
           }catch{setMessage('Connect to load this child’s records.');}
           return;
         }
@@ -4580,7 +4787,7 @@
       document.getElementById('inboxAlert').hidden = true;
     });
     const refreshVisible = () => {
-      if (!document.hidden && navigator.onLine && state.activeProfile) void refreshNotificationInboxSummary();
+      if (!document.hidden && navigator.onLine && state.activeProfile) void refreshNotificationInboxSummary(true);
     };
     let fallbackDelay=20000;
     const resumeInbox = () => {
@@ -4643,7 +4850,6 @@
       if(savedScreen)return;
       if((platformPage() || (window.GGSync?.nativeRecords && localPage()))
           && !document.getElementById('pageAccessStatus')?.hidden){
-        finishPreview();
         setBusy(false);
         return new Promise(()=>{});
       }
@@ -4761,6 +4967,7 @@
   }
 
   window.GGShell = {
+    mountWorkspace,workspaceOwner:()=>workspace?.owner,
     registrationTypes,
     wizardTabs,
     helpButton,
@@ -4778,7 +4985,6 @@
       return true;
     },
     receiveHints,marker,savedMarker,pushReady,
-    finishPreview,
     async mobileRead(path,params,field,retain){
       const url=api('/'+path+'?'+params);
       if(!window.GGSync?.nativeRecords)return getJson(url);
@@ -4791,11 +4997,12 @@
         return out;
       }catch{return {ok:false,error:'Unable to refresh. Check the active profile and retry.'};}
     },
-    savedRoutes,savedReader,familySnapshot,privateView,
+    savedRoutes,familyView,familySnapshot,privateView,onVerified,
     denySavedView:()=>{
       const resource=savedRoutes[routeName()];
       if((/^feed:(view|private):/.test(resource)||routeName()==='homework_detail')&&window.GGSync?.nativeRecords)revokeOfflineReads();
     },
+    collection:()=>collection,invalidateLocalAccess,
     savedScreen:()=>savedScreen,
     recoverNoticeBoard,
     mobileActions,

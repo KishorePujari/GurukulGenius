@@ -97,6 +97,7 @@
     return Number(x.fine)>0&&!x.settlement?btn('settle','Settle fine'):'';
   }
   function render(x,i) {
+    if(x.loanSummary)return loanCard(x.title,x.body);
     let info,badge;
     if (tab.value==='Reports') return `<section class="record"><div class="identity"><strong>${esc(x.title)}</strong>
       <small>${esc(x.author)} / ${x.copies} copies / ${x.issued} issues / ${x.outstanding} out / ${x.overdue} overdue / ${x.waiting} waiting</small>
@@ -363,7 +364,27 @@
   };
   $('libFilters').onsubmit=e=>{e.preventDefault();q=search.value;number=1;run(load);};
   await shell.boot();
-  if(shell.savedReader?.())return;
+  function loanCard(title,body){
+    return '<section class="record"><div class="identity"><strong>'+esc(title)+'</strong><small>'+esc(body)+'</small></div></section>';
+  }
+  if(shell.savedScreen?.()){
+    const saved=shell.familyView();
+    if(!saved)return;
+    status.textContent=saved.title+' · '+new Date(saved.syncedAt).toLocaleString();
+    tab.replaceChildren(new Option('Issued','Issued'));
+    tab.disabled=true;
+    for(const b of $('libFilters').querySelectorAll('button'))b.hidden=true;
+    $('libFilters').onsubmit=e=>e.preventDefault();
+    search.placeholder='Book title';
+    search.oninput=()=>{
+      if(!shell.savedScreen().valid())return list.replaceChildren();
+      const rows=saved.rows.filter(x=>String(x.title).toLowerCase().includes(search.value.trim().toLowerCase()));
+      list.innerHTML=rows.map(x=>render({...x,loanSummary:true})).join('')||'No matching records.';
+      $('libCount').textContent=rows.length+' shown';
+    };
+    search.oninput();
+    return;
+  }
   window.addEventListener('gg:ward-changed',()=>{
     if (manage) return;
     dialog.close();list.replaceChildren();

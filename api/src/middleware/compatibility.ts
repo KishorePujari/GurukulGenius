@@ -18,7 +18,7 @@ export const compatibilityGate:RequestHandler=async(req,res,next)=>{
   else if(path==='/v1/transport/live')feature='liveTransport';
   else if(path==='/v1/sync-telemetry/device')feature='diagnostics';
   else if(/^\/(v1|api|v1\/api)\/notifications\/inbox\/events$/.test(path))feature='liveInbox';
-  else if((req.method==='GET'||path==='/v1/timetable/read'||path==='/v1/dashboard/landing')&&req.get('X-GG-Rows'))feature='rowSync';
+  else if((req.method==='GET'||['/v1/timetable/read','/v1/dashboard/landing','/v1/family/rooms','/v1/family/history'].includes(path))&&req.get('X-GG-Rows'))feature='rowSync';
   else return next();
   const stop=()=>{
     if(feature==='rowSync'){

@@ -39,7 +39,7 @@ const widgets={lessons:'planning',homework:'homework_parent',students:'students'
   routes:'transport',attendance:'attendance_compliance',inbox:'notifications_communication',shortcuts:'personal_settings'};
 const keys=(dictionary:object,max:number)=>z.array(z.string().refine(key=>Object.hasOwn(dictionary,key))).max(max)
   .refine(items=>new Set(items).size===items.length);
-const layout=z.object({widgets:keys(widgets,9),actions:keys(destinations,8)}).strict()
+export const layout=z.object({widgets:keys(widgets,9),actions:keys(destinations,8)}).strict()
   .refine(x=>!!(x.actions.length||x.widgets.length),'Choose at least one widget or action.');
 export type Layout=z.infer<typeof layout>;
 const base=z.object({institutionId:z.string().uuid(),profileId:z.string().uuid()});
@@ -181,7 +181,7 @@ export async function workspace(c:Client,a:Actor,action:keyof typeof requests,bo
     :campusId?await dailyWork(c,a,a.tenantId,campusId):[];
   const labels=campusId?await repo.periodLabels(c,a.tenantId,campusId,work):[];
   const periods=work.map((p,i)=>({...p,...labels[i]}));
-  return {canManage,available,current,data,periods,serverTime:new Date().toISOString(),revision,campuses,campusId,studentId:child?.studentId,student:child?.fullName,
+  return {canManage,available,current,defaults:intersect(defaults,available),data,periods,serverTime:new Date().toISOString(),revision,campuses,campusId,studentId:child?.studentId,student:child?.fullName,
     title:template(a.roleCode),personal:!!saved.personal};
 }
 export async function dashboard(token:string,raw:string,body:unknown){

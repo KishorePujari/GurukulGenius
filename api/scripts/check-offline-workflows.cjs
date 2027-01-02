@@ -35,24 +35,39 @@ const path=require('node:path');
       save('library_issue',{op:'issue',barcode:'123',book:'book',kind:'Student',borrower:'b'});
       save('school_store',{op:'handover',id:'allocation',version:'123',items:[{skus:['SKU'],label:'Shirt',remaining:2}]});
       save('facilities',{op:'repair'});
-      save('support',{op:'ticket'});
+      save('support',{op:'ticket',departments:['Academics']});
       save('fixed_assets',{op:'observe',kind:'Stock',code:'KIT',id:'round'});
       save('accreditation',{op:'quality',id:'cycle',revision:1,indicators:[{id:'i',name:'Reading',target:80}],owners:[]});
       GGFlows.capture('governance','s','c','governance',[{op:'compliance',label:'Add requirement'}],[{id:'p',name:'Principal'}]);
       GGFlows.capture('hostel','other','c','Wrong campus',[{label:'wrong'}]);
     });
-    await page.getByText(/Campus compliance saved offline/).waitFor();
-    assert(await page.evaluate(async()=>!!(await GGSync.read('feed:work:school_store'))));
+    await page.waitForFunction(async()=>!!(await GGSync.read('feed:work:governance')));
+    await page.waitForFunction(async()=>!!(await GGSync.read('feed:work:school_store')));
     await page.context().setOffline(true);
-    await page.evaluate(()=>GGData.open({...auth,token:'test'},()=>{}));
-    assert.equal(await page.locator('section > details > summary').count(),13);
-    await page.getByText('Timetable / timetable').click();
-    await page.getByText('Science').waitFor();
+    await page.evaluate(()=>{
+      GGShell.mountPage=({contentHtml})=>document.querySelector('main').innerHTML=contentHtml;
+      GGShell.boot=()=>new Promise(()=>{});
+    });
+    const mount=async k=>{
+      const route=await page.evaluate(k=>{
+        const path=GGFlows.routes[k];
+        history.replaceState(null,'','/'+path+'.html');
+        document.body.dataset.page=path;
+        document.body.dataset.mode='entry';
+        document.body.dataset.title=path;
+        return path;
+      },k);
+      const file=({manage_library:'library',marks_entry:'exams'})[route]||route;
+      await page.addScriptTag({path:path.resolve(__dirname,'../../web/'+file+'.js')});
+      assert(await page.evaluate(route=>GGFlows.mount(document.querySelector('main'),route),route),route);
+      assert.equal(await page.locator('main h2').count(),1);
+      assert.equal(await page.locator('#savedClasses').count(),0);
+    };
     let count=0;
     for(const k of ['marks_entry','planning','transport','hostel','manage_library','library_issue','school_store','facilities','support','fixed_assets','governance','accreditation']){
-      const card=page.locator('section > details').filter({hasText:' / '+k});
       console.log('Testing',k);
-      await card.locator(':scope > summary').click();
+      await mount(k);
+      const card=page.locator('.workflow-actions > article').filter({has:page.getByRole('heading',{name:k,exact:true})});
       await card.locator('details > summary').last().click();
       const form=card.locator('form');
       if(k==='planning'){
@@ -65,7 +80,8 @@ const path=require('node:path');
       if(k==='fixed_assets')await form.getByLabel('Count').fill('5');
       if(k==='support'){
         await form.getByLabel('Subject').fill('Question');
-        await form.getByLabel('Message').fill('Please contact me');
+        await form.getByLabel('Department').selectOption('Academics');
+        await form.getByLabel('Describe the issue').fill('Please contact me');
       }
       if(k==='accreditation'){
         await form.getByLabel('Score').fill('70');
@@ -121,15 +137,12 @@ const path=require('node:path');
     assert.equal(await page.evaluate(async()=>(await GGFlows.summary()).expires),deadline);
     assert.equal(await page.evaluate(async()=>(await GGFlows.summary()).conflicts),1);
     await page.evaluate(()=>GGFlows.panel(document.querySelector('h2')));
-    await page.getByText(/Needs review: marks/).click();
+    await page.getByText(/Needs review: Marks/).click();
     await page.getByRole('button',{name:'Retry this entry'}).click();
     await page.waitForFunction(async()=>!(await GGFlows.summary()).count);
     assert.deepEqual(await page.evaluate(()=>replayed),['marks']);
-    await page.evaluate(async()=>{
-      history.replaceState(null,'','/transport.html');
-      await GGData.open({...auth,token:'test'},()=>{});
-    });
-    assert.equal(await page.locator('h2').innerText(),'Bus boarding');
+    await mount('transport');
+    assert.equal(await page.locator('h2').innerText(),'Transport');
     assert.equal(await page.getByText(/Kit distribution/).count(),0);
     console.log('Offline timetable, eleven write workflows and partial conflict reconciliation passed');
   }finally{await browser.close();}

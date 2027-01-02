@@ -7,7 +7,7 @@ import {db} from '../src/db.js';
 import {app} from '../src/server.js';
 import {boundaries,endpoints} from './endpoint-boundaries.js';
 import {checkSeparateContracts} from './check-separate-contracts.js';
-import {assignmentsForDuty,dutyCount,publishedEvents} from '../src/repositories/offline-data.js';
+import {assignmentsForDuty,dutyCount,publishedEvents,teacherHomework} from '../src/repositories/offline-data.js';
 import {resolveTenantAccessFromToken,resolveProfileAccess} from '../src/services/tenant-access-service.js';
 import {sharedBinding} from '../src/services/feature-policy.js';
 import {resetFixtureBuckets} from '../src/middleware/rate-limit.js';
@@ -965,6 +965,10 @@ async function roleMatrix(pilotId:string){
       const teacher=role==='TEACHER'?profileId:(await fixtureProfile(s,'TEACHER','9160000001')).activeProfile.profileId;
       const parent=role==='PARENT'?profileId:guardian.activeProfile.profileId;
       const child=role==='PARENT'?studentId:sample;
+      if(role==='PARENT'){
+        await request('family/rooms',token,{...s,studentId:sample},403);
+        await request('family/rooms',token,{...s,studentId},200);
+      }
       if(role==='PARENT')await db.query(`INSERT INTO student_academic_details(student_id,institution_id,campus_id,academic_year_id,course_id,campus_course_section_id)
         VALUES($1,$2,$3,$4,$5,$6)`,[child,s.institutionId,s.campusId,yearId,courseId,localClass.sectionId]);
       await db.query("UPDATE auth_profiles SET profile_type='STAFF' WHERE id=$1 AND institution_id=$2",[teacher,s.institutionId]);
@@ -1169,6 +1173,88 @@ async function roleMatrix(pilotId:string){
       await db.query('DELETE FROM homework WHERE institution_id=$1 AND id=$2',[s.institutionId,pending.homeworkId]);
       await db.query('DELETE FROM homework_settings WHERE institution_id=$1',[s.institutionId]);
       console.log('Homework approval passed');
+      const fileWork=await request(hw+'/upsert',token,{...homeworkDraft,status:'PUBLISHED',mode:'FILE',dueAt:null});
+      const parentToken=(await request('auth/login','',{mobile:'9100010111',password:guardian.password})).token;
+      const pdf='data:application/pdf;base64,'+Buffer.from('%PDF-1.4\nAnswer\n%%EOF').toString('base64');
+      await request(hw+'/workflow',parentToken,{...s,homeworkId:fileWork.homeworkId,studentId:sample,action:'submit',
+        attempt:null,answer:'',filename:'answer.pdf',file:pdf});
+      const attemptFile=(await request(hw+'/'+fileWork.homeworkId,token)).submissions[0];
+      const answer={campusId:s.campusId,homeworkId:fileWork.homeworkId,studentId:sample,submissionId:attemptFile.submission_id,
+        version:attemptFile.attempt_version,revision:fileWork.revision};
+      const retrieve=(changes:object,status=403)=>request(telemetry+'school',token,{institutionId:s.institutionId,
+        profileId,known:[],extended:true,interactive:true,answer:{...answer,...changes}},status);
+      await retrieve({});
+      await db.query("UPDATE auth_sessions SET installation_hash=$1,mobile_platform='Android' WHERE access_token_hash=$2 AND active_profile_id=$3",[hash(randomUUID()),hash(token),profileId]);
+      assert.equal((await retrieve({},200)).media,pdf);
+      await retrieve({studentId:randomUUID()});
+      await retrieve({campusId:randomUUID()});
+      await retrieve({revision:answer.revision+1});
+      await db.query('UPDATE auth_sessions SET installation_hash=NULL,mobile_platform=NULL WHERE access_token_hash=$1',[hash(token)]);
+      await db.query('DELETE FROM homework WHERE institution_id=$1 AND id=$2',[s.institutionId,fileWork.homeworkId]);
+      console.log('Teacher answer authorization passed');
+      const parallel=randomUUID(),jobId=randomUUID();
+      await db.query(`INSERT INTO campus_course_sections(id,campus_id,course_id,section_name,campus_course_offering_id)
+        SELECT $1,campus_id,course_id,'Parallel',campus_course_offering_id FROM campus_course_sections WHERE id=$2`,[parallel,localClass.sectionId]);
+      const file={fileName:'reading.txt',fileDataUrl:'data:text/plain;base64,YWJj'};
+      const assignment={title:'Scheduled '+jobId,courseId,academicYearId:yearId,sectionId:localClass.sectionId,
+        sections:[parallel],publishAt:new Date(Date.now()+3600000).toISOString(),dueAt:null,attachments:[file]};
+      const publish=(changes:object={},status=200)=>request(telemetry+'workflows',token,{...identity,role,requestId:jobId,
+        items:[{op:'publishWork',requestId:jobId,campusId:s.campusId,recorded:stamp,assignment:{...assignment,...changes}}]},status);
+      const stamp=Date.now();
+      const created=await request(hw+'/upsert',token,{...homeworkDraft,status:'PUBLISHED',mode:'CLASSROOM',dueAt:null});
+      const project=async(actor:typeof result.access)=>{
+        const rows=await teacherHomework(db,s.institutionId,s.campusId,[localClass.sectionId],undefined,actor);
+        return rows.find(row=>row.id===created.homeworkId) as {editor?:{profileId:string};review?:{roster:{id:string}[];submissions:{feedback_text:string}[]}};
+      };
+      const own=await project(result.access);
+      assert.equal(own.editor?.profileId,profileId);
+      assert.deepEqual(own.review?.roster.map(r=>r.id),[sample]);
+      const other=await project({...result.access,profileId:randomUUID()});
+      assert(!other.editor&&!other.review);
+      const grade=(requestId:string,studentId:string,status=200)=>request(telemetry+'workflows',token,{...identity,role,requestId,
+        items:[{op:'homework',requestId,campusId:s.campusId,recorded:stamp,studentId,homeworkId:created.homeworkId,
+          revision:created.revision,attempt:null,version:null,change:{action:'review',feedback:'Well done',marks:null,outcome:'Completed'}}]},status);
+      await grade(randomUUID(),otherCampus,409);
+      const gradeId=randomUUID();
+      await grade(gradeId,sample);
+      await grade(gradeId,sample);
+      await grade(randomUUID(),sample,409);
+      assert.equal((await project(result.access)).review?.submissions[0]?.feedback_text,'Well done');
+      const edit={homeworkId:created.homeworkId,revision:created.revision,mode:'CLASSROOM',title:'Offline correction',
+        sectionId:localClass.sectionId,courseId,academicYearId:yearId,dueAt:null,attachments:[file]};
+      const correct=(requestId:string,changes:object={},status=200)=>request(telemetry+'workflows',token,{...identity,role,requestId,
+        items:[{op:'publishWork',requestId,campusId:s.campusId,recorded:stamp,assignment:{...edit,...changes}}]},status);
+      await correct(randomUUID(),{revision:undefined},400);
+      await correct(randomUUID(),{homeworkId:privateWork},409);
+      const correction=randomUUID();
+      await correct(correction);
+      await correct(correction);
+      await correct(randomUUID(),{},409);
+      const corrected=await request(hw+'/'+created.homeworkId,token);
+      assert.equal(corrected.homework.title,edit.title);
+      assert.equal(corrected.attachments.length,1);
+      assert.equal(corrected.homework.revision,created.revision+1);
+      await db.query('DELETE FROM homework WHERE institution_id=$1 AND id=$2',[s.institutionId,created.homeworkId]);
+      const publications=()=>db.query(`SELECT h.id,h.status,h.publish_at,count(f.id)::int AS files FROM homework h
+        LEFT JOIN homework_attachments f ON f.homework_id=h.id AND f.is_active
+        WHERE h.institution_id=$1 AND h.campus_id=$2 AND h.title=$3 GROUP BY h.id`,[s.institutionId,s.campusId,assignment.title]);
+      await publish({attachments:[{...file,fileUrl:'https://example.invalid'}]},400);
+      await publish({attachments:Array(9).fill(file)},400);
+      await publish({publishAt:new Date(stamp-60000).toISOString()},409);
+      await publish({},409);
+      assert.equal((await publications()).rowCount,0);
+      await db.query(`INSERT INTO class_section_staff_assignments(institution_id,campus_course_section_id,software_role_id,staff_id)
+        VALUES($1,$2,$3,$4)`,[s.institutionId,parallel,assignmentRole,tutor]);
+      await publish();
+      await publish();
+      await publish({title:'Changed'},409);
+      const scheduledRows=(await publications()).rows;
+      assert.equal(scheduledRows.length,2);
+      assert(scheduledRows.every(row=>row.files===1&&row.status==='DRAFT'&&row.publish_at.toISOString()===assignment.publishAt));
+      await db.query('DELETE FROM homework WHERE institution_id=$1 AND id=ANY($2::uuid[])',[s.institutionId,scheduledRows.map(row=>row.id)]);
+      await db.query('DELETE FROM class_section_staff_assignments WHERE institution_id=$1 AND staff_id=$2 AND campus_course_section_id=$3',[s.institutionId,tutor,parallel]);
+      await db.query('DELETE FROM campus_course_sections WHERE id=$1 AND campus_id=$2',[parallel,s.campusId]);
+      console.log('Offline homework attachment, atomic section authorization, scheduling and replay passed');
       await db.query('DELETE FROM class_section_staff_assignments WHERE institution_id=$1 AND staff_id=$2',[s.institutionId,tutor]);
       await db.query('DELETE FROM staff WHERE institution_id=$1 AND id=$2',[s.institutionId,tutor]);
       await request(hw+'/workflow',token,editor,403);
@@ -2935,6 +3021,27 @@ try {
     WHERE access_token_hash=$2 AND active_profile_id=$3`,
     [deviceHash,createHash('sha256').update(parent).digest('hex'),primary.profileId]);
   assert.ok((await request(readSchool,parent,linked)).offlineDays>=1);
+  const alertId=randomUUID(),unrelated=randomUUID();
+  for(const [threadId,child] of [[alertId,otherChild],[unrelated,student]]){
+    await db.query(`INSERT INTO communication_threads(id,institution_id,campus_id,thread_type,target_scope,title,meta_json)
+      VALUES($1,$2,$3,'DIRECT','PROFILE','Test alert',jsonb_build_object('studentId',$4::text))`,[threadId,b.institutionId,b.campusId,child]);
+    await db.query('INSERT INTO communication_thread_participants(thread_id,profile_id,is_active) VALUES($1,$2,true)',[threadId,linked.profileId]);
+    await db.query('INSERT INTO communication_inbox(institution_id,profile_id,thread_id,unread_count) VALUES($1,$2,$3,1)',[b.institutionId,linked.profileId,threadId]);
+  }
+  const extended=await request(readSchool,parent,{...linked,extended:true,interactive:true});
+  assert.deepEqual(extended.groups.map((g:any)=>[g.id,g.campusId]),[[otherChild,b.campusId]]);
+  const projection=extended.groups[0];
+  assert.deepEqual(projection.feeds.alerts.order,[alertId]);
+  await request(readSchool,parent,{...linked,extended:true,interactive:true,
+    history:{studentId:student,campusId:b.campusId,room:'unrelated'}},403);
+  assert.ok(projection.feeds.leaves.changed.some((row:any)=>row.id==='student'));
+  const revisions=(rows:any)=>rows.changed.map(({id,revision}:any)=>({id,revision}));
+  const repeated=await request(readSchool,parent,{...linked,extended:true,interactive:true,known:[{
+    id:otherChild,campusId:b.campusId,homework:[],attendance:[],leaves:revisions(projection.feeds.leaves),alerts:revisions(projection.feeds.alerts)
+  }]});
+  assert.deepEqual(repeated.groups[0].feeds.leaves.changed,[]);
+  assert.deepEqual(repeated.groups[0].feeds.alerts.changed,[]);
+  assert.deepEqual(repeated.groups[0].feeds.leaves.order,projection.feeds.leaves.order);
   const opId=randomUUID();
   const secondaryLeave={requestId:opId,op:'leave',studentId:otherChild,campusId:b.campusId,
     recorded:Date.now(),fromDate:'2027-02-10',toDate:'2027-02-10',reason:'Appointment'};
@@ -2942,6 +3049,27 @@ try {
     workspace:{profileId:linked.profileId,institutionId:b.institutionId,role:'PARENT',studentId:otherChild,campusId:b.campusId},
     items:[secondaryLeave]};
   const replay=(body:object,status=200)=>request('sync-telemetry/workflows',parent,body,status);
+  const receiptId=randomUUID();
+  const seen={op:'alertRead',campusId:b.campusId,studentId:otherChild,requestId:receiptId,recorded:Date.now(),
+    items:[alertId,unrelated].map(threadId=>({threadId,messageId:null}))};
+  await replay({...envelope,requestId:receiptId,items:[{...seen,studentId:student}]},403);
+  await replay({...envelope,requestId:receiptId,items:[seen]});
+  const unread=await db.query('SELECT thread_id FROM communication_inbox WHERE institution_id=$1 AND profile_id=$2 AND unread_count>0',[b.institutionId,linked.profileId]);
+  assert.deepEqual(unread.rows.map(r=>r.thread_id),[unrelated]);
+  if(projection.feeds.landing){
+    const editId=randomUUID(),model=projection.feeds.landing.changed[0].model;
+    const change={requestId:editId,op:'dashboardLayout',studentId:otherChild,campusId:b.campusId,
+      recorded:Date.now(),revision:model.revision,layout:null};
+    const edit={...envelope,requestId:editId,items:[change]};
+    await replay({...edit,items:[{...change,studentId:student}]},403);
+    await replay(edit);
+    await replay(edit);
+    await replay({...edit,items:[{...change,revision:'changed'}]},409);
+  }
+  await replay({...envelope,items:[{op:'publishWork',requestId:opId,campusId:b.campusId,recorded:Date.now(),
+    assignment:{title:'Denied assignment',sectionId:randomUUID(),courseId:randomUUID(),dueAt:null}}]},403);
+  await replay({...envelope,items:[{op:'circular',requestId:opId,campusId:b.campusId,recorded:Date.now(),
+    action:'ack',revision:1,choices:[],circularId:randomUUID(),studentId:student}]},403);
   await replay({...envelope,items:[{...secondaryLeave,studentId:student}]},403);
   await replay({...envelope,workspace:{...envelope.workspace,campusId:a.campusId}},403);
   await replay({...envelope,workspace:{...envelope.workspace,role:'TEACHER'}},403);
@@ -2952,6 +3080,7 @@ try {
     [deviceHash,b.institutionId]);
   await request(readSchool,parent,linked,403);
   await replay(envelope,403);
+  await request(readSchool,parent,{...linked,extended:true},403);
   await db.query('UPDATE mobile_installations SET revoked_at=NULL WHERE installation_hash=$1 AND institution_id=$2',
     [deviceHash,b.institutionId]);
   assert.equal((await request('auth/me/bootstrap',parent)).activeProfile.profileId,primary.profileId);

@@ -182,7 +182,6 @@ notice_board.js
 notifications_communication.html
 notifications_communication.js
 offline-data.js
-offline-reader.js
 offline-register.js
 offline-work.js
 offline-workflows.js

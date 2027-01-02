@@ -90,7 +90,10 @@
       body:JSON.stringify({institutionId:p.tenantId,profileId:p.profileId,campusId:p.campusId||null,versions,directory:true})
     }).finally(()=>clearTimeout(timer));
     if(owner!==sync.identity() || epoch!==localStorage.getItem('gg_read_epoch'))return;
-    if([401,403].includes(response.status))return Promise.all([store.remove(),directory.remove()]);
+    if([401,403].includes(response.status)){
+      if(shell.savedScreen?.()&&!shell.savedScreen().transport)shell.invalidateLocalAccess?.('Refresh your class access.');
+      return Promise.all([store.remove(),directory.remove()]);
+    }
     if(!response.ok)throw Error('Class lists unavailable');
     const pack=await response.json();
     if(owner!==sync.identity() || epoch!==localStorage.getItem('gg_read_epoch') || !pack.ok || !matches(pack,p))return;
@@ -147,6 +150,16 @@
   async function enqueue(pack,section,periodNo,marks,valid){
     if(section.closed || !sessions(section).numbers.includes(periodNo))
       throw Error('Attendance is not scheduled for this session.');
+    const entries=section.students.map((s,i)=>({studentId:s.id,status:mark(section,marks[i].value,marks[i].inTime,s.leave),
+      inTime:marks[i].inTime||undefined,outTime:marks[i].outTime||undefined,remarks:marks[i].remarks||undefined}));
+    if(entries.some(e=>e.remarks?.length>500))throw Error('Limit remarks to 500 characters.');
+    if(entries.some((e,i)=>!section.students[i].leave&&!allowed(section,e.status)))throw Error('Check the allowed attendance marks.');
+    if(entries.some(e=>!e.status))throw Error('Mark all students before saving.');
+    const saved=window.GGShell?.savedScreen?.();
+    if(saved?.transport){
+      if(!valid()||!saved.valid()||saved.record!==pack||!pack.classes.includes(section)||section.campusId!==saved.campusId)throw Error('Check your class.');
+      return saved.transport.queue('register',{campusCourseSectionId:section.id,attendanceDate:pack.day,periodNo,entries});
+    }
     await work.reconcile();
     const store=await sync.vault(work.attendance),previous={};
     const old=await store.read(previous);
@@ -155,11 +168,6 @@
     if(prior?.length>=20)throw Error('Sync pending registers before adding another.');
     if(prior?.some(r=>r.campusCourseSectionId===section.id && r.periodNo===periodNo && r.attendanceDate===pack.day))
       throw Error('Already saved on this device.');
-    const entries=section.students.map((s,i)=>({studentId:s.id,status:mark(section,marks[i].value,marks[i].inTime,s.leave),
-      inTime:marks[i].inTime||undefined,outTime:marks[i].outTime||undefined,remarks:marks[i].remarks||undefined}));
-    if(entries.some(e=>e.remarks?.length>500))throw Error('Limit remarks to 500 characters.');
-    if(entries.some((e,i)=>!section.students[i].leave&&!allowed(section,e.status)))throw Error('Check the allowed attendance marks.');
-    if(entries.some(e=>!e.status))throw Error('Mark all students before saving.');
     const register={requestId:crypto.randomUUID(),expectedVersion:'0',campusId:section.campusId,
       campusCourseSectionId:section.id,attendanceDate:pack.day,periodNo,entries};
     const payload={profileId:pack.profileId,institutionId:pack.institutionId,expectedVersion:'0',
@@ -175,132 +183,5 @@
       'Saved on this device. Reconnect and check Sync Center.';
   }
 
-  function node(tag,text){
-    const el=document.createElement(tag);
-    if(text)el.textContent=text;
-    return el;
-  }
-  async function openOffline(auth,activate){
-    const owner=sync.identity(),p=auth.activeProfile;
-    if(!owner || p?.roleCode!=='TEACHER')return false;
-    const pack=await forToday(p);
-    const epoch=localStorage.getItem('gg_read_epoch');
-    const valid=()=>owner===sync.identity() && epoch===localStorage.getItem('gg_read_epoch') &&
-      matches(pack,p) && Date.now()>=pack.syncedAt && Date.now()<pack.expires;
-    if(!valid() || !pack.classes.length)return false;
-    const pending=await sync.read(work.attendance);
-    if(!valid())return false;
-    for(const r of pending?.item?.payload?.registers||[]){
-      if(r.attendanceDate===pack.day)pack.classes.find(c=>c.id===r.campusCourseSectionId)?.taken.push(r.periodNo);
-    }
-    activate();
-    const main=node('main'),choose=node('select'),period=node('select'),list=node('div');
-    const message=node('p'),schedule=node('div'),search=node('input');
-    main.id='savedClasses';
-    choose.setAttribute('aria-label','Class and section');
-    period.setAttribute('aria-label','Attendance period');
-    search.placeholder='Find by name or roll number';
-    search.type='search';
-    search.setAttribute('aria-label',search.placeholder);
-    message.setAttribute('role','status');
-    pack.classes.forEach((c,i)=>choose.add(new Option(c.label,i)));
-    let marks=[],dirty=false,busy=false,selected=pack.classes.indexOf(current(pack.classes).group);
-    choose.selectedIndex=selected;
-    choose.setAttribute('title','Choose your class');
-    const section=()=>pack.classes[selected];
-    const reconnect=work.button('Return to dashboard',()=>{
-      if(!busy && (!dirty || confirm('Leave without saving these marks?')))location.replace('./dashboard.html');
-    });
-    const all=work.button('Mark unmarked present',()=>{
-      marks.forEach(m=>{if(!m.value)m.value='PRESENT';});
-      dirty=true;
-      search.value='';
-      search.oninput();
-    });
-    const save=work.button('Save attendance',async()=>{
-      if(busy || !valid())return;
-      busy=true;
-      const group=section(),n=Number(period.value);
-      choose.disabled=period.disabled=save.disabled=all.disabled=true;
-      marks.forEach(m=>m.disabled=true);
-      try{
-        message.textContent=await enqueue(pack,group,n,marks,valid);
-        group.taken.push(n);
-        dirty=false;
-      }catch(e){message.textContent=e.name==='Error'?e.message:'Could not save. Keep this screen open and retry.';}
-      finally{
-        busy=false;
-        choose.disabled=period.disabled=false;
-        lock();
-        message.scrollIntoView({block:'nearest'});
-      }
-    });
-    function lock(){
-      const c=section(),blocked=c.closed||c.taken.includes(Number(period.value));
-      save.disabled=all.disabled=blocked;
-      marks.forEach((m,i)=>m.disabled=blocked||c.students[i].leave);
-    }
-    function rows(){
-      const c=section();
-      search.value='';
-      list.replaceChildren();
-      message.textContent=c.closed?'No attendance scheduled for this class today.':
-        c.taken.includes(Number(period.value))?'Already recorded. Reconnect to review.':c.students.length+' students';
-      marks=c.students.map(s=>{
-        const label=node('label',s.roll+' '+s.name),select=node('select');
-        for(const [value,text] of Object.entries({'':'Unmarked',PRESENT:'Present',ABSENT:'Absent',LATE:'Late',HALF_DAY:'Half day',LEAVE:'Leave'}))
-          select.add(new Option(text,value));
-        if(s.leave)select.value='LEAVE';
-        select.onchange=()=>{dirty=true;};
-        label.append(select);
-        list.append(label);
-        return select;
-      });
-      lock();
-    }
-    function show(){
-      const c=section();
-      if(!c){
-        message.textContent='Choose your class to see students.';
-        search.disabled=save.disabled=all.disabled=period.disabled=true;
-        return;
-      }
-      search.disabled=period.disabled=false;
-      const options=sessions(c);
-      period.replaceChildren(...options.numbers.map(n=>new Option(options.label(n),n)));
-      period.value=String(options.period);
-      period.dataset.previous=period.value;
-      rows();
-    }
-    search.oninput=()=>section().students.forEach((s,i)=>{
-      marks[i].parentNode.hidden=!(s.roll+' '+s.name).toLowerCase().includes(search.value.trim().toLowerCase());
-    });
-    choose.onchange=()=>{
-      if(dirty && !confirm('Discard unsaved marks?')){choose.selectedIndex=selected;return;}
-      dirty=false;
-      selected=choose.selectedIndex;
-      show();
-    };
-    period.onchange=()=>{
-      if(dirty && !confirm('Discard unsaved marks?')){period.value=period.dataset.previous;return;}
-      dirty=false;
-      period.dataset.previous=period.value;
-      rows();
-    };
-    main.append(node('h2','Take attendance'),node('div',pack.day),
-      reconnect,choose,schedule,period,search,all,message,list,save);
-    document.body.replaceChildren(main);
-    show();
-    function check(){
-      if(!valid())main.replaceChildren(node('p','Reconnect to update class lists.'),reconnect);
-    }
-    setTimeout(check,pack.expires-Date.now()+50);
-    document.addEventListener('visibilitychange',check);
-    window.addEventListener('pageshow',check);
-    window.addEventListener('storage',check);
-    window.addEventListener('gg:reads-revoked',check);
-    window.addEventListener('online',()=>{if(valid())void work.retry().catch(()=>{});});
-    return true;
-  }
-  window.GGRegister={refresh,controls,openOffline,matches,owns,forToday,enqueue};
+  window.GGRegister={refresh,controls,matches,owns,forToday,enqueue};
 })();

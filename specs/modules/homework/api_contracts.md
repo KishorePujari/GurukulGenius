@@ -1,5 +1,19 @@
 # Homework API Contracts
 
+## MVP-29B: queued teacher publication
+
+POST /v1/sync-telemetry/workflows uses the existing owner and workspace
+envelope. Send one publishWork item with a stable requestId and recorded time.
+assignment uses the creation fields, optional publishAt (UTC), nullable dueAt,
+and either recipients or up to 20 additional sections in the same course,
+campus and year. attachments is optional: up to eight objects with fileName,
+fileDataUrl (canonical base64) and optional fileType, 8 MiB combined.
+Do not send external URLs, upload tickets, storage keys or edit identifiers.
+Authorization, file checks, school approval and scheduling apply at replay.
+The receipt, homework copies and attachment links commit together. A receipt
+confirms acceptance, not approval or release to students. A missed publishAt
+requires review; never silently change the publication time.
+
 ## Phase 107: mobile school workspaces
 
 POST /v1/sync-telemetry/school with bearer, institutionId, profileId and known

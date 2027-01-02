@@ -97,7 +97,8 @@
     if (pending) return;
     if(mode==='view'){
       const x=data.exam;
-      const rows=x.papers.map(p=>({title:p.subjectName,body:[p.date,p.start,p.end,p.component].filter(Boolean).join(' / ')}));
+      const rows=x.papers.map(p=>({title:p.subjectName,paper:{subjectName:p.subjectName,date:p.date,start:p.start,end:p.end,
+        component:p.component,room:p.room,teacherName:p.teacherName,max:p.max,pass:p.pass},body:[p.date,p.start,p.end,p.component].filter(Boolean).join(' / ')}));
       if(x.state==='Published'&&data.card){
         const c=data.card;
         rows.unshift({title:'Published result',body:[c.total+' / '+c.max,c.grade,c.status].join(' · ')});
@@ -114,11 +115,14 @@
     if (data.analytics) return analytics(data.analytics);
     if (entry||manage) return marking(data.additional,data.departed);
     if (data.card) reportCard(data.card);
+    schedule(exam.papers);
+  }
+  function schedule(papers){
     $('papers').innerHTML='<article class="dash-card"><h3>Exam schedule</h3><div class="results">'+
-      [...exam.papers].sort((a,b)=>(a.date+a.start).localeCompare(b.date+b.start)).map(p=>
+      [...papers].sort((a,b)=>(a.date+a.start).localeCompare(b.date+b.start)).map(p=>
         `<section class="day"><h3>${esc(p.subjectName)} / ${esc(p.component)}</h3>
           <strong>${esc(p.date)} &middot; ${esc(p.start)} to ${esc(p.end)}</strong>
-          <span>${esc(p.room)} / ${esc(p.teacherName)}</span><small>Maximum ${p.max} &middot; Pass ${p.pass}</small></section>`
+          <span>${esc(p.room)} / ${esc(p.teacherName)}</span><small>Maximum ${esc(p.max)} &middot; Pass ${esc(p.pass)}</small></section>`
       ).join('')+'</div></article>';
   }
   async function save(action,extra={}) {
@@ -211,8 +215,46 @@
       if (await confirmAction('Release this schedule and lock the papers and class roster?')) run(()=>save('schedule'));
     };
   }
+  const studentLabel=(s,i)=>s.name+' ('+(s.admission||'#'+(i+1))+')';
+  function scoreRows(students,p,editable){
+      return students.map((s,i)=>{
+        const value=p.marks[s.id];
+        const name=esc(studentLabel(s,i));
+        return `<div class="mark"><strong>${name}</strong>${editable?`
+          <select aria-label="Status for ${name}">${options(['Marks','Absent','Exempt'].map(x=>({id:x,name:x})),value)}</select>
+          <input type="number" aria-label="Marks for ${name}" min="0" max="${esc(p.max)}" step="any" placeholder="Pending" value="${typeof value==='number'?value:''}">`:
+          `<span>${esc(value)}</span><span>${value==='Exempt'?'-':value==='Absent'||value<p.pass?'Below pass':'Pass'}</span>`}</div>`;
+      }).join('');
+  }
+  function scoreValue(row){
+    const [kind,input]=row.querySelectorAll('select,input');
+    input.disabled=kind.value!=='Marks';
+    return input.disabled?kind.value:input.value===''?undefined:Number(input.value);
+  }
+  if(entry&&window.GGFlows)window.GGFlows.editMarks=(form,r)=>{
+    const marks=Object.fromEntries(r.students.map(s=>[s.id,s.value]));
+    const scores=document.createElement('div');
+    scores.id='scores';
+    scores.innerHTML=scoreRows(r.students,{marks,max:r.max},true);
+    form.append(scores);
+    const read=()=>{
+      const values={};
+      r.students.forEach((s,i)=>{
+        const value=scoreValue(scores.children[i]);
+        if(value!==undefined)values[s.id]=value;
+        scores.children[i].querySelector('input').required=typeof s.value!=='undefined';
+      });
+      return values;
+    };
+    scores.oninput=read;
+    read();
+    return ()=>{
+      const values=read();
+      if(!Object.keys(values).length)throw Error('Enter marks or select a status.');
+      return {op:r.op,id:r.id,yearId:r.yearId,version:r.version,paper:r.paper,values};
+    };
+  };
   function marking(additional=0,departed=[]) {
-    const studentLabel=(s,i)=>s.name+' ('+(s.admission||'#'+(i+1))+')';
     const ready=!additional&&!departed.length&&exam.papers.every(p=>p.status==='Approved'&&!p.request);
     $('overview').innerHTML=`<div class="fields">${select('Paper','paper',exam.papers.map((p,i)=>({id:i,name:p.subjectName+' / '+p.component+' / '+p.status+(p.request?' / Correction pending':'')})),0)}</div>
       <p>${exam.papers.filter(p=>p.status==='Approved').length} of ${exam.papers.length} papers approved &middot; ${exam.students.length} students</p>
@@ -253,14 +295,7 @@
         editable?[{op:'marks',id:exam.id,yearId:year.value,version:exam.version,paper,
           label:p.subjectName+' / '+p.component,max:p.max,students:exam.students.map((s,i)=>({
             id:s.id,name:s.name+' / '+(i+1),value:p.marks[s.id]}))}]:[]);
-      const rows=exam.students.map((s,i)=>{
-        const value=p.marks[s.id];
-        const name=esc(studentLabel(s,i));
-        return `<div class="mark"><strong>${name}</strong>${editable?`
-          <select aria-label="Status for ${name}">${options(['Marks','Absent','Exempt'].map(x=>({id:x,name:x})),value)}</select>
-          <input type="number" aria-label="Marks for ${name}" min="0" max="${p.max}" step="any" placeholder="Pending" value="${typeof value==='number'?value:''}">`:
-          `<span>${esc(value)}</span><span>${value==='Exempt'?'-':value==='Absent'||value<p.pass?'Below pass':'Pass'}</span>`}</div>`;
-      }).join('');
+      const rows=scoreRows(exam.students,p,editable);
       const req=p.request;
       const correction=req?`<p>Correction requested for ${esc(exam.students.find(s=>s.id===req.student)?.name)}:
         ${esc(p.marks[req.student])} to ${esc(req.value)}. ${esc(req.reason)}</p>
@@ -284,13 +319,8 @@
         let below=0,missing=0;
         const filter=$('markFilter').value,query=$('markSearch').value.trim().toLowerCase();
         inputs.forEach((r,i)=>{
-          const [kind,input]=r.querySelectorAll('select,input');
           const id=exam.students[i].id;
-          let v=p.marks[id];
-          if (editable) {
-            input.disabled=kind.value!=='Marks';
-            v=input.disabled?kind.value:input.value===''?undefined:Number(input.value);
-          }
+          const v=editable?scoreValue(r):p.marks[id];
           if (v!==undefined) values[id]=v;
           else missing++;
           const low=v==='Absent'||typeof v==='number'&&v<p.pass;
@@ -401,7 +431,19 @@
     await loadOptions();
   }
   await shell.boot();
-  if(shell.savedReader?.())return;
+  if(shell.savedScreen?.()){
+    const saved=shell.familyView();
+    if(!saved)return;
+    $('reloadExam').hidden=true;
+    status.textContent=new Date(saved.syncedAt).toLocaleString();
+    const rows=saved.rows.filter(row=>!row.paper);
+    body.innerHTML='<article class="dash-card"><h3>'+esc(saved.title)+'</h3><div id="overview">'+
+      rows.map(row=>'<div class="mark"><strong>'+esc(row.title)+'</strong><span>'+esc(row.body)+'</span></div>').join('')+
+      '</div></article><div id="papers"></div>';
+    const papers=saved.rows.filter(row=>row.paper).map(row=>row.paper);
+    if(papers.length)schedule(papers);
+    return;
+  }
   window.addEventListener('gg:ward-changed',()=>{
     if (mode!=='view') return;
     body.replaceChildren();fill(choice,[]);

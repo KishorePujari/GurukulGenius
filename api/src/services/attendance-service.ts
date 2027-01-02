@@ -1186,6 +1186,12 @@ export async function offlineRoster(token:string,input?:{institutionId:string;pr
   }
   const sections=(await assignedSections(db,a,day)).filter(x=>!campus || x.campusId===campus);
   const {students,taken}=await rosterRows(db,a,sections.map(s=>s.id),day);
+  return buildOfflineRoster(a,day,campus,sections,students,taken,input);
+}
+
+export async function buildOfflineRoster(a:Parameters<typeof assignedSections>[1],day:string,campus:string|null,
+  sections:Awaited<ReturnType<typeof assignedSections>>,students:Awaited<ReturnType<typeof rosterRows>>['students'],
+  taken:Awaited<ReturnType<typeof rosterRows>>['taken'],input?:Parameters<typeof offlineRoster>[1]){
   const staff=input?.directory?await resolveOwnStaffId({accountId:a.accountId,institutionId:a.tenantId}):null;
   const absences=staff?await upcomingLeave(db,a,staff,sections.map(s=>s.id),day):[];
   const upcoming:Record<string,unknown[]>={};

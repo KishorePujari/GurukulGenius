@@ -1,5 +1,33 @@
 # Offline Sync Strategy
 
+## Mobile offline contract (agreed target, not implementation status)
+
+- Ship the complete release-approved HTML, CSS, JS and assets in the signed
+  Android and iOS apps. Use the same local screens online and offline. Never
+  download executable updates through data sync. Bundled code grants no access.
+- After online sign-in, provision each authorized regular-user context within
+  its verified device and school policy. Use the normal switcher, dashboard,
+  menus and forms even at cold start or when Wi-Fi works but the API does not.
+  A reduced alternate workspace is not parity. First authentication, grant
+  renewal, Platform Settings and payment execution require connectivity.
+- Unlock only with valid device-bound authorization. Isolate encrypted records,
+  files, cursors and pending work by account, institution, campus, profile/role
+  and child where applicable. Clear previous screen state and ignore stale
+  replies on switch. Neither a selected ID nor a network failure grants access.
+  Enforce expiry locally and denials/revocation on contact. Academic-year
+  roster retention must never extend authorization.
+- After initial provisioning, read locally first. Sync scoped additions,
+  changes, removals and changed media only. Advance a cursor only after durable
+  application. Document exceptions such as invalid cursors requiring reseed.
+  Security checks, receipts and writes are distinct from data refresh.
+- Persist writes under the originating context before delivery. Automatically
+  retry on recovery with stable IDs, server-side authorization and duplicate
+  protection. Never replay as the currently visible role. Preserve unresolved
+  work securely for owner review within policy.
+
+Track delivery and exceptions in [MVP-29B](../../MVP_READINESS.md#mvp-29b-offline-school-campus-role-and-child-selection).
+The saved context mechanism below is interim, not the acceptance standard.
+
 ## MVP-29B: Saved context selection
 
 Keep the authenticated native owner and pending work unchanged while reading
@@ -10,16 +38,50 @@ institution policy and active grant. A saved selection is only a pointer, not a
 credential. Never authorize writes from it. Recheck child membership on refresh.
 Full online activation continues through the authenticated profile selection API.
 
+The bundled shell restores the encrypted selection before starting the original
+profile's preview or loaders. Bind it to the navigation owner, projection scope,
+campus and group. Render only routes backed by that group's authorized data.
+Request `extended:true` on the school endpoint to include extra feeds for
+verified installations. Match known revisions by group and campus; replace
+order and discard removed rows. The native queue owner remains distinct from
+the destination. This is not a second bearer session.
+
 For secondary submissions keep the original institution and profile in the
 native envelope. Persist each request ID before handoff, with destination
 profile, institution, campus, role and child if applicable. Six extra native
 slots share the existing scheduler but never replace unconfirmed work.
 POST /v1/sync-telemetry/workflows routes only linked destinations, verifies
 both installations and scopes tenant resolution to the single operation.
-Allow only new teacher registers, family or employee leave, and support
-tickets. Reuse domain authorization and receipts. No session selection or
+Allow new teacher registers, family or employee leave, support tickets,
+assigned-section or selected-student homework publication, child submissions,
+personal dashboard layouts, chat messages and reads, notice
+receipts, circular reads, acknowledgements and eligible poll answers.
+Check child membership again for every family submission. Restrict private
+rooms by linked child without changing authorized class group membership.
+Reuse domain authorization and receipts. No session selection or
 new token is issued. The deadline is the earlier of eight hours and saved
 workspace expiry. Review conflicting submissions under the original selection.
+
+Verified clients request `extended:true, interactive:true` for the personalized
+landing model, classes, chats and media. Match media by revision, not title or
+URL. Namespace native chunks by school, profile, role, campus, group and feed;
+store no file paths in the manifest. Never use the owner's inbox count in
+another role's dashboard. Require live authorization for consent and payment.
+
+Migration 243 extends transactional receipts for personal layouts. Recheck
+the assignment revision at replay; never queue school-wide role reassignment.
+An optional `history` selector on the school request uses campus, linked child,
+room and an exclusive message cursor. Resolve the workspace and room on every
+page. Cache pages only inside the originating selection and grant. Backfill is
+best effort; older messages can be evicted under the native feed budget.
+Keep outgoing attachment chunks outside evictable feeds. Bind each to the
+owner, destination and request ID; assemble only for native handoff. Limit
+chat and child submissions to 8 MiB each. Teacher publication allows eight
+files up to 8 MiB combined. The native worker sends one bounded request, not
+a resumable network stream. iOS stores large workspace jobs in backup-excluded,
+authenticated encrypted files with a device-only Keychain reference and key.
+Android uses its encrypted job store. Clean up after receipt,
+explicit discard or expiry; missing chunks must never become text-only sends.
 
 ### Xiaomi synthetic retry check
 
