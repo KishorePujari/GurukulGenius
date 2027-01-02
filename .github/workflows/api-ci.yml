@@ -58,8 +58,16 @@ jobs:
         run: npm run backup:test
       - name: Phone and desktop browser regressions
         run: npm run test:ui
-      - name: Mobile sync, retry and profile isolation
-        run: node scripts/check-offline-screens.mjs
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Android recovery, isolation and scheduler ID regressions
+        working-directory: android
+        run: ./gradlew --no-daemon :app:testDebugUnitTest
+      - name: Swift background queue and bridge syntax
+        working-directory: ios
+        run: swiftc -frontend -parse GurukulGenius/OfflineJobs.swift GurukulGenius/PushDelegate.swift
       - name: Compile and package tested commit
         run: npm run release:pack
       - name: Verify packaged application in isolation

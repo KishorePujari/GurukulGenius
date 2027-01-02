@@ -3104,8 +3104,12 @@ try {
   await replay({...envelope,items:[{...secondaryLeave,studentId:student}]},403);
   await replay({...envelope,workspace:{...envelope.workspace,campusId:a.campusId}},403);
   await replay({...envelope,workspace:{...envelope.workspace,role:'TEACHER'}},403);
-  await replay(envelope);
-  await replay(envelope);
+  const concurrentId=randomUUID();
+  const concurrentItem={...draftItem,requestId:concurrentId,revision:randomUUID()};
+  const concurrent={...backup,requestId:concurrentId,items:[concurrentItem]};
+  for(let attempt=0;attempt<2;attempt++) await Promise.all([replay(envelope),replay(concurrent)]);
+  assert.deepEqual((await db.query('SELECT profile_id FROM private_school_drafts WHERE institution_id=$1 AND revision=$2',
+    [b.institutionId,concurrentItem.revision])).rows,[{profile_id:visitingTeacher}]);
   await replay({...envelope,items:[{...secondaryLeave,reason:'Changed'}]},409);
   await db.query('UPDATE mobile_installations SET revoked_at=now() WHERE installation_hash=$1 AND institution_id=$2',
     [deviceHash,b.institutionId]);
@@ -3306,6 +3310,9 @@ try {
   const path='onboarding/schools/'+pilot.institutionId+'/readiness';
   await request(path,owner,undefined,403);
   const {school:before}=await request(path,ceo);
+  const offlineChecks=before.pilot.items.filter((i:any)=>i.key.startsWith('offline'));
+  assert.equal(offlineChecks.length,8);
+  assert.ok(offlineChecks.every((i:any)=>!i.reference));
   assert.ok(before.checks.find((c:any)=>c.label.includes('No known demo')).done);
   await db.query('UPDATE institutions SET fixture_data=true WHERE id=$1',[second.institutionId]);
   const contaminated=await request(path,ceo);
@@ -3322,6 +3329,10 @@ try {
   assert.ok(otherPilot.school.pilot.items.every((i:any)=>!i.reference));
   const revoked=await request(path,ceo,{...change,version:after.version,reference:null});
   assert.ok(revoked.school.pilot.items.every((i:any)=>!i.reference));
+  const evidence={...change,item:'offlineRecovery',version:revoked.school.version};
+  const signed=await request(path,ceo,evidence);
+  assert.equal(signed.school.pilot.items.find((i:any)=>i.key===evidence.item).reference,evidence.reference);
+  await request(path,ceo,{...evidence,version:signed.school.version,reference:null});
   console.log('Pilot approval, stale build/version, launch blocking and isolation passed');
   await roleMatrix(pilot.institutionId);
   console.log('Gateway authentication, notice lifecycle, role and tenant isolation, logout passed');

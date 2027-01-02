@@ -36,6 +36,58 @@ until MVP-08 unless the pilot owner records a launch blocker here.
 - From `api`: `node scripts/check-alerts.mjs` (Chrome fixtures), `node scripts/check-offline-screens.mjs`, `node scripts/check-dashboard-tabs.cjs`, `node scripts/check-navigation.cjs`, `npm run test:release` (disposable database).
 - Still to verify on Android and iOS: real push to a locked phone, multiple children, opening linked work, and reconnecting after reading offline while a newer message arrives. Check that the new message remains unread.
 
+## MVP-32B: Offline reliability and release acceptance
+
+Implementation verified locally; **not signed off for release**. The eight
+checks below use existing school/release-scoped pilot approvals. A ticket
+reference is operator attestation, not automatic proof. Attach redacted
+results, candidate build IDs, OS versions and observed timings to the ticket,
+never student data, tokens or message bodies. Do not reuse 32A evidence.
+
+- [x] Local migration runner exited successfully. Fresh PostgreSQL applied
+  through 244. Existing pilot_acceptance and encrypted job formats suffice.
+- [x] From api: npm run typecheck, npm run test:release and npm run test:ui
+  passed. Includes concurrent teacher draft and parent leave replay, revoked
+  installation, school isolation, approval/revocation, 100 independent bridge
+  handoffs, rejected 101st, lost slot restoration, slot reuse, add/edit/remove,
+  rejected duplicate manifest and unchanged revisions. Browser bridge tests
+  are simulations, not operating-system scheduling tests.
+- [x] Android debug assembly and unit tests passed (208 unique scheduler IDs,
+  including the original 20). iOS Swift sources type-checked against the
+  iOS 26.2 simulator SDK with SQLCipher, not a signed archive or device run.
+  Both platforms exclude completed receipts from waiting counts.
+
+### Required candidate evidence
+
+Use linked synthetic staging accounts. Test normal controls; never force a
+worker, reinstall or manually refresh during automatic recovery checks.
+
+1. [ ] Background: minimize and lock. Separately interrupt the API with Wi-Fi
+   up and disconnect the network for 20 minutes. Restore, measure automatic
+   delivery before reopening. Repeat across process restart and reboot;
+   record first unlock and any OS deferral separately.
+2. [ ] Roles: save Parent leave and a switched Teacher private draft offline;
+   reconnect in another role. Verify one receipt each, no publication, no
+   wrong-role copy, and correct school, campus and child.
+3. [ ] Queue: exceed six independent writes, interrupt handoff, retry, edit
+   one pending draft twice and introduce a server conflict. Verify no loss,
+   duplicate or silent overwrite. Dependent edits and missed handoffs can
+   require resume. Replay is limited to eight hours or earlier grant expiry.
+4. [ ] Deltas: add, edit and remove roster and notice records while away.
+   Check active views, cached photos, transferred revisions and cold start.
+5. [ ] Workflows: run each eligible [route](MVP_OFFLINE_ROUTES.md) and
+   supported action with provisioned staging records online and offline,
+   including attachments. Record role and result per row. Payments and
+   platform administration remain online; bundling alone is not coverage.
+6. [ ] Access: switch schools, campuses, roles and siblings; revoke device
+   or membership while disconnected. Verify denial on reconnect, expired
+   grant lockout offline and no stale callbacks or unauthorized replay.
+7. [ ] Devices: repeat on Xiaomi, a second Android manufacturer and physical
+   iOS using matching candidate builds. Record default battery settings.
+8. [ ] CI: link the passing candidate run. Route snapshot and chat tests are
+   included in test:ui; CI also runs Android unit tests and Swift parsing.
+   Require signed build checks separately.
+
 ## MVP-32A: Unified cross-role transaction recovery (device acceptance pending)
 
 - [x] Applied migration 244 locally and on disposable PostgreSQL. Deploy
@@ -56,11 +108,15 @@ until MVP-08 unless the pilot owner records a launch blocker here.
   and iOS bridge simulations: denial, replay after clear, conflict, queue
   overflow, consecutive edits and missing native job recovery. Android debug
   build passed; Swift worker syntax checked, not an iOS build.
-- [ ] On physical Android and iOS, provision updated grants online, switch
-  Parent to Teacher with API down, save private work, lock, restore service
-  and verify one Teacher backup, no Parent copy, no publication. Repeat with
-  a pending Parent action, revoked access and conflicts. Prior Xiaomi evidence
-  was a primary-role backup only. No new device result is implied.
+- [x] Xiaomi 25057RN09I, MVP-32A debug APK updated in place. With Wi-Fi on
+  and the API tunnel removed, switched Parent to Teacher and saved a private
+  homework draft. Confirmed the app was hidden and the server had zero copies
+  before restoring the tunnel. Android retried automatically (HTTP 200 and
+  receipt=ok about 31 seconds after queueing). PostgreSQL: one matching
+  Teacher draft and receipt in the correct school and campus, no Parent copy
+  or published assignment. No reopen, refresh or manual worker trigger.
+- [ ] Repeat locked, with actual network loss, a concurrent Parent action,
+  revoked access and conflicts. Verify on physical iOS as well.
 - [ ] Pending overflow and dependent edits require shared queue reconciliation
   to enter native slots. A killed app may need resume. Only provisioned actions
   are eligible; primary-only administrative selections are not made available

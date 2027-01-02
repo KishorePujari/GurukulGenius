@@ -368,10 +368,10 @@ final class PushDelegate: NSObject, UIApplicationDelegate, ObservableObject,
     func offline() {
         guard !locked else { return }
         offlineSummary = ""
-        if (try? store.read("session")) != nil {
+        if (try? store.read("session")) != nil, let kinds = try? store.storedKinds() {
             let now = Date().timeIntervalSince1970 * 1000
-            let count = OfflineJobs.queueKinds.filter { kind in
-                guard let item = try? store.read(kind) else { return false }
+            let count = kinds.filter { kind in
+                guard let item = try? store.read(kind), item["status"] == nil else { return false }
                 return (item["expires"] as? Double ?? 0) > now
             }.count
             offlineSummary = "Waiting for upload: " + String(count)
@@ -530,7 +530,7 @@ final class PushDelegate: NSObject, UIApplicationDelegate, ObservableObject,
                     try OfflineAccess.issue(&next,profile)
                     for field in ["token","refreshToken","expiresAt"] { next[field]=grant[field] }
                     if temporary != nil {temporary=next} else {try store.save("session",next)}
-                    for kind in OfflineJobs.queueKinds {
+                    for kind in try store.storedKinds() {
                         guard var job=try? store.read(kind),var payload=job["body"] as? [String:Any],
                               payload["token"] as? String==saved?["token"] as? String else {continue}
                         payload["token"]=token
@@ -708,7 +708,7 @@ final class PushDelegate: NSObject, UIApplicationDelegate, ObservableObject,
                 input["draftSession"] = resume ? paused?["draftSession"] : (input["draftSession"] ?? input["session"])
                 result["draftSession"] = input["draftSession"]
                 if let old = input.removeValue(forKey: "previous") as? String {
-                    for kind in OfflineJobs.queueKinds {
+                    for kind in try store.storedKinds() {
                         guard var job = try? store.read(kind), var body = job["body"] as? [String:Any],
                               body["token"] as? String == old else { continue }
                         body["token"] = input["token"]
@@ -727,7 +727,7 @@ final class PushDelegate: NSObject, UIApplicationDelegate, ObservableObject,
                 try store.save("reauth",nil)
                 temporary = persist ? nil : input
                 if resume {
-                    for kind in OfflineJobs.queueKinds {
+                    for kind in try store.storedKinds() {
                         guard var job = try store.read(kind), job["status"] as? String == "auth",
                               let profile = grant["activeProfile"] as? [String:Any],
                               (job["expires"] as? Double ?? 0)>Date().timeIntervalSince1970*1000,

@@ -221,7 +221,7 @@
     p.roleName||p.roleCode.toLowerCase().replaceAll('_',' ').replace(/\b\w/g,c=>c.toUpperCase()):null;
   const family=p=>['PARENT','STUDENT'].includes(p.roleCode);
   const resource='draft:workspace-v1';
-  const slots=Array.from({length:6},(_,i)=>'workspace'+i);
+  const slots=Array.from({length:100},(_,i)=>'workspace'+i);
   let serial=Promise.resolve(),retry;
   const names={privateDraft:'Private draft',homework:'Homework submission',dashboardLayout:'Dashboard preferences',leave:'Request leave',employeeLeave:'My leave',ticket:'Ask for help',register:'Take attendance',
     publishWork:'Publish homework',chat:'Message',chatRead:'Read receipt',alertRead:'Alerts',circular:'Circular response',notice:'Notice acknowledgement'};
@@ -308,7 +308,7 @@
             }
           }
         }
-        if(jobs.length>=100)throw Error('full');
+        if(jobs.length>=slots.length)throw Error('full');
         if(item.op==='dashboardLayout'&&jobs.some(j=>j.scope===change.scope&&j.body.workspace.campusId===item.campusId&&
           j.body.items[0].op===item.op))throw Error('pending');
         if(jobs.some(j=>{
@@ -383,6 +383,7 @@
         item.op==='publishWork'?{...item,assignment:{...item.assignment,attachments:JSON.parse(data)}}:
         {...item,change:{...item.change,file:data}}]};
     }
+    if(!current()||job.expires<=Date.now()||!shell.getSessionToken())return;
     await window.GGBackground({op:'queue',kind:job.kind,id:body.requestId,expires:job.expires,userSave,
       root:window.GG_CONFIG.API_ROOT,body:{...body,token:shell.getSessionToken()}});
   }
@@ -455,6 +456,7 @@
         if(e.message==='pending')throw Error('Review your previous change first.');
         if(e.message==='duplicate'&&op==='homework')throw Error('An answer is already waiting to send.');
         if(e.message==='duplicate'&&!['notice','chatRead','alertRead'].includes(op))throw Error('Already waiting to send.');
+        if(e.message==='full')throw Error('Pending work is full. Sync your saved changes before adding more.');
         if(e.message!=='duplicate')throw Error('Unable to save. Check pending work and try again.');
       }
       return 'Waiting to send';

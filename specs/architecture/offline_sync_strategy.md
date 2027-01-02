@@ -301,8 +301,12 @@ Apply the encrypted mutation and its idempotency receipt in one transaction.
 Only coalesce edits not yet dispatched; serialize later edits behind the
 in-flight revision. The workspace replay deadline is eight hours or earlier
 grant expiry. A private local save may remain for up to seven days within
-the grant. Resume and foreground reconciliation promote queued changes into
-the six native slots. Do not assume a suspended WebView can promote overflow.
+the grant. MVP-32B assigns up to 100 independent workspace entries to matching
+native slots after durable commit. Preserve the original slot names, request
+IDs and Android scheduler lanes on upgrade. Android limits workspace sends
+to two concurrently; iOS drains serially. A receipt-dependent draft edit
+or interrupted handoff still requires shared reconciliation. Never claim
+delivery until the server confirms it, or extend a grant during recovery.
 
 Local writes require WebCrypto and IndexedDB outside demo mode. Browsers
 keep the key in the current tab. Android and iOS WebViews instead retain

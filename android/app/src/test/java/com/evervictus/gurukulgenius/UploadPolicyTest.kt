@@ -5,6 +5,11 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class UploadPolicyTest {
+  @Test fun persistedSchedulerLanesAreUniqueAcrossUpgrades() {
+    val ids = (0 until 4 + UploadPolicy.WORKSPACES).flatMap(UploadPolicy::schedulerIds)
+    assertEquals(208, ids.toSet().size)
+    for (slot in 0..9) assertEquals(listOf(7080+slot,7090+slot),UploadPolicy.schedulerIds(slot))
+  }
   @Test fun coalescesRecoveryHints() {
     assertEquals(true,UploadPolicy.acceptSignal(-1,0))
     assertEquals(false,UploadPolicy.acceptSignal(100,300099))

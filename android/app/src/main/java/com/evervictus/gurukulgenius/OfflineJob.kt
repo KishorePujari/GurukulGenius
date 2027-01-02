@@ -37,10 +37,10 @@ class OfflineJob : JobService() {
           item.optLong("expires") - now in 1..(retention(item) - 120000L)
       }
     }
-    internal val kinds = listOf("attendance","homework","message","workflows") + (0..5).map { "workspace$it" }
+    internal val kinds = listOf("attendance","homework","message","workflows") + (0 until UploadPolicy.WORKSPACES).map { "workspace$it" }
     private val root = BuildConfig.API_ROOT.trimEnd('/')
-    private fun number(kind: String) = 7080 + kinds.indexOf(kind)
-    private fun jobs(kind: String) = listOf(number(kind),number(kind)+10)
+    private fun jobs(kind: String) = UploadPolicy.schedulerIds(kinds.indexOf(kind))
+    private fun number(kind: String) = jobs(kind).first()
     private fun cancelJobs(scheduler: JobScheduler, kind: String) = jobs(kind).forEach { scheduler.cancel(it) }
 
     private fun pending(context: Context, kind: String): Boolean {
@@ -212,6 +212,7 @@ class OfflineJob : JobService() {
           .put("draftSession",saved.getString("draftSession")).toString())
         if (op == "expire") edit.remove(SESSION)
         for (kind in kinds) {
+          if (!prefs.contains(PREFIX+kind)) continue
           timers.remove(kind)?.cancel(false)
           cancelJobs(scheduler,kind)
           SyncWorker.cancel(context,kinds.indexOf(kind))
@@ -310,8 +311,14 @@ class OfflineJob : JobService() {
     }
     // Serialize native attempts per slot; re-read after acquiring the lock so an
     // overlapping scheduler wakeup sees a receipt rather than sending twice.
+    private val workspaceUploads = java.util.concurrent.Semaphore(2, true)
     private fun upload(context: Context, kind: String, run: Run): Boolean =
-      synchronized(locks.getValue(kind)) { uploadCurrent(context, kind, run) }
+      synchronized(locks.getValue(kind)) {
+        if (!kind.startsWith("workspace")) return@synchronized uploadCurrent(context, kind, run)
+        workspaceUploads.acquire()
+        try { run.stopped || uploadCurrent(context, kind, run) }
+        finally { workspaceUploads.release() }
+      }
 
     private fun uploadCurrent(context: Context, kind: String, run: Run, renewed: Boolean = false): Boolean {
       val raw = DeviceStore.prefs(context).getString(PREFIX + kind,null) ?: return false

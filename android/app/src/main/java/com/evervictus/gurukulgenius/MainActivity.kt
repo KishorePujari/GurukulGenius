@@ -730,7 +730,10 @@ class MainActivity : AppCompatActivity() {
     val lines = mutableListOf("Reconnect to verify access. No changes can be made here.")
     if (secure && vault.contains(sessionKey)) {
       val pending = OfflineJob.kinds.count { kind ->
-        vault.getString("offline:$kind",null)?.let { JSONObject(it).optLong("expires") > now } == true
+        vault.getString("offline:$kind",null)?.let { raw ->
+          val job = JSONObject(raw)
+          !job.has("status") && job.optLong("expires") > now
+        } == true
       }
       lines.add("Waiting for upload: $pending")
       vault.getString("calendar-summary",null)?.let {

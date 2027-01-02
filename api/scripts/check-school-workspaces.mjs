@@ -85,10 +85,19 @@ try{
     await page.evaluate(()=>{jobs.get('workspace1').state='ok';return GGSchools.ready();});
     await page.waitForFunction(async()=>(await GGSync.read('draft:workspace-v1'))?.jobs.length===1);
     assert.equal(await page.evaluate(async()=>(await GGSync.read('draft:workspace-v1')).jobs[0].group),'child');
-    for(let n=0;n<6;n++)await send('Overflow '+n);
-    assert.equal(await page.evaluate(async()=>(await GGSync.read('draft:workspace-v1')).jobs.filter(j=>!j.kind).length),1);
+    for(let n=0;n<99;n++)await send('Overflow '+n);
+    await assert.rejects(send('Beyond capacity'),/full/);
+    assert.equal(await page.evaluate(async()=>{
+      const saved=(await GGSync.read('draft:workspace-v1')).jobs;
+      return saved.filter(j=>jobs.get(j.kind)?.id===j.body.requestId).length;
+    }),100);
+    const last=await page.evaluate(()=>jobs.get('workspace99').id);
+    await page.evaluate(()=>{jobs.delete('workspace99');return GGSchools.ready();});
+    await page.waitForFunction(id=>jobs.get('workspace99')?.id===id,last);
     await page.evaluate(()=>{jobs.get('workspace2').state='ok';return GGSchools.ready();});
-    assert.equal(await page.evaluate(()=>jobs.get('workspace2').body.items[0].title),'Overflow 5');
+    await page.waitForFunction(async()=>(await GGSync.read('draft:workspace-v1')).jobs.length===99);
+    await send('Recovered capacity');
+    assert.equal(await page.evaluate(()=>jobs.get('workspace2').body.items[0].title),'Recovered capacity');
     await page.evaluate(()=>{for(const job of jobs.values())job.state='ok';return GGSchools.ready();});
     await page.waitForFunction(async()=>(await GGSync.read('feed:school:v1:selection'))?.chosen==='sibling');
     await page.evaluate(()=>window.dispatchEvent(new Event('pagehide')));

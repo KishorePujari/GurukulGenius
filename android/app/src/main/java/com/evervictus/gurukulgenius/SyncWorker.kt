@@ -59,7 +59,7 @@ class SyncWorker(app: Context, params: WorkerParameters) : CoroutineWorker(app,p
       val request = OneTimeWorkRequestBuilder<SyncWorker>()
         .setInputData(workDataOf("slot" to slot))
         .setConstraints(connected)
-        .apply { if (!signal) setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST) }
+        .apply { if (!signal && slot < 10) setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST) }
         .setBackoffCriteria(BackoffPolicy.LINEAR,30,TimeUnit.SECONDS)
         .build()
       val policy = if (replace) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP

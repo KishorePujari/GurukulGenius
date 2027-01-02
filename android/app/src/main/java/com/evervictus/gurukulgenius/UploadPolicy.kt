@@ -1,6 +1,14 @@
 package com.evervictus.gurukulgenius
 
 internal object UploadPolicy {
+  const val WORKSPACES = 100
+  // Preserve both persisted retry lanes of the original ten jobs.
+  fun schedulerIds(slot: Int): List<Int> {
+    require(slot in 0 until 4 + WORKSPACES)
+    if (slot < 10) return listOf(7080 + slot, 7090 + slot)
+    val first = 7100 + 2 * (slot - 10)
+    return listOf(first, first + 1)
+  }
   fun acceptSignal(last: Long, now: Long) = last < 0 || now < last || now - last >= 300000L
   const val HOUR = 3600000L
   const val DRAFT_TTL = 7 * 24 * HOUR

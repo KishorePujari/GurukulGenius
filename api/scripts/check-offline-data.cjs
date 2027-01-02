@@ -69,6 +69,27 @@ const path=require('node:path');
       assert.deepEqual(result.requests[1].homework,[{id:'one',revision:'a'.repeat(64)}]);
       assert.equal(result.body,'private worksheet');
       assert(result.encrypted && !result.other && !result.evicted && !result.removed && result.pending==='pending');
+      const deltas=await page.evaluate(async()=>{
+        const original=window.fetch;
+        const trace=[];
+        const update=async(order,changed)=>{
+          window.fetch=async(_,options)=>{
+            trace.push(JSON.parse(options.body).homework.map(r=>r.id));
+            return Response.json({ok:true,feeds:{homework:{order,changed}}});
+          };
+          await GGData.refresh(true,['homework']);
+          return (await GGSync.read('feed:homework')).rows.map(r=>r.title);
+        };
+        const second={...row,id:'two',title:'Science',revision:'b'.repeat(64)};
+        await update(['one','two'],[second]);
+        const edit=await update(['two','one'],[{...second,title:'Biology',revision:'c'.repeat(64)}]);
+        const invalid=await update(['two','two'],[]).then(()=>false,()=>true);
+        const removed=await update(['two'],[]);
+        window.fetch=original;
+        return {trace,invalid,edited:edit[0],removed};
+      });
+      assert.deepEqual(deltas,{trace:[['one'],['one','two'],['two','one'],['two','one']],
+        invalid:true,edited:'Biology',removed:['Biology']});
       await page.evaluate(async()=>{
         window.allowed=false;
         await GGData.refresh();

@@ -43,8 +43,22 @@ final class OfflineJobs: NSObject, WKScriptMessageHandlerWithReply {
     weak var shell: PushDelegate?
     static let shared = OfflineJobs()
     private let identifier = (Bundle.main.bundleIdentifier ?? "com.evervictus.gurukulgenius") + ".offline"
-    static let queueKinds = ["attendance", "homework", "message", "workflows"] + (0..<6).map { "workspace\($0)" }
+    static let queueKinds = ["attendance", "homework", "message", "workflows"] + (0..<100).map { "workspace\($0)" }
     private var kinds: [String] { Self.queueKinds }
+
+    // List only account names for this app's service, never batch-load upload bodies.
+    func storedKinds() throws -> [String] {
+        let q: Record = [kSecClass as String: kSecClassGenericPassword,
+                         kSecAttrService as String: identifier,
+                         kSecReturnAttributes as String: true,
+                         kSecMatchLimit as String: kSecMatchLimitAll]
+        var result: CFTypeRef?
+        let code = SecItemCopyMatching(q as CFDictionary, &result)
+        if code == errSecItemNotFound { return [] }
+        guard code == errSecSuccess, let records = result as? [Record] else { throw Failure.storage }
+        let names = Set(records.compactMap { $0[kSecAttrAccount as String] as? String })
+        return kinds.filter { names.contains($0) }
+    }
     private var gateway: URL?
     private var registered = false
     private var active: [String: URLSessionDataTask] = [:]
@@ -177,7 +191,7 @@ final class OfflineJobs: NSObject, WKScriptMessageHandlerWithReply {
         runID = UUID()
         active.values.forEach { $0.cancel() }
         if processing { complete(false) }
-        for kind in kinds {
+        for kind in try storedKinds() {
             guard var job = try read(kind), (job["expires"] as? Double ?? 0)>now else {
                 try save(kind,nil)
                 continue
@@ -193,7 +207,7 @@ final class OfflineJobs: NSObject, WKScriptMessageHandlerWithReply {
 
     private func schedule(delay: TimeInterval = 0) throws {
         guard registered else { throw Failure.invalid }
-        guard try kinds.contains(where: { try (read($0)?["body"] as? Record)?["token"] != nil }) else {
+        guard try storedKinds().contains(where: { try (read($0)?["body"] as? Record)?["token"] != nil }) else {
             BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: identifier)
             return
         }
@@ -235,7 +249,7 @@ final class OfflineJobs: NSObject, WKScriptMessageHandlerWithReply {
     func command(_ input: Record, _ root: URL) throws -> String {
         let op = input["op"] as? String
         if op == "switchCheck" {
-            for kind in kinds {
+            for kind in try storedKinds() {
                 if let item = try read(kind), item["status"] as? String != "ok" {
                     if kind.hasPrefix("workspace"), (item["expires"] as? Double ?? 0) <= now { continue }
                     return "pending"
@@ -247,7 +261,7 @@ final class OfflineJobs: NSObject, WKScriptMessageHandlerWithReply {
             try save("reauth",nil)
             try save("calendar",nil)
             BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: identifier)
-            for kind in kinds {
+            for kind in try storedKinds() {
                 active[kind]?.cancel()
                 try save(kind, nil)
             }
@@ -312,7 +326,7 @@ final class OfflineJobs: NSObject, WKScriptMessageHandlerWithReply {
             done(.noData); return
         }
         do {
-            guard try kinds.contains(where: { try (read($0)?["body"] as? Record)?["token"] != nil }) else {
+            guard try storedKinds().contains(where: { try (read($0)?["body"] as? Record)?["token"] != nil }) else {
                 done(.noData); return
             }
         } catch { done(.failed); return }
@@ -352,7 +366,7 @@ final class OfflineJobs: NSObject, WKScriptMessageHandlerWithReply {
     private func next() {
         guard let root = gateway, processing else { return }
         do {
-            for kind in kinds where active[kind] == nil {
+            for kind in try storedKinds() where active[kind] == nil {
                 guard let record = try read(kind), let body = record["body"] as? Record, body["token"] is String,
                       let id = record["id"] as? String else { continue }
                 guard let expires = record["expires"] as? Double, expires > now,
@@ -388,7 +402,8 @@ final class OfflineJobs: NSObject, WKScriptMessageHandlerWithReply {
                                     self.active[kind] = nil
                                 }
                             }
-                        } else if !transient && (ok || result?["ok"] as? Bool == false) {
+                        } else if !transient && (((200...299).contains(code) && ok) ||
+                            ([400,403,409,413,422].contains(code) && result?["ok"] as? Bool == false)) {
                             let status = code == 409 ? "conflict" : ((200...299).contains(code) && ok ? "ok" : "blocked")
                             do {
                                 try self.save(kind, ["id":id,"status":status,"expires":expires])
@@ -450,7 +465,7 @@ final class OfflineJobs: NSObject, WKScriptMessageHandlerWithReply {
         saved["refreshToken"] = next
         saved["expiresAt"] = expiry
         try save("session",saved)
-        for kind in kinds {
+        for kind in try storedKinds() {
             guard var job = try read(kind), var payload = job["body"] as? Record,
                   payload["token"] as? String == old, payload["profileId"] as? String == user,
                   payload["institutionId"] as? String == tenant else { continue }
