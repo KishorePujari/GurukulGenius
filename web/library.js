@@ -83,6 +83,12 @@
       cancel:'Reservation cancelled.',renew:'Loan renewed.'})[action]||'Saved.';
     status.scrollIntoView({block:'nearest'});
   }
+  const loanActions=renew=>(renew?btn('renew','Renew'):'')+(manage?btn('return','Return',true):'');
+  if(manage&&window.GGFlows)window.GGFlows.editLoan=(form,r)=>{
+    form.innerHTML=r.op==='issue'?btn('issue','Issue',true):loanActions(r.canRenew);
+    return button=>r.op==='issue'?{op:r.op,book:r.book,barcode:r.barcode,kind:r.kind,borrower:r.borrower}:
+      {op:button.dataset.lib,id:r.id,due:r.due};
+  };
   function controls(x) {
     const progress=data.access.progress?btn('progress','Log reading'):'';
     if (tab.value==='Catalog') return (manage?btn('title','Edit')+btn('copy','Add copy')+btn('resource','Digital edition')+btn('recommend','Recommend'):'')+
@@ -92,12 +98,11 @@
     if (tab.value==='Copies') return x.status==='Issued'?'':btn('status','Condition')+
       (x.status==='Active'?btn('issue','Issue',true):'');
     if (tab.value==='Waiting') return (data.access.reserve?btn('cancel','Cancel'):'')+(manage&&Number(x.position)===1?btn('fulfill','Issue',true):'');
-    if (x.state==='Issued') return (data.access.reserve&&x.canRenew?btn('renew','Renew'):'')+(manage?btn('return','Return',true):'');
+    if (x.state==='Issued') return loanActions(data.access.reserve&&x.canRenew);
     if (!manage) return '';
     return Number(x.fine)>0&&!x.settlement?btn('settle','Settle fine'):'';
   }
   function render(x,i) {
-    if(x.loanSummary)return loanCard(x.title,x.body);
     let info,badge;
     if (tab.value==='Reports') return `<section class="record"><div class="identity"><strong>${esc(x.title)}</strong>
       <small>${esc(x.author)} / ${x.copies} copies / ${x.issued} issues / ${x.outstanding} out / ${x.overdue} overdue / ${x.waiting} waiting</small>
@@ -112,24 +117,21 @@
     } else if (tab.value==='Copies') {
       info=[x.barcode,x.shelf];badge=x.status;
     } else {
-      info=[x.name,x.code,x.barcode,x.due&&'Due '+x.due,x.returned&&'Returned '+x.returned];
+      info=[x.name,x.code,x.barcode,x.due?'Due '+x.due:x.body,x.returned&&'Returned '+x.returned];
       if(x.state==='Issued')info.push('Renewed '+x.renewals+' time(s)');
       badge=x.position?'Queue #'+x.position:x.overdue?'Overdue | Estimate '+money(x.estimate):Number(x.fine)>0?money(x.fine)+' / '+(x.settlement||'Unpaid'):x.state;
     }
     return `<section class="record" data-index="${i}"><div class="identity"><strong>${esc(x.title)}</strong>
       <small>${info.filter(Boolean).map(esc).join(' / ')}</small></div><strong class="badge">${esc(badge)}</strong>
-      <div class="line">${controls(x)}</div></section>`;
+      <div class="line">${x.loanSummary?'':controls(x)}</div></section>`;
   }
   async function load() {
     list.replaceChildren();tools.replaceChildren();$('libCount').textContent=$('libRules').textContent='';
     if (!campus.value) throw new Error('No accessible campus.');
     const view=tab.value;
     $('libFormat').parentElement.hidden=view!=='Digital';
-    const snapshot=shell.familySnapshot?.(school.value,campus.value);
     data=await api('list',{q,page:number,tab:view,format:$('libFormat').value});
     if (pending) return;
-    if(!manage&&view==='Issued'&&!q&&number===1&&data.access.loans)
-      snapshot?.('Issued books · Page 1',data.items.map(x=>({title:x.title,body:'Due '+x.due})));
     tab.innerHTML=values(['Catalog','Digital',...(data.access.reading?['Reading','Recommended']:[]),
       ...(manage?['Copies','Reports']:[]),...(data.access.loans?['Issued','Waiting','Overdue','Returned','Fines']:[])]);
     tab.value=view;
@@ -364,12 +366,9 @@
   };
   $('libFilters').onsubmit=e=>{e.preventDefault();q=search.value;number=1;run(load);};
   await shell.boot();
-  function loanCard(title,body){
-    return '<section class="record"><div class="identity"><strong>'+esc(title)+'</strong><small>'+esc(body)+'</small></div></section>';
-  }
   if(shell.savedScreen?.()){
-    const saved=shell.familyView();
-    if(!saved)return;
+    const submit=$('libFilters').onsubmit;
+    shell.bindFamily($('libTools'),'Catalogue and renewals',saved=>{
     status.textContent=saved.title+' · '+new Date(saved.syncedAt).toLocaleString();
     tab.replaceChildren(new Option('Issued','Issued'));
     tab.disabled=true;
@@ -379,12 +378,20 @@
     search.oninput=()=>{
       if(!shell.savedScreen().valid())return list.replaceChildren();
       const rows=saved.rows.filter(x=>String(x.title).toLowerCase().includes(search.value.trim().toLowerCase()));
-      list.innerHTML=rows.map(x=>render({...x,loanSummary:true})).join('')||'No matching records.';
+      list.innerHTML=rows.map((x,i)=>render({...x,loanSummary:true,state:''},i)).join('')||'No matching records.';
       $('libCount').textContent=rows.length+' shown';
     };
     search.oninput();
+    },()=>{
+      search.oninput=null;tab.disabled=false;
+      for(const b of $('libFilters').querySelectorAll('button'))b.hidden=false;
+      $('libFilters').onsubmit=submit;
+      tab.replaceChildren(new Option('Catalog','Catalog'));
+      return start();
+    });
     return;
   }
+  async function start(){
   window.addEventListener('gg:ward-changed',()=>{
     if (manage) return;
     dialog.close();list.replaceChildren();
@@ -395,4 +402,6 @@
     if (!school.value) throw new Error('No accessible institution.');
     await options();
   });
+  }
+  await start();
 })();

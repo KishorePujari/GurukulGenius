@@ -2725,7 +2725,7 @@
     status.hidden=true;
     const host=status.nextElementSibling;
     host.style.display='grid';
-    const readers={homework_parent:['homework','#hwpFeed'],attendance_parent:['attendance','.atp-root'],
+    const readers={fees_collections:['fees'],library:['library'],exams_dashboard:['exams'],homework_parent:['homework','#hwpFeed'],attendance_parent:['attendance','.atp-root'],
       circulars_feed:['circulars','#cfBucket'],notice_board:['notices','#nbPageSize'],
       ...(new URLSearchParams(location.search).get('view')==='messages'?{notifications_communication:['chats','#inboxCard']}:{}),
       academic_calendar:['calendar','#ttAgenda'],timetable:['timetable','#ttAgenda']};
@@ -2748,8 +2748,10 @@
     const matches=[['institutionId',profile.tenantId],['campusId',group.campusId],['studentId',family?chosen:null]]
       .every(([k,v])=>!params.has(k)||params.get(k)===v);
     const record={syncedAt:copy.syncedAt,expires:copy.expires};
+    if(family&&savedRoutes[path]?.startsWith('feed:view:'))
+      record.expires=Math.min(copy.expires,copy.syncedAt+8*3600000);
     let ready=false;
-    if(matches&&key===state.activeNavKey&&routes.has(key)&&isItemAllowedByPermission({key})&&valid()){
+    if(record.expires>Date.now()&&matches&&key===state.activeNavKey&&routes.has(key)&&isItemAllowedByPermission({key})&&valid()){
       if(path==='dashboard'&&host.querySelector('#roleHome')){
         projection??={current:{actions:[...routes].filter(k=>k!=='dashboard'),widgets:[]},data:{},periods:[],campuses:[],
           canManage:false,student:family?group.label:undefined,serverTime:copy.day+'T12:00:00+05:30'};
@@ -2785,6 +2787,9 @@
         const source=({homework_calendar:['homework'],homework_detail:['homework','#hwParentView'],circular_detail:['circulars'],
           attendance_leaves:['leaves']})[path]||readers[path];
         if(source&&(!source[1]||host.querySelector(source[1]))&&Array.isArray(group[source[0]])){
+          if(savedRoutes[path]?.startsWith('feed:view:')&&family)
+            Object.assign(record,{delta:true,school:profile.tenantId,campus:group.campusId,studentId:chosen,
+              title:({fees:'Fees',library:'Issued books',exams:'Exams'})[source[0]]});
           record.rows=group[source[0]].filter(r=>(!detail||r.id===params.get('id'))&&(!r.until||Date.parse(r.until)>Date.now()));
           ready=true;
         }
@@ -2831,11 +2836,13 @@
     const register=teacher&&page==='attendance_take';
     const editor=teacher&&page==='manage_homework';
     if(!name&&!messages&&!register&&!editor)return false;
+    const scoped=savedRoutes[page]?.startsWith('feed:view:');
+    if(scoped&&!await restoreNavigation(auth,version))return false;
     const saved=await savedCopy(auth);
-    if(!saved?.valid()||saved.record.missing||version!==contextVersion)return false;
+    if(!saved||!saved.valid()||saved.record.missing||version!==contextVersion)return false;
     if(register&&(saved.record.directoryOnly||query.has('date')&&query.get('date')!==saved.record.day||
       query.has('section')&&!saved.record.classes.some(c=>c.id===query.get('section'))))return false;
-    if(!await restoreNavigation(auth,version)||version!==contextVersion||!saved.valid())return false;
+    if((!scoped&&!await restoreNavigation(auth,version))||version!==contextVersion||!saved.valid())return false;
     if(name){
       collection=await window.GGData.collection(name);
       if(!collection?.valid()||version!==contextVersion)return false;
@@ -2913,11 +2920,10 @@
         if(collection)await collection.refresh();
         if(!current())return;
         active.verified=true;
-        await Promise.all([...localListeners].map(fn=>fn()));
-        if(!current())return;
         delay=5000;
         void window.GGFlows?.retry();
         startInbox();
+        await Promise.all([...localListeners].map(fn=>fn()));
       }catch{ retryLater(); }
       finally{busy=false;}
     }
@@ -3353,28 +3359,37 @@
       if(valid()&&row?.expires>Date.now()&&row.syncedAt<=Date.now())return row;
     }};
   }
-  function familySnapshot(school,campus){
-    const sync=window.GGSync,p=state.activeProfile,child=getActiveWardRecord();
-    const path=routeName(),resource=savedRoutes[path];
-    if(!sync?.nativeRecords||!resource?.startsWith('feed:view:')||!canSync(path)||
-      !['PARENT','STUDENT'].includes(p?.roleCode)||!child||school!==p.tenantId||
-      !campus||campus!==(child.campusId||p.campusId)||(p.campusId&&p.campusId!==campus))return;
-    const owner=sync.identity(),epoch=localStorage.getItem('gg_read_epoch');
-    if(!owner||JSON.parse(owner)[6]!==child.studentId)return;
-    return (title,rows,yearId)=>{
-      if(owner!==sync.identity()||epoch!==localStorage.getItem('gg_read_epoch')||!canSync(path))return;
-      const ttl=8*3600000;
-      void sync.write(resource,{school,campus,studentId:child.studentId,title,rows,yearId,
-        expires:Date.now()+ttl},ttl).catch(()=>{});
-    };
-  }
-
-  // The page controller owns rendering. Never replace its root with a saved viewer.
   function familyView(){
     if(!savedScreen||!savedRoutes[routeName()]?.startsWith('feed:view:'))return;
-    const {record,valid}=savedScreen;
-    if(!valid()||!Array.isArray(record.rows))return;
+    const record=collection?collection.record():savedScreen.record;
+    if(!savedScreen.valid()||!Array.isArray(record?.rows))return;
     return record;
+  }
+
+  // Live-only commands need a verified session, never the owner of a switched profile.
+  function bindFamily(host,label,paint,activate){
+    const saved=savedScreen,source=collection;
+    let expanded=false,generation=0;
+    const action=element('button',label,'pill');
+    action.type='button';
+    action.hidden=true;
+    host.prepend(action);
+    const refresh=()=>{
+      const record=familyView();
+      const revision=++generation;
+      if(!record)return invalidateLocalAccess('Reopen your dashboard to check access.');
+      if(!expanded)void paint(record,()=>revision===generation&&!expanded&&saved.valid());
+    };
+    source?.subscribe(refresh);
+    refresh();
+    if(!source||saved.transport)return;
+    onVerified(()=>{if(saved.valid()&&!expanded)action.hidden=false;});
+    action.onclick=()=>{
+      if(!saved.valid()||!saved.verified||expanded)return;
+      expanded=true;
+      action.remove();
+      void activate();
+    };
   }
 
   async function recoverNoticeBoard(){
@@ -3431,7 +3446,8 @@
           if(await window.GGSchools.restoreSelection(nav.profiles,nav.expires)){
             if(savedScreen){
               const resource=savedRoutes[routeName()];
-              if(['homework_parent','notice_board','circulars_feed','attendance_parent','homework_detail','circular_detail','homework_calendar','timetable','academic_calendar','attendance_leaves'].includes(routeName()))
+              if(resource?.startsWith('feed:view:'))collection=await window.GGData.collection(resource.slice(10),savedScreen);
+              else if(['homework_parent','notice_board','circulars_feed','attendance_parent','homework_detail','circular_detail','homework_calendar','timetable','academic_calendar','attendance_leaves'].includes(routeName()))
                 collection=await window.GGData.collection(resource.slice(5),savedScreen);
               return;
             }
@@ -3450,7 +3466,36 @@
         return new Promise(()=>{});
       }
     }
+    const workflowPath=routeName();
+    const workflow=window.GGSync?.nativeRecords&&!platformPage()&&version===1&&
+      Object.values(window.GGFlows?.routes||{}).includes(workflowPath);
+    let restoredWork=false;
+    if(workflow){
+      restoredWork=await restoreNavigation(auth,version).catch(()=>false);
+      if(version!==contextVersion)return;
+      if(restoredWork){
+        const status=document.getElementById('pageAccessStatus'),host=status.nextElementSibling;
+        const selection=await window.GGFlows.bindSelection(host,workflowPath);
+        if(version!==contextVersion)return;
+        if(selection?.valid()){
+          status.hidden=true;host.style.display='grid';
+          setBusy(false);
+          networkUnavailable=true;
+          savedScreen={valid:selection.valid,verified:false};
+          // Continue the original page loader only after live access is verified.
+          await new Promise(resolve=>{
+            const stop=onVerified(()=>{
+              stop();
+              selection.activate(()=>{savedScreen=null;resolve();});
+            });
+            void verifyCollection(auth,version);
+          });
+          return;
+        }
+      }
+    }
     if(!platformPage() && window.GGSync?.nativeRecords && version===1 && localPage()){
+      if(savedRoutes[routeName()].startsWith('feed:view:'))await loadHelper('GGData','offline-data');
       const name=window.GGData?.sourceFor?.(routeName(),auth.activeProfile);
       if(await startCollection(auth,version,name)){
         networkUnavailable=!navigator.onLine;
@@ -3485,7 +3530,7 @@
     }
     if (!out.ok) {
       if(networkUnavailable && out.error!=='Unable to verify the update.' && window.GGSession){
-        const restored=await restoreNavigation(auth,version).catch(()=>false);
+        const restored=restoredWork||await restoreNavigation(auth,version).catch(()=>false);
         if(!restored){
           if(version!==contextVersion)return;
           setBusy(false);
@@ -3523,18 +3568,16 @@
         }
         if(state.activeNavKey==='sync_center')return;
         const status=document.getElementById('pageAccessStatus');
-        const path=location.pathname.split('/').pop().replace(/\.html$/,'');
         const host=status.nextElementSibling;
-        if(Object.values(window.GGFlows?.routes||{}).includes(path)&&
-           await window.GGFlows.mount(host,path)&&version===contextVersion){
-          status.hidden=true;
-          host.style.display='grid';
-        }else{
-          host.style.display='none';
-          status.hidden=false;
-          status.textContent='Connect to your school to open this page.';
-          window.addEventListener('online',()=>location.reload(),{once:true});
-        }
+        host.style.display='none';
+        status.hidden=false;
+        status.textContent='Connect to your school to load this page.';
+        if(workflow&&restoredWork){
+          const id=window.GGSync.identity();
+          savedScreen={valid:()=>!!id&&window.GGSync.identity()===id&&pageAllowed(),verified:false};
+          onVerified(()=>location.reload());
+          void verifyCollection(auth,version);
+        }else window.addEventListener('online',()=>location.reload(),{once:true});
         setBusy(false);
         return new Promise(()=>{});
       }
@@ -4997,7 +5040,7 @@
         return out;
       }catch{return {ok:false,error:'Unable to refresh. Check the active profile and retry.'};}
     },
-    savedRoutes,familyView,familySnapshot,privateView,onVerified,
+    savedRoutes,bindFamily,familyView,privateView,onVerified,
     denySavedView:()=>{
       const resource=savedRoutes[routeName()];
       if((/^feed:(view|private):/.test(resource)||routeName()==='homework_detail')&&window.GGSync?.nativeRecords)revokeOfflineReads();

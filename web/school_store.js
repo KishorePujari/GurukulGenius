@@ -20,6 +20,24 @@
         <p role="alert" id="kitError"></p><div class="line">${btn('cancel','Cancel')}<button class="pill primary" id="kitSave">Save</button></div>
       </form></dialog>
     </section>`});
+  const handoverFields=(pending,stock,vendor)=>'<p>Enter only the units handed out now. Leave other quantities at zero.</p>'+
+      pending.map((l,i)=>{
+        const options=l.skus.map(code=>stock?stock.find(x=>x.sku===code):{sku:code,name:l.label}).filter(Boolean);
+        return '<fieldset><legend>'+esc(l.label)+' / '+(l.quantity-l.given)+' remaining</legend>'+
+          '<label>Stock item<select name="sku'+i+'">'+options.map(x=>'<option value="'+esc(x.sku)+'" '+(!stock||Number(x.stock)?'':'disabled')+'>'+
+            esc(x.sku+' / '+x.name+' / '+(!stock?'Confirm stock on site':vendor?(Number(x.stock)?'Available':'Unavailable'):x.stock+' '+x.unit))+'</option>').join('')+'</select></label>'+
+          '<label>Give now<input name="qty'+i+'" type="number" value="0" required min="0" max="'+(l.quantity-l.given)+'"></label></fieldset>';
+      }).join('');
+  function handoverLines(pending,v){
+    const lines=pending.map((l,i)=>({sku:v['sku'+i],quantity:Number(v['qty'+i])})).filter(x=>x.quantity);
+    if(!lines.length||lines.some(x=>!x.sku))throw Error('Enter a quantity and select an in-stock item.');
+    return lines;
+  }
+  if(window.GGFlows)window.GGFlows.editHandover=(form,r)=>{
+    const pending=r.items.filter(i=>i.skus.length).map(i=>({...i,given:0,quantity:i.remaining}));
+    form.innerHTML=handoverFields(pending);
+    return ()=>({op:r.op,id:r.id,yearId:r.yearId,version:r.version,lines:handoverLines(pending,Object.fromEntries(new FormData(form)))});
+  };
   await shell.boot();
   const school=$('school'),campus=$('campus'),year=$('year'),kit=$('kit'),search=$('search'),
     dialog=$('enrollDialog'),form=$('kitForm'),fields=$('bookFields');
@@ -206,16 +224,8 @@
   function handover(r){
     const pending=r.items.filter(l=>l.given<l.quantity);
     modal('Hand out items',[r.name,r.admission,r.kit].filter(Boolean).join(' / '),
-      btn('scanItem','Scan SKU')+'<p>Enter only the units handed out now. Leave other quantities at zero.</p>'+
-      pending.map((l,i)=>{
-        const options=l.skus.map(code=>data.stock.find(x=>x.sku===code)).filter(Boolean);
-        return '<fieldset><legend>'+esc(l.label)+' / '+(l.quantity-l.given)+' remaining</legend>'+
-          '<label>Stock item<select name="sku'+i+'">'+options.map(x=>'<option value="'+esc(x.sku)+'" '+(Number(x.stock)?'':'disabled')+'>'+
-            esc(x.sku+' / '+x.name+' / '+(data.access.vendor?(Number(x.stock)?'Available':'Unavailable'):x.stock+' '+x.unit))+'</option>').join('')+'</select></label>'+
-          '<label>Give now<input name="qty'+i+'" type="number" value="0" required min="0" max="'+(l.quantity-l.given)+'"></label></fieldset>';
-      }).join(''),'Confirm handover',async v=>{
-        const lines=pending.map((l,i)=>({sku:v['sku'+i],quantity:Number(v['qty'+i])})).filter(x=>x.quantity);
-        if(!lines.length||lines.some(x=>!x.sku))throw Error('Enter a quantity and select an in-stock item.');
+      btn('scanItem','Scan SKU')+handoverFields(pending,data.stock,data.access.vendor),'Confirm handover',async v=>{
+        const lines=handoverLines(pending,v);
         const result=await api('handover',{id:r.id,version:r.version,lines});
         return result.done?'Collection complete.':'Partial collection recorded.';
       });

@@ -10,11 +10,14 @@
     workspace:{page:'dashboard',name:'My work',limit:32,minutes:30},
     timetable:{page:'timetable',name:'Timetable and subjects',limit:402,minutes:30},
     notices:{page:'notice_board',name:'Notice Board',limit:300,minutes:45}};
+  const familyPages={fees_collections:'fees',library:'library',exams_dashboard:'exams'};
+  for(const [page,name] of Object.entries(familyPages))
+    feeds[name]={page,name,limit:100,minutes:30,family:true};
   const lifetime=8*3600000;
-  const key=name=>'feed:'+name;
+  const key=name=>'feed:'+(feeds[name]?.family?'view:':'')+name;
   const family=p=>['PARENT','STUDENT'].includes(p.roleCode);
   const wardId=p=>family(p)?localStorage.getItem('gg_active_ward_'+p.tenantId+'_'+p.profileId)||'':'';
-  const eligible=(p,name)=>!!p && (name==='workspace'||!p.roleCode.startsWith('COMPANY_')) && shell.canSync(feeds[name].page) &&
+  const eligible=(p,name)=>!!p && (!feeds[name].family||sync.nativeRecords&&family(p)) && (name==='workspace'||!p.roleCode.startsWith('COMPANY_')) && shell.canSync(feeds[name].page) &&
     (name==='notices' || (!family(p)&&['calendar','workspace','circulars'].includes(name)) ||
       (p.roleCode==='TEACHER' && (name==='timetable'||(sync.nativeRecords&&name==='homework'))) ||
       (family(p) && wardId(p) && shell.getActiveWard()?.studentId===wardId(p)));
@@ -47,11 +50,12 @@
 
   // A feed is bound once per screen. Only committed native records may reach
   // observers. An alternate selection must never read the owner's vault.
-  const pages={homework_parent:'homework',homework_detail:'homework',notice_board:'notices',
+  const pages={...familyPages,homework_parent:'homework',homework_detail:'homework',notice_board:'notices',
     circulars_feed:'circulars',circular_detail:'circulars',attendance_parent:'attendance',
     homework_calendar:'homework',timetable:'timetable',academic_calendar:'calendar',attendance_leaves:'leaves'};
   function sourceFor(page,p){
     if(!sync.nativeRecords||!p||!Object.hasOwn(pages,page)||p.roleCode.startsWith('COMPANY_'))return;
+    if(Object.hasOwn(familyPages,page)&&(!family(p)||location.search))return;
     if(['homework_parent','attendance_parent'].includes(page)&&!family(p))return;
     if(page==='attendance_leaves'&&(!family(p)||new URLSearchParams(location.search).get('mode')!=='requester'))return;
     if(['homework_calendar','timetable','academic_calendar'].includes(page)&&!family(p)&&p.roleCode!=='TEACHER')return;
@@ -75,6 +79,8 @@
       if(!current())return;
       const record=selection?selection.record:await sync.read(key(name));
       if(!current()||!(record?.syncedAt<=Date.now()&&Date.now()<record.expires)||!Array.isArray(record.rows))return;
+      if(feeds[name].family&&!selection&&(record.school!==school||record.studentId!==child||
+        record.campus!==(shell.getActiveWard()?.campusId||campus)))return;
       return record;
     };
     let record=await read();
@@ -111,7 +117,7 @@
       if(record)expire();
       notify();
     });
-    return {name,valid:()=>!!available(),rows:()=>available()?record.rows.filter(valid):[],
+    return {name,record:()=>available()?record:null,valid:()=>!!available(),rows:()=>available()?record.rows.filter(valid):[],
       subscribe(fn){listeners.add(fn);return ()=>listeners.delete(fn);},
       refresh:async()=>!current()?undefined:selection?window.GGSchools?.refresh?.():refresh(true,[name])};
   }
@@ -254,6 +260,8 @@
         if(sync.nativeRecords&&typeof row.image==='string'&&row.image.length<175000&&
           /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/.test(row.image))extra.image=row.image;
       }
+      if(feeds[name].family)for(const k of ['invoice','summary','credit','yearId','papers','result','due'])
+        if(Object.hasOwn(row,k))extra[k]=row[k];
       if(name==='attendance'&&row.id==='student')extra.rangeStart=row.rangeStart;
       if(name==='calendar')extra.through=row.through;
       if(name==='leaves'&&row.id==='student')extra.campusId=row.campusId;
@@ -282,7 +290,7 @@
       if(!current())return;
       const store=await sync.vault(key(name));
       if(!store || owner!==sync.identity())return;
-      const previous=await store.read();
+      let previous=await store.read();
       if(!current())return;
       if(!eligible(p,name)){
         if(previous)await store.remove();
@@ -290,6 +298,7 @@
           await (await sync.vault('feed:work:timetable'))?.remove();
         continue;
       }
+      if(policy.family&&previous&&!previous.delta)previous=null;
       const age=Date.now()-previous?.syncedAt;
       const slow=navigator.connection?.saveData || /2g/.test(navigator.connection?.effectiveType||'');
       const signal=shell.marker?.(name)||'';
@@ -353,7 +362,7 @@
         if(!out.feeds[name] || !eligible(p,name)){await store.remove();if(current())committed(name);continue;}
         const rows=merge(name,previous,out.feeds[name]);
         const syncedAt=Date.now();
-        const expires=syncedAt+(name==='workspace'?3600000:sync.academicLifetime?.(p,syncedAt)??lifetime);
+        const expires=syncedAt+(feeds[name].family?lifetime:name==='workspace'?3600000:sync.academicLifetime?.(p,syncedAt)??lifetime);
         if(name==='notices'||name==='homework'){
           await provision(rows,out.feeds[name].changed,current,syncedAt).catch(()=>{});
           const keep=new Set(rows.flatMap(r=>r.file?.files||[r.file]).map(f=>f?.revision));
@@ -366,7 +375,9 @@
           }
         }
         if(!current())return;
-        await store.save({rows,syncedAt,expires,signal},expires-syncedAt);
+        const context=feeds[name].family?{delta:true,school,studentId:input.ward,campus:shell.getActiveWard()?.campusId||campus,
+          title:({fees:'Fees',library:'Issued books',exams:'Exams'})[name],yearId:rows[0]?.yearId}:{};
+        await store.save({rows,syncedAt,expires,signal,...context},expires-syncedAt);
         if(current())committed(name);
       }
       await sync.prune();

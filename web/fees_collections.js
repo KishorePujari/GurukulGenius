@@ -540,11 +540,8 @@
       list.innerHTML=data.items.map(eventCard).join('')||'No eligible collections. Check the selected student and academic year.';
       return;
     }
-    const snapshot=shell.familySnapshot?.(school.value,campus.value);
     data=await api('list',{page,q});
     if (pending) return;
-    if(data.access.family&&data.summary&&!q&&page===1)
-      snapshot?.('Fees · '+year.selectedOptions[0].text,summaryRows(data),year.value);
     $('feeTabs').hidden=!data.access.special;
     if (data.access.manage) tools.innerHTML=button('plan','New plan')+(data.plans.length?button('issue','Issue invoice',true):'');
     if(data.access.manage&&data.plans.length) tools.insertAdjacentHTML('beforeend',button('bulk','Bulk invoicing'));
@@ -562,15 +559,18 @@
     $('feePage').textContent='Page '+page+' | '+data.items.length+' invoices';
     document.querySelector('[data-fee=prev]').disabled=page===1;
     document.querySelector('[data-fee=next]').disabled=!data.more;
+    renderInvoices(data);
+  }
+  function renderInvoices(data,live=true){
     list.innerHTML=data.items.map((r,i)=>{
       const due=Number(r.balance)>0;
       const pay=due&&!r.refunding&&r.enrolled&&Number(r.balance)>=100&&data.access.pay&&(r.mode||data.mode)&&r.checkout!=='Review';
-      return `<section class="record" data-row="${i}"><div class="identity"><strong>${who(r)}</strong>
+      return `<section class="record" data-row="${i}"><div class="identity"><strong>${live?who(r):esc(r.plan)}</strong>
         <small>Due ${esc(r.due)} / Net paid ${money(r.paid)} of ${money(Number(r.total)-Number(r.discount||0))}${r.pending?' / Concession pending':''}</small></div>
         <strong>${r.transferred?'Transferred':r.cancelled?'Cancelled':r.refunding?'Refund pending':due?(r.overdue?'Overdue ':'Due ')+money(r.balance):'Settled'}</strong>
         <div class="line">${r.checkout?'<span class="badge">Online: '+esc(r.checkout)+'</span>':''}
           ${due&&!r.checkout&&(data.access.pay||data.access.reconcile)&&!(r.mode||data.mode)?'<small>Online payment unavailable. Contact the fee office.</small>':''}
-          ${button('details','Invoice & receipts')}
+          ${live?button('details','Invoice & receipts'):''}
           ${r.checkout&&(data.access.pay||data.access.reconcile)?button('check','Check status'):''}
           ${pay?r.combined?button('family','Family payment'):button('pay',((r.mode||data.mode)==='test'?'Test: ':'')+(r.checkout?'Resume payment':'Pay now'),true):''}
           ${due&&data.access.collect&&!r.checkout&&!r.refunding?button('collect','Record payment',true):''}</div></section>`;
@@ -598,16 +598,19 @@
     $('feeSummary').hidden=false;
   }
   if(shell.savedScreen?.()){
-    const saved=shell.savedScreen(),r=shell.familyView();
-    if(!r)return;
     $('feeFilters').hidden=true;
+    shell.bindFamily($('feeRoot'),'Payments and invoice details',async(r,current)=>{
+    list.replaceChildren();
     status.textContent=r.title+' · '+new Date(r.syncedAt).toLocaleString()+'. Connect to make payments.';
-    renderSummary(r.rows);
-    list.hidden=true;
-    if(!saved?.valid()||!r.yearId)return;
+    const head=r.rows.find(x=>x.summary);
+    const items=r.rows.filter(x=>x.invoice).map(x=>x.invoice);
+    renderSummary(head?summaryRows(head):r.rows);
+    list.hidden=!items.length;
+    if(items.length)renderInvoices({items,access:{}},false);
+    if(!current()||!r.yearId||shell.savedScreen().transport)return;
     const store=shell.privateView?.('fees_collections','receipts:'+r.campus+':'+r.yearId);
     const copy=await store?.read().catch(()=>null),value=copy?.value;
-    if(!saved.valid()||value?.ward!==r.studentId||value.schoolId!==r.school||value.campusId!==r.campus||value.yearId!==r.yearId)return;
+    if(!current()||value?.ward!==r.studentId||value.schoolId!==r.school||value.campusId!==r.campus||value.yearId!==r.yearId)return;
     const host=list;
     for(const item of value.copies){
       if(!(item.expires>Date.now()))continue;
@@ -620,16 +623,20 @@
       host.append(receipt);
       setTimeout(()=>receipt.remove(),Math.max(0,item.expires-Date.now()));
     }
+    },()=>{list.hidden=false;$('feeFilters').hidden=false;return start();});
     return;
   }
+  function start(){
   window.addEventListener('gg:ward-changed',()=>{
     $('feeSummary').hidden=true;
     dialog.close();list.replaceChildren();tools.replaceChildren();q=$('feeSearch').value='';
     if (busy) pending=true;else run(options);
   });
-  await run(async()=>{
+  return run(async()=>{
     fill(school,(await api('schools')).schools,link.has('setupSite')?link.get('institutionId'):shell.getActiveProfile()?.tenantId);
     if (!school.value) throw new Error('No accessible institution.');
     await options();
   });
+  }
+  await start();
 })();

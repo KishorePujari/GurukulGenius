@@ -3028,7 +3028,7 @@ try {
     await db.query('INSERT INTO communication_thread_participants(thread_id,profile_id,is_active) VALUES($1,$2,true)',[threadId,linked.profileId]);
     await db.query('INSERT INTO communication_inbox(institution_id,profile_id,thread_id,unread_count) VALUES($1,$2,$3,1)',[b.institutionId,linked.profileId,threadId]);
   }
-  const extended=await request(readSchool,parent,{...linked,extended:true,interactive:true});
+  const extended=await request(readSchool,parent,{...linked,extended:true,interactive:true,familyRecords:true});
   assert.deepEqual(extended.groups.map((g:any)=>[g.id,g.campusId]),[[otherChild,b.campusId]]);
   const projection=extended.groups[0];
   assert.deepEqual(projection.feeds.alerts.order,[alertId]);
@@ -3036,11 +3036,15 @@ try {
     history:{studentId:student,campusId:b.campusId,room:'unrelated'}},403);
   assert.ok(projection.feeds.leaves.changed.some((row:any)=>row.id==='student'));
   const revisions=(rows:any)=>rows.changed.map(({id,revision}:any)=>({id,revision}));
-  const repeated=await request(readSchool,parent,{...linked,extended:true,interactive:true,known:[{
+  const familyFeeds=['fees','library','exams'].filter(name=>projection.feeds[name]);
+  for(const name of familyFeeds)assert(!/admission|borrower|studentId|checkout|remarks|marks"/.test(JSON.stringify(projection.feeds[name])));
+  const repeated=await request(readSchool,parent,{...linked,extended:true,interactive:true,familyRecords:true,known:[{
+    ...Object.fromEntries(familyFeeds.map(name=>[name,revisions(projection.feeds[name])])),
     id:otherChild,campusId:b.campusId,homework:[],attendance:[],leaves:revisions(projection.feeds.leaves),alerts:revisions(projection.feeds.alerts)
   }]});
   assert.deepEqual(repeated.groups[0].feeds.leaves.changed,[]);
   assert.deepEqual(repeated.groups[0].feeds.alerts.changed,[]);
+  for(const name of familyFeeds)assert.deepEqual(repeated.groups[0].feeds[name].changed,[]);
   assert.deepEqual(repeated.groups[0].feeds.leaves.order,projection.feeds.leaves.order);
   const opId=randomUUID();
   const secondaryLeave={requestId:opId,op:'leave',studentId:otherChild,campusId:b.campusId,

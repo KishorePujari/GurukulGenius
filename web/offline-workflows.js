@@ -155,141 +155,10 @@
     });
   }
 
-  function field(container,name,options,attrs={}){
-    const label=element('label',name);
-    const input=element(options?'select':'input');
-    if(options)for(const o of options)input.add(new Option(o.name||o,o.id||o));
-    Object.assign(input,{required:true},attrs);
-    label.append(input);
-    container.append(label);
-    return input;
-  }
-  function editor(container,r){
-    const {op}=r;
-    if(op==='cycle'||op==='quality'){
-      const short=(name,maxLength=140)=>field(container,name,null,{minLength:2,maxLength});
-      const date=name=>field(container,name,null,{type:'date',min:'1900-01-01'});
-      const percent=(name,min=1)=>field(container,name,null,{type:'number',min,max:100});
-      if(op==='cycle'){
-        const name=short('Cycle name'),framework=short('Framework'),deadline=date('Review date');
-        return ()=>({op,name:name.value.trim(),framework:framework.value.trim(),deadline:deadline.value});
-      }
-      container.append(element('p','Queue one change for this draft, then sync and reopen it. Attach evidence online.'));
-      const mode=field(container,'Action',[...(r.indicators.length?['Assess indicator']:[]),...(r.owners.length?['Add indicator']:[])]);
-      const fields=element('div');
-      container.append(fields);
-      const base={id:r.id,revision:r.revision};
-      let read;
-      mode.onchange=()=>{
-        fields.replaceChildren();
-        if(mode.value==='Add indicator'){
-          const domain=short('Domain'),name=short('Indicator name'),owner=field(fields,'Owner',r.owners);
-          fields.append(domain.parentElement,name.parentElement);
-          const target=percent('Target'),weight=percent('Weight');
-          fields.append(target.parentElement,weight.parentElement);
-          read=()=>({...base,op:'indicator',domain:domain.value.trim(),name:name.value.trim(),owner:owner.value,
-            target:target.valueAsNumber,weight:weight.valueAsNumber});
-          return;
-        }
-        const indicator=field(fields,'Indicator',r.indicators),score=percent('Score',0),notes=short('Assessment notes',2000);
-        const improvement=short('Corrective action',2000),due=date('Due date');
-        fields.append(score.parentElement,notes.parentElement,improvement.parentElement,due.parentElement);
-        const update=()=>{
-          const gap=score.valueAsNumber<r.indicators[indicator.selectedIndex].target;
-          for(const input of [improvement,due])input.parentElement.hidden=input.disabled=!gap;
-        };
-        indicator.onchange=score.oninput=update;update();
-        read=()=>({...base,op:'assessment',indicator:indicator.value,score:score.valueAsNumber,notes:notes.value.trim(),
-          ...improvement.disabled?{}:{improvement:improvement.value.trim(),due:due.value}});
-      };
-      mode.onchange();
-      return ()=>read();
-    }
-    const text=(label,maxLength)=>field(container,label,null,{minLength:3,maxLength,pattern:'.*\\S.*\\S.*\\S.*'});
-    const entry=(label,maxLength)=>field(container,label,null,{maxLength,pattern:'.*\\S.*'});
-    if(op==='ticket'||op==='respond'){
-      let read;
-      if(op==='ticket')read=window.GGFlows.editTicket(container,r);
-      else{
-        const action=field(container,'Action',r.actions),message=entry('Message',2500);
-        read=()=>({op,studentId:r.studentId,message:message.value.trim(),id:r.id,revision:r.revision,action:action.value});
-      }
-      container.append(element('p','Not sent until connected. Contact staff directly for urgent issues.'));
-      return read;
-    }
-    if(op==='observe'){
-      const stock=r.kind==='Stock';
-      const quantity=stock&&field(container,'Count',null,{type:'number',min:0,max:999999999999});
-      const condition=!stock&&field(container,'Condition',['Found','Missing','Moved','Damaged']);
-      const note=field(container,'Note for exceptions',null,{required:false,maxLength:200});
-      container.append(element('p','Counts are final once accepted. They do not adjust stock.'));
-      return ()=>{
-        const state=stock?'Counted':condition.value;
-        if(!stock&&state!=='Found'&&note.value.trim().length<3)throw Error('Explain the exception in at least three characters.');
-        return {op,entry:{id:r.id,kind:r.kind,code:r.code,condition:state,note:note.value.trim(),
-          actual:stock?quantity.valueAsNumber:state==='Missing'?0:1}};
-      };
-    }
-    if(op==='compliance'||op==='amend'){
-      const create=op==='compliance';
-      const kind=create&&field(container,'Kind',['Requirement','Affiliation','Statutory document','Inspection']);
-      const title=create&&text('Title',140),authority=create&&text('Authority',140);
-      const action=!create&&field(container,'Action',r.kind==='Inspection'?['Update','Findings']:['Update']);
-      const responsible=field(container,'Responsible profile',[{id:'',name:'Choose a profile'},...r.technicians]);
-      responsible.options[0].value='';responsible.value=r.owner||'';
-      const due=field(container,'Due date',null,{type:'date',min:'1900-01-01',value:r.due||''});
-      const notes=entry('Notes',2000);
-      return ()=>({op,owner:responsible.value,due:due.value,notes:notes.value.trim(),...(create?
-        {kind:kind.value,title:title.value.trim(),authority:authority.value.trim()}:
-        {action:action.value,id:r.id,revision:r.revision})});
-    }
-    if(op==='repair'){
-      const title=text('Problem',100),location=text('Location',100),details=text('Details',500);
-      const priority=field(container,'Priority',['Normal','Urgent']);
-      container.append(element('p','For urgent safety issues, contact campus staff directly. Nothing is sent until you reconnect.'));
-      return ()=>({op,title:title.value.trim(),location:location.value.trim(),details:details.value.trim(),priority:priority.value});
-    }
-    if(op==='dispatch'){
-      const technician=field(container,'Technician',r.technicians),due=field(container,'Due',null,{type:'date',min:r.day});
-      return ()=>({op,id:r.id,version:r.version,technician:technician.value,due:due.value});
-    }
-    if(op==='progress'){
-      const note=text('Update to '+r.state+' / Notes',500);
-      return ()=>({op,id:r.id,version:r.version,state:r.state,note:note.value.trim()});
-    }
-    if(op==='marks')return window.GGFlows.editMarks(container,r);
-    if(op==='lesson'){
-      const teacher=field(container,'Teacher',r.teachers);
-      const day=field(container,'Teaching date',null,{type:'date',min:r.start,max:r.end});
-      const period=field(container,'Period',null,{type:'number',min:1,max:20});
-      const topic=field(container,'Topic',null,{maxLength:120});
-      const activity=field(container,'Learning activity',null,{maxLength:1500});
-      return ()=>({op,section:r.section,subject:r.subject,yearId:r.yearId,unit:r.unit,teacher:teacher.value,
-        day:day.value,period:period.valueAsNumber,topic:topic.value,activity:activity.value});
-    }
-    if(op==='ride'){
-      const mark=field(container,'Passenger status',r.boarded?['Alighted']:['Boarded','Absent']);
-      return ()=>({op,route:r.route,trip:r.trip,student:r.student,mark:mark.value});
-    }
-    if(op==='roll'){
-      const status=field(container,'Roll call',r.away?['Out']:['Present','Absent']);
-      return ()=>({op,stay:r.stay,building:r.building,date:r.date,slot:r.slot,status:status.value});
-    }
-    if(op==='issue')return ()=>({op,book:r.book,barcode:r.barcode,kind:r.kind,borrower:r.borrower});
-    if(op==='return'){
-      const action=field(container,'Loan action',r.canRenew?['Return','Renew']:['Return']);
-      return ()=>({op:action.value.toLowerCase(),id:r.id,due:r.due});
-    }
-    if(op==='handover'){
-      const items=r.items.filter(i=>i.skus.length).map(i=>({
-        sku:field(container,i.label,i.skus),qty:field(container,'Quantity',null,{type:'number',min:0,max:i.remaining,value:0})}));
-      return ()=>{
-        const lines=items.filter(i=>i.qty.valueAsNumber>0).map(i=>({sku:i.sku.value,quantity:i.qty.valueAsNumber}));
-        if(!lines.length)throw Error('Select an available item and quantity.');
-        return {op,id:r.id,version:r.version,lines};
-      };
-    }
-  }
+  const editors={cycle:'editQuality',quality:'editQuality',ticket:'editTicket',respond:'editTicket',
+    observe:'editObservation',compliance:'editCompliance',amend:'editCompliance',
+    repair:'editOrder',dispatch:'editOrder',progress:'editOrder',marks:'editMarks',lesson:'editLesson',
+    roll:'editRoll',ride:'editRide',issue:'editLoan',return:'editLoan',handover:'editHandover'};
 
   const routes={marks_entry:'marks_entry',planning:'academic_planning',transport:'transport',hostel:'hostel',
     manage_library:'manage_library',library_issue:'manage_library',school_store:'school_store',facilities:'facilities',
@@ -321,18 +190,26 @@
     return result;
   }
 
-  async function mount(host,route){
+  async function bindSelection(host,route,allowEmpty=false){
     const content=Object.hasOwn(targets,route)&&host.querySelector('#'+targets[route]);
     if(!content||!sync.identity())return false;
     const expected=owner(),current=()=>owner()===expected&&content.isConnected&&!shell.workspaceOwner?.();
     const sets=await selections(route,current);
-    if(!current())return false;
+    if(!current()||!allowEmpty&&!sets.length)return false;
     const root=content.closest('section.schedule');
     if(!root)return false;
-    for(const control of root.querySelectorAll('button,input,select,textarea,form')) {
-      control.disabled=true;
-      (control.closest('label')||control).hidden=true;
+    const original=[...content.childNodes],hidden=content.hidden;
+    const restore=[];
+    let closed=false,saving=0;
+    const pending=new Set();
+    for(const control of root.querySelectorAll('button,input,select,textarea,form')){
+      const label=control.closest('label')||control;
+      const disabled=control.disabled,visible=!label.hidden;
+      restore.unshift(()=>{control.disabled=disabled;label.hidden=!visible;});
+      control.disabled=true;label.hidden=true;
     }
+    const controller=new AbortController();
+    const listen=(node,event,fn)=>node.addEventListener(event,fn,{signal:controller.signal});
     content.hidden=false;
     content.classList.add('workflow-actions');
     content.replaceChildren();
@@ -343,17 +220,20 @@
       card.append(element('h3',pack.title||names[k]));
       content.append(card);
       let stale=false;
-      const usable=()=>!stale&&current()&&can(k)&&Date.now()<pack.expires&&pack.syncedAt<=Date.now();
+      const usable=()=>!closed&&!stale&&current()&&can(k)&&Date.now()<pack.expires&&pack.syncedAt<=Date.now();
       const check=event=>{
-        if(event?.detail===domain(k)||!usable()){
+        if(event?.type==='gg:reads-revoked'||event?.detail===domain(k)||!usable()){
+          if(closed)return;
           stale=true;
+          for(const row of card.querySelectorAll('details'))pending.delete(row);
           card.replaceChildren(element('p','Reconnect to update this selection.'));
         }
       };
       for(const event of ['storage','gg:unlocked','gg:reads-revoked','gg:ward-changed','gg:feed-change','pageshow'])
-        window.addEventListener(event,check);
-      document.addEventListener('visibilitychange',check);
-      setTimeout(check,Math.max(1,pack.expires-Date.now()+1));
+        listen(window,event,check);
+      listen(document,'visibilitychange',check);
+      const expiry=setTimeout(check,Math.max(1,pack.expires-Date.now()+1));
+      restore.push(()=>clearTimeout(expiry));
       if(k==='transport')card.append(element('p','Not live. Follow school safety procedures and contact dispatch directly.'));
       for(const r of pack.rows){
         const row=element('details'),summary=element('summary',r.label);
@@ -361,25 +241,37 @@
         card.append(row);
         row.ontoggle=()=>{
           if(!usable()||!row.open || row.childElementCount>1)return;
+          pending.add(row);
           const form=element('form'),msg=element('p');
           msg.setAttribute('role','status');
           const submit=element('button',r.op==='marks'?'Save draft marks':'Save');
           submit.className='pill';
+          const editor=Object.hasOwn(editors,r.op)&&window.GGFlows[editors[r.op]];
+          if(!editor)return;
           const build=editor(form,['dispatch','amend','compliance'].includes(r.op)?{...r,technicians:pack.technicians}:r);
-          form.append(submit,msg);
+          const buttons=[...form.querySelectorAll('button')];
+          if(!buttons.length){form.append(submit);buttons.push(submit);}
+          for(const b of buttons)b.type='submit';
+          form.append(msg);
           row.append(form);
+          // The live page may delegate clicks to an ancestor of this form.
+          form.addEventListener('click',event=>event.stopPropagation());
           form.onsubmit=async event=>{
             event.preventDefault();
-            if(submit.disabled||!usable())return;
-            submit.disabled=true;
+            event.stopPropagation();
+            const trigger=event.submitter||buttons[0];
+            if(!buttons.includes(trigger)||trigger.disabled||!usable())return;
+            saving++;
+            buttons.forEach(b=>b.disabled=true);
             try{
               const signal=await shell.savedMarker?.(domain(k),session());
               if(!usable()||signal&&signal!==pack.signal)return check({detail:domain(k)});
-              const item=build();
+              const item=build(trigger);
               const description=[pack.title,r.label,item.op==='marks'?r.students.filter(s=>Object.hasOwn(item.values,s.id))
                 .map(s=>s.name+': '+item.values[s.id]).join('; '):''].filter(Boolean).join(' / ');
               const result=await enqueue({...item,campusId:pack.campus},description,expected);
-              if(expected!==owner())return;
+              if(!usable())return;
+              pending.delete(row);
               msg.textContent=result;
               summary.textContent=r.label+' / Queued';
               form.replaceChildren(msg);
@@ -397,16 +289,34 @@
               if(expected===owner() && prior?.syncedAt===pack.syncedAt)
                 await store.save(pack,lifetime,prev);
             }catch(e){
-              if(form.contains(submit)){
+              if(form.contains(trigger)){
                 msg.textContent=e.name==='Error'?e.message:'Unable to save. Check Sync Center.';
-                submit.disabled=false;
+                buttons.forEach(b=>b.disabled=false);
               }
-            }
+            }finally{saving--;}
           };
         };
       }
     }
-    return true;
+    return {valid:()=>current()&&!closed,activate(resume){
+      const finish=()=>{
+        if(!current()||closed||saving)return;
+        if(pending.size&&!confirm('Discard unsaved edits and return to the updated records?'))return;
+        closed=true;
+        controller.abort();
+        restore.forEach(fn=>fn());
+        content.classList.remove('workflow-actions');
+        content.hidden=hidden;
+        content.replaceChildren(...original);
+        resume();
+      };
+      if(!pending.size&&!saving)return finish();
+      const button=element('button','Show updated records');
+      button.className='pill';
+      button.type='button';
+      button.onclick=finish;
+      content.prepend(button);
+    }};
   }
 
   async function panel(anchor){
@@ -602,7 +512,7 @@
     return enqueue(item,'Messages',owner());
   }
   const chatReceipt=()=>serial(valid=>flush(valid,null,true)).catch(()=>null);
-  window.GGFlows={chatReceipt,chat,alertRead,capture,mount,selections,retry,whenIdle:()=>chain,panel,circular,notice,leave,homework,publishWork,employeeLeave,routes,summary:async()=>{
+  window.GGFlows={chatReceipt,chat,alertRead,capture,bindSelection,selections,retry,whenIdle:()=>chain,panel,circular,notice,leave,homework,publishWork,employeeLeave,routes,summary:async()=>{
     const record=await sync.read(queue);
     const conflicts=blocked(record).length;
     return {count:(record?.review?0:record?.body?.items?.length||0)+conflicts,conflicts,review:!!record?.review,expires:record?.syncedAt+lifetime};

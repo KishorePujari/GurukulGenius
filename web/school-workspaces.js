@@ -7,7 +7,7 @@
   const day=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Kolkata'}).format(new Date());
   const scope=p=>JSON.stringify([p.tenantId,p.profileId,p.campusId||null,p.roleCode]);
   const key=p=>'feed:school:v1:'+scope(p);
-  const extras=['calendar','timetable','notices','circulars','leaves','alerts','chats','chatFiles','classes','landing','context'];
+  const extras=['fees','exams','library','calendar','timetable','notices','circulars','leaves','alerts','chats','chatFiles','classes','landing','context'];
   const versions=rows=>(rows||[]).filter(r=>!r.imageRevision||r.file?.expires>Date.now()+60000||r.retryMediaAfter>Date.now())
     .slice(0,100).map(({id,revision,imageRevision,file})=>({id,revision,savedMedia:file?imageRevision:undefined}));
   function guard(){
@@ -113,7 +113,7 @@
     const response=await fetch(shell.api('/sync-telemetry/school'),{method:'POST',cache:'no-store',
       signal:AbortSignal.timeout(15000),
       headers:{Authorization:'Bearer '+shell.getSessionToken(),'Content-Type':'application/json'},
-      body:JSON.stringify({institutionId:p.tenantId,profileId:p.profileId,extended:true,interactive:true,known,mediaTarget})});
+      body:JSON.stringify({institutionId:p.tenantId,profileId:p.profileId,extended:true,interactive:true,familyRecords:family(p)||undefined,known,mediaTarget})});
     if(!current())return;
     if([401,403].includes(response.status)){
       await store.remove();
@@ -383,7 +383,7 @@
       location.replace('./dashboard.html');
     }
   }
-  const routeFor={publishWork:'manage_homework',homework:'homework_parent',calendar:'academic_calendar',notices:'notice_board',
+  const routeFor={publishWork:'manage_homework',homework:'homework_parent',fees:'fees_collections',library:'library',exams:'exams_dashboard',calendar:'academic_calendar',notices:'notice_board',
     circulars:'circulars_feed',timetable:'timetable',leave:'leaves_root',employeeLeave:'personal_settings',ticket:'support'};
   async function campusChoices(p){
     const current=guard();

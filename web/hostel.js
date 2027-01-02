@@ -29,6 +29,12 @@
         <div class="line">${btn('dismiss','Cancel')}<button class="pill primary" id="save">Save</button></div>
       </form></dialog>
     </section>`});
+  const rollActions=(id,away,food=false,served=false)=>(food?(served&&!away?['Served']:[]):away?['Out']:['Present','Absent'])
+    .map(k=>btn('mark:'+id+':'+k,k)).join('');
+  if(window.GGFlows)window.GGFlows.editRoll=(form,r)=>{
+    form.innerHTML=rollActions(esc(r.stay),r.away);
+    return button=>({op:r.op,stay:r.stay,building:r.building,date:r.date,slot:r.slot,status:button.dataset.op.split(':').at(-1)});
+  };
   await shell.boot();
   const school=$('school'),campus=$('campus'),building=$('building'),day=$('day'),content=$('bookContent');
   const dialog=$('enrollDialog'),fields=$('bookFields'),form=$('hostelForm'),status=$('bookStatus');
@@ -126,9 +132,9 @@
       if(x.read&&current)cards=residents.map(r=>{
         const marked=entries.find(m=>m.student===r.student);
         const away=outings.some(o=>o.stay===r.id&&o.state==='Out');
-        const actions=food?(menu&&!away&&r.plan!=='No meals'?['Served']:[]):away?['Out']:['Present','Absent'];
+        const actions=rollActions(r.id,away,food,menu&&r.plan!=='No meals');
         return card(stayName(r),'<p>'+esc(food?r.plan+' / ':'')+esc(marked?marked.status+' at '+when(marked.recorded):away?'On outing':'Not recorded')+'</p>'+
-          (x.mark&&!marked?line(actions.map(k=>btn('mark:'+r.id+':'+k,k)).join('')):''));
+          (x.mark&&!marked?line(actions):''));
       });
       else cards=entries.map(m=>card(m.name,'<p>'+esc(m.status)+' / '+when(m.recorded)+'</p>'));
     }else if(tab==='Outings'){

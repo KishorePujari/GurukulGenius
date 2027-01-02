@@ -4,7 +4,8 @@ import {getAuthContext} from './auth-service.js';
 import {communicationActions} from './feature-policy.js';
 import {alertPage} from '../repositories/alerts.js';
 import {resolveProfileAccess,resolveTenantAccessFromToken,runSchoolOperation,type TenantAccessProfile} from './tenant-access-service.js';
-import {academicRows,attachmentDelta,authorizedMedia,campusFeeds,delta,homeworkEnabled,workspaceRows} from './offline-data.js';
+import {currentWindow} from '../repositories/offline-data.js';
+import {familyRecords,academicRows,attachmentDelta,authorizedMedia,campusFeeds,delta,homeworkEnabled,workspaceRows} from './offline-data.js';
 import {parseFile} from './private-files.js';
 import {workspace as landing,layout} from './dashboard.js';
 import {Confirmed,workflowTransaction} from '../repositories/offline-workflows.js';
@@ -28,7 +29,7 @@ const versions=z.array(z.object({id:z.string().max(64),revision:digest,savedMedi
 export const schoolRequest=z.object({
   institutionId:key,profileId:key,
   extended:z.literal(true).optional(),
-  interactive:z.literal(true).optional(),
+  interactive:z.literal(true).optional(),familyRecords:z.literal(true).optional(),
   mediaTarget:z.object({name:z.enum(['homework','notices']),id:key,campusId:key,groupId:key}).strict().optional(),
   answer:z.object({campusId:key,homeworkId:key,studentId:key,submissionId:key,
     version:z.string().min(1).max(80),revision:z.number().int().positive()}).strict().optional(),
@@ -36,7 +37,7 @@ export const schoolRequest=z.object({
     before:z.string().regex(/^[1-9]\d{0,17}$/).optional(),
     fileId:z.string().regex(/^[1-9]\d{0,17}$/).optional()}).strict().optional(),
   known:z.array(z.object({id:key,campusId:key.optional(),homework:versions,attendance:versions,dashboard:versions.optional(),
-    notices:versions.optional(),calendar:versions.optional(),circulars:versions.optional(),alerts:versions.optional(),
+    fees:versions.optional(),library:versions.optional(),exams:versions.optional(),notices:versions.optional(),calendar:versions.optional(),circulars:versions.optional(),alerts:versions.optional(),
     chats:versions.optional(),chatFiles:versions.optional(),landing:versions.optional(),context:versions.optional(),classes:versions.optional(),
     timetable:versions.optional(),leaves:versions.optional()}).strict()).max(12)
 }).strict();
@@ -147,6 +148,8 @@ export async function schoolWorkspace(token:string,input:z.infer<typeof schoolRe
   if(!family&&!teacher&&!verified)return null;
   const wards=family?await familyWards(school,a):[];
   const extended=verified&&input.extended;
+  const year=extended&&input.interactive&&family&&input.familyRecords&&!input.history&&!input.answer?
+    await currentWindow(db,school,day):undefined;
   if(input.answer){
     const answer=input.answer,{campusId}=answer;
     if(!extended||!input.interactive||input.history||!teacher||!a.allowedCampusIds.includes(campusId))return null;
@@ -243,6 +246,8 @@ export async function schoolWorkspace(token:string,input:z.infer<typeof schoolRe
         const owner={profileId:context.activeProfile.profileId,institutionId:context.activeProfile.tenantId};
         const target={profileId:a.profileId,institutionId:school,campusId,role:a.roleCode};
         const ok=await runSchoolOperation(token,owner,target,async()=>{
+          if(family&&studentId&&input.familyRecords)Object.assign(feeds,await familyRecords(actor,campusId,studentId,
+            {fees:prior?.fees||[],library:prior?.library||[],exams:prior?.exams||[]},year));
           const media=input.mediaTarget;
           const requested=media?.campusId===campusId&&media.groupId===(studentId||campusId)?media:undefined;
           if(homework){

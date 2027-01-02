@@ -7,6 +7,18 @@ import { SetupConflict } from './onboarding.js';
 const keys=(s:Scope)=>[s.institutionId,s.campusId,s.yearId];
 const where='institution_id=$1 AND campus_id=$2 AND academic_year_id=$3';
 
+export async function familyCycles(c:Client,s:Scope,sections:string[],student:string) {
+  return (await c.query(`SELECT id,data->>'name' AS name,data->>'term' AS term,
+    ARRAY(SELECT p - 'marks' - 'request' - 'status' - 'teacher'
+      FROM jsonb_array_elements(data->'papers') WITH ORDINALITY AS papers(p,n) ORDER BY n) AS papers,
+    CASE WHEN state='Published' AND EXISTS (
+      SELECT FROM jsonb_array_elements(data->'students') person WHERE person->>'id'=$5::text
+    ) THEN data->'results'->($5::text) END AS card
+    FROM exam_cycles WHERE ${where} AND section_id=ANY($4::uuid[]) AND state IN ('Scheduled','Published')
+    ORDER BY updated_at DESC,id LIMIT 25`,[...keys(s),sections,student])).rows as
+    {id:string;name:string;term:string;papers:Cycle['papers'];card?:Cycle['results'][string]}[];
+}
+
 export async function list(c:Client,s:Scope) {
   return (await c.query(`SELECT id,version,state,section_id AS section,data->>'sectionName' AS "sectionName",
       data->>'name' AS name,data->>'term' AS term,data->>'type' AS type,

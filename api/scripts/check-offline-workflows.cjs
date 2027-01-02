@@ -33,7 +33,7 @@ const path=require('node:path');
       save('hostel',{op:'roll',slot:'Morning',date:'2026-01-01',stay:'st',building:'b'});
       save('manage_library',{op:'return',id:'loan',due:'2026-01-02',canRenew:true});
       save('library_issue',{op:'issue',barcode:'123',book:'book',kind:'Student',borrower:'b'});
-      save('school_store',{op:'handover',id:'allocation',version:'123',items:[{skus:['SKU'],label:'Shirt',remaining:2}]});
+      save('school_store',{op:'handover',yearId:'year',id:'allocation',version:'123',items:[{skus:['SKU'],label:'Shirt',remaining:2}]});
       save('facilities',{op:'repair'});
       save('support',{op:'ticket',departments:['Academics']});
       save('fixed_assets',{op:'observe',kind:'Stock',code:'KIT',id:'round'});
@@ -59,7 +59,10 @@ const path=require('node:path');
       },k);
       const file=({manage_library:'library',marks_entry:'exams'})[route]||route;
       await page.addScriptTag({path:path.resolve(__dirname,'../../web/'+file+'.js')});
-      assert(await page.evaluate(route=>GGFlows.mount(document.querySelector('main'),route),route),route);
+      assert(await page.evaluate(async route=>{
+        window.selection=await GGFlows.bindSelection(document.querySelector('main'),route,true);
+        return selection.valid();
+      },route),route);
       assert.equal(await page.locator('main h2').count(),1);
       assert.equal(await page.locator('#savedClasses').count(),0);
     };
@@ -74,10 +77,10 @@ const path=require('node:path');
         await form.getByLabel('Teaching date').fill('2026-08-01');
         await form.getByLabel('Period').fill('1');
         await form.getByLabel('Topic').fill('Science');
-        await form.getByLabel('Learning activity').fill('Observe');
+        await form.getByLabel('Teaching activities').fill('Observe');
       }
-      if(k==='school_store')await form.getByLabel('Quantity').fill('1');
-      if(k==='fixed_assets')await form.getByLabel('Count').fill('5');
+      if(k==='school_store')await form.getByLabel('Give now').fill('1');
+      if(k==='fixed_assets')await form.getByLabel('Physical quantity').fill('5');
       if(k==='support'){
         await form.getByLabel('Subject').fill('Question');
         await form.getByLabel('Department').selectOption('Academics');
@@ -85,23 +88,25 @@ const path=require('node:path');
       }
       if(k==='accreditation'){
         await form.getByLabel('Score').fill('70');
-        await form.getByLabel('Assessment notes').fill('Reading sample');
+        await form.getByLabel('Self-assessment rationale').fill('Reading sample');
         await form.getByLabel('Corrective action').fill('Practice');
-        await form.getByLabel('Due date').fill('2028-04-01');
+        await form.getByLabel('Action due').fill('2028-04-01');
       }
       if(k==='governance'){
         await form.getByLabel('Title').fill('Inspection');
-        await form.getByLabel('Authority').fill('Board');
+        await form.getByLabel('Issuing authority').fill('Board');
         await form.getByLabel('Responsible profile').selectOption('p');
-        await form.getByLabel('Due date').fill('2027-02-01');
+        await form.getByLabel('Deadline or expiry date').fill('2027-02-01');
         await form.getByLabel('Notes').fill('Prepare documents');
       }
       if(k==='facilities'){
-        await form.getByLabel('Problem').fill('Broken light');
-        await form.getByLabel('Location').fill('Hall');
-        await form.getByLabel('Details').fill('Replace bulb');
+        await form.getByLabel('Title').fill('Broken light');
+        await form.getByLabel('Priority').selectOption('Normal');
+        await form.getByLabel('Building / room').fill('Hall');
+        await form.getByLabel('Describe the problem').fill('Replace bulb');
       }
-      await form.getByRole('button').click();
+      const name=({transport:'Board',hostel:'Present',manage_library:'Return'})[k];
+      await form.getByRole('button',name?{name,exact:true}:{}).click();
       await page.waitForFunction(n=>jobs.length===n,++count);
       if(k==='transport'){
         await card.getByText('Record drop-off').click();
@@ -113,6 +118,7 @@ const path=require('node:path');
     assert.deepEqual(items.map(i=>i.op),['marks','lesson','ride','ride','roll','return','issue','handover','repair','ticket','observe','compliance','assessment']);
     assert.equal(items[10].entry.actual,5);
     assert.equal(items[3].mark,'Alighted');
+    assert.equal(items[7].yearId,'year');
     assert.equal(items[7].lines[0].quantity,1);
     assert(!JSON.stringify(items).includes('Learner'));
     await page.context().setOffline(false);
@@ -144,6 +150,20 @@ const path=require('node:path');
     await mount('transport');
     assert.equal(await page.locator('h2').innerText(),'Transport');
     assert.equal(await page.getByText(/Kit distribution/).count(),0);
+    await page.evaluate(()=>selection.activate(()=>window.resumed=true));
+    assert(await page.evaluate(()=>window.resumed&&!document.querySelector('.workflow-actions')));
+    await page.evaluate(async()=>{
+      GGFlows.capture('facilities','s','c','Facilities',[{op:'repair',label:'New repair'}]);
+      await GGFlows.whenIdle();
+    });
+    await mount('facilities');
+    await page.locator('.workflow-actions summary').first().click();
+    await page.locator('.workflow-actions form').first().waitFor();
+    await page.evaluate(()=>{
+      localStorage.gg_auth=JSON.stringify({...auth,activeProfile:{...auth.activeProfile,profileId:'different'}});
+      window.dispatchEvent(new Event('storage'));
+    });
+    assert.equal(await page.locator('.workflow-actions form').count(),0);
     console.log('Offline timetable, eleven write workflows and partial conflict reconciliation passed');
   }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

@@ -41,6 +41,20 @@
   }
   const standardDepartments=['Academics','Finance','Transport','Facilities','General'];
   if(window.GGFlows)window.GGFlows.editTicket=(form,row)=>{
+    if(row.op==='respond'){
+      const action=document.createElement('select');
+      action.setAttribute('aria-label','Action');
+      for(const id of row.actions)action.add(new Option(labels[id],id));
+      const fields=document.createElement('div');
+      form.append(action,fields);
+      action.onchange=()=>{
+        const message=form.elements.message?.value||'';
+        fields.innerHTML=ticketFields(action.value,{number:row.label,title:''},[]);
+        form.elements.message.value=message;
+      };
+      action.onchange();
+      return ()=>({op:row.op,studentId:row.studentId,id:row.id,revision:row.revision,action:action.value,message:form.elements.message.value.trim()});
+    }
     form.innerHTML=ticketFields('create',null,row.departments||standardDepartments);
     return ()=>{
       const values=Object.fromEntries(new FormData(form));

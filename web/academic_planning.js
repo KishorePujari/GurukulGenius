@@ -20,11 +20,20 @@
         <div class="line">${btn('dismiss','Back')}<button id="save" class="pill primary">Save</button></div>
       </form></dialog>
     </section>`});
-  await shell.boot();
   const field=k=>$('plan_'+k),dialog=$('enrollDialog'),form=$('planForm'),content=$('bookContent');
   const input=(key,label,value='',attrs='maxlength="120"')=>'<label>'+label+'<input name="'+key+'" required value="'+esc(value)+'" '+attrs+'></label>';
   const note=(key,label,value='',limit=1500)=>'<label>'+label+'<textarea rows="4" required maxlength="'+limit+'" name="'+key+'">'+esc(value)+'</textarea></label>';
   const select=(key,label,rows,value)=>'<label>'+label+'<select name="'+key+'" required>'+options(rows,value)+'</select></label>';
+  const lessonFields=(teachers,date,periods=[])=>select('teacher','Teacher',teachers)+
+        '<p>'+esc(periods.length?'Weekly timetable: '+periods.join(', '):'Check the class timetable before saving.')+'</p>'+
+        input('day','Teaching date','',date)+input('period','Period',1,'type="number" min="1" max="20"')+
+        input('topic','Topic')+note('activity','Teaching activities and assessment');
+  if(window.GGFlows)window.GGFlows.editLesson=(form,r)=>{
+    form.innerHTML=lessonFields(r.teachers,'type="date" min="'+esc(r.start)+'" max="'+esc(r.end)+'"');
+    return ()=>({...Object.fromEntries(new FormData(form)),period:form.elements.period.valueAsNumber,
+      op:r.op,section:r.section,subject:r.subject,unit:r.unit,yearId:r.yearId});
+  };
+  await shell.boot();
   let data,student,family=false,busy=false,epoch=0,submit,tab='Syllabus',page=0,filter='Active';
   const ward=()=>shell.getActiveWard()?.studentId;
   let continuity='Missed lessons';
@@ -475,10 +484,7 @@
       input('due','Target completion',u?.due,date),'Save draft',v=>save(op,{...v,...change,target:Number(v.target)}));
     if(op==='lesson'){
       const periods=(data.periods||[]).map(s=>['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][s.day]+' P'+s.period+' '+s.start);
-      return modal('Plan lesson / '+u.title,select('teacher','Teacher',data.teachers)+
-        '<p>'+esc(periods.length?'Weekly timetable: '+periods.join(', '):'Check the class timetable before saving.')+'</p>'+
-        input('day','Teaching date','',date)+input('period','Period',1,'type="number" min="1" max="20"')+
-        input('topic','Topic')+note('activity','Teaching activities and assessment'),'Plan lesson',
+      return modal('Plan lesson / '+u.title,lessonFields(data.teachers,date,periods),'Plan lesson',
         v=>save(op,{...v,unit:id,period:Number(v.period)}));
     }
     if(op==='complete')return modal('Complete / '+l.topic,note('reflection','Learning outcome and follow-up (staff only)'),

@@ -92,20 +92,8 @@
   }
   async function detail() {
     body.replaceChildren();dirty=false;
-    const snapshot=shell.familySnapshot?.(school.value,campus.value);
     const data=await api('detail',{id:choice.value});
     if (pending) return;
-    if(mode==='view'){
-      const x=data.exam;
-      const rows=x.papers.map(p=>({title:p.subjectName,paper:{subjectName:p.subjectName,date:p.date,start:p.start,end:p.end,
-        component:p.component,room:p.room,teacherName:p.teacherName,max:p.max,pass:p.pass},body:[p.date,p.start,p.end,p.component].filter(Boolean).join(' / ')}));
-      if(x.state==='Published'&&data.card){
-        const c=data.card;
-        rows.unshift({title:'Published result',body:[c.total+' / '+c.max,c.grade,c.status].join(' · ')});
-        for(const r of c.rows)rows.push({title:r.subject,body:r.value+' / '+r.max+' · '+r.grade});
-      }
-      snapshot?.(x.name+' · '+x.term,rows);
-    }
     exam=data.exam;
     if (manage&&exam.state==='Draft') return setup();
     body.innerHTML=`<article class="dash-card">
@@ -117,8 +105,8 @@
     if (data.card) reportCard(data.card);
     schedule(exam.papers);
   }
-  function schedule(papers){
-    $('papers').innerHTML='<article class="dash-card"><h3>Exam schedule</h3><div class="results">'+
+  function schedule(papers,host=$('papers')){
+    host.innerHTML='<article class="dash-card"><h3>Exam schedule</h3><div class="results">'+
       [...papers].sort((a,b)=>(a.date+a.start).localeCompare(b.date+b.start)).map(p=>
         `<section class="day"><h3>${esc(p.subjectName)} / ${esc(p.component)}</h3>
           <strong>${esc(p.date)} &middot; ${esc(p.start)} to ${esc(p.end)}</strong>
@@ -432,22 +420,36 @@
   }
   await shell.boot();
   if(shell.savedScreen?.()){
-    const saved=shell.familyView();
-    if(!saved)return;
     $('reloadExam').hidden=true;
-    status.textContent=new Date(saved.syncedAt).toLocaleString();
-    const rows=saved.rows.filter(row=>!row.paper);
-    body.innerHTML='<article class="dash-card"><h3>'+esc(saved.title)+'</h3><div id="overview">'+
-      rows.map(row=>'<div class="mark"><strong>'+esc(row.title)+'</strong><span>'+esc(row.body)+'</span></div>').join('')+
-      '</div></article><div id="papers"></div>';
-    const papers=saved.rows.filter(row=>row.paper).map(row=>row.paper);
-    if(papers.length)schedule(papers);
+    shell.bindFamily($('examRoot'),'Exam details and report cards',saved=>{
+      status.textContent=new Date(saved.syncedAt).toLocaleString();
+      body.replaceChildren();
+      const groups=saved.delta?saved.rows:[{title:saved.title,papers:saved.rows.map(x=>x.paper).filter(Boolean),
+        lines:saved.rows.filter(x=>!x.paper)}];
+      if(!groups.length)body.textContent='No exams available for this selection.';
+      for(const x of groups){
+        const card=x.result;
+        const lines=card?[{title:'Published result',body:[card.total+' / '+card.max,card.grade,card.status].join(' · ')},
+          ...card.rows.map(r=>({title:r.subject,body:r.value+' / '+r.max+' · '+r.grade}))]:x.lines||[];
+        const article=document.createElement('article');
+        article.className='dash-card';
+        article.innerHTML='<h3>'+esc(x.title)+'</h3>'+lines.map(row=>'<div class="mark"><strong>'+esc(row.title)+'</strong><span>'+esc(row.body)+'</span></div>').join('');
+        body.append(article);
+        if(x.papers?.length){
+          const host=document.createElement('div');
+          body.append(host);schedule(x.papers,host);
+        }
+      }
+    },()=>{$('reloadExam').hidden=false;return live();});
     return;
   }
+  async function live(){
   window.addEventListener('gg:ward-changed',()=>{
     if (mode!=='view') return;
     body.replaceChildren();fill(choice,[]);
     if (root.inert) pending=true;else run(loadOptions);
   });
   await run(start);
+  }
+  await live();
 })();

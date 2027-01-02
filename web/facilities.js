@@ -25,6 +25,23 @@
         <p role="alert" id="facError"></p><div class="line">${btn('cancel','Cancel')}<button id="facSave" class="pill primary">Save</button></div>
       </form></dialog>
     </section>`});
+  const input=(key,label,attrs='required minlength="3"')=>'<label>'+label+'<input name="'+key+'" maxlength="100" '+attrs+'></label>';
+  const area=(key,label)=>'<label>'+label+'<textarea required name="'+key+'" minlength="3" maxlength="500"></textarea></label>';
+  const choice=(key,label,items,optional=false)=>'<label>'+label+'<select name="'+key+'" '+(optional?'':'required')+'>'+
+    '<option value="">'+(optional?'No contract':'Choose')+'</option>'+items.map(x=>'<option value="'+esc(x.id)+'">'+esc(x.name)+'</option>').join('')+'</select></label>';
+  const note=area('note','Work notes (visible to reporter)');
+  const amount=input('amount','Amount (INR)','type="number" min="0" step=".01" required');
+  const basic=input('title','Title')+input('location','Building / room');
+  const date=(key,label,attrs='')=>input(key,label,'type="date" required '+attrs);
+  const problemFields=basic+choice('priority','Priority',['Normal','Urgent'].map(id=>({id,name:id})))+
+        area('details','Describe the problem without personal details');
+  const assignmentFields=(people,day)=>choice('technician','Campus technician',people)+date('due','Due date','min="'+esc(day)+'"');
+  if(window.GGFlows)window.GGFlows.editOrder=(form,r)=>{
+    form.innerHTML=r.op==='repair'?problemFields:r.op==='dispatch'?assignmentFields(r.technicians,r.day):note;
+    if(r.op==='repair')form.insertAdjacentHTML('beforeend','<p>For urgent safety issues, contact campus staff directly.</p>');
+    return ()=>({op:r.op,...Object.fromEntries(new FormData(form)),...(r.op==='repair'?{}:{id:r.id,version:r.version}),
+      ...(r.op==='progress'?{state:r.state}:{})});
+  };
   await shell.boot();
   const school=$('facSchool'),campus=$('facCampus'),state=$('facState'),query=$('facQuery'),dialog=$('enrollDialog'),form=$('facForm');
   let data,tab='orders',page=0,q='',busy=false,submit;
@@ -123,20 +140,11 @@
     if(!school.value)throw Error('No accessible institution.');
     fill(campus,(await api('campuses')).campuses);await load();
   }
-  const input=(key,label,attrs='required minlength="3"')=>'<label>'+label+'<input name="'+key+'" maxlength="100" '+attrs+'></label>';
-  const area=(key,label)=>'<label>'+label+'<textarea required name="'+key+'" minlength="3" maxlength="500"></textarea></label>';
-  const choice=(key,label,items,optional=false)=>'<label>'+label+'<select name="'+key+'" '+(optional?'':'required')+'>'+
-    '<option value="">'+(optional?'No contract':'Choose')+'</option>'+items.map(x=>'<option value="'+esc(x.id)+'">'+esc(x.name)+'</option>').join('')+'</select></label>';
-  const note=area('note','Work notes (visible to reporter)');
-  const amount=input('amount','Amount (INR)','type="number" min="0" step=".01" required');
-  const basic=input('title','Title')+input('location','Building / room');
-  const date=(key,label,attrs='')=>input(key,label,'type="date" required '+attrs);
   async function open(op,r){
     let title,html;
     if(op==='report'){
       title='Report problem';
-      html=basic+choice('priority','Priority',['Normal','Urgent'].map(id=>({id,name:id})))+
-        area('details','Describe the problem without personal details');
+      html=problemFields;
     }else if(op==='contract'){
       title='Add AMC';
       html=input('reference','Contract reference')+input('vendor','Service provider')+date('starts','Starts')+
@@ -146,7 +154,7 @@
       html=(op==='plan'?basic+(data.access.assets?input('tag','Asset tag (optional)','')+
         '<p>Linking a tag replaces its service schedule in Fixed Assets. Manage it here until stopped.</p>':'')+
         input('frequency','Repeat every (months)','type="number" min="1" max="120" required'):'')+
-        choice('technician','Campus technician',data.technicians)+date('due','Due date','min="'+data.day+'"')+
+        assignmentFields(data.technicians,data.day)+
         choice('contract','AMC coverage',data.contracts,true);
       if(!data.technicians.length)throw Error('No active campus technician or store manager login is available.');
     }else if(op==='expense'){

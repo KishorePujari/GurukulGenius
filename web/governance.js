@@ -25,6 +25,22 @@
       </article>
       <dialog id="govDialog" aria-labelledby="govHeading"><form id="govForm"></form></dialog>
     </section>`});
+  const select=(label,name,items)=>`<label>${label}<select required name="${name}">${items.map(v=>'<option>'+esc(v)+'</option>').join('')}</select></label>`;
+  const recordFields=(r,actions,owners)=>`${r?select('Action','action',actions):`${select('Record type','kind',['Requirement','Affiliation','Statutory document','Inspection'])}
+        <label>Title<input name="title" required minlength="2" maxlength="140"></label>
+        <label>Issuing authority<input name="authority" required minlength="2" maxlength="140"></label>`}
+        <label>Responsible profile<select name="owner" required><option value="">Choose a profile</option>${options(owners)}</select></label>
+        ${owners.length?'':'<small>No active leadership profile available. Assign one in this scope first.</small>'}
+        <label><span id="govDueLabel">Deadline or expiry date</span><input name="due" type="date" required min="1900-01-01" value="${esc(r?.due)}"></label>
+        <label>Notes or inspection findings<textarea name="notes" maxlength="2000" placeholder="Do not enter personal identifiers."></textarea></label>
+`;
+  if(window.GGFlows)window.GGFlows.editCompliance=(form,r)=>{
+    const existing=r.op==='amend';
+    form.innerHTML=recordFields(existing?r:null,r.kind==='Inspection'?['Update','Findings']:['Update'],r.technicians);
+    form.elements.owner.value=r.owner||'';
+    form.elements.notes.required=true;
+    return ()=>({op:r.op,...Object.fromEntries(new FormData(form)),...(existing?{id:r.id,revision:r.revision}:{})});
+  };
   await shell.boot();
   const school=$('govSchool'),scope=$('govScope'),month=$('govMonth'),view=$('govView'),status=$('govStatus');
   const dialog=$('govDialog'),form=$('govForm'),add=$('govAdd');
@@ -94,7 +110,6 @@
     }catch(e){status.textContent=e.message;}
     finally{busy=false;controls.forEach(el=>el.disabled=false);}
   }
-  const select=(label,name,items)=>`<label>${label}<select required name="${name}">${items.map(v=>'<option>'+esc(v)+'</option>').join('')}</select></label>`;
   function open(detail){
     const r=detail?.item,editable=data.manage&&r?.state!=='Closed';
     active=r;
@@ -103,13 +118,7 @@
       <button type="button" class="pill" id="govDismiss">Cancel</button></div>
       <small>${esc($('govContext').textContent)}</small>
       ${r?`<p>${esc(r.kind)} / ${esc(r.authority)} / ${esc(r.state)}<br>Reminder: ${esc(r.delivery||'Not checked')}</p>`:''}
-      ${editable?`${r?select('Action','action',actions):`${select('Record type','kind',['Requirement','Affiliation','Statutory document','Inspection'])}
-        <label>Title<input name="title" required minlength="2" maxlength="140"></label>
-        <label>Issuing authority<input name="authority" required minlength="2" maxlength="140"></label>`}
-        <label>Responsible profile<select name="owner" required><option value="">Choose a profile</option>${options(data.owners)}</select></label>
-        ${data.owners.length?'':'<small>No active leadership profile available. Assign one in this scope first.</small>'}
-        <label><span id="govDueLabel">Deadline or expiry date</span><input name="due" type="date" required min="1900-01-01" value="${esc(r?.due)}"></label>
-        <label>Notes or inspection findings<textarea name="notes" maxlength="2000" placeholder="Do not enter personal identifiers."></textarea></label>
+      ${editable?`${recordFields(r,actions,data.owners)}
         <label>Evidence (PDF, PNG or JPEG up to 3 MiB)<input type="file" name="evidence" accept="application/pdf,image/png,image/jpeg"></label>
         <button class="pill" type="submit" ${data.owners.length?'':'disabled'}>Save record</button>`:''}
       <div role="alert" id="govError"></div>

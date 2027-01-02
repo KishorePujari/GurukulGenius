@@ -27,6 +27,21 @@
         <p role="alert" id="assetError"></p><div class="line">${btn('cancel','Cancel')}<button class="pill primary" id="assetSave">Save</button></div>
       </form></dialog>
     </section>`});
+  const field=(name,label,attrs='required')=>'<label>'+esc(label)+'<input name="'+name+'" maxlength="100" '+attrs+'></label>';
+  const observationFields=r=>(r.kind==='Asset'?'<label>Condition<select name="condition" required><option value="">Choose</option><option>Found</option>'+
+        '<option>Missing</option><option>Moved</option><option>Damaged</option></select></label>':
+        field('actual','Physical quantity','type="number" min="0" required'))+
+      field('note','Note (required for exceptions on assets)','')+
+      '<p>Counts are final for this round. Recording a difference does not change inventory.</p>';
+  function observation(r,v,id){
+    if(r.kind==='Asset'&&v.condition!=='Found'&&v.note.trim().length<3)throw Error('Explain the exception in at least three characters.');
+    return {id,kind:r.kind,code:r.code,condition:v.condition||'Counted',note:v.note,
+      actual:r.kind==='Stock'?Number(v.actual):v.condition==='Missing'?0:1};
+  }
+  if(window.GGFlows)window.GGFlows.editObservation=(form,r)=>{
+    form.innerHTML=observationFields(r);
+    return ()=>({op:r.op,entry:observation(r,Object.fromEntries(new FormData(form)),r.id)});
+  };
   await shell.boot();
   const school=$('assetSchool'),campus=$('assetCampus'),filter=$('assetFilter'),query=$('assetQuery'),
     form=$('assetForm'),dialog=$('enrollDialog');
@@ -117,7 +132,6 @@
     if(!school.value)throw Error('No accessible institutions.');
     fill(campus,(await api('campuses')).campuses);await load();
   }
-  const field=(name,label,attrs='required')=>'<label>'+esc(label)+'<input name="'+name+'" maxlength="100" '+attrs+'></label>';
   const check=(name,label)=>'<label><input name="'+name+'" type="checkbox"> '+esc(label)+'</label>';
   const note=field('note','Note or reason','required minlength="2"');
   function modal(title,html,label,handler){
@@ -170,14 +184,9 @@
       '<p>Expected quantities are captured now. Pause movements during counting or reconcile changes separately.</p>',
       'Start count',async v=>{round=await api('start',{label:v.label,inventory:!!v.inventory});reset('report');});
     if(op==='observe')modal('Verify '+r.code,'<p>'+esc(r.name+' / '+r.location)+'</p>'+
-      (r.kind==='Asset'?'<label>Condition<select name="condition" required><option value="">Choose</option><option>Found</option>'+
-        '<option>Missing</option><option>Moved</option><option>Damaged</option></select></label>':
-        field('actual','Physical quantity','type="number" min="0" required'))+
-      field('note','Note (required for exceptions on assets)','')+
-      '<p>Counts are final for this round. Recording a difference does not change inventory.</p>',
+      observationFields(r),
       'Record observation',async v=>{
-        await api('observe',{id:round.id,kind:r.kind,code:r.code,condition:v.condition||'Counted',note:v.note,
-          actual:r.kind==='Stock'?Number(v.actual):v.condition==='Missing'?0:1});
+        await api('observe',observation(r,v,round.id));
         page=0;q=query.value='';
       });
     if(op==='finish')modal('Close verification','<p>'+esc(round.label)+' will be kept as a read-only report. No stock changes will be posted.</p>',

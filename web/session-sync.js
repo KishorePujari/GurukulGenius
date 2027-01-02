@@ -243,7 +243,7 @@
   async function vault(resource,legacy=false,webOnly=false){
     if(nativeRecords && !webOnly){
       const store=nativeVault(resource);
-      return store&&/^feed:(homework|attendance|leaves|calendar|timetable|notices|circulars)$/.test(resource)
+      return store&&/^feed:(homework|attendance|leaves|calendar|timetable|notices|circulars|view:fees|view:library|view:exams)$/.test(resource)
         ?academicVault(resource,store):store;
     }
     if (!window.crypto?.subtle || !window.indexedDB) return null;

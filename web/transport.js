@@ -113,6 +113,11 @@
       select('direction','Travel',choices(['Both','Pickup','Drop']),'Both'),'Assign student',v=>save('assign',{...v,route:r.id}));
     form.elements.q.oninput=()=>form.elements.student.replaceChildren();
   }
+  const riderActions=last=>!last?btn('Boarded','Board',true)+btn('Absent','Absent'):last==='Boarded'?btn('Alighted','Confirm drop-off',true):'';
+  if(window.GGFlows)window.GGFlows.editRide=(form,r)=>{
+    form.innerHTML=riderActions(r.boarded?'Boarded':null);
+    return button=>({op:r.op,route:r.route,trip:r.trip,student:r.student,mark:button.dataset.bus});
+  };
   async function roster(r,history=false) {
     const out=await api(history?'log':'roster',history?{trip:r.id}:{route:r.id});
     if (!history&&r.trip!==out.trip) throw new Error('Trip changed. Close and refresh.');
@@ -124,8 +129,7 @@
     modal(r.name+' / '+(history?'Trip log':'Passengers'),
       (history||r.trip?'<p>'+count+' aboard / '+out.rows.length+' assigned</p>':'')+
       (out.rows.map((x,i)=>{
-        const actions=history?'':!r.trip?btn('remove','Remove'):!last(x)?
-          btn('Boarded','Board',true)+btn('Absent','Absent'):last(x)==='Boarded'?btn('Alighted','Confirm drop-off',true):'';
+        const actions=history?'':!r.trip?btn('remove','Remove'):riderActions(last(x));
         return `<div class="rider" data-rider="${i}"><strong>${esc(x.name||'Inactive student')}</strong>
           <small>${esc([x.code,x.stop,x.direction].filter(Boolean).join(' / '))}</small>
           ${(x.events||[]).map(e=>'<small>'+esc(e.mark)+' / '+when(e.recorded)+'</small>').join('')}

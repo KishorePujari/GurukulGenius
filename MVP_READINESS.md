@@ -36,7 +36,7 @@ until MVP-08 unless the pilot owner records a launch blocker here.
 - From `api`: `node scripts/check-alerts.mjs` (Chrome fixtures), `node scripts/check-offline-screens.mjs`, `node scripts/check-dashboard-tabs.cjs`, `node scripts/check-navigation.cjs`, `npm run test:release` (disposable database).
 - Still to verify on Android and iOS: real push to a locked phone, multiple children, opening linked work, and reconnecting after reading offline while a newer message arrives. Check that the new message remains unread.
 
-## MVP-32: Removing separate offline interfaces (partial)
+## MVP-32: Shared controls and incremental family records (acceptance pending)
 
 - [x] [Screen inventory](MVP_OFFLINE_ROUTES.md): 113 HTML routes. 18 saved
   routes, 11 pages with scoped actions, Dashboard and Sync Center. The other
@@ -63,17 +63,31 @@ until MVP-08 unless the pilot owner records a launch blocker here.
   isolation and unchanged alert revisions), page checks, browser simulations
   of both mobile bridges, saved screen checks and queued workflow replay.
   Workflow harness mounts page markup with bootstrap stubbed; not a device test.
-- [ ] Full control parity: selected-action pages still restrict controls and
-  use queue-specific editors for some actions (planning, transport, hostel,
-  library administration, distribution, facilities, asset verification,
-  support replies, governance and accreditation). Marks have draft entry,
-  not approval. Replace these editors through the domain controllers, verify
-  validation and unsaved input across reconnect, and retire the mount hook.
-- [ ] Fee, library and exam summaries are bounded snapshots, not full record
-  deltas. Verify provisioning and deletion per role for remaining eligible
-  pages; retain intentional online-only restrictions. Test cold startup,
-  switches, revocation and locked background recovery on real Android and
-  iOS devices before sign-off.
+- [x] Replaced the separate editor registry's field definitions with page
+  controller builders for marks, lesson planning, boarding, hostel roll,
+  library issue/return, distribution, facilities, support, asset checks,
+  governance and accreditation. Saved selections use the existing page;
+  after verification restore live controls, with confirmation before discarding
+  an open edit. The queue isolates submit events from live page handlers.
+  Chrome checks exercise 13 queued operations, conflict review and profile
+  invalidation. Facilities additionally exercises real page bootstrap,
+  reconnect with unsaved input and revocation.
+- [x] Replaced fee, issued-book and exam snapshot writers with scoped revision
+  feeds on the existing download and verified switched-workspace endpoints.
+  First provision requires connectivity. The family view covers up to 25
+  invoices plus current-year totals and credit, 25 issued loans and 25
+  current-year scheduled/published exams, with only the linked child's
+  published result. Eight-hour display window, subject to earlier grant
+  expiry. No checkout credentials or full class mark sheets. Browser tests
+  simulate additions, unchanged revisions, removal and mismatched school,
+  campus and child records. Deploy the API first; no schema change beyond
+  existing migrations through 243.
+- [ ] Not unrestricted UI parity: the shared selection binder still limits
+  commands to provisioned records; remaining history, live catalogue actions,
+  payments and approvals require a verified live session. Confirm all eligible
+  actions and reconnect behavior per role outside the stubbed harness.
+- [ ] Test cold startup, switches, revocation, family feed changes and locked
+  background recovery on real Android and iOS devices before sign-off.
 
 ## MVP-31: Unified local-first data architecture (in progress)
 

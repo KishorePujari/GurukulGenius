@@ -18,6 +18,44 @@
       <div id="qaReport"></div>
       <dialog id="qaDialog" aria-labelledby="qaHeading"><form id="qaForm"></form></dialog>
     </section>`});
+  const input=(name,label,attrs='minlength="2" maxlength="140"')=>`<label>${label}<input required name="${name}" ${attrs}></label>`;
+  const notes=label=>`<label>${label}<textarea name="notes" required minlength="2" maxlength="2000"></textarea></label>`;
+  const cycleFields=()=>input('framework','Framework or accrediting body')+input('name','Cycle name')+input('deadline','Review deadline','type="date"');
+  const indicatorFields=owners=>input('domain','Quality area')+input('name','Indicator and scoring definition')+
+        input('target','Minimum score (%)','type="number" min="1" max="100"')+input('weight','Weight','type="number" min="1" max="100" value="1"')+
+        `<label>Responsible profile<select required name="owner"><option value="">Select owner</option>${options(owners)}</select></label>
+          ${owners.length?'':'<small>Assign an active leadership profile to this scope first.</small>'}`;
+  const assessmentFields=indicator=>input('score','Score (%) / target '+esc(indicator.target)+'%','type="number" min="0" max="100"')+
+        notes('Self-assessment rationale and progress')+`
+        <fieldset hidden disabled id="qaGap"><legend>Improvement plan</legend>
+          <label>Corrective action<textarea name="improvement" required minlength="2" maxlength="2000"></textarea></label>
+          ${input('due','Action due','type="date"')}</fieldset>
+`;
+  if(window.GGFlows)window.GGFlows.editQuality=(form,r)=>{
+    if(r.op==='cycle'){
+      form.innerHTML=cycleFields();
+      return ()=>({op:r.op,...Object.fromEntries(new FormData(form))});
+    }
+    const select=document.createElement('select'),fields=document.createElement('div');
+    select.setAttribute('aria-label','Action');
+    r.indicators.forEach((i,index)=>select.add(new Option('Assess: '+i.name,index)));
+    if(r.owners.length)select.add(new Option('Add indicator','add'));
+    form.append(select,fields);
+    select.onchange=()=>{
+      const item=r.indicators[Number(select.value)];
+      fields.innerHTML=item?assessmentFields(item):indicatorFields(r.owners);
+      if(!item)return;
+      const gap=fields.querySelector('fieldset');
+      gap.removeAttribute('id');
+      form.elements.score.oninput=()=>{gap.disabled=gap.hidden=!(form.elements.score.valueAsNumber<item.target);};
+    };
+    select.onchange();
+    return ()=>{
+      const v={...Object.fromEntries(new FormData(form)),id:r.id,revision:r.revision};
+      return select.value==='add'?{...v,op:'indicator',target:Number(v.target),weight:Number(v.weight)}:
+        {...v,op:'assessment',indicator:r.indicators[Number(select.value)].id,score:Number(v.score)};
+    };
+  };
   await shell.boot();
   const school=$('qaSchool'),scope=$('qaScope'),cycle=$('qaCycle'),out=$('qaReport'),status=$('qaStatus');
   const dialog=$('qaDialog'),form=$('qaForm'),field=k=>form.elements.namedItem(k);
@@ -119,20 +157,15 @@
       $('qaNone').hidden=items.some(el=>!el.hidden);
     };
   }
-  const input=(name,label,attrs='minlength="2" maxlength="140"')=>`<label>${label}<input required name="${name}" ${attrs}></label>`;
-  const notes=label=>`<label>${label}<textarea name="notes" required minlength="2" maxlength="2000"></textarea></label>`;
   function open(action,id){
     op=action;
     let heading,fields;
     if(op==='create'){
       heading='New review cycle';
-      fields=input('framework','Framework or accrediting body')+input('name','Cycle name')+input('deadline','Review deadline','type="date"');
+      fields=cycleFields();
     }else if(op==='indicator'){
       heading='Add indicator';
-      fields=input('domain','Quality area')+input('name','Indicator and scoring definition')+
-        input('target','Minimum score (%)','type="number" min="1" max="100"')+input('weight','Weight','type="number" min="1" max="100" value="1"')+
-        `<label>Responsible profile<select required name="owner"><option value="">Select owner</option>${options(data.owners)}</select></label>
-          ${data.owners.length?'':'<small>Assign an active leadership profile to this scope first.</small>'}`;
+      fields=indicatorFields(data.owners);
     }else if(op==='decide'){
       decision=id;
       heading=id+' review';
@@ -140,11 +173,7 @@
     }else{
       indicator=data.indicators.find(i=>i.id===id);
       heading='Assess: '+indicator.name;
-      fields=input('score','Score (%) / target '+indicator.target+'%','type="number" min="0" max="100"')+
-        notes('Self-assessment rationale and progress')+`
-        <fieldset hidden disabled id="qaGap"><legend>Improvement plan</legend>
-          <label>Corrective action<textarea name="improvement" required minlength="2" maxlength="2000"></textarea></label>
-          ${input('due','Action due','type="date"')}</fieldset>
+      fields=assessmentFields(indicator)+`
         <label>New evidence (PDF, JPEG or PNG up to 3 MiB)<input type="file" name="upload" accept="application/pdf,image/jpeg,image/png"></label>
         ${data.link?`<details><summary>Or link a Governance revision</summary>
           <label>Title contains<input name="query" maxlength="140"></label>${button('search','Search evidence')}

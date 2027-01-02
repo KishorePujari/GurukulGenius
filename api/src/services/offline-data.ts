@@ -5,6 +5,14 @@ import {parseFile,privateFile} from './private-files.js';
 import {mediaSignature,mediaTypes} from './offline-media.js';
 import {z} from 'zod';
 import {db} from '../db.js';
+import {allowed as libraryAccess} from './library.js';
+import {feeRights} from './manual-fees.js';
+import {authorize as examAccess} from './exams.js';
+import {loans} from '../repositories/library.js';
+import {invoices} from '../repositories/fees.js';
+import {credit} from '../repositories/fee-adjustments.js';
+import {summary as feeSummary} from '../repositories/fee-reports.js';
+import * as cycles from '../repositories/exams.js';
 import {assignedSections} from '../repositories/offline-rosters.js';
 import {currentWindow,teacherHomework,circularFeed,familyLeaves} from '../repositories/offline-data.js';
 import {assignments,notices,familyRegister,publishedEvents,assignmentsForDuty,dutyCount,type OfflineRow} from '../repositories/offline-data.js';
@@ -28,8 +36,10 @@ export const downloadSchema=z.object({
   multiple:z.boolean().optional(),academic:z.literal(true).optional(),
   mediaTarget:z.string().uuid().optional(),
   circulars:known.optional(),leaves:versions(501).optional(),
+  fees:versions(100).optional(),library:versions(100).optional(),exams:versions(100).optional(),
   attendance:versions(402).optional(),calendar:versions(1000).optional(),workspace:versions(32).optional()
-}).strict().refine(x=>x.notices || x.homework || x.timetable || x.attendance || x.calendar || x.workspace || x.circulars || x.leaves)
+}).strict().refine(x=>x.notices || x.homework || x.timetable || x.attendance || x.calendar || x.workspace || x.circulars || x.leaves || x.fees || x.exams || x.library)
+  .refine(x=>!(x.fees||x.library||x.exams)||!!x.ward&&!!x.academic)
   .refine(x=>!x.mediaTarget||x.academic&&x.media&&x.images&&Boolean(x.homework)!==Boolean(x.notices))
   .refine(x=>Object.entries({notices:20,homework:20,circulars:20,timetable:8,attendance:32,calendar:40,leaves:21})
     .every(([name,limit])=>{
@@ -224,7 +234,7 @@ export async function download(token:string,input:z.infer<typeof downloadSchema>
   const family=['PARENT','STUDENT'].includes(a.roleCode);
   const ward=family && input.ward?(await familyWards(a.tenantId,a)).find(w=>w.studentId===input.ward):undefined;
   if(input.ward&&!ward)return null;
-  if(input.attendance||input.calendar||input.workspace||input.circulars||input.leaves){
+  if(input.attendance||input.calendar||input.workspace||input.circulars||input.leaves||input.fees||input.library||input.exams){
     const campus=family?ward?.campusId:a.campusId||(a.allowedCampusIds.length===1?a.allowedCampusIds[0]:null);
     if(campus && (family?!a.allowedCampusIds.length||a.allowedCampusIds.includes(campus):a.allowedCampusIds.includes(campus))){
       const scoped=await resolveTenantAccessFromToken({token,targetCampusId:campus,
@@ -236,6 +246,7 @@ export async function download(token:string,input:z.infer<typeof downloadSchema>
       const day=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Kolkata'}).format(new Date());
       const extra=await campusFeeds(actor,campus,ward,day,year,input);
       Object.assign(output,extra);
+      if(ward)Object.assign(output,await familyRecords(actor,campus,ward.studentId,input,year));
       if(input.attendance&&ward&&actor.permissions.some(p=>p==='attendance.view'||p==='attendance.manage')&&
         !actor.disabledFeatures.has('ATTENDANCE_MANAGEMENT')&&!actor.disabledFeatures.has('ATTENDANCE_PARENT_VIEW'))
         output.attendance=delta(await familyRegister(db,a.tenantId,campus,ward.studentId,day,year),input.attendance);
@@ -267,6 +278,49 @@ export async function download(token:string,input:z.infer<typeof downloadSchema>
         !scoped.access.disabledFeatures.has('COMMUNICATION_HOMEWORK'))
         output.homework=await attachmentDelta(token,a.tenantId,'homework',await assignments(db,a.tenantId,ward.campusId,ward.studentId,year),input.homework,input.images,input.media,input.multiple,input.mediaTarget);
     }
+  }
+  return output;
+}
+
+// Both callers resolve the linked student before entering the campus scope.
+export async function familyRecords(a:TenantAccessProfile,campusId:string,studentId:string,
+  known:Pick<z.infer<typeof downloadSchema>,'library'|'fees'|'exams'>,year:Awaited<ReturnType<typeof currentWindow>>){
+  const output:Record<string,ReturnType<typeof delta<OfflineRow>>>={};
+  if(!['PARENT','STUDENT'].includes(a.roleCode)||!studentId||a.campusId&&a.campusId!==campusId||
+     a.allowedCampusIds.length&&!a.allowedCampusIds.includes(campusId))return output;
+  const site={institutionId:a.tenantId,campusId};
+  const enabled=async(permission:string,featureCode:string)=>a.permissions.includes(permission)&&
+    !a.disabledFeatures.has(featureCode)&&(await resolveFeatureFlag({...site,featureCode})).isEnabled;
+  if(known.library&&await enabled('library.view','LIBRARY_MANAGEMENT')){
+    libraryAccess(a,false,'list');
+    const rows:{id:string;title:string;due:string;issued:string}[]=await loans(db,site,'Issued','',1,{kind:'Student',borrower:studentId});
+    output.library=delta(rows.slice(0,25).map(({id,title,due,issued})=>({id,title,body:'Due '+due,date:issued,until:null,due})),known.library);
+  }
+  if(!year)return output;
+  const s={...site,yearId:year.id};
+  if(known.fees&&await enabled('fees.view','FEES_MANAGEMENT')){
+    feeRights(a,'list');
+    const summary=await feeSummary(db,s,studentId);
+    const balance=await credit(db,s,studentId);
+    const rows:{id:string;plan:string;due:string;total:number;paid:number;discount:number;balance:number;
+      cancelled:boolean;transferred:boolean;refunding:boolean;overdue:boolean}[]=await invoices(db,s,studentId,'',1);
+    const head={id:'summary',title:'Fees',date:year.start,body:'',until:null,yearId:year.id,summary,credit:balance};
+    output.fees=delta([head,...rows.slice(0,25).map(({id,plan,due,total,paid,discount,balance,cancelled,transferred,refunding,overdue})=>
+      ({id,title:plan,body:'',date:due,until:null,invoice:{plan,due,total,paid,discount,balance,cancelled,transferred,refunding,overdue}}))],known.fees);
+  }
+  if(known.exams&&await enabled('exams.view','EXAMS_MANAGEMENT')){
+    examAccess(a,'view','list');
+    const person=await personal(db,s,a,studentId);
+    const sections=[...person.sections].filter((id):id is string=>typeof id==='string');
+    const items=await cycles.familyCycles(db,s,sections,studentId);
+    const rows=[];
+    for(const {id,name,term,papers:scheduled,card} of items){
+      const papers=scheduled.map(({subjectName,date,start,end,component,room,teacherName,max,pass})=>
+        ({subjectName,date,start,end,component,room,teacherName,max,pass}));
+      rows.push({id,title:name,body:term,date:year.start,until:null,papers,
+        result:card&&{total:card.total,max:card.max,grade:card.grade,status:card.status,rows:card.rows}});
+    }
+    output.exams=delta(rows,known.exams);
   }
   return output;
 }
